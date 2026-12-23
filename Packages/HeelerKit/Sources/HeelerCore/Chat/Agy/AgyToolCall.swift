@@ -73,6 +73,7 @@ package struct AgyToolCall: Sendable {
     package var turnEnd: TurnEnd?
     /// Another step of the call's turn came after its result.
     package var isFollowed = false
+    package var readsSavedBoard = false
 
     package init(entryID: ChatEntryID, call: AgyStep.Call, offset: UInt64 = 0, createdAt: Date? = nil) {
         self.entryID = entryID
@@ -100,7 +101,8 @@ package struct AgyToolCall: Sendable {
         "search_web": .web, "read_url_content": .web, "read_url": .web,
         "invoke_subagent": .agent, "manage_subagents": .agent, "send_message": .agent, "browser_subagent": .agent,
         "run_workflow": .agent,
-        "swarm": .agent, "post_message": .agent, "read_board": .agent, "swarm_wait": .agent,
+        "swarm": .coordination, "post_message": .coordination, "read_board": .coordination,
+        "swarm_wait": .coordination,
         "ask_question": .question,
         "generate_image": .image,
         "update_steps": .todo,
@@ -234,6 +236,10 @@ package struct AgyToolCall: Sendable {
 
     package func activity(agent: ChatAgentActivity) -> ChatToolActivity {
         let (status, note) = outcome(activity: agent)
+        if status != .awaitingApproval, let title = swarmBookkeepingTitle {
+            return ChatToolActivity(
+                kind: .coordination, name: name, title: title, status: status, note: note, callID: entryID.rawValue)
+        }
         let (title, subtitle) = titles
         var tool = ChatToolActivity(
             kind: kind, name: name, title: title, subtitle: subtitle, status: status, note: note,
@@ -718,6 +724,112 @@ package struct AgyToolCall: Sendable {
         }
     }
 
+    package var addedMember: String? {
+        guard name == "swarm", string("action") == "add", string("brief") != nil, let result, result.status == .done,
+            let member = string("name") ?? Self.quotedValue(of: "name", in: result.resultBody),
+            !["monitor", "narrator"].contains(
+                AgySwarmParser.effectiveRole(name: member, storedRole: string("role") ?? ""))
+        else { return nil }
+        return member
+    }
+
+    package var boardPost: ChatTurnSwarm.Post? {
+        guard name == "post_message", let result, result.status == .done,
+            let seq = Self.integerValue(of: "seq", in: result.resultBody)
+        else { return nil }
+        let opening = String((string("text") ?? "").prefix(600))
+        return ChatTurnSwarm.Post(
+            seq: seq, names: AgySwarmParser.extractBoardTokens(in: opening).leadingMentionTokens,
+            isClosing: Self.closesRound(opening))
+    }
+
+    package var openBoardNotice: String? {
+        guard name == "swarm", let result, result.status == .done,
+            let notice = Self.quotedValue(of: "open_board", in: result.resultBody)
+        else { return nil }
+        let trimmed = notice.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    package var savedOutputStep: Int? {
+        guard kind == .fileRead, let path = filePath else { return nil }
+        let parts = Array(path.split(separator: "/").suffix(4))
+        guard parts.count == 4, parts[0] == ".system_generated", parts[1] == "steps", parts[3] == "output.txt" else {
+            return nil
+        }
+        return Int(parts[2])
+    }
+
+    private var swarmBookkeepingTitle: String? {
+        switch kind {
+        case .fileRead, .fileWrite, .fileEdit, .listing, .search: break
+        default: return nil
+        }
+        if readsSavedBoard { return String(localized: "Read swarm board") }
+        guard let path = filePath ?? string("DirectoryPath") ?? string("SearchPath") ?? string("SearchDirectory") else {
+            return nil
+        }
+        let parts = path.split(separator: "/")
+        if Self.isSwarmSkill(parts) { return String(localized: "Read swarm instructions") }
+        guard zip(parts, parts.dropFirst()).contains(where: { $0 == ".system_generated" && $1 == "swarm" }) else {
+            return nil
+        }
+        let changes = kind == .fileWrite || kind == .fileEdit
+        if parts.last == "plan.json" {
+            return changes ? String(localized: "Update swarm plan") : String(localized: "Read swarm plan")
+        }
+        return changes ? String(localized: "Update swarm files") : String(localized: "Read swarm files")
+    }
+
+    private static func isSwarmSkill(_ parts: [Substring]) -> Bool {
+        let tail = Array(parts.suffix(4))
+        guard tail.count == 4, tail[0] == "builtin", tail[1] == "skills", tail[3] == "SKILL.md" else { return false }
+        return tail[2].hasPrefix("swarm") || tail[2].hasPrefix("native_swarm")
+    }
+
+    package static func closesRound(_ text: String) -> Bool {
+        var rest = text[...]
+        while true {
+            rest = rest.drop { $0.isWhitespace || "*_#>`".contains($0) }
+            guard rest.first == "@" else { break }
+            rest = rest.drop { !$0.isWhitespace }
+        }
+        return rest.prefix(6).lowercased() == "[done]"
+    }
+
+    package static func dropping(notice: String, endingReply text: String) -> String {
+        let reply = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let tail = reply.range(of: notice, options: [.anchored, .backwards]) else { return text }
+        let head = reply[..<tail.lowerBound]
+        let body = head.trimmingCharacters(in: .whitespacesAndNewlines)
+        let breaks = head.reversed().prefix { $0.isWhitespace }.count { $0.isNewline }
+        guard !body.isEmpty, breaks >= 2 else { return text }
+        return body
+    }
+
+    private static func quotedValue(of key: String, in body: String) -> String? {
+        guard let marker = body.range(of: "\"\(key)\":") else { return nil }
+        let rest = body[marker.upperBound...].drop(while: \.isWhitespace)
+        guard rest.first == "\"" else { return nil }
+        var isEscaped = false
+        let closing = rest.dropFirst().firstIndex { character in
+            if isEscaped {
+                isEscaped = false
+                return false
+            }
+            isEscaped = character == "\\"
+            return character == "\""
+        }
+        guard let end = closing else { return nil }
+        let literal = "[\(rest[...end])]"
+        return (try? JSONDecoder().decode([String].self, from: Data(literal.utf8)))?.first
+    }
+
+    private static func integerValue(of key: String, in body: String) -> Int? {
+        guard let marker = body.range(of: "\"\(key)\":") else { return nil }
+        return Int(body[marker.upperBound...].drop(while: \.isWhitespace).prefix { $0.isASCII && $0.isNumber })
+    }
+
     // MARK: Questions
 
     package var parsedSteps: [ChatStep]? {
@@ -859,7 +971,7 @@ package struct AgyToolCall: Sendable {
     /// call would make.
     package func pendingRequest(for tool: ChatToolActivity) -> ChatPendingRequest {
         ChatPendingRequest(
-            entryID: entryID, callID: entryID.rawValue, kind: tool.kind, toolName: name,
+            entryID: entryID, callID: entryID.rawValue, kind: kind, toolName: name,
             summary: command ?? filePath ?? tool.title, detail: string("toolSummary"), questions: tool.questions,
             fileChanges: fileChanges(isDone: false))
     }

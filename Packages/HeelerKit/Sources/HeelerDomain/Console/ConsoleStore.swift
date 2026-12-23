@@ -2288,13 +2288,14 @@ package final class ConsoleStore {
         }
         if program == .agy, !(hostProjection is RexConsoleProjection) {
             let projection = hostProjection
-            source.screen.answerAgy = { [weak self] request in
+            source.screen.answerAgy = { [weak self] request, conversation in
                 guard let self else { throw TransportError.cancelled }
                 if await self.hostPlatforms[hostID] == .nativeWindows { return .absent }
                 let info = try? await self.projection(for: hostID).processInfo(paneID: paneID)
                 let pids = info?.foregroundProcesses?.map(\.pid) ?? []
                 guard !pids.isEmpty else { return .absent }
-                let script = AgyAnswer.deliveryScript(processIDs: pids, request: request)
+                let script = AgyAnswer.deliveryScript(
+                    processIDs: pids, request: request, conversation: conversation)
                 let output: String
                 do {
                     output = try await projection.withHostServices { try await $0.runPiQuestionAnswer(script) }
@@ -2303,6 +2304,21 @@ package final class ConsoleStore {
                 }
                 return AgyAnswer.outcome(stdout: output)
             }
+        }
+        if program == .agy {
+            source.memberApprovals = .live(
+                canAnswer: hostProjection.answersAgyMembers,
+                processIDs: { [weak self] in
+                    guard let self else { throw TransportError.cancelled }
+                    if await self.hostPlatforms[hostID] == .nativeWindows {
+                        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+                    }
+                    return try await self.projection(for: hostID).agyProcessIDs(paneID: paneID)
+                },
+                run: { [weak self] script, isAnswer in
+                    guard let self else { throw TransportError.cancelled }
+                    return try await self.projection(for: hostID).runAgyMemberScript(script, isAnswer: isAnswer)
+                })
         }
         if program == .claude, hostProjection is HostConsoleProjection {
             let projection = hostProjection
@@ -2856,6 +2872,14 @@ package final class ConsoleStore {
                 throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
             }
             return try await skim(request)
+        }
+        files.scanSwarm = { [weak self] request in
+            try Task.checkCancellation()
+            guard let self else { throw TransportError.cancelled }
+            guard let scan = try await liveChatHostFiles(for: hostID).scanSwarm else {
+                throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+            }
+            return try await scan(request)
         }
         files.readHeadAndTail = { [weak self] path, headBytes, tailBytes, expectedSize in
             try Task.checkCancellation()

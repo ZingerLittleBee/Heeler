@@ -42,6 +42,7 @@ struct ChatTimelineView: UIViewControllerRepresentable {
     /// Room at the trailing edge rows end short of, for chrome floating
     /// over it; the list still runs to the edge.
     var trailingReserve: CGFloat = 0
+    var restsAtTop = false
     /// Chat's own text size; nil follows the system's.
     var textSize: DynamicTypeSize?
     var font: ChatFontOption = .system
@@ -71,6 +72,7 @@ struct ChatTimelineView: UIViewControllerRepresentable {
         controller.setJumpControlClearance(jumpControlClearance)
         controller.setArtifactControlClearance(artifactControlClearance)
         controller.setTrailingReserve(trailingReserve)
+        controller.setRestsAtTop(restsAtTop)
         controller.setPinnedPromptHeight(pinnedPromptHeight)
         controller.view.accessibilityElementsHidden = hidesFromAccessibility
         controller.apply(state)
@@ -88,6 +90,7 @@ struct ChatTimelineView: UIViewControllerRepresentable {
         controller.setJumpControlClearance(jumpControlClearance)
         controller.setArtifactControlClearance(artifactControlClearance)
         controller.setTrailingReserve(trailingReserve)
+        controller.setRestsAtTop(restsAtTop)
         controller.setPinnedPromptHeight(pinnedPromptHeight)
         controller.view.accessibilityElementsHidden = hidesFromAccessibility
         controller.apply(state)
@@ -189,12 +192,15 @@ struct ChatMessageJumpControl: View {
     var jumpTopHoldingChanged: (Bool) -> Void = { _ in }
     let jumpNext: () -> Void
     let jumpLatest: () -> Void
+    var latestOnly = false
+    var hasNew = false
 
     @State private var isHoldingPrevious = false
     @State private var lastSingleIcon = "chevron.down"
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.themeColors) private var themeColors
 
-    private var displaysPrevious: Bool { showsPrevious || isHoldingPrevious }
+    private var displaysPrevious: Bool { !latestOnly && (showsPrevious || isHoldingPrevious) }
     private var isVisible: Bool { displaysPrevious || showsLatest }
     private var showsBoth: Bool { displaysPrevious && showsLatest }
 
@@ -230,12 +236,11 @@ struct ChatMessageJumpControl: View {
                     systemImage: "chevron.down",
                     topHitPadding: showsBoth ? 0 : Self.hitInset,
                     bottomHitPadding: Self.hitInset,
-                    onTap: jumpNext,
+                    onTap: latestOnly ? jumpLatest : jumpNext,
                     onLongPress: jumpLatest
                 )
-                .accessibilityLabel("Newer message")
-                .accessibilityHint("Scrolls the Agent to the next message you sent, then back to live output")
-                .accessibilityAction(named: "Jump to Latest", jumpLatest)
+                .modifier(
+                    ChatJumpLatestAccessibility(latestOnly: latestOnly, hasNew: hasNew, jumpLatest: jumpLatest))
                 .accessibilityIdentifier("chat.jump-to-latest")
             }
             if !isVisible {
@@ -252,6 +257,20 @@ struct ChatMessageJumpControl: View {
                 .padding(Self.hitInset)
                 .allowsHitTesting(false)
         }
+        .overlay(alignment: .topTrailing) {
+            if hasNew, showsLatest {
+                Circle()
+                    .fill(Color.accentColor)
+                    .frame(width: 10, height: 10)
+                    .padding(1.5)
+                    .background(themeColors.background, in: .circle)
+                    .padding(Self.hitInset - 1.5)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: hasNew)
         .opacity(isVisible ? 1 : 0)
         .allowsHitTesting(isVisible)
         .accessibilityHidden(!isVisible)
@@ -271,6 +290,25 @@ struct ChatMessageJumpControl: View {
     /// each side.
     static var hitInset: CGFloat {
         max(0, (AgentDetailHeader.controlSize - ChatFloatingIcon.diameter) / 2)
+    }
+}
+
+private struct ChatJumpLatestAccessibility: ViewModifier {
+    let latestOnly: Bool
+    let hasNew: Bool
+    let jumpLatest: () -> Void
+
+    func body(content: Content) -> some View {
+        if latestOnly {
+            content
+                .accessibilityLabel("Jump to Latest")
+                .accessibilityValue(hasNew ? String(localized: "New messages") : "")
+        } else {
+            content
+                .accessibilityLabel("Newer message")
+                .accessibilityHint("Scrolls the Agent to the next message you sent, then back to live output")
+                .accessibilityAction(named: "Jump to Latest", jumpLatest)
+        }
     }
 }
 

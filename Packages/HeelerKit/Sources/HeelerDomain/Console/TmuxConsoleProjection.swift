@@ -1802,6 +1802,17 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
         return ClaudePermissionMode.Launch(pid: pid, facts: facts)
     }
 
+    package func agyProcessIDs(paneID: String) async throws -> [Int] {
+        guard !isAwaitingSnapshot, let pane = inventoryPane(paneID), !pane.isDead, let activeServer = server
+        else { return [] }
+        let binder = chatBinder(paneID: paneID, program: .agy, server: activeServer)
+        guard let tree = try await binder.readTerminalProcesses(of: HerdrCoreTerminalRecord(tmuxPane: pane), ask: .init()),
+            binder.agentProcess(in: tree) != nil,
+            inventoryCore == activeServer.instance.id
+        else { return [] }
+        return tree.facts.keys.compactMap { Int($0) }
+    }
+
     package func chatCandidates(paneID: String, program: ChatProgram) async throws -> ChatCandidatesAnswer {
         guard !isAwaitingSnapshot, inventory != nil else { throw TransportError.cancelled }
         guard let pane = inventoryPane(paneID), !pane.isDead, let activeServer = server else {
@@ -2004,6 +2015,9 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
         }
         files.skimTranscript = { request in
             try await session.withTransport { $0.hostServices }.skimTranscript(request)
+        }
+        files.scanSwarm = { request in
+            try await session.withTransport { $0.hostServices }.scanSwarm(request)
         }
         files.readHeadAndTail = { path, headBytes, tailBytes, expectedSize in
             try await session.withTransport { $0.hostServices }.readHostFileHeadAndTailResult(

@@ -86,8 +86,9 @@ package enum AgyAnswer {
         return text.isEmpty ? nil : text
     }
 
-    package static func deliveryScript(processIDs: [Int], request: Request) -> Data {
+    package static func deliveryScript(processIDs: [Int], request: Request, conversation: String? = nil) -> Data {
         var object: [String: Any] = ["pids": processIDs]
+        object["conversation"] = conversation
         switch request {
         case .questions(let questions):
             object["questions"] = questions.map { question in
@@ -102,11 +103,22 @@ package enum AgyAnswer {
             object["file"] = path
             object["allow"] = allow
         }
-        let json = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
+        return script(running: python, request: object)
+    }
+
+    static func script(running body: String, request: [String: Any]) -> Data {
+        let json = (try? JSONSerialization.data(withJSONObject: request, options: [.sortedKeys])) ?? Data("{}".utf8)
         let script = """
             command -v python3 >/dev/null 2>&1 || { echo HEELER_AGY_ABSENT; exit 0; }
+            if [ "$(command -v python3)" = /usr/bin/python3 ] && [ "$(uname -s)" = Darwin ] &&
+                ! xcode-select -p >/dev/null 2>&1; then
+                echo HEELER_AGY_ABSENT
+                exit 0
+            fi
             HEELER_AGY_REQUEST='\(json.base64EncodedString())' exec python3 - <<'HEELER_AGY'
-            \(python)
+            \(prelude)
+
+            \(body)
             HEELER_AGY
 
             """
@@ -121,7 +133,7 @@ package enum AgyAnswer {
         return .absent
     }
 
-    private static let python = #"""
+    private static let prelude = #"""
         import base64, json, os, sys, urllib.error, urllib.request
 
         def done(word):
@@ -141,6 +153,23 @@ package enum AgyAnswer {
             with opener.open(request, timeout=2) as response:
                 return json.load(response)
 
+        def daemons(pids):
+            folder = os.path.expanduser("~/.gemini/antigravity-cli/daemon")
+            found = []
+            for name in os.listdir(folder):
+                if not (name.startswith("cli_") and name.endswith(".json")):
+                    continue
+                try:
+                    with open(os.path.join(folder, name)) as handle:
+                        daemon = json.load(handle)
+                except Exception:
+                    continue
+                if isinstance(daemon, dict) and type(daemon.get("pid")) is int and daemon["pid"] in pids:
+                    found.append(daemon)
+            return found
+        """#
+
+    private static let python = #"""
         def interaction(wanted, asked):
             if "allow" in wanted:
                 resource = asked.get("permission", {}).get("resource", {})
@@ -171,20 +200,13 @@ package enum AgyAnswer {
 
         try:
             wanted = json.loads(base64.b64decode(os.environ["HEELER_AGY_REQUEST"]))
-            folder = os.path.expanduser("~/.gemini/antigravity-cli/daemon")
+            conversation = wanted.get("conversation")
             matches = []
-            for name in os.listdir(folder):
-                if not (name.startswith("cli_") and name.endswith(".json")):
-                    continue
-                try:
-                    with open(os.path.join(folder, name)) as handle:
-                        daemon = json.load(handle)
-                except Exception:
-                    continue
-                if not isinstance(daemon, dict) or type(daemon.get("pid")) is not int or daemon["pid"] not in wanted["pids"]:
-                    continue
+            for daemon in daemons(wanted["pids"]):
                 summaries = call(daemon, "GetAllCascadeTrajectories", {}).get("trajectorySummaries", {})
                 for cascade, summary in summaries.items():
+                    if conversation and cascade != conversation:
+                        continue
                     offset = max(0, summary.get("stepCount", 0) - 10)
                     steps = call(daemon, "GetCascadeTrajectorySteps",
                                  {"cascadeId": cascade, "stepOffset": offset}).get("steps", [])

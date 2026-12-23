@@ -19,7 +19,7 @@ import HeelerCore
 /// ended, so turns record when they started only, and Chat shows no time
 /// worked rather than one that leaves out the reply.
 package struct AgyTranscriptReducer: ChatTranscriptReducer {
-    package static let revision = 13
+    package static let revision = 14
 
     private var steps: [UInt64: AgyStep] = [:]
     private var orderedSteps: [AgyStep] = []
@@ -316,6 +316,7 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
         var calls: [Int] = []
         /// The latest step it holds.
         var lastStep: AgyStep?
+        var swarm = ChatTurnSwarm()
 
         var hasSteps: Bool { lastStep != nil }
         var hasSettled: Bool { hasReply || isParkedOnSwarmWait }
@@ -348,6 +349,8 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
         var stepCallHistory: [Int: (previous: ChatStepList?, applied: ChatStepList?)] = [:]
         /// The steps read so far, for a step agy wrote twice.
         var seenSteps: Set<Int> = []
+        var boardSteps: Set<Int> = []
+        var openBoardNotice: String?
 
         init(activity: ChatAgentActivity, windowStart: UInt64 = 0) {
             self.activity = activity
@@ -402,6 +405,10 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
                 // agy writes nothing on Esc, so a turn Stop just ended reads
                 // as still open.
                 transcript.openTurnBackgroundCommands = open.calls.compactMap { calls[$0].backgroundCommand }
+                recordSwarm(of: open)
+            }
+            if !transcript.hasSwarmActivity {
+                for index in transcript.turns.indices { transcript.turns[index].swarm = nil }
             }
             resolveTools()
             return transcript
@@ -423,6 +430,8 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
             let images = step.media.filter { $0.mimeType?.hasPrefix("image/") == true }.count
             let isPromptCut = (step.isTruncated || step.isContentShortened) && request?.isComplete != true
             open = OpenTurn(turn: nil, isAboveWindow: false, startedAt: step.createdAt, isCompact: text == "/compact")
+            open?.swarm.isPrompt = true
+            open?.swarm.heading = ChatTurnSwarm.promptHeading(in: text)
             let id = Self.id(step)
             if text.isEmpty && images == 0 {
                 place(
@@ -474,11 +483,19 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
                         id: ChatEntryID("agy:\(last.stepIndex ?? 0):interrupted"), sourceOffset: last.offset,
                         content: .notice(ChatNotice(kind: .interrupted, title: String(localized: "Interrupted")))))
             }
+            recordSwarm(of: turn)
             if let index = turn.turn {
                 transcript.turns[index].ending = ending
             } else if turn.isAboveWindow, turn.hasSteps, transcript.precedingTurnEnd == nil {
                 transcript.precedingTurnEnd = ChatTurnEnd(ending: ending)
             }
+        }
+
+        private mutating func recordSwarm(of turn: OpenTurn) {
+            guard let index = turn.turn else { return }
+            var swarm = turn.swarm
+            swarm.isParked = turn.isParkedOnSwarmWait && !turn.hasReply
+            transcript.turns[index].swarm = swarm == ChatTurnSwarm() ? nil : swarm
         }
 
         // MARK: Agent steps
@@ -504,7 +521,7 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
                 place(.reasoning(ChatReasoning(text: shownThinking)), id: Self.id(step, "thinking"), step)
             }
             if let text = step.content, !text.isEmpty {
-                let shownText = isContentCut ? Self.truncatedMarkdown(text) : text
+                let shownText = isContentCut ? Self.truncatedMarkdown(text) : withoutOpenBoardNotice(text, in: step)
                 place(.assistant(ChatAssistantMessage(text: shownText)), id: Self.id(step, "text"), step)
                 if isContentCut {
                     place(
@@ -538,7 +555,8 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
                 }
                 let entryID = Self.id(step, "tool:\(position)")
                 let index = calls.count
-                let agyCall = AgyToolCall(entryID: entryID, call: call, offset: step.offset, createdAt: step.createdAt)
+                var agyCall = AgyToolCall(entryID: entryID, call: call, offset: step.offset, createdAt: step.createdAt)
+                agyCall.readsSavedBoard = agyCall.savedOutputStep.map { boardSteps.contains($0) } ?? false
                 calls.append(agyCall)
                 if let parsed = agyCall.parsedSteps {
                     let previous = transcript.steps
@@ -553,6 +571,11 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
             }
             open?.hasReply = step.calls.isEmpty
             open?.isParkedOnSwarmWait = false
+        }
+
+        private func withoutOpenBoardNotice(_ text: String, in step: AgyStep) -> String {
+            guard let openBoardNotice, step.calls.isEmpty, !step.isPlannerError else { return text }
+            return AgyToolCall.dropping(notice: openBoardNotice, endingReply: text)
         }
 
         private mutating func readResult(_ step: AgyStep) {
@@ -648,6 +671,13 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
                 readManageTask(callIndex: index, result: step)
             case "swarm_wait":
                 open?.isParkedOnSwarmWait = true
+            case "swarm":
+                openBoardNotice = calls[index].openBoardNotice ?? openBoardNotice
+                if let member = calls[index].addedMember { open?.swarm.added.append(member) }
+            case "post_message":
+                if let post = calls[index].boardPost { open?.swarm.posts.append(post) }
+            case "read_board":
+                if let stepIndex = step.stepIndex { boardSteps.insert(stepIndex) }
             default:
                 break
             }
@@ -878,6 +908,7 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
                         close(open, ending: .completed, interruptedNotice: false)
                         self.open = OpenTurn(
                             turn: nil, isAboveWindow: false, startedAt: step.createdAt, isCompact: false)
+                        self.open?.swarm.isWake = true
                     }
                 }
                 // Messages from other agents and reminders are the agent's
@@ -1166,6 +1197,7 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
         /// Appends an entry; the open turn's first entry starts it.
         private mutating func place(_ content: ChatEntry.Content, id: ChatEntryID, _ step: AgyStep) {
             transcript.entries.append(ChatEntry(id: id, sourceOffset: step.offset, content: content))
+            transcript.entryDates[id] = step.createdAt
             guard var open, open.turn == nil, !open.isAboveWindow else { return }
             open.turn = transcript.turns.count
             transcript.turns.append(ChatTurn(firstEntryID: id, startedAt: open.startedAt ?? step.createdAt))

@@ -1,485 +1,783 @@
 import Foundation
 import HeelerCore
 
-/// Follows SFTP side files of an Antigravity CLI native Swarm
-/// (`brain/<id>/.system_generated/swarm/members.json`, `board.jsonl`,
-/// optional `view.json`, and each member's compact `transcript.jsonl`)
-/// within bounded per-poll byte budgets.
 package struct AgySwarmFollower: Sendable {
     package struct Limits: Sendable, Equatable {
-        package var boardFollower = WorkflowJournalFollower.Limits(
-            lineCap: 64 << 10, prefixCap: 8 << 10, maximumBytes: 8 << 20)
-        package var memberFollower = WorkflowJournalFollower.Limits(
-            lineCap: 256 << 10, prefixCap: 16 << 10, maximumBytes: 16 << 20)
-        package var rosterMaxBytes = 256 << 10
-        package var boardBudget = 256 << 10
-        package var memberBudget = 128 << 10
-        package var memberCallBudget = 256 << 10
-        package var membersPerCall = 4
-        package var unhintedRosterCheckInterval: TimeInterval = 30
-        package var hintedMissingInterval: TimeInterval = 1
-        package var unchangedSideFileInterval: TimeInterval = 2
-        package var viewCheckInterval: TimeInterval = 3
-        package var backoff: [TimeInterval] = [2, 4, 8, 16, 30]
+        package var firstPage = 256 << 10
+        package var page = 1 << 20
+        package var smallestPage = 64 << 10
+        package var memberTail = 64 << 10
+        package var wideMemberTail = 128 << 10
+        package var tailMembers = 8
+        package var tailBytes = 512 << 10
+        package var waitingInterval: TimeInterval = 10
+        package var failureGrace: TimeInterval = 60
+        package var scanRetryInterval: TimeInterval = 60
+        package var scanFailuresBeforeTails = 2
+        package var maximumPasses = 96
 
-        package init(
-            boardFollower: WorkflowJournalFollower.Limits = WorkflowJournalFollower.Limits(
-                lineCap: 64 << 10, prefixCap: 8 << 10, maximumBytes: 8 << 20),
-            memberFollower: WorkflowJournalFollower.Limits = WorkflowJournalFollower.Limits(
-                lineCap: 256 << 10, prefixCap: 16 << 10, maximumBytes: 16 << 20),
-            rosterMaxBytes: Int = 256 << 10,
-            boardBudget: Int = 256 << 10,
-            memberBudget: Int = 128 << 10,
-            memberCallBudget: Int = 256 << 10,
-            membersPerCall: Int = 4,
-            unhintedRosterCheckInterval: TimeInterval = 30,
-            hintedMissingInterval: TimeInterval = 1,
-            unchangedSideFileInterval: TimeInterval = 2,
-            viewCheckInterval: TimeInterval = 3,
-            backoff: [TimeInterval] = [2, 4, 8, 16, 30]
-        ) {
-            self.boardFollower = boardFollower
-            self.memberFollower = memberFollower
-            self.rosterMaxBytes = rosterMaxBytes
-            self.boardBudget = boardBudget
-            self.memberBudget = memberBudget
-            self.memberCallBudget = memberCallBudget
-            self.membersPerCall = membersPerCall
-            self.unhintedRosterCheckInterval = unhintedRosterCheckInterval
-            self.hintedMissingInterval = hintedMissingInterval
-            self.unchangedSideFileInterval = unchangedSideFileInterval
-            self.viewCheckInterval = viewCheckInterval
-            self.backoff = backoff
+        package init() {}
+    }
+
+    private enum Slot: Sendable {
+        case roster
+        case board
+        case olderBoard
+        case events
+        case olderEvents
+        case own
+        case member(String)
+        case compactProbe(String)
+    }
+
+    private struct RosterMark: Sendable {
+        var size: UInt64
+        var modified: UInt32?
+        var fingerprint: String?
+    }
+
+    private struct Trouble: Sendable {
+        var since: Date
+        var last: Date
+        var isPermanent: Bool
+    }
+
+    private struct Scanned {
+        var progressed = false
+        var trouble: Bool?
+
+        mutating func note(isPermanent: Bool) {
+            trouble = trouble == true || isPermanent
         }
     }
 
-    private struct StatFingerprint: Equatable, Sendable {
-        var path: String
-        var size: UInt64?
-        var modificationTime: UInt32?
+    private enum Fault: Error {
+        case tooLarge
+        case unreadable
     }
 
-    private enum MemberFollower: Sendable {
-        case compact(WorkflowJournalFollower)
-        case full(TranscriptFollower)
-
-        var modificationTime: UInt32? {
-            switch self {
-            case .compact(let follower): follower.modificationTime
-            case .full(let follower): follower.modificationTime
-            }
-        }
-
-        var isCaughtUp: Bool {
-            switch self {
-            case .compact(let follower): follower.isCaughtUp
-            case .full(let follower): !follower.hasUnreadRecords
-            }
-        }
+    private enum Feed {
+        case board
+        case events
     }
 
-    private struct FollowedMember: Sendable {
-        let conversationID: String
-        let compactPath: String
-        var fullPath: String?
-        var follower: MemberFollower
-        var transcript = AgySwarmMemberTranscript()
-        var lastLook = 0
-        var failures = 0
-        var nextLook: Date?
-        var isUnreadable = false
-        var hasCaughtUpOnce = false
+    private enum Outcome {
+        case done
+        case stopped
+        case failed(isPermanent: Bool)
     }
 
-    private var trackedRoot: String?
-    private var trackedCoordinatorID: String?
-    private var roster: AgySwarmParser.RawRoster?
-    private var settledRosterStat: StatFingerprint?
-    private var rosterFailures = 0
-    private var nextRosterLook: Date?
-    private var sawSwarmHint = false
-    private var boardFollower: WorkflowJournalFollower?
-    private var rawBoardLines: [AgySwarmParser.RawBoardLine] = []
-    private var boardGeneration = 0
-    private var compiledBoard: AgySwarmParser.CompiledBoardHistory?
-    private var compiledBoardGeneration = -1
-    private var compiledLineCount = -1
-    private var compiledRosterNames: [String] = []
-    private var boardRevision = 0
-    private var boardFailures = 0
-    private var nextBoardLook: Date?
-    private var boardIsUnreadable = false
-    private var overview: AgySwarmSnapshot.NarratorOverview?
-    private var settledViewStat: StatFingerprint?
-    private var nextViewLook: Date?
-    private var members: [String: FollowedMember] = [:]
-    private var pollCount = 0
-    private var lastPollDate: Date?
+    private struct Piece {
+        var lines: [ChatLine]
+        var first: UInt64
+        var cursor: AgySwarmRecord.Cursor
+        var isWhole: Bool
+        var hasLater: Bool
+        var bytes: Int
+    }
+
+    private static let shortestSkew: TimeInterval = 5
+    private static let longestLine = 8 << 20
+    private static let readChunk = 256 << 10
+
+    private var record: AgySwarmRecord?
+    private var rosterMark: RosterMark?
+    private var pageScale = 0
+    private var scanFailures = 0
+    private var nextScanAt: Date?
+    private var trouble: Trouble?
+    private var lastReadAt: Date?
+    private var lastLookAt: Date?
+    private var answered: AgySwarmEvidence?
+    private var clockSkew: TimeInterval = 0
+    package private(set) var hintedMembers: Set<String> = []
 
     package init() {}
 
-    package mutating func reset() {
-        trackedRoot = nil
-        trackedCoordinatorID = nil
-        roster = nil
-        settledRosterStat = nil
-        rosterFailures = 0
-        nextRosterLook = nil
-        sawSwarmHint = false
-        boardFollower = nil
-        rawBoardLines = []
-        boardGeneration = 0
-        compiledBoard = nil
-        compiledBoardGeneration = -1
-        compiledLineCount = -1
-        compiledRosterNames = []
-        boardRevision = 0
-        boardFailures = 0
-        nextBoardLook = nil
-        boardIsUnreadable = false
-        overview = nil
-        settledViewStat = nil
-        nextViewLook = nil
-        members = [:]
-        pollCount = 0
-        lastPollDate = nil
-    }
+    var isFailing: Bool { trouble != nil }
 
-    package mutating func poll(
-        root: String,
-        coordinatorID rawCoordinatorID: String,
-        hasSwarmHint: Bool,
-        files: ChatHostFiles,
-        limits: Limits = Limits(),
-        at date: Date,
-        isCancellation: (any Error) -> Bool
-    ) async -> AgySwarmSnapshot? {
-        guard let coordinatorID = ConversationReference.canonicalUUID(rawCoordinatorID) else {
-            reset()
+    package mutating func look(
+        root: String, coordinatorID rawCoordinatorID: String, files: ChatHostFiles, limits: Limits = Limits(),
+        now: @Sendable () -> Date, isCancellation: (any Error) -> Bool
+    ) async -> AgySwarmEvidence? {
+        guard let coordinatorID = ConversationReference.canonicalUUID(rawCoordinatorID),
+            let directory = Self.swarmDirectory(in: root, coordinatorID: coordinatorID)
+        else {
+            self = AgySwarmFollower()
             return nil
         }
-        if trackedRoot != root || trackedCoordinatorID != coordinatorID {
-            reset()
-            trackedRoot = root
-            trackedCoordinatorID = coordinatorID
+        if record?.root != root || record?.coordinatorID != coordinatorID {
+            self = AgySwarmFollower()
+            record = AgySwarmRecord(root: root, coordinatorID: coordinatorID)
         }
-        if hasSwarmHint, !sawSwarmHint {
-            sawSwarmHint = true
-            if roster == nil, rosterFailures == 0 {
-                nextRosterLook = nil
+        let start = now()
+        let outcome: Outcome
+        do {
+            if record?.hasRoster != true {
+                guard try await files.status(RemoteFilePath.join(directory, "members.json")) != nil else {
+                    trouble = nil
+                    return nil
+                }
             }
-        }
-
-        guard let swarmDir = Self.swarmDirectory(in: root, coordinatorID: coordinatorID) else {
-            return snapshot(isLive: true, at: date)
-        }
-        let membersPath = RemoteFilePath.join(swarmDir, "members.json")
-        guard RemoteFilePath.isAcceptable(membersPath) else {
-            return snapshot(isLive: true, at: date)
-        }
-
-        let clockAdvanced = lastPollDate.map { date > $0 } ?? false
-        lastPollDate = date
-        pollCount += 1
-
-        // 1. Read or refresh `members.json`.
-        if nextRosterLook.map({ date >= $0 }) ?? true {
-            let ok = await pollRoster(
-                atPath: membersPath, hasSwarmHint: sawSwarmHint, clockAdvanced: clockAdvanced,
-                files: files, limits: limits, at: date,
+            outcome = try await read(
+                directory: directory, files: files, limits: limits, start: start, now: now,
                 isCancellation: isCancellation)
-            if !ok { return snapshot(isLive: true, at: date) }
+        } catch {
+            if isCancellation(error) { return nil }
+            outcome = .failed(isPermanent: Self.isRefusal(error))
         }
-
-        guard let roster else { return nil }
-
-        // 2. Follow `board.jsonl`.
-        let boardPath = RemoteFilePath.join(swarmDir, "board.jsonl")
-        if RemoteFilePath.isAcceptable(boardPath), !boardIsUnreadable,
-            nextBoardLook.map({ date >= $0 }) ?? true
-        {
-            if boardFollower?.path != boardPath {
-                boardFollower = WorkflowJournalFollower(path: boardPath, limits: limits.boardFollower)
-                rawBoardLines = []
-                boardGeneration &+= 1
-            }
-            if var follower = boardFollower {
-                do {
-                    let change = try await follower.poll(files, budget: limits.boardBudget)
-                    boardFollower = follower
-                    switch change {
-                    case .unchanged, .missing:
-                        boardFailures = 0
-                        nextBoardLook = nil
-                    case .appended(let lines):
-                        rawBoardLines.append(contentsOf: lines.compactMap(AgySwarmParser.parseBoardLine))
-                        boardFailures = 0
-                        nextBoardLook = nil
-                    case .restarted(let lines):
-                        rawBoardLines = lines.compactMap(AgySwarmParser.parseBoardLine)
-                        boardGeneration &+= 1
-                        boardFailures = 0
-                        nextBoardLook = nil
-                    case .tooLarge:
-                        boardIsUnreadable = true
-                    }
-                } catch {
-                    if isCancellation(error) { return snapshot(isLive: true, at: date) }
-                    if case .hostFileUnreadable? = error as? TransportError {
-                        boardIsUnreadable = true
-                    } else {
-                        Self.backOff(
-                            failures: &boardFailures, nextLook: &nextBoardLook, delays: limits.backoff, at: date)
-                    }
-                }
-            }
+        let end = now()
+        lastLookAt = start
+        switch outcome {
+        case .done:
+            trouble = nil
+            lastReadAt = end
+            record?.noteFinalReads(since: start)
+        case .stopped:
+            return nil
+        case .failed(let isPermanent):
+            note(isPermanent: isPermanent, at: end, grace: limits.failureGrace)
         }
-
-        // 3. Reconcile and round-robin member compact transcripts.
-        syncMemberFollowers(roster: roster, in: root, limits: limits)
-        let dueMembers = members
-            .filter { name, followed in
-                guard !followed.isUnreadable, followed.nextLook.map({ date >= $0 }) ?? true else { return false }
-                let isKilled = roster.members[name]?.isKilled == true
-                return !isKilled || !followed.hasCaughtUpOnce
-            }
-            .sorted { lhs, rhs in
-                let lhsRole = AgySwarmParser.isRoleWorkerName(lhs.key) ? 1 : 0
-                let rhsRole = AgySwarmParser.isRoleWorkerName(rhs.key) ? 1 : 0
-                if lhs.value.lastLook != rhs.value.lastLook {
-                    return lhs.value.lastLook < rhs.value.lastLook
-                }
-                if lhsRole != rhsRole { return lhsRole < rhsRole }
-                return lhs.key < rhs.key
-            }
-            .prefix(limits.membersPerCall)
-
-        var budget = limits.memberCallBudget
-        for (name, var followed) in dueMembers where budget > 0 {
-            followed.lastLook = pollCount
-            do {
-                var wasUnchanged = false
-                switch followed.follower {
-                case .compact(var compact):
-                    let before = compact.readOffset
-                    let change = try await compact.poll(files, budget: min(budget, limits.memberBudget))
-                    let consumed = compact.readOffset >= before ? compact.readOffset - before : compact.readOffset
-                    budget -= Int(min(UInt64(budget), consumed))
-                    followed.follower = .compact(compact)
-                    switch change {
-                    case .unchanged:
-                        wasUnchanged = true
-                    case .appended(let lines):
-                        followed.transcript.apply(lines)
-                    case .restarted(let lines):
-                        followed.transcript = AgySwarmMemberTranscript()
-                        followed.transcript.apply(lines)
-                    case .missing:
-                        var openedFull = false
-                        if let fullPath = followed.fullPath, budget > 0 {
-                            var full = TranscriptFollower(
-                                path: fullPath, limits: Self.fullFollowerLimits(from: limits))
-                            do {
-                                if let lines = try await full.open(files) {
-                                    let readBytes = full.windowStart.map {
-                                        full.readOffset >= $0 ? full.readOffset - $0 : 0
-                                    } ?? min(full.readOffset, UInt64(full.limits.tailWindow))
-                                    budget -= Int(min(UInt64(budget), readBytes))
-                                    followed.follower = .full(full)
-                                    followed.transcript = AgySwarmMemberTranscript()
-                                    followed.transcript.apply(lines)
-                                    followed.hasCaughtUpOnce = false
-                                    wasUnchanged = lines.isEmpty
-                                    openedFull = true
-                                }
-                            } catch {
-                                if isCancellation(error) { return snapshot(isLive: true, at: date) }
-                            }
-                        }
-                        if !openedFull {
-                            Self.backOff(
-                                failures: &followed.failures, nextLook: &followed.nextLook,
-                                delays: limits.backoff, at: date)
-                            members[name] = followed
-                            continue
-                        }
-                    case .tooLarge:
-                        followed.isUnreadable = true
-                    }
-                case .full(var full):
-                    var compact = WorkflowJournalFollower(path: followed.compactPath, limits: limits.memberFollower)
-                    let compactChange = try await compact.poll(files, budget: min(budget, limits.memberBudget))
-                    budget -= Int(min(UInt64(budget), compact.readOffset))
-                    if compactChange != .missing, compactChange != .unchanged || compact.knownSize != 0 {
-                        followed.follower = .compact(compact)
-                        followed.hasCaughtUpOnce = false
-                        switch compactChange {
-                        case .unchanged:
-                            followed.transcript = AgySwarmMemberTranscript()
-                            wasUnchanged = true
-                        case .appended(let lines), .restarted(let lines):
-                            followed.transcript = AgySwarmMemberTranscript()
-                            followed.transcript.apply(lines)
-                        case .tooLarge:
-                            followed.isUnreadable = true
-                        case .missing:
-                            break
-                        }
-                    } else {
-                        let before = full.readOffset
-                        do {
-                            let fullChange = try await full.poll(files)
-                            let consumed = full.readOffset >= before
-                                ? full.readOffset - before
-                                : UInt64(full.limits.tailWindow)
-                            budget -= Int(min(UInt64(budget), consumed))
-                            switch fullChange {
-                            case .unchanged:
-                                followed.follower = .full(full)
-                                wasUnchanged = true
-                            case .appended(let lines):
-                                followed.follower = .full(full)
-                                followed.transcript.apply(lines)
-                            case .reset(let lines, _), .skippedAhead(let lines):
-                                followed.follower = .full(full)
-                                followed.transcript = AgySwarmMemberTranscript()
-                                followed.transcript.apply(lines)
-                            case .missing:
-                                followed.follower = .compact(
-                                    WorkflowJournalFollower(
-                                        path: followed.compactPath, limits: limits.memberFollower))
-                                Self.backOff(
-                                    failures: &followed.failures, nextLook: &followed.nextLook,
-                                    delays: limits.backoff, at: date)
-                                members[name] = followed
-                                continue
-                            }
-                        } catch {
-                            if isCancellation(error) { return snapshot(isLive: true, at: date) }
-                            followed.follower = .compact(
-                                WorkflowJournalFollower(
-                                    path: followed.compactPath, limits: limits.memberFollower))
-                            Self.backOff(
-                                failures: &followed.failures, nextLook: &followed.nextLook,
-                                delays: limits.backoff, at: date)
-                            members[name] = followed
-                            continue
-                        }
-                    }
-                }
-                followed.failures = 0
-                if wasUnchanged, followed.hasCaughtUpOnce, clockAdvanced {
-                    followed.nextLook = date.addingTimeInterval(limits.unchangedSideFileInterval)
-                } else {
-                    followed.nextLook = nil
-                }
-                followed.transcript.modificationDate = followed.follower.modificationTime.map {
-                    Date(timeIntervalSince1970: TimeInterval($0))
-                }
-                if followed.follower.isCaughtUp {
-                    followed.hasCaughtUpOnce = true
-                }
-            } catch {
-                if isCancellation(error) { return snapshot(isLive: true, at: date) }
-                if case .hostFileUnreadable? = error as? TransportError {
-                    followed.isUnreadable = true
-                } else {
-                    Self.backOff(
-                        failures: &followed.failures, nextLook: &followed.nextLook, delays: limits.backoff, at: date)
-                }
-            }
-            members[name] = followed
-        }
-
-        // 4. Optional Narrator Overview (`view.json`).
-        if nextViewLook.map({ date >= $0 }) ?? true {
-            await pollOverview(
-                swarmDir: swarmDir, root: root, roster: roster, files: files, limits: limits, at: date,
-                isCancellation: isCancellation)
-        }
-
-        refreshCompiledBoard(roster: roster)
-        return snapshot(isLive: true, at: date)
+        return answer(at: end, grace: limits.failureGrace)
     }
 
-    private mutating func refreshCompiledBoard(roster: AgySwarmParser.RawRoster) {
-        let sortedNames = roster.members.keys.sorted()
-        if let existing = compiledBoard,
-            compiledBoardGeneration == boardGeneration,
-            compiledRosterNames == sortedNames
-        {
-            if compiledLineCount == rawBoardLines.count {
+    private mutating func answer(at date: Date, grace: TimeInterval) -> AgySwarmEvidence? {
+        let reading = self.reading(at: date, grace: grace)
+        guard var record else { return nil }
+        guard record.isPresentable else {
+            if var last = answered {
+                last.reading = reading
+                return last
+            }
+            guard case .failed = reading else { return nil }
+            return AgySwarmEvidence(swarmID: record.coordinatorID, reading: reading, clockSkew: clockSkew)
+        }
+        let evidence = record.evidence(reading: reading, clockSkew: clockSkew)
+        hintedMembers = record.membersAwaitingApproval()
+        self.record = record
+        answered = evidence
+        return evidence
+    }
+
+    private func reading(at date: Date, grace: TimeInterval) -> AgySwarmEvidence.Reading {
+        let lastRead = lastReadAt.map { $0.addingTimeInterval(clockSkew) }
+        if let trouble, trouble.isPermanent || date.timeIntervalSince(trouble.since) >= grace {
+            return .failed(lastReadAt: lastRead)
+        }
+        return lastReadAt == nil ? .waiting : .current
+    }
+
+    private mutating func note(isPermanent: Bool, at date: Date, grace: TimeInterval) {
+        if var known = trouble, date.timeIntervalSince(known.last) < grace {
+            known.last = date
+            known.isPermanent = isPermanent
+            trouble = known
+        } else {
+            trouble = Trouble(since: date, last: date, isPermanent: isPermanent)
+        }
+    }
+
+    private mutating func noteHostTime(from low: TimeInterval, to high: TimeInterval) {
+        guard clockSkew < low - Self.shortestSkew || clockSkew > high + Self.shortestSkew else { return }
+        let isNarrow = high - low <= 2 * Self.shortestSkew
+        let next = isNarrow ? (low + high) / 2 : clockSkew < low ? low : high
+        clockSkew = abs(next) < Self.shortestSkew ? 0 : next.rounded()
+    }
+
+    private mutating func read(
+        directory: String, files: ChatHostFiles, limits: Limits, start: Date, now: @Sendable () -> Date,
+        isCancellation: (any Error) -> Bool
+    ) async throws -> Outcome {
+        if let scan = files.scanSwarm, nextScanAt.map({ start >= $0 }) ?? true {
+            do {
+                let outcome = try await scanAll(scan, directory: directory, limits: limits, now: now)
+                scanFailures = 0
+                nextScanAt = nil
+                return outcome
+            } catch {
+                if isCancellation(error) { return .stopped }
+                switch error {
+                case TransportError.hostFeatureUnavailable:
+                    break
+                case TransportError.hostFileTimedOut:
+                    pageScale = min(pageScale + 1, 2)
+                    scanFailures += 1
+                    guard scanFailures > limits.scanFailuresBeforeTails else { return .failed(isPermanent: false) }
+                    nextScanAt = now().addingTimeInterval(limits.scanRetryInterval)
+                case is HostSwarmScan.Failure:
+                    scanFailures += 1
+                    if scanFailures > limits.scanFailuresBeforeTails {
+                        nextScanAt = now().addingTimeInterval(limits.scanRetryInterval)
+                    }
+                default:
+                    return .failed(isPermanent: false)
+                }
+            }
+        }
+        return try await tailAll(
+            directory: directory, files: files, limits: limits, now: now, isCancellation: isCancellation)
+    }
+
+    private mutating func scanAll(
+        _ scan: @Sendable (HostSwarmScan.Request) async throws -> HostSwarmScan.Page, directory: String,
+        limits: Limits, now: @Sendable () -> Date
+    ) async throws -> Outcome {
+        var trouble: Bool?
+        var isFirst = true
+        var pending: [String] = []
+        for _ in 0..<limits.maximumPasses {
+            guard let record else { return .stopped }
+            if isFirst { pending = record.followed().map(\.id) }
+            let slots = self.slots(in: record, isFirst: isFirst, pending: &pending)
+            guard !slots.isEmpty else { break }
+            let entries = slots.compactMap { entry(for: $0, in: record, directory: directory, limits: limits) }
+            guard entries.count == slots.count else { return .failed(isPermanent: true) }
+            let sent = now()
+            let page = try await scan(HostSwarmScan.Request(entries: entries))
+            let received = now()
+            noteHostTime(
+                from: page.hostTime.timeIntervalSince(received), to: page.hostTime.timeIntervalSince(sent) + 1)
+            let result = apply(page, to: slots, at: received)
+            if let refused = result.trouble { trouble = trouble == true || refused }
+            guard result.progressed || !pending.isEmpty else { break }
+            isFirst = false
+        }
+        if let trouble { return .failed(isPermanent: trouble) }
+        return .done
+    }
+
+    private func slots(in record: AgySwarmRecord, isFirst: Bool, pending: inout [String]) -> [Slot] {
+        var slots: [Slot] = []
+        if isFirst {
+            slots = [.roster, .board, .events, .own]
+        } else {
+            if record.board.hasLater || !record.board.isRead { slots.append(.board) }
+            if record.events.hasLater || !record.events.isRead { slots.append(.events) }
+            if record.own?.needsReading == true { slots.append(.own) }
+        }
+        if record.board.isRead, record.board.hasEarlier { slots.append(.olderBoard) }
+        if record.events.isRead, record.events.hasEarlier { slots.append(.olderEvents) }
+        if !isFirst {
+            let unread = record.followed().map(\.id).filter { record.transcripts[$0]?.needsReading == true }
+            for id in unread where !pending.contains(id) { pending.append(id) }
+        }
+        let batch = pending.prefix(HostSwarmScan.maximumMembers)
+        pending.removeFirst(batch.count)
+        for id in batch {
+            slots.append(.member(id))
+            if record.transcripts[id]?.usesFull == true { slots.append(.compactProbe(id)) }
+        }
+        return slots
+    }
+
+    private func entry(
+        for slot: Slot, in record: AgySwarmRecord, directory: String, limits: Limits
+    ) -> HostSwarmScan.Entry? {
+        let page = max(limits.page >> (2 * pageScale), limits.smallestPage)
+        let firstPage = max(limits.firstPage >> (2 * pageScale), limits.smallestPage)
+        let boardPath = RemoteFilePath.join(directory, "board.jsonl")
+        let eventsPath = AgySwarmFollower.fullTranscriptPath(in: record.root, conversationID: record.coordinatorID)
+        switch slot {
+        case .roster:
+            return .roster(
+                path: RemoteFilePath.join(directory, "members.json"), size: rosterMark?.size ?? 0,
+                modified: rosterMark?.modified, fingerprint: rosterMark?.fingerprint)
+        case .board:
+            return .board(
+                path: boardPath, cursor: record.board.cursor, limit: record.board.cursor == nil ? firstPage : page,
+                textCap: HostSwarmScan.lineCap)
+        case .olderBoard:
+            return .olderBoard(
+                path: boardPath, end: record.board.first, limit: page,
+                textCap: record.isTextHeavy ? AgySwarmRecord.cutText : HostSwarmScan.lineCap)
+        case .events:
+            return eventsPath.map { .events(path: $0, cursor: record.events.cursor, limit: firstPage) }
+        case .olderEvents:
+            return eventsPath.map { .olderEvents(path: $0, end: record.events.first, limit: page) }
+        case .own:
+            return record.own.map { .member(path: $0.path, cursor: $0.nextCursor, isCoordinator: true) }
+        case .member(let id):
+            return record.transcripts[id].map {
+                .member(path: $0.path, cursor: $0.nextCursor, isCoordinator: false)
+            }
+        case .compactProbe(let id):
+            return record.transcripts[id].map { .member(path: $0.compactPath, cursor: nil, isCoordinator: false) }
+        }
+    }
+
+    private mutating func apply(_ page: HostSwarmScan.Page, to slots: [Slot], at date: Date) -> Scanned {
+        var result = Scanned()
+        guard var record else { return result }
+        let decoder = JSONDecoder()
+        let boardStart = record.board.first
+        let eventsStart = record.events.first
+        for (index, slot) in slots.enumerated() {
+            let answer = page.answers[index]
+            switch slot {
+            case .roster:
+                switch answer {
+                case .roster(let roster)?:
+                    let isSettled = roster.modified.map { Int64($0) + 2 <= Int64(page.hostTime.timeIntervalSince1970) }
+                    if let data = roster.data {
+                        guard let raw = AgySwarmParser.parseRoster(data) else {
+                            result.note(isPermanent: false)
+                            continue
+                        }
+                        record.apply(roster: raw)
+                    }
+                    rosterMark = RosterMark(
+                        size: roster.size, modified: isSettled == true ? roster.modified : nil,
+                        fingerprint: roster.fingerprint)
+                    result.progressed = true
+                case .refused(let code)?:
+                    result.note(isPermanent: Self.isRefusal(code))
+                default:
+                    break
+                }
+            case .board, .olderBoard:
+                let isOlder = if case .olderBoard = slot { true } else { false }
+                switch answer {
+                case .board(let board)?:
+                    guard !isOlder || record.board.first == boardStart else { continue }
+                    let wasRead = record.board.isRead
+                    take(board, isOlder: isOlder, decoder: decoder, into: &record)
+                    if !board.lines.isEmpty || !wasRead || board.isWhole { result.progressed = true }
+                case .refused(let code)?:
+                    if code == HostSwarmScan.missingCode, record.board.cursor == nil {
+                        if !record.board.isRead { result.progressed = true }
+                        record.board = AgySwarmRecord.Paged(isRead: true)
+                    } else {
+                        result.note(isPermanent: Self.isRefusal(code))
+                    }
+                default:
+                    if !isOlder { record.board.hasLater = false }
+                }
+            case .events, .olderEvents:
+                let isOlder = if case .olderEvents = slot { true } else { false }
+                switch answer {
+                case .events(let events)?:
+                    guard !isOlder || record.events.first == eventsStart else { continue }
+                    let steps = Self.steps(events.rows, decoder: decoder)
+                    take(events, steps: steps, isOlder: isOlder, into: &record)
+                    result.progressed = true
+                case .refused(let code)?:
+                    if code == HostSwarmScan.missingCode, record.events.cursor == nil {
+                        if !record.events.isRead { result.progressed = true }
+                        record.events = AgySwarmRecord.Paged(isRead: true)
+                    } else {
+                        result.note(isPermanent: Self.isRefusal(code))
+                    }
+                default:
+                    break
+                }
+            case .own:
+                guard var own = record.own else { continue }
+                if Self.take(answer, into: &own, at: date, decoder: decoder) { result.progressed = true }
+                record.own = own
+            case .member(let id):
+                guard var transcript = record.transcripts[id] else { continue }
+                if Self.take(answer, into: &transcript, at: date, decoder: decoder) { result.progressed = true }
+                record.transcripts[id] = transcript
+            case .compactProbe(let id):
+                guard var transcript = record.transcripts[id], case .member? = answer else { continue }
+                transcript.switchToCompact()
+                if Self.take(answer, into: &transcript, at: date, decoder: decoder) { result.progressed = true }
+                record.transcripts[id] = transcript
+            }
+        }
+        self.record = record
+        return result
+    }
+
+    private func take(
+        _ board: HostSwarmScan.Board, isOlder: Bool, decoder: JSONDecoder, into record: inout AgySwarmRecord
+    ) {
+        let lines = board.lines.compactMap { AgySwarmRecord.Line($0.data, epoch: $0.epoch, decoder: decoder) }
+        if isOlder {
+            guard board.cursor.next == record.board.first else {
+                record.board = AgySwarmRecord.Paged()
+                record.apply(board: [], reach: .whole)
                 return
             }
-            if compiledLineCount < rawBoardLines.count {
-                let appendedSlice = rawBoardLines[compiledLineCount..<rawBoardLines.count]
-                let hasControlOp = appendedSlice.contains { $0.control != nil }
-                if !hasControlOp {
-                    var updated = existing
-                    var lastSeq = updated.boardPosts.last?.seq ?? Int.min
-                    for idx in compiledLineCount..<rawBoardLines.count {
-                        let msg = AgySwarmParser.buildBoardMessage(
-                            from: rawBoardLines[idx],
-                            at: idx,
-                            rosterNames: sortedNames,
-                            activeChannelNames: updated.activeChannelNames,
-                            postCounts: &updated.postCounts)
-                        updated.messages.append(msg)
-                        if !msg.isControl {
-                            if msg.seq <= lastSeq {
-                                updated.postsAreMonotonic = false
-                            }
-                            lastSeq = msg.seq
-                            updated.boardPosts.append(msg)
-                            updated.knownPostSeqs.insert(msg.seq)
-                        }
-                    }
-                    compiledBoard = updated
-                    compiledLineCount = rawBoardLines.count
-                    boardRevision &+= 1
-                    return
-                }
+            record.board.first = board.first
+            record.board.hasEarlier = board.first > 0
+            record.apply(board: lines, reach: .older)
+            return
+        }
+        if board.isWhole {
+            record.board.first = board.first
+            record.board.hasEarlier = board.first > 0
+        }
+        record.board.cursor = board.cursor
+        record.board.isRead = true
+        record.board.hasLater = board.cursor.next < board.size && !board.lines.isEmpty
+        record.apply(board: lines, reach: board.isWhole ? .whole : .newer)
+    }
+
+    private func take(
+        _ events: HostSwarmScan.Events, steps: [AgyStep], isOlder: Bool, into record: inout AgySwarmRecord
+    ) {
+        if isOlder {
+            record.events.first = events.first
+            record.events.hasEarlier = events.hasEarlier
+            record.apply(events: steps, reach: .older)
+            return
+        }
+        if events.isWhole {
+            record.events.first = events.first
+            record.events.hasEarlier = events.hasEarlier
+        }
+        record.events.cursor = events.cursor
+        record.events.isRead = true
+        record.apply(events: steps, reach: events.isWhole ? .whole : .newer)
+    }
+
+    private static func take(
+        _ answer: HostSwarmScan.Answer?, into transcript: inout AgySwarmRecord.Transcript, at date: Date,
+        decoder: JSONDecoder
+    ) -> Bool {
+        transcript.lastLookAt = date
+        switch answer {
+        case .member(let member)?:
+            let wasUnread = transcript.needsReading
+            transcript.apply(
+                steps(member.rows, decoder: decoder).compactMap(AgySwarmDigestStep.init),
+                reach: member.isWhole ? .whole : .newer, cursor: member.cursor)
+            return wasUnread || transcript.needsReading
+        case .refused(let code)?:
+            guard code == HostSwarmScan.missingCode else {
+                transcript.noteFailure(isPermanent: isRefusal(code))
+                return false
+            }
+            let wasUnread = !transcript.isRead
+            transcript.noteMissing()
+            return wasUnread
+        default:
+            return false
+        }
+    }
+
+    private static func steps(_ rows: [Data], decoder: JSONDecoder) -> [AgyStep] {
+        rows.compactMap { AgyStep.decode(ChatLine(offset: 0, data: $0), using: decoder) }
+    }
+
+    private static func isRefusal(_ code: Int32) -> Bool {
+        code == HostSwarmScan.deniedCode || code == HostSwarmScan.notPermittedCode
+            || code == HostSwarmScan.tooLargeCode
+    }
+
+    private static func isRefusal(_ error: any Error) -> Bool {
+        switch error {
+        case TransportError.hostFileUnreadable(status: 3), Fault.tooLarge: true
+        default: false
+        }
+    }
+
+    private mutating func tailAll(
+        directory: String, files: ChatHostFiles, limits: Limits, now: @Sendable () -> Date,
+        isCancellation: (any Error) -> Bool
+    ) async throws -> Outcome {
+        var result = Scanned()
+        do {
+            try await tailRoster(RemoteFilePath.join(directory, "members.json"), files: files, now: now)
+        } catch {
+            if isCancellation(error) { return .stopped }
+            result.note(isPermanent: Self.isRefusal(error))
+        }
+        guard let record, record.hasRoster else { return .failed(isPermanent: result.trouble ?? false) }
+        var feeds: [(feed: Feed, path: String)] = [(feed: .board, path: RemoteFilePath.join(directory, "board.jsonl"))]
+        if let path = Self.fullTranscriptPath(in: record.root, conversationID: record.coordinatorID) {
+            feeds.append((feed: .events, path: path))
+        }
+        for (feed, path) in feeds {
+            do {
+                try await tail(feed, path: path, files: files, limits: limits, now: now)
+            } catch {
+                if isCancellation(error) { return .stopped }
+                result.note(isPermanent: Self.isRefusal(error))
             }
         }
-        compiledBoard = AgySwarmParser.compileBoardHistory(rawLines: rawBoardLines, rosterNames: sortedNames)
-        compiledBoardGeneration = boardGeneration
-        compiledLineCount = rawBoardLines.count
-        compiledRosterNames = sortedNames
-        boardRevision &+= 1
-    }
-
-    package func snapshot(isLive: Bool, at date: Date) -> AgySwarmSnapshot? {
-        guard let roster, let coordinatorID = trackedCoordinatorID else { return nil }
-        let transcripts = members.mapValues(\.transcript)
-        let sortedNames = roster.members.keys.sorted()
-        let history: AgySwarmParser.CompiledBoardHistory
-        if let existing = compiledBoard,
-            compiledBoardGeneration == boardGeneration,
-            compiledLineCount == rawBoardLines.count,
-            compiledRosterNames == sortedNames
-        {
-            history = existing
-        } else {
-            history = AgySwarmParser.compileBoardHistory(rawLines: rawBoardLines, rosterNames: sortedNames)
+        guard await tailMembers(files: files, limits: limits, now: now, isCancellation: isCancellation) else {
+            return .stopped
         }
-        return AgySwarmParser.buildSnapshot(
-            id: coordinatorID,
-            roster: roster,
-            sortedNames: sortedNames,
-            compiledBoard: history,
-            boardRevision: boardRevision,
-            transcripts: transcripts,
-            overview: overview,
-            isLive: isLive,
-            now: date)
+        return result.trouble.map { .failed(isPermanent: $0) } ?? .done
     }
 
-    // MARK: - Helpers
+    private mutating func tailRoster(_ path: String, files: ChatHostFiles, now: @Sendable () -> Date) async throws {
+        guard let status = try await files.status(path), let size = status.size else { throw Fault.unreadable }
+        if let rosterMark, let modified = rosterMark.modified, rosterMark.size == size,
+            status.modificationTime == modified
+        {
+            return
+        }
+        guard size <= UInt64(HostSwarmScan.rosterLimit) else { throw Fault.tooLarge }
+        guard let data = try await files.read(path: path, from: 0, to: size, chunk: Self.readChunk),
+            let raw = AgySwarmParser.parseRoster(data)
+        else { throw Fault.unreadable }
+        record?.apply(roster: raw)
+        let hostNow = Int64(now().addingTimeInterval(clockSkew).timeIntervalSince1970)
+        let isSettled = status.modificationTime.map { Int64($0) + 2 <= hostNow } ?? false
+        rosterMark = RosterMark(size: size, modified: isSettled ? status.modificationTime : nil, fingerprint: nil)
+    }
+
+    private mutating func tail(
+        _ feed: Feed, path: String, files: ChatHostFiles, limits: Limits, now: @Sendable () -> Date
+    ) async throws {
+        guard var paged = feed == .board ? record?.board : record?.events else { return }
+        repeat {
+            let known = paged.cursor
+            guard
+                let piece = try await Self.newer(
+                    path, cursor: known, tail: limits.firstPage, budget: limits.page, skipsAhead: false, files: files)
+            else {
+                guard known == nil else { throw Fault.unreadable }
+                paged.isRead = true
+                store(paged, of: feed, lines: [], reach: .newer)
+                return
+            }
+            noteChange(from: known?.modified, to: piece.cursor.modified, at: now())
+            if piece.isWhole {
+                paged.first = piece.first
+                paged.hasEarlier = piece.first > 0
+            }
+            paged.cursor = piece.cursor
+            paged.isRead = true
+            paged.hasLater = piece.hasLater
+            store(paged, of: feed, lines: piece.lines, reach: piece.isWhole ? .whole : .newer)
+        } while paged.hasLater
+        var isInsideLine = false
+        while paged.hasEarlier {
+            guard
+                let piece = try await Self.window(
+                    path, end: paged.first, span: limits.page, modified: nil, files: files),
+                piece.first < paged.first,
+                isInsideLine || piece.lines.isEmpty || piece.cursor.next == paged.first
+            else {
+                store(AgySwarmRecord.Paged(), of: feed, lines: [], reach: .whole)
+                throw Fault.unreadable
+            }
+            isInsideLine = piece.lines.isEmpty
+            paged.first = piece.first
+            paged.hasEarlier = piece.first > 0
+            store(paged, of: feed, lines: piece.lines, reach: .older)
+        }
+    }
+
+    private mutating func store(
+        _ paged: AgySwarmRecord.Paged, of feed: Feed, lines: [ChatLine], reach: AgySwarmRecord.Reach
+    ) {
+        let decoder = JSONDecoder()
+        switch feed {
+        case .board:
+            record?.board = paged
+            record?.apply(
+                board: lines.compactMap { AgySwarmRecord.Line($0.data, epoch: nil, decoder: decoder) }, reach: reach)
+        case .events:
+            record?.events = paged
+            record?.apply(events: lines.compactMap { AgyStep.decode($0, using: decoder) }, reach: reach)
+        }
+    }
+
+    private mutating func tailMembers(
+        files: ChatHostFiles, limits: Limits, now: @Sendable () -> Date, isCancellation: (any Error) -> Bool
+    ) async -> Bool {
+        if var own = record?.own {
+            do {
+                _ = try await tail(&own, files: files, limits: limits, now: now)
+            } catch {
+                if isCancellation(error) { return false }
+                own.noteFailure(isPermanent: Self.isRefusal(error))
+            }
+            record?.own = own
+        }
+        var tried: Set<String> = []
+        while true {
+            let due = dueMembers(limits: limits, at: now()).filter { !tried.contains($0.id) }
+            guard !due.isEmpty else { return true }
+            var budget = limits.tailBytes
+            for followed in due.prefix(limits.tailMembers) where budget > 0 {
+                tried.insert(followed.id)
+                guard var transcript = record?.transcripts[followed.id] else { continue }
+                do {
+                    budget -= try await tail(&transcript, files: files, limits: limits, now: now)
+                } catch {
+                    if isCancellation(error) { return false }
+                    transcript.noteFailure(isPermanent: Self.isRefusal(error))
+                }
+                record?.transcripts[followed.id] = transcript
+                record?.forgetNudge(followed.member.name)
+            }
+            guard record?.isPresentable == false else { return true }
+        }
+    }
+
+    private func dueMembers(limits: Limits, at date: Date) -> [AgySwarmRecord.Followed] {
+        guard let record else { return [] }
+        var ranked: [(rank: Int, seen: Date, followed: AgySwarmRecord.Followed)] = []
+        for followed in record.followed() {
+            guard let transcript = record.transcripts[followed.id] else { continue }
+            let seen = transcript.lastLookAt ?? .distantPast
+            let rank: Int
+            if transcript.needsReading {
+                rank = 0
+            } else if transcript.digest.value.pausedSince == nil {
+                rank = 1
+            } else if record.nudged.contains(followed.member.name) || followed.member.isKilled {
+                rank = 2
+            } else if date.timeIntervalSince(seen) >= limits.waitingInterval {
+                rank = 3
+            } else {
+                continue
+            }
+            ranked.append((rank: rank, seen: seen, followed: followed))
+        }
+        ranked.sort { $0.rank == $1.rank ? $0.seen < $1.seen : $0.rank < $1.rank }
+        return ranked.map(\.followed)
+    }
+
+    private mutating func tail(
+        _ transcript: inout AgySwarmRecord.Transcript, files: ChatHostFiles, limits: Limits,
+        now: @Sendable () -> Date
+    ) async throws -> Int {
+        if transcript.usesFull, try await files.status(transcript.compactPath) != nil {
+            transcript.switchToCompact()
+        }
+        var bytes = 0
+        for _ in 0..<3 {
+            let known = transcript.nextCursor
+            let piece = try await Self.newer(
+                transcript.path, cursor: known, tail: limits.memberTail, budget: limits.memberTail, skipsAhead: true,
+                files: files)
+            let date = now()
+            transcript.lastLookAt = date
+            guard let piece else {
+                transcript.noteMissing()
+                guard transcript.usesFull else { break }
+                continue
+            }
+            noteChange(from: known?.modified, to: piece.cursor.modified, at: date)
+            Self.take(piece, into: &transcript)
+            bytes += piece.bytes
+            let value = transcript.digest.value
+            if piece.isWhole, piece.first > 0, !value.hasSteps || value.lastWorkAt == nil,
+                let wide = try await Self.window(
+                    transcript.path, end: piece.cursor.next, span: limits.wideMemberTail,
+                    modified: piece.cursor.modified, files: files)
+            {
+                Self.take(wide, into: &transcript)
+                bytes += wide.bytes
+            }
+            guard transcript.needsReading else { break }
+        }
+        return bytes
+    }
+
+    private static func take(_ piece: Piece, into transcript: inout AgySwarmRecord.Transcript) {
+        let decoder = JSONDecoder()
+        let steps = piece.lines.compactMap { AgyStep.decode($0, using: decoder) }
+        transcript.apply(
+            steps.compactMap(AgySwarmDigestStep.init), reach: piece.isWhole ? .whole : .newer, cursor: piece.cursor,
+            startsMidway: piece.first > 0)
+    }
+
+    private mutating func noteChange(from previous: UInt32?, to modified: UInt32?, at date: Date) {
+        guard let previous, let modified, modified > previous, let lastLookAt else { return }
+        let instant = Date(timeIntervalSince1970: TimeInterval(modified))
+        noteHostTime(from: instant.timeIntervalSince(date), to: instant.timeIntervalSince(lastLookAt) + 1)
+    }
+
+    private static func newer(
+        _ path: String, cursor: AgySwarmRecord.Cursor?, tail: Int, budget: Int, skipsAhead: Bool, files: ChatHostFiles
+    ) async throws -> Piece? {
+        guard let status = try await files.status(path) else { return nil }
+        guard let size = status.size else { throw Fault.unreadable }
+        if let cursor, cursor.next <= size, !skipsAhead || size - cursor.next <= UInt64(budget) {
+            let anchor = cursor.anchor ?? Data()
+            if cursor.next == size, anchor.isEmpty || status.modificationTime == cursor.modified {
+                return Piece(lines: [], first: cursor.next, cursor: cursor, isWhole: false, hasLater: false, bytes: 0)
+            }
+            let from = cursor.next - min(cursor.next, UInt64(anchor.count))
+            var span = budget
+            while true {
+                let end = min(size, cursor.next + UInt64(span))
+                guard let data = try await files.read(path: path, from: from, to: end, chunk: readChunk) else {
+                    return nil
+                }
+                guard Data(data.prefix(anchor.count)) == anchor else { break }
+                let framed = frame(Data(data.dropFirst(anchor.count)), at: cursor.next)
+                let isInsideLine = framed.lines.isEmpty && end < size
+                if isInsideLine, span < longestLine {
+                    span *= 2
+                    continue
+                }
+                let stop = isInsideLine ? end : framed.end
+                let next = AgySwarmRecord.Cursor(
+                    next: stop, modified: status.modificationTime, anchor: mark(before: stop, in: data, from: from))
+                return Piece(
+                    lines: framed.lines, first: cursor.next, cursor: next, isWhole: false, hasLater: end < size,
+                    bytes: data.count)
+            }
+        }
+        return try await window(path, end: size, span: tail, modified: status.modificationTime, files: files)
+    }
+
+    private static func window(
+        _ path: String, end: UInt64, span: Int, modified: UInt32?, files: ChatHostFiles
+    ) async throws -> Piece? {
+        var span = span
+        while true {
+            let start = end > UInt64(span) ? end - UInt64(span) : 0
+            let from = start > 0 ? start - 1 : 0
+            guard let data = try await files.read(path: path, from: from, to: end, chunk: readChunk) else {
+                return nil
+            }
+            var body = data
+            var first = start
+            if start > 0 {
+                if let newline = data.firstIndex(of: 0x0A) {
+                    let next = data.index(after: newline)
+                    first = from + UInt64(data.distance(from: data.startIndex, to: next))
+                    body = Data(data[next...])
+                } else {
+                    body = Data()
+                }
+            }
+            let framed = frame(body, at: first)
+            if framed.lines.isEmpty, start > 0, span < longestLine {
+                span *= 2
+                continue
+            }
+            let next = AgySwarmRecord.Cursor(
+                next: framed.end, modified: modified, anchor: mark(before: framed.end, in: data, from: from))
+            return Piece(
+                lines: framed.lines, first: first, cursor: next, isWhole: true, hasLater: false, bytes: data.count)
+        }
+    }
+
+    private static func frame(_ data: Data, at offset: UInt64) -> (lines: [ChatLine], end: UInt64) {
+        var lines: [ChatLine] = []
+        var cursor = data.startIndex
+        while cursor < data.endIndex, let newline = data[cursor...].firstIndex(of: 0x0A) {
+            if newline > cursor {
+                let start = offset + UInt64(data.distance(from: data.startIndex, to: cursor))
+                lines.append(ChatLine(offset: start, data: Data(data[cursor..<newline])))
+            }
+            cursor = data.index(after: newline)
+        }
+        return (lines: lines, end: offset + UInt64(data.distance(from: data.startIndex, to: cursor)))
+    }
+
+    private static func mark(before end: UInt64, in data: Data, from: UInt64) -> Data? {
+        guard end > from else { return nil }
+        let count = min(Int(end - from), data.count)
+        return Data(data.prefix(count).suffix(HostSwarmScan.anchorLength))
+    }
 
     package static func swarmDirectory(in root: String, coordinatorID: String) -> String? {
         guard let canonical = ConversationReference.canonicalUUID(coordinatorID) else { return nil }
-        let dir = RemoteFilePath.join(AgyTranscriptLocator.folder(in: root, id: canonical), ".system_generated", "swarm")
-        return RemoteFilePath.isAcceptable(dir) ? dir : nil
+        let directory = RemoteFilePath.join(
+            AgyTranscriptLocator.folder(in: root, id: canonical), ".system_generated", "swarm")
+        return RemoteFilePath.isAcceptable(directory) ? directory : nil
     }
 
     package static func compactTranscriptPath(in root: String, conversationID: String) -> String? {
@@ -494,161 +792,5 @@ package struct AgySwarmFollower: Sendable {
         let path = AgyTranscriptLocator.transcriptPath(
             inFolder: AgyTranscriptLocator.folder(in: root, id: canonical))
         return RemoteFilePath.isAcceptable(path) ? path : nil
-    }
-
-    private mutating func pollRoster(
-        atPath path: String,
-        hasSwarmHint: Bool,
-        clockAdvanced: Bool,
-        files: ChatHostFiles,
-        limits: Limits,
-        at date: Date,
-        isCancellation: (any Error) -> Bool
-    ) async -> Bool {
-        do {
-            guard let status = try await files.status(path) else {
-                rosterFailures = 0
-                if roster == nil {
-                    let delay = hasSwarmHint ? limits.hintedMissingInterval : limits.unhintedRosterCheckInterval
-                    nextRosterLook = date.addingTimeInterval(delay)
-                } else {
-                    nextRosterLook = date.addingTimeInterval(limits.hintedMissingInterval)
-                }
-                return true
-            }
-            rosterFailures = 0
-            nextRosterLook = nil
-            if let size = status.size, size > UInt64(limits.rosterMaxBytes) {
-                return true
-            }
-            let currentStat = StatFingerprint(
-                path: path, size: status.size, modificationTime: status.modificationTime)
-            if roster != nil, settledRosterStat == currentStat {
-                if clockAdvanced {
-                    nextRosterLook = date.addingTimeInterval(limits.unchangedSideFileInterval)
-                }
-                return true
-            }
-            guard let data = try await files.read(
-                path: path, from: 0, to: UInt64(limits.rosterMaxBytes), chunk: 64 << 10)
-            else { return true }
-            if let parsed = AgySwarmParser.parseRoster(data) {
-                roster = parsed
-                if Self.isStatSettled(status, at: date) {
-                    settledRosterStat = currentStat
-                } else {
-                    settledRosterStat = nil
-                }
-            }
-            return true
-        } catch {
-            if isCancellation(error) { return false }
-            Self.backOff(
-                failures: &rosterFailures, nextLook: &nextRosterLook, delays: limits.backoff, at: date)
-            return true
-        }
-    }
-
-    private static func fullFollowerLimits(from limits: Limits) -> TranscriptFollower.Limits {
-        TranscriptFollower.Limits(
-            tailWindow: max(limits.memberBudget, 1 << 20),
-            readChunk: limits.memberFollower.readChunk,
-            pollBudget: limits.memberBudget,
-            lineCap: limits.memberFollower.lineCap,
-            prefixCap: limits.memberFollower.prefixCap,
-            skim: .agy)
-    }
-
-    private mutating func syncMemberFollowers(
-        roster: AgySwarmParser.RawRoster, in root: String, limits: Limits
-    ) {
-        var valid: [String: (convID: String, compactPath: String, fullPath: String?)] = [:]
-        for (name, raw) in roster.members {
-            guard let convID = ConversationReference.canonicalUUID(raw.conversationID),
-                let compactPath = Self.compactTranscriptPath(in: root, conversationID: convID)
-            else { continue }
-            let fullPath = Self.fullTranscriptPath(in: root, conversationID: convID)
-            valid[name] = (convID, compactPath, fullPath)
-        }
-        members = members.filter { name, followed in
-            guard let target = valid[name] else { return false }
-            return followed.conversationID == target.convID && followed.compactPath == target.compactPath
-        }
-        for (name, target) in valid {
-            if members[name] == nil {
-                members[name] = FollowedMember(
-                    conversationID: target.convID,
-                    compactPath: target.compactPath,
-                    fullPath: target.fullPath,
-                    follower: .compact(
-                        WorkflowJournalFollower(path: target.compactPath, limits: limits.memberFollower)))
-            } else {
-                members[name]?.fullPath = target.fullPath
-            }
-        }
-    }
-
-    private mutating func pollOverview(
-        swarmDir: String,
-        root: String,
-        roster: AgySwarmParser.RawRoster,
-        files: ChatHostFiles,
-        limits: Limits,
-        at date: Date,
-        isCancellation: (any Error) -> Bool
-    ) async {
-        nextViewLook = date.addingTimeInterval(limits.viewCheckInterval)
-        var candidatePaths: [String] = []
-        let primary = RemoteFilePath.join(swarmDir, "view.json")
-        if RemoteFilePath.isAcceptable(primary) {
-            candidatePaths.append(primary)
-        }
-        for (name, raw) in roster.members
-        where !raw.isKilled && AgySwarmParser.effectiveRole(name: name, storedRole: raw.role) == "narrator" {
-            if let convID = ConversationReference.canonicalUUID(raw.conversationID) {
-                let fallback = RemoteFilePath.join(
-                    AgyTranscriptLocator.folder(in: root, id: convID), "swarm_view", "view.json")
-                if RemoteFilePath.isAcceptable(fallback) {
-                    candidatePaths.append(fallback)
-                }
-            }
-        }
-
-        for path in candidatePaths {
-            do {
-                guard let status = try await files.status(path) else { continue }
-                if let size = status.size, size > UInt64(AgySwarmParser.viewMaxBytes) { return }
-                let fingerprint = StatFingerprint(
-                    path: path, size: status.size, modificationTime: status.modificationTime)
-                if overview != nil, settledViewStat == fingerprint { return }
-                guard let data = try await files.read(
-                    path: path, from: 0, to: UInt64(AgySwarmParser.viewMaxBytes + 1), chunk: 64 << 10)
-                else { continue }
-                if let parsed = AgySwarmParser.parseOverview(data) {
-                    overview = parsed
-                    settledViewStat = Self.isStatSettled(status, at: date) ? fingerprint : nil
-                }
-                return
-            } catch {
-                if isCancellation(error) { return }
-                return
-            }
-        }
-    }
-
-    /// Guards stat-only caching against same-second same-byte-length rewrites on
-    /// filesystems reporting whole-second modification times.
-    private static func isStatSettled(_ status: RemoteFileStatus, at date: Date) -> Bool {
-        guard let mtime = status.modificationTime else { return false }
-        let nowSeconds = max(0, Int64(date.timeIntervalSince1970))
-        return Int64(mtime) + 2 <= nowSeconds
-    }
-
-    private static func backOff(
-        failures: inout Int, nextLook: inout Date?, delays: [TimeInterval], at date: Date
-    ) {
-        let delay = delays.isEmpty ? 0 : delays[min(failures, delays.count - 1)]
-        failures += 1
-        nextLook = date.addingTimeInterval(delay)
     }
 }
