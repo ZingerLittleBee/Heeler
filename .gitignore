@@ -49,3 +49,4 @@ lefthook-local.yml
 
 # Per-contributor signing overrides (CONTRIBUTING.md).
 Configs/Local.xcconfig
+ci_scripts/testflight.generated.xcconfig

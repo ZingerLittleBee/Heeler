@@ -139,7 +139,7 @@ chmod 600 ~/.ssh/authorized_keys
 
 这些选项保留了 Heeler 所需的 PTY、命令执行与 SFTP 能力，同时禁用了 Agent 转发与 X11 转发。
 
-注意不要在此处添加 `no-port-forwarding`。OpenSSH 会将该限制同时作用于 TCP 转发和 Unix 域套接字转发（stream-local），而 Heeler 需要通过 `direct-streamlocal` 通道连接 Herdr API 套接字（ADR 0011）。如果加上该选项，即使 SSH 认证成功，预检也会在连接 Herdr 套接字时失败。况且该密钥本就可在 Mac 上执行命令，禁用端口转发并不能带来额外防护。
+注意不要在此处添加 `no-port-forwarding`。OpenSSH 会将该限制同时作用于 TCP 转发和 Unix 域套接字转发（stream-local），而 Heeler 需要通过 `direct-streamlocal` 通道连接 Herdr TUI、Herdr Core 和 Rex 各自的 Unix 套接字（ADR 0011）。如果加上该选项，即使 SSH 认证成功，该 Server 的检查也会在连接套接字时失败。只有 Tmux 不需要套接字转发。况且该密钥本就可在 Mac 上执行命令，禁用端口转发并不能带来额外防护。
 
 检查点：
 
@@ -532,16 +532,16 @@ Heeler 会先后分两次独立询问主机密钥确认：
 
 请分别对照各自信任的系统核对指纹，不要因为信任了 VPS 就直接跳过 Mac 指纹核对。
 
-在最后一步，保持勾选 **Herdr TUI**（即位于 `~/.config/herdr/herdr.sock` 的默认会话；正在运行的具名会话会列为 **Herdr TUI · name**），按需为 Host 命名，然后添加它。打开该 Host 并轻点 **Herdr TUI**，即可查看它的预检（**Preflight**）。
+在最后一步，保持勾选你要用的 Server：**Herdr TUI**、**Herdr Core**、**Tmux** 或 **Rex**。正在运行的 Herdr 具名会话会列为 **Herdr TUI · name**。按需为 Host 命名，然后添加它。打开该 Host 并轻点某个 Server，即可查看它的预检（**Preflight**）。
 
 预检通过需同时验证以下四项：
 
 - Jump Host 认证成功；
 - Mac 认证成功；
-- Herdr 套接字可达；
-- 协议版本兼容。
+- 该 Server 已安装并正在运行，对 Herdr TUI、Herdr Core 和 Rex 来说即套接字可达；
+- 协议版本兼容（Tmux 没有这项检查）。
 
-最后通过 Attach 打开一个 Agent，完成功能验收。
+最后打开一个 Agent 的终端，完成功能验收。
 
 ## 步骤 14：验证自动重连恢复
 

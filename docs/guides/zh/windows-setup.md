@@ -4,17 +4,18 @@
 
 > [!NOTE]
 > 所有 Windows 后端都需要先完成[第 1 步](#1-启用-ssh)（如使用密钥登录，还请完成[在 Windows 上配置设备密钥](#在-windows-上配置设备密钥)）：
-> - **Herdr TUI（0.9.3+）：** 继续阅读下方[第 2 步](#2-安装并启动原生-herdr)。
+> - **Herdr TUI（0.9.3+）：** 继续阅读下方[第 2 步](#2-安装并启动原生-herdr)。插件、Chat 以及无法连接时该检查什么，见[连接 Herdr TUI](herdr-tui.md)。
 > - **Herdr Core / Herdr 桌面端：** 转到[连接 Herdr Core 的 Native Windows 一节](herdr-core.md#native-windows)。
 > - **Rex：** 转到[连接 Rex](rex.md)。
 > - **Tmux：** 原生 Windows 暂不支持。
 
 ## 开始之前
 
-- 在 iPhone 或 iPad 上安装 [Heeler](https://apps.apple.com/app/id6797263135)（0.1.13 或更高版本），并在 Windows 上准备原生 Herdr 0.9.3 或更高版本。
+- 在 iPhone 或 iPad 上安装 [Heeler](https://apps.apple.com/app/id6797263135)（0.1.13 或更高版本）。
+- 使用 Herdr TUI 时，在 Windows 上准备原生 Herdr 0.9.3 或更高版本。Herdr Core 和 Rex 只需要本指南的[第 1 步](#1-启用-ssh)。
 - 具备管理员权限的 Windows 11。
-- 请使用同一个 Windows 账户进行 SSH 登录、运行 Herdr、运行编程 Agent（coding agent）以及配置开机自启任务。
-- 下文示例使用命名会话 `heeler-win-test`；如果选用其他名称，请保持前后一致。
+- 请使用同一个 Windows 账户进行 SSH 登录、运行后端、运行编程 Agent（coding agent）以及配置开机自启任务。
+- 下文 Herdr TUI 的示例使用命名会话 `heeler-win-test`；如果选用其他名称，请保持前后一致。
 
 ## 1. 启用 SSH
 

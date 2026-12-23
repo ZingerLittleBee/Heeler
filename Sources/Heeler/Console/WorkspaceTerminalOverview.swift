@@ -356,7 +356,8 @@ struct WorkspaceTerminalOverview: View {
     private func thumbnail(for terminal: ConsoleTerminal) -> some View {
         TerminalOverviewThumbnailSlotView(
             slot: previews.slot(for: previewKey(terminal)),
-            colors: screenColors)
+            colors: screenColors,
+            zoomsToFill: terminal.isAgent)
     }
 
     private func caption(
@@ -440,11 +441,12 @@ struct WorkspaceTerminalOverview: View {
 private struct TerminalOverviewThumbnailSlotView: View {
     let slot: TerminalPreviewStore.Slot
     let colors: TerminalScreenColors
+    let zoomsToFill: Bool
 
     var body: some View {
         switch slot.preview {
         case .screen(let screen):
-            TerminalScreenThumbnail(screen: screen, colors: colors)
+            TerminalScreenThumbnail(screen: screen, colors: colors, zoomsToFill: zoomsToFill)
         case .loading:
             colors.background
                 .overlay { ProgressView().tint(colors.foreground.opacity(0.6)) }

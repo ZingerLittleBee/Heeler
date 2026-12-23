@@ -1,6 +1,7 @@
+<!-- Translated from docs/guides/herdr-core.md at 8c846315 -->
 # 连接 Herdr Core
 
-Herdr 桌面端中的 Agent 归属于 Herdr Core，这是一个独立于 [Herdr TUI](https://herdr.dev/tui/) 的服务端。在同时运行两者的机器上，它们各自是 Heeler 中同一个 Host 的一个 Server。大多数人在 Mac 上搭配 Herdr 桌面端运行 Herdr Core，Heeler 也支持连接无界面 Linux Herdr Core 与[原生 Windows](#native-windows) `herdr-core.exe`。在 macOS 和 Linux 上，Agent 通知、实时活动和用量统计需要 [Host Helper](#host-helper)。
+Herdr 桌面端中的 Agent 归属于 Herdr Core，这是一个独立于 [Herdr TUI](herdr-tui.md) 的服务端。在同时运行两者的机器上，它们各自是 Heeler 中同一个 Host 的一个 Server。大多数人在 Mac 上搭配 Herdr 桌面端运行 Herdr Core，Heeler 也支持连接无界面 Linux Herdr Core 与[原生 Windows](#native-windows) `herdr-core.exe`。在 macOS 和 Linux 上，Agent 通知、实时活动和用量统计需要 [Host Helper](#host-helper)。
 
 ## 开始之前
 
@@ -36,6 +37,8 @@ Heeler 在连接或检查时绝不会启动 core。请先启动 Herdr 桌面端�
 3. 选择 **设备密钥（Device Key）**、**RSA 密钥（RSA Key）** 或 **密码（Password）**。若选择 **设备密钥**，在 macOS 或 Linux 上将公钥行复制到 `~/.ssh/authorized_keys`（并执行 `chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys`）。在 Windows 上请遵循[在 Windows 上配置设备密钥](windows-setup.md#在-windows-上配置设备密钥)，因为 Windows 管理员账户必须写入 `C:\ProgramData\ssh\administrators_authorized_keys` 而非 `~/.ssh/authorized_keys`。
 4. 轻点 **连接（Connect）**，核对 Host 的密钥指纹，然后轻点 **信任并继续（Trust and Continue）**。
 
+如果 Host 在密钥或密码之后还要求第二步验证，例如 Duo 推送或一次性验证码，Heeler 会在 **Sign In** 面板中显示 Host 的提问：输入回答并轻点 **Continue**。如果回答在输入时不被隐藏（例如用 `1` 选择 Duo 推送），可以打开 **Remember Answer**，下次由 Heeler 代为回答；在 Host 页面上轻点 **Forget Sign-In Answer** 即可清除。
+
 | Connect | Trust |
 | --- | --- |
 | <a href="../images/hosts/add-host-connect.png"><img src="../images/hosts/add-host-connect.png" width="260" alt="New Host 面板的 Connect 步骤，包含 Address、User、More Options 和 Connect 按钮"></a> | <a href="../images/hosts/add-host-trust.png"><img src="../images/hosts/add-host-trust.png" width="260" alt="New Host 面板的 Trust 步骤，显示 Trust this Host?、密钥指纹、Copy the Command That Prints It 和 Trust and Continue"></a> |
@@ -44,7 +47,7 @@ Heeler 在连接或检查时绝不会启动 core。请先启动 Herdr 桌面端�
 
 Heeler 会在不启动任何服务的情况下查看一次，并列出这台机器上运行的内容：
 
-<a href="../images/hosts/add-host-servers.png"><img src="../images/hosts/add-host-servers.png" width="300" alt="New Host 面板的 Servers 步骤，列出已勾选的 Herdr TUI、Herdr Core 和 Tmux，可选的 Name 字段以及 Add Host with 3 Servers 按钮"></a>
+<a href="../images/hosts/add-host-servers.png"><img src="../images/hosts/add-host-servers.png" width="300" alt="New Host 面板的 Servers 步骤，列出已勾选的 Herdr TUI、Herdr Core 和 Tmux，以及未运行的 Rex，可选的 Name 字段以及 Add Host with 3 Servers 按钮"></a>
 
 | Heeler 检测到 | 操作方法 |
 | --- | --- |
@@ -57,11 +60,11 @@ Heeler 会在不启动任何服务的情况下查看一次，并列出这台机�
 
 | 该 Host 的页面 | Add by Name |
 | --- | --- |
-| <a href="../images/hosts/host-page.png"><img src="../images/hosts/host-page.png" width="260" alt="Studio Mac 的 Host 页面，显示正在运行且开关均已开启的 Herdr TUI、Herdr Core 和 Tmux，以及 Scan Again、Add by Name…、标出在用路由的 Routes 和 Plugin & Helper"></a> | <a href="../images/hosts/add-by-name.png"><img src="../images/hosts/add-by-name.png" width="260" alt="Add by Name 面板，包含 Kind 选择器、名称输入框和 Turn On"></a> |
+| <a href="../images/hosts/host-page.png"><img src="../images/hosts/host-page.png" width="260" alt="Studio Mac 的 Host 页面，显示正在运行且开关均已开启的 Herdr TUI、Herdr Core 和 Tmux，未运行的 Rex，以及 Scan Again、Add by Name…、标出在用路由的 Routes 和 Plugin & Helper"></a> | <a href="../images/hosts/add-by-name.png"><img src="../images/hosts/add-by-name.png" width="260" alt="Add by Name 面板，包含 Kind 选择器、名称输入框和 Turn On"></a> |
 
 **成功的标志是**该 Host 所在的行显示绿色的 **Herdr Core** 标签，该 Host 的页面将 Herdr Core 列为带版本号的 **Running**，且该 Server 的页面上 **Herdr Core running** 检查通过。
 
-<a href="../images/hosts/hosts-list.png"><img src="../images/hosts/hosts-list.png" width="300" alt="Hosts 标签页显示已连接的 Studio Mac，带有 Herdr TUI、Tmux 和 Herdr Core 的绿色标签"></a>
+<a href="../images/hosts/hosts-list.png"><img src="../images/hosts/hosts-list.png" width="300" alt="Hosts 标签页显示已连接的 Studio Mac，带有 Herdr TUI、Herdr Core 和 Tmux 的绿色标签"></a>
 
 ## 无法连接时
 
@@ -96,7 +99,7 @@ Heeler 会在不启动任何服务的情况下查看一次，并列出这台机�
 
 在 macOS 和 Linux 上，当 Grok Build 显示 **Unknown** 时，轻点 **Turn On Grok Build's Status** 和 **Apply This Change**，即可在 `$GROK_HOME/config.toml` 或 `~/.grok/config.toml` 中设置 `program_status = "on"`。可通过 **Undo** 或在该 Server 的页面上的 **Harness Edits** 下还原。
 
-**Move to Workspace** 可将终端移到另一个桌面端空间或一个新空间，无论桌面端是否在运行。在 macOS 和 Linux 上且桌面端正在运行时，在 Agent 的 Composer **More** 菜单中轻点 **Rename Workspace**，即可在两个应用中同步重命名该空间。你还可以用 **Rename Agent** 在 Heeler 中设置管理别名，并从行菜单或 **More** 菜单中 **Copy Pane ID**。
+**Move to Workspace** 可将终端移到另一个桌面端空间或一个新空间，无论桌面端是否在运行。在 macOS 和 Linux 上且桌面端正在运行时，在 Agent 中轻点 **More > Agent > Rename Workspace**（在终端中是 **More > Terminal**），即可在两个应用中同步重命名该空间。你还可以用 **Rename Agent** 在 Heeler 中设置管理别名，并从行菜单或 **More** 菜单中 **Copy Pane ID**。
 
 ## 启动项目
 
@@ -104,7 +107,7 @@ Heeler 会在不启动任何服务的情况下查看一次，并列出这台机�
 - **New Terminal：** 在 core 所运行的 shell 中打开一个终端，并在桌面端空间中新增一个标签页。
 - **New Workspace：** 在 **Workspace** 菜单中选择 **New Workspace**。在 macOS 和 Linux 上且桌面端正在运行时，**Workspace name (optional)** 会为该空间命名。
 - **Templates：** `~/.config/herdr-core/templates` 或 `$XDG_CONFIG_HOME/herdr-core/templates` 中的角色会显示在 **New Agent** 的 **Templates** 下，并直接运行其命令。
-- **Worktrees：** 在 macOS 和 Linux 上，在 **New Agent** 中开启 **Start in a new worktree**（**Branch** 留空会生成一个 `worktree/` 分支，**Base (optional)** 用于选择起始引用，默认基于 `HEAD`），即可检出 `~/.herdr/worktrees/<repository>/<branch>`。要移除它，轻点 **More > Worktree Details > Remove Worktree**。Heeler 会先结束该工作区的全部终端，再移除检出目录。
+- **Worktrees：** 在 macOS 和 Linux 上，在 **New Agent** 中开启 **Start in a new worktree**（**Branch** 留空会生成一个 `worktree/` 分支，**Base (optional)** 用于选择起始引用，默认基于 `HEAD`），即可检出 `~/.herdr/worktrees/<repository>/<branch>`。要移除它，轻点 **More > Agent > Worktree Details > Remove Worktree**（在终端中是 **More > Terminal**）。Heeler 会先结束该工作区的全部终端，再移除检出目录。
 
 > [!NOTE]
 > 如果 Herdr Core 继承了 `CLAUDECODE` 或 `TMUX` 等环境变量，该 Server 的页面会显示 **Core Environment**，列出每个变量及其影响。请从干净的终端重启 core 以清除它们。
@@ -114,7 +117,7 @@ Heeler 会在不启动任何服务的情况下查看一次，并列出这台机�
 实时终端共享 Host 的连接，任何查看者无需 Take Over 步骤即可直接输入。你可以使用 Direct Input 或 Composer：
 
 - **Send 与 Stop：** 仅当同一个 Agent 仍持有该终端时，**Send** 才会粘贴草稿并按下回车。当状态为 **Working** 且草稿为空时，**Send** 会变为 **Stop**。对于 Grok Build，请通过 Direct Input 或工具键盘按下 **Control-C**。
-- **Add：** 在 Composer 中轻点 **Add**，或在 Direct Input 的 **More** 下轻点 **Add Image** 或 **Add File**，即可上传文件并插入其路径。
+- **Add：** 在 Composer 或 Direct Input 中轻点 **Add**，再轻点 **Add Image**、**Take Photo**、**Paste Image** 或 **Add File**，即可上传图片或文件并插入其路径。
 - **Close：** 关闭标签页或窗格会结束其终端。
 - **连接缓慢：** Heeler 会定期检查连接。某次检查等待 core 超过 15 秒时，已打开的 Agent 的标题会显示 **Connection slow…**，此时你无法输入或发送。core 应答后，输入随即恢复，无需重新连接。如果 core 连续 20 秒没有发送任何数据，或 30 秒内仍无应答，Heeler 会重新连接。Heeler 回到前台时会再检查一次，如果 core 在 5 秒内没有应答，会立即重新连接。
 
@@ -153,7 +156,7 @@ Heeler 会在不启动任何服务的情况下查看一次，并列出这台机�
 
 ## Host Helper
 
-Host Helper 是 Heeler 安装在 macOS 或 Linux Herdr Core Host 上的一个小型后台服务。Herdr Core 无法运行插件，因此关闭 Heeler 后，Host 上没有任何程序会把 Agent 的动态告诉你的设备。Host Helper 会跟随 core，并向你的设备发送加密通知。Herdr TUI Host 由 Heeler 插件提供这些功能，不需要 Host Helper。
+Host Helper 是 Heeler 安装在 macOS 或 Linux Herdr Core Host 上的一个小型后台服务。Herdr Core 无法运行插件，因此关闭 Heeler 后，Host 上没有任何程序会把 Agent 的动态告诉你的设备。Host Helper 会跟随 core，并向你的设备发送加密通知。Herdr TUI Host 由 [Heeler 插件](herdr-tui.md#heeler-插件)提供这些功能，不需要 Host Helper。
 
 | | 未安装 Helper | 已安装 Helper |
 | --- | --- | --- |
@@ -200,7 +203,7 @@ macOS 可能会提示 `node` 可在后台运行，并将其列在“登录项”
 2. 在同一页选择 **Done** 和 **Live Activity**，它们对所有 Host 生效。
 3. 轻点 **Hosts**，确认该 Host 的开关已打开。你添加的每台 Host 都默认开启。
 
-<a href="../images/herdr-core/notifications.png"><img src="../images/herdr-core/notifications.png" width="260" alt="Notifications 页面：Agent Notifications、Done 和 Live Activity 均已开启，Hosts 显示 1 of 1"></a>
+<a href="../images/herdr-core/notifications.png"><img src="../images/herdr-core/notifications.png" width="260" alt="Notifications 页面：Agent Notifications、Done、Live Activity 和 In-App Banner Sound 均已开启，Hosts 显示 1 of 1"></a>
 
 **成功的标志是**该 Host 名称下方显示 **Herdr Core**，且 **Needs Setup** 下没有列出它。此后即使关闭 Heeler，这台设备也会收到 **Blocked**、**Error** 和 **Done** 通知，轻点通知即可打开对应的 Agent。
 

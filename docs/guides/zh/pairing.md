@@ -1,3 +1,4 @@
+<!-- Translated from docs/guides/pairing.md at 05503862 -->
 # 扫码配对 Host
 
 扫描配对码，通过 SSH 将 iPhone 或 iPad 连接到 Host，随后就能在 Heeler 中查看 Claude Code、Codex 和其他编程 Agent 的状态。
@@ -9,7 +10,7 @@
 - 在 iPhone 或 iPad 上安装 [Heeler](https://apps.apple.com/app/id6797263135)。
 - 一台装有 [Node.js](https://nodejs.org/) 20 或更高版本的 Mac 或 Linux 机器。注意 Ubuntu 24.04 与 Debian 12 的 `sudo apt install nodejs` 默认安装 Node 18（版本过旧），请改用 [NodeSource](https://nodesource.com/)、`fnm`、`nvm` 或 Homebrew 安装 Node 20+。
 - **选择对应的配对命令：**
-  - 如果运行 **[Herdr TUI](https://herdr.dev/tui/)**（终端版，0.7.5 或更高版本），请按下方第 1–4 步操作。
+  - 如果运行 **[Herdr TUI](herdr-tui.md)**（终端版，0.7.5 或更高版本），请按下方第 1–4 步操作。
   - 如果运行 **Herdr 桌面端**（Herdr Core）、独立版 **Herdr Core**、**Tmux** 或 **Rex**（未安装 Herdr TUI），只需一条命令：直接跳到[配对没有 Herdr 的机器](#配对没有-herdr-的机器)。（注：`herdr.dev` 默认指向 Herdr 桌面端，Herdr TUI 位于 [herdr.dev/tui/](https://herdr.dev/tui/)。）
   - **Windows** 主机不支持扫码配对，请按 [Windows 配置](windows-setup.md)手动添加。
 - iPhone 或 iPad 与这台机器处于同一网络（例如同一个 Wi-Fi），或连接到同一个 VPN。配对不会使用 Heeler 中 **设置 > 叠加网络（Settings > Overlay Networks）** 里的网络；这些网络可以在配对完成后再添加，用于[外出时使用](#外出时使用)。
@@ -30,10 +31,9 @@ sudo systemctl enable --now ssh
 
 如果开启了防火墙，请放行 SSH（端口 22）。
 
-然后确认[开始之前](#开始之前)中要求的版本：
+然后确认[开始之前](#开始之前)中要求的 Node.js 版本：
 
 ```sh
-herdr --version
 node --version
 ```
 
@@ -41,11 +41,13 @@ node --version
 
 **运行位置：Mac 或 Linux**
 
+先确认 `herdr --version` 显示 0.7.5 或更高版本，再安装插件：
+
 ```sh
 herdr plugin install ZingerLittleBee/Heeler --ref plugin --yes
 ```
 
-Herdr 会下载并构建插件。当插件版本低于当前 Heeler 所需的版本时，Heeler 中 **Herdr TUI** Server 的页面（先打开 Host，再打开该 Server）会给出提示，并可以直接帮你更新；在 Host 上再次运行同一条命令也能更新。
+Herdr 会下载并构建插件。除了配对，它还负责发送 Agent 通知和读取 Usage：参见 [Heeler 插件](herdr-tui.md#heeler-插件)。当插件版本低于当前 Heeler 所需的版本时，Heeler 中 **Herdr TUI** Server 的页面（先打开 Host，再打开该 Server）会给出提示，并可以直接帮你更新；在 Host 上再次运行同一条命令也能更新。
 
 ## 3. 显示配对码
 
@@ -88,13 +90,13 @@ herdr plugin action invoke heeler.pair
 ## 配对之后
 
 - 打开 **Agent（Agents）** 查看已连接 Host 上的编程 Agent，再打开某个 Agent 使用它的终端或 [Chat](chat.md)。
-- **在 Herdr TUI 中使用 Chat：** 在 Host 上运行 `herdr integration status`，对未显示 `current` 的程序安装集成（如 `herdr integration install claude`、`codex` 等）。使用 Codex 时，请以 `codex --no-daemon` 启动（或在 shell 配置中添加 `alias codex='codex --no-daemon'`）。详见[在 Chat 中使用 Agent](chat.md#配置-host)。
+- **使用 Chat：** 你的后端需要什么，见[配置 Host](chat.md#配置-host)。在 Herdr TUI 上，在 Host 上运行 `herdr integration status`，对未显示 `current` 的程序安装集成（如 `herdr integration install claude`、`codex` 等）。在所有后端上，Codex 都要以 `codex --no-daemon` 启动（或在 shell 配置中添加 `alias codex='codex --no-daemon'`）。
 - Host 会以你的用户名和这台机器的地址命名。如需重命名，请从 **主机（Hosts）** 中打开它并轻点 **编辑（Edit）**。
 - Heeler 使用这台设备的 Device Key（设备密钥）登录。如需配对另一台 iPhone 或 iPad，请在那台设备上重复步骤 3 和步骤 4。
 - 如果这台机器已经在 **Hosts** 中，且用户名和地址都相同，再次配对不会新增条目：最后一步会说明这一点，并在该 Host 上打开你勾选的 Server。地址不同时会新增一个条目，在不再需要的条目上向左轻扫并轻点 **Remove**。
 - 再次配对还能修复提示 **The host key changed** 的 Host（例如机器重装之后），或丢失了这台设备密钥的 Host。主机密钥变了时最后一步会说明，完成后 Heeler 信任新 Pairing Code 里的密钥并重新连接该 Host。
 - 没有勾选的 Server，或之后才启动的 Server，可以在 Host 页面上用开关打开。
-- 如需在 iPhone 或 iPad 上收到 Agent 等待处理（**Blocked**）或任务完成（**Done**）的通知，请前往 **Settings > Notifications**，打开 **Agent Notifications**，轻点 **Continue**，并在 iOS 询问时允许通知。你添加的每台 Host 都默认开启，可在 **Hosts** 下确认。[接收 Agent 通知与 Live Activity](notifications.md) 介绍了每种通知的含义，以及收不到通知时该检查什么。
+- 如需在 iPhone 或 iPad 上收到 Agent 等待处理（**Blocked**）或任务完成（**Done**）的通知，Herdr Core、Tmux 或 Rex Server 要先安装 [Host Helper](#配对没有-herdr-的机器)，Herdr TUI 则使用你已安装的插件。然后前往 **Settings > Notifications**，打开 **Agent Notifications**，轻点 **Continue**，并在 iOS 询问时允许通知。你添加的每台 Host 都默认开启，可在 **Hosts** 下确认。[接收 Agent 通知与 Live Activity](notifications.md) 介绍了每种通知的含义，以及收不到通知时该检查什么。
 
 ## 配对没有 Herdr 的机器
 
@@ -124,7 +126,7 @@ npx -y heeler-pair@latest --port 2222 --address 192.168.1.10
 
 **运行位置：Mac 或 Linux**
 
-弹窗只会列出这台机器自身网络接口上的地址。如果 iPhone 或 iPad 需要通过其他方式访问 Herdr，例如 Herdr 运行在 Docker 容器中、其 SSH 通过 NAS 上的某个端口对外发布，或者机器位于 NAT 之后，请告诉插件要写入配对码的地址和端口。此功能需要 Heeler 插件 0.6.2 或更高版本；如需更新，请重新运行[第 2 步](#2-安装-heeler-插件)中的安装命令。
+弹窗只会列出这台机器自身网络接口上的地址。如果 iPhone 或 iPad 需要通过其他方式访问 Herdr，例如 Herdr 运行在 Docker 容器中、其 SSH 通过 NAS 上的某个端口对外发布，或者机器位于 NAT 之后，请告诉插件要写入配对码的地址和端口。此功能需要 Heeler 插件 0.6.2 或更高版本；如需更新，请重新运行[第 2 步](#2-安装-heeler-插件)中的安装命令。使用 `heeler-pair` 时，改为传入 `--address` 和 `--port`，见[配对没有 Herdr 的机器](#配对没有-herdr-的机器)。
 
 1. 找到插件的配置目录：
 
@@ -144,9 +146,11 @@ npx -y heeler-pair@latest --port 2222 --address 192.168.1.10
 
 ## 故障排查
 
+下表中的弹窗，在 Herdr TUI 上是插件的弹窗，在其他机器上是 `heeler-pair` 的界面：两者显示的信息相同。表中提到 `pair.json` 的地方，使用 `heeler-pair` 时改为传入 `--address` 和 `--port`。
+
 | 现象 | 处理方法 |
 | --- | --- |
-| 终端显示 **no Herdr server is running** | 先运行 `herdr`，再在它的某个窗格中运行该命令。 |
+| 终端显示 **no Herdr server is running**（Herdr TUI） | 先运行 `herdr`，再在它的某个窗格中运行该命令。 |
 | 二维码底部显示不全，或显示 **This terminal is too small for the QR code** | 调大窗口或缩小终端字号。如果二维码没有自动出现，请按 `q` 并重新运行该命令。也可以把提示下方打印出的配对码（插件 0.14.0 及更新版本）传到 iPhone 或 iPad，在 **Scan to Pair** 中轻点 **Paste Pairing Code**。 |
 | **No SSH host key found under /etc/ssh.**（弹窗） | 开启“远程登录”（Remote Login），或运行 `sudo ssh-keygen -A`，然后重新运行该命令。 |
 | **No routable network address found.**（弹窗） | 将机器连接到 Wi-Fi、以太网或 VPN，然后重新运行该命令。 |
@@ -155,8 +159,8 @@ npx -y heeler-pair@latest --port 2222 --address 192.168.1.10
 | **This Pairing Code has expired.**、**The Host rejected this Pairing Code.** 或 **The Host has no pairing in progress for this code.** | 配对码只能使用一次，有效期两分钟，弹窗关闭后也会失效。在弹窗中按 Enter 生成新的配对码，或重新运行该命令，然后轻点 **Scan Again**。 |
 | **Enrollment did not complete, likely a network hiccup.** 或 **This device was enrolled, but the verifying reconnect did not get through.** | 轻点 **Try Again**。 |
 | **Tailscale SSH answers port 22…**（弹窗或 Heeler） | 配对需要 OpenSSH，而 Tailscale SSH 会接管 Tailscale 地址上的 22 端口。取消勾选该地址并改用局域网地址配对，或在机器上关闭 Tailscale SSH。如果仍要通过 Tailscale 配对，请按[插件 README](../../../plugin/README.md#install) 的说明在 `pair.json` 中设置 `ssh_port`。然后生成新的配对码并轻点 **Scan Again**。 |
-| **The Host accepted this Pairing Code, but its pairing command ended without answering.** | 重新运行安装命令，并确认应答 22 端口的是机器自带的 OpenSSH 服务器（远程登录）。然后生成新的配对码并轻点 **Scan Again**。 |
-| 提示更新 App 和配对插件 | 如果显示了 **Try Again**，请再试一次。否则请更新 Heeler 并重新运行安装命令，然后生成新的配对码并轻点 **Scan Again**。 |
+| **The Host accepted this Pairing Code, but its pairing command ended without answering.** | 在 Herdr TUI 上，重新运行安装命令。确认应答 22 端口的是机器自带的 OpenSSH 服务器（远程登录）。然后生成新的配对码并轻点 **Scan Again**。 |
+| 提示更新 App 和配对插件 | 如果显示了 **Try Again**，请再试一次。否则请更新 Heeler，在 Herdr TUI 上还要重新运行安装命令，然后生成新的配对码并轻点 **Scan Again**。 |
 | **Camera Access Needed** 或 **Scanning Unavailable** | 轻点 **Open Settings** 并允许访问相机，或使用 **Paste Pairing Code**。 |
 
 配对错误会显示在弹窗或 Heeler 中，不会写入 Herdr 的插件日志。
@@ -165,4 +169,4 @@ npx -y heeler-pair@latest --port 2222 --address 192.168.1.10
 
 配对会列出在这台机器上找到的每个 Server。如果 Agent 是在 Herdr 桌面端中启动的，请在最后一步保持勾选 **Herdr Core**，或稍后在 Host 页面上打开它。安装了桌面端但没有 `herdr` 命令的机器，可以使用 [`heeler-pair`](#配对没有-herdr-的机器) 配对。在 Windows 上请[通过 SSH 添加 Host](herdr-core.md)。
 
-核对依据为 Heeler 插件 0.6.0（2026-10-14）。
+核对依据为 Heeler 插件 0.16.0（2026-12-23）。

@@ -1,7 +1,7 @@
-<!-- Translated from docs/guides/tmux.md at 019c2763 -->
+<!-- Translated from docs/guides/tmux.md at 8c846315 -->
 # 连接 Tmux
 
-通过 SSH 将 Heeler 连接到你在 Mac 或 Linux Host 上运行的 Tmux 服务端，与 Herdr TUI 和 [Herdr Core](herdr-core.md) 并列使用。每个 Tmux socket 在 Heeler 中都是其 Host 的一个 Server，可在控制台和原生 [Chat](#chat) 中直接使用其中的会话、窗口与编程 Agent。
+通过 SSH 将 Heeler 连接到你在 Mac 或 Linux Host 上运行的 Tmux 服务端，与 [Herdr TUI](herdr-tui.md) 和 [Herdr Core](herdr-core.md) 并列使用。每个 Tmux socket 在 Heeler 中都是其 Host 的一个 Server，可在控制台和原生 [Chat](#chat) 中直接使用其中的会话、窗口与编程 Agent。
 
 ## 开始之前
 
@@ -31,6 +31,8 @@ Heeler 在连接或检查时绝不会启动 Tmux 服务端。
 3. 选择 **设备密钥（Device Key）**、**RSA 密钥（RSA Key）** 或 **密码（Password）**。若选择 **设备密钥**，请将公钥行复制到 Host 的 `~/.ssh/authorized_keys`（并执行 `chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys`）。
 4. 轻点 **连接（Connect）**，核对 Host 的密钥指纹，然后轻点 **信任并继续（Trust and Continue）**。
 
+如果 Host 在密钥或密码之后还要求第二步验证，例如 Duo 推送或一次性验证码，Heeler 会在 **Sign In** 面板中显示 Host 的提问：输入回答并轻点 **Continue**。如果回答在输入时不被隐藏（例如用 `1` 选择 Duo 推送），可以打开 **Remember Answer**，下次由 Heeler 代为回答；在 Host 页面上轻点 **Forget Sign-In Answer** 即可清除。
+
 | Connect | Trust |
 | --- | --- |
 | <a href="../images/hosts/add-host-connect.png"><img src="../images/hosts/add-host-connect.png" width="260" alt="New Host 面板的 Connect 步骤，包含 Address、User、More Options 和 Connect 按钮"></a> | <a href="../images/hosts/add-host-trust.png"><img src="../images/hosts/add-host-trust.png" width="260" alt="New Host 面板的 Trust 步骤，显示 Trust this Host?、密钥指纹、Copy the Command That Prints It 和 Trust and Continue"></a> |
@@ -39,7 +41,7 @@ Heeler 在连接或检查时绝不会启动 Tmux 服务端。
 
 Heeler 会通过你的登录 shell 在不启动任何服务的情况下查看一次，并列出这台机器上运行的内容：
 
-<a href="../images/hosts/add-host-servers.png"><img src="../images/hosts/add-host-servers.png" width="300" alt="New Host 面板的 Servers 步骤，列出已勾选的 Herdr TUI、Herdr Core 和 Tmux，可选的 Name 字段以及 Add Host with 3 Servers 按钮"></a>
+<a href="../images/hosts/add-host-servers.png"><img src="../images/hosts/add-host-servers.png" width="300" alt="New Host 面板的 Servers 步骤，列出已勾选的 Herdr TUI、Herdr Core 和 Tmux，以及未运行的 Rex，可选的 Name 字段以及 Add Host with 3 Servers 按钮"></a>
 
 | Heeler 检测到 | 操作方法 |
 | --- | --- |
@@ -52,11 +54,11 @@ Heeler 会通过你的登录 shell 在不启动任何服务的情况下查看一
 
 | 该 Host 的页面 | Add by Name |
 | --- | --- |
-| <a href="../images/hosts/host-page.png"><img src="../images/hosts/host-page.png" width="260" alt="Studio Mac 的 Host 页面，显示正在运行且开关均已开启的 Herdr TUI、Herdr Core 和 Tmux，以及 Scan Again、Add by Name…、标出在用路由的 Routes 和 Plugin & Helper"></a> | <a href="../images/hosts/add-by-name.png"><img src="../images/hosts/add-by-name.png" width="260" alt="Add by Name 面板，包含 Kind 选择器、名称输入框和 Turn On"></a> |
+| <a href="../images/hosts/host-page.png"><img src="../images/hosts/host-page.png" width="260" alt="Studio Mac 的 Host 页面，显示正在运行且开关均已开启的 Herdr TUI、Herdr Core 和 Tmux，未运行的 Rex，以及 Scan Again、Add by Name…、标出在用路由的 Routes 和 Plugin & Helper"></a> | <a href="../images/hosts/add-by-name.png"><img src="../images/hosts/add-by-name.png" width="260" alt="Add by Name 面板，包含 Kind 选择器、名称输入框和 Turn On"></a> |
 
 **成功的标志是**该 Host 所在的行显示绿色的 **Tmux** 标签，该 Host 的页面将 Tmux 列为带版本号的 **Running**，且该 Server 的页面上 **Tmux server running** 检查通过。
 
-<a href="../images/hosts/hosts-list.png"><img src="../images/hosts/hosts-list.png" width="300" alt="Hosts 标签页显示已连接的 Studio Mac，带有 Herdr TUI、Tmux 和 Herdr Core 的绿色标签"></a>
+<a href="../images/hosts/hosts-list.png"><img src="../images/hosts/hosts-list.png" width="300" alt="Hosts 标签页显示已连接的 Studio Mac，带有 Herdr TUI、Herdr Core 和 Tmux 的绿色标签"></a>
 
 ## 无法连接时
 
@@ -98,11 +100,11 @@ Heeler 会直接将你的 Tmux 结构映射到控制台中，而不会改动你�
 - **New Agent：** 轻点 **New Agent**，选择工作区（Tmux 会话）与目录，并从登录 shell 的 `PATH` 中选择 Agent，或从 **Settings > Agents & Accounts** 中选择 **Preset**。Heeler 会在后台新建窗口而不切换桌面端当前所在的窗口，在你未指定会话参数时以 `--no-daemon` 启动 Codex，并为本次启动的 Claude Code 自动传入 Heeler 的状态 hooks。
 - **New Terminal：** 在所选工作区中打开一个运行登录 shell 的新窗口。
 - **New Workspace：** 以你输入的名称创建一个新的 Tmux 会话；留空时使用 Tmux 默认编号。
-- **Rename Workspace：** 在 Agent 或终端的 **More** 菜单中轻点 **Rename Workspace** 以重命名该 Tmux 会话。
+- **Rename Workspace：** 在 Agent 中轻点 **More > Agent > Rename Workspace**，或在终端中轻点 **More > Terminal > Rename Workspace**，以重命名该 Tmux 会话。
 - **Move to Workspace：** 从 Pane 菜单中选择一个现有工作区或 **New Workspace**。在拆分的窗口中，所选 Pane 会成为目标中的一个独立窗口，其他窗格留在原窗口中，原窗口的其他会话链接也保持不变。只含这一个 Pane 的窗口会随它一起移动。如果另一个用户会话也持有这个单窗格窗口，Heeler 会保留其链接并说明冲突。
 - **Rename Agent：** 设置或清除控制台中显示的管理名称。Heeler 会把它与前台的 Agent 进程关联起来。程序仍可独立更新它的终端标题和对话标题。
 - **Rename Tab：** 从 Pane 菜单设置窗口名称。指向该窗口的所有链接都会显示新名称。被明确命名的窗口会关闭 Tmux 的自动命名。新建窗口时将 **Tab Name** 留空，即使用 Host 的命名规则。
-- **Worktrees：** 在 **New Agent** 中开启 **Start in a new worktree**（**Branch** 留空会生成一个 `worktree/` 分支，**Base (optional)** 用于选择起始引用，默认基于 `HEAD`），即可在独立的 Tmux 会话中检出 `~/.heeler/worktrees/<repository>/<branch>`。要移除它，轻点 **More > Worktree Details > Remove Worktree**；Heeler 会先关闭该 worktree 会话的所有窗格，再移除检出目录。
+- **Worktrees：** 在 **New Agent** 中开启 **Start in a new worktree**（**Branch** 留空会生成一个 `worktree/` 分支，**Base (optional)** 用于选择起始引用，默认基于 `HEAD`），即可在独立的 Tmux 会话中检出 `~/.heeler/worktrees/<repository>/<branch>`。要移除它，轻点 **More > Agent > Worktree Details > Remove Worktree**（在终端中是 **More > Terminal**）；Heeler 会先关闭该 worktree 会话的所有窗格，再移除检出目录。
 
 ## 使用 Agent
 
@@ -112,7 +114,7 @@ Heeler 会直接将你的 Tmux 结构映射到控制台中，而不会改动你�
 - **滚动与轻点：** 在跟踪鼠标的程序中，拖动即可滚动，**Earlier message** 和 **Newer message** 按钮可在其中逐条跳转，轻点会作为点击传给程序，与 Tmux 的 `mouse` 设置无关。窗格处于 Tmux 复制模式或其他 Tmux 模式时，这些操作都不会传给它；请先在桌面上退出该模式。
 - **复制模式：** 在终端或 **Chat** 中输入、粘贴、**Send**、**Stop** 以及在 **Blocked** 提示上轻点按钮，都会先让窗格退出 Tmux 复制模式或其他 Tmux 模式，因此正在查看该窗格回滚记录的桌面终端会回到实时画面。
 - **Send 与 Stop：** **Send** 在确认同一个 Agent 仍位于窗格前台、未处于 **Blocked** 状态且可接收粘贴后，才会粘贴草稿并按下回车。当状态为 **Working** 或 **Blocked** 且草稿为空时，对所有受支持的 Agent（包括 Grok Build），**Send** 都会变为 **Stop**。
-- **Add：** 在 Composer 中轻点 **Add**，或在 Direct Input 的 **More** 菜单中轻点 **Add Image**、**Paste Image** 或 **Add File**，通过 SFTP 上传图片或文件并插入其路径。
+- **Add：** 在 Composer 或 Direct Input 中轻点 **Add**，再轻点 **Add Image**、**Take Photo**、**Paste Image** 或 **Add File**，通过 SFTP 上传图片或文件并插入其路径。
 - **Changes 与 Skills：** 从 Agent 标题栏或 **More** 菜单打开 **Changes** 以查看所在目录未提交的 Git 变更，并在 Composer、Direct Input 或 Chat 中使用 `/` 或 **Skills** 浏览并插入 Host 上的技能。
 - **Close：** 关闭 Agent 或终端会关闭其对应的窗格或窗口。
 
@@ -154,7 +156,7 @@ Heeler 会直接将你的 Tmux 结构映射到控制台中，而不会改动你�
 | Claude Code | 通过 **New Agent** 启动或搭配 [Claude Code hooks](#claude-code-hooks) 时跟随 `/clear` 与 `/resume`；否则请使用 **Choose a Conversation**。 |
 | Devin CLI | 在 macOS 和 Linux 上，打开一个带前台 ACP 写入者的[本地 Devin 会话](chat.md#devin-cli)。Host 上需要有 Python 3。 |
 | Droid | 在 macOS 和 Linux 上，**New Agent** 会提供 [Droid hook](chat.md#droid)。Chat 会跟随这个终端中的对话。 |
-| Codex | 以 `--no-daemon` 启动时在首条消息后绑定（参见[为什么需要 `--no-daemon`](chat.md#配置-host)）。 |
+| Codex | 以 `--no-daemon` 启动时在首条消息后绑定（参见[为什么需要 `--no-daemon`](chat.md#codex)）。 |
 | Grok Build | 当 Grok Build 只列出一个对话时绑定；执行 `/new` 后，请重启或使用 **Choose a Conversation**。 |
 | Pi | 通过 **New Agent** 启动或搭配 [Host Helper](#host-helper) 时绑定；否则请使用 **Choose a Conversation**。 |
 | Oh My Pi | 搭配 [Host Helper](#host-helper)，或在首条消息打开其会话文件后绑定；否则请使用 **Choose a Conversation**。 |

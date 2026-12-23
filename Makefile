@@ -21,7 +21,7 @@ TEST_FLAGS ?=
 TEST_SELECTOR ?=
 TEST_XCTESTRUN ?=
 export TEST_FLAGS TEST_SELECTOR TEST_XCTESTRUN TOOL_TESTS
-export VERSION BUILD TAG DRY_RUN YES SKIP_CI_CHECK
+export VERSION BUILD TAG DRY_RUN YES SKIP_CI_CHECK BUILDER
 export ADHOC_DIR ADHOC_URL ADHOC_UDID ADHOC_IPA ADHOC_PUBLISH_URL
 BUILD_FLAGS ?=
 IOS_WATCH_DEBOUNCE ?= 1s
@@ -292,16 +292,16 @@ test-adhoc: ## Verify Ad Hoc packaging, publishing and download service
 	python3 scripts/test-adhoc-publish.py
 	node --test adhoc-host/test/*.test.mjs
 
-testflight: ## Cut and push a build tag; CI uploads (VERSION=X.Y.Z DRY_RUN=1 YES=1 SKIP_CI_CHECK=1)
+testflight: ## Cut and push a build tag; CI uploads (VERSION=X.Y.Z BUILDER=xcode-cloud DRY_RUN=1 YES=1 SKIP_CI_CHECK=1)
 	@python3 scripts/testflight.py cut
 
-testflight-retry: ## Resume the original candidate run safely (TAG=builds/X.Y.Z/N)
+testflight-retry: ## Resume the original candidate run, or finish an Xcode Cloud build's record (TAG=builds/X.Y.Z/N)
 	@python3 scripts/testflight.py retry
 
 release-status: ## Read recorded candidate state, not live store status (TAG=builds/X.Y.Z/N)
 	@python3 scripts/testflight.py status
 
-release-check: ## Dispatch signing/validation rehearsal, no upload (VERSION=X.Y.Z)
+release-check: ## Start a signing/validation rehearsal, no upload (VERSION=X.Y.Z, or BUILDER=xcode-cloud on a pushed branch)
 	@python3 scripts/testflight.py check
 
 testflight-changelog: ## List merged changes without a changelog entry and check the notes (VERSION=X.Y.Z)

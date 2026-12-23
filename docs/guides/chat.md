@@ -2,33 +2,28 @@
 
 Use your coding Agent in Heeler's native Chat on iPhone or iPad. Read conversations and reply over SSH while your Agents keep running on the Host.
 
-You need a Host running Herdr, [Herdr Core](herdr-core.md#chat), [Tmux](tmux.md#chat), or [Rex](rex.md#chat) (see its supported programs), and a supported coding Agent running there (Claude Code, Codex, Pi, Oh My Pi, Grok Build, OpenCode, Antigravity CLI, or Amp). Droid and local Devin CLI Chat support all four backends on macOS and Linux. The available controls depend on the foreground evidence each backend provides.
+You need a Host running [Herdr TUI](herdr-tui.md#chat), [Herdr Core](herdr-core.md#chat), [Tmux](tmux.md#chat), or [Rex](rex.md#chat) (see its supported programs), and a supported coding Agent running there (Claude Code, Codex, Pi, Oh My Pi, Grok Build, OpenCode, Antigravity CLI, or Amp). Droid and local Devin CLI Chat support all four backends on macOS and Linux. The available controls depend on the foreground evidence each backend provides.
 
 ## Set up the Host
 
+What Chat needs on the Host depends on its backend:
+
+| Backend | What to set up |
+| --- | --- |
+| Herdr TUI | Herdr's integration for each program you use: [Chat on Herdr TUI](herdr-tui.md#chat). |
+| Herdr Core, Tmux, or Rex | No integration to install. Chat says when a program needs an add-on, such as the Host Helper for Pi: see the program notes for [Herdr Core](herdr-core.md#chat), [Tmux](tmux.md#chat), and [Rex](rex.md#chat). |
+
+### Codex
+
 **Run on: Mac or Linux**
 
-Chat needs Herdr's integration for each program you use. Check them:
-
-```sh
-herdr integration status
-```
-
-If a program doesn't read `current`, install its integration, then restart that Agent:
-
-```sh
-herdr integration install claude
-```
-
-Replace `claude` with `codex`, `pi`, `omp`, `grok`, `opencode`, `antigravity-cli`, or `droid` as needed. OpenCode must be version 2.x, and the Host needs `sqlite3` or `python3` for it.
-
-Start Codex with `--no-daemon`, and continue a conversation with `codex --no-daemon resume`:
+On every backend, start Codex with `--no-daemon`, and continue a conversation with `codex --no-daemon resume`:
 
 ```sh
 codex --no-daemon
 ```
 
-Codex's shared background server can't tell Herdr which terminal a conversation is in, so Chat shows no conversation for a Codex started without `--no-daemon`. Turning off `daemon_auto_start` in Codex's settings isn't enough.
+Codex's shared background server holds the conversation instead of the Codex in your terminal, so nothing on the Host can tell which terminal a conversation is in, and Chat shows no conversation for a Codex started without `--no-daemon`. Turning off `daemon_auto_start` in Codex's settings isn't enough.
 
 Until Codex fixes this, add an alias to your shell's startup file (such as `~/.zshrc`, `~/.bashrc`, or `~/.config/fish/config.fish`). It also covers Agents that Herdr brings back after a restart:
 
@@ -38,13 +33,15 @@ alias codex='codex --no-daemon'
 
 With the alias, run plain `codex` and `codex resume`: Codex refuses `--no-daemon` given twice.
 
+### Antigravity CLI and Amp
+
 For Antigravity CLI on a macOS or Linux Rex Host, **Chat** opens when Heeler can match the foreground to its official conversation, or when `agy` has no conversation yet. Then answer its folder trust prompt and send the first message from Chat. While Heeler checks, an Agent you last viewed in Chat stays in Chat and shows that it is looking for the conversation. If no conversation matches, it shows the Terminal. Use Chat for history, messages, attachments, approvals, and **Stop**, which also ends the background commands the turn started. Open the same Agent’s Terminal for commands.
 
 On macOS and Linux, Amp Chat reads and sends messages in the thread selected in that terminal through Heeler’s Amp plugin on Herdr TUI, Herdr Core, Tmux, and Rex Hosts. Use the terminal for attachments, commands, and approvals. See [Amp setup on Rex](rex.md#chat).
 
 ### OpenCode under another name
 
-On a Herdr Host, Chat also works with a launcher that runs an unmodified OpenCode 2.x under its own name or with its own database (`OPENCODE_DB`). The launcher [reports itself to Herdr](https://herdr.dev/docs/add-herdr-support/) and adds three tokens to its Pane:
+On a Herdr TUI Host, Chat also works with a launcher that runs an unmodified OpenCode 2.x under its own name or with its own database (`OPENCODE_DB`). The launcher [reports itself to Herdr](https://herdr.dev/docs/add-herdr-support/) and adds three tokens to its Pane:
 
 ```sh
 herdr pane report-agent "$HERDR_PANE_ID" --source my-agent --agent my-agent --state idle
@@ -76,6 +73,8 @@ If there is no **Show Chat**, or Chat shows **Waiting for Conversation**, see [C
 - A command you ran, such as `/context`, shows its output below it. Tap output that ends in "…" to see all of it, and tap it again to shorten it.
 - Claude Code's notices, such as a plugin's messages, show as small gray lines.
 - Touch and hold a message to copy it.
+- Tap the copy button at the top right of a code block to copy the block. The button turns into a checkmark.
+- Tap a file path to open the file, or a folder path to open **Files** at that folder.
 - Tap an image under a tool step, or a path to an image in a message (shown after a photo symbol, or in color on a line of its own in a code block), to open it with zoom.
 - After scrolling up, tap the round button with a down chevron at the bottom right to jump back to the newest message.
 - Pull down past the top to load earlier messages.
@@ -88,7 +87,10 @@ Type in **Message Agent** and tap **Send**. Chat types the message into the Agen
 
 - **While the Agent works**, Chat sends your message right away so the Agent can queue or steer it, as long as its terminal input box is empty. When your draft is empty, the button shows **Stop**; typing switches it back to **Send**.
 - **Stop.** While the Agent works and your message is empty, **Send** becomes **Stop**. Tap it to interrupt the turn.
-- **Commands.** Type `/` to pick `/compact` or one of the Agent's skills. Other commands, such as `/model`, go in the terminal.
+- **Commands.** Type `/` to pick `/compact` or one of the Agent's skills. Other commands go in the terminal.
+- **Buttons.** A folded message field shows only **+** and the microphone: tap it to show the rest. To move, hide or show a button, go to **Settings > Composer Buttons**, open a Host and tap the button.
+- **Shell commands.** Tap **Command Mode** (the **!** button) and type the command without the `!`. It works with Claude Code, Codex, Antigravity CLI, Pi, Oh My Pi, Grok Build and OpenCode. A command sent while the Agent works can show **Queued** until the turn ends.
+- **Model and effort.** With Claude Code, Codex and Antigravity CLI, tap the title at the top of the Agent and choose **Model** or **Effort**. The **Model** and **Effort** buttons, hidden until you show them in **Settings > Composer Buttons**, also work with Pi and Oh My Pi through Heeler's extension on the Host. A choice made while the Agent works applies once it is idle.
 - **Images and files.** On Herdr TUI, Herdr Core, Tmux and Rex Hosts, tap **+**, then **Add Image**, **Take Photo**, **Paste Image** or **Add File**. Take Photo opens the camera: take up to 10 photos and tap **Done**. They are not saved to your photo library. Paste Image takes the image on your clipboard, as does pasting one into the message. Heeler uploads it to the Host and adds its path to your message.
 
 ### Devin CLI
@@ -119,6 +121,27 @@ When Chat holds a message, such as one starting with `!`, it keeps your text and
 > [!TIP]
 > On an iPad with a keyboard, press **Return** to send and **Shift-Return** for a new line.
 
+## Ask a side question
+
+**Side Chat** asks the Agent about its task without interrupting the turn. It works with Antigravity CLI, Grok Build and Oh My Pi, once the conversation has its first message.
+
+1. Tap **Side Chat**, the two speech bubbles at the bottom left of the conversation.
+2. Type your question and send it. The microphone and **+** work as in the message field.
+3. Read the answer in the panel. It stays out of the main conversation.
+
+Tap **Full Screen** in the panel's title row for more room, and pull the panel down to fold it away. Chat holds a `/btw` typed in **Message Agent**: ask it in **Side Chat**.
+
+## Message another Agent
+
+Send a message to another Agent on the same Host without leaving this Chat.
+
+1. Tap the message field, then **Send To** (the curved arrow), and pick an Agent. Chat shows **Next message goes to …**.
+2. Type the message and tap **Send**. Chat shows **Sent to …**, and your next message goes to this Agent again.
+
+A Claude Code Agent (2.1.224 or later, with `python3` on the Host) receives it as **Message from @…**. Any other Agent gets your text typed in, with a line naming the sending and receiving Panes. If Claude Code holds the message for approval, tap **Open terminal** and approve it there within 5 minutes.
+
+Typing `@` lists the Host's Agents and adds the Pane ID of the one you pick to your message. It sends that Agent nothing.
+
 ## Hand work to another Agent
 
 When an Agent is stuck or out of usage, or you want another opinion, give its conversation to another Agent on the same Host.
@@ -133,9 +156,29 @@ Hand Off needs an Agent whose conversation Chat can show and a Host that takes f
 
 ## Answer a Blocked Agent
 
-When the Agent asks for permission or asks a question, a card takes the place of the message box, with a button for each answer. A tap answers right away, just like pressing the key in the terminal, and can't be undone.
+When the Agent asks for permission or asks a question, a card takes the place of the message box, with a button for each answer. A tap answers right away, just like pressing the key in the terminal, and can't be undone. A form with several questions, such as Claude Code's, shows one at a time with **Back** and **Next**, and sends nothing until you tap **Submit Answers**.
 
-Answer in the terminal when Codex asks "Implement this plan?", or to type your own answer in Oh My Pi, Grok Build, or OpenCode. For Pi, the card shows keys to press instead of buttons.
+Answer in the terminal when Codex asks "Implement this plan?", or to type your own answer in Grok Build or OpenCode. Pi has cards for its folder trust prompt and, with Heeler's extension on the Host, for its question add-on (`@juicesharp/rpiv-ask-user-question`). For Pi's other prompts, the card shows keys to press instead of buttons.
+
+### Claude Code Answers
+
+On a Herdr TUI Host, Chat can hand your answers to Claude Code directly instead of pressing keys in its terminal. The Host needs [Heeler plugin](herdr-tui.md#the-heeler-plugin) 0.16.0 or later.
+
+1. In **Hosts**, open the Host, then its **Herdr TUI** Server.
+2. Under **Claude Code Answers**, tap **Add Hooks**. Heeler shows what it adds to Claude Code's `settings.json`.
+3. Tap **Apply This Change**.
+
+**It worked if** the row reads **On**. To undo it, tap **Remove Hooks**.
+
+## Resume a conversation
+
+Pick up an earlier conversation in a new Agent, on macOS and Linux Hosts.
+
+1. In **Agents**, tap **+**, then **Resume**.
+2. In **Resume Conversation**, choose the Host at the top, then search for the conversation or filter by program.
+3. Tap the conversation to read it, then tap **Resume in …** at the bottom, which names the Workspace it opens in.
+
+The list covers the last 30 days. To keep a conversation longer, touch and hold its Agent in **Agents** and choose **Bookmark Conversation**, or swipe its row in **Resume Conversation** and tap **Bookmark**. It stays under **Bookmarked** at the top of the list, on this device only.
 
 ## When the Host is offline
 
@@ -143,4 +186,4 @@ Heeler keeps recent conversations on your device, so you can still read them whe
 
 On macOS and Linux Hosts, Herdr Core, Tmux, and Rex included, Heeler also reads each Agent's conversation in the background after it connects, so an Agent you haven't opened on this device gets a saved conversation too. It reads only a conversation it can tell the Agent is in, or one you chose, and reads OpenCode, Amp, and Devin CLI conversations only while their Chat is open. On native Windows Hosts, Heeler doesn't read conversations in the background.
 
-Last checked on 2026-10-25 against Herdr 0.9.5.
+Last checked on 2026-12-23 against Herdr 0.9.5.
