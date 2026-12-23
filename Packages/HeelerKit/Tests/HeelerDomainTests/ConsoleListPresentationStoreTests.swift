@@ -110,6 +110,23 @@ struct ConsoleListPresentationStoreTests {
         #expect(!projection.showsHostHeaders(filteredHostIDs: [host.id]))
     }
 
+    @Test func workspaceRowsUseTheServerDisplayName() {
+        var core = Host(name: "Studio Mac", address: "studio.example", username: "dev", serverKind: .herdrCore)
+        var tmux = Host(name: "Studio Mac", address: "studio.example", username: "dev", serverKind: .tmux)
+        let studioWorkspace = ConsoleWorkspace(id: "app", label: "App")
+        let single = ConsoleWorkspaceListProjection(
+            hosts: [core], agents: [], terminals: [], workspacesByHost: [core.id: [studioWorkspace]])
+        #expect(single.workspaces().map(\.hostName) == ["Studio Mac"])
+
+        let labels = HostMachine.serverLabels(for: [core, tmux])
+        core.serverLabel = labels[core.id]
+        tmux.serverLabel = labels[tmux.id]
+        let multiple = ConsoleWorkspaceListProjection(
+            hosts: [core, tmux], agents: [], terminals: [],
+            workspacesByHost: [core.id: [studioWorkspace], tmux.id: [studioWorkspace]])
+        #expect(Set(multiple.workspaces().map(\.hostName)) == ["Studio Mac · Herdr Core", "Studio Mac · Tmux"])
+    }
+
     @Test func workspaceFiltersKeepWholeRowsAndNeverMixSameWorkspaceIDAcrossHosts() {
         let alpha = Host.fixture(name: "alpha", address: "alpha.example")
         let beta = Host.fixture(name: "beta", address: "beta.example")

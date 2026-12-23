@@ -78,7 +78,13 @@ package struct ConsoleWorkspaceListProjection {
 
         let agentsByHost = Dictionary(grouping: agents, by: \.hostID)
         let shellsByHost = Dictionary(grouping: terminals.filter { !$0.isAgent }, by: \.hostID)
-        let trees = groups.flatMap(\.servers).flatMap { host
+        let workspaceHosts = groups.flatMap { group in
+            let hasMultipleServers = group.servers.filter(\.serverKind.isConfirmed).count > 1
+            return group.servers.map { host in
+                (host, Self.hostFieldName(for: host, hasMultipleServers: hasMultipleServers))
+            }
+        }
+        let trees = workspaceHosts.flatMap { host, hostName
             -> [(rows: [ConsoleWorkspaceListItem], pin: Int, status: Int)] in
             let hostAgents = agentsByHost[host.id] ?? []
             let hostShells = (shellsByHost[host.id] ?? []).sorted {
@@ -134,7 +140,7 @@ package struct ConsoleWorkspaceListProjection {
                     return ConsoleWorkspaceListItem(
                         id: .init(hostID: host.id, workspaceID: memberID),
                         title: title ?? (memberID.isEmpty ? String(localized: "Unknown Workspace") : memberID),
-                        hostName: host.hostName,
+                        hostName: hostName,
                         parentID: memberID != id && checkout?.isLinkedWorktree == false ? parentID : nil,
                         checkout: checkouts[memberID], launchDirectory: known[memberID]?.launchDirectory,
                         agents: workspaceAgents,
@@ -150,6 +156,13 @@ package struct ConsoleWorkspaceListProjection {
             }
         }
         inventory = trees.sorted { ($0.pin, $0.status) < ($1.pin, $1.status) }.flatMap(\.rows)
+    }
+
+    package static func hostFieldName(for host: Host, hasMultipleServers: Bool) -> String {
+        guard hasMultipleServers else { return host.displayName }
+        var labeledHost = host
+        labeledHost.serverLabel = host.serverKey?.label
+        return labeledHost.displayName
     }
 
     package func workspace(_ id: ConsoleWorkspaceListItem.ID) -> ConsoleWorkspaceListItem? {

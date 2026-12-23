@@ -620,6 +620,7 @@ import HeelerDomain
                 pins: PinnedAgentsStore(defaults: defaults),
                 workspacePins: PinnedWorkspacesStore(defaults: defaults),
                 rowLayouts: AgentRowLayoutStore(defaults: defaults),
+                workspaceRowLayouts: WorkspaceRowLayoutStore(defaults: defaults),
                 composerButtons: ComposerButtonLayoutStore(defaults: defaults),
                 usageSettings: AgentUsageSettings(defaults: defaults),
                 gitHubSettings: GitHubSettings(defaults: defaults),
@@ -1819,6 +1820,21 @@ import HeelerDomain
 
         func readSidebarLayout() async throws -> Data? {
             DemoScreenshotFixture.sidebarLayoutData
+        }
+
+        func readFileSlice(_ range: RemoteFileRange) async throws -> RemoteFileSlice {
+            guard hostID == DemoScreenshotFixture.studioHostID,
+                let directory = range.containingDirectory
+            else { return RemoteFileSlice(data: Data(), length: nil) }
+            let file = String(range.path.dropFirst(directory.count + 1))
+            let sample: String? = switch (directory, file) {
+            case ("/workspace/heeler", _): file
+            case ("/source/heeler", WorkspaceRowLayout.RepositoryIcon.defaultFile): "logo.png"
+            default: nil
+            }
+            guard let sample, let data = await ConsoleWorkspaceImages.sample(for: sample)?.pngData()
+            else { return RemoteFileSlice(data: Data(), length: nil) }
+            return RemoteFileSlice(data: Data(data.prefix(range.maxBytes)), length: UInt64(data.count))
         }
 
         func readHeelerPlugin() async throws -> HeelerPluginInstallation? {
