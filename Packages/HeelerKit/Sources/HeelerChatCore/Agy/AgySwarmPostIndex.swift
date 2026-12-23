@@ -11,14 +11,14 @@ struct AgySwarmPostIndex: Sendable {
 
         init(_ post: AgySwarmEvidence.Post, names: AgySwarmNames) {
             source = post
-            opening = AgySwarmOpening(post.text, names: names)
+            opening = AgySwarmOpening(post.text, names: names, in: post.seq)
             preview = AgySwarmText.preview(opening.body)
             mentions = Self.mentions(in: post, opening: opening, names: names)
             mentionsAll = opening.addressesAll || post.tokens.mentionTokens.contains("all")
         }
 
         mutating func rename(_ names: AgySwarmNames) {
-            let next = AgySwarmOpening(source.text, names: names)
+            let next = AgySwarmOpening(source.text, names: names, in: source.seq)
             if next.body == opening.body {
                 let kept = opening.body
                 opening = next
@@ -34,7 +34,7 @@ struct AgySwarmPostIndex: Sendable {
             in post: AgySwarmEvidence.Post, opening: AgySwarmOpening, names: AgySwarmNames
         ) -> Set<String> {
             var found = Set(opening.names)
-            for token in post.tokens.mentionTokens { found.formUnion(names.resolved(token)) }
+            for token in post.tokens.mentionTokens { found.formUnion(names.resolved(token, in: post.seq)) }
             return found
         }
     }
@@ -49,7 +49,7 @@ struct AgySwarmPostIndex: Sendable {
     subscript(seq: Int) -> Entry? { positions[seq].map { entries[$0] } }
 
     mutating func update(_ posts: [AgySwarmEvidence.Post], members: [AgySwarmEvidence.Member]) {
-        let next = AgySwarmNames(members)
+        let next = AgySwarmNames(members, posts: posts)
         let isRenamed = next != names
         names = next
         if isRenamed {

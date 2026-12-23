@@ -13,7 +13,7 @@ struct AgySwarmOpening: Equatable, Sendable {
     var tag: Tag?
     var body: String
 
-    init(_ text: String, names index: AgySwarmNames) {
+    init(_ text: String, names index: AgySwarmNames, in post: Int) {
         let end = text.endIndex
         var cursor = Self.skippingSpace(in: text, from: text.startIndex)
         while cursor < end, text[cursor] == "@" {
@@ -25,7 +25,7 @@ struct AgySwarmOpening: Equatable, Sendable {
             if token == "all" {
                 addressesAll = true
             } else {
-                let found = index.resolved(token)
+                let found = index.resolved(token, in: post)
                 guard !found.isEmpty else {
                     hasUnknownName = true
                     break

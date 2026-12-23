@@ -6,8 +6,9 @@ struct AgySwarmNames: Equatable, Sendable {
     private let exact: [String: String]
     private let groups: [String: [String]]
     private let roles: Set<String>
+    private let joined: [String: Int]
 
-    init(_ members: [AgySwarmEvidence.Member] = []) {
+    init(_ members: [AgySwarmEvidence.Member] = [], posts: [AgySwarmEvidence.Post] = []) {
         var exact: [String: String] = [:]
         var groups: [String: [String]] = [:]
         var roles: Set<String> = []
@@ -28,16 +29,17 @@ struct AgySwarmNames: Equatable, Sendable {
         self.exact = exact
         self.groups = groups
         self.roles = roles
+        joined = groups.isEmpty ? [:] : Self.joined(posts, exact: exact)
     }
 
     func named(_ token: String) -> String? { exact[token.lowercased()] }
 
-    func resolved(_ token: String) -> [String] {
+    func resolved(_ token: String, in post: Int = .max) -> [String] {
         let token = token.lowercased()
-        if let found = matches(token) { return found }
+        if let found = matches(token, in: post) { return found }
         let written = String(token.prefix(while: Self.isNameCharacter))
         guard written.count < token.count, !written.isEmpty else { return [] }
-        return matches(written) ?? []
+        return matches(written, in: post) ?? []
     }
 
     func isAgent(_ name: String) -> Bool { name == coordinator || name == "coordinator" }
@@ -57,11 +59,21 @@ struct AgySwarmNames: Equatable, Sendable {
         }
     }
 
-    private func matches(_ token: String) -> [String]? {
+    private func matches(_ token: String, in post: Int) -> [String]? {
         var found: [String] = []
         if let name = exact[token] { found.append(name) }
-        for name in groups[token] ?? [] where !found.contains(name) { found.append(name) }
+        for name in groups[token] ?? [] where !found.contains(name) && (joined[name] ?? .min) < post { found.append(name) }
         return found.isEmpty ? nil : found
+    }
+
+    private static func joined(_ posts: [AgySwarmEvidence.Post], exact: [String: String]) -> [String: Int] {
+        var joined: [String: Int] = [:]
+        for post in posts where post.isBrief && post.text.hasPrefix("@") {
+            let token = post.text.dropFirst().prefix(while: isNameCharacter)
+            guard let name = exact[token.lowercased()] else { continue }
+            joined[name] = min(joined[name] ?? .max, post.seq)
+        }
+        return joined
     }
 }
 
