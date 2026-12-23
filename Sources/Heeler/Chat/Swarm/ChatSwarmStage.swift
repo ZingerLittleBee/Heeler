@@ -32,7 +32,7 @@ final class ChatSwarmStage {
     @ObservationIgnored private var lingerTask: Task<Void, Never>?
 
     var restsAsLine: Bool { form == .line || isLingering }
-    var restsAsButton: Bool { form == .button && !isLingering }
+    var restsAsButton: Bool { form == .button && !isLingering && !isTight }
 
     func lineHeight(isCondensed: Bool) -> CGFloat {
         isCondensed ? condensedLineHeight : restingLineHeight
