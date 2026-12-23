@@ -92,7 +92,9 @@ package struct AgySwarmRound: Identifiable, Equatable, Sendable {
 
     package var total: Int { tasks.count { $0.state != .stopped } }
     package var done: Int { tasks.count { $0.state == .done } }
+    package var stopped: Int { tasks.count { $0.state == .stopped } }
     package var unreported: Int { tasks.count { $0.state == .noReport } }
+    package var latestReport: Int? { tasks.compactMap(\.report).max() }
 
     package func task(_ id: Int) -> AgySwarmTask? { tasks.first { $0.id == id } }
 }
@@ -126,6 +128,11 @@ package struct AgySwarmTask: Identifiable, Equatable, Sendable {
         self.startedAt = startedAt
         self.finishedAt = finishedAt
         self.changedAt = changedAt
+    }
+
+    package var brief: Int? {
+        let stride = AgySwarmRoundFolder.sharedPostStride
+        return id < AgySwarmRoundFolder.unassignedOffset * stride ? id % stride : nil
     }
 }
 
