@@ -31,6 +31,7 @@ struct ChatRowView: View {
     var expandedFiles: Set<String> = []
     let actions: ChatRowActions
     var selection: ChatTextSelection? = nil
+    @Environment(\.chatBubbleNotes) private var bubbleNotes
 
     var body: some View {
         let _ = PerfTrace.count("ChatRowView.body")
@@ -74,6 +75,12 @@ struct ChatRowView: View {
         case .user(let message):
             if let command = message.queuedShellCommand {
                 ChatQueuedShellCommandBubble(command: command)
+            } else if let bubbleNotes, let noted = bubbleNotes.note(for: row.id) {
+                ChatNotedBubble(
+                    id: noted.id, note: noted.note, notes: bubbleNotes,
+                    marked: row.precomputedMarkedText
+                        ?? ChatImageLink.marking(message.text, imagePaths: message.imagePaths),
+                    selection: selection)
             } else {
                 ChatUserBubble(message: message, precomputedMarked: row.precomputedMarkedText, selection: selection)
             }
@@ -207,10 +214,10 @@ private struct ChatBubble<Content: View>: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Spacer(minLength: 48)
+            Spacer(minLength: ChatBubbleMetrics.leadingSpace)
             content
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+                .padding(.horizontal, ChatBubbleMetrics.horizontalPadding)
+                .padding(.vertical, ChatBubbleMetrics.verticalPadding)
                 .background(Color(uiColor: .secondarySystemFill), in: .rect(cornerRadius: 18))
         }
     }
@@ -334,6 +341,86 @@ private struct ChatUserBubble: View {
         return ChatImageLink.marking(message.text, imagePaths: message.imagePaths)
     }
 
+}
+
+private struct ChatNotedBubble: View {
+    let id: ChatEntryID
+    let note: ChatBubbleNotes.Note
+    let notes: ChatBubbleNotes
+    let marked: AttributedString
+    let selection: ChatTextSelection?
+    @Environment(\.chatImageOpener) private var imageOpener
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.legibilityWeight) private var legibilityWeight
+    @Environment(\.chatFont) private var chatFont
+
+    var body: some View {
+        let text = String(marked.characters)
+        let isFoldable = notes.isFoldable(
+            id, text: text,
+            typography: ChatMarkdownLineMeter.typography(size: typeSize, weight: legibilityWeight, font: chatFont))
+        let isOpen = notes.isOpen(id)
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .trailing, spacing: 3) {
+                Text(verbatim: note.caption)
+                    .font(.footnote)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 4)
+                    .accessibilityHidden(true)
+                ChatBubble {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Group {
+                            if let selection {
+                                ChatSelectableText(
+                                    source: .message(marked, command: nil), hugs: true, selection: selection)
+                            } else {
+                                ChatMarkdownView.text(marked, in: .body, opensImages: imageOpener != nil)
+                                    .font(.body)
+                                    .lineLimit(isFoldable && !isOpen ? ChatBubbleNotes.foldedTo : nil)
+                                    .chatMessageLinks(opener: imageOpener)
+                            }
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(Text(verbatim: "\(note.caption), \(text)"))
+                        if isFoldable, selection == nil {
+                            foldButton(isOpen: isOpen)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            if let footer = note.footer {
+                Text(verbatim: footer)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(minHeight: 34)
+            }
+        }
+    }
+
+    private func foldButton(isOpen: Bool) -> some View {
+        Button {
+            notes.toggle(id)
+        } label: {
+            Group {
+                if isOpen {
+                    Text("Show less")
+                } else {
+                    Text("Show all")
+                }
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .frame(minHeight: 30)
+            .padding(.horizontal, ChatBubbleMetrics.horizontalPadding)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, -ChatBubbleMetrics.horizontalPadding)
+        .padding(.bottom, -7)
+        .accessibilityHidden(true)
+    }
 }
 
 extension ChatUserMessage {

@@ -24,22 +24,7 @@ struct ChatAgentConversationDestination: Hashable {
     }
 }
 
-@MainActor
-@Observable
-private final class ChatAgentConversationControls {
-    var isFollowing = true
-    var canJumpToPreviousMessage = false
-    var canCollapseTrajectory = false
-}
-
 struct ChatAgentConversationView: View {
-    private struct Feed: Equatable {
-        var entriesRevision: Int
-        var older: ChatOlderHistory
-        var signals: ChatTurnSignals
-        var isReady: Bool
-    }
-
     private enum Placeholder: Equatable {
         case loading
         case failed(String)
@@ -63,24 +48,8 @@ struct ChatAgentConversationView: View {
     let destination: ChatAgentConversationDestination
     let isHostConnected: Bool
 
-    @State private var timeline = ChatTimelineModel()
-    @State private var controls = ChatAgentConversationControls()
+    @State private var reader = ChatConversationReader()
     @State private var bottomEdge = ChatTimelineBottomEdge()
-    @State private var transcript: ChatTranscript?
-    @State private var outputs = ChatToolOutputs()
-    @State private var entriesRevision = 0
-    @State private var failureMessage: String?
-    @State private var pollSleeper: Task<Void, Never>?
-    @State private var wakePollRequested = false
-    @State private var wantsEarlier = false
-    @State private var earlierFailure: String?
-    @State private var jumpRequest = 0
-    @State private var previousMessageRequest = 0
-    @State private var nextMessageRequest = 0
-    @State private var topJumpRequest = 0
-    @State private var isHoldingTopJump = false
-    @State private var collapseRequest = 0
-    @State private var collapseControlHeight: CGFloat = 0
     @State private var controlsMargin: CGFloat = 0
     @AppStorage(ChatFoldSettings.defaultsKey) private var foldsFinishedTurns = true
     @AppStorage(ChatTextSettings.sizeOffsetKey) private var textSizeOffset = ChatTextSettings.defaultSizeOffset
@@ -97,28 +66,21 @@ struct ChatAgentConversationView: View {
         work.map { $0.isRunning && !$0.isStale } ?? false
     }
 
-    private var older: ChatOlderHistory {
-        guard transcript?.needsOlderHistory == true else { return .reachedStart }
-        if wantsEarlier { return .loading }
-        if let earlierFailure { return .failed(earlierFailure) }
-        return .available
-    }
-
-    private var feed: Feed {
-        Feed(
-            entriesRevision: entriesRevision,
-            older: older,
+    private var feed: ChatConversationFeed {
+        ChatConversationFeed(
+            revision: reader.revision,
+            older: reader.older,
             signals: ChatTurnSignals(
                 activity: isRunning ? .working : .idle,
                 foldsFinishedTurns: foldsFinishedTurns,
                 isLive: isHostConnected,
                 olderAwaitsUser: true),
-            isReady: transcript != nil)
+            isReady: reader.transcript != nil)
     }
 
     private var placeholder: Placeholder? {
-        guard let transcript else {
-            return failureMessage.map(Placeholder.failed) ?? .loading
+        guard let transcript = reader.transcript else {
+            return reader.failure.map { Placeholder.failed($0.message) } ?? .loading
         }
         return transcript.entries.isEmpty ? .empty : nil
     }
@@ -133,41 +95,32 @@ struct ChatAgentConversationView: View {
         .navigationBarTitleDisplayMode(.inline)
         .consoleSheetFullHeightPage()
         .task(id: isHostConnected) {
-            await pollLoop()
-        }
-        .onChange(of: feed, initial: true) { _, feed in
-            show(feed)
+            await reader.run(isRunning: { isRunning }) { isWorking, loadsEarlier in
+                await chat.loadAgentTranscript(
+                    agentID: destination.agentID, isWorking: isWorking, loadsEarlier: loadsEarlier)
+            }
         }
         .onChange(of: work?.isRunning) { _, _ in
-            wakePoll()
+            reader.wake()
         }
         .onChange(of: work?.lastActivity) { _, _ in
-            wakePoll()
+            reader.wake()
         }
     }
 
     private var conversation: some View {
         let placeholder = self.placeholder
         return ZStack {
-            ChatTimelineView(
-                state: timeline.state,
-                timelineModel: timeline,
-                jumpRequest: jumpRequest,
-                previousMessageRequest: previousMessageRequest,
-                nextMessageRequest: nextMessageRequest,
-                topJumpRequest: topJumpRequest,
-                isHoldingTopJump: isHoldingTopJump,
-                followRequest: 0,
-                collapseRequest: collapseRequest,
+            ChatConversationTimeline(
+                feed: feed,
+                entries: { reader.marking(reader.transcript?.entries ?? []) },
+                isCovered: placeholder != nil,
                 bottomEdge: bottomEdge,
-                collapseControlClearance: collapseControlHeight,
-                jumpControlClearance: AgentDetailHeader.controlSize,
+                extendsUnderBottom: true,
+                controlsBottomPadding: controlsMargin,
                 textSize: ChatTextSettings.size(system: dynamicTypeSize, offset: textSizeOffset),
                 font: chatFont,
-                hidesFromAccessibility: placeholder != nil,
                 actions: timelineActions)
-            .ignoresSafeArea(.container, edges: .bottom)
-            .opacity(placeholder == nil ? 1 : 0)
             if let placeholder {
                 placeholderView(placeholder)
             }
@@ -180,20 +133,6 @@ struct ChatAgentConversationView: View {
         } action: { geometry in
             controlsMargin = geometry.margin
             bottomEdge.update(edge: geometry.edge - geometry.margin, keyboardLift: 0, keyboardIsFalling: false)
-        }
-        .overlay(alignment: .bottom) {
-            ChatAgentConversationFloatingControls(
-                controls: controls,
-                isReady: timeline.state.isReady && placeholder == nil,
-                isHoldingTopJump: isHoldingTopJump,
-                onCollapseHeightChange: { collapseControlHeight = $0 },
-                collapse: { collapseRequest += 1 },
-                jumpPrevious: { previousMessageRequest += 1 },
-                jumpTop: { topJumpRequest += 1 },
-                jumpTopHoldingChanged: { isHoldingTopJump = $0 },
-                jumpNext: { nextMessageRequest += 1 },
-                jumpLatest: { jumpRequest += 1 })
-                .padding(.bottom, controlsMargin)
         }
         .environment(\.themeColors, Self.theme)
         .environment(\.diffSurface, Self.theme.diffSurface)
@@ -226,9 +165,8 @@ struct ChatAgentConversationView: View {
 
     private var timelineActions: ChatTimelineActions {
         ChatTimelineActions(
-            loadOlder: { loadEarlier() },
+            loadOlder: { reader.loadEarlier() },
             canLoadOlder: { isHostConnected },
-            followingChanged: { controls.isFollowing = $0 },
             loadOutput: { loadOutput($0) },
             missingOutputText: isHostConnected
                 ? String(localized: "Loading output…") : String(localized: "Output is available when connected."),
@@ -236,9 +174,7 @@ struct ChatAgentConversationView: View {
                 guard let chat else { throw ChatImagePreviewError.unavailable }
                 return try await chat.readImage(at: path)
             },
-            thumbnails: chat.thumbnails,
-            collapseAvailabilityChanged: { controls.canCollapseTrajectory = $0 },
-            previousMessageAvailabilityChanged: { controls.canJumpToPreviousMessage = $0 })
+            thumbnails: chat.thumbnails)
     }
 
     @ViewBuilder
@@ -275,123 +211,11 @@ struct ChatAgentConversationView: View {
         ).rows.first
     }
 
-    private func show(_ feed: Feed) {
-        timeline.updateIfNeeded(
-            conversation: 0,
-            input: ChatTimelineInput(
-                entries: outputs.marking(transcript?.entries ?? []),
-                older: feed.older,
-                entriesRevision: feed.entriesRevision),
-            signals: feed.signals,
-            isReady: feed.isReady)
-    }
-
-    private func wakePoll() {
-        wakePollRequested = true
-        pollSleeper?.cancel()
-    }
-
-    private func loadEarlier() {
-        guard !wantsEarlier, transcript?.needsOlderHistory == true else { return }
-        earlierFailure = nil
-        wantsEarlier = true
-        wakePoll()
-    }
-
     private func loadOutput(_ id: ChatEntryID) {
-        guard case .tool(let tool)? = transcript?.entries.last(where: { $0.id == id })?.content,
-            let reference = tool.output, outputs.needsRead(id, at: reference)
-        else { return }
-        outputs.begin(id, at: reference)
-        entriesRevision &+= 1
-        Task {
-            let result = await chat.loadAgentOutput(agentID: destination.agentID, tool: tool)
-            outputs.finish(id, at: reference, with: result)
-            entriesRevision &+= 1
+        let chat = chat
+        let agentID = destination.agentID
+        reader.loadOutput(id) { tool in
+            await chat.loadAgentOutput(agentID: agentID, tool: tool)
         }
-    }
-
-    private func pollLoop() async {
-        await refresh()
-        while !Task.isCancelled {
-            var wokeEarly = false
-            if wakePollRequested {
-                wakePollRequested = false
-                wokeEarly = true
-            } else {
-                let sleeper = Task<Void, Never> { try? await Task.sleep(for: .seconds(2)) }
-                pollSleeper = sleeper
-                await withTaskCancellationHandler {
-                    await sleeper.value
-                } onCancel: {
-                    sleeper.cancel()
-                }
-                pollSleeper = nil
-                if wakePollRequested {
-                    wakePollRequested = false
-                    wokeEarly = true
-                }
-            }
-            guard !Task.isCancelled else { return }
-            if wokeEarly || isRunning {
-                await refresh()
-            }
-        }
-    }
-
-    private func refresh() async {
-        let loadsEarlier = wantsEarlier
-        let result = await chat.loadAgentTranscript(
-            agentID: destination.agentID, isWorking: isRunning, loadsEarlier: loadsEarlier)
-        if loadsEarlier { wantsEarlier = false }
-        switch result {
-        case .success(let loaded):
-            if transcript != loaded {
-                transcript = loaded
-                entriesRevision &+= 1
-            }
-            failureMessage = nil
-        case .failure(let failure):
-            if loadsEarlier, case .unreadable(let reason) = failure {
-                earlierFailure = reason
-            } else {
-                failureMessage = failure.message
-            }
-        }
-    }
-}
-
-private struct ChatAgentConversationFloatingControls: View {
-    let controls: ChatAgentConversationControls
-    let isReady: Bool
-    let isHoldingTopJump: Bool
-    let onCollapseHeightChange: (CGFloat) -> Void
-    let collapse: () -> Void
-    let jumpPrevious: () -> Void
-    let jumpTop: () -> Void
-    let jumpTopHoldingChanged: (Bool) -> Void
-    let jumpNext: () -> Void
-    let jumpLatest: () -> Void
-
-    var body: some View {
-        HStack(alignment: .bottom, spacing: 0) {
-            Spacer(minLength: 0)
-            ChatCollapseTrajectoryButton(
-                isVisible: isReady && controls.canCollapseTrajectory,
-                action: collapse)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onCollapseHeightChange($0) }
-            ChatMessageJumpControl(
-                showsPrevious: isReady && (controls.canJumpToPreviousMessage || isHoldingTopJump),
-                showsLatest: isReady && !controls.isFollowing,
-                jumpPrevious: jumpPrevious,
-                jumpTop: jumpTop,
-                jumpTopHoldingChanged: jumpTopHoldingChanged,
-                jumpNext: jumpNext,
-                jumpLatest: jumpLatest)
-        }
-        .padding(.leading, ChatTimelineMetrics.horizontalPadding)
-        .padding(.trailing, max(0, ChatTimelineMetrics.horizontalPadding - ChatMessageJumpControl.hitInset))
-        .frame(maxWidth: ChatTimelineMetrics.maximumContentWidth)
-        .frame(maxWidth: .infinity)
     }
 }
