@@ -255,8 +255,8 @@ struct ChatSideChatPanel: View {
             }
     }
 
-    private var fullScreenPull: ChatSideChatPullDown {
-        ChatSideChatPullDown(
+    private var fullScreenPull: PullDownGesture {
+        PullDownGesture(
             isEnabled: isFullScreen,
             changed: { pull.offset = max(0, $0) },
             ended: { endPull(at: $0) })

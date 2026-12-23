@@ -158,6 +158,7 @@
 		4BDD6193FB565DDA336E76D3 /* BlockedCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFB629793CE953F400295B96 /* BlockedCardView.swift */; };
 		4BF6FC09CF6CD3822C8CAECA /* AgentComposerSession+Testing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E56A21B00674A3BA35B1467 /* AgentComposerSession+Testing.swift */; };
 		4C62CB8F3D0B5E4A5151E71E /* HandOffSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 505E49902AC3932D252E3708 /* HandOffSheet.swift */; };
+		4C6FA72253DA1D5A1A865CD5 /* PullDownGesture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 294F4A83D4E66B59366F3EFD /* PullDownGesture.swift */; };
 		4CDBD98DE1180E9C51E50A8C /* AgentKindMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27950D09736733112C4C4AEA /* AgentKindMark.swift */; };
 		4D185884D93C3CB39DA986AE /* ConsoleWhatsNew.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3745D9190832EF08D6B7E916 /* ConsoleWhatsNew.swift */; };
 		4D5284252792DAEF713490D4 /* AgentUsageStyle+Report.swift in Sources */ = {isa = PBXBuildFile; fileRef = 518B30C9CD529B24F1787858 /* AgentUsageStyle+Report.swift */; };
@@ -600,6 +601,7 @@
 		27950D09736733112C4C4AEA /* AgentKindMark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentKindMark.swift; sourceTree = "<group>"; };
 		28141EC5F0E9549FE295D83D /* RexInventoryLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RexInventoryLiveTests.swift; sourceTree = "<group>"; };
 		28784BD392C70E331E4B390A /* amp */ = {isa = PBXFileReference; lastKnownFileType = folder; name = amp; path = integrations/amp; sourceTree = SOURCE_ROOT; };
+		294F4A83D4E66B59366F3EFD /* PullDownGesture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PullDownGesture.swift; sourceTree = "<group>"; };
 		2BCD91B303BD7B0892CB75F4 /* FakeTransportConnector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FakeTransportConnector.swift; sourceTree = "<group>"; };
 		2C6805573EEF14C24FAE65F2 /* OverlayNetworksSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlayNetworksSettingsView.swift; sourceTree = "<group>"; };
 		2C7E98BBFFE1277FE0D33B11 /* RexTerminalLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RexTerminalLiveTests.swift; sourceTree = "<group>"; };
@@ -1713,6 +1715,7 @@
 				46D647D9C68850D06947E7E5 /* CommandBlock.swift */,
 				E4B8CA038484ECB64A060AC6 /* ErrorInk.swift */,
 				DEA3183D520456C5A554DC8B /* MainActorContent.swift */,
+				294F4A83D4E66B59366F3EFD /* PullDownGesture.swift */,
 				BA34B35B5CAE41E2AAC2DF75 /* ReadableColumn.swift */,
 				9113E30B3BEBEC4A02ECD620 /* ScrollHeaderTitle.swift */,
 				DF03F1F5BE224B01F279BE10 /* UIColorMix.swift */,
@@ -2512,6 +2515,7 @@
 				25E5A6098BDAA4979889A1A4 /* PortPreviewPresenter.swift in Sources */,
 				44B902F4DA28808CEFAA1ECB /* PortPreviewView.swift in Sources */,
 				9CF8D7603678E3F512EBEDCD /* PortsListView.swift in Sources */,
+				4C6FA72253DA1D5A1A865CD5 /* PullDownGesture.swift in Sources */,
 				D0FB5DB03D5D3AA5A0BF3FB4 /* PushRegistrationDelegate.swift in Sources */,
 				C038D3091EC326076D76EDC8 /* QuestionFormCardView.swift in Sources */,
 				C704DD32F915E3C827356276 /* ReadableColumn.swift in Sources */,
