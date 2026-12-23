@@ -1,3 +1,6 @@
+import Foundation
+import HeelerCore
+
 package struct AgySwarmLook: Sendable {
     package var state: AgySwarmState
     package var hintedMembers: Set<String>
@@ -16,15 +19,26 @@ enum AgySwarmPace {
     static let failed = Duration.seconds(10)
     static let resting = Duration.seconds(30)
 
-    static func next(after state: AgySwarmState, agent: AgySwarmAgentStatus) -> Duration {
+    static func next(
+        after state: AgySwarmState, evidence: AgySwarmEvidence, agent: AgySwarmAgentStatus, isFailing: Bool, now: Date
+    ) -> Duration {
         if case .failed = state.reading { return failed }
-        switch agent {
-        case .gone: return resting
-        case .working: return working
-        case .blocked, .idle: break
+        if agent == .gone { return resting }
+        if state.rounds.last?.isFinished == true {
+            if isFailing { return failed }
+            return hasRunningMember(evidence, now: now) ? waiting : resting
         }
-        if state.holdsActivePace { return working }
-        let isOpen = state.rounds.last?.isFinished == false
-        return isOpen || state.members.contains { !$0.isKilled } ? waiting : resting
+        if agent == .working || state.holdsActivePace { return working }
+        return state.rounds.isEmpty && state.members.allSatisfy(\.isKilled) ? resting : waiting
+    }
+
+    private static func hasRunningMember(_ evidence: AgySwarmEvidence, now: Date) -> Bool {
+        let oldest = now.addingTimeInterval(evidence.clockSkew - AgySwarmParser.stuckInterval)
+        return evidence.members.contains { member in
+            guard !member.isKilled, let digest = evidence.digests[member.name], digest.pausedSince == nil,
+                let lastStepAt = digest.lastStepAt
+            else { return false }
+            return lastStepAt > oldest
+        }
     }
 }

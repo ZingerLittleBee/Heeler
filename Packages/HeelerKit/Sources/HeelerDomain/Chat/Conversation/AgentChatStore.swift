@@ -1621,13 +1621,19 @@ package final class AgentChatStore {
 
     private func followSwarm() {
         guard canReadSwarm else { return }
-        let hasNewSteps = swarmReadOffset != conversation.readOffset
+        let hasNewSteps = swarmReadOffset != conversation.readOffset && newestTurnConcernsSwarm
         swarmReadOffset = conversation.readOffset
         if swarmLoop == nil {
             if hasNewSteps || watchesSwarm { startSwarmLoop() }
         } else if isVisible, hasNewSteps && swarmRest > .seconds(2) || swarmState != nil && !isSwarmStateCurrent {
             wakeSwarm()
         }
+    }
+
+    private var newestTurnConcernsSwarm: Bool {
+        guard swarmState?.rounds.last?.isFinished == true else { return true }
+        guard let turn = conversation.transcript.turns.last?.swarm else { return false }
+        return turn.isWake || !turn.added.isEmpty || !turn.posts.isEmpty
     }
 
     private func wakeSwarm() {

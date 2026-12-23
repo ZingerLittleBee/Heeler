@@ -1756,9 +1756,12 @@ package actor ChatConversationEngine {
         else { return nil }
         agySwarm = follower
         guard let evidence else { return nil }
-        let state = agySwarmFold.update(evidence, agent: agent, now: now())
+        let date = now()
+        let state = agySwarmFold.update(evidence, agent: agent, now: date)
         return AgySwarmLook(
-            state: state, hintedMembers: follower.hintedMembers, nextLook: AgySwarmPace.next(after: state, agent: agent))
+            state: state, hintedMembers: follower.hintedMembers,
+            nextLook: AgySwarmPace.next(
+                after: state, evidence: evidence, agent: agent, isFailing: follower.isFailing, now: date))
     }
 
     package func wakeAgySideQuestions() {

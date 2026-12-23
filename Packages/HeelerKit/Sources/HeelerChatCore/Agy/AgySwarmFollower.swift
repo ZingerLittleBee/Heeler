@@ -94,6 +94,8 @@ package struct AgySwarmFollower: Sendable {
 
     package init() {}
 
+    var isFailing: Bool { trouble != nil }
+
     package mutating func look(
         root: String, coordinatorID rawCoordinatorID: String, files: ChatHostFiles, limits: Limits = Limits(),
         now: @Sendable () -> Date, isCancellation: (any Error) -> Bool
