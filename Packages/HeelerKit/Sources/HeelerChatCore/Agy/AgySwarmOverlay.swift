@@ -133,8 +133,17 @@ private extension AgySwarmOverlay {
     }
 
     func isAwaitingReply(_ plan: AgySwarmRoundPlan) -> Bool {
-        guard plan.awaitsReply, agent == .working, let closed = plan.closedAt else { return false }
-        return !hasPassed(Self.replyWaitInterval, since: closed)
+        guard plan.awaitsReply, let closed = plan.closedAt else { return false }
+        let own = evidence.coordinator.own
+        switch agent {
+        case .working:
+            return !hasPassed(Self.replyWaitInterval, since: closed)
+        case .idle:
+            guard own.pausedSince.map({ $0 <= closed }) ?? true else { return false }
+            return !hasPassed(Self.quietEndInterval, since: max(closed, own.lastStepAt ?? closed))
+        case .blocked, .gone:
+            return false
+        }
     }
 
     func hasEnded(_ plan: AgySwarmRoundPlan) -> Bool {
@@ -172,10 +181,14 @@ private extension AgySwarmOverlay {
         let digest = evidence.digests[task.member]
         if let report = task.finalReport {
             let reported = index[report]?.source.date
-            guard !plan.isClosed, !isKilled(task.member, since: reported), let digest,
-                isReworking(digest, since: reported)
-            else { return Standing(state: .done) }
-            return trouble(of: task, digest: digest) ?? running(task, digest: digest)
+            guard !plan.isClosed, !isKilled(task.member, since: reported), let digest else {
+                return Standing(state: .done)
+            }
+            if isReworking(digest, since: reported) {
+                return trouble(of: task, digest: digest) ?? running(task, digest: digest)
+            }
+            let isAsked = isAskedAgain(task, after: report, digest: digest)
+            return Standing(state: isAsked ? .working(activity: nil, longRunningSince: nil) : .done)
         }
         guard !plan.isClosed else { return Standing(state: hasCaughtUp ? .noReport : .waiting(.nobody)) }
         guard let digest, digest.hasSteps else {
@@ -206,6 +219,13 @@ private extension AgySwarmOverlay {
         let settled = reported.addingTimeInterval(Self.clockGrain)
         guard worked > settled else { return false }
         return !isPaused(digest) || digest.openCommands.contains { ($0.startedAt ?? .distantFuture) > settled }
+    }
+
+    func isAskedAgain(_ task: AgySwarmTaskPlan, after report: Int, digest: AgySwarmMemberDigest) -> Bool {
+        guard agent != .gone, let seq = task.additions.last, seq > report, let asked = index[seq]?.source.date,
+            !hasPassed(Self.handedOverInterval, since: asked)
+        else { return false }
+        return digest.pausedSince.map { $0 <= asked.addingTimeInterval(Self.clockGrain) } ?? true
     }
 
     func hasPausedOnTask(_ task: AgySwarmTaskPlan, digest: AgySwarmMemberDigest) -> Bool {
