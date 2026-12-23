@@ -30,7 +30,7 @@ struct ChatSwarmWatch: ViewModifier {
     }
 
     private var showsNote: Bool {
-        guard strip.isPanelShown, strip.offersActions, let line = strip.line(at: .now), strip.isAlert(line)
+        guard strip.isPanelShown, strip.offersActions, let line = strip.line(at: .now), line.isAlert
         else { return false }
         if line.offersShow || strip.approvals.sendingTo != nil { return true }
         return strip.panel.tab != .tasks || (strip.panel.page != nil && !strip.stage.showsColumns)

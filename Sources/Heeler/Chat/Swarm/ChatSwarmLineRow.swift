@@ -23,10 +23,6 @@ struct ChatSwarmStrip {
             model, approvals: approvals, acknowledged: panel.acknowledged, now: max(date, .now))
     }
 
-    func isAlert(_ line: ChatSwarmLine) -> Bool {
-        line.isError || line.offersShow || line.reminder != nil || approvals.sendingTo != nil
-    }
-
     func action(for line: ChatSwarmLine) -> ChatSwarmLineAction? {
         guard offersActions, approvals.sendingTo == nil else { return nil }
         if line.offersShow {
@@ -143,31 +139,24 @@ private struct ChatSwarmLineContent: View {
 
     @ViewBuilder
     private func condensedText(_ line: ChatSwarmLine) -> some View {
-        let round = strip.model.round(line.roundID)
-        Group {
-            if strip.isAlert(line) || line.glyph == .reading {
-                ChatSwarmLineDetail(line: line, isProminent: true)
-            } else if round?.isWrappingUp == true {
-                Text("Agent is wrapping up…")
-            } else if round?.isFinished == true {
-                Text("All done")
-            } else {
-                HStack(spacing: ChatSwarmMetrics.iconGap) {
-                    Text(verbatim: line.title)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if let round, round.total > 1 {
-                        Text(verbatim: "\(round.done)/\(round.total)")
-                            .fontWeight(.regular)
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                            .fixedSize()
-                    }
+        if line.isAlert {
+            ChatSwarmLineDetail(line: line, isProminent: true)
+        } else {
+            HStack(spacing: ChatSwarmMetrics.iconGap) {
+                Text(verbatim: line.compactText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let count = line.compactCount {
+                    Text(verbatim: count)
+                        .fontWeight(.regular)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
                 }
             }
+            .font(.footnote.weight(.medium))
+            .foregroundStyle(.primary)
+            .lineLimit(1)
         }
-        .font(.footnote.weight(.medium))
-        .foregroundStyle(.primary)
-        .lineLimit(1)
     }
 }
 
@@ -264,7 +253,7 @@ private struct ChatSwarmNoteContent: View {
     @ScaledMetric(relativeTo: .subheadline) private var glyphColumn = ChatSwarmMetrics.iconColumn
 
     var body: some View {
-        if let line = strip.line(at: date), strip.isAlert(line) {
+        if let line = strip.line(at: date), line.isAlert {
             let action = strip.action(for: line)
             let layout =
                 dynamicTypeSize.isAccessibilitySize
