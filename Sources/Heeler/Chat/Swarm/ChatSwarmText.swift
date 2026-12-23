@@ -51,6 +51,7 @@ struct ChatSwarmText: View {
         let parsed = self.parsed
         let meter = self.meter
         let fold = parsed.map { $0.fold(meter, over: foldsOver, to: foldedTo) } ?? plainFold(meter)
+        let folds: Bool? = meter.width > 0 ? fold != nil : nil
         Group {
             if let parsed {
                 ChatMarkdownView(
@@ -68,7 +69,7 @@ struct ChatSwarmText: View {
             width = newWidth
             store.remember(newWidth, for: ChatSwarmTextStore.WidthKey(textStyle: textStyle, hang: hang))
         }
-        .onChange(of: meter.width > 0 ? fold != nil : nil, initial: true) { _, folds in
+        .onChange(of: folds, initial: true) { _, folds in
             if let folds { foldable(folds) }
         }
         .task(id: Request(id: id, source: source, linked: parsed?.numbers.map { $0.intersection(known) })) {
