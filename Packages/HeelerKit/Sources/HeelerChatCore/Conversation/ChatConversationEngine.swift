@@ -580,6 +580,7 @@ package actor ChatConversationEngine {
     private var nextEntriesVersion: UInt64 = 0
     private var lastSave: (revision: Int, date: Date)?
     private var lastSavedArtifacts: [ChatArtifact]?
+    private var turnSwarms: [ChatEntryID: ChatTurnSwarm.Shown] = [:]
     private var codexRoot: String?
     private let artifactDirectoryLimits: ChatArtifactDirectoryFollower.Limits
     private var artifactDirectoryFollower = ChatArtifactDirectoryFollower()
@@ -1101,6 +1102,22 @@ package actor ChatConversationEngine {
         return snapshot
     }
 
+    package func keepTurnSwarms(_ shown: [ChatEntryID: ChatTurnSwarm.Shown]) {
+        guard turnSwarms != shown else { return }
+        turnSwarms = shown
+        lastSave = nil
+    }
+
+    private func savedTurns(_ turns: [ChatTurn]) -> [ChatTurn] {
+        guard !turnSwarms.isEmpty else { return turns }
+        return turns.map { turn in
+            guard let shown = turnSwarms[turn.firstEntryID] else { return turn }
+            var turn = turn
+            turn.swarm?.shown = shown
+            return turn
+        }
+    }
+
     /// Saves what shows, at most once per save interval unless `force`.
     package func save(force: Bool = false) async {
         guard await acquireMutationGate() else { return }
@@ -1139,7 +1156,7 @@ package actor ChatConversationEngine {
                 item.taskID.flatMap { foundTeammates[$0] }?.id != item.id
             },
             steps: transcript.steps,
-            latestPromptOffset: transcript.latestPromptOffset, turns: transcript.turns,
+            latestPromptOffset: transcript.latestPromptOffset, turns: savedTurns(transcript.turns),
             precedingTurnEnd: transcript.precedingTurnEnd, model: transcript.model,
             effort: transcript.effort, permissionMode: transcript.permissionMode,
             tailAnchor: source.savedTailAnchor, hadTransientState: hadTransientState,
