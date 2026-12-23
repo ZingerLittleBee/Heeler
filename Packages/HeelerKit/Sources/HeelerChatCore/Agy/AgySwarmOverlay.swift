@@ -15,6 +15,7 @@ struct AgySwarmOverlay {
     let hasCaughtUp: Bool
     private let clock: AgySwarmClock
     private let hostNow: Date
+    private let killedNames: Set<String>
 
     struct Standing {
         var state: AgySwarmTaskState
@@ -32,6 +33,7 @@ struct AgySwarmOverlay {
         self.hasCaughtUp = hasCaughtUp
         clock = AgySwarmClock(skew: evidence.clockSkew)
         hostNow = min(now.addingTimeInterval(evidence.clockSkew), evidence.seenAt ?? .distantFuture)
+        killedNames = Set(evidence.members.filter(\.isKilled).map(\.name))
     }
 
     var reading: AgySwarmEvidence.Reading {
@@ -169,9 +171,10 @@ private extension AgySwarmOverlay {
         if task.isStopped { return Standing(state: .stopped) }
         let digest = evidence.digests[task.member]
         if let report = task.finalReport {
-            guard !plan.isClosed, let digest, isReworking(digest, since: index[report]?.source.date) else {
-                return Standing(state: .done)
-            }
+            let reported = index[report]?.source.date
+            guard !plan.isClosed, !isKilled(task.member, since: reported), let digest,
+                isReworking(digest, since: reported)
+            else { return Standing(state: .done) }
             return trouble(of: task, digest: digest) ?? running(task, digest: digest)
         }
         guard !plan.isClosed else { return Standing(state: hasCaughtUp ? .noReport : .waiting(.nobody)) }
@@ -190,6 +193,12 @@ private extension AgySwarmOverlay {
             return waiting(task, digest: digest, for: task.awaits)
         }
         return running(task, digest: digest)
+    }
+
+    func isKilled(_ member: String, since reported: Date?) -> Bool {
+        if killedNames.contains(member) { return true }
+        guard let reported, let killed = kills[member] else { return false }
+        return killed > reported
     }
 
     func isReworking(_ digest: AgySwarmMemberDigest, since reported: Date?) -> Bool {
