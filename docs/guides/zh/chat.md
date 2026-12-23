@@ -1,35 +1,30 @@
-<!-- Translated from docs/guides/chat.md at 48e83beb -->
+<!-- Translated from docs/guides/chat.md at 8c846315 -->
 # 在 Chat 中使用 Agent
 
 在 iPhone 或 iPad 上通过 Heeler 的原生 Chat 使用你的编程 Agent。你可以阅读对话并通过 SSH 回复，Agent 继续在 Host 上运行。
 
-你需要一台运行 Herdr、[Herdr Core](herdr-core.md#chat)、[Tmux](tmux.md#chat) 或 [Rex](rex.md#chat)（参见它支持的程序）的 Host，并在上面运行受支持的编程 Agent（Claude Code、Codex、Pi、Oh My Pi、Grok Build、OpenCode、Antigravity CLI 或 Amp）。在 macOS 和 Linux 上，Droid 和本地 Devin CLI 的 Chat 支持全部四种后端。可用的控制取决于各后端提供的前台依据。
+你需要一台运行 [Herdr TUI](herdr-tui.md#chat)、[Herdr Core](herdr-core.md#chat)、[Tmux](tmux.md#chat) 或 [Rex](rex.md#chat)（参见它支持的程序）的 Host，并在上面运行受支持的编程 Agent（Claude Code、Codex、Pi、Oh My Pi、Grok Build、OpenCode、Antigravity CLI 或 Amp）。在 macOS 和 Linux 上，Droid 和本地 Devin CLI 的 Chat 支持全部四种后端。可用的控制取决于各后端提供的前台依据。
 
 ## 配置 Host
 
+Chat 在 Host 上需要什么，取决于后端：
+
+| 后端 | 需要配置的内容 |
+| --- | --- |
+| Herdr TUI | 为你使用的每个程序安装 Herdr 的集成：参见 [Herdr TUI 上的 Chat](herdr-tui.md#chat)。 |
+| Herdr Core、Tmux 或 Rex | 不用安装集成。某个程序需要附加组件时，Chat 会提示，例如 Pi 需要 Host Helper：参见 [Herdr Core](herdr-core.md#chat)、[Tmux](tmux.md#chat) 和 [Rex](rex.md#chat) 的程序说明。 |
+
+### Codex
+
 **运行位置：Mac 或 Linux**
 
-Chat 需要 Herdr 为你使用的每个程序安装集成（integration）。先检查：
-
-```sh
-herdr integration status
-```
-
-如果某个程序显示的不是 `current`，安装它的集成，然后重启该 Agent：
-
-```sh
-herdr integration install claude
-```
-
-按需把 `claude` 换成 `codex`、`pi`、`omp`、`grok`、`opencode`、`antigravity-cli` 或 `droid`。OpenCode 需要 2.x 版本，并且 Host 上要有 `sqlite3` 或 `python3`。
-
-启动 Codex 时加上 `--no-daemon`，继续原来的对话用 `codex --no-daemon resume`：
+在所有后端上，启动 Codex 时都要加上 `--no-daemon`，继续原来的对话用 `codex --no-daemon resume`：
 
 ```sh
 codex --no-daemon
 ```
 
-Codex 的共享后台服务无法告诉 Herdr 对话在哪个终端里，所以启动时没加 `--no-daemon` 的 Codex，Chat 不显示它的对话。只在 Codex 设置中关闭 `daemon_auto_start` 是不够的。
+Codex 的共享后台服务会代替终端里的那个 Codex 持有对话，Host 上就没有任何东西能判断对话在哪个终端里，所以启动时没加 `--no-daemon` 的 Codex，Chat 不显示它的对话。只在 Codex 设置中关闭 `daemon_auto_start` 是不够的。
 
 在 Codex 修复之前，可以在 shell 的启动文件（如 `~/.zshrc`、`~/.bashrc` 或 `~/.config/fish/config.fish`）中加一个别名。Herdr 重启后恢复的 Agent 也会用上它：
 
@@ -39,13 +34,15 @@ alias codex='codex --no-daemon'
 
 用了别名后，直接运行 `codex` 和 `codex resume` 即可：Codex 不接受重复两次的 `--no-daemon`。
 
+### Antigravity CLI 和 Amp
+
 在 macOS 或 Linux 的 Rex Host 上使用 Antigravity CLI 时，当 Heeler 能把前台进程与其官方对话对应起来，或者 `agy` 还没有对话时，**Chat** 就会打开。这时请在 Chat 中回答它的文件夹信任提示，再从 Chat 发送首条消息。Heeler 检查期间，你上次在 Chat 中查看的 Agent 会留在 Chat，并显示正在查找对话。如果没有匹配的对话，则显示终端。历史、消息、附件、审批和 **Stop** 请用 Chat，Stop 也会结束这一轮启动的后台命令；命令请打开同一个 Agent 的终端。
 
 在 macOS 和 Linux 上，Amp 的 Chat 通过 Heeler 的 Amp 插件，在 Herdr TUI、Herdr Core、Tmux 和 Rex Host 上阅读该终端中所选的线程，并向它发送消息。附件、命令和审批请使用终端。参见 [Rex 上的 Amp 设置](rex.md#chat)。
 
 ### 以其他名称运行的 OpenCode
 
-在 Herdr Host 上，如果某个启动器以自己的名称或自己的数据库（`OPENCODE_DB`）运行未经修改的 OpenCode 2.x，Chat 也可以使用。启动器需要[向 Herdr 报告自己](https://herdr.dev/docs/add-herdr-support/)，并为它的 Pane 添加三个 token：
+在 Herdr TUI Host 上，如果某个启动器以自己的名称或自己的数据库（`OPENCODE_DB`）运行未经修改的 OpenCode 2.x，Chat 也可以使用。启动器需要[向 Herdr 报告自己](https://herdr.dev/docs/add-herdr-support/)，并为它的 Pane 添加三个 token：
 
 ```sh
 herdr pane report-agent "$HERDR_PANE_ID" --source my-agent --agent my-agent --state idle
@@ -77,6 +74,8 @@ Heeler 会记住你的选择，之后打开的 Agent 都会先显示 Chat，直�
 - 你运行的命令（例如 `/context`）会在下方显示输出。输出以“…”结尾时，轻点可以看到全部内容，再轻点一次即可收起。
 - Claude Code 的提示（例如插件发出的消息）会显示为灰色小字。
 - 按住一条消息即可复制。
+- 轻点代码块右上角的复制按钮，可复制整个代码块。按钮会变成对勾。
+- 轻点文件路径可打开该文件，轻点文件夹路径则在 **Files** 中打开该文件夹。
 - 轻点工具步骤下的图片，或消息里的图片路径（前面带照片图标；代码块里独占一行的路径显示为彩色），可以打开并缩放查看。
 - 向上滚动后，轻点右下角带向下 V 形箭头的圆形按钮，可回到最新消息。
 - 在顶部继续下拉可加载更早的消息。
@@ -89,7 +88,10 @@ Heeler 会记住你的选择，之后打开的 Agent 都会先显示 Chat，直�
 
 - **Agent 工作时**，只要 Agent 终端里的输入框为空，Chat 就会立即发送你的消息，交由 Agent 排队或引导当前这一轮。输入框为空时按钮显示为 **Stop**，开始打字后会自动切回 **Send**。
 - **停止。** Agent 工作时，如果输入框是空的，**Send** 会变成 **Stop**。轻点它可以中断这一轮。
-- **命令。** 输入 `/` 可以选择 `/compact` 或 Agent 的技能。其他命令（例如 `/model`）请在终端中运行。
+- **命令。** 输入 `/` 可以选择 `/compact` 或 Agent 的技能。其他命令请在终端中运行。
+- **按钮。** 收起的输入框只显示 **+** 和麦克风，轻点输入框即可显示其余按钮。要移动、隐藏或显示某个按钮，前往 **Settings > Composer Buttons**，打开一台 Host，再轻点这个按钮。
+- **Shell 命令。** 轻点 **Command Mode**（**!** 按钮），输入命令，不用带 `!`。支持 Claude Code、Codex、Antigravity CLI、Pi、Oh My Pi、Grok Build 和 OpenCode。Agent 工作时发出的命令可能显示 **Queued**，直到这一轮结束。
+- **模型和推理强度。** 使用 Claude Code、Codex 和 Antigravity CLI 时，轻点 Agent 顶部的标题，选择 **Model** 或 **Effort**。**Model** 和 **Effort** 按钮默认隐藏，在 **Settings > Composer Buttons** 中显示后，也可通过 Host 上的 Heeler 扩展用于 Pi 和 Oh My Pi。Agent 工作时做出的选择，会在它空闲后生效。
 - **图片和文件。** 在 Herdr TUI、Herdr Core、Tmux 和 Rex Host 上，轻点 **+**，再选择 **Add Image**、**Take Photo**、**Paste Image** 或 **Add File**。Take Photo 会打开相机：最多连拍 10 张，然后轻点 **Done**。拍下的照片不会存入相册。Paste Image 使用剪贴板里的图片，直接把图片粘贴到消息里也一样。Heeler 会把它上传到 Host，并把路径加到你的消息里。
 
 ### Devin CLI
@@ -120,6 +122,27 @@ Chat 暂缓发送某条消息时（例如以 `!` 开头的消息），会保留�
 > [!TIP]
 > 在连接了键盘的 iPad 上，按 **Return** 发送，按 **Shift-Return** 换行。
 
+## 顺带提问
+
+**Side Chat** 可以就当前任务向 Agent 提问，而不打断这一轮。它支持 Antigravity CLI、Grok Build 和 Oh My Pi，对话有了第一条消息后即可使用。
+
+1. 轻点对话左下角的 **Side Chat**（两个对话气泡）。
+2. 输入问题并发送。麦克风和 **+** 的用法与输入框中相同。
+3. 在面板中查看回答。它不会进入主对话。
+
+轻点面板标题栏里的 **Full Screen** 可以放大面板，向下拖动面板即可收起。在 **Message Agent** 中输入的 `/btw` 会被 Chat 暂缓发送，请到 **Side Chat** 中提问。
+
+## 给另一个 Agent 发消息
+
+不用离开当前的 Chat，就能给同一台 Host 上的另一个 Agent 发消息。
+
+1. 轻点输入框，再轻点 **Send To**（弯箭头），选择一个 Agent。Chat 会显示 **Next message goes to …**。
+2. 输入消息并轻点 **Send**。Chat 会显示 **Sent to …**，之后的消息又会发给当前这个 Agent。
+
+Claude Code Agent（2.1.224 或更新版本，且 Host 上有 `python3`）收到的消息显示为 **Message from @…**。其他 Agent 收到的是直接输入的文字，后面附一行说明发送和接收的 Pane。如果 Claude Code 把消息扣下等待批准，轻点 **Open terminal**，在 5 分钟内到终端里批准。
+
+输入 `@` 会列出这台 Host 上的 Agent，并把你所选 Agent 的 Pane ID 加到消息里。它不会向那个 Agent 发送任何内容。
+
 ## 把工作交给另一个 Agent
 
 Agent 卡住了、额度用完了，或者你想听听别的意见时，可以把它的对话交给同一台 Host 上的另一个 Agent。
@@ -134,9 +157,29 @@ Hand Off 需要 Chat 能显示这个 Agent 的对话，并且 Host 能接收文�
 
 ## 回答处于 Blocked 状态的 Agent
 
-当 Agent 请求权限或提出问题时，输入框的位置会换成一张卡片，每个答案对应一个按钮。轻点后立即作答，效果和在终端里按键一样，无法撤销。
+当 Agent 请求权限或提出问题时，输入框的位置会换成一张卡片，每个答案对应一个按钮。轻点后立即作答，效果和在终端里按键一样，无法撤销。含多个问题的表单（例如 Claude Code 的）一次显示一个问题，用 **Back** 和 **Next** 切换，在你轻点 **Submit Answers** 之前不会发送任何内容。
 
-Codex 询问 "Implement this plan?" 时，或者要在 Oh My Pi、Grok Build、OpenCode 中输入自己的答案时，请在终端中回答。对于 Pi，卡片上显示的是可以按的键，而不是按钮。
+Codex 询问 "Implement this plan?" 时，或者要在 Grok Build、OpenCode 中输入自己的答案时，请在终端中回答。Pi 的文件夹信任提示有卡片；Host 上装了 Heeler 的扩展时，它的提问插件（`@juicesharp/rpiv-ask-user-question`）也有卡片。对于 Pi 的其他提示，卡片上显示的是可以按的键，而不是按钮。
+
+### Claude Code Answers
+
+在 Herdr TUI Host 上，Chat 可以把你的回答直接交给 Claude Code，而不是在它的终端里按键。Host 上需要 [Heeler 插件](herdr-tui.md#heeler-插件) 0.16.0 或更新版本。
+
+1. 在 **Hosts** 中打开这台 Host，再打开它的 **Herdr TUI** Server。
+2. 在 **Claude Code Answers** 下轻点 **Add Hooks**。Heeler 会显示它要添加到 Claude Code 的 `settings.json` 中的内容。
+3. 轻点 **Apply This Change**。
+
+**成功的标志是**这一行显示 **On**。要撤销，轻点 **Remove Hooks**。
+
+## 恢复对话
+
+在 macOS 和 Linux 的 Host 上，可以开一个新的 Agent 接着之前的对话继续。
+
+1. 在 **Agents** 中轻点 **+**，再轻点 **Resume**。
+2. 在 **Resume Conversation** 中，从顶部选择 Host，然后搜索对话，或按程序筛选。
+3. 轻点对话可以先阅读，再轻点底部的 **Resume in …**，按钮上写着它会在哪个 Workspace 中打开。
+
+列表显示最近 30 天的对话。想把某个对话保留得更久，在 **Agents** 中按住它的 Agent 并选择 **Bookmark Conversation**，或在 **Resume Conversation** 中轻扫它所在的行并轻点 **Bookmark**。它会留在列表顶部的 **Bookmarked** 下，并且只保存在这台设备上。
 
 ## Host 离线时
 
@@ -144,4 +187,4 @@ Heeler 会在设备上保存最近的对话，即使连不上 Host 也能继续�
 
 在 macOS 和 Linux 的 Host 上（包括 Herdr Core、Tmux 和 Rex），Heeler 连接后还会在后台读取每个 Agent 的对话，因此你在这台设备上还没打开过的 Agent 也会保存对话。它只读取能确定 Agent 所处的对话，或你选择过的对话；OpenCode、Amp 和 Devin CLI 的对话只在其 Chat 打开时读取。在原生 Windows Host 上，Heeler 不会在后台读取对话。
 
-最后核对于 2026-10-25，基于 Herdr 0.9.5。
+最后核对于 2026-12-23，基于 Herdr 0.9.5。

@@ -112,7 +112,8 @@ DIFF_PROMPT = ("Using your Edit tool only, cap the retry delay with the configur
                "Reply with one short sentence.")
 STAGED_PATHS = ("src/config.js", "src/retry.js", "test/retry.test.js")
 MACHINES = (("Studio Mac", "", "studio-mac.local"), ("Build Server", "build", "build-server.local"))
-TRUST_PROMPTS = {"claude": ("one you trust", ("Down", "Enter")), "codex": ("Trust this folder", ("Enter",))}
+TRUST_PROMPTS = {"claude": (("one you trust", "Yes, I trust this folder"), ("Down", "Enter")),
+                 "codex": (("Trust this folder",), ("Enter",))}
 
 
 def encode_claude_project(path: Path) -> str:
@@ -337,13 +338,14 @@ class Rig:
                  if agent.kind == "claude" else ["--no-daemon", "-a", "on-request", "-s", "workspace-write"])
         self.herdr(agent.session, "agent", "start", agent.name, "--kind", agent.kind,
                    "--pane", pane, "--timeout", "40000", "--", *extra, check=False)
-        question, keys = TRUST_PROMPTS[agent.kind]
+        questions, keys = TRUST_PROMPTS[agent.kind]
         for _ in range(40):
             state = self.status(agent)
             if state in ("idle", "done"):
                 return
-            if state == "blocked" and question in self.backend(
-                    "run", "--session", agent.session, "--", "pane", "read", pane, check=False):
+            screen = self.backend("run", "--session", agent.session, "--", "pane", "read", pane,
+                                  check=False) if state == "blocked" else ""
+            if any(question in screen for question in questions):
                 self.herdr(agent.session, "pane", "send-keys", pane, *keys)
                 time.sleep(3)
                 continue

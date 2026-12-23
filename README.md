@@ -75,7 +75,7 @@ To connect your own machine, turn on SSH and pick one of these backends:
 
 | Backend | Pick this if… | Runs on | Guide |
 | --- | --- | --- | --- |
-| **[Herdr TUI](https://herdr.dev/tui/)** | You want an Agent-first terminal workspace with built-in QR pairing, notifications, and Usage via the Heeler plugin. | macOS, Linux, Windows (0.9.3+) | [Pair by scanning](https://docs.heelerapp.com/pairing) · [Windows setup](https://docs.heelerapp.com/windows-setup) |
+| **[Herdr TUI](https://herdr.dev/tui/)** | You want an Agent-first terminal workspace with built-in QR pairing, notifications, and Usage via the Heeler plugin. | macOS, Linux, Windows (0.9.3+) | [Herdr TUI](https://docs.heelerapp.com/herdr-tui) · [Pair by scanning](https://docs.heelerapp.com/pairing) · [Windows setup](https://docs.heelerapp.com/windows-setup) |
 | **[Herdr desktop / Herdr Core](https://herdr.dev/download/)** | You use the Herdr desktop app or want a standalone static server binary on Linux ([herdr.dev/core](https://herdr.dev/core/)). | macOS, Linux, native Windows | [Connect Herdr Core](https://docs.heelerapp.com/herdr-core) |
 | **Tmux 3.3+** | You already live in `tmux` on macOS or Linux and don't want to switch multiplexers. | macOS, Linux | [Connect Tmux](https://docs.heelerapp.com/tmux) |
 | **[Rex](https://www.superlogical.com/rex/docs/linux/installation)** | You run a personal Rex server (`rex server install` / `rex server start`). | macOS, Linux, native Windows | [Connect Rex](https://docs.heelerapp.com/rex) |
