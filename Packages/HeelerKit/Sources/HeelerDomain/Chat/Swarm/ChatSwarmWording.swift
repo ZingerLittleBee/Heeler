@@ -287,13 +287,21 @@ extension ChatSwarmReminder {
             comment: "Button: writes a message that asks a Swarm member or its Agent what is going on")
     }
 
+    private static func firstLine(ofCommand command: String) -> String {
+        let limit = 80
+        let command = command.trimmingCharacters(in: .whitespacesAndNewlines)
+        let line = command.prefix { !$0.isNewline }
+        guard line.count < command.count || line.count > limit else { return command }
+        return line.prefix(limit).trimmingCharacters(in: .whitespaces) + "…"
+    }
+
     private static func askingAgain(_ item: ChatSwarmApprovalFacts.Unanswered) -> String {
         let target = item.target
         guard !target.isEmpty else { return askingAgainForAnything }
         switch item.subject {
         case .command:
             return String(
-                localized: "Ask again to run \(target), I will approve it",
+                localized: "Ask again to run \(firstLine(ofCommand: target)), I will approve it",
                 comment: "Written into the composer for a Swarm member. The argument is a command")
         case .editFile:
             return String(
