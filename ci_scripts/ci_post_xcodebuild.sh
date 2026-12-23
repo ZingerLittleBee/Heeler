@@ -4,7 +4,7 @@ set -eu
 if [ -n "${HEELER_TESTFLIGHT:-}" ]; then
   [ "${CI_XCODEBUILD_ACTION:-}" = archive ] || exit 0
   cd "${CI_PRIMARY_REPOSITORY_PATH:?Missing checkout path}"
-  exec python3.12 scripts/testflight.py cloud-upload
+  exec python3.12 -u scripts/testflight.py cloud-upload
 fi
 
 # Only the dedicated Ad Hoc workflow opts in. Other Cloud workflows never

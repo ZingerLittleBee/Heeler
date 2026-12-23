@@ -922,6 +922,7 @@ def altool_key():
 def validate(ipa: Path) -> None:
     run("xcrun", "altool", "--validate-app", "-f", str(ipa), "-t", "ios",
         "--apiKey", os.environ["ASC_API_KEY_ID"], "--apiIssuer", os.environ["ASC_API_ISSUER_ID"])
+    print(f"App Store Connect validated {ipa.name}.")
 
 
 def cloud_upload() -> None:
