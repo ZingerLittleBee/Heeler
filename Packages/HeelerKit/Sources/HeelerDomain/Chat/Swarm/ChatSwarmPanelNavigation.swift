@@ -36,7 +36,7 @@ extension ChatSwarmPanelState {
         heldSections = [:]
         guard let current = swarm.current else { return }
         for item in facts.unanswered {
-            acknowledged.insert(Notice(roundID: current.id, kind: ChatSwarmPresentation.unansweredKind(item.member)))
+            acknowledged.insert(Notice(roundID: current.id, kind: ChatSwarmPresentation.unansweredKind(item)))
         }
         if let notice = ChatSwarmPresentation.acknowledgement(of: swarm) { acknowledged.insert(notice) }
         visit(current)

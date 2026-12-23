@@ -440,7 +440,8 @@ package final class AgyMemberApprovalStore {
             sendingTo: sendingID.flatMap { id in items.first { $0.id == id }?.member },
             unanswered: expired.map {
                 ChatSwarmApprovalFacts.Unanswered(
-                    member: $0.member, subject: Self.subject($0.request), target: $0.request.subject.target)
+                    member: $0.member, subject: Self.subject($0.request), target: $0.request.subject.target,
+                    step: $0.id.stepIndex)
             })
         if next != facts { facts = next }
     }

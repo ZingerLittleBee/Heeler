@@ -22,11 +22,13 @@ package struct ChatSwarmApprovalFacts: Equatable, Sendable {
         package var member: String
         package var subject: Subject
         package var target: String
+        package var step: Int
 
-        package init(member: String, subject: Subject, target: String) {
+        package init(member: String, subject: Subject, target: String, step: Int) {
             self.member = member
             self.subject = subject
             self.target = target
+            self.step = step
         }
     }
 

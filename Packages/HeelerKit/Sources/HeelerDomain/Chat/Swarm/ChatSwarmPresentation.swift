@@ -240,7 +240,9 @@ package enum ChatSwarmPresentation {
         String(localized: "Opens the panel", comment: "Spoken hint of the Swarm line over the composer")
     }
 
-    static func unansweredKind(_ member: String) -> String { "unanswered:\(member)" }
+    static func unansweredKind(_ item: ChatSwarmApprovalFacts.Unanswered) -> String {
+        "unanswered:\(item.member)#\(item.step)"
+    }
 
     static func acknowledgement(of swarm: ChatSwarmModel) -> ChatSwarmPanelState.Notice? {
         guard let round = swarm.current, let notice = round.notice else { return nil }
@@ -327,7 +329,7 @@ private extension ChatSwarmPresentation {
                 reminder: ChatSwarmReminder.trouble(trouble, member: task.member), focusTask: task.id)
         }
         for item in approvals.unanswered {
-            let kind = unansweredKind(item.member)
+            let kind = unansweredKind(item)
             guard let task = round.tasks.last(where: { $0.member == item.member && !$0.state.isSettled }),
                 !acknowledged.contains(ChatSwarmPanelState.Notice(roundID: round.id, kind: kind))
             else { continue }
