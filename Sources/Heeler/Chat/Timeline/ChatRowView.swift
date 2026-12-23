@@ -194,9 +194,11 @@ private struct ChatRowAccessibility: ViewModifier {
 }
 
 private struct ChatBubble<Content: View>: View {
+    let isSending: Bool
     let content: Content
 
-    init(@ViewBuilder content: () -> Content) {
+    init(isSending: Bool = false, @ViewBuilder content: () -> Content) {
+        self.isSending = isSending
         self.content = content()
     }
 
@@ -207,7 +209,39 @@ private struct ChatBubble<Content: View>: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
                 .background(Color(uiColor: .secondarySystemFill), in: .rect(cornerRadius: 18))
+                .modifier(ChatSendingMark(isSending: isSending, lineFont: .body, lineInset: 10))
         }
+    }
+}
+
+private struct ChatSendingMark: ViewModifier {
+    let isSending: Bool
+    let lineFont: Font
+    let lineInset: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(isSending ? 0.6 : 1)
+            .overlay(alignment: .bottomLeading) {
+                if isSending {
+                    Text(verbatim: " ")
+                        .font(lineFont)
+                        .frame(width: 0)
+                        .hidden()
+                        .overlay(alignment: .trailing) {
+                            Image(systemName: "arrow.up.circle")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .padding(.trailing, 6)
+                                .fixedSize()
+                                .accessibilityLabel("Sending…")
+                        }
+                        .padding(.bottom, lineInset)
+                        .transition(.opacity)
+                }
+            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: isSending)
     }
 }
 
@@ -215,6 +249,7 @@ private struct ChatCommandBubble: View {
     let prefix: String
     let command: String
     let accessibilityText: String
+    var isSending = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -237,6 +272,7 @@ private struct ChatCommandBubble: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibilityText)
+            .modifier(ChatSendingMark(isSending: isSending, lineFont: .subheadline.monospaced(), lineInset: 9))
         }
     }
 }
@@ -466,10 +502,10 @@ private struct ChatPendingBubble: View {
                 ChatCommandBubble(
                     prefix: "!",
                     command: command,
-                    accessibilityText: String(localized: "You: \(spoken)"))
-                    .opacity(echo.state == .sending ? 0.6 : 1)
+                    accessibilityText: String(localized: "You: \(spoken)"),
+                    isSending: echo.state == .sending)
             } else {
-                ChatBubble {
+                ChatBubble(isSending: echo.state == .sending) {
                     if let selection {
                         ChatSelectableText(source: .message(marked, command: nil), hugs: true, selection: selection)
                     } else {
@@ -480,7 +516,6 @@ private struct ChatPendingBubble: View {
                             .chatMessageLinks(opener: imageOpener)
                     }
                 }
-                .opacity(echo.state == .sending ? 0.6 : 1)
             }
             if let status {
                 Label(status.text, systemImage: status.symbol)
@@ -495,9 +530,7 @@ private struct ChatPendingBubble: View {
 
     private var status: (text: String, symbol: String, color: Color)? {
         switch echo.state {
-        case .sending:
-            (String(localized: "Sending…"), "arrow.up.circle", .secondary)
-        case .sent:
+        case .sending, .sent:
             nil
         case .queued:
             (ChatUserMessage.queuedLabel, "clock", .secondary)
