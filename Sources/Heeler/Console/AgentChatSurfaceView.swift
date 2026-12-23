@@ -46,6 +46,7 @@ struct AgentChatSurfaceView: View {
     @State private var pinnedPromptHeight: CGFloat = 0
     @State private var bottomEdge = ChatTimelineBottomEdge()
     @State private var surfaceHeight: CGFloat = 0
+    @State private var sideChatFullWidth: CGFloat = 0
     @State private var collapseControlHeight: CGFloat = 0
     @State private var artifactControlHeight: CGFloat = 0
     private var switchingSetting: AgentSettingOverrides.Setting? {
@@ -79,6 +80,7 @@ struct AgentChatSurfaceView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.sceneWindow) private var sceneWindow
     @Environment(\.detailCrossfade) private var detailCrossfade
     @Environment(\.consoleHostFilter) private var hostFilter
@@ -594,15 +596,19 @@ struct AgentChatSurfaceView: View {
 
     private var cardTop: CGFloat { headerObstruction + 8 }
 
-    private var sideChatTop: CGFloat {
-        presentationModel.isSideChatFullScreen ? fullScreenPanelTop : cardTop
+    private var sideChatCardWidth: CGFloat { sideChatFloatsOverComposer ? .infinity : 420 }
+
+    private var sideChatWidths: ChatSideChatWidths {
+        ChatSideChatWidths(
+            card: min(sideChatCardWidth, sideChatFullWidth), fullScreen: sideChatFullWidth,
+            isFullScreen: presentationModel.isSideChatFullScreen)
     }
 
     private var sideChatSideMargin: CGFloat { sideChatFloatsOverComposer ? 12 : 16 }
 
     private var sideChatScreenMargins: EdgeInsets {
         EdgeInsets(
-            top: topInset + sideChatTop,
+            top: topInset + fullScreenPanelTop,
             leading: sideChatSideMargin + (surfaceEdges.contains(.leading) ? sideSafeArea.leading : 0),
             bottom: 8 + (sceneWindow?.bottomSafeAreaInset ?? mountedWindow.bottomSafeAreaInset ?? 0),
             trailing: sideChatSideMargin + (surfaceEdges.contains(.trailing) ? sideSafeArea.trailing : 0))
@@ -610,8 +616,11 @@ struct AgentChatSurfaceView: View {
 
     private var sideChatCoversComposer: Bool {
         guard showsSideChatPanel else { return false }
-        return sideChatFloatsOverComposer || presentationModel.isSideChatFullScreen
-            || (presentationModel.keyboardServesSideChat && keyboardInset.height > 0)
+        return presentationModel.isSideChatFullScreen || sideChatCardCoversComposer
+    }
+
+    private var sideChatCardCoversComposer: Bool {
+        sideChatFloatsOverComposer || (presentationModel.keyboardServesSideChat && keyboardInset.height > 0)
     }
 
     private func sideChatPanel(over bottomChromeHeight: CGFloat) -> some View {
@@ -619,50 +628,62 @@ struct AgentChatSurfaceView: View {
         let restingInset = sideChatFloatsOverComposer ? 0 : composerKeyboardLayout.contentInset
         let followsKeyboard =
             sideChatFloatsOverComposer || presentationModel.composerKeyboardPresentation != .tools
-        return ZStack(alignment: .bottomLeading) {
-            if showsSideChatPanel, let chat {
-                ChatSideChatPanel(
-                    thread: chat.sideChat,
-                    heldReason: sideChatHeldReason,
-                    isSending: presentationModel.isSendingSideQuestion,
-                    composer: session.sideQuestion,
-                    staging: session.sideQuestionStaging,
-                    actions: sideChatActions,
-                    buttonLayout: console.composerButtons.layout(for: agent.hostID),
-                    notice: presentationModel.sideChatNotice,
-                    focusesOnAppear: presentationModel.focusesSideChatOnOpen,
-                    isKeyboardUp: keyboardIsUp,
-                    isFullScreen: isFullScreen,
-                    showsTopEdge: fullScreenPanelShowsTopEdge,
-                    screenMargins: sideChatScreenMargins,
-                    keyboardLift: { [keyboardInset] in
-                        keyboardInset.keyboardLift(restingInset: restingInset, isEnabled: followsKeyboard)
-                    },
-                    pull: presentationModel.sideChatPull,
-                    textSize: ChatTextSettings.size(system: dynamicTypeSize, offset: textSizeOffset),
-                    font: chatFont,
-                    didFocus: { presentationModel.keyboardServesSideChat = true },
-                    didEdit: { presentationModel.sideChatNotice = nil },
-                    send: { Task { await askSideQuestion() } },
-                    stop: { Task { await stopSideQuestion() } },
-                    clear: { Task { await clearSideChat() } },
-                    setFullScreen: { setSideChatFullScreen($0) },
-                    collapse: { setSideChatOpen(false) })
-                .frame(
-                    maxWidth: sideChatFloatsOverComposer || isFullScreen ? .infinity : 420,
-                    maxHeight: isFullScreen ? .infinity : sideChatFloatsOverComposer ? 520 : 560,
-                    alignment: .bottom)
-                .padding(.top, topInset + sideChatTop)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                .transition(sideChatTransition(over: bottomChromeHeight))
-                .onChange(of: chat.sideChat.unreadCount, initial: true) { _, count in
-                    if count > 0 { chat.markSideChatRead() }
+        return ChatPanelInset(
+            bottom: 8 + (sideChatCoversComposer || sideChatFloatsOverComposer ? 0 : bottomChromeHeight),
+            scale: displayScale
+        ) {
+            ZStack(alignment: .bottomLeading) {
+                if showsSideChatPanel, let chat {
+                    ChatPanelLift(
+                        pull: presentationModel.sideChatPull, isFullScreen: isFullScreen,
+                        placement: {
+                            ChatSideChatPlacement(
+                                growth: isFullScreen ? 1 : 0,
+                                cardRise: isFullScreen && !sideChatCardCoversComposer ? bottomChromeHeight : 0,
+                                lift: $0, cardWidth: sideChatCardWidth,
+                                cardHeight: sideChatFloatsOverComposer ? 520 : 560, cardTop: topInset + cardTop,
+                                fullScreenTop: topInset + fullScreenPanelTop, scale: displayScale)
+                        }
+                    ) {
+                        ChatSideChatPanel(
+                            thread: chat.sideChat,
+                            heldReason: sideChatHeldReason,
+                            isSending: presentationModel.isSendingSideQuestion,
+                            composer: session.sideQuestion,
+                            staging: session.sideQuestionStaging,
+                            actions: sideChatActions,
+                            buttonLayout: console.composerButtons.layout(for: agent.hostID),
+                            notice: presentationModel.sideChatNotice,
+                            focusesOnAppear: presentationModel.focusesSideChatOnOpen,
+                            isKeyboardUp: keyboardIsUp,
+                            isFullScreen: isFullScreen,
+                            showsTopEdge: fullScreenPanelShowsTopEdge,
+                            screenMargins: sideChatScreenMargins,
+                            widths: sideChatWidths,
+                            keyboardLift: { [keyboardInset] in
+                                keyboardInset.keyboardLift(restingInset: restingInset, isEnabled: followsKeyboard)
+                            },
+                            pull: presentationModel.sideChatPull,
+                            textSize: ChatTextSettings.size(system: dynamicTypeSize, offset: textSizeOffset),
+                            font: chatFont,
+                            didFocus: { presentationModel.keyboardServesSideChat = true },
+                            didEdit: { presentationModel.sideChatNotice = nil },
+                            send: { Task { await askSideQuestion() } },
+                            stop: { Task { await stopSideQuestion() } },
+                            clear: { Task { await clearSideChat() } },
+                            setFullScreen: { setSideChatFullScreen($0) },
+                            collapse: { setSideChatOpen(false) })
+                    }
+                    .transition(sideChatTransition(over: bottomChromeHeight))
+                    .onChange(of: chat.sideChat.unreadCount, initial: true) { _, count in
+                        if count > 0 { chat.markSideChatRead() }
+                    }
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { sideChatFullWidth = $0 }
+            .padding(.horizontal, sideChatSideMargin)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-        .padding(.horizontal, sideChatSideMargin)
-        .padding(.bottom, 8 + (sideChatCoversComposer || sideChatFloatsOverComposer ? 0 : bottomChromeHeight))
         .animation(reduceMotion ? nil : ChatPanelMotion.spring, value: sideChatCoversComposer)
         .keyboardLiftPadding(keyboardInset, restingInset: restingInset, isEnabled: followsKeyboard)
         .background {

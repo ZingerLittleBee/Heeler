@@ -18,6 +18,7 @@ struct ChatSideChatPanel: View {
     let isFullScreen: Bool
     let showsTopEdge: Bool
     let screenMargins: EdgeInsets
+    let widths: ChatSideChatWidths
     let keyboardLift: () -> CGFloat
     let pull: ChatPanelPull
     let textSize: DynamicTypeSize
@@ -42,6 +43,7 @@ struct ChatSideChatPanel: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.displayScale) private var displayScale
     @Environment(VoiceInputSession.self) private var voiceInput: VoiceInputSession?
 
     private static let horizontalPadding: CGFloat = 18
@@ -68,8 +70,9 @@ struct ChatSideChatPanel: View {
                     .fontDesign(font.design)
                 separator
                 inputBar
-                    .modifier(ChatPanelReadingColumn(isLimited: isFullScreen))
+                    .modifier(ChatPanelReadingColumn())
                     .geometryGroup()
+                    .layoutPriority(1)
             }
         }
         .modifier(
@@ -134,23 +137,24 @@ struct ChatSideChatPanel: View {
     }
 
     private func header(_ proxy: ScrollViewProxy) -> some View {
-        HStack(spacing: 0) {
-            title(proxy)
-            if !thread.isEmpty {
-                moreMenu
+        ChatPanelInset(top: isFullScreen && showsTopEdge ? ChatPanelChrome.grabberInset : 0, scale: displayScale) {
+            HStack(spacing: 0) {
+                title(proxy)
+                if !thread.isEmpty {
+                    moreMenu
+                }
+                fullScreenButton
+                collapseButton
             }
-            fullScreenButton
-            collapseButton
+            .padding(.leading, Self.horizontalPadding)
+            .padding(.trailing, 6)
+            .frame(minHeight: 44)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
-        .padding(.leading, Self.horizontalPadding)
-        .padding(.trailing, 6)
-        .frame(minHeight: 44)
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .padding(.top, isFullScreen && showsTopEdge ? ChatPanelChrome.grabberInset : 0)
         .contentShape(.rect)
         .onTapGesture(perform: close)
         .gesture(headerPull, isEnabled: !isFullScreen)
-        .modifier(ChatPanelReadingColumn(isLimited: isFullScreen))
+        .modifier(ChatPanelReadingColumn())
         .overlay(alignment: .bottom) {
             separator.opacity(isScrolledUnderHeader ? 1 : 0)
         }
@@ -194,6 +198,7 @@ struct ChatSideChatPanel: View {
             }
             .lineLimit(1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: pinnedEntry?.id)
+            .modifier(ChatSideChatSettledText(widths: widths))
         }
         .padding(.trailing, 8)
     }
@@ -274,7 +279,7 @@ struct ChatSideChatPanel: View {
     }
 
     private func content(_ proxy: ScrollViewProxy) -> some View {
-        ChatPanelContentLayout(fillsHeight: isFullScreen) {
+        ChatSideChatContentLayout(widths: widths) {
             ScrollView {
                 Group {
                     if thread.isEmpty {
@@ -285,7 +290,7 @@ struct ChatSideChatPanel: View {
                             .transition(.replacingText)
                     }
                 }
-                .modifier(ChatPanelReadingColumn(isLimited: isFullScreen))
+                .modifier(ChatPanelReadingColumn())
             }
             .scrollClipDisabled()
             .scrollBounceBehavior(.basedOnSize)
@@ -297,7 +302,7 @@ struct ChatSideChatPanel: View {
                 isScrolledUnderHeader = isUnder
             }
             .onScrollGeometryChange(for: ScrollExtent.self, of: ScrollExtent.init) { old, new in
-                if new.viewportHeight < old.viewportHeight {
+                if new.viewportHeight < old.viewportHeight || new.contentWidth != old.contentWidth {
                     if old.showsEnd { holdsEnd = true }
                     guard holdsEnd, new.contentHeight > new.viewportHeight, let last = thread.entries.last
                     else { return }
@@ -309,6 +314,7 @@ struct ChatSideChatPanel: View {
             .onScrollPhaseChange { _, phase in
                 if phase == .interacting { holdsEnd = false }
             }
+            .transaction(value: widths.settled) { $0.animation = nil }
         }
         .clipped()
         .padding(.top, isCondensed ? 12 : 0)
@@ -568,6 +574,7 @@ struct ChatSideChatPanel: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(ChatSideChatSettledText(widths: widths))
         .padding(.vertical, Self.fieldPadding)
     }
 
@@ -718,11 +725,13 @@ private extension AnyTransition {
 }
 
 private struct ScrollExtent: Equatable {
+    let contentWidth: CGFloat
     let contentHeight: CGFloat
     let viewportHeight: CGFloat
     let offset: CGFloat
 
     init(_ geometry: ScrollGeometry) {
+        contentWidth = geometry.contentSize.width
         contentHeight = geometry.contentSize.height
         viewportHeight = geometry.containerSize.height
         offset = geometry.contentOffset.y

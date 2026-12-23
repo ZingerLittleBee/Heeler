@@ -24,6 +24,7 @@ struct ChatPanelChrome: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.themeColors) private var themeColors
+    @Environment(\.displayScale) private var displayScale
 
     static let grabberInset: CGFloat = 12
 
@@ -55,7 +56,7 @@ struct ChatPanelChrome: ViewModifier {
             }
             .gesture(panelPull)
             .environment(\.themeColors, colors)
-            .offset(y: pull.offset)
+            .modifier(ChatPanelPullOffset(offset: max(0, pull.offset), scale: displayScale))
             .accessibilityElement(children: .contain)
             .accessibilityAddTraits(isFullScreen && isModalInFullScreen ? .isModal : [])
             .accessibilityIdentifier(identifier)
@@ -182,11 +183,13 @@ struct ChatPanelContentLayout: Layout {
 }
 
 struct ChatPanelReadingColumn: ViewModifier {
-    let isLimited: Bool
+    static func inset(in width: CGFloat) -> CGFloat {
+        max(0, (width - ChatTimelineMetrics.maximumContentWidth) / 2)
+    }
 
     func body(content: Content) -> some View {
         content
-            .frame(maxWidth: isLimited ? ChatTimelineMetrics.maximumContentWidth : .infinity)
+            .frame(maxWidth: ChatTimelineMetrics.maximumContentWidth)
             .frame(maxWidth: .infinity)
     }
 }

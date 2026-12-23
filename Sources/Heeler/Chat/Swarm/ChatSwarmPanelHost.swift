@@ -66,7 +66,10 @@ struct ChatSwarmPanelHost: View {
             let frame = layout.frame(in: proxy.size, drop: drop, isFullScreen: isFullScreen)
             let underlap = max(0, proxy.safeAreaInsets.bottom - drop)
             let fitsColumns = isFullScreen && proxy.size.width >= ChatSwarmMetrics.columnsWidth
-            ChatSwarmPanelPlacement(frame: frame, scale: displayScale) {
+            ChatPanelLift(
+                pull: pull, isFullScreen: isFullScreen,
+                placement: { ChatSwarmPanelPlacement(frame: frame, lift: $0, scale: displayScale) }
+            ) {
                 ZStack(alignment: .bottomLeading) {
                     if isShown {
                         panel(width: frame.width, fitsColumns: fitsColumns, underlap: underlap)
@@ -102,7 +105,7 @@ struct ChatSwarmPanelHost: View {
 
     private func panel(width: CGFloat, fitsColumns: Bool, underlap: CGFloat) -> some View {
         let outset = isFullScreen ? ChatSwarmPanelLayout.sideMargin : 0
-        return ChatSwarmPanelInset(
+        return ChatPanelInset(
             top: isFullScreen && layout.showsTopEdge ? ChatPanelChrome.grabberInset : 0, scale: displayScale
         ) {
             ChatSwarmPanel(
@@ -165,11 +168,12 @@ struct ChatSwarmPanelHost: View {
 
 private struct ChatSwarmPanelPlacement: Layout {
     var frame: CGRect
+    var lift: CGFloat
     let scale: CGFloat
 
-    var animatableData: CGRect.AnimatableData {
-        get { frame.animatableData }
-        set { frame.animatableData = newValue }
+    var animatableData: AnimatablePair<CGRect.AnimatableData, CGFloat> {
+        get { AnimatablePair(frame.animatableData, lift) }
+        set { (frame.animatableData, lift) = (newValue.first, newValue.second) }
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -180,41 +184,10 @@ private struct ChatSwarmPanelPlacement: Layout {
         let top = frame.minY.snapped(to: scale)
         let bottom = frame.maxY.snapped(to: scale)
         subviews.first?.place(
-            at: CGPoint(x: bounds.minX + frame.minX.snapped(to: scale), y: bounds.minY + bottom),
+            at: CGPoint(
+                x: bounds.minX + frame.minX.snapped(to: scale), y: bounds.minY + bottom + lift.snapped(to: scale)),
             anchor: .bottomLeading,
             proposal: ProposedViewSize(width: frame.width.snapped(to: scale), height: max(0, bottom - top)))
-    }
-}
-
-private struct ChatSwarmPanelInset: Layout {
-    var top: CGFloat
-    let scale: CGFloat
-
-    var animatableData: CGFloat {
-        get { top }
-        set { top = newValue }
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard let content = subviews.first else { return .zero }
-        let inset = top.snapped(to: scale)
-        let size = content.sizeThatFits(
-            ProposedViewSize(width: proposal.width, height: proposal.height.map { max(0, $0 - inset) }))
-        return CGSize(width: size.width, height: size.height + inset)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let inset = top.snapped(to: scale)
-        subviews.first?.place(
-            at: CGPoint(x: bounds.minX, y: bounds.minY + inset),
-            proposal: ProposedViewSize(width: bounds.width, height: max(0, bounds.height - inset)))
-    }
-}
-
-extension CGFloat {
-    fileprivate func snapped(to scale: CGFloat) -> CGFloat {
-        guard scale > 0 else { return self }
-        return (self * scale).rounded() / scale
     }
 }
 
