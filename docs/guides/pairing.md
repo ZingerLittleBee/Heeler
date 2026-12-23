@@ -80,8 +80,6 @@ Leave the popup open and don't press any keys while you scan. Any key except `c`
 
 If you can't use the camera, press `c` in the popup. On a Mac this copies the code; get it onto your iPhone or iPad (for example with Universal Clipboard) and tap **Paste Pairing Code** in **Scan to Pair**. On Linux, `c` prints the code below the QR code instead: send it to your iPhone or iPad, for example in a note or message to yourself, then copy it there and paste it the same way.
 
-If you run Heeler on a Mac, **Scan to Pair** scans with the Mac's camera, and **Paste Pairing Code** or Command-V pastes a code you copied.
-
 **Then run on: Mac or Linux**
 
 The popup shows **Device paired** and the key that was just added. If you didn't pair a device just now, press `r` to revoke it. Any other key closes the popup.
