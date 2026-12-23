@@ -1,14 +1,35 @@
+import HeelerDomain
 import SwiftUI
 import UIKit
 
 @MainActor
 @Observable
-final class ChatSideChatPull {
+final class ChatPanelPull {
     var offset: CGFloat = 0
+
+    static let distance: CGFloat = 120
+
+    func follow(_ translation: CGFloat) {
+        offset =
+            translation > 0
+            ? translation : -AgentComposerKeyboardPull.grabberOffset(translation: -translation)
+    }
+
+    func end(
+        at distance: CGFloat, isFullScreen: Bool, reduceMotion: Bool,
+        setFullScreen: (Bool) -> Void, close: () -> Void
+    ) {
+        if distance > Self.distance {
+            close()
+            return
+        }
+        if distance < -Self.distance, !isFullScreen { setFullScreen(true) }
+        withAnimation(reduceMotion ? nil : ChatPanelMotion.spring) { offset = 0 }
+    }
 }
 
-struct ChatSideChatDim: View {
-    let pull: ChatSideChatPull
+struct ChatPanelDim: View {
+    let pull: ChatPanelPull
     @Environment(\.colorScheme) private var colorScheme
 
     private static let clearingDistance: CGFloat = 500
@@ -22,7 +43,7 @@ struct ChatSideChatDim: View {
     }
 }
 
-struct ChatSideChatPullDown: UIGestureRecognizerRepresentable {
+struct ChatPanelPullDown: UIGestureRecognizerRepresentable {
     let isEnabled: Bool
     let changed: (CGFloat) -> Void
     let ended: (CGFloat) -> Void

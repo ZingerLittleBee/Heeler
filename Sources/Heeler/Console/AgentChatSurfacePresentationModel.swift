@@ -96,7 +96,7 @@ final class AgentChatSurfacePresentationModel {
     var isShowingSideChat = false
     var isSideChatFullScreen = false
     var sideChatOverlapsHeader = false
-    let sideChatPull = ChatSideChatPull()
+    let sideChatPull = ChatPanelPull()
     var sideChatNotice: String?
     var isSendingSideQuestion = false
     var focusesSideChatOnOpen = false

@@ -644,11 +644,11 @@ struct AgentChatSurfaceView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
         .padding(.horizontal, sideChatSideMargin)
         .padding(.bottom, 8 + (sideChatCoversComposer || sideChatFloatsOverComposer ? 0 : bottomChromeHeight))
-        .animation(reduceMotion ? nil : ChatSideChatPanel.motion, value: sideChatCoversComposer)
+        .animation(reduceMotion ? nil : ChatPanelMotion.spring, value: sideChatCoversComposer)
         .keyboardLiftPadding(keyboardInset, restingInset: restingInset, isEnabled: followsKeyboard)
         .background {
             if showsFullScreenSideChat, fullScreenSideChatShowsTopEdge {
-                ChatSideChatDim(pull: presentationModel.sideChatPull)
+                ChatPanelDim(pull: presentationModel.sideChatPull)
                     .transition(.opacity)
             }
         }
@@ -660,7 +660,7 @@ struct AgentChatSurfaceView: View {
     }
 
     private func animateSideChat(_ change: () -> Void) {
-        withAnimation(reduceMotion ? nil : ChatSideChatPanel.motion, change) {
+        withAnimation(reduceMotion ? nil : ChatPanelMotion.spring, change) {
             if !showsFullScreenSideChat { presentationModel.sideChatOverlapsHeader = false }
         }
     }
@@ -774,7 +774,7 @@ struct AgentChatSurfaceView: View {
         .overlay(alignment: .bottom) {
             floatingTimelineControls
                 .modifier(
-                    CoveredBySideChat(
+                    CoveredByChatPanel(
                         isCovered: showsFullScreenSideChat || (showsSideChatPanel && sideChatFloatsOverComposer)))
         }
         .onChange(of: keyboardInset.keyboardRideTarget > 0) { _, isRising in
@@ -800,7 +800,7 @@ struct AgentChatSurfaceView: View {
                     store: whatsNew, keyboardInset: keyboardInset,
                     isInputFocused: presentationModel.composerKeyboardPresentation == .system)
                     .padding(.trailing, edgeHandleReserve)
-                    .modifier(CoveredBySideChat(isCovered: showsSideChatPanel))
+                    .modifier(CoveredByChatPanel(isCovered: showsSideChatPanel))
             }
         }
         .overlay {
@@ -811,24 +811,24 @@ struct AgentChatSurfaceView: View {
         // Above the staging bar, which stays next to the Composer it feeds.
         .safeAreaInset(edge: .bottom, spacing: 0) {
             backgroundWorkStrip
-                .modifier(CoveredBySideChat(isCovered: sideChatCoversComposer))
+                .modifier(CoveredByChatPanel(isCovered: sideChatCoversComposer))
                 .modifier(ReportsBottomChromeHeight())
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             droidRevisionEditor
-                .modifier(CoveredBySideChat(isCovered: sideChatCoversComposer))
+                .modifier(CoveredByChatPanel(isCovered: sideChatCoversComposer))
                 .modifier(ReportsBottomChromeHeight())
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             closedPromptNotice
-                .modifier(CoveredBySideChat(isCovered: sideChatCoversComposer))
+                .modifier(CoveredByChatPanel(isCovered: sideChatCoversComposer))
                 .modifier(ReportsBottomChromeHeight())
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ComposerStagingStatusBar(staging: session.staging)
                 .frame(maxWidth: ChatTimelineMetrics.maximumContentWidth)
                 .frame(maxWidth: .infinity)
-                .modifier(CoveredBySideChat(isCovered: sideChatCoversComposer))
+                .modifier(CoveredByChatPanel(isCovered: sideChatCoversComposer))
                 .modifier(ReportsBottomChromeHeight())
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -846,7 +846,7 @@ struct AgentChatSurfaceView: View {
                     .equatable()
                     .geometryGroup()
                     .modifier(
-                        CoveredBySideChat(
+                        CoveredByChatPanel(
                             isCovered: sideChatCoversComposer,
                             isFocused: presentationModel.composerKeyboardPresentation == .system))
                     .modifier(ReportsBottomChromeHeight())
@@ -3981,18 +3981,6 @@ private struct ChatBottomChromeHeight: PreferenceKey {
 
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value += nextValue()
-    }
-}
-
-private struct CoveredBySideChat: ViewModifier {
-    let isCovered: Bool
-    var isFocused = false
-
-    func body(content: Content) -> some View {
-        content
-            .animation(.easeOut(duration: 0.15)) { $0.opacity(isCovered ? 0 : 1) }
-            .allowsHitTesting(!isCovered || isFocused)
-            .accessibilityHidden(isCovered)
     }
 }
 
