@@ -68,7 +68,8 @@ move the entries the newest build included from `[Unreleased]` under its
 `## [X.Y.Z]` heading; the cut refuses until then. Duplicate categories/entries
 or a historical section collision require explicit reconciliation. Each tag's
 commit fixes its notes, so store metadata uses the selected build's notes, not
-newer notes on `main`.
+newer notes on `main`. Notes with an `@name` outside backticks are refused:
+GitHub would list that user under the release's Contributors and notify them.
 
 ## Cutting a build
 

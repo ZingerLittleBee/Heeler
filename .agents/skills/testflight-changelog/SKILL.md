@@ -70,6 +70,8 @@ Put each entry at the top of `### Added`, `### Changed` or `### Fixed` under
 - Put control names in bold, exactly as the app shows them. Check each against
   the strings in `Sources/`.
 - Name any plugin version the Host needs.
+- Put anything that starts with `@` in backticks. GitHub reads a bare one in the
+  release notes as a user and notifies them, so the command refuses it.
 - End with `(PR #n)`. The command finds an entry by that number.
 
 ## 5. Get approval
