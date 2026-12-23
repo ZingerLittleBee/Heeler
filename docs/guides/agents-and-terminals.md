@@ -14,7 +14,7 @@ Each row leads with the program's icon in a status ring: open and turning for **
 
 ## Arrange a list
 
-Each list remembers how you arrange it with the buttons at the top.
+Each list remembers how you arrange it with the buttons at the top. The Hosts you check apply to both tabs.
 
 - **Filter Agents** (the circle with three lines) keeps only the Hosts and statuses you check. **All Hosts** and **All Status** bring the rest back. In **Terminals** it is **Filter by Host**, shown once you have more than one Host.
 - The button beside it groups the list: **All Agents**, **By Host**, or **By Workspace**, one card per Workspace with a repository's worktrees on the same card. Tap a Host's name or a Workspace's header to collapse it.
@@ -45,7 +45,7 @@ A pin keeps something at the top and marks it with a pin. Each iPhone or iPad ke
 | --- | --- | --- |
 | **Pin Agent** | Swipe an Agent right, or touch and hold it. | Keeps it above unpinned Agents, in the list and in the [Live Activity](notifications.md#live-activity). |
 | **Pin Workspace** | Swipe a Workspace's header right, or touch and hold it, in **Terminals** or in **Agents** set to **By Workspace**. | Moves the Workspace to the top in both tabs. |
-| **Pin Terminal** | Touch and hold a terminal. | Moves it to the top of its Workspace. |
+| **Pin Terminal** | Touch and hold a terminal. | Moves it to the top of its Workspace, and that Workspace above unpinned ones. |
 
 Do the same again for **Unpin Agent**, **Unpin Workspace**, or **Unpin Terminal**.
 

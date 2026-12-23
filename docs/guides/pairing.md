@@ -167,4 +167,4 @@ Pairing errors appear in the popup or in Heeler, not in Herdr's plugin log.
 
 Pairing lists every Server it finds on the machine. For Agents started in the Herdr desktop app, leave **Herdr Core** checked on the last step, or turn it on later on the Host's page. A machine with the desktop app and no `herdr` command pairs with [`heeler-pair`](#pair-a-machine-without-herdr). On Windows, [add the Host over SSH](herdr-core.md).
 
-Messages and keys checked against Heeler plugin 0.16.0 on 2026-12-23.
+Checked against Heeler plugin 0.16.0 on 2026-12-23.

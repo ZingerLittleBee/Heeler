@@ -175,7 +175,7 @@ On a Herdr TUI Host, Chat can hand your answers to Claude Code directly instead 
 
 ## Resume a conversation
 
-Pick up an earlier conversation in a new Agent, on macOS and Linux Hosts.
+Pick up an earlier conversation in a new Agent.
 
 1. In **Agents**, tap **+**, then **Resume**.
 2. In **Resume Conversation**, choose the Host at the top, then search for the conversation or filter by program.
