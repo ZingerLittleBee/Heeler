@@ -138,7 +138,9 @@ package enum HostSwarmScan {
     package static let lineCap = 256 << 10
 
     package static func script(_ request: Request) -> Data {
-        let arguments = request.entries.map { "'\(argument($0))'" }.joined(separator: " ")
+        var places = Places(request.entries.map(path(of:)))
+        let entries = request.entries.map { "'\(argument($0)):\(places.field(for: path(of: $0)))'" }
+        let arguments = (["'\(places.table)'"] + entries).joined(separator: " ")
         return Data(
             """
             LC_ALL=C
@@ -249,38 +251,70 @@ package enum HostSwarmScan {
 
     private static func argument(_ entry: Entry) -> String {
         switch entry {
-        case .roster(let path, let size, let modified, let fingerprint):
-            fields(
-                "R", start: size, modified: modified, limit: rosterLimit, mark: fingerprint ?? "0", path: path)
-        case .board(let path, let cursor, let limit, let textCap):
-            fields("B", cursor: cursor, limit: limit, mark: String(max(textCap, 64)), path: path)
-        case .olderBoard(let path, let end, let limit, let textCap):
-            fields("B", end: end, limit: limit, mark: String(max(textCap, 64)), path: path)
-        case .events(let path, let cursor, let limit):
-            fields("C", cursor: cursor, limit: limit, path: path)
-        case .olderEvents(let path, let end, let limit):
-            fields("C", end: end, limit: limit, path: path)
-        case .member(let path, let cursor, let isCoordinator):
-            fields("M", cursor: cursor, limit: memberGap, mark: isCoordinator ? "1" : "0", path: path)
+        case .roster(_, let size, let modified, let fingerprint):
+            fields("R", start: size, modified: modified, limit: rosterLimit, mark: fingerprint ?? "0")
+        case .board(_, let cursor, let limit, let textCap):
+            fields("B", cursor: cursor, limit: limit, mark: String(max(textCap, 64)))
+        case .olderBoard(_, let end, let limit, let textCap):
+            fields("B", end: end, limit: limit, mark: String(max(textCap, 64)))
+        case .events(_, let cursor, let limit):
+            fields("C", cursor: cursor, limit: limit)
+        case .olderEvents(_, let end, let limit):
+            fields("C", end: end, limit: limit)
+        case .member(_, let cursor, let isCoordinator):
+            fields("M", cursor: cursor, limit: memberGap, mark: isCoordinator ? "1" : "0")
         }
     }
 
-    private static func fields(
-        _ kind: String, cursor: Cursor?, limit: Int, mark: String = "0", path: String
-    ) -> String {
+    private static func fields(_ kind: String, cursor: Cursor?, limit: Int, mark: String = "0") -> String {
         fields(
             kind, start: cursor?.next ?? 0, modified: cursor?.modified, limit: limit, mark: mark,
-            anchor: cursor?.anchor, path: path)
+            anchor: cursor?.anchor)
     }
 
     private static func fields(
         _ kind: String, start: UInt64 = 0, end: UInt64 = 0, modified: UInt32? = nil, limit: Int, mark: String = "0",
-        anchor: Data? = nil, path: String
+        anchor: Data? = nil
     ) -> String {
         [
             kind, String(start), String(end), String(modified ?? 0), String(max(limit, 1)), mark,
-            anchor.map(hex) ?? "-", hex(Data(path.utf8)),
+            anchor.map(hex) ?? "-",
         ].joined(separator: ":")
+    }
+
+    private struct Places {
+        private let base: [UInt8]
+        private var tails: [[UInt8]] = []
+
+        init(_ paths: [String]) {
+            var shared = Array((paths.first ?? "").utf8)
+            for path in paths.dropFirst() {
+                let common = zip(shared, path.utf8).prefix { $0 == $1 }.count
+                shared.removeSubrange(common...)
+            }
+            base = shared.lastIndex(of: 0x2F).map { Array(shared[...$0]) } ?? []
+        }
+
+        var table: String {
+            ([base] + tails).map { HostSwarmScan.hex(Data($0)) }.joined(separator: ":")
+        }
+
+        mutating func field(for path: String) -> String {
+            let rest = Array(path.utf8.dropFirst(base.count))
+            let name = rest.prefix { $0 != 0x2F }
+            let tail = Array(rest[name.endIndex...])
+            let place = tails.firstIndex(of: tail) ?? tails.count
+            if place == tails.count { tails.append(tail) }
+            let isPlain = name.allSatisfy(Self.isPlain)
+            return "\(place):" + (isPlain ? String(decoding: name, as: UTF8.self) : "=" + HostSwarmScan.hex(Data(name)))
+        }
+
+        private static func isPlain(_ byte: UInt8) -> Bool {
+            switch byte {
+            case 0x2D, 0x2E, 0x30...0x39, 0x41...0x5A, 0x5F, 0x61...0x7A: true
+            default: false
+            }
+        }
     }
 
     private static func hex(_ data: Data) -> String {
@@ -354,7 +388,9 @@ package enum HostSwarmScan {
         }
     }
 
-    private static let program = #"""
+    private static let program = source.split(separator: "\n").map { $0.drop { $0 == " " } }.joined(separator: "\n")
+
+    private static let source = #"""
         use strict;
         use warnings;
         use POSIX ();
@@ -687,10 +723,12 @@ package enum HostSwarmScan {
             print "M $i $size $time $at $whole ", anchor($fh, $at), ' ', scalar(@chosen), "\n";
             print $rows[$_]{json}, "\n" for @chosen;
         }
+        my ($base, @tails) = map { pack('H*', $_) } split /:/, shift(@ARGV), -1;
         print "HEELER-SWARM ", time, "\n";
         for my $i (0 .. $#ARGV) {
-            my ($kind, $start, $end, $time, $limit, $mark, $anchor, $path) = split /:/, $ARGV[$i];
-            $path = pack('H*', $path);
+            my ($kind, $start, $end, $time, $limit, $mark, $anchor, $tail, $name) = split /:/, $ARGV[$i], -1;
+            $name = pack('H*', $name) if $name =~ s/\A=//;
+            my $path = $base . $name . $tails[$tail];
             my $fh;
             if (!open($fh, '<:raw', $path)) {
                 print "X $i ", $! + 0, "\n";
