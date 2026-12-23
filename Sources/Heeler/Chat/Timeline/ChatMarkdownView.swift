@@ -41,7 +41,8 @@ struct ChatMarkdownView: View {
                         ChatMarkdownBlockView(
                             block: blocks[index], isMuted: isMuted, hang: hang,
                             scrollsCode: scrollsCode, textStyle: textStyle,
-                            lineLimit: lineLimit(at: index)
+                            lineLimit: lineLimit(at: index),
+                            shownCharacters: fold?.lastBlock == index ? fold?.shownCharacters : nil
                         )
                         .padding(.top, gap(before: index))
                     }
@@ -93,6 +94,15 @@ struct ChatMarkdownView: View {
         ChatMarkdown.styled(content, in: font, opensImages: opensImages)
     }
 
+    nonisolated static func clearing(_ content: AttributedString, after shown: Int?) -> AttributedString {
+        guard let shown, shown > 0, let last = content.characters.index(
+            content.startIndex, offsetBy: shown - 1, limitedBy: content.endIndex), last < content.endIndex
+        else { return content }
+        var result = content
+        result[content.runs[last].range.upperBound...].backgroundColor = nil
+        return result
+    }
+
     /// A code block's content as its box draws it: as written, and where
     /// Chat can open images, each line that is a path to one a link in the
     /// tint color. The line keeps the block's face and gets no photo
@@ -112,10 +122,12 @@ struct ChatMarkdownView: View {
     /// The content as a text block draws it in `font`: `styled`, with a
     /// photo symbol before each path that opens an image, so the link reads
     /// as a picture rather than as code or a web page.
-    static func text(_ content: AttributedString, in font: Font, opensImages: Bool) -> Text {
+    static func text(
+        _ content: AttributedString, in font: Font, opensImages: Bool, shownCharacters: Int? = nil
+    ) -> Text {
         let span = PerfTrace.begin("chat.markdown.text")
         defer { PerfTrace.end(span) }
-        let styled = styled(content, in: font, opensImages: opensImages)
+        let styled = clearing(styled(content, in: font, opensImages: opensImages), after: shownCharacters)
         guard opensImages, styled.runs.contains(where: { $0[ChatImageLink.PathAttribute.self] != nil }) else {
             return Text(styled)
         }
@@ -152,7 +164,8 @@ struct ChatMarkdownHang: Hashable {
 
 struct ChatMarkdownFold: Hashable {
     var lastBlock: Int
-    var lineLimit: Int?
+    var lineLimit: Int? = nil
+    var shownCharacters: Int? = nil
 }
 
 private struct ChatMarkdownBudgetView: View {
@@ -180,7 +193,7 @@ private struct ChatMarkdownBudgetView: View {
     }
 
     private var fold: ChatMarkdownFold {
-        let whole = ChatMarkdownFold(lastBlock: blocks.count - 1, lineLimit: nil)
+        let whole = ChatMarkdownFold(lastBlock: blocks.count - 1)
         guard width > 0 else {
             return blocks.isEmpty ? whole : ChatMarkdownFold(lastBlock: 0, lineLimit: lineBudget)
         }
@@ -272,6 +285,7 @@ private struct ChatMarkdownBlockView: View {
     let scrollsCode: Bool
     let textStyle: Font.TextStyle
     let lineLimit: Int?
+    let shownCharacters: Int?
     @ScaledMetric(relativeTo: .body) private var indent: CGFloat = 18
     @Environment(\.chatImageOpener) private var imageOpener
     @Environment(\.chatMarkdownReadsAsOne) private var readsAsOne
@@ -471,14 +485,18 @@ private struct ChatMarkdownBlockView: View {
         if imageOpener != nil, block.hasImageLinks {
             let baseContent = fileOpener != nil && block.hasFileLinks
                 ? ChatFileLink.enabling(in: block.content, enabled: true) : block.content
-            ChatMarkdownView.text(baseContent, in: font, opensImages: true)
+            ChatMarkdownView.text(baseContent, in: font, opensImages: true, shownCharacters: shownCharacters)
                 .font(font)
         } else if usesBody {
-            Text(fileOpener != nil && block.hasFileLinks ? block.styledContentWithFileLinks : block.styledContent)
+            let styled = fileOpener != nil && block.hasFileLinks
+                ? block.styledContentWithFileLinks : block.styledContent
+            Text(ChatMarkdownView.clearing(styled, after: shownCharacters))
                 .font(font)
         } else {
             let styled = ChatMarkdownView.styled(block.content, in: font)
-            Text(fileOpener != nil && block.hasFileLinks ? ChatFileLink.enabling(in: styled, enabled: true) : styled)
+            let linked = fileOpener != nil && block.hasFileLinks
+                ? ChatFileLink.enabling(in: styled, enabled: true) : styled
+            Text(ChatMarkdownView.clearing(linked, after: shownCharacters))
                 .font(font)
         }
     }

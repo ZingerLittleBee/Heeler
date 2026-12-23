@@ -34,11 +34,14 @@ struct ChatMarkdownLineMeter {
         for (index, count) in counts.enumerated() where count > 0 {
             last = index
             if count >= remaining {
-                return ChatMarkdownFold(lastBlock: index, lineLimit: count > remaining ? remaining : nil)
+                guard count > remaining else { return ChatMarkdownFold(lastBlock: index) }
+                return ChatMarkdownFold(
+                    lastBlock: index, lineLimit: remaining,
+                    shownCharacters: characters(in: blocks[index], lines: remaining))
             }
             remaining -= count
         }
-        return ChatMarkdownFold(lastBlock: last, lineLimit: nil)
+        return ChatMarkdownFold(lastBlock: last)
     }
 
     func lines(in text: String, limit: Int) -> Int {
@@ -80,6 +83,20 @@ struct ChatMarkdownLineMeter {
         }
     }
 
+    private func characters(in block: ChatMarkdownBlock, lines limit: Int) -> Int? {
+        let available = max(width - inset(of: block), 1)
+        let style: UIFont.TextStyle
+        let isBold: Bool
+        switch block.kind {
+        case .paragraph, .listItem: (style, isBold) = (uiTextStyle, false)
+        case .heading(let level): (style, isBold) = (headingStyle(level), true)
+        default: return nil
+        }
+        let text = inline(block.content, style: style, isBold: isBold, width: available, limit: limit)
+        let end = measure(text, width: available, limit: limit).end
+        return (text.string as NSString).substring(to: min(end, text.length)).count
+    }
+
     private func inset(of block: ChatMarkdownBlock) -> CGFloat {
         let quotes = CGFloat(block.quoteDepth) * 11
         guard block.listDepth > 0 else { return quotes }
@@ -109,7 +126,11 @@ struct ChatMarkdownLineMeter {
     }
 
     private func lines(in text: NSAttributedString, width: CGFloat, limit: Int) -> Int {
-        guard text.length > 0 else { return 1 }
+        measure(text, width: width, limit: limit).lines
+    }
+
+    private func measure(_ text: NSAttributedString, width: CGFloat, limit: Int) -> (lines: Int, end: Int) {
+        guard text.length > 0 else { return (1, 0) }
         let styled = NSMutableAttributedString(attributedString: text)
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakStrategy = .standard
@@ -123,15 +144,20 @@ struct ChatMarkdownLineMeter {
         storage.addTextLayoutManager(layout)
         storage.attributedString = styled
         var count = 0
+        var end = 0
         withExtendedLifetime(storage) {
-            _ = layout.enumerateTextLayoutFragments(
-                from: layout.documentRange.location, options: [.ensuresLayout]
-            ) { fragment in
-                count += fragment.textLineFragments.count
+            let start = layout.documentRange.location
+            _ = layout.enumerateTextLayoutFragments(from: start, options: [.ensuresLayout]) { fragment in
+                let lines = fragment.textLineFragments.prefix(limit - count)
+                if let last = lines.last {
+                    end = layout.offset(from: start, to: fragment.rangeInElement.location)
+                        + last.characterRange.upperBound
+                }
+                count += lines.count
                 return count < limit
             }
         }
-        return min(max(count, 1), limit)
+        return (min(max(count, 1), limit), end)
     }
 
     private func sourceLines(in text: String, limit: Int) -> Int {
