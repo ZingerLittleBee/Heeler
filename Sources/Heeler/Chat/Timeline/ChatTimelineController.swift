@@ -1064,6 +1064,13 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         collectionView.setNeedsLayout()
     }
 
+    func setRestsAtTop(_ restsAtTop: Bool) {
+        loadViewIfNeeded()
+        guard layout.restsAtTop != restsAtTop else { return }
+        layout.restsAtTop = restsAtTop
+        collectionView.setNeedsLayout()
+    }
+
     private var bottomControlReserve: CGFloat {
         max(collapseControlReserve, jumpControlReserve, artifactControlReserve)
     }

@@ -1782,6 +1782,7 @@ package struct ChatTranscript: Equatable, Sendable {
     /// Antigravity CLI: whether the loaded lines record native Swarm tools or
     /// board wakeups, which prompts the engine to follow `.system_generated/swarm`.
     package var hasSwarmActivity = false
+    package var entryDates: [ChatEntryID: Date] = [:]
     package var steps: ChatStepList? = nil
     package var artifacts: [ChatArtifact] = []
     package var expectedFrameLinkCount: Int? = nil

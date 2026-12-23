@@ -1197,6 +1197,7 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
         /// Appends an entry; the open turn's first entry starts it.
         private mutating func place(_ content: ChatEntry.Content, id: ChatEntryID, _ step: AgyStep) {
             transcript.entries.append(ChatEntry(id: id, sourceOffset: step.offset, content: content))
+            transcript.entryDates[id] = step.createdAt
             guard var open, open.turn == nil, !open.isAboveWindow else { return }
             open.turn = transcript.turns.count
             transcript.turns.append(ChatTurn(firstEntryID: id, startedAt: open.startedAt ?? step.createdAt))

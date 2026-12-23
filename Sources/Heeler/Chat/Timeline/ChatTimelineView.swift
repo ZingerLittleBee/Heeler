@@ -42,6 +42,7 @@ struct ChatTimelineView: UIViewControllerRepresentable {
     /// Room at the trailing edge rows end short of, for chrome floating
     /// over it; the list still runs to the edge.
     var trailingReserve: CGFloat = 0
+    var restsAtTop = false
     /// Chat's own text size; nil follows the system's.
     var textSize: DynamicTypeSize?
     var font: ChatFontOption = .system
@@ -71,6 +72,7 @@ struct ChatTimelineView: UIViewControllerRepresentable {
         controller.setJumpControlClearance(jumpControlClearance)
         controller.setArtifactControlClearance(artifactControlClearance)
         controller.setTrailingReserve(trailingReserve)
+        controller.setRestsAtTop(restsAtTop)
         controller.setPinnedPromptHeight(pinnedPromptHeight)
         controller.view.accessibilityElementsHidden = hidesFromAccessibility
         controller.apply(state)
@@ -88,6 +90,7 @@ struct ChatTimelineView: UIViewControllerRepresentable {
         controller.setJumpControlClearance(jumpControlClearance)
         controller.setArtifactControlClearance(artifactControlClearance)
         controller.setTrailingReserve(trailingReserve)
+        controller.setRestsAtTop(restsAtTop)
         controller.setPinnedPromptHeight(pinnedPromptHeight)
         controller.view.accessibilityElementsHidden = hidesFromAccessibility
         controller.apply(state)
