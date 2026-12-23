@@ -1174,6 +1174,9 @@ package final class AgentChatStore {
                 return true
             }
         }
+        if program == .agy {
+            blocked.agyConversation = { [weak self] in self?.agyRootSessionID }
+        }
         blocked.update(activity: ChatAgentActivity(agent.status))
         sideNote?.update(activity: ChatAgentActivity(agent.status))
         blocked.update(awaitingSession: resolution == .noSession)

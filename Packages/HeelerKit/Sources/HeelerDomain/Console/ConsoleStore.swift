@@ -2288,13 +2288,14 @@ package final class ConsoleStore {
         }
         if program == .agy, !(hostProjection is RexConsoleProjection) {
             let projection = hostProjection
-            source.screen.answerAgy = { [weak self] request in
+            source.screen.answerAgy = { [weak self] request, conversation in
                 guard let self else { throw TransportError.cancelled }
                 if await self.hostPlatforms[hostID] == .nativeWindows { return .absent }
                 let info = try? await self.projection(for: hostID).processInfo(paneID: paneID)
                 let pids = info?.foregroundProcesses?.map(\.pid) ?? []
                 guard !pids.isEmpty else { return .absent }
-                let script = AgyAnswer.deliveryScript(processIDs: pids, request: request)
+                let script = AgyAnswer.deliveryScript(
+                    processIDs: pids, request: request, conversation: conversation)
                 let output: String
                 do {
                     output = try await projection.withHostServices { try await $0.runPiQuestionAnswer(script) }
