@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/herdr-core.md at fced04f9 -->
+<!-- Translated from docs/guides/herdr-core.md at 60272f9b -->
 # 连接 Herdr Core
 
 Herdr 桌面端中的 Agent 归属于 Herdr Core，这是一个独立于 [Herdr TUI](https://herdr.dev/tui/) 的服务端。在同时运行两者的机器上，它们各自是 Heeler 中同一个 Host 的一个 Server。大多数人在 Mac 上搭配 Herdr 桌面端运行 Herdr Core，Heeler 也支持连接无界面 Linux Herdr Core 与[原生 Windows](#native-windows) `herdr-core.exe`。在 macOS 和 Linux 上，Agent 通知、实时活动和用量统计需要 [Host Helper](#host-helper)。
@@ -47,7 +47,7 @@ Heeler 在连接或检查时绝不会启动 core。请先启动 Herdr 桌面端�
 
 Heeler 会在不启动任何服务的情况下查看一次，并列出这台机器上运行的内容：
 
-<a href="../images/hosts/add-host-servers.png"><img src="../images/hosts/add-host-servers.png" width="300" alt="New Host 面板的 Servers 步骤，列出已勾选的 Herdr TUI、Herdr Core 和 Tmux，可选的 Name 字段以及 Add Host with 3 Servers 按钮"></a>
+<a href="../images/hosts/add-host-servers.png"><img src="../images/hosts/add-host-servers.png" width="300" alt="New Host 面板的 Servers 步骤，列出已勾选的 Herdr TUI、Herdr Core 和 Tmux，以及未运行的 Rex，可选的 Name 字段以及 Add Host with 3 Servers 按钮"></a>
 
 | Heeler 检测到 | 操作方法 |
 | --- | --- |
@@ -60,11 +60,11 @@ Heeler 会在不启动任何服务的情况下查看一次，并列出这台机�
 
 | 该 Host 的页面 | Add by Name |
 | --- | --- |
-| <a href="../images/hosts/host-page.png"><img src="../images/hosts/host-page.png" width="260" alt="Studio Mac 的 Host 页面，显示正在运行且开关均已开启的 Herdr TUI、Herdr Core 和 Tmux，以及 Scan Again、Add by Name…、标出在用路由的 Routes 和 Plugin & Helper"></a> | <a href="../images/hosts/add-by-name.png"><img src="../images/hosts/add-by-name.png" width="260" alt="Add by Name 面板，包含 Kind 选择器、名称输入框和 Turn On"></a> |
+| <a href="../images/hosts/host-page.png"><img src="../images/hosts/host-page.png" width="260" alt="Studio Mac 的 Host 页面，显示正在运行且开关均已开启的 Herdr TUI、Herdr Core 和 Tmux，未运行的 Rex，以及 Scan Again、Add by Name…、标出在用路由的 Routes 和 Plugin & Helper"></a> | <a href="../images/hosts/add-by-name.png"><img src="../images/hosts/add-by-name.png" width="260" alt="Add by Name 面板，包含 Kind 选择器、名称输入框和 Turn On"></a> |
 
 **成功的标志是**该 Host 所在的行显示绿色的 **Herdr Core** 标签，该 Host 的页面将 Herdr Core 列为带版本号的 **Running**，且该 Server 的页面上 **Herdr Core running** 检查通过。
 
-<a href="../images/hosts/hosts-list.png"><img src="../images/hosts/hosts-list.png" width="300" alt="Hosts 标签页显示已连接的 Studio Mac，带有 Herdr TUI、Tmux 和 Herdr Core 的绿色标签"></a>
+<a href="../images/hosts/hosts-list.png"><img src="../images/hosts/hosts-list.png" width="300" alt="Hosts 标签页显示已连接的 Studio Mac，带有 Herdr TUI、Herdr Core 和 Tmux 的绿色标签"></a>
 
 ## 无法连接时
 
@@ -203,7 +203,7 @@ macOS 可能会提示 `node` 可在后台运行，并将其列在“登录项”
 2. 在同一页选择 **Done** 和 **Live Activity**，它们对所有 Host 生效。
 3. 轻点 **Hosts**，确认该 Host 的开关已打开。你添加的每台 Host 都默认开启。
 
-<a href="../images/herdr-core/notifications.png"><img src="../images/herdr-core/notifications.png" width="260" alt="Notifications 页面：Agent Notifications、Done 和 Live Activity 均已开启，Hosts 显示 1 of 1"></a>
+<a href="../images/herdr-core/notifications.png"><img src="../images/herdr-core/notifications.png" width="260" alt="Notifications 页面：Agent Notifications、Done、Live Activity 和 In-App Banner Sound 均已开启，Hosts 显示 1 of 1"></a>
 
 **成功的标志是**该 Host 名称下方显示 **Herdr Core**，且 **Needs Setup** 下没有列出它。此后即使关闭 Heeler，这台设备也会收到 **Blocked**、**Error** 和 **Done** 通知，轻点通知即可打开对应的 Agent。
 

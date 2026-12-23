@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/pairing.md at fced04f9 -->
+<!-- Translated from docs/guides/pairing.md at 409a3e4e -->
 # 扫码配对 Host
 
 扫描配对码，通过 SSH 将 iPhone 或 iPad 连接到 Host，随后就能在 Heeler 中查看 Claude Code、Codex 和其他编程 Agent 的状态。
@@ -168,4 +168,4 @@ npx -y heeler-pair@latest --port 2222 --address 192.168.1.10
 
 配对会列出在这台机器上找到的每个 Server。如果 Agent 是在 Herdr 桌面端中启动的，请在最后一步保持勾选 **Herdr Core**，或稍后在 Host 页面上打开它。安装了桌面端但没有 `herdr` 命令的机器，可以使用 [`heeler-pair`](#配对没有-herdr-的机器) 配对。在 Windows 上请[通过 SSH 添加 Host](herdr-core.md)。
 
-提示信息和按键已对照 Heeler 插件 0.16.0 核对（2026-12-23）。
+核对依据为 Heeler 插件 0.16.0（2026-12-23）。

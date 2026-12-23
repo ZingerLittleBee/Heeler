@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/agents-and-terminals.md at d889608d -->
+<!-- Translated from docs/guides/agents-and-terminals.md at 409a3e4e -->
 # 浏览 Agents 与 Terminals
 
 Heeler 的 **Agents** 和 **Terminals** 标签页列出你的 Host 上正在运行的一切。你可以对列表分组、筛选和搜索，把重要的项目置顶，还可以打开 **Overview** 一次看到所有屏幕。
@@ -15,16 +15,22 @@ Heeler 的 **Agents** 和 **Terminals** 标签页列出你的 Host 上正在运�
 
 ## 整理列表
 
-用顶部的按钮整理列表，每个列表都会记住你的选择。
+用顶部的按钮整理列表，每个列表都会记住你的选择。勾选的 Host 对两个标签页都生效。
 
 - **Filter Agents**（圆圈里的三条横线）只保留你勾选的 Host 和状态。**All Hosts** 和 **All Status** 恢复显示全部。在 **Terminals** 中它叫 **Filter by Host**，有多台 Host 时才会出现。
 - 它旁边的按钮用来分组：**All Agents**、**By Host** 或 **By Workspace**。**By Workspace** 中每个 Workspace 一张卡片，同一仓库的 worktree 在同一张卡片上。轻点 Host 的名称或 Workspace 的标题行可以折叠它。
 - **+** 可以新建 **New Agent** 或 **New Terminal**，或打开 [**Resume**](chat.md#恢复对话) 恢复之前的对话。
 - 下拉列表即可使用 **Search Agents** 或 **Search Terminals**。
 
+| 分组菜单 | By Workspace |
+| --- | --- |
+| <a href="../images/agents/grouping-menu.png"><img src="../images/agents/grouping-menu.png" width="260" alt="Agents 列表，分组菜单已打开，列出 All Agents、By Host 和 By Workspace"></a> | <a href="../images/agents/by-workspace.png"><img src="../images/agents/by-workspace.png" width="260" alt="按 By Workspace 分组的 Agents，每个 Workspace 一张卡片，显示其中的 Agent、Host 和改动的行数"></a> |
+
 ## Overview
 
 在任一标签页轻点 **Overview**（四个方块），可以看到一组实时预览：每个 Agent 和终端当前的屏幕，每隔几秒刷新一次。
+
+<a href="../images/agents/overview.png"><img src="../images/agents/overview.png" width="300" alt="设为 Agents 的 Overview，一组实时预览，每个预览带有 Chat 标记以及 Agent 的标题、状态和程序"></a>
 
 - 顶部的 **All**、**Agents** 和 **Terminals** 决定网格中显示什么。
 - 每个预览下方是它的名称，以及 Agent 的状态或终端正在运行的命令。带 **Chat** 标记的 Agent 会在 Chat 中打开。
@@ -40,7 +46,7 @@ Heeler 的 **Agents** 和 **Terminals** 标签页列出你的 Host 上正在运�
 | --- | --- | --- |
 | **Pin Agent** | 向右轻扫某个 Agent，或按住它。 | 让它排在未置顶的 Agent 之前，在列表和 [Live Activity](notifications.md#live-activity) 中都是如此。 |
 | **Pin Workspace** | 在 **Terminals** 中，或在设为 **By Workspace** 的 **Agents** 中，向右轻扫 Workspace 的标题行，或按住它。 | 在两个标签页中都把这个 Workspace 移到最上面。 |
-| **Pin Terminal** | 按住某个终端。 | 把它移到所在 Workspace 的最上面。 |
+| **Pin Terminal** | 按住某个终端。 | 把它移到所在 Workspace 的最上面，这个 Workspace 也排到未置顶的 Workspace 前面。 |
 
 再做一次同样的操作，即可 **Unpin Agent**、**Unpin Workspace** 或 **Unpin Terminal**。
 

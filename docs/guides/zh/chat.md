@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/chat.md at 053b3989 -->
+<!-- Translated from docs/guides/chat.md at 409a3e4e -->
 # 在 Chat 中使用 Agent
 
 在 iPhone 或 iPad 上通过 Heeler 的原生 Chat 使用你的编程 Agent。你可以阅读对话并通过 SSH 回复，Agent 继续在 Host 上运行。
@@ -176,7 +176,7 @@ Codex 询问 "Implement this plan?" 时，或者要在 Grok Build、OpenCode 中
 
 ## 恢复对话
 
-在 macOS 和 Linux 的 Host 上，可以开一个新的 Agent 接着之前的对话继续。
+可以开一个新的 Agent 接着之前的对话继续。
 
 1. 在 **Agents** 中轻点 **+**，再轻点 **Resume**。
 2. 在 **Resume Conversation** 中，从顶部选择 Host，然后搜索对话，或按程序筛选。
