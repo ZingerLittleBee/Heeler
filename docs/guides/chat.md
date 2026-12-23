@@ -132,7 +132,7 @@ When Chat holds a message, such as one starting with `!`, it keeps your text and
 2. Type your question and send it. The microphone and **+** work as in the message field.
 3. Read the answer in the panel. It stays out of the main conversation.
 
-Tap **Full Screen** in the panel's title row for more room, and pull the panel down to fold it away. Chat holds a `/btw` typed in **Message Agent**: ask it in Side Chat.
+Tap **Full Screen** in the panel's title row for more room, and pull the panel down to fold it away. Chat holds a `/btw` typed in **Message Agent**: ask it in **Side Chat**.
 
 ## Message another Agent
 
