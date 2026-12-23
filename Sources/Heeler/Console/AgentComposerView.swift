@@ -1820,6 +1820,7 @@ struct AgentComposerTextEditor: UIViewRepresentable {
         textView.delegate = context.coordinator
         textView.backgroundColor = .clear
         textView.adjustsFontForContentSizeCategory = true
+        textView.contentInsetAdjustmentBehavior = .never
         textView.textContainer.lineFragmentPadding = 0
         textView.draftLabel = draftLabel
         textView.updateMonospaced(isMonospaced)
@@ -1977,7 +1978,7 @@ struct AgentComposerTextEditor: UIViewRepresentable {
                 else { return }
                 textView.selectedRange = selection
                 onEdit(textView.text, selection)
-                textView.scrollRangeToVisible(selection)
+                (textView as? AgentComposerUITextView)?.revealCaret()
             }
         }
 
@@ -2028,7 +2029,8 @@ final class AgentComposerUITextView: UITextView {
     /// and presenting it again a turn later. `HeelerTerminalView` claims an
     /// inherited keyboard the same way from `didMoveToWindow`.
     var claimsKeyboardWhenReady = false
-    private var laidOutHeight: CGFloat = 0
+    private var laidOutSize: CGSize = .zero
+    private var showedCaret = false
     /// Sends the draft for a hardware Return, the way the Send button does.
     var onHardwareReturn: (() -> Void)?
     var onHardwareEscape: (() -> Void)?
@@ -2397,15 +2399,22 @@ final class AgentComposerUITextView: UITextView {
     }
 
     /// Folding scrolls the draft to its top, so a caret further down comes
-    /// back into view as the open Composer grows the view.
+    /// back into view as the open Composer grows the view, and one that was in
+    /// view stays there when the size changes.
     override func layoutSubviews() {
         super.layoutSubviews()
+        if isFirstResponder, textContainer.maximumNumberOfLines == 0, laidOutSize.height > 0,
+           bounds.height > laidOutSize.height || bounds.size != laidOutSize && showedCaret {
+            revealCaret()
+        }
+        laidOutSize = bounds.size
+        showedCaret = isFirstResponder && selectedTextRange.map { bounds.intersects(caretRect(for: $0.end)) } ?? false
         updateEdgeFade()
-        defer { laidOutHeight = bounds.height }
-        guard laidOutHeight > 0, bounds.height > laidOutHeight, isFirstResponder,
-              textContainer.maximumNumberOfLines == 0
-        else { return }
-        scrollRangeToVisible(selectedRange)
+    }
+
+    func revealCaret() {
+        guard isScrollEnabled, let caret = selectedTextRange?.end else { return }
+        scrollRectToVisible(caretRect(for: caret), animated: true)
     }
 
     /// The height one line of the draft takes as laid out, in whichever
@@ -2470,9 +2479,14 @@ final class AgentComposerUITextView: UITextView {
     /// The caret keeps the inset's padding around it, so the line it is on
     /// never ends in the faded band at the editor's edge.
     override func scrollRectToVisible(_ rect: CGRect, animated: Bool) {
+        guard !isUnfolding else { return }
         let padding = UIEdgeInsets(
             top: -textContainerInset.top, left: 0, bottom: -textContainerInset.bottom, right: 0)
-        super.scrollRectToVisible(rect.inset(by: padding), animated: animated)
+        super.scrollRectToVisible(rect.inset(by: padding), animated: animated && bounds.size == laidOutSize)
+    }
+
+    private var isUnfolding: Bool {
+        isScrollEnabled && bounds.height < bodySingleLineHeight + 1
     }
 
     private lazy var edgeFade = CAGradientLayer()
