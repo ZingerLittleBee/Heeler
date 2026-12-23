@@ -32,18 +32,12 @@ final class ChatSwarmTaskCommands {
         let swarm = context.swarm
         if context.isColumns {
             guard panel.page != nil || panel.selectedTask != task else { return }
-            withAnimation(animation) {
-                panel.toggleTask(task, swarm: swarm)
-                panel.dropUnfinishedReport(of: task, in: swarm)
-            }
+            withAnimation(animation) { panel.toggleTask(task, swarm: swarm) }
             return
         }
         let isOpen = panel.openTasks.contains(task)
         if isOpen { scroller?.keepTop(of: .task(task)) }
-        withAnimation(animation) {
-            panel.toggleTask(task, swarm: swarm)
-            panel.dropUnfinishedReport(of: task, in: swarm)
-        }
+        withAnimation(animation) { panel.toggleTask(task, swarm: swarm) }
         if !isOpen { scroller?.bring(.visible(.task(task)), isAnimated: !reduceMotion, after: openingDelay) }
     }
 
@@ -110,12 +104,8 @@ extension ChatSwarmPanelState {
         let held = heldReports
         enterColumns(swarm: swarm)
         if let chosen, chosen != selectedTask { selectedTask = chosen }
-        guard let selectedTask else { return }
-        if let report = held[selectedTask] {
-            heldReports[selectedTask] = report
-        } else {
-            dropUnfinishedReport(of: selectedTask, in: swarm)
-        }
+        guard let selectedTask, let report = held[selectedTask] else { return }
+        heldReports[selectedTask] = report
     }
 
     func follow(_ swarm: ChatSwarmModel, approvals: ChatSwarmApprovalFacts) {
@@ -133,14 +123,5 @@ extension ChatSwarmPanelState {
         var place = tasksPlace ?? Place(item: nil, offset: 0, isAtEnd: false, lastSeq: nil)
         place.lastSeq = nonce
         tasksPlace = place
-    }
-
-    func dropUnfinishedReports(in swarm: ChatSwarmModel) {
-        for id in heldReports.keys { dropUnfinishedReport(of: id, in: swarm) }
-    }
-
-    func dropUnfinishedReport(of task: Int, in swarm: ChatSwarmModel) {
-        guard heldReports[task] != nil, swarm.round(containing: task)?.task(task)?.state != .done else { return }
-        heldReports[task] = nil
     }
 }

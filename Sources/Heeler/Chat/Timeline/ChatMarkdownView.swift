@@ -142,6 +142,12 @@ struct ChatMarkdownView: View {
 struct ChatMarkdownHang: Hashable {
     var bulletCenter: CGFloat
     var numberTrailing: CGFloat
+    var textIndent: CGFloat = 0
+    var depthStep: CGFloat = 18
+
+    func indent(at depth: Int) -> CGFloat {
+        textIndent + CGFloat(depth - 1) * depthStep
+    }
 }
 
 struct ChatMarkdownFold: Hashable {
@@ -295,7 +301,7 @@ private struct ChatMarkdownBlockView: View {
     private var leadingIndent: CGFloat {
         guard block.listDepth > 0 else { return 0 }
         if let hang, block.quoteDepth == 0 {
-            return CGFloat(block.listDepth - 1) * hang.bulletCenter
+            return hang.indent(at: block.listDepth)
         }
         if case .listItem = block.kind {
             return CGFloat(block.listDepth - 1) * indent

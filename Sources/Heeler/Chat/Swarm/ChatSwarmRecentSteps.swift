@@ -56,7 +56,7 @@ struct ChatSwarmRecentSteps: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .modifier(ChatSwarmConversationLinks(actions: actions))
+        .modifier(ChatSwarmLinks(actions: actions))
         .task(
             id: ReadKey(
                 conversation: conversation, since: since, isConnected: isHostConnected, isWorking: isWorking)

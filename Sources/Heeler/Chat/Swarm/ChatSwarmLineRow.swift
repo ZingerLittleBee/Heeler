@@ -98,7 +98,7 @@ private struct ChatSwarmLineContent: View {
     private func opener(_ line: ChatSwarmLine, showsChevron: Bool) -> some View {
         Button(action: strip.open) {
             HStack(spacing: ChatSwarmMetrics.iconGap) {
-                ChatSwarmGlyph(kind: line.glyph, spins: line.spins)
+                ChatSwarmGlyph(kind: line.glyph, spins: line.spins, ink: line.glyphInk)
                     .frame(width: glyphColumn)
                 Group {
                     if isCondensed {
@@ -264,7 +264,7 @@ private struct ChatSwarmNoteContent: View {
                 : AnyLayout(HStackLayout(spacing: ChatSwarmMetrics.iconGap))
             layout {
                 HStack(spacing: ChatSwarmMetrics.iconGap) {
-                    ChatSwarmGlyph(kind: line.glyph, spins: line.spins)
+                    ChatSwarmGlyph(kind: line.glyph, spins: line.spins, ink: line.glyphInk)
                         .frame(width: glyphColumn)
                     ChatSwarmLineDetail(line: line, isProminent: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -280,6 +280,15 @@ private struct ChatSwarmNoteContent: View {
             .padding(.horizontal, ChatSwarmMetrics.edge)
             .frame(minHeight: 44)
             .accessibilityElement(children: .contain)
+        }
+    }
+}
+
+private extension ChatSwarmLine {
+    var glyphInk: Color? {
+        switch glyph {
+        case .command, .file: isError ? nil : .secondary
+        default: nil
         }
     }
 }

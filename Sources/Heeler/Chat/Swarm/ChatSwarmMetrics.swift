@@ -27,8 +27,11 @@ enum ChatSwarmMetrics {
     }
 
     static func hang(at size: DynamicTypeSize) -> ChatMarkdownHang {
-        ChatMarkdownHang(bulletCenter: iconGap + scaledIconColumn(at: size) / 2, numberTrailing: iconGap - 4)
+        let center = iconGap + scaledIconColumn(at: size) / 2
+        return ChatMarkdownHang(bulletCenter: center, numberTrailing: iconGap - 4, depthStep: center)
     }
+
+    static let messageHang = ChatMarkdownHang(bulletCenter: 9.5, numberTrailing: 4, textIndent: 12)
 
     static func lineCenter(of style: UIFont.TextStyle, at size: DynamicTypeSize) -> CGFloat {
         font(style, at: size).capHeight / 2

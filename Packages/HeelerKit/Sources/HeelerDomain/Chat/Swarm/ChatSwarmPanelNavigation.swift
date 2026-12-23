@@ -180,7 +180,8 @@ extension ChatSwarmPanelState {
     private func holdContent(of swarm: ChatSwarmModel) {
         for round in swarm.rounds {
             if heldSections[round.id] == nil { heldSections[round.id] = round.sections }
-            for task in round.tasks where openTasks.contains(task.id) && heldReports[task.id] == nil {
+            for task in round.tasks
+            where openTasks.contains(task.id) && heldReports[task.id] == nil && task.state == .done {
                 heldReports[task.id] = task.report
             }
         }
@@ -188,7 +189,8 @@ extension ChatSwarmPanelState {
 
     private func select(_ id: Int, swarm: ChatSwarmModel) {
         selectedTask = id
-        heldReports[id] = swarm.round(containing: id)?.task(id)?.report
+        let task = swarm.round(containing: id)?.task(id)
+        heldReports[id] = task?.state == .done ? task?.report : nil
     }
 
     private func task(of member: String, in round: AgySwarmRound) -> Int? {

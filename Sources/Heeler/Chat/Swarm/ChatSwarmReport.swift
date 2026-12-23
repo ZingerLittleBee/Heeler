@@ -111,7 +111,7 @@ struct ChatSwarmReportOpeners: Equatable, Sendable {
     }
 }
 
-struct ChatSwarmReportLinks: ViewModifier {
+struct ChatSwarmLinks: ViewModifier {
     let actions: ChatSwarmPanelActions
 
     func body(content: Content) -> some View {
@@ -188,7 +188,7 @@ struct ChatSwarmReportView: View, Equatable {
                 .padding(.top, 10)
             }
         }
-        .modifier(ChatSwarmReportLinks(actions: actions))
+        .modifier(ChatSwarmLinks(actions: actions))
         .task(id: key) {
             loaded = await ChatSwarmReportTexts.shared.load(post, key: key)
         }

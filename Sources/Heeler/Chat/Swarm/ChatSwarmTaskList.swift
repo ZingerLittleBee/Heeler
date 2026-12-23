@@ -121,7 +121,7 @@ struct ChatSwarmTaskList: View {
             .equatable()
         case .conclusion(let round):
             ChatSwarmRoundConclusion(round: round, panel: panel, commands: commands)
-                .modifier(ChatSwarmReportLinks(actions: context.actions))
+                .modifier(ChatSwarmLinks(actions: context.actions))
         case .notice(let text, let reminder):
             ChatSwarmRoundNotice(text: text, reminder: reminder, commands: commands)
         case .narration(let round, let narrator, let text, let isSelected):

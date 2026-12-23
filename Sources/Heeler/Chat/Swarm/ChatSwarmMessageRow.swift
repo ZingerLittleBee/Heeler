@@ -399,15 +399,17 @@ private struct ChatSwarmMessageBody: View {
             ForEach(pieces(of: parsed.blocks)) { @Sendable piece in
                 MainActorContent {
                     if !piece.blocks.isEmpty {
-                        ChatMarkdownView(blocks: piece.blocks, isMuted: isMuted, scrollsCode: true)
+                        ChatMarkdownView(
+                            blocks: piece.blocks, isMuted: isMuted, hang: ChatSwarmMetrics.messageHang,
+                            scrollsCode: true)
                     }
                     boxes(piece.quotes)
                 }
             }
         } else {
             ChatSwarmText(
-                source: message.text, id: textID, isOpen: fold.isOpen, isMuted: isMuted, known: message.known,
-                foldable: foldable)
+                source: message.text, id: textID, isOpen: fold.isOpen, hang: ChatSwarmMetrics.messageHang,
+                isMuted: isMuted, known: message.known, foldable: foldable)
             if !quotes.isEmpty {
                 boxes(quotes)
                     .task {

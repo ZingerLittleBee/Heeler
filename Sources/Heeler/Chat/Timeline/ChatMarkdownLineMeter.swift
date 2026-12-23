@@ -84,7 +84,7 @@ struct ChatMarkdownLineMeter {
         let quotes = CGFloat(block.quoteDepth) * 11
         guard block.listDepth > 0 else { return quotes }
         if let hang, block.quoteDepth == 0 {
-            return CGFloat(block.listDepth - 1) * hang.bulletCenter
+            return hang.indent(at: block.listDepth)
         }
         return quotes + CGFloat(block.listDepth) * typography.scaled(18)
     }

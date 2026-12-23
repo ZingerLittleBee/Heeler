@@ -37,7 +37,6 @@ struct ChatSwarmPanel: View {
         }
         .animation(reduceMotion ? nil : ChatPanelMotion.spring, value: panel.page?.member)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: panel.tab)
-        .onAppear { panel.dropUnfinishedReports(in: swarm) }
         .onChange(of: swarm.current?.id, initial: true) { panel.follow(swarm, approvals: approvals) }
         .onChange(of: fitsColumns, initial: true) { _, fits in
             guard let fits, fits != panel.showsColumns else { return }

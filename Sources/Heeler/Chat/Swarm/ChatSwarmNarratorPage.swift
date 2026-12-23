@@ -43,7 +43,7 @@ struct ChatSwarmNarratorPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background { ChatSwarmViewAnchorProbe(anchor: anchor) }
-        .modifier(ChatSwarmConversationLinks(actions: actions))
+        .modifier(ChatSwarmLinks(actions: actions))
         .task(id: ReadKey(lastPost: swarm.posts.last?.seq, posts: swarm.posts.count)) {
             await read()
         }
@@ -157,25 +157,5 @@ private struct ChatSwarmViewAnchorProbe: UIViewRepresentable {
 
     func updateUIView(_ view: UIView, context: Context) {
         anchor.view = view
-    }
-}
-
-struct ChatSwarmConversationLinks: ViewModifier {
-    let actions: ChatSwarmPanelActions
-
-    func body(content: Content) -> some View {
-        let timeline = actions.timeline
-        let openImage = actions.openImage
-        let opener = ChatImageOpener { path, title in
-            if ChatImageLink.mediaKind(for: path) == .video {
-                timeline.previewFile?(path, title)
-            } else {
-                openImage(path, timeline.thumbnails?.image(of: path))
-            }
-        }
-        content
-            .environment(\.chatImageOpener, opener)
-            .environment(\.chatFileOpener, timeline.offersFiles ? timeline.previewFile : nil)
-            .environment(\.chatHostLinkOpener, ChatHostLinkOpener(open: timeline.openHostLink))
     }
 }
