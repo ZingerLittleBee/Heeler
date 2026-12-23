@@ -487,6 +487,31 @@ struct OpenCodeProbeTests {
         #expect(!shell.contains { $0.contains("[:") })
     }
 
+
+    @Test(arguments: [
+        ("/srv/data/opencode.db", "db='/srv/data/opencode.db'"),
+        ("~/Library/Application Support/wrapper/opencode.db",
+            "db=\"$HOME\"'/Library/Application Support/wrapper/opencode.db'"),
+        ("/srv/it's $(id) `id`.db", #"db='/srv/it'\''s $(id) `id`.db'"#),
+        ("relative.db", "db=$o/opencode.db"),
+    ])
+    func aDeclaredDatabaseIsOneQuotedWord(path: String, line: String) throws {
+        var query = Self.tail
+        query.database = path
+        let nonce = OpenCodeProbe.makeNonce()
+        let shell = ScriptParts(OpenCodeProbe.script(query, nonce: nonce), nonce: nonce).shell
+        #expect(shell.contains(line), "\(shell.filter { $0.hasPrefix("db=") })")
+        #expect(!shell.contains { $0.contains("opencode-*.db") })
+    }
+
+    @Test func aMissingDeclaredDatabaseIsItsOwnProblem() throws {
+        var query = Self.tail
+        query.database = "~/wrapper/opencode.db"
+        #expect(
+            try Self.parse(["P nodb ~/wrapper/opencode.db"], query: query)
+                == .unavailable(.noDeclaredStore(path: "~/wrapper/opencode.db")))
+    }
+
     /// The reader's last error line, read with the side files the script
     /// saw.
     @Test(arguments: [

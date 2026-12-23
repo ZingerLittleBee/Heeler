@@ -36,8 +36,26 @@ public final class SSHExternalStream: SSHByteTransport, @unchecked Sendable {
             release?()
             throw SSHError.connectionFailed
         }
+        Self.configureBufferSizes(descriptor)
         self.descriptor = descriptor
         self.release = release
+    }
+
+    private static func configureBufferSizes(_ descriptor: Int32) {
+        var requested: Int32 = 64 * 1_024
+        _ = setsockopt(
+            descriptor,
+            SOL_SOCKET,
+            SO_SNDBUF,
+            &requested,
+            socklen_t(MemoryLayout<Int32>.size))
+        requested = 64 * 1_024
+        _ = setsockopt(
+            descriptor,
+            SOL_SOCKET,
+            SO_RCVBUF,
+            &requested,
+            socklen_t(MemoryLayout<Int32>.size))
     }
 
     func takeDescriptor() throws -> Int32 {

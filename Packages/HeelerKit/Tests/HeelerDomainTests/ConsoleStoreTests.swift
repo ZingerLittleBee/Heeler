@@ -3184,6 +3184,107 @@ struct ConsoleStoreTests {
         #expect(await transport.agentFocuses.isEmpty)
     }
 
+
+    private static let wrapperTokens = [
+        "heeler_opencode_agent": "wrapper", "heeler_opencode_session": "ses_e6a000000001Abcdefghijklmn",
+    ]
+
+    private func wrapperStore(
+        status: AgentStatus = .idle, foreground: PaneProcessInfo
+    ) async throws -> (ConsoleStore, ScriptedTransport, Host) {
+        let host = Host.fixture()
+        let info = AgentInfo.fixture(
+            paneID: "w1:p1", status: status, kind: "wrapper", tokens: Self.wrapperTokens)
+        let transport = ScriptedTransport(snapshot: .fixture(agents: [info]))
+        await transport.scriptChat(files: ChatHostFiles(status: { _ in nil }, list: { _ in nil }, read: { _ in
+            throw TransportError.cancelled
+        }, home: { "/home/test" }), agent: Agent(info))
+        await transport.scriptProcesses(foreground, facts: [:])
+        let store = makeStore(transports: [host.id: transport])
+        store.setHosts([host])
+        await store.resume()
+        try await waitUntil("the agent should arrive") { store.agents.count == 1 }
+        return (store, transport, host)
+    }
+
+    @Test func aPromptToADeclaredOpenCodeIsTypedIntoItsPane() async throws {
+        let (store, transport, host) = try await wrapperStore(
+            foreground: PaneProcessInfo(paneID: "w1:p1", foregroundProcessGroupID: 20, shellPid: 10))
+        defer { store.setHosts([]) }
+
+        _ = try await store.promptAgent(AgentPromptParams(target: "w1:p1", text: "hello\nthere"), on: host.id)
+        try await store.sendAgentKeys(["esc"], to: "w1:p1", on: host.id)
+
+        let inputs = await transport.paneSendInputs
+        #expect(inputs.map(\.text) == ["hello\nthere", nil, nil])
+        #expect(inputs.map(\.keys) == [nil, ["enter"], ["esc"]])
+        #expect(await transport.agentPromptParams.isEmpty)
+        #expect(await transport.agentSendKeysParams.isEmpty)
+    }
+
+    @Test func nothingIsTypedOnceTheShellHasTheForeground() async throws {
+        let (store, transport, host) = try await wrapperStore(
+            foreground: PaneProcessInfo(
+                paneID: "w1:p1", foregroundProcessGroupID: 10,
+                foregroundProcesses: [PaneProcessInfoProcess(name: "zsh", pid: 10)], shellPid: 10))
+        defer { store.setHosts([]) }
+
+        await #expect(throws: HerdrAPIError.self) {
+            try await store.promptAgent(AgentPromptParams(target: "w1:p1", text: "rm -rf build"), on: host.id)
+        }
+        await #expect(throws: HerdrAPIError.self) {
+            try await store.sendAgentKeys(["enter"], to: "w1:p1", on: host.id)
+        }
+        #expect(await transport.paneSendInputs.isEmpty)
+    }
+
+    @Test func aDeclaredOpenCodeStartedWithoutAShellTakesAPrompt() async throws {
+        let (store, transport, host) = try await wrapperStore(
+            foreground: PaneProcessInfo(
+                paneID: "w1:p1", foregroundProcessGroupID: 10,
+                foregroundProcesses: [PaneProcessInfoProcess(name: "wrapper", pid: 10)], shellPid: 10))
+        defer { store.setHosts([]) }
+
+        _ = try await store.promptAgent(AgentPromptParams(target: "w1:p1", text: "hello"), on: host.id)
+        #expect(await transport.paneSendInputs.count == 2)
+    }
+
+    @Test func aBlockedDeclaredOpenCodeRefusesAPrompt() async throws {
+        let (store, transport, host) = try await wrapperStore(
+            status: .blocked,
+            foreground: PaneProcessInfo(paneID: "w1:p1", foregroundProcessGroupID: 20, shellPid: 10))
+        defer { store.setHosts([]) }
+
+        await #expect(throws: HerdrAPIError(code: "agent_blocked", message: "agent wrapper is blocked")) {
+            try await store.promptAgent(AgentPromptParams(target: "w1:p1", text: "hello"), on: host.id)
+        }
+        #expect(await transport.paneSendInputs.isEmpty)
+    }
+
+    @Test func aDeclarationThatArrivesLaterRefreshesTheAgent() async throws {
+        let host = Host.fixture()
+        let transport = ScriptedTransport(
+            snapshot: .fixture(agents: [.fixture(paneID: "w1:p1", kind: "wrapper")]))
+        let store = makeStore(transports: [host.id: transport])
+        store.setHosts([host])
+        defer { store.setHosts([]) }
+        await store.resume()
+        try await waitUntil("the agent should arrive") { store.agents.map(\.agent.kind) == ["wrapper"] }
+
+        await transport.setSnapshot(
+            .fixture(agents: [.fixture(paneID: "w1:p1", kind: "wrapper", tokens: Self.wrapperTokens)]))
+        let pane: JSONValue = .object([
+            "agent": .string("wrapper"), "agent_status": .string("idle"), "focused": .bool(false),
+            "pane_id": .string("w1:p1"), "revision": .number(2), "tab_id": .string("w1:t1"),
+            "terminal_id": .string("term_w1:p1"), "workspace_id": .string("w1"),
+            "tokens": .object(Self.wrapperTokens.mapValues(JSONValue.string)),
+        ])
+        try await waitUntil("the events stream should be live") {
+            await transport.emit(HerdrEvent(kind: GlobalEventKind.paneUpdated.kind, data: .object(["pane": pane])))
+        }
+        try await waitUntil("the agent should read as OpenCode") { store.agents.map(\.agent.kind) == ["opencode"] }
+    }
+
     @Test func renameAgentForwardsItsParamsAndResnapshots() async throws {
         // agent.rename (#98): the params reach the Host's transport, and the
         // new name lands via one explicit resync — pane.updated is not a
@@ -4013,6 +4114,49 @@ struct ConsoleStoreTests {
         }
         #expect(store.connectionRecoveryTitle(for: host.id) == nil)
         #expect(await second.agentPromptParams.isEmpty, "a lost send must not run again")
+    }
+
+    @Test func sendToTypesIntoTheTargetWhenTheHostCannotPromptAnAgent() async throws {
+        let host = Host.fixture()
+        let transport = ScriptedTransport(
+            snapshot: .fixture(agents: [.fixture(paneID: "w1:p1"), .fixture(paneID: "w1:p2")]))
+        await transport.setAgentPromptFailure(TransportError.hostFeatureUnavailable(feature: "The Composer"))
+        let store = makeStore(transports: [host.id: transport])
+        store.setHosts([host])
+        defer { store.setHosts([]) }
+        await store.resume()
+        try await waitUntil("both Agents should arrive") { store.agents.count == 2 }
+        let sender = try #require(store.agents.first { $0.agent.paneID == "w1:p1" })
+        let target = try #require(store.agents.first { $0.agent.paneID == "w1:p2" })
+
+        let delivery = try await store.sendToAgent("hello", from: sender, to: target.id)
+
+        #expect(delivery == .typed)
+        let typed = AgentMessage.typedText("hello", from: "w1:p1", to: "w1:p2")
+        #expect(await transport.paneSendInputs.map(\.text) == [typed])
+        #expect(await transport.paneSendInputs.map(\.paneID) == ["w1:p2"])
+        #expect(await transport.agentSendKeysParams.map(\.keys) == [["enter"]])
+        #expect(await transport.agentSendKeysParams.map(\.target) == ["w1:p2"])
+    }
+
+    @Test func sendToPromptsTheTargetWhenTheHostCanPromptAnAgent() async throws {
+        let host = Host.fixture()
+        let transport = ScriptedTransport(
+            snapshot: .fixture(agents: [.fixture(paneID: "w1:p1"), .fixture(paneID: "w1:p2")]))
+        let store = makeStore(transports: [host.id: transport])
+        store.setHosts([host])
+        defer { store.setHosts([]) }
+        await store.resume()
+        try await waitUntil("both Agents should arrive") { store.agents.count == 2 }
+        let sender = try #require(store.agents.first { $0.agent.paneID == "w1:p1" })
+        let target = try #require(store.agents.first { $0.agent.paneID == "w1:p2" })
+
+        let delivery = try await store.sendToAgent("hello", from: sender, to: target.id)
+
+        #expect(delivery == .typed)
+        #expect(await transport.agentPromptParams.map(\.target) == ["w1:p2"])
+        #expect(await transport.paneSendInputs.isEmpty)
+        #expect(await transport.agentSendKeysParams.isEmpty)
     }
 
     @Test func leavingPastTheGracePeriodKeepsTheDetailsAgent() async throws {

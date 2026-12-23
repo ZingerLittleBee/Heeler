@@ -160,7 +160,7 @@ package struct ChatRow: Identifiable, Sendable {
                     minimumLines: Self.explicitNewlineLines(in: text))
             }
         case .pending(let echo):
-            let statusChrome: CGFloat = echo.state == .sent ? 0 : 22
+            let statusChrome: CGFloat = (echo.state == .sending || echo.state == .sent) ? 0 : 22
             return ChatRowExtent(
                 textBytes: echo.text.utf8.count, blocks: 1, chrome: topSpacing + 20 + statusChrome, inset: 76,
                 minimumLines: Self.explicitNewlineLines(in: echo.text))

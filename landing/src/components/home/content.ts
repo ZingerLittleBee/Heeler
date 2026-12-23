@@ -37,7 +37,7 @@ export const steps = [
     label: 'Usage',
     lead: 'See the limit',
     dim: 'before you hit it.',
-    body: 'Claude Code, Codex, and Antigravity CLI Usage Limits with reset times, 30-day tokens, and estimated API cost on macOS and Linux Hosts (Herdr, Herdr Core, Tmux), plus Home and Lock Screen widgets.',
+    body: 'Claude Code, Codex, and Antigravity CLI Usage Limits with reset times, 30-day tokens, and estimated API cost on macOS and Linux Hosts (Herdr, Herdr Core, Tmux, Rex), plus Home and Lock Screen widgets.',
   },
 ] as const;
 

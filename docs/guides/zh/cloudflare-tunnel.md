@@ -64,7 +64,7 @@ Cloudflare Tunnel 通过一条只由 Host 主动发起的出站连接把你的 H
 
 ## 4. 在 Heeler 中添加 Host
 
-按[准备 Host](overlay-networks.md#准备-host) 中的说明，在 Mac 上准备好账户、登录方式与 Herdr 会话，然后按以下步骤添加 Host：
+按[准备 Host](overlay-networks.md#准备-host) 中的说明，在 Mac 上准备好后端、账户与登录方式，然后按以下步骤添加 Host：
 
 1. 打开 **Hosts** 并轻点 **+**。填写第 2 步的地址。在 **More Options** 下，**Network** 保持 **Direct**，端口保持 `22`，**Jump Host** 留空。（**Direct** 表示由 Heeler 自己发起连接，是 VPN App 让该地址变得可达。）
 2. 填写 **User** 和登录方式，然后轻点 **Connect**。

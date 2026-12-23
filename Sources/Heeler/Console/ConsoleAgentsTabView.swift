@@ -462,7 +462,7 @@ extension ConsoleView {
                     toggleWorkspacePinAfterSwipe(card)
                 } label: {
                     Label(
-                        key.isPinned ? "Unpin" : "Pin",
+                        PinMenuCopy.workspace(isPinned: key.isPinned),
                         systemImage: key.isPinned ? "pin.slash.fill" : "pin.fill")
                 }
                 .tint(.orange)
@@ -774,7 +774,7 @@ extension ConsoleView {
                 togglePinAfterSwipe(currentAgent(agent))
             } label: {
                 Label(
-                    isPinned ? "Unpin" : "Pin",
+                    PinMenuCopy.agent(isPinned: isPinned),
                     systemImage: isPinned ? "pin.slash.fill" : "pin.fill")
             }
             .tint(.orange)
@@ -807,8 +807,8 @@ extension ConsoleView {
 
     func workspacePinMenuButton(_ card: ConsoleWorkspaceCard, isPinned: Bool) -> some View {
         Button(
-            isPinned ? "Unpin Workspace" : "Pin Workspace",
-            systemImage: isPinned ? "pin.slash" : "pin"
+            PinMenuCopy.workspace(isPinned: isPinned),
+            systemImage: PinMenuCopy.symbol(isPinned: isPinned)
         ) {
             toggleWorkspacePin(card)
         }
@@ -1288,8 +1288,8 @@ extension ConsoleView {
         newAgentOrigin: StartAgentStore.LaunchOrigin?
     ) -> some View {
         Button(
-            isPinned ? "Unpin" : "Pin",
-            systemImage: isPinned ? "pin.slash" : "pin"
+            PinMenuCopy.agent(isPinned: isPinned),
+            systemImage: PinMenuCopy.symbol(isPinned: isPinned)
         ) {
             console.togglePin(
                 hostID: agent.hostID, paneID: agent.agent.paneID)

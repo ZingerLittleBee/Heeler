@@ -15,8 +15,9 @@ Your Host sends these, not Heeler running in the background: the Heeler plugin o
 A notification names the Workspace and the Agent, such as **Heeler · Claude**, above **Blocked — waiting for input**, **Done**, or **Error**. Tap it to open that Agent.
 
 - **Changes only.** A status has to hold for about five seconds before the Host sends it, so a status that flickers sends nothing, and the same status is not sent twice in a row. An Agent that is already Blocked when you turn notifications on notifies the next time it becomes Blocked.
-- **While Heeler is open,** iOS shows no notification for it. Heeler shows its own banner at the top of the screen instead, except for the Agent you are looking at.
+- **While Heeler is open,** iOS shows no notification for it. Heeler shows its own banner at the top of the screen instead, except for the Agent you are looking at. To keep the banner and silence its sound, turn off **In-App Banner Sound** in **Settings > Notifications**.
 - **Done is optional.** Turn off **Done** under **Notify Me When** in **Settings > Notifications** to get only Blocked and Error, from every Host. Blocked and Error can't be turned off on their own; turn the Host off instead.
+- **More detail on Herdr TUI.** With a Herdr TUI Host, **Settings > Notifications** also shows **Detailed Alerts**: turn it on and notifications from Herdr TUI Hosts on the latest Heeler plugin name the tab and launch folder too, such as **Done · Claude in ~/project**.
 
 ## Live Activity
 
@@ -31,7 +32,7 @@ On iPhone, a Live Activity keeps one Host's Agents on the Lock Screen and in the
 
 | Host runs | What sends them | Statuses | Live Activity |
 | --- | --- | --- | --- |
-| Herdr TUI on macOS or Linux | The [Heeler plugin](pairing.md#2-install-the-heeler-plugin), which Herdr runs when an Agent's status changes | Blocked, Done | Yes |
+| Herdr TUI on macOS or Linux | The [Heeler plugin](herdr-tui.md#the-heeler-plugin), which Herdr runs when an Agent's status changes | Blocked, Done | Yes |
 | Herdr desktop (Herdr Core) on macOS or Linux | The [Host Helper](herdr-core.md#host-helper) | Blocked, Error, Done | Yes |
 | Tmux on macOS or Linux | The [Host Helper](tmux.md#host-helper) | Blocked, Error, Done | Yes |
 | Rex on macOS or Linux | The [Host Helper](rex.md#host-helper) 0.5.14 or newer | Blocked, Error, Done | Yes |
@@ -102,6 +103,7 @@ Every Host you add is on. Heeler writes the setting to each Host over SSH the ne
 | No banner while Heeler is open | Heeler shows no banner for the Agent on screen. Other Agents get Heeler's own banner instead of an iOS notification. |
 | Notifications arrive silently or only in Notification Center | Check **Settings > Notifications > Heeler** in iOS, including sounds and Scheduled Summary. Heeler's notifications don't break through a Focus, so allow Heeler in any Focus you use. |
 | Only Blocked notifications arrive | Turn on **Done** under **Notify Me When**. |
+| **Detailed Alerts** is on, but notifications look the same | Only Herdr TUI Hosts on the latest Heeler plugin send the tab and folder: [update the plugin](updates.md#update-from-heeler). |
 | An Agent reads **Unknown** | It reports no status, so it sends nothing. On Herdr Core, Tmux, and Rex, tap **Unknown** to see what it needs. |
 | No notification for an Agent that was already Blocked | Only a change notifies. The next time it becomes Blocked, it notifies. |
 | Two Hosts in Heeler for the same machine and Server | Only one of them can hold this device's entry. Keep one Host and give it [another route](host-routes.md#add-a-route) instead. |

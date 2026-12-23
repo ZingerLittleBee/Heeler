@@ -2401,6 +2401,7 @@ extension DialogPlanError {
         case .emptySelection: String(localized: "Pick at least one answer.")
         case .composerDraft:
             String(localized: "Oh My Pi's input box holds a draft, so keys would go into it. Press Enter in the terminal to queue it, or clear it, then answer.")
+        case .inputBoxText: Self.inputBoxTextNotice
         }
     }
 }

@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/notifications.md at f7de274b -->
+<!-- Translated from docs/guides/notifications.md at 8c846315 -->
 # 接收 Agent 通知与 Live Activity
 
 当 Claude Code、Codex 或其他编程 Agent 等待你回答或完成一轮对话时，即使 Heeler 已关闭，iPhone 或 iPad 也能收到推送；在 iPhone 锁屏上，还可以通过 Live Activity（实时活动）随时查看某台 Host 上的 Agent。
@@ -16,8 +16,9 @@
 通知会显示 Workspace 和 Agent，例如 **Heeler · Claude**，下方是 **Blocked — waiting for input**、**Done** 或 **Error**。轻点通知即可打开对应的 Agent。
 
 - **只在状态变化时发送。** 状态需要保持约五秒，Host 才会发送通知，因此来回闪动的状态不会发送，同一状态也不会连续发送两次。开启通知时已处于 Blocked 的 Agent，要等到下一次进入 Blocked 时才会通知。
-- **Heeler 打开时，** iOS 不会为它显示通知，而是由 Heeler 在屏幕顶部显示自己的横幅；你正在查看的 Agent 不会显示横幅。
+- **Heeler 打开时，** iOS 不会为它显示通知，而是由 Heeler 在屏幕顶部显示自己的横幅；你正在查看的 Agent 不会显示横幅。想保留横幅但不要提示音，在 **Settings > Notifications** 中关闭 **In-App Banner Sound**。
 - **Done 可以关闭。** 在 **Settings > Notifications** 的 **Notify Me When** 下关闭 **Done**，所有 Host 就只发送 Blocked 和 Error。Blocked 和 Error 不能单独关闭，如需关闭，请关掉整台 Host。
+- **Herdr TUI 可以显示更多细节。** 有 Herdr TUI Host 时，**Settings > Notifications** 中还会出现 **Detailed Alerts**：打开后，装有最新 Heeler 插件的 Herdr TUI Host 发来的通知还会写明标签页和启动目录，例如 **Done · Claude in ~/project**。
 
 ## Live Activity
 
@@ -32,7 +33,7 @@
 
 | Host 运行的是 | 由谁发送 | 状态 | Live Activity |
 | --- | --- | --- | --- |
-| macOS 或 Linux 上的 Herdr TUI | [Heeler 插件](pairing.md#2-安装-heeler-插件)，Agent 状态变化时由 Herdr 运行 | Blocked、Done | 支持 |
+| macOS 或 Linux 上的 Herdr TUI | [Heeler 插件](herdr-tui.md#heeler-插件)，Agent 状态变化时由 Herdr 运行 | Blocked、Done | 支持 |
 | macOS 或 Linux 上的 Herdr 桌面端（Herdr Core） | [Host Helper](herdr-core.md#host-helper) | Blocked、Error、Done | 支持 |
 | macOS 或 Linux 上的 Tmux | [Host Helper](tmux.md#host-helper) | Blocked、Error、Done | 支持 |
 | macOS 或 Linux 上的 Rex | [Host Helper](rex.md#host-helper) 0.5.14 或更新版本 | Blocked、Error、Done | 支持 |
@@ -103,6 +104,7 @@
 | Heeler 打开时没有横幅 | 正在查看的 Agent 不显示横幅。其他 Agent 会显示 Heeler 自己的横幅，而不是 iOS 通知。 |
 | 通知没有声音，或只出现在通知中心 | 检查 iOS 的 **Settings > Notifications > Heeler**（设置 > 通知 > Heeler），包括声音和定时推送摘要。Heeler 的通知不会突破专注模式，请在你使用的专注模式中允许 Heeler。 |
 | 只收到 Blocked 通知 | 在 **Notify Me When** 下打开 **Done**。 |
+| 已打开 **Detailed Alerts**，但通知没有变化 | 只有装有最新 Heeler 插件的 Herdr TUI Host 才会发送标签页和目录：请[更新插件](updates.md#在-heeler-中更新)。 |
 | Agent 显示 **Unknown** | 它没有上报状态，因此不会发送通知。在 Herdr Core、Tmux 和 Rex 上，轻点 **Unknown** 查看需要什么配置。 |
 | 已处于 Blocked 的 Agent 没有通知 | 只有状态变化才会通知。它下一次进入 Blocked 时会通知。 |
 | Heeler 中有两台 Host 指向同一台机器的同一个 Server | 只有其中一台能保存这台设备的记录。请只保留一台 Host，并为它添加[另一条路由](host-routes.md#添加路由)。 |

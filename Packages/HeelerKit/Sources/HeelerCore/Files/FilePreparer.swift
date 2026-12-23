@@ -378,7 +378,15 @@ package actor FilePreparer: FilePreparing {
         let destinationURL = directory.appendingPathComponent(filename)
 
         do {
-            try fileManager.copyItem(at: sourceURL, to: destinationURL)
+            if isOwnedInboxFile(sourceURL) {
+                do {
+                    try fileManager.moveItem(at: sourceURL, to: destinationURL)
+                } catch {
+                    try fileManager.copyItem(at: sourceURL, to: destinationURL)
+                }
+            } else {
+                try fileManager.copyItem(at: sourceURL, to: destinationURL)
+            }
             try Task.checkCancellation()
             let attributes = try fileManager.attributesOfItem(atPath: destinationURL.path)
             guard let size = attributes[.size] as? NSNumber, size.int64Value > 0 else {
@@ -434,6 +442,15 @@ package actor FilePreparer: FilePreparing {
             in: rootDirectory,
             preserving: launchDirectoryName,
             fileManager: fileManager)
+    }
+
+    private func isOwnedInboxFile(_ sourceURL: URL) -> Bool {
+        let resolvedSource = sourceURL.standardizedFileURL.resolvingSymlinksInPath()
+        let parent = resolvedSource.deletingLastPathComponent()
+        guard parent.lastPathComponent.hasPrefix("inbox-") else { return false }
+        let grandParent = parent.deletingLastPathComponent()
+        let resolvedDirectory = directory.standardizedFileURL.resolvingSymlinksInPath()
+        return grandParent.path == resolvedDirectory.path
     }
 
     private static func ensureDirectory(
