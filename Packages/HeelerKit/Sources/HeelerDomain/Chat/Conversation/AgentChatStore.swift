@@ -3639,9 +3639,18 @@ package final class AgentChatStore {
         evidenceReason ?? (staleSession == nil ? .noSession(program) : .startScreen(program))
     }
 
-    /// Whether the conversation shows `awaitingReason`.
-    private var showsAwaitingReason: Bool {
+    private var awaitsEvidence: Bool {
+        source.sessionEvidence != nil && evidenceReason == nil
+    }
+
+    private var awaitingPhase: ChatConversationSnapshot.Phase {
+        awaitsEvidence ? .locating : .unavailable(awaitingReason)
+    }
+
+    private var showsAwaitingPhase: Bool {
         switch conversation.phase {
+        case .locating:
+            source.sessionEvidence != nil
         case .unavailable(.noSession), .unavailable(.startScreen), .unavailable(.cannotTellSession),
             .unavailable(.multipleSessions), .unavailable(.noConversationYet),
             .unavailable(.cannotTellSessionOnWindows), .unavailable(.cannotReadProcessesOnWindows),
@@ -3659,7 +3668,7 @@ package final class AgentChatStore {
         noteFollow()
         blocked.update(awaitingSession: next == .noSession)
         if !replacingAgent, isAwaitingSession {
-            conversation.phase = .unavailable(awaitingReason)
+            conversation.phase = awaitingPhase
             conversation.isFromCache = !conversation.transcript.entries.isEmpty
             if conversation.older == .loading { conversation.older = .available }
             olderRequest = nil
@@ -3670,7 +3679,7 @@ package final class AgentChatStore {
         if !replacingAgent, source.sessionEvidence == nil, program == .agy, agyRootSessionID != nil,
             case .bound(let reference) = next, reference.program == .agy
         {
-            if showsAwaitingReason {
+            if showsAwaitingPhase {
                 conversation.phase = .locating
                 appliedRevision = nil
                 nextOpen = nil
@@ -3735,7 +3744,7 @@ package final class AgentChatStore {
         guard target != followed || force else {
             if target == nil {
                 showUnavailable()
-            } else if showsAwaitingReason {
+            } else if showsAwaitingPhase {
                 // Resume the same timeline rather than changing its identity
                 // or clearing the entries while the Host is being read.
                 conversation.phase = .locating
@@ -3830,7 +3839,7 @@ package final class AgentChatStore {
             conversation = ChatConversationSnapshot(
                 phase: startsAwaitingFirstMessage ? .unavailable(.awaitingFirstMessage(program)) : .locating)
             if let unfollowedGeneration { adoptSends(of: unfollowedGeneration) }
-            if isAwaitingSession { conversation.phase = .unavailable(awaitingReason) }
+            if isAwaitingSession { conversation.phase = awaitingPhase }
             updateReadFailure()
         }
     }
@@ -3849,7 +3858,7 @@ package final class AgentChatStore {
         var next = ChatConversationSnapshot()
         // Before its first check a core Agent still may bind, with no herdr to
         // wait for: it stays looking.
-        if source.sessionEvidence == nil || evidenceReason != nil, let reason = unavailableReason {
+        if !awaitsEvidence, let reason = unavailableReason {
             next.phase = .unavailable(reason)
         }
         next.readFailure = agentRefreshFailure
@@ -4345,7 +4354,7 @@ package final class AgentChatStore {
         let next = resolveReported(session)
         guard next != resolution else {
             // herdr reports none: Chat waits for one, as for any program.
-            if isAwaitingSession { conversation.phase = .unavailable(awaitingReason) }
+            if isAwaitingSession { conversation.phase = awaitingPhase }
             return
         }
         adopt(next)
@@ -4551,7 +4560,7 @@ package final class AgentChatStore {
         _ = applyClaimedPrompts(to: &next.transcript, layoutGeneration: next.layoutGeneration)
         _ = hideWithdrawnEntries(in: &next.transcript)
         next.readFailure = transcriptReadFailure ?? agentRefreshFailure
-        if isAwaitingSession { next.phase = .unavailable(awaitingReason) }
+        if isAwaitingSession { next.phase = awaitingPhase }
         if olderRequest != nil, next.older == .available { next.older = .loading }
         if next.entriesVersion != conversation.entriesVersion { lastActivity = now() }
         if conversation.isFromCache, !next.isFromCache, artifactSideScan.directoryItems.isEmpty,
