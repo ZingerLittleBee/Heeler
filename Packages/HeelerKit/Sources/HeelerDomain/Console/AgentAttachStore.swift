@@ -84,11 +84,14 @@ package final class AgentAttachStore {
     private let runTerminal: TerminalSessionRunner
     private let linkIndex: AttachLinkIndex
     private struct FileVerdict {
-        let exists: Bool
+        enum State { case exists, missing, unknown }
+
+        let state: State
         let checkedAt: ContinuousClock.Instant
     }
 
-    private static let missingFileRecheck = Duration.seconds(10)
+    private static let unsettledFileRecheck = Duration.seconds(10)
+    private var verdictDirectory: String?
     private var fileVerdicts: [String: FileVerdict] = [:]
     /// Whether this screen is still the Console's current detail. The
     /// router's path is the ground truth SwiftUI's appear/disappear
@@ -287,27 +290,42 @@ package final class AgentAttachStore {
     }
 
     package var attachFilePaths: [String] {
-        let listed = linkIndex.filePaths.filter { fileVerdicts[$0]?.exists != false }
+        let listed = linkIndex.filePaths.filter {
+            guard let state = fileVerdicts[$0]?.state else { return false }
+            return state != .missing
+        }
         return AttachFilePathCheck.droppingFragments(of: listed)
     }
 
     package func checkFilePaths(directory: String?, files: ChatHostFiles) async {
+        if directory != verdictDirectory {
+            verdictDirectory = directory
+            fileVerdicts.removeAll()
+        }
         let scanned = linkIndex.filePaths
-        fileVerdicts = fileVerdicts.filter { scanned.contains($0.key) }
+        for path in fileVerdicts.keys where !scanned.contains(path) { fileVerdicts[path] = nil }
         let now = ContinuousClock.now
         let pending = scanned.filter { path in
             guard let verdict = fileVerdicts[path] else { return true }
-            return !verdict.exists && verdict.checkedAt.duration(to: now) >= Self.missingFileRecheck
+            return verdict.state != .exists && verdict.checkedAt.duration(to: now) >= Self.unsettledFileRecheck
         }
         guard !pending.isEmpty else { return }
         let home = try? await files.home()
         for path in pending {
             guard !Task.isCancelled else { return }
-            guard
-                let exists = try? await AttachFilePathCheck.exists(
-                    path, directory: directory, home: home, files: files)
-            else { continue }
-            fileVerdicts[path] = FileVerdict(exists: exists, checkedAt: ContinuousClock.now)
+            let state: FileVerdict.State
+            do {
+                switch try await AttachFilePathCheck.exists(path, directory: directory, home: home, files: files) {
+                case true?: state = .exists
+                case false?: state = .missing
+                case nil: state = .unknown
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                state = .unknown
+            }
+            fileVerdicts[path] = FileVerdict(state: state, checkedAt: ContinuousClock.now)
         }
     }
 

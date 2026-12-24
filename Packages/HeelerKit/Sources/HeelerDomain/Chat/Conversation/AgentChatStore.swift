@@ -1542,16 +1542,21 @@ package final class AgentChatStore {
             tried.append(candidate)
         }
         var found: [String] = []
+        var unanswered = false
         for candidate in plan.session {
-            if await Self.isRegularFileIfAnswered(candidate, files: files) {
+            switch await Self.isRegularFileIfAnswered(candidate, files: files) {
+            case true?:
                 found.append(candidate)
-                if found.count > 1 { break }
-            } else {
+            case false?:
+                tried.append(candidate)
+            case nil:
+                unanswered = true
                 tried.append(candidate)
             }
+            if found.count > 1 { break }
         }
         try Task.checkCancellation()
-        if found.count == 1 { return found[0] }
+        if found.count == 1, !unanswered { return found[0] }
         throw ChatImagePreviewError.notFound(tried: found + tried)
     }
 
@@ -1560,8 +1565,8 @@ package final class AgentChatStore {
         return try await files.status(path)?.kind == .regular
     }
 
-    private static func isRegularFileIfAnswered(_ path: String, files: ChatHostFiles) async -> Bool {
-        (try? await isRegularFile(path, files: files)) ?? false
+    private static func isRegularFileIfAnswered(_ path: String, files: ChatHostFiles) async -> Bool? {
+        try? await isRegularFile(path, files: files)
     }
 
     private func sessionKnownPaths(home: String?) -> ChatImageCandidates.Known {

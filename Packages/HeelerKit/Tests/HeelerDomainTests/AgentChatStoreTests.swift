@@ -101,6 +101,8 @@ struct AgentChatStoreTests {
         }
     }
 
+    private struct UnreadablePath: Error {}
+
     @MainActor
     private struct Fixture {
         let files = VirtualHostFiles()
@@ -124,6 +126,7 @@ struct AgentChatStoreTests {
             processInfo: (@Sendable () async throws -> PaneProcessInfo)? = nil,
             heldStatus: HeldStatus? = nil,
             heldList: HeldStatus? = nil,
+            unreadable: Set<String> = [],
             onRunningBackgroundWorkChanged: (@MainActor @Sendable (Bool) -> Void)? = nil
         ) {
             let agent = AgentChatStoreTests.agent(session: session, program: program)
@@ -131,11 +134,12 @@ struct AgentChatStoreTests {
             let clock = clock
             self.server = server
             var hostFiles = files.hostFiles()
-            if heldStatus != nil || heldList != nil {
+            if heldStatus != nil || heldList != nil || !unreadable.isEmpty {
                 let files = hostFiles
                 hostFiles = ChatHostFiles(
                     status: { path in
                         await heldStatus?.pass()
+                        if unreadable.contains(path) { throw UnreadablePath() }
                         return try await files.status(path)
                     },
                     list: { request in
@@ -275,6 +279,15 @@ struct AgentChatStoreTests {
         #expect(error?.errorDescription?.contains("/home/dev/one/shot.png, /home/dev/two/shot.png") == true)
     }
 
+    @Test func aBareImageNameWithAnUnreadableCandidateOpensNothing() async throws {
+        let fixture = try await Self.fixtureRunning(
+            "cp /home/dev/one/x.png /home/dev/two/x.png", unreadable: ["/home/dev/two/shot.png"])
+        await fixture.files.write(Data([1]), at: "/home/dev/one/shot.png")
+        let error = await Self.readFailure(fixture, "shot.png")
+        #expect(error?.errorDescription?.contains("/home/dev/one/shot.png") == true)
+        #expect(error?.errorDescription?.contains("/home/dev/two/shot.png") == true)
+    }
+
     @Test func anImageNotFoundNamesWhereItLooked() async throws {
         let fixture = try await Self.fixtureRunning("cd /home/dev/proj/demo && python make.py")
         let error = await Self.readFailure(fixture, "gone.png")
@@ -313,9 +326,11 @@ struct AgentChatStoreTests {
         }
     }
 
-    private static func fixtureRunning(_ command: String, cwd: String? = nil) async throws -> Fixture {
+    private static func fixtureRunning(
+        _ command: String, cwd: String? = nil, unreadable: Set<String> = []
+    ) async throws -> Fixture {
         let adapter = try #require(ChatTranscriptAdapter.standard(for: .claude))
-        let fixture = Fixture(session: first, adapter: adapter)
+        let fixture = Fixture(session: first, adapter: adapter, unreadable: unreadable)
         let cwdField = cwd.map { #""cwd":"\#($0)","# } ?? ""
         let lines =
             #"{"type":"user","uuid":"p1","parentUuid":null,"message":{"role":"user","content":"Make the shots"},"promptSource":"typed","origin":{"kind":"human"}}"#

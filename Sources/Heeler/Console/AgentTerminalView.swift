@@ -675,6 +675,8 @@ struct AgentTerminalView: View {
         .task { composer.open() }
         .task(id: attach.scannedFilePaths) {
             guard showFiles != nil else { return }
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
             await attach.checkFilePaths(
                 directory: agent.directory,
                 files: console.chatHostFiles(for: agent.hostID).finishingEachRequest)
