@@ -139,4 +139,44 @@ struct StashTests {
         store.remove(stash.id)
         #expect(!store.contains(agent.id, on: hostA))
     }
+
+    @Test func legacyStashWithoutServerIDDecodesCleanlyAndNewStashKeepsServerID() throws {
+        let defaults = InMemoryUserDefaults()
+        let connection = HostMachine.Connection(.fixture())
+        let serverID = UUID(uuidString: "12345678-1234-4123-8123-1234567890ab")!
+        let stash = Stash(
+            hostConnection: connection, serverID: serverID, title: "Docs", directory: "/docs",
+            createdAt: Date(timeIntervalSince1970: 100),
+            agents: [StashedAgent(ResumableConversation(program: .claude, sessionID: "a"), name: "One")])
+        let store = StashStore(defaults: defaults)
+        store.add(stash)
+        #expect(StashStore(defaults: defaults).stash(stash.id)?.serverID == serverID)
+
+        let raw = try #require(defaults.data(forKey: StashStore.defaultsKey))
+        var object = try #require(JSONSerialization.jsonObject(with: raw) as? [String: Any])
+        var entries = try #require(object["entries"] as? [[String: Any]])
+        entries[0].removeValue(forKey: "serverID")
+        object["entries"] = entries
+        let legacyData = try JSONSerialization.data(withJSONObject: object)
+        let legacyDefaults = InMemoryUserDefaults()
+        legacyDefaults.set(legacyData, forKey: StashStore.defaultsKey)
+
+        let decoded = try #require(StashStore(defaults: legacyDefaults).stash(stash.id))
+        #expect(decoded.serverID == nil)
+        #expect(decoded.title == "Docs")
+    }
+
+    @Test func accountDirectoryFromTranscriptRootNormalizesSessionsSuffix() {
+        #expect(
+            ConsoleStore.accountDirectory(fromTranscriptRoot: "/home/dev/.claude-work/", for: .claude)
+                == "/home/dev/.claude-work")
+        #expect(
+            ConsoleStore.accountDirectory(fromTranscriptRoot: "/home/dev/.pi-work/sessions", for: .pi)
+                == "/home/dev/.pi-work")
+        #expect(
+            ConsoleStore.accountDirectory(fromTranscriptRoot: "/home/dev/.omp-work/sessions/", for: .omp)
+                == "/home/dev/.omp-work")
+        #expect(
+            ConsoleStore.accountDirectory(fromTranscriptRoot: "/home/dev/.opencode", for: .opencode) == nil)
+    }
 }

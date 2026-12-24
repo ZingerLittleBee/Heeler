@@ -3226,6 +3226,7 @@ struct ConsoleStoreTests {
         defer { rig.store.setHosts([]) }
 
         let plan = await rig.store.stashPlan(for: rig.store.agents)
+        let expectedServerID = try #require(plan.goes.first?.agent.hostID)
         rig.store.beginStash(plan, title: "Proj")
         #expect(rig.store.pendingStash?.closes.count == 2)
         #expect(rig.store.agents.map(\.agent.paneID) == ["w1:p3"])
@@ -3239,10 +3240,62 @@ struct ConsoleStoreTests {
 
         rig.store.commitPendingStashNow()
         let saved = try #require(stashes.stashes(on: HostMachine.Connection(.fixture())).first)
+        #expect(saved.serverID == expectedServerID)
         #expect(saved.agents.map(\.sessionID) == [sessionTwo])
         try await waitUntil("only the still-idle tab closes") {
             await rig.transport.closedTabs == [TabTarget(tabID: "w1:t2")]
         }
+    }
+
+    @Test func stashRecordsOriginServerIDAndAccountDirectoryFromResumeSeed() async throws {
+        let stashes = StashStore(defaults: InMemoryUserDefaults())
+        let sessionOne = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+        let working = AgentInfo(
+            agentStatus: .working, focused: false, paneID: "w1:p2", revision: 1, tabID: "w1:t2",
+            terminalID: "term-2", workspaceID: "w1", agent: "claude", agentSession: nil, cwd: "/home/dev/proj")
+        let rig = try await DeferredCloseRig.start(
+            agents: [
+                Self.claudeAgentInfo(paneID: "w1:p1", tabID: "w1:t1", session: nil),
+                working,
+            ],
+            tabs: [
+                Self.tabInfo("w1:t1", number: 1, paneCount: 1), Self.tabInfo("w1:t2", number: 2, paneCount: 1),
+            ],
+            stashes: stashes)
+        defer { rig.store.setHosts([]) }
+        let target = try #require(rig.store.agents.first { $0.agent.paneID == "w1:p1" })
+        rig.store.endedResumes.seed(
+            target.id,
+            with: AgentSessionInfo(agent: "claude", kind: .id, source: "herdr:claude", value: sessionOne),
+            transcriptRoot: "/home/dev/.claude-work")
+
+        let plan = await rig.store.stashPlan(for: rig.store.agents)
+        let item = try #require(plan.goes.first)
+        #expect(item.conversation?.accountDirectory == "/home/dev/.claude-work")
+
+        rig.store.beginStash(plan, title: "Proj")
+        rig.store.commitPendingStashNow()
+        let saved = try #require(stashes.stashes(on: HostMachine.Connection(.fixture())).first)
+        #expect(saved.serverID == target.hostID)
+        #expect(saved.agents.first?.accountDirectory == "/home/dev/.claude-work")
+    }
+
+    @Test func resumePlacementForDirectoryMatchesExistingWorkspaceOrCreatesNewAtDirectory() async throws {
+        let rig = try await DeferredCloseRig.start(
+            agents: [Self.claudeAgentInfo(paneID: "w1:p1", tabID: "w1:t1", session: Self.reportedSessionUUID)],
+            tabs: [Self.tabInfo("w1:t1", number: 1, paneCount: 1)],
+            worktree: WorkspaceWorktreeInfo(
+                checkoutPath: "/home/dev/proj", isLinkedWorktree: false, repoKey: "k", repoName: "proj",
+                repoRoot: "/home/dev/proj"))
+        defer { rig.store.setHosts([]) }
+        let hostID = try #require(rig.store.agents.first?.hostID)
+
+        #expect(
+            rig.store.resumePlacement(forDirectory: "~/proj", on: hostID, home: "/home/dev")
+                == .workspace(id: "w1", directory: "~/proj"))
+        #expect(
+            rig.store.resumePlacement(forDirectory: "/home/dev/other", on: hostID, home: "/home/dev")
+                == .newWorkspace(directory: "/home/dev/other"))
     }
 
     @Test func pendingStashClearsWithoutSavingWhenEveryPendingAgentTurnsBlockedOrAlreadyClosing() async throws {
@@ -3319,12 +3372,16 @@ struct ConsoleStoreTests {
             tabs: [TabInfo],
             doneConversations: ResumeDoneStore = ResumeDoneStore(defaults: InMemoryUserDefaults()),
             chatCache: any ChatTranscriptCache = VolatileChatTranscriptCache(),
-            stashes: StashStore = StashStore()
+            stashes: StashStore = StashStore(),
+            worktree: WorkspaceWorktreeInfo? = nil
         ) async throws -> DeferredCloseRig {
+            let workspace = WorkspaceInfo(
+                activeTabID: tabs.first?.tabID ?? "w1:t1", agentStatus: .idle, focused: true, label: "Proj",
+                number: 1, paneCount: agents.count, tabCount: tabs.count, workspaceID: "w1", worktree: worktree)
             let transport = ScriptedTransport(
                 snapshot: SessionSnapshot(
                     agents: agents, layouts: [], panes: [], protocolVersion: 17, tabs: tabs,
-                    version: "0.7.5-fake", workspaces: [.fixture(workspaceID: "w1", label: "Proj")]))
+                    version: "0.7.5-fake", workspaces: [workspace]))
             let store = ConsoleStore(
                 snapshotRetryDelay: .milliseconds(10),
                 pins: PinnedAgentsStore(defaults: InMemoryUserDefaults()),

@@ -45,19 +45,25 @@ package final class StashRestoreModel {
         outcomes[stash.id] = [:]
         let store = ResumeConversationStore(hosts: hosts, console: console)
         store.selectedHostConnection = stash.hostConnection
+        if let serverID = stash.serverID,
+            store.serversForSelectedHost.contains(where: { $0.id == serverID })
+        {
+            store.selectedServerID = serverID
+        }
         await store.load()
+        await store.loadDetails()
         for agent in stash.agents {
             guard let conversation = agent.conversation else {
                 outcomes[stash.id]?[agent.id] = .failed(String(localized: "Heeler can't resume this program."))
                 continue
             }
             outcomes[stash.id]?[agent.id] = .restoring
-            let listed = ListedConversation(conversation: conversation, root: conversation.accountDirectory ?? "")
+            let listed = listedConversation(for: agent, fallback: conversation, in: store)
             guard let hostID = store.selectedServerID else {
                 outcomes[stash.id]?[agent.id] = .failed(String(localized: "The Host isn't connected."))
                 continue
             }
-            if await console.conversationHolders(on: hostID)[listed.id] != nil {
+            if await isOpenOnHost(listed.id, servers: store.serversForSelectedHost) {
                 outcomes[stash.id]?[agent.id] = .alreadyOpen
                 continue
             }
@@ -66,7 +72,21 @@ package final class StashRestoreModel {
                 continue
             }
             store.resetResumeState()
-            await store.resume(listed)
+            if listed.conversation.program.keepsDirectory {
+                await store.resume(listed)
+            } else if let directory = [agent.directory, listed.conversation.directory]
+                .compactMap({ $0 })
+                .first(where: { !$0.isEmpty })
+            {
+                switch console.resumePlacement(forDirectory: directory, on: hostID, home: store.home) {
+                case .workspace(let workspaceID, _):
+                    await store.resume(listed, inWorkspace: workspaceID)
+                case .newWorkspace(let targetDirectory):
+                    await store.resume(listed, newWorkspaceDirectory: targetDirectory)
+                }
+            } else {
+                await store.resume(listed)
+            }
             switch store.resumeState {
             case .started(let id):
                 let workspace = console.agents.first { $0.id == id }?.workspaceLabel
@@ -82,6 +102,29 @@ package final class StashRestoreModel {
             }
         }
         store.resetResumeState()
+    }
+
+    private func listedConversation(
+        for agent: StashedAgent, fallback conversation: ResumableConversation, in store: ResumeConversationStore
+    ) -> ListedConversation {
+        if case .listed(let rows) = store.listings[conversation.program],
+            let matched = rows.first(where: { $0.id == agent.id })
+        {
+            return matched
+        }
+        let root =
+            ConsoleStore.resumeTranscriptRoot(
+                for: conversation.program.chatProgram, accountDirectory: conversation.accountDirectory) ?? ""
+        return ListedConversation(conversation: conversation, root: root)
+    }
+
+    private func isOpenOnHost(_ id: ResumableConversation.ID, servers: [Host]) async -> Bool {
+        for server in servers {
+            if await console.conversationHolders(on: server.id)[id] != nil {
+                return true
+            }
+        }
+        return false
     }
 
     package func readTitles(of stashes: [Stash]) async {
@@ -101,17 +144,10 @@ package final class StashRestoreModel {
             var found: [ResumableConversation.ID: String] = [:]
             for agent in untitled {
                 guard let conversation = agent.conversation else { continue }
-                let listed: ListedConversation
-                if case .listed(let rows) = store.listings[conversation.program],
-                    let matched = rows.first(where: { $0.id == agent.id })
-                {
-                    if let title = matched.conversation.title, !title.isEmpty {
-                        found[agent.id] = title
-                        continue
-                    }
-                    listed = matched
-                } else {
-                    listed = ListedConversation(conversation: conversation, root: conversation.accountDirectory ?? "")
+                let listed = listedConversation(for: agent, fallback: conversation, in: store)
+                if let title = listed.conversation.title, !title.isEmpty {
+                    found[agent.id] = title
+                    continue
                 }
                 await store.readTitle(of: listed)
                 if let title = store.readTitles[listed.id], !title.isEmpty { found[agent.id] = title }

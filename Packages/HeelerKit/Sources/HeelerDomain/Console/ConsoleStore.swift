@@ -3943,6 +3943,7 @@ package final class ConsoleStore {
             let stash = Stash(
                 id: pending.stash.id,
                 hostConnection: pending.stash.hostConnection,
+                serverID: pending.stash.serverID,
                 title: pending.stash.title,
                 directory: pending.stash.directory,
                 createdAt: pending.stash.createdAt,
@@ -3974,13 +3975,15 @@ package final class ConsoleStore {
                 sessions.append(reported.draftSessionID)
             }
         }
+        let accountDirectory = stashAccountDirectory(for: row, program: chatProgram)
         var seen: Set<ResumableConversation.ID> = []
         var conversations: [ResumableConversation] = []
         for session in sessions {
             let conversation = ResumableConversation(
                 program: program,
                 sessionID: ConversationReference.canonicalUUID(session) ?? session,
-                directory: row.directory)
+                directory: row.directory,
+                accountDirectory: accountDirectory)
             if seen.insert(conversation.id).inserted {
                 conversations.append(conversation)
             }
@@ -8531,6 +8534,54 @@ private actor UsageConnectionSession {
 }
 
 extension ConsoleStore {
+    package nonisolated static func accountDirectory(
+        fromTranscriptRoot transcriptRoot: String?, for program: ChatProgram
+    ) -> String? {
+        guard let root = normalizedTranscriptRoot(transcriptRoot) else { return nil }
+        switch program {
+        case .claude, .codex, .grok, .agy:
+            return root
+        case .pi, .omp:
+            if root.hasSuffix("/sessions"), root.count > "/sessions".count {
+                return String(root.dropLast("/sessions".count))
+            }
+            return root
+        case .opencode, .droid, .devin, .amp:
+            return nil
+        }
+    }
+
+    private nonisolated static func isDefaultAccountDirectory(
+        _ directory: String, for program: ChatProgram
+    ) -> Bool {
+        let suffix: String
+        switch program {
+        case .claude: suffix = ".claude"
+        case .codex: suffix = ".codex"
+        case .grok: suffix = ".grok"
+        case .pi: suffix = ".pi/agent"
+        case .omp: suffix = ".omp/agent"
+        case .agy: suffix = AgyTranscriptLocator.defaultRoot
+        case .opencode, .droid, .devin, .amp: return true
+        }
+        return directory == "~/" + suffix || directory.hasSuffix("/" + suffix)
+    }
+
+    private func stashAccountDirectory(for row: ConsoleAgent, program: ChatProgram) -> String? {
+        if let seededRoot = endedResumes.seed(for: row.id)?.transcriptRoot,
+            let directory = Self.accountDirectory(fromTranscriptRoot: seededRoot, for: program)
+        {
+            return directory
+        }
+        if let chatRoot = chatStores[row.id]?.knownTranscriptRoot,
+            let directory = Self.accountDirectory(fromTranscriptRoot: chatRoot, for: program),
+            !Self.isDefaultAccountDirectory(directory, for: program)
+        {
+            return directory
+        }
+        return nil
+    }
+
     private func cachedStashConversation(
         from session: AgentSessionInfo?,
         for row: ConsoleAgent,
@@ -8543,7 +8594,8 @@ extension ConsoleStore {
         return ResumableConversation(
             program: ResumableProgram(chatProgram),
             sessionID: ConversationReference.canonicalUUID(cached.draftSessionID) ?? cached.draftSessionID,
-            directory: row.directory)
+            directory: row.directory,
+            accountDirectory: stashAccountDirectory(for: row, program: chatProgram))
     }
 
     private func synchronousStashConversation(for row: ConsoleAgent) -> ResumableConversation? {
@@ -8618,8 +8670,8 @@ extension ConsoleStore {
                 conversationIDs: item.conversation.map { [$0.id] } ?? [])
         }
         let stash = Stash(
-            hostConnection: connection, title: title, directory: first.agent.directory, createdAt: Date(),
-            agents: saved)
+            hostConnection: connection, serverID: first.agent.hostID, title: title, directory: first.agent.directory,
+            createdAt: Date(), agents: saved)
         let pending = PendingStash(id: stash.id, stash: stash, closes: closes, stayingCount: plan.stays.count)
         pendingStash = pending
         stashTask?.cancel()
@@ -8658,6 +8710,7 @@ extension ConsoleStore {
             let stash = Stash(
                 id: pending.stash.id,
                 hostConnection: pending.stash.hostConnection,
+                serverID: pending.stash.serverID,
                 title: pending.stash.title,
                 directory: pending.stash.directory,
                 createdAt: pending.stash.createdAt,

@@ -34,6 +34,7 @@ package struct StashedAgent: Codable, Hashable, Sendable, Identifiable {
 package struct Stash: Codable, Hashable, Sendable, Identifiable {
     package let id: UUID
     package let hostConnection: HostMachine.Connection
+    package let serverID: Host.ID?
     package let title: String
     package var directory: String?
     package let createdAt: Date
@@ -42,6 +43,7 @@ package struct Stash: Codable, Hashable, Sendable, Identifiable {
     package init(
         id: UUID = UUID(),
         hostConnection: HostMachine.Connection,
+        serverID: Host.ID? = nil,
         title: String,
         directory: String?,
         createdAt: Date,
@@ -49,6 +51,7 @@ package struct Stash: Codable, Hashable, Sendable, Identifiable {
     ) {
         self.id = id
         self.hostConnection = hostConnection
+        self.serverID = serverID
         self.title = title
         self.directory = directory
         self.createdAt = createdAt

@@ -823,6 +823,12 @@ package final class AgentChatStore {
         if program == .agy, let agyRootSessionID { return ConversationReference(program: .agy, sessionID: agyRootSessionID) }
         return followed
     }
+
+    package var knownTranscriptRoot: String? {
+        if source.sessionEvidence != nil, let evidenceRoot { return evidenceRoot }
+        if let seededRoot = followed.flatMap(activeSessionSeed(for:))?.transcriptRoot { return seededRoot }
+        return nil
+    }
     /// The root conversation's id for the Antigravity CLI transcript now
     /// followed, and every session id (root or subagent) already found to
     /// resolve to it. herdr's `PreInvocation` hook reports each subagent step
