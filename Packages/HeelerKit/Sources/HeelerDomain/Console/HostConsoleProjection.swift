@@ -738,8 +738,19 @@ package final class HostConsoleProjection: ConsoleHostProjection {
 
     @discardableResult
     package func startAgent(_ request: AgentLaunchRequest) async throws -> Agent {
+        let launch: AgentLaunchRequest
+        if request.cwd == nil, let workspaceID = request.workspaceID,
+            let directory = workspaces.first(where: { $0.id == workspaceID })?.launchDirectory
+        {
+            launch = AgentLaunchRequest(
+                kind: request.kind, name: request.name, arguments: request.arguments,
+                workspaceID: workspaceID, cwd: directory, tabLabel: request.tabLabel,
+                environment: request.environment)
+        } else {
+            launch = request
+        }
         let agent = try await session.withTransportOnce { transport in
-            try await transport.startAgent(request)
+            try await transport.startAgent(launch)
         }
         scheduleResync()
         return agent
@@ -1319,7 +1330,9 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         terminalsByPane = builder.terminalRows(agents: nextAgents, liveChange: liveChange)
         latestPaneChanges.removeAll(keepingCapacity: true)
         workspacesByID = builder.workspaceByID
-        workspaces = builder.workspaceRows()
+        workspaces = builder.workspaceRows { workspaceID in
+            ConsolePaneRowBuilder.launchDirectory(ofWorkspace: workspaceID, in: snapshot)
+        }
         pruneReceiptsReintroducedByCurrentSnapshot(
             requestGeneration: requestGeneration)
         reconcileUnconfirmedWorktreeRemovals(requestGeneration: requestGeneration)
