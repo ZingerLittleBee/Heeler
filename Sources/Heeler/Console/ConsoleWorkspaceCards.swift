@@ -249,21 +249,36 @@ struct ConsoleWorkspaceCardHeader: View {
     var onStash: (() -> Void)?
     var iconColumn = CardIconWidth()
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.isSidebarColumn) private var isSidebarColumn
+
+    /// At the two smallest accessibility text sizes in the iPad sidebar column,
+    /// the name needs every point of its row, so the Stash button sits under
+    /// the collapse button, right-aligned, and the cards come out a row
+    /// shorter. From the third size the button is wider than the collapse
+    /// button and would take the name's width, so it keeps its own row, as on
+    /// iPhone.
+    static func stashSitsUnderFoldButton(_ size: DynamicTypeSize, inSidebar: Bool) -> Bool {
+        inSidebar && size.isAccessibilitySize && size <= .accessibility2
+    }
 
     var body: some View {
         if dynamicTypeSize.isAccessibilitySize, stashCount > 0, let onStash {
-            VStack(alignment: .leading, spacing: 0) {
-                headerRow(showsInlineStash: false)
-                StashPill(count: stashCount, action: onStash)
-                    .padding(.leading, iconColumn.value + iconColumn.spacing)
-                    .padding(.bottom, 4)
+            if Self.stashSitsUnderFoldButton(dynamicTypeSize, inSidebar: isSidebarColumn) {
+                headerRow(showsInlineStash: false, stashBelowFold: onStash)
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    headerRow(showsInlineStash: false)
+                    StashPill(count: stashCount, action: onStash)
+                        .padding(.leading, iconColumn.value + iconColumn.spacing)
+                        .padding(.bottom, 4)
+                }
             }
         } else {
             headerRow(showsInlineStash: stashCount > 0 && onStash != nil)
         }
     }
 
-    private func headerRow(showsInlineStash: Bool) -> some View {
+    private func headerRow(showsInlineStash: Bool, stashBelowFold: (() -> Void)? = nil) -> some View {
         let compactSubtitle = Self.abbreviatedSubtitle(subtitle)
         return HStack(alignment: .top, spacing: 8) {
             Button(action: onToggle) {
@@ -317,11 +332,16 @@ struct ConsoleWorkspaceCardHeader: View {
             if showsInlineStash, let onStash {
                 StashPill(count: stashCount, action: onStash)
             }
-            Button(action: onToggle) {
-                ConsoleCardFoldButton(count: card.agents.count, isCollapsed: card.isCollapsed)
+            VStack(alignment: .trailing, spacing: 6) {
+                Button(action: onToggle) {
+                    ConsoleCardFoldButton(count: card.agents.count, isCollapsed: card.isCollapsed)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHidden(true)
+                if let stashBelowFold {
+                    StashPill(count: stashCount, action: stashBelowFold)
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityHidden(true)
         }
         .textCase(nil)
     }
