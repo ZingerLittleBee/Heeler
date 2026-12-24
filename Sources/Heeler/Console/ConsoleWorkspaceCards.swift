@@ -249,12 +249,6 @@ struct ConsoleWorkspaceCardHeader: View {
     var onStash: (() -> Void)?
     var iconColumn = CardIconWidth()
 
-    /// Where the Stash button goes follows the Workspace name. It sits beside
-    /// the collapse button while the whole name fits there. When it would
-    /// not, the button moves under the collapse button, right-aligned: the
-    /// name keeps its width and the card grows less than with a row of its
-    /// own. When the name does not fit even then (the button is wider than
-    /// the collapse button), the button takes its own row.
     var body: some View {
         if stashCount > 0, let onStash {
             ViewThatFits(in: .horizontal) {
@@ -272,9 +266,6 @@ struct ConsoleWorkspaceCardHeader: View {
         }
     }
 
-    /// `subtitleSetsWidth: false` keeps the subtitle, which truncates on
-    /// purpose, out of the width a layout asks for, so `ViewThatFits` above
-    /// decides by the name alone.
     private func headerRow(
         showsInlineStash: Bool,
         stashBelowFold: (() -> Void)? = nil,
