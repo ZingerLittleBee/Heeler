@@ -808,6 +808,7 @@ package final class AgentChatStore {
     @ObservationIgnored private let timing: Timing
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored package private(set) var agent: Agent
+    @ObservationIgnored package var workspaceRoot: String?
     /// Whether this conversation has had a live read. Until then the
     /// Background Work list stays empty: saved work alone could have ended
     /// long ago (ADR 0024).
@@ -1507,12 +1508,86 @@ package final class AgentChatStore {
     /// thumbnails come from ``thumbnails``. A path a message names may be
     /// relative to the Agent's directory or start at `~` (`ChatImageLink`).
     package func readImage(at path: String) async throws -> Data {
-        let resolved = try await resolveHostPath(path)
+        let resolved = try await resolveImagePath(path)
         let files = source.files
         let kept = keptFiles
         return try await thumbnails.previewing(resolved) {
             try await ChatImagePreviewReader.read(path: resolved, files: files, kept: kept)
         }
+    }
+
+    package func resolveImagePath(_ path: String, files: ChatHostFiles? = nil) async throws -> String {
+        let files = files ?? source.files
+        let written = path.trimmingCharacters(in: .whitespaces)
+        if written.hasPrefix("/") { return path }
+        if let rooted = ChatImagePath.resolve(written, cwd: nil, home: nil) {
+            return RemoteFilePath.windowsForSFTP(rooted)
+        }
+        if written.hasPrefix("~/") {
+            guard let resolved = ChatImagePath.resolve(written, cwd: nil, home: try await files.home()) else {
+                throw ChatImagePreviewError.invalidPath
+            }
+            return RemoteFilePath.windowsForSFTP(resolved)
+        }
+        let home = try? await files.home()
+        let directories = [agent.foregroundCwd.flatMap { $0.isEmpty ? nil : $0 } ?? agent.cwd, workspaceRoot]
+            .compactMap { $0 }.filter { !$0.isEmpty }
+        guard
+            let plan = ChatImageCandidates.plan(
+                written: written, home: home, directories: directories, known: sessionKnownPaths(home: home))
+        else { throw ChatImagePreviewError.invalidPath }
+        var tried: [String] = []
+        for candidate in plan.direct {
+            if try await Self.isRegularFile(candidate, files: files) { return candidate }
+            tried.append(candidate)
+        }
+        var found: [String] = []
+        for candidate in plan.session {
+            if await Self.isRegularFileIfAnswered(candidate, files: files) {
+                found.append(candidate)
+                if found.count > 1 { break }
+            } else {
+                tried.append(candidate)
+            }
+        }
+        try Task.checkCancellation()
+        if found.count == 1 { return found[0] }
+        throw ChatImagePreviewError.notFound(tried: found + tried)
+    }
+
+    private static func isRegularFile(_ path: String, files: ChatHostFiles) async throws -> Bool {
+        try Task.checkCancellation()
+        return try await files.status(path)?.kind == .regular
+    }
+
+    private static func isRegularFileIfAnswered(_ path: String, files: ChatHostFiles) async -> Bool {
+        (try? await isRegularFile(path, files: files)) ?? false
+    }
+
+    private func sessionKnownPaths(home: String?) -> ChatImageCandidates.Known {
+        var known = ChatImageCandidates.Known()
+        for entry in conversation.transcript.entries.reversed().prefix(200) {
+            switch entry.content {
+            case .user(let message):
+                for path in message.imagePaths { known.add(file: path) }
+                known.add(text: message.text, home: home)
+            case .assistant(let message):
+                known.add(text: message.text, home: home)
+            case .tool(let tool):
+                if let directory = tool.directory { known.add(directory: directory) }
+                if let path = tool.imagePath { known.add(file: path) }
+                if let changes = tool.fileChanges {
+                    if let directory = changes.directory { known.add(directory: directory) }
+                    for change in changes.files { known.add(file: change.path) }
+                }
+                known.add(text: tool.title, home: home)
+                if let subtitle = tool.subtitle { known.add(text: subtitle, home: home) }
+            default:
+                break
+            }
+            if known.isFull { break }
+        }
+        return known
     }
 
     package func resolveHostPath(_ path: String, files: ChatHostFiles? = nil) async throws -> String {

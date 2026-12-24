@@ -673,6 +673,12 @@ struct AgentTerminalView: View {
             },
             onPick: pickFromTerminalOverview)
         .task { composer.open() }
+        .task(id: attach.scannedFilePaths) {
+            guard showFiles != nil else { return }
+            await attach.checkFilePaths(
+                directory: agent.directory,
+                files: console.chatHostFiles(for: agent.hostID).finishingEachRequest)
+        }
     }
 
     private var presentedSurface: some View {

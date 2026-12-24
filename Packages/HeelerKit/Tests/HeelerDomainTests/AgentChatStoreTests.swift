@@ -239,6 +239,95 @@ struct AgentChatStoreTests {
         await #expect(throws: ChatImagePreviewError.self) { try await fixture.store.readImage(at: "~other/d.png") }
     }
 
+    @Test func aDotSlashImageReadsFromTheAgentsDirectory() async throws {
+        let fixture = Fixture(session: Self.first)
+        await fixture.files.write(Data([1]), at: "\(Self.cwd)/shots/a.png")
+        #expect(try await fixture.store.readImage(at: "./shots/a.png") == Data([1]))
+    }
+
+    @Test func anImageReadsFromTheWorkspaceRootWhenTheAgentsDirectoryHasNone() async throws {
+        let fixture = Fixture(session: Self.first)
+        fixture.store.workspaceRoot = "/home/dev/ws"
+        await fixture.files.write(Data([4]), at: "/home/dev/ws/a.png")
+        #expect(try await fixture.store.readImage(at: "a.png") == Data([4]))
+        await fixture.files.write(Data([5]), at: "\(Self.cwd)/a.png")
+        #expect(try await fixture.store.readImage(at: "a.png") == Data([5]))
+    }
+
+    @Test func aBareImageNameReadsFromAFolderAToolCommandNamed() async throws {
+        let fixture = try await Self.fixtureRunning("cd /home/dev/proj/demo && python make.py")
+        await fixture.files.write(Data([6]), at: "/home/dev/proj/demo/shot.png")
+        #expect(try await fixture.store.readImage(at: "shot.png") == Data([6]))
+        #expect(try await fixture.store.readImage(at: "./shot.png") == Data([6]))
+    }
+
+    @Test func aPartialImagePathReadsFromTheFolderOfAFileACommandNamed() async throws {
+        let fixture = try await Self.fixtureRunning("python make.py -o /home/dev/out/run.mp4")
+        await fixture.files.write(Data([7]), at: "/home/dev/out/demo/shot.png")
+        #expect(try await fixture.store.readImage(at: "demo/shot.png") == Data([7]))
+    }
+
+    @Test func anImageNameInTwoFoldersTheSessionNamedReadsNothing() async throws {
+        let fixture = try await Self.fixtureRunning("cp /home/dev/one/x.png /home/dev/two/x.png")
+        await fixture.files.write(Data([1]), at: "/home/dev/one/shot.png")
+        await fixture.files.write(Data([2]), at: "/home/dev/two/shot.png")
+        let error = await Self.readFailure(fixture, "shot.png")
+        #expect(error?.errorDescription?.contains("/home/dev/one/shot.png, /home/dev/two/shot.png") == true)
+    }
+
+    @Test func anImageNotFoundNamesWhereItLooked() async throws {
+        let fixture = try await Self.fixtureRunning("cd /home/dev/proj/demo && python make.py")
+        let error = await Self.readFailure(fixture, "gone.png")
+        let message = try #require(error?.errorDescription)
+        #expect(message.hasPrefix(String(localized: "This image is no longer on the Host.")))
+        #expect(message.contains("\(Self.cwd)/gone.png"))
+        #expect(message.contains("/home/dev/proj/demo/gone.png"))
+    }
+
+    @Test func aBareImageNameReadsFromTheDirectoryAToolRanIn() async throws {
+        let fixture = try await Self.fixtureRunning("python make.py", cwd: "/home/dev/proj/demo")
+        await fixture.files.write(Data([8]), at: "/home/dev/proj/demo/shot.png")
+        #expect(try await fixture.store.readImage(at: "shot.png") == Data([8]))
+    }
+
+    @Test func aWindowsImagePathReadsAsASFTPPath() async throws {
+        let fixture = Fixture(session: Self.first)
+        await fixture.files.write(Data([9]), at: "/C:/proj/shot.png")
+        #expect(try await fixture.store.readImage(at: "C:\\proj\\shot.png") == Data([9]))
+    }
+
+    @Test func aPathThatCannotNameAnImageIsRefused() async {
+        let fixture = Fixture(session: Self.first)
+        for written in ["../a.png", "shots/../a.png", "demo_0N-…_x.png", "notes.txt"] {
+            let error = await Self.readFailure(fixture, written)
+            #expect(error?.errorDescription == ChatImagePreviewError.invalidPath.errorDescription, "\(written)")
+        }
+    }
+
+    private static func readFailure(_ fixture: Fixture, _ path: String) async -> ChatImagePreviewError? {
+        do {
+            _ = try await fixture.store.readImage(at: path)
+            return nil
+        } catch {
+            return error as? ChatImagePreviewError
+        }
+    }
+
+    private static func fixtureRunning(_ command: String, cwd: String? = nil) async throws -> Fixture {
+        let adapter = try #require(ChatTranscriptAdapter.standard(for: .claude))
+        let fixture = Fixture(session: first, adapter: adapter)
+        let cwdField = cwd.map { #""cwd":"\#($0)","# } ?? ""
+        let lines =
+            #"{"type":"user","uuid":"p1","parentUuid":null,"message":{"role":"user","content":"Make the shots"},"promptSource":"typed","origin":{"kind":"human"}}"#
+            + "\n"
+            + #"{"type":"assistant","uuid":"a1","parentUuid":"p1",\#(cwdField)"message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"toolu_test","name":"Bash","input":{"command":"\#(command)","description":"Make the shots"}}]},"apiBlockIndex":0}"#
+            + "\n"
+        await fixture.files.write(lines, at: path(first))
+        await fixture.store.step()
+        #expect(!fixture.store.conversation.transcript.entries.isEmpty)
+        return fixture
+    }
+
     @Test func runningBackgroundWorkKeepsTheActivePaceUntilItEnds() async throws {
         let fixture = Self.paced()
         let launch = NumberedChatReducer.launch("s1", journal: nil, at: fixture.clock.now)

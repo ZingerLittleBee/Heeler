@@ -1168,6 +1168,7 @@ private struct Builder {
         var row = ChatToolActivity(
             kind: summary.kind, name: use.name, title: summary.title, subtitle: summary.subtitle, status: status,
             callID: use.id.isEmpty ? nil : use.id)
+        row.directory = record.cwd.flatMap { RemoteHostPath.isAbsolute($0) ? $0 : nil }
         let structured = answer?.record.toolResult?.result
         if let answer {
             let outcome = answer.outcome

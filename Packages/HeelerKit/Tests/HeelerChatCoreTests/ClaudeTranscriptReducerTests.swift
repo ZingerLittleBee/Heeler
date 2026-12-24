@@ -25,8 +25,19 @@ struct ClaudeTranscriptReducerTests {
     }
 
     private static func tool(_ id: String, in transcript: ChatTranscript) -> ChatToolActivity? {
-        guard case .tool(let row) = ClaudeSample.entry(id, in: transcript) else { return nil }
+        guard case .tool(var row) = ClaudeSample.entry(id, in: transcript) else { return nil }
+        row.directory = nil
         return row
+    }
+
+    @Test("A tool row keeps the directory its record ran in")
+    func toolRowKeepsItsDirectory() throws {
+        guard case .tool(let row) = ClaudeSample.entry("tool:toolu_01TbgUciZNfX5qWyWVahrgJY", in: try Self.transcript())
+        else {
+            Issue.record("the probe has no such tool row")
+            return
+        }
+        #expect(row.directory == "/private/tmp/heeler-tmp-chat2/probe-claude")
     }
 
     private static func plan(_ id: String, in transcript: ChatTranscript) -> ChatPlan? {
