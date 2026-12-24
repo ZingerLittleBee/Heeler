@@ -276,7 +276,10 @@ struct AgentChatStoreTests {
         await fixture.files.write(Data([1]), at: "/home/dev/one/shot.png")
         await fixture.files.write(Data([2]), at: "/home/dev/two/shot.png")
         let error = await Self.readFailure(fixture, "shot.png")
-        #expect(error?.errorDescription?.contains("/home/dev/one/shot.png, /home/dev/two/shot.png") == true)
+        let message = try #require(error?.errorDescription)
+        #expect(message.hasPrefix(String(localized: "More than one file on the Host matches this image.")))
+        #expect(message.contains("/home/dev/one/shot.png, /home/dev/two/shot.png"))
+        #expect(error?.thumbnailMessage == String(localized: "More than one matching image"))
     }
 
     @Test func aBareImageNameWithAnUnreadableCandidateOpensNothing() async throws {

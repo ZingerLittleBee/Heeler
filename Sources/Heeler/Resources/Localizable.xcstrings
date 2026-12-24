@@ -49483,6 +49483,50 @@
         }
       }
     },
+    "More than one file on the Host matches this image." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホスト上にこの画像と一致するファイルが複数あります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机上有多个文件与此图片匹配。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主機上有多個檔案與此圖片相符。"
+          }
+        }
+      }
+    },
+    "More than one matching image" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一致する画像が複数あります"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有多个匹配的图片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有多個相符的圖片"
+          }
+        }
+      }
+    },
     "Move Beside Send" : {
       "localizations" : {
         "ja" : {

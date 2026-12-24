@@ -1557,6 +1557,7 @@ package final class AgentChatStore {
         }
         try Task.checkCancellation()
         if found.count == 1, !unanswered { return found[0] }
+        if found.count > 1 { throw ChatImagePreviewError.ambiguous(matches: found) }
         throw ChatImagePreviewError.notFound(tried: found + tried)
     }
 

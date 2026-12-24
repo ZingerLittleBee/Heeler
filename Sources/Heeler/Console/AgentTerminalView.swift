@@ -673,14 +673,29 @@ struct AgentTerminalView: View {
             },
             onPick: pickFromTerminalOverview)
         .task { composer.open() }
-        .task(id: attach.scannedFilePaths) {
-            guard showFiles != nil else { return }
+        .task(id: FilePathCheckKey(paths: attach.scannedFilePaths, directory: agent.directory)) {
+            guard showFiles != nil, !attach.scannedFilePaths.isEmpty else { return }
             try? await Task.sleep(for: .milliseconds(300))
-            guard !Task.isCancelled else { return }
+            while !Task.isCancelled {
+                await attach.checkFilePaths(
+                    directory: agent.directory,
+                    files: console.chatHostFiles(for: agent.hostID).finishingEachRequest)
+                guard !Task.isCancelled, let delay = attach.nextFilePathRecheckDelay else { break }
+                try? await Task.sleep(for: delay)
+            }
+        }
+        .task(id: attachLinksOrigin) {
+            guard attachLinksOrigin != nil, showFiles != nil, !attach.scannedFilePaths.isEmpty else { return }
             await attach.checkFilePaths(
                 directory: agent.directory,
-                files: console.chatHostFiles(for: agent.hostID).finishingEachRequest)
+                files: console.chatHostFiles(for: agent.hostID).finishingEachRequest,
+                force: true)
         }
+    }
+
+    private struct FilePathCheckKey: Equatable {
+        let paths: [String]
+        let directory: String?
     }
 
     private var presentedSurface: some View {

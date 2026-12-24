@@ -1,10 +1,12 @@
 import Foundation
+import Synchronization
 import Testing
 
 import HeelerChatCore
 import HeelerChatCoreTestSupport
 import HeelerCore
 import HeelerDomain
+import HeelerTransport
 
 @Suite("Attach file path check")
 struct AttachFilePathCheckTests {
@@ -97,5 +99,67 @@ struct AttachFilePathCheckTests {
             }
         }
         #expect(checked > 100)
+    }
+
+    private final class Clock: Sendable {
+        private let state = Mutex<ContinuousClock.Instant>(ContinuousClock.now)
+
+        func callAsFunction() -> ContinuousClock.Instant { state.withLock { $0 } }
+
+        func advance(_ duration: Duration) {
+            state.withLock { $0 = $0.advanced(by: duration) }
+        }
+    }
+
+    @MainActor
+    private func makeAttachStore(clock: Clock) -> AgentAttachStore {
+        AgentAttachStore(
+            target: "w1:p1",
+            paneTitle: "proj",
+            transportGeneration: 1,
+            isOnStage: { true },
+            runTerminal: { _, _ in },
+            closePane: {},
+            now: { clock() })
+    }
+
+    @MainActor
+    @Test func aFileWrittenAfterItsPathAppearedIsFoundOnTheScheduledRecheck() async {
+        let clock = Clock()
+        let store = makeAttachStore(clock: clock)
+        let files = VirtualHostFiles()
+        store.viewportTextDidChange("capture --out late/shot.png")
+
+        await store.checkFilePaths(directory: "/home/dev/proj", files: files.hostFiles())
+        #expect(store.attachFilePaths.isEmpty)
+        let firstDelay = store.nextFilePathRecheckDelay
+        #expect(firstDelay != nil)
+
+        await files.write(Data([1]), at: "/home/dev/proj/late/shot.png")
+        clock.advance(.seconds(5))
+        await store.checkFilePaths(directory: "/home/dev/proj", files: files.hostFiles())
+        #expect(store.attachFilePaths.isEmpty)
+        #expect(store.nextFilePathRecheckDelay != nil)
+
+        clock.advance(.seconds(5))
+        await store.checkFilePaths(directory: "/home/dev/proj", files: files.hostFiles())
+        #expect(store.attachFilePaths == ["late/shot.png"])
+        #expect(store.nextFilePathRecheckDelay == nil)
+    }
+
+    @MainActor
+    @Test func openingLinksForceRechecksUnsettledPathsImmediately() async {
+        let clock = Clock()
+        let store = makeAttachStore(clock: clock)
+        let files = VirtualHostFiles()
+        store.viewportTextDidChange("capture --out late/shot.png")
+
+        await store.checkFilePaths(directory: "/home/dev/proj", files: files.hostFiles())
+        #expect(store.attachFilePaths.isEmpty)
+
+        await files.write(Data([1]), at: "/home/dev/proj/late/shot.png")
+        await store.checkFilePaths(directory: "/home/dev/proj", files: files.hostFiles(), force: true)
+        #expect(store.attachFilePaths == ["late/shot.png"])
+        #expect(store.nextFilePathRecheckDelay == nil)
     }
 }

@@ -100,6 +100,7 @@ package enum ChatImagePreviewReader {
 package enum ChatImagePreviewError: Error, LocalizedError {
     case unavailable, invalidPath, missing, tooLarge, invalidImage, changed
     case notFound(tried: [String])
+    case ambiguous(matches: [String])
 
     package var errorDescription: String? {
         switch self {
@@ -110,6 +111,11 @@ package enum ChatImagePreviewError: Error, LocalizedError {
             tried.isEmpty
                 ? String(localized: "This image is no longer on the Host.")
                 : String(localized: "This image is no longer on the Host.") + "\n" + ChatImageCandidates.triedSummary(tried)
+        case .ambiguous(let matches):
+            matches.isEmpty
+                ? String(localized: "More than one file on the Host matches this image.")
+                : String(localized: "More than one file on the Host matches this image.") + "\n"
+                    + ChatImageCandidates.triedSummary(matches)
         case .tooLarge: String(localized: "This image is too large to preview (20 MB maximum).")
         case .invalidImage: String(localized: "This file cannot be displayed as an image.")
         case .changed: String(localized: "The image changed while loading. Try again.")
@@ -121,6 +127,7 @@ package enum ChatImagePreviewError: Error, LocalizedError {
         switch self {
         case .unavailable: String(localized: "Connect to the Host to show this image")
         case .missing, .notFound: String(localized: "No longer on the Host")
+        case .ambiguous: String(localized: "More than one matching image")
         case .tooLarge: String(localized: "Too large to show (20 MB maximum)")
         case .invalidPath, .invalidImage: String(localized: "Can't show this file as an image")
         case .changed: String(localized: "Changed while loading")

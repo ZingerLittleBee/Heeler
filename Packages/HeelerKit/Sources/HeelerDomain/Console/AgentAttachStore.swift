@@ -91,6 +91,7 @@ package final class AgentAttachStore {
     }
 
     private static let unsettledFileRecheck = Duration.seconds(10)
+    private let now: @Sendable () -> ContinuousClock.Instant
     private var verdictDirectory: String?
     private var fileVerdicts: [String: FileVerdict] = [:]
     /// Whether this screen is still the Console's current detail. The
@@ -160,6 +161,7 @@ package final class AgentAttachStore {
     ) {
         let input = TerminalInputController()
         self.target = target
+        self.now = now
         let lastFrames = TerminalLastFrameKeeper(sleep: sleep, now: now)
         self.lastFrames = lastFrames
         self.isOnStage = isOnStage
@@ -297,17 +299,35 @@ package final class AgentAttachStore {
         return AttachFilePathCheck.droppingFragments(of: listed)
     }
 
-    package func checkFilePaths(directory: String?, files: ChatHostFiles) async {
+    package var nextFilePathRecheckDelay: Duration? {
+        let scanned = linkIndex.filePaths
+        var earliest: ContinuousClock.Instant?
+        for path in scanned {
+            guard let verdict = fileVerdicts[path] else { return .zero }
+            guard verdict.state != .exists else { continue }
+            if let current = earliest {
+                if verdict.checkedAt < current { earliest = verdict.checkedAt }
+            } else {
+                earliest = verdict.checkedAt
+            }
+        }
+        guard let earliest else { return nil }
+        let remaining = Self.unsettledFileRecheck - earliest.duration(to: now())
+        return remaining > .zero ? remaining + .milliseconds(50) : .milliseconds(100)
+    }
+
+    package func checkFilePaths(directory: String?, files: ChatHostFiles, force: Bool = false) async {
         if directory != verdictDirectory {
             verdictDirectory = directory
             fileVerdicts.removeAll()
         }
         let scanned = linkIndex.filePaths
         for path in fileVerdicts.keys where !scanned.contains(path) { fileVerdicts[path] = nil }
-        let now = ContinuousClock.now
+        let currentNow = now()
         let pending = scanned.filter { path in
             guard let verdict = fileVerdicts[path] else { return true }
-            return verdict.state != .exists && verdict.checkedAt.duration(to: now) >= Self.unsettledFileRecheck
+            if force { return verdict.state != .exists }
+            return verdict.state != .exists && verdict.checkedAt.duration(to: currentNow) >= Self.unsettledFileRecheck
         }
         guard !pending.isEmpty else { return }
         let home = try? await files.home()
@@ -325,7 +345,7 @@ package final class AgentAttachStore {
             } catch {
                 state = .unknown
             }
-            fileVerdicts[path] = FileVerdict(state: state, checkedAt: ContinuousClock.now)
+            fileVerdicts[path] = FileVerdict(state: state, checkedAt: now())
         }
     }
 
