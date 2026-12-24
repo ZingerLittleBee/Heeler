@@ -553,7 +553,8 @@ struct StartAgentView: View {
         return RemoteDirectoryBrowser(
             initialPath: store.initialBrowseDirectory,
             resolveHome: { try await console.remoteHomeDirectory(on: hostID) },
-            list: { try await console.listRemoteDirectories(at: $0, on: hostID) })
+            list: { try await console.listRemoteDirectories(at: $0, on: hostID) },
+            makeDirectory: { try await console.makeRemoteDirectory(at: $0, on: hostID) })
     }
 }
 

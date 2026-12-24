@@ -117,6 +117,13 @@ package struct ConsolePaneRowBuilder {
         return rows
     }
 
+    package static func launchDirectory(ofWorkspace workspaceID: String, in inventory: SessionSnapshot) -> String? {
+        guard let tab = inventory.tabs.first(where: { $0.workspaceID == workspaceID }) else { return nil }
+        return inventory.panes.first {
+            $0.tabID == tab.tabID && $0.workspaceID == workspaceID && !($0.cwd ?? "").isEmpty
+        }?.cwd
+    }
+
     /// The Workspaces by label, each keeping its listed position as `order`.
     package func workspaceRows(launchDirectory: (String) -> String? = { _ in nil }) -> [ConsoleWorkspace] {
         inventory.workspaces.enumerated()
