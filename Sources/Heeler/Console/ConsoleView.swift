@@ -51,8 +51,9 @@ final class ConsoleViewState {
     var isShowingListMenu = false
     var listMenuTitleFrame: CGRect? = nil
     var isStartingTerminal = false
-    var homeOverview: ConsoleTab? = nil
+    var homeOverview: HomeOverviewEntry? = nil
     @ObservationIgnored var homeOverviewPick: TerminalOverviewPick? = nil
+    @ObservationIgnored var homeOverviewOrigin: HomeOverviewEntry? = nil
     var detailBar = NavigationBarBand()
     var agentShowingChanges: ConsoleAgent.ID? = nil
     var leavingSection: ConsoleWorkspaceSection.ID? = nil
@@ -979,6 +980,10 @@ struct ConsoleView: View {
         }
         compactPop.leaving = CompactPop.Leaving(
             tab: tab, detail: shown, closingAgent: closingAgent)
+        if reduceMotion, let origin = ui.homeOverviewOrigin {
+            ui.homeOverviewOrigin = nil
+            showHomeOverview(origin)
+        }
         let popped = detailDeparture.popToList(in: tab, animated: !reduceMotion) {
             detailColumnDidDisappear(in: tab)
         }
@@ -987,6 +992,22 @@ struct ConsoleView: View {
         } else {
             clearSelection()
         }
+    }
+
+    func detailWillDepart(alongside departure: UIViewControllerTransitionCoordinator, in window: UIWindow) {
+        guard let origin = ui.homeOverviewOrigin, ui.homeOverview == nil else { return }
+        ui.homeOverviewOrigin = nil
+        let isCovered = detailCrossfade.beginReturn(in: window, alongside: departure, fades: reduceMotion) {
+            ui.homeOverviewOrigin = origin
+            showHomeOverview(nil)
+        }
+        if isCovered { showHomeOverview(origin) }
+    }
+
+    private func showHomeOverview(_ entry: HomeOverviewEntry?) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { ui.homeOverview = entry }
     }
 
     func detailWillLeaveForList(in tab: ConsoleTab) {
@@ -1002,6 +1023,7 @@ struct ConsoleView: View {
     }
 
     func detailColumnDidDisappear(in tab: ConsoleTab) {
+        ui.homeOverviewOrigin = nil
         let leaving = compactPop.leaving
         compactPop.leaving = nil
         guard let leaving, leaving.tab == tab, tab == currentTab,
@@ -1051,6 +1073,7 @@ struct ConsoleView: View {
                 if usesSplitColumns {
                     splitVisibilities[tab, default: ConsoleSplitVisibilityState()].showSidebar()
                 } else if usesFullScreenPush, detailOnStage != nil {
+                    ui.homeOverviewOrigin = nil
                     leaveDetail(in: tab)
                 }
                 if tab == .terminals {
@@ -1106,11 +1129,15 @@ struct ConsoleView: View {
         case .leftBehind: break
         case nil: clearSelection()
         }
-        if selection != nil { detailDidOpenFromSidebar() }
+        guard selection != nil else { return }
+        ui.homeOverviewOrigin = nil
+        detailDidOpenFromSidebar()
     }
 
-    func detailDidOpenFromSidebar() {
-        withAnimation(reduceMotion ? nil : .snappy) {
+    func detailDidOpenFromSidebar(animated: Bool = true) {
+        var transaction = Transaction(animation: reduceMotion || !animated ? nil : .snappy)
+        transaction.disablesAnimations = !animated
+        withTransaction(transaction) {
             splitVisibilities[currentTab]?.selectionDidOpenDetail()
         }
     }

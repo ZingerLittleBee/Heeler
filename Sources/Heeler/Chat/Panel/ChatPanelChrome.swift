@@ -67,8 +67,8 @@ struct ChatPanelChrome: ViewModifier {
         isFullScreen ? Self.fullScreenCornerRadius : Self.cardCornerRadius
     }
 
-    private var panelPull: ChatPanelPullDown {
-        ChatPanelPullDown(
+    private var panelPull: PullDownGesture {
+        PullDownGesture(
             isEnabled: isFullScreen || headerPullHeight != nil,
             handleHeight: isFullScreen ? nil : headerPullHeight,
             changed: { distance in
