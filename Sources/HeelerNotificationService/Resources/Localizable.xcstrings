@@ -74,28 +74,6 @@
         }
       }
     },
-    "Approve" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "承認"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "批准"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "核准"
-          }
-        }
-      }
-    },
     "Blocked" : {
       "comment" : "Agent status",
       "localizations" : {
@@ -137,28 +115,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "待處理 — 等待輸入"
-          }
-        }
-      }
-    },
-    "Deny" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "拒否"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "拒绝"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "拒絕"
           }
         }
       }

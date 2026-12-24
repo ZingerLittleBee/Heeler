@@ -247,14 +247,14 @@ struct AgentNotificationRendererTests {
         #expect(content.sound == .default)
     }
 
-    @Test func blockedContentCarriesTheBlockedCategory() throws {
+    @Test func blockedContentCarriesNoCategory() throws {
         let vector = try Self.vector(named: "blocked agent with a project and a task title")
         let record = try Self.record(forVector: vector, named: "mac-studio")
 
         let content = AgentNotificationRenderer.content(
             rewriting: Self.relayWrap(envelope: vector.envelope), keys: [record])
 
-        #expect(content.categoryIdentifier == AgentNotificationCategory.blocked.rawValue)
+        #expect(content.categoryIdentifier == "")
     }
 
     @Test func doneContentCarriesTheDoneCategory() throws {
@@ -295,7 +295,7 @@ struct AgentNotificationRendererTests {
     @Test func undecryptableContentCarriesNoCategory() throws {
         let wrapped = try #require(
             Self.relayWrap(envelope: "garbage").mutableCopy() as? UNMutableNotificationContent)
-        wrapped.categoryIdentifier = AgentNotificationCategory.blocked.rawValue
+        wrapped.categoryIdentifier = AgentNotificationCategory.done.rawValue
 
         let content = AgentNotificationRenderer.content(rewriting: wrapped, keys: [])
 
@@ -303,12 +303,12 @@ struct AgentNotificationRendererTests {
     }
 
     @Test func aWrongKeyNeverEarnsAnActionCategory() throws {
-        let blocked = try Self.vector(named: "blocked claude agent")
-        let other = try Self.vector(named: "done codex agent under a second key")
+        let done = try Self.vector(named: "done codex agent under a second key")
+        let other = try Self.vector(named: "blocked claude agent")
         let records = [try Self.record(forVector: other, named: "vps-1")]
 
-        #expect(AgentNotificationRenderer.category(userInfo: ["envelope": blocked.envelope], keys: records) == nil)
-        #expect(AgentNotificationRenderer.category(userInfo: ["envelope": blocked.envelope], keys: []) == nil)
+        #expect(AgentNotificationRenderer.category(userInfo: ["envelope": done.envelope], keys: records) == nil)
+        #expect(AgentNotificationRenderer.category(userInfo: ["envelope": done.envelope], keys: []) == nil)
     }
 
     @Test func theCategoryFollowsTheDecryptedStatus() throws {
@@ -319,7 +319,7 @@ struct AgentNotificationRendererTests {
             try Self.record(forVector: done, named: "vps-1"),
         ]
 
-        #expect(AgentNotificationRenderer.category(userInfo: ["envelope": blocked.envelope], keys: records) == .blocked)
+        #expect(AgentNotificationRenderer.category(userInfo: ["envelope": blocked.envelope], keys: records) == nil)
         #expect(AgentNotificationRenderer.category(userInfo: ["envelope": done.envelope], keys: records) == .done)
     }
 

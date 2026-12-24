@@ -6,78 +6,52 @@ import HeelerExtensionCore
 
 @Suite("Agent notification actions")
 struct AgentNotificationActionsTests {
-    @Test func blockedAndDoneStatusesGetACategory() {
-        #expect(AgentNotificationCategory(status: .blocked) == .blocked)
+    @Test func onlyDoneGetsACategory() {
         #expect(AgentNotificationCategory(status: .done) == .done)
+        #expect(AgentNotificationCategory(status: .blocked) == nil)
     }
 
-    @Test(arguments: ["working", "idle", "error", "unknown", "paused"])
+    @Test(arguments: ["working", "idle", "error", "unknown", "paused", "blocked"])
     func everyOtherStatusGetsNoCategory(rawValue: String) {
         #expect(AgentNotificationCategory(status: AgentStatus(rawValue: rawValue)) == nil)
     }
 
-    @Test func blockedOffersApproveAndDenyAndDoneOffersReply() {
-        #expect(AgentNotificationCategory.blocked.actions == [.approve, .deny])
+    @Test func doneOffersReplyOnly() {
         #expect(AgentNotificationCategory.done.actions == [.reply])
     }
 
-    @Test func registersOneCategoryPerKindWithItsActions() throws {
+    @Test func registersTheDoneCategoryWithItsAction() throws {
         let categories = AgentNotificationCategory.registered()
-        let byID = Dictionary(uniqueKeysWithValues: categories.map { ($0.identifier, $0) })
 
-        #expect(Set(byID.keys) == Set(AgentNotificationCategory.allCases.map(\.rawValue)))
-        let blocked = try #require(byID[AgentNotificationCategory.blocked.rawValue])
-        let done = try #require(byID[AgentNotificationCategory.done.rawValue])
-        #expect(blocked.actions.map(\.identifier) == [
-            AgentNotificationAction.approve.rawValue, AgentNotificationAction.deny.rawValue,
-        ])
+        #expect(categories.map(\.identifier) == [AgentNotificationCategory.done.rawValue])
+        let done = try #require(categories.first)
         #expect(done.actions.map(\.identifier) == [AgentNotificationAction.reply.rawValue])
     }
 
-    @Test func everyActionAsksForUnlockAndOpensTheApp() {
-        for category in AgentNotificationCategory.registered() {
-            for action in category.actions {
-                #expect(action.options.contains(.authenticationRequired), "\(action.identifier)")
-                #expect(action.options.contains(.foreground), "\(action.identifier)")
-                #expect(!action.title.isEmpty, "\(action.identifier)")
-            }
-        }
+    @Test func replyAsksForUnlockOpensTheAppAndTakesText() throws {
+        let done = try #require(AgentNotificationCategory.registered().first)
+        let reply = try #require(done.actions.first)
+
+        #expect(reply is UNTextInputNotificationAction)
+        #expect(reply.options.contains(.authenticationRequired))
+        #expect(reply.options.contains(.foreground))
+        #expect(!reply.title.isEmpty)
     }
 
-    @Test func replyTakesText() throws {
-        let done = try #require(
-            AgentNotificationCategory.registered().first { $0.identifier == AgentNotificationCategory.done.rawValue })
-        #expect(done.actions.first is UNTextInputNotificationAction)
+    @Test func theActionIdentifierIsDistinctFromTheSystemOnes() {
+        let identifier = AgentNotificationAction.reply.rawValue
+
+        #expect(identifier != UNNotificationDefaultActionIdentifier)
+        #expect(identifier != UNNotificationDismissActionIdentifier)
     }
 
-    @Test func actionIdentifiersAreDistinctFromTheSystemOnes() {
-        let identifiers = [
-            AgentNotificationAction.approve.rawValue, AgentNotificationAction.deny.rawValue,
-            AgentNotificationAction.reply.rawValue,
-        ]
-        #expect(Set(identifiers).count == 3)
-        #expect(!identifiers.contains(UNNotificationDefaultActionIdentifier))
-        #expect(!identifiers.contains(UNNotificationDismissActionIdentifier))
-    }
-
-    @Test(arguments: [
-        UNNotificationDefaultActionIdentifier,
-        AgentNotificationAction.approve.rawValue,
-        AgentNotificationAction.deny.rawValue,
-    ])
-    func aTapApproveOrDenyOpensTheAgent(identifier: String) {
-        let response = AgentNotificationResponse(actionIdentifier: identifier, userText: nil)
+    @Test func aTapOpensTheAgent() {
+        let response = AgentNotificationResponse(
+            actionIdentifier: UNNotificationDefaultActionIdentifier, userText: nil)
 
         #expect(response == .open)
         #expect(response.opensAgent)
         #expect(response.replyDraft == nil)
-    }
-
-    @Test func approveAndDenyIgnoreAnyTextTheyCarry() {
-        let response = AgentNotificationResponse(
-            actionIdentifier: AgentNotificationAction.approve.rawValue, userText: "yes")
-
-        #expect(response == .open)
     }
 
     @Test func aReplyOpensTheAgentWithItsTextAsTheDraft() {
@@ -106,7 +80,10 @@ struct AgentNotificationActionsTests {
     }
 
     @Test func dismissalAndUnknownActionsRouteNowhere() {
-        for identifier in [UNNotificationDismissActionIdentifier, "dev.bybee.heeler.something-else", ""] {
+        for identifier in [
+            UNNotificationDismissActionIdentifier, "dev.bybee.heeler.alert.approve",
+            "dev.bybee.heeler.alert.deny", "dev.bybee.heeler.something-else", "",
+        ] {
             let response = AgentNotificationResponse(actionIdentifier: identifier, userText: "text")
 
             #expect(response == .ignored, "\(identifier)")
