@@ -78,6 +78,7 @@ package protocol ConsoleHostProjection: AnyObject, Sendable {
     func handleNetworkPathChange() async
     func suspend() async
     func pauseHealthChecks() async
+    func releaseParkedConnection() async
     func retry() async
     func cancelConnecting() async
     func end()
@@ -333,6 +334,8 @@ extension ConsoleHostProjection {
     package var agentDetectionRevision: UInt64 { 0 }
 
     package func pauseHealthChecks() async {}
+
+    package func releaseParkedConnection() async {}
 
     package func availableTemplates() async throws -> [AgentTemplate] { [] }
 

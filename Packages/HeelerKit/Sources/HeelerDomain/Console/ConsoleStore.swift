@@ -1212,6 +1212,12 @@ package final class ConsoleStore {
         Task { @MainActor [weak self] in
             await self?.terminalBudget.evictAllIdle()
         }
+        let projections = hostStates.values.map(\.projection)
+        Task { @MainActor in
+            for projection in projections {
+                await projection.releaseParkedConnection()
+            }
+        }
     }
 
     /// Chains `transition` behind the previously enqueued one and waits for
@@ -7421,6 +7427,24 @@ extension ConsoleStore {
         }
     }
 
+    nonisolated package static func connectionStamp(
+        for transport: any Transport,
+        on host: Host,
+        overlays: any OverlayRouteResolver,
+        path: NetworkPathChanges.Signature?
+    ) async -> ConnectionStamp {
+        let overlayNetworkID = transport.routeID.flatMap { routeID in
+            host.routes.first { $0.id == routeID }?.overlayNetworkID
+        }
+        let overlayEpoch: UInt64?
+        if let overlayNetworkID {
+            overlayEpoch = await overlays.connectionEpoch(for: overlayNetworkID)
+        } else {
+            overlayEpoch = nil
+        }
+        return ConnectionStamp(path: path, overlayEpoch: overlayEpoch)
+    }
+
     /// The production session factory: SSH transports built from the Host
     /// catalog's credentials. TOFU is restricted to already-trusted
     /// fingerprints; the Console never prompts.
@@ -7431,11 +7455,20 @@ extension ConsoleStore {
         overlays: any OverlayRouteResolver = OverlayRouteDefaults.current()
     ) -> @Sendable (Host, [EventSubscription]) -> EventsSession {
         { host, subscriptions in
-            EventsSession(subscriptions: subscriptions) {
-                try await connector.connect(
-                    settings: consoleSettings(
-                        for: host, knownHosts: knownHosts, credentials: credentials, overlays: overlays))
-            }
+            EventsSession(
+                subscriptions: subscriptions,
+                connect: {
+                    try await connector.connect(
+                        settings: consoleSettings(
+                            for: host, knownHosts: knownHosts, credentials: credentials, overlays: overlays))
+                },
+                parkedConnection: ParkedConnectionPolicy { transport in
+                    await ConsoleStore.connectionStamp(
+                        for: transport,
+                        on: host,
+                        overlays: overlays,
+                        path: await NetworkPathChanges.freshSignature())
+                })
         }
     }
 
