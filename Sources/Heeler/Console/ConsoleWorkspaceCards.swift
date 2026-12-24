@@ -248,22 +248,18 @@ struct ConsoleWorkspaceCardHeader: View {
     var stashCount = 0
     var onStash: (() -> Void)?
     var iconColumn = CardIconWidth()
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    /// At the smallest accessibility text size the name needs every point of
-    /// its row, so the Stash button sits under the collapse button,
-    /// right-aligned, and the cards come out a row shorter than with a row of
-    /// its own. From the second size the button is wider than the collapse
-    /// button and would take the name's width, so it keeps its own row.
-    static func stashSitsUnderFoldButton(_ size: DynamicTypeSize) -> Bool {
-        size == .accessibility1
-    }
-
+    /// Where the Stash button goes follows the Workspace name. It sits beside
+    /// the collapse button while the whole name fits there. When it would
+    /// not, the button moves under the collapse button, right-aligned: the
+    /// name keeps its width and the card grows less than with a row of its
+    /// own. When the name does not fit even then (the button is wider than
+    /// the collapse button), the button takes its own row.
     var body: some View {
-        if dynamicTypeSize.isAccessibilitySize, stashCount > 0, let onStash {
-            if Self.stashSitsUnderFoldButton(dynamicTypeSize) {
-                headerRow(showsInlineStash: false, stashBelowFold: onStash)
-            } else {
+        if stashCount > 0, let onStash {
+            ViewThatFits(in: .horizontal) {
+                headerRow(showsInlineStash: true, subtitleSetsWidth: false)
+                headerRow(showsInlineStash: false, stashBelowFold: onStash, subtitleSetsWidth: false)
                 VStack(alignment: .leading, spacing: 0) {
                     headerRow(showsInlineStash: false)
                     StashPill(count: stashCount, action: onStash)
@@ -272,11 +268,18 @@ struct ConsoleWorkspaceCardHeader: View {
                 }
             }
         } else {
-            headerRow(showsInlineStash: stashCount > 0 && onStash != nil)
+            headerRow(showsInlineStash: false)
         }
     }
 
-    private func headerRow(showsInlineStash: Bool, stashBelowFold: (() -> Void)? = nil) -> some View {
+    /// `subtitleSetsWidth: false` keeps the subtitle, which truncates on
+    /// purpose, out of the width a layout asks for, so `ViewThatFits` above
+    /// decides by the name alone.
+    private func headerRow(
+        showsInlineStash: Bool,
+        stashBelowFold: (() -> Void)? = nil,
+        subtitleSetsWidth: Bool = true
+    ) -> some View {
         let compactSubtitle = Self.abbreviatedSubtitle(subtitle)
         return HStack(alignment: .top, spacing: 8) {
             Button(action: onToggle) {
@@ -295,21 +298,28 @@ struct ConsoleWorkspaceCardHeader: View {
                                     .accessibilityHidden(true)
                             }
                         }
-                        if compactSubtitle != subtitle {
-                            ViewThatFits(in: .horizontal) {
-                                Text(verbatim: subtitle)
-                                    .fixedSize()
-                                Text(verbatim: compactSubtitle)
-                                    .truncationMode(.middle)
-                            }
-                            .font(.caption)
-                            .foregroundStyle(Color.secondary)
-                        } else {
-                            Text(verbatim: subtitle)
+                        Group {
+                            if compactSubtitle != subtitle {
+                                ViewThatFits(in: .horizontal) {
+                                    Text(verbatim: subtitle)
+                                        .fixedSize()
+                                    Text(verbatim: compactSubtitle)
+                                        .truncationMode(.middle)
+                                }
                                 .font(.caption)
                                 .foregroundStyle(Color.secondary)
-                                .truncationMode(.middle)
+                            } else {
+                                Text(verbatim: subtitle)
+                                    .font(.caption)
+                                    .foregroundStyle(Color.secondary)
+                                    .truncationMode(.middle)
+                            }
                         }
+                        .frame(
+                            minWidth: subtitleSetsWidth ? nil : 0,
+                            idealWidth: subtitleSetsWidth ? nil : 0,
+                            maxWidth: subtitleSetsWidth ? nil : .infinity,
+                            alignment: .leading)
                     }
                     Spacer(minLength: 0)
                 }
