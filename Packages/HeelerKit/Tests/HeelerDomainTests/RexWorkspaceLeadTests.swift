@@ -391,7 +391,7 @@ struct RexWorkspaceLeadTests {
         let rig = await rig(world, table: table)
         defer { rig.projection.end() }
         try await ready(rig)
-        try await waitUntil("the read") { await table.requests.count == 1 }
+        try await waitUntil("both processes read") { await readPIDs(table).count >= 2 }
         #expect(helperLead(rig) == .listedBefore)
 
         await relabelHelperWindow(world, rig, to: Self.marker(Self.leadID))
@@ -410,7 +410,7 @@ struct RexWorkspaceLeadTests {
         let rig = await rig(Self.world(helperLabel: "└ task", helperWindow: label), table: table)
         defer { rig.projection.end() }
         try await ready(rig)
-        try await waitUntil("the read of both agents") { await table.requests.count == 1 }
+        try await waitUntil("both processes read") { await readPIDs(table).count >= 2 }
         try await settle(rig, title: "after")
 
         #expect(helperLead(rig) == .listedBefore)
