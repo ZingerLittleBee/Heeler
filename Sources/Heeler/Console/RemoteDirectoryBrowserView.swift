@@ -248,15 +248,6 @@ struct RemoteDirectoryBrowserView: View {
                     .accessibilityAddTraits(.isToggle)
                     .accessibilityIdentifier("directory-browser-hide-dot-folders")
                 }
-                if offersNewFolder {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("New Folder", systemImage: "folder.badge.plus") {
-                            showsNewFolder = true
-                        }
-                        .disabled(browser.currentPath == nil || browser.isLoading)
-                        .accessibilityIdentifier("directory-browser-new-folder")
-                    }
-                }
                 // A view option, so it does not share Select's glass.
                 if #available(iOS 26.0, *) {
                     ToolbarSpacer(.fixed, placement: .topBarTrailing)
@@ -414,6 +405,21 @@ struct RemoteDirectoryBrowserView: View {
                 .accessibilityValue(isSaved ? "On" : "Off")
                 .accessibilityAddTraits(.isToggle)
                 .accessibilityIdentifier("directory-browser-save")
+            }
+
+            if offersNewFolder {
+                Button {
+                    showsNewFolder = true
+                } label: {
+                    Image(systemName: "folder.badge.plus")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(Color.accentColor)
+                .accessibilityLabel("New Folder")
+                .accessibilityIdentifier("directory-browser-new-folder")
+                .disabled(browser.currentPath == nil || browser.isLoading)
             }
 
             Button(action: browser.goBack) {
