@@ -11,6 +11,7 @@ import Observation
 package final class RemoteDirectoryBrowser: Identifiable {
     package typealias ResolveHome = () async throws -> String
     package typealias ListDirectories = (String) async throws -> RemoteDirectoryListing
+    package typealias MakeDirectory = (String) async throws -> Void
 
     /// The last successfully listed path; nil until the home probe answers.
     package private(set) var currentPath: String?
@@ -32,6 +33,7 @@ package final class RemoteDirectoryBrowser: Identifiable {
     private let initialPath: String?
     private let resolveHome: ResolveHome
     private let list: ListDirectories
+    private let makeDirectory: MakeDirectory?
     private var loadTask: Task<Void, Never>?
     private var requestedPath: String?
     private var requestedFallbackToHome = false
@@ -54,11 +56,41 @@ package final class RemoteDirectoryBrowser: Identifiable {
     package init(
         initialPath: String? = nil,
         resolveHome: @escaping ResolveHome,
-        list: @escaping ListDirectories
+        list: @escaping ListDirectories,
+        makeDirectory: MakeDirectory? = nil
     ) {
         self.initialPath = initialPath.flatMap { RemoteHostPath.isAbsolute($0) ? $0 : nil }
         self.resolveHome = resolveHome
         self.list = list
+        self.makeDirectory = makeDirectory
+    }
+
+    package var canCreateFolder: Bool { makeDirectory != nil }
+
+    package func createFolder(named rawName: String) async -> String? {
+        guard let currentPath else { return String(localized: "Open a folder first.") }
+        guard let makeDirectory else { return String(localized: "This Host cannot create folders.") }
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let problem = Self.folderNameProblem(name) { return problem }
+        do {
+            let path = Self.childPath(currentPath, name: name)
+            try await makeDirectory(path)
+            listings[path] = nil
+            load(path: path)
+            return nil
+        } catch is CancellationError {
+            return nil
+        } catch {
+            return Self.creationMessage(for: error)
+        }
+    }
+
+    package static func folderNameProblem(_ name: String) -> String? {
+        if name.isEmpty { return String(localized: "Enter a folder name.") }
+        if name == "." || name == ".." || name.contains("/") || name.contains("\\") {
+            return String(localized: "A folder name can’t be “.”, “..”, or contain a slash.")
+        }
+        return nil
     }
 
     /// The current listing narrowed by the filter, in server order. Hiding
@@ -242,6 +274,21 @@ package final class RemoteDirectoryBrowser: Identifiable {
         default:
             return true
         }
+    }
+
+    private static func creationMessage(for error: any Error) -> String {
+        if case TransportError.hostFeatureUnavailable(feature: "SFTP") = error {
+            return String(
+                localized: "This Host's SSH server offers no SFTP, which creating a folder needs. Install or turn on SFTP on the Host, then try again.")
+        }
+        if case TransportError.invalidDirectoryPath = error {
+            return String(
+                localized: "Couldn't create the folder here. A file with that name may already exist.")
+        }
+        if let transportError = error as? TransportError {
+            return transportError.presentation.message
+        }
+        return String(localized: "Couldn't create the folder: \(String(describing: error))")
     }
 
     private static func message(for error: any Error) -> String {

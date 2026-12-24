@@ -7954,6 +7954,28 @@
         }
       }
     },
+    "A folder name can’t be “.”, “..”, or contain a slash." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フォルダ名に「.」「..」は使えず、スラッシュも含められません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件夹名称不能是“.”、“..”，也不能包含斜杠。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "資料夾名稱不能是「.」、「..」，也不能包含斜線。"
+          }
+        }
+      }
+    },
     "A fresh checkout of %@ on a new branch that starts from %@." : {
       "localizations" : {
         "en" : {
@@ -25084,6 +25106,50 @@
         }
       }
     },
+    "Couldn't create the folder here. A file with that name may already exist." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ここにフォルダを作成できませんでした。同じ名前のファイルがすでに存在する可能性があります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法在此处创建文件夹。可能已存在同名文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法在此處建立資料夾。可能已存在同名檔案。"
+          }
+        }
+      }
+    },
+    "Couldn't create the folder: %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フォルダを作成できませんでした: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法创建文件夹：%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法建立資料夾：%@"
+          }
+        }
+      }
+    },
     "Couldn't fit to this screen" : {
       "localizations" : {
         "zh-Hans" : {
@@ -25467,6 +25533,28 @@
     },
     "Courier New" : {
       "shouldTranslate" : false
+    },
+    "Create" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "作成"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "创建"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "建立"
+          }
+        }
+      }
     },
     "Create a Merge Commit" : {
       "localizations" : {
@@ -29762,6 +29850,28 @@
         }
       }
     },
+    "Enter a folder name." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フォルダ名を入力してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入文件夹名称。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請輸入資料夾名稱。"
+          }
+        }
+      }
+    },
     "Enter a name for each variable." : {
       "localizations" : {
         "ja" : {
@@ -32942,6 +33052,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "收合已完成的輪次"
+          }
+        }
+      }
+    },
+    "Folder Name" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フォルダ名"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件夹名称"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "資料夾名稱"
           }
         }
       }
@@ -50514,6 +50646,28 @@
         }
       }
     },
+    "New Folder" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新規フォルダ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建文件夹"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增資料夾"
+          }
+        }
+      }
+    },
     "New Host" : {
       "localizations" : {
         "ja" : {
@@ -56723,6 +56877,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開啟 Claude Code、Codex 或 Antigravity CLI Agent 的對話檢視。"
+          }
+        }
+      }
+    },
+    "Open a folder first." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先にフォルダを開いてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先打开一个文件夹。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先開啟資料夾。"
           }
         }
       }
@@ -91431,6 +91607,28 @@
         }
       }
     },
+    "This Host cannot create folders." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このホストではフォルダを作成できません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此主机无法创建文件夹。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此主機無法建立資料夾。"
+          }
+        }
+      }
+    },
     "This Host cannot list remote directories." : {
       "localizations" : {
         "ja" : {
@@ -91896,6 +92094,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此主機的 SSH 伺服器未提供 SFTP，而瀏覽資料夾需要它。請在主機上安裝或開啟 SFTP，然後重試。"
+          }
+        }
+      }
+    },
+    "This Host's SSH server offers no SFTP, which creating a folder needs. Install or turn on SFTP on the Host, then try again." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このホストの SSH サーバーは SFTP を提供していないため、フォルダを作成できません。ホストで SFTP をインストールまたは有効にしてから、もう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此主机的 SSH 服务器未提供 SFTP，创建文件夹需要它。请在此主机上安装或启用 SFTP，然后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此主機的 SSH 伺服器未提供 SFTP，建立資料夾需要它。請在此主機上安裝或啟用 SFTP，然後再試一次。"
           }
         }
       }
