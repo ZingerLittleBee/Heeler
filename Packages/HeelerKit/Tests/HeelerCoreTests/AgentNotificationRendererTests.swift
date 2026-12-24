@@ -247,6 +247,82 @@ struct AgentNotificationRendererTests {
         #expect(content.sound == .default)
     }
 
+    @Test func blockedContentCarriesTheBlockedCategory() throws {
+        let vector = try Self.vector(named: "blocked agent with a project and a task title")
+        let record = try Self.record(forVector: vector, named: "mac-studio")
+
+        let content = AgentNotificationRenderer.content(
+            rewriting: Self.relayWrap(envelope: vector.envelope), keys: [record])
+
+        #expect(content.categoryIdentifier == AgentNotificationCategory.blocked.rawValue)
+    }
+
+    @Test func doneContentCarriesTheDoneCategory() throws {
+        let vector = try Self.vector(named: "done codex agent under a second key")
+        let record = try Self.record(forVector: vector, named: "vps-1")
+
+        let content = AgentNotificationRenderer.content(
+            rewriting: Self.relayWrap(envelope: vector.envelope), keys: [record])
+
+        #expect(content.categoryIdentifier == AgentNotificationCategory.done.rawValue)
+    }
+
+    @Test func detailedContentKeepsTheCategory() throws {
+        let vector = try Self.vector(named: "done agent with a tab label and launch directory (#428)")
+        let record = try Self.record(forVector: vector, named: "mac-studio")
+
+        let content = AgentNotificationRenderer.content(
+            rewriting: Self.relayWrap(envelope: vector.envelope), keys: [record],
+            detailed: { $0 == record.hostID })
+
+        #expect(content.categoryIdentifier == AgentNotificationCategory.done.rawValue)
+    }
+
+    @Test(arguments: [
+        "unrecognized status string passes through leniently",
+        "error agent on a herdr-core Terminal, sent under the Blocked trigger",
+    ])
+    func otherStatusesCarryNoCategory(name: String) throws {
+        let vector = try Self.vector(named: name)
+        let record = try Self.record(forVector: vector, named: "box")
+
+        let content = AgentNotificationRenderer.content(
+            rewriting: Self.relayWrap(envelope: vector.envelope), keys: [record])
+
+        #expect(content.categoryIdentifier == "", "\(name)")
+    }
+
+    @Test func undecryptableContentCarriesNoCategory() throws {
+        let wrapped = try #require(
+            Self.relayWrap(envelope: "garbage").mutableCopy() as? UNMutableNotificationContent)
+        wrapped.categoryIdentifier = AgentNotificationCategory.blocked.rawValue
+
+        let content = AgentNotificationRenderer.content(rewriting: wrapped, keys: [])
+
+        #expect(content.categoryIdentifier == "")
+    }
+
+    @Test func aWrongKeyNeverEarnsAnActionCategory() throws {
+        let blocked = try Self.vector(named: "blocked claude agent")
+        let other = try Self.vector(named: "done codex agent under a second key")
+        let records = [try Self.record(forVector: other, named: "vps-1")]
+
+        #expect(AgentNotificationRenderer.category(userInfo: ["envelope": blocked.envelope], keys: records) == nil)
+        #expect(AgentNotificationRenderer.category(userInfo: ["envelope": blocked.envelope], keys: []) == nil)
+    }
+
+    @Test func theCategoryFollowsTheDecryptedStatus() throws {
+        let blocked = try Self.vector(named: "blocked claude agent")
+        let done = try Self.vector(named: "done codex agent under a second key")
+        let records = [
+            try Self.record(forVector: blocked, named: "mac-studio"),
+            try Self.record(forVector: done, named: "vps-1"),
+        ]
+
+        #expect(AgentNotificationRenderer.category(userInfo: ["envelope": blocked.envelope], keys: records) == .blocked)
+        #expect(AgentNotificationRenderer.category(userInfo: ["envelope": done.envelope], keys: records) == .done)
+    }
+
     // MARK: Detailed alerts (#428)
 
     /// Off is the default: the same push renders exactly the #260 wording.

@@ -214,6 +214,70 @@ struct ConsoleProjectionInputTests {
     }
 }
 
+@MainActor
+@Suite(.timeLimit(.minutes(1)))
+struct KeptReplyDraftTests {
+    @Test func aReplyKeptBeforeTheComposerOpensIsItsDraft() {
+        let rig = makeRig(offersSend: true)
+        defer { rig.store.setHosts([]) }
+
+        rig.store.keepReplyDraft("looks good, ship it", for: rig.agent.id)
+
+        #expect(rig.store.composerSession(for: rig.agent).composer.draft == "looks good, ship it")
+    }
+
+    @Test func aReplyKeptWhileTheComposerIsOpenJoinsItsDraft() {
+        let rig = makeRig(offersSend: true)
+        defer { rig.store.setHosts([]) }
+        let composer = rig.store.composerSession(for: rig.agent).composer
+        composer.replaceDraft(with: "first thought")
+
+        rig.store.keepReplyDraft("second thought", for: rig.agent.id)
+
+        #expect(composer.draft == "first thought\n\nsecond thought")
+    }
+
+    @Test func twoRepliesKeptBeforeTheComposerOpensBothSurvive() {
+        let rig = makeRig(offersSend: true)
+        defer { rig.store.setHosts([]) }
+
+        rig.store.keepReplyDraft("one", for: rig.agent.id)
+        rig.store.keepReplyDraft("two", for: rig.agent.id)
+
+        #expect(rig.store.composerSession(for: rig.agent).composer.draft == "one\n\ntwo")
+    }
+
+    @Test func aBlankReplyKeepsNothing() {
+        let rig = makeRig(offersSend: true)
+        defer { rig.store.setHosts([]) }
+
+        rig.store.keepReplyDraft("  \n ", for: rig.agent.id)
+
+        #expect(rig.store.composerSession(for: rig.agent).composer.draft == "")
+    }
+
+    @Test func aKeptReplyIsNeverSent() async {
+        let rig = makeRig(offersSend: true)
+        defer { rig.store.setHosts([]) }
+
+        rig.store.keepReplyDraft("ship it", for: rig.agent.id)
+        _ = rig.store.composerSession(for: rig.agent)
+
+        #expect(rig.projection.sent.isEmpty)
+        #expect(rig.projection.prompted.isEmpty)
+    }
+
+    @Test func aReplyForAnotherAgentStaysWithThatAgent() {
+        let rig = makeRig(offersSend: true)
+        defer { rig.store.setHosts([]) }
+        let other = ConsoleAgent.ID(hostID: rig.host.id, paneID: "w1:p2")
+
+        rig.store.keepReplyDraft("for the other one", for: other)
+
+        #expect(rig.store.composerSession(for: rig.agent).composer.draft == "")
+    }
+}
+
 // MARK: - Rig
 
 @MainActor

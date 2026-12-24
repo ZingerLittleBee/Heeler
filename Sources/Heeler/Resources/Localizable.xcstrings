@@ -66952,6 +66952,52 @@
         }
       }
     },
+    "Reply" : {
+      "comment" : "Notification action on a Done alert, and the button that confirms its typed text",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返信"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回复"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回覆"
+          }
+        }
+      }
+    },
+    "Reply to the Agent" : {
+      "comment" : "Placeholder in the Reply field of a Done notification",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントに返信"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回复 Agent"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回覆 Agent"
+          }
+        }
+      }
+    },
     "Report" : {
       "comment" : "VoiceOver: a message in the Swarm's messages is a member's report.",
       "localizations" : {

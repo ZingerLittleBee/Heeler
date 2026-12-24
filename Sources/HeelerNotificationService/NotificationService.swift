@@ -24,6 +24,7 @@ final class NotificationService: UNNotificationServiceExtension {
     override func serviceExtensionTimeWillExpire() {}
 
     private static func rewritten(_ content: UNNotificationContent) -> UNNotificationContent {
+        UNUserNotificationCenter.current().setNotificationCategories(AgentNotificationCategory.registered())
         let records = (try? NotificationKeyStore().allRecords()) ?? []
         let preferences = AgentNotificationDetailPreferences()
         return AgentNotificationRenderer.content(

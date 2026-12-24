@@ -2082,6 +2082,14 @@ package final class ConsoleStore {
         return session
     }
 
+    package func keepReplyDraft(_ text: String, for agentID: ConsoleAgent.ID) {
+        if let session = composerSessions[agentID] {
+            session.composer.recoverUnsentAnswer(text)
+        } else {
+            unsentText.text(of: agentID).appendToDraft(text)
+        }
+    }
+
     package func sendAntigravitySettingCommand(
         _ command: String, for agent: ConsoleAgent, keepingTo corePin: TerminalCorePin,
         verifying: ComposerWriteVerification
