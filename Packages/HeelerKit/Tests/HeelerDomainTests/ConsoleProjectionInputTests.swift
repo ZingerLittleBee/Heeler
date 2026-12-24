@@ -267,6 +267,44 @@ struct KeptReplyDraftTests {
         #expect(rig.projection.prompted.isEmpty)
     }
 
+    @Test func aReplyKeptInCommandModeLeavesCommandModeAndShowsTheReply() {
+        let rig = makeRig(offersSend: true)
+        defer { rig.store.setHosts([]) }
+        let composer = rig.store.composerSession(for: rig.agent).composer
+        composer.replaceDraft(with: "chat words")
+        composer.setCommandMode(true)
+        #expect(composer.isCommandMode)
+
+        rig.store.keepReplyDraft("ship it", for: rig.agent.id)
+
+        #expect(!composer.isCommandMode)
+        #expect(composer.draft == "chat words\n\nship it")
+    }
+
+    @Test func aReplyKeptBeforeTheComposerOpensJoinsTheSessionDraftAlreadyKept() {
+        let unsent = UnsentTextStore(file: nil)
+        let rig = makeRig(offersSend: true, unsent: unsent)
+        defer { rig.store.setHosts([]) }
+        let kept = unsent.text(of: rig.agent.id)
+        kept.keepDrafts(["s1": UnsentTextStore.Kept(text: "unsent before")])
+
+        rig.store.keepReplyDraft("ship it", for: rig.agent.id)
+
+        let drafts = kept.drafts()
+        #expect(drafts["s1"]?.text == "unsent before\n\nship it")
+        #expect(drafts[nil] == nil)
+    }
+
+    @Test func aReplyKeptBeforeTheComposerOpensWithNoSessionDraftIsTheDefaultDraft() {
+        let unsent = UnsentTextStore(file: nil)
+        let rig = makeRig(offersSend: true, unsent: unsent)
+        defer { rig.store.setHosts([]) }
+
+        rig.store.keepReplyDraft("ship it", for: rig.agent.id)
+
+        #expect(unsent.text(of: rig.agent.id).drafts()[nil]?.text == "ship it")
+    }
+
     @Test func aReplyForAnotherAgentStaysWithThatAgent() {
         let rig = makeRig(offersSend: true)
         defer { rig.store.setHosts([]) }
@@ -298,7 +336,7 @@ private final class InstalledProjection {
 @MainActor
 private func makeRig(
     offersSend: Bool, kind: String = "shell", stop: ScriptedInputProjection.Stop = .none,
-    offersChatTyping: Bool = false
+    offersChatTyping: Bool = false, unsent: UnsentTextStore? = nil
 ) -> InputRig {
     let host = Host.fixture()
     let projection = ScriptedInputProjection(
@@ -315,7 +353,8 @@ private func makeRig(
         makeProjection: { host in
             installed.current.host = host
             return installed.current
-        })
+        },
+        unsentText: unsent ?? UnsentTextStore())
     store.setHosts([host])
     return InputRig(
         store: store, host: host, agent: agent, projection: projection, installed: installed)
