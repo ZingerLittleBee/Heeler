@@ -14,15 +14,19 @@ struct ChatImageThumbnail: View {
     private static let cornerRadius: CGFloat = 8
 
     let path: String
+    var caption: String?
     let thumbnails: ChatImageThumbnails?
+    var height: CGFloat = Self.height
+    var maximumWidth: CGFloat = Self.maximumWidth
+    var fillsWidth = true
     /// Opens the sheet, with the picture shown so far.
     let open: (UIImage?) -> Void
 
     var body: some View {
         content
-            .frame(maxWidth: Self.maximumWidth, alignment: .leading)
-            .frame(height: Self.height, alignment: .topLeading)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: maximumWidth, alignment: .leading)
+            .frame(width: fillsWidth ? nil : pictureWidth, height: height, alignment: .topLeading)
+            .frame(maxWidth: fillsWidth ? .infinity : nil, alignment: .leading)
             .onAppear { thumbnails?.appear(path) }
             .onDisappear { thumbnails?.disappear(path) }
             .onChange(of: path) { old, new in
@@ -31,8 +35,15 @@ struct ChatImageThumbnail: View {
             }
     }
 
+    private var pictureWidth: CGFloat {
+        guard case .loaded(let image) = thumbnails?.phase(of: path), image.size.height > 0 else {
+            return min(Self.placeholderWidth, maximumWidth)
+        }
+        return min(height * image.size.width / image.size.height, maximumWidth)
+    }
+
     private var name: String {
-        RemoteHostPath.lastComponent(of: path)
+        caption ?? RemoteHostPath.lastComponent(of: path)
     }
 
     @ViewBuilder

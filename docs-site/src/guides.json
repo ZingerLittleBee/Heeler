@@ -13,7 +13,7 @@
         "en": "Backends",
         "zh": "后端配置"
       },
-      "guides": ["herdr-core", "tmux", "rex", "windows-setup"]
+      "guides": ["herdr-tui", "herdr-core", "tmux", "rex", "windows-setup"]
     },
     {
       "title": {
@@ -27,7 +27,7 @@
         "en": "Daily use",
         "zh": "日常使用"
       },
-      "guides": ["chat", "chat-troubleshooting", "notifications", "voice-input", "usage", "updates", "selinux"]
+      "guides": ["agents-and-terminals", "chat", "chat-troubleshooting", "notifications", "voice-input", "usage", "updates", "selinux"]
     }
   ],
   "sidebarTitles": {
@@ -42,6 +42,7 @@
       "cloudflare-tunnel": "Cloudflare Tunnel",
       "vps-jump-host-setup": "Set up a Jump Host",
       "vps-jump-host": "Jump Host in depth",
+      "herdr-tui": "Herdr TUI",
       "herdr-core": "Herdr Core",
       "tmux": "Tmux",
       "rex": "Rex",
@@ -49,6 +50,7 @@
       "host-routes": "Multiple routes",
       "windows-setup": "Windows setup",
       "selinux": "Fedora/RHEL SELinux",
+      "agents-and-terminals": "Agents and Terminals",
       "chat": "Chat with an Agent",
       "chat-troubleshooting": "Troubleshooting",
       "notifications": "Agent Notifications",
@@ -66,6 +68,7 @@
       "cloudflare-tunnel": "Cloudflare Tunnel",
       "vps-jump-host-setup": "配置 Jump Host",
       "vps-jump-host": "Jump Host 详解",
+      "herdr-tui": "Herdr TUI",
       "herdr-core": "Herdr Core",
       "tmux": "Tmux",
       "rex": "Rex",
@@ -73,6 +76,7 @@
       "host-routes": "多条路由",
       "windows-setup": "Windows 配置",
       "selinux": "SELinux（Fedora/RHEL）",
+      "agents-and-terminals": "Agents 与 Terminals",
       "chat": "在 Chat 中使用 Agent",
       "chat-troubleshooting": "疑难排解",
       "notifications": "Agent 通知",
@@ -102,6 +106,10 @@
         "seoTitle": "SSH to a Mac from iPhone via Cloudflare Tunnel",
         "seoDescription": "Reach your Mac over SSH through Cloudflare Tunnel with no open port. The Cloudflare One Agent app on iPhone carries the connection, or a VPS runs cloudflared."
       },
+      "herdr-tui": {
+        "seoTitle": "Herdr TUI on iPhone and iPad: Connect over SSH",
+        "seoDescription": "Connect Heeler over SSH to Herdr TUI on macOS, Linux or Windows. Add the Heeler plugin for QR pairing, notifications and Usage, and set up native Chat."
+      },
       "herdr-core": {
         "seoTitle": "Herdr Core & Herdr Desktop on iPhone and iPad",
         "seoDescription": "Use the Herdr desktop app or Herdr Core on macOS, Linux or Windows from iPhone or iPad, with Chat. The Host Helper adds notifications and Usage on macOS/Linux."
@@ -117,6 +125,10 @@
       "windows-setup": {
         "seoTitle": "Windows 11 Setup: OpenSSH and Native Herdr TUI",
         "seoDescription": "Set up OpenSSH, the firewall and native Herdr TUI auto-start on Windows 11 for live Agents, terminals and Chat in Heeler. Windows Hosts are added by hand."
+      },
+      "agents-and-terminals": {
+        "seoTitle": "Manage Claude Code & Codex Agents on iPhone and iPad",
+        "seoDescription": "Group, filter, search and pin Claude Code, Codex and other coding Agents and terminals in Heeler, preview every screen in Overview, and pick an iPad layout."
       },
       "chat": {
         "seoTitle": "Claude Code & Codex Chat on iPhone and iPad",
@@ -164,6 +176,10 @@
         "seoTitle": "Cloudflare Tunnel：iPhone 连接 Mac",
         "seoDescription": "通过 Cloudflare Tunnel 用 SSH 连接 Mac，路由器无需开放端口：由手机上的 Cloudflare One Agent 承载连接，或用一台 VPS 运行 cloudflared。"
       },
+      "herdr-tui": {
+        "seoTitle": "手机远程控制 Herdr TUI：通过 SSH 连接",
+        "seoDescription": "通过 SSH 把 Heeler 连接到 macOS、Linux 或 Windows 上的 Herdr TUI。装上 Heeler 插件即可扫码配对、接收通知和查看用量，并配置原生 Chat。"
+      },
       "herdr-core": {
         "seoTitle": "手机远程控制 Herdr Core 与 Herdr 桌面端",
         "seoDescription": "通过 SSH 在 iPhone 和 iPad 上使用 macOS、Linux 或 Windows 上的 Herdr 桌面端或 Herdr Core，支持原生 Chat；通知和用量需要 macOS/Linux 上的 Host Helper。"
@@ -179,6 +195,10 @@
       "windows-setup": {
         "seoTitle": "Windows 11 配置 OpenSSH 与 Herdr TUI",
         "seoDescription": "在 Windows 11 上配置 OpenSSH、防火墙和原生 Herdr TUI 开机自启，在 Heeler 中使用实时 Agent、终端与 Chat；Windows 主机需手动添加，不支持扫码配对。"
+      },
+      "agents-and-terminals": {
+        "seoTitle": "手机管理 Claude Code、Codex Agent 与终端",
+        "seoDescription": "在 iPhone 和 iPad 上对 Claude Code、Codex 等 Agent 与终端列表分组、筛选、搜索和置顶，用 Overview 同时预览所有屏幕，并选择 iPad 的 Sidebar 或 Full Screen 布局。"
       },
       "chat": {
         "seoTitle": "手机用原生 Chat 操作 Claude Code、Codex",
@@ -213,6 +233,7 @@
     "cloudflare-tunnel": "Cloud",
     "vps-jump-host-setup": "ListChecks",
     "vps-jump-host": "ShieldCheck",
+    "herdr-tui": "PanelsTopLeft",
     "herdr-core": "Server",
     "tmux": "SquareTerminal",
     "rex": "Terminal",
@@ -220,6 +241,7 @@
     "host-routes": "Route",
     "windows-setup": "MonitorCog",
     "selinux": "ShieldAlert",
+    "agents-and-terminals": "LayoutList",
     "chat": "MessagesSquare",
     "chat-troubleshooting": "MessageSquareWarning",
     "notifications": "Bell",

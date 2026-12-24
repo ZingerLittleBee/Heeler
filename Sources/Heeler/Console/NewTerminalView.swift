@@ -26,6 +26,7 @@ struct NewTerminalView: View {
                         .workspaces(filteredHostIDs: [hostID])
                         .first { $0.workspaceID == workspaceID }?
                         .directory
+                        .map { console.launchDirectory(ofWorkspace: workspaceID, asked: $0, on: hostID) }
                 },
                 remoteHome: { try await console.remoteHomeDirectory(on: $0) },
                 create: { destination, hostID in
@@ -72,7 +73,8 @@ struct NewTerminalView: View {
                         onSelectDirectory: store.selectDirectory,
                         onSelectNewWorkspace: store.selectNewWorkspace,
                         makeBrowser: makeDirectoryBrowser,
-                        home: knownHome)
+                        home: knownHome,
+                        directory: { store.openingDirectory(ofWorkspace: $0.id) })
                     if store.target == .newWorkspace {
                         if store.offersWorkspaceName {
                             TextField("Workspace name (optional)", text: $store.newWorkspaceLabel)
@@ -165,6 +167,7 @@ struct NewTerminalView: View {
         return RemoteDirectoryBrowser(
             initialPath: store.initialBrowseDirectory,
             resolveHome: { try await console.remoteHomeDirectory(on: hostID) },
-            list: { try await console.listRemoteDirectories(at: $0, on: hostID) })
+            list: { try await console.listRemoteDirectories(at: $0, on: hostID) },
+            makeDirectory: { try await console.makeRemoteDirectory(at: $0, on: hostID) })
     }
 }

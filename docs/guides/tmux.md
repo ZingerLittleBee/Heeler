@@ -1,6 +1,6 @@
 # Connect Tmux
 
-Connect Heeler to a Tmux server you already run on a Mac or Linux Host over SSH, alongside Herdr TUI and [Herdr Core](herdr-core.md). Each Tmux socket is a Server of its Host in Heeler, with your sessions, windows, and coding Agents in the Console and native [Chat](#chat).
+Connect Heeler to a Tmux server you already run on a Mac or Linux Host over SSH, alongside [Herdr TUI](herdr-tui.md) and [Herdr Core](herdr-core.md). Each Tmux socket is a Server of its Host in Heeler, with your sessions, windows, and coding Agents in the Console and native [Chat](#chat).
 
 ## Before you start
 
@@ -30,6 +30,8 @@ Heeler never starts a Tmux server when connecting or checking.
 3. Pick **Device Key**, **RSA Key**, or **Password**. For **Device Key**, copy the public-key line into the Host's `~/.ssh/authorized_keys` (`chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys`).
 4. Tap **Connect**, check the Host's key fingerprint, and tap **Trust and Continue**.
 
+If the Host asks for a second step after your key or password, such as a Duo push or a one-time code, Heeler shows its question in a **Sign In** sheet: type the answer and tap **Continue**. When the answer isn't hidden as you type, such as `1` for a Duo push, turn on **Remember Answer** to have Heeler give it the next time; **Forget Sign-In Answer** on the Host's page clears it.
+
 | Connect | Trust |
 | --- | --- |
 | <a href="images/hosts/add-host-connect.png"><img src="images/hosts/add-host-connect.png" width="260" alt="New Host sheet on the Connect step with Address, User, More Options, and the Connect button"></a> | <a href="images/hosts/add-host-trust.png"><img src="images/hosts/add-host-trust.png" width="260" alt="New Host sheet on the Trust step showing Trust this Host?, the key fingerprint, Copy the Command That Prints It, and Trust and Continue"></a> |
@@ -38,7 +40,7 @@ Heeler never starts a Tmux server when connecting or checking.
 
 Heeler looks once through your login shell without starting anything and lists what the machine runs:
 
-<a href="images/hosts/add-host-servers.png"><img src="images/hosts/add-host-servers.png" width="300" alt="New Host sheet on the Servers step listing Herdr TUI, Herdr Core, and Tmux as checked, an optional Name field, and Add Host with 3 Servers"></a>
+<a href="images/hosts/add-host-servers.png"><img src="images/hosts/add-host-servers.png" width="300" alt="New Host sheet on the Servers step listing Herdr TUI, Herdr Core, and Tmux as checked and Rex as not running, an optional Name field, and Add Host with 3 Servers"></a>
 
 | Heeler found | What to do |
 | --- | --- |
@@ -51,11 +53,11 @@ Each Server has a switch on the Host's page. Tap a Server that is on to open its
 
 | The Host's page | Add by Name |
 | --- | --- |
-| <a href="images/hosts/host-page.png"><img src="images/hosts/host-page.png" width="260" alt="Host page for Studio Mac showing Herdr TUI, Herdr Core, and Tmux running with their switches on, Scan Again, Add by Name…, Routes with the route in use, and Plugin & Helper"></a> | <a href="images/hosts/add-by-name.png"><img src="images/hosts/add-by-name.png" width="260" alt="Add by Name sheet with a Kind picker, a name field, and Turn On"></a> |
+| <a href="images/hosts/host-page.png"><img src="images/hosts/host-page.png" width="260" alt="Host page for Studio Mac showing Herdr TUI, Herdr Core, and Tmux running with their switches on, Rex not running, Scan Again, Add by Name…, Routes with the route in use, and Plugin & Helper"></a> | <a href="images/hosts/add-by-name.png"><img src="images/hosts/add-by-name.png" width="260" alt="Add by Name sheet with a Kind picker, a name field, and Turn On"></a> |
 
 **It worked if** the Host's row shows a green **Tmux** tag, the Host's page lists Tmux as **Running** with its version, and the Server's page shows **Tmux server running** passing.
 
-<a href="images/hosts/hosts-list.png"><img src="images/hosts/hosts-list.png" width="300" alt="Hosts tab showing Studio Mac connected with green tags for Herdr TUI, Tmux, and Herdr Core"></a>
+<a href="images/hosts/hosts-list.png"><img src="images/hosts/hosts-list.png" width="300" alt="Hosts tab showing Studio Mac connected with green tags for Herdr TUI, Herdr Core, and Tmux"></a>
 
 ## When it does not connect
 
@@ -97,11 +99,11 @@ When Grok Build shows **Unknown**, tap **Unknown**, then **Turn On Grok Build's 
 - **New Agent:** Tap **New Agent**, choose a Workspace (Tmux session) and directory, and pick an Agent from your login shell's `PATH` or a **Preset** from **Settings > Agents & Accounts**. Heeler opens a new window in the background without switching your desktop client's active window, passes `--no-daemon` to Codex unless your arguments set a session, and passes Heeler's status hooks to Claude Code for that launch automatically.
 - **New Terminal:** Opens a new window running your login shell in the chosen Workspace.
 - **New Workspace:** Creates a new Tmux session with the name you type, or Tmux's numbered default when left blank.
-- **Rename Workspace:** In an Agent's or Terminal's **More** menu, tap **Rename Workspace** to rename the Tmux session.
+- **Rename Workspace:** Tap **More > Agent > Rename Workspace** on an Agent, or **More > Terminal > Rename Workspace** on a Terminal, to rename the Tmux session.
 - **Move to Workspace:** Choose an existing Workspace or **New Workspace** from the Pane menu. In a split window, the selected Pane becomes a detached window in the destination. The other panes stay in the original window, including its other session links. A window containing just this Pane moves with it. If another user session also holds that single-pane window, Heeler leaves its links intact and explains the conflict.
 - **Rename Agent:** Set or clear the management name shown in the Console. Heeler associates it with the foreground Agent process. The program can continue updating its terminal title and its conversation title independently.
 - **Rename Tab:** Set the window name from the Pane menu. All links to that window show its new name. Tmux turns off automatic naming for an explicitly named window. Leave **Tab Name** blank when creating a window to use the Host's naming policy.
-- **Worktrees:** Turn on **Start in a new worktree** in **New Agent** (leaving **Branch** empty generates a `worktree/` branch, and **Base (optional)** picks a starting ref off `HEAD` by default) to check out `~/.heeler/worktrees/<repository>/<branch>` in its own Tmux session. To remove it, tap **More > Worktree Details > Remove Worktree**; Heeler closes that worktree session's panes first, then removes the checkout.
+- **Worktrees:** Turn on **Start in a new worktree** in **New Agent** (leaving **Branch** empty generates a `worktree/` branch, and **Base (optional)** picks a starting ref off `HEAD` by default) to check out `~/.heeler/worktrees/<repository>/<branch>` in its own Tmux session. To remove it, tap **More > Agent > Worktree Details > Remove Worktree** (**More > Terminal** on a Terminal); Heeler closes that worktree session's panes first, then removes the checkout.
 
 ## Working with an Agent
 
@@ -111,7 +113,7 @@ Live terminals open on the Pane itself, even when a Tmux window is split across 
 - **Scrolling and taps:** In a program that tracks the mouse, dragging scrolls it, the **Earlier message** and **Newer message** buttons step through it, and taps reach it as clicks, whatever Tmux's `mouse` setting. While the pane is in Tmux copy mode or another Tmux mode, none of these reach it; leave that mode on the desktop first.
 - **Copy mode:** Typing, pasting, **Send**, **Stop**, and tapping buttons on **Blocked** prompts, in the terminal or in **Chat**, take the pane out of Tmux copy mode or any other Tmux mode first, so a desktop terminal reading the pane's scrollback returns to the live screen.
 - **Send and Stop:** **Send** pastes your draft and presses Enter once it checks that the same Agent still leads the pane, is not **Blocked**, and accepts a paste. While **Working** or **Blocked** with an empty draft, **Send** becomes **Stop** for every supported Agent, Grok Build included.
-- **Add:** Tap **Add** in the Composer, or **Add Image**, **Paste Image**, or **Add File** under **More** in Direct Input, to upload an image or file over SFTP and insert its path.
+- **Add:** Tap **Add** in the Composer or in Direct Input, then **Add Image**, **Take Photo**, **Paste Image**, or **Add File**, to upload an image or file over SFTP and insert its path.
 - **Changes and Skills:** Open **Changes** from an Agent's header or **More** menu to inspect uncommitted Git changes in its directory, and use `/` or **Skills** in the Composer, Direct Input, or Chat to browse and insert skills from the Host.
 - **Close:** Closing an Agent or Terminal closes its pane or window.
 
@@ -153,7 +155,7 @@ In **Chat**, you can read conversations, **Send** messages, **Stop** a turn, and
 | Claude Code | Follows `/clear` and `/resume` when launched from **New Agent** or with [Claude Code hooks](#claude-code-hooks); otherwise use **Choose a Conversation**. |
 | Devin CLI | On macOS and Linux, open a [local Devin session](chat.md#devin-cli) with a foreground ACP writer. The Host needs Python 3. |
 | Droid | On macOS and Linux, **New Agent** supplies the [Droid hook](chat.md#droid). Chat follows the conversation in this terminal. |
-| Codex | Binds on the first message when started with `--no-daemon` ([why `--no-daemon` is needed](chat.md#set-up-the-host)). |
+| Codex | Binds on the first message when started with `--no-daemon` ([why `--no-daemon` is needed](chat.md#codex)). |
 | Grok Build | Binds while Grok Build lists one conversation; after `/new`, restart or use **Choose a Conversation**. |
 | Pi | Binds when started from **New Agent** or with the [Host Helper](#host-helper); otherwise use **Choose a Conversation**. |
 | Oh My Pi | Binds with the [Host Helper](#host-helper), or after its first message opens its session file; otherwise use **Choose a Conversation**. |

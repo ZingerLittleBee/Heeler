@@ -48,7 +48,7 @@ The values shown are examples.
 Do these steps on the machine Heeler will connect to, signed in as the SSH account Heeler will use. (For a Windows Host, follow [Windows setup](windows-setup.md#1-enable-ssh) instead.)
 
 1. **Install and start your backend:**
-   - **Herdr TUI:** install from [herdr.dev/tui](https://herdr.dev/tui/) and start `herdr`.
+   - **Herdr TUI:** follow [Install and start Herdr TUI](herdr-tui.md#install-and-start-herdr-tui).
    - **Herdr Core / Herdr desktop:** follow [Install and start Herdr Core](herdr-core.md#install-and-start-herdr-core).
    - **Tmux (3.3+):** follow [Install or upgrade Tmux](tmux.md#install-or-upgrade-tmux) and start `tmux`.
    - **Rex:** follow [Install and start Rex](rex.md#install-and-start-rex).
@@ -85,7 +85,7 @@ Come here from your provider guide once the Mac and Heeler are on the same netwo
 
 | Connect | Servers |
 | --- | --- |
-| <a href="images/hosts/add-host-connect.png"><img src="images/hosts/add-host-connect.png" width="260" alt="New Host sheet on the Connect step with Address, User, More Options, and the Connect button"></a> | <a href="images/hosts/add-host-servers.png"><img src="images/hosts/add-host-servers.png" width="260" alt="New Host sheet on the Servers step listing Herdr TUI, Herdr Core, and Tmux as checked, an optional Name field, and Add Host with 3 Servers"></a> |
+| <a href="images/hosts/add-host-connect.png"><img src="images/hosts/add-host-connect.png" width="260" alt="New Host sheet on the Connect step with Address, User, More Options, and the Connect button"></a> | <a href="images/hosts/add-host-servers.png"><img src="images/hosts/add-host-servers.png" width="260" alt="New Host sheet on the Servers step listing Herdr TUI, Herdr Core, and Tmux as checked and Rex as not running, an optional Name field, and Add Host with 3 Servers"></a> |
 
 | Field | Value |
 | --- | --- |

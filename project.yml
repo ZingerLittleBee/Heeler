@@ -6,6 +6,12 @@ options:
   createIntermediateGroups: true
   minimumXcodeGenVersion: "2.42.0"
 
+# Team, bundle IDs and entitlements; a gitignored Local.xcconfig overrides
+# them for a contributor's own team (CONTRIBUTING.md).
+configFiles:
+  Debug: Configs/Signing.xcconfig
+  Release: Configs/Signing.xcconfig
+
 settings:
   base:
     # Swift 6 language mode implies complete strict concurrency checking.
@@ -16,7 +22,6 @@ settings:
     # String Catalog at build time, so `Localizable.xcstrings` keeps its key
     # list current as code changes (String Catalog auto-extraction).
     SWIFT_EMIT_LOC_STRINGS: "YES"
-    DEVELOPMENT_TEAM: 9VM4RM39R3
     CODE_SIGN_STYLE: Automatic
   configs:
     Release:
@@ -110,21 +115,10 @@ targets:
           - CFBundleURLName: dev.bybee.heeler
             CFBundleURLSchemes:
               - heeler
-    entitlements:
-      path: Sources/Heeler/Heeler.entitlements
-      properties:
-        # Development here covers Debug/local device builds (sandbox APNs);
-        # App Store / TestFlight re-signing flips it to production, so the
-        # APNs environment follows the build configuration (#71).
-        aps-environment: development
-        # Shared with the Notification Service Extension; doubles as the
-        # Keychain access group holding the Notification Keys.
-        com.apple.security.application-groups:
-          - group.dev.bybee.heeler.shared
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
-        PRODUCT_BUNDLE_IDENTIFIER: dev.bybee.heeler
+        PRODUCT_BUNDLE_IDENTIFIER: $(HEELER_BUNDLE_ID)
         # Home-screen name; the App Store listing is "Heeler for herdr".
         INFOPLIST_KEY_CFBundleDisplayName: Heeler
         MARKETING_VERSION: "0.1.18"
@@ -194,11 +188,6 @@ targets:
     platform: iOS
     sources:
       - Sources/HeelerNotificationService
-    entitlements:
-      path: Sources/HeelerNotificationService/HeelerNotificationService.entitlements
-      properties:
-        com.apple.security.application-groups:
-          - group.dev.bybee.heeler.shared
     info:
       path: Sources/HeelerNotificationService/Info.plist
       properties:
@@ -216,7 +205,7 @@ targets:
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.bybee.heeler.NotificationService
+        PRODUCT_BUNDLE_IDENTIFIER: $(HEELER_BUNDLE_ID).NotificationService
         MARKETING_VERSION: "0.1.18"
         CURRENT_PROJECT_VERSION: "43"
         # Match the containing app's iPhone and iPad device family.
@@ -237,11 +226,6 @@ targets:
       - Sources/HeelerWidgets
       - Sources/HeelerUsageCore
       - Sources/Heeler/Console/AgentStatusPalette.swift
-    entitlements:
-      path: Sources/HeelerWidgets/HeelerWidgets.entitlements
-      properties:
-        com.apple.security.application-groups:
-          - group.dev.bybee.heeler.shared
     info:
       path: Sources/HeelerWidgets/Info.plist
       properties:
@@ -258,7 +242,7 @@ targets:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.bybee.heeler.Widgets
+        PRODUCT_BUNDLE_IDENTIFIER: $(HEELER_BUNDLE_ID).Widgets
         MARKETING_VERSION: "0.1.18"
         CURRENT_PROJECT_VERSION: "43"
         # Match the containing app's iPhone and iPad device family.
@@ -349,7 +333,7 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
-        PRODUCT_BUNDLE_IDENTIFIER: dev.bybee.heeler.tests
+        PRODUCT_BUNDLE_IDENTIFIER: $(HEELER_BUNDLE_ID).tests
         SWIFT_EMIT_LOC_STRINGS: "NO"
         ENABLE_TESTABILITY: NO
     dependencies:
@@ -380,7 +364,7 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
-        PRODUCT_BUNDLE_IDENTIFIER: dev.bybee.heeler.live-tests
+        PRODUCT_BUNDLE_IDENTIFIER: $(HEELER_BUNDLE_ID).live-tests
         SWIFT_EMIT_LOC_STRINGS: "NO"
         ENABLE_TESTABILITY: NO
     dependencies:

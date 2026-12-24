@@ -4,17 +4,18 @@ Set up OpenSSH on Windows 11 and connect Heeler to native Herdr TUI, [Herdr Core
 
 > [!NOTE]
 > Complete [step 1](#1-enable-ssh) (and optionally [Set up Device Key on Windows](#set-up-device-key-on-windows)) for **any** Windows backend:
-> - **Herdr TUI (0.9.3+):** continue with [step 2](#2-install-and-start-native-herdr) below.
+> - **Herdr TUI (0.9.3+):** continue with [step 2](#2-install-and-start-native-herdr) below. [Connect Herdr TUI](herdr-tui.md) covers the plugin, Chat, and what to check when it does not connect.
 > - **Herdr Core / Herdr desktop:** switch to [Native Windows in Connect Herdr Core](herdr-core.md#native-windows).
 > - **Rex:** switch to [Connect Rex](rex.md).
 > - **Tmux:** not supported on native Windows.
 
 ## Before you start
 
-- [Heeler](https://apps.apple.com/app/id6797263135) 0.1.13 or newer on your iPhone or iPad, and native Herdr 0.9.3 or newer.
+- [Heeler](https://apps.apple.com/app/id6797263135) 0.1.13 or newer on your iPhone or iPad.
+- For Herdr TUI, native Herdr 0.9.3 or newer. Herdr Core and Rex need only [step 1](#1-enable-ssh) from this guide.
 - Windows 11 with administrator access.
-- Use the same Windows account for SSH login, Herdr, coding agents, and the startup task.
-- The examples use the named session `heeler-win-test`; replace it consistently if you choose another name.
+- Use the same Windows account for SSH login, your backend, coding agents, and the startup task.
+- The Herdr TUI examples use the named session `heeler-win-test`; replace it consistently if you choose another name.
 
 ## 1. Enable SSH
 

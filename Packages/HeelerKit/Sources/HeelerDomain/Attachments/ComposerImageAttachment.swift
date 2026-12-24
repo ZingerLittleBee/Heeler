@@ -87,6 +87,36 @@ package struct ComposerImageAttachment: Identifiable, Equatable, Sendable {
 
     package nonisolated static func makePreview(
         from prepared: PreparedImage,
+        thumbnailCGImage: CGImage?,
+        maximumThumbnailPixelSize: Int = 120
+    ) -> Preview {
+        if let thumbnailCGImage {
+            return Preview(
+                fileURL: prepared.fileURL,
+                pixelWidth: prepared.pixelWidth,
+                pixelHeight: prepared.pixelHeight,
+                byteCount: prepared.byteCount,
+                thumbnail: HeelerPlatformImageFactory.make(cgImage: thumbnailCGImage))
+        }
+        return makePreview(
+            from: prepared,
+            maximumThumbnailPixelSize: maximumThumbnailPixelSize)
+    }
+
+    package nonisolated static func makePendingVideoPreview(
+        from prepared: PreparedFile
+    ) -> Preview {
+        Preview(
+            fileURL: prepared.fileURL,
+            pixelWidth: 0,
+            pixelHeight: 0,
+            byteCount: prepared.byteCount,
+            thumbnail: nil,
+            durationSeconds: nil)
+    }
+
+    package nonisolated static func makePreview(
+        from prepared: PreparedImage,
         maximumThumbnailPixelSize: Int = 120
     ) -> Preview {
         let thumbnail: HeelerPlatformImage?

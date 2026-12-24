@@ -634,6 +634,7 @@ extension ConsoleView {
                                 ConsoleDetailDepartureProbe(
                                     tab: tab,
                                     request: detailDeparture,
+                                    onDepart: { detailWillDepart(alongside: $0, in: $1) },
                                     onLeaveForList: { detailWillLeaveForList(in: tab) }
                                 )
                                     .frame(width: 0, height: 0)
@@ -723,6 +724,7 @@ extension ConsoleView {
                                     ConsoleDetailDepartureProbe(
                                         tab: tab,
                                         request: detailDeparture,
+                                        onDepart: { detailWillDepart(alongside: $0, in: $1) },
                                         onLeaveForList: { detailWillLeaveForList(in: tab) }
                                     )
                                         .frame(width: 0, height: 0)
@@ -985,6 +987,13 @@ extension ConsoleView {
         }
     }
 
+    func overviewButton(for tab: ConsoleTab) -> some View {
+        Button("Overview", systemImage: "square.grid.2x2") {
+            ui.homeOverview = HomeOverviewEntry(tab: tab, visit: TerminalOverviewVisit())
+        }
+        .accessibilityIdentifier("console.overview")
+    }
+
     @ToolbarContentBuilder
     func toolbar(for tab: ConsoleTab) -> some ToolbarContent {
         if usesSidebarNavigation {
@@ -1007,6 +1016,10 @@ extension ConsoleView {
                 presentationMenu(for: tab)
                     .hoverEffect(.highlight)
                     .accessibilityIdentifier(Self.listPresentationItemID)
+            }
+            ToolbarItem(placement: usesFullScreenPush ? .topBarLeading : .primaryAction) {
+                overviewButton(for: tab)
+                    .hoverEffect(.highlight)
             }
         }
         if usesSidebarNavigation {
@@ -1046,6 +1059,7 @@ extension ConsoleView {
             if !hosts.consoleHosts.isEmpty {
                 presentingFilterChoices(presentationMenu(for: tab), for: tab, when: foldsListFilters)
                     .roundPointerHighlight()
+                overviewButton(for: tab).roundPointerHighlight()
                 newItemButton(for: tab)
             }
         }
@@ -1098,6 +1112,7 @@ extension ConsoleView {
             }
             if !hosts.consoleHosts.isEmpty {
                 presentationMenu(for: tab).roundPointerHighlight()
+                overviewButton(for: tab).roundPointerHighlight()
             }
         }
         .labelStyle(.iconOnly)

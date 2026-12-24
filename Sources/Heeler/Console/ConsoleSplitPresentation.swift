@@ -109,14 +109,17 @@ struct ConsoleSplitVisibilityState {
         showSidebar()
     }
 
+    var selectionOpensDetailAlone: Bool {
+        guard let appliedPresentation else { return false }
+        return appliedPresentation.usesRegularColumns && appliedPresentation.defaultVisibility == .detailOnly
+            && isSidebarVisible == true
+    }
+
     /// A pick from the sidebar that portrait shows only on request returns
     /// to the detail alone, as a pick on iPhone pushes to it: side by side,
     /// the terminal would keep only what the sidebar leaves of the width.
     mutating func selectionDidOpenDetail() {
-        guard let appliedPresentation, appliedPresentation.usesRegularColumns,
-            appliedPresentation.defaultVisibility == .detailOnly,
-            isSidebarVisible == true
-        else { return }
+        guard selectionOpensDetailAlone else { return }
         visibility = .detailOnly
         reportedSidebarVisibility = nil
         userVisibility = nil

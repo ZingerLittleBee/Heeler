@@ -446,6 +446,29 @@ struct ComposerImagePreviewSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: UINavigationController, context: Context) {}
 }
 
+struct ComposerAttachmentPreview: ViewModifier {
+    @Binding var item: ComposerImagePreviewSheet.Item?
+    let attachments: [ComposerImageAttachment]
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: $item) { shown in
+                switch shown.kind {
+                case .image:
+                    ComposerImagePreviewSheet(item: shown) { item = nil }
+                        .presentationDetents([.large])
+                        .ignoresSafeArea()
+                case .video:
+                    ComposerVideoPreviewSheet(item: shown) { item = nil }
+                        .presentationDetents([.large])
+                }
+            }
+            .onChange(of: attachments.map(\.id)) { _, ids in
+                if let item, !ids.contains(item.id) { self.item = nil }
+            }
+    }
+}
+
 /// Plays a local prepared video file directly in the system player when a
 /// Composer video pill is tapped, without reading back over SSH.
 struct ComposerVideoPreviewSheet: View {

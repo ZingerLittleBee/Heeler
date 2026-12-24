@@ -1678,6 +1678,10 @@ package final class ConsoleStore {
         return hostStates[id.hostID]?.projection === rex
     }
 
+    package func runAgentMessage(_ script: Data, on hostID: Host.ID) async throws -> String {
+        try await projection(for: hostID).withHostServices { try await $0.runAgentMessage(script) }
+    }
+
     package func piModelSwitcher(for agent: ConsoleAgent, sessionID: String) -> PiModelSwitcher {
         if let existing = piModelSwitchers[agent.id], existing.sessionID == sessionID { return existing }
         let hostID = agent.hostID
@@ -2318,13 +2322,14 @@ package final class ConsoleStore {
         }
         if program == .agy, !(hostProjection is RexConsoleProjection) {
             let projection = hostProjection
-            source.screen.answerAgy = { [weak self] request in
+            source.screen.answerAgy = { [weak self] request, conversation in
                 guard let self else { throw TransportError.cancelled }
                 if await self.hostPlatforms[hostID] == .nativeWindows { return .absent }
                 let info = try? await self.projection(for: hostID).processInfo(paneID: paneID)
                 let pids = info?.foregroundProcesses?.map(\.pid) ?? []
                 guard !pids.isEmpty else { return .absent }
-                let script = AgyAnswer.deliveryScript(processIDs: pids, request: request)
+                let script = AgyAnswer.deliveryScript(
+                    processIDs: pids, request: request, conversation: conversation)
                 let output: String
                 do {
                     output = try await projection.withHostServices { try await $0.runPiQuestionAnswer(script) }
@@ -2333,6 +2338,21 @@ package final class ConsoleStore {
                 }
                 return AgyAnswer.outcome(stdout: output)
             }
+        }
+        if program == .agy {
+            source.memberApprovals = .live(
+                canAnswer: hostProjection.answersAgyMembers,
+                processIDs: { [weak self] in
+                    guard let self else { throw TransportError.cancelled }
+                    if await self.hostPlatforms[hostID] == .nativeWindows {
+                        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+                    }
+                    return try await self.projection(for: hostID).agyProcessIDs(paneID: paneID)
+                },
+                run: { [weak self] script, isAnswer in
+                    guard let self else { throw TransportError.cancelled }
+                    return try await self.projection(for: hostID).runAgyMemberScript(script, isAnswer: isAnswer)
+                })
         }
         if program == .claude, hostProjection is HostConsoleProjection {
             let projection = hostProjection
@@ -2858,6 +2878,10 @@ package final class ConsoleStore {
                 guard let queryOpenCode = try await liveChatHostFiles(for: hostID).queryOpenCode else {
                     throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
                 }
+                var query = query
+                if let agentID {
+                    query.database = await declaredOpenCodeDatabase(of: agentID)
+                }
                 return try await queryOpenCode(query)
             },
             accountDirectories: { [weak self] kind in
@@ -2883,6 +2907,14 @@ package final class ConsoleStore {
             }
             return try await skim(request)
         }
+        files.scanSwarm = { [weak self] request in
+            try Task.checkCancellation()
+            guard let self else { throw TransportError.cancelled }
+            guard let scan = try await liveChatHostFiles(for: hostID).scanSwarm else {
+                throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+            }
+            return try await scan(request)
+        }
         files.readHeadAndTail = { [weak self] path, headBytes, tailBytes, expectedSize in
             try Task.checkCancellation()
             guard let self else { throw TransportError.cancelled }
@@ -2895,6 +2927,10 @@ package final class ConsoleStore {
         claudeTaskRoots[hostID] = roots
         files.claudeTaskRoots = roots
         return files
+    }
+
+    private func declaredOpenCodeDatabase(of agentID: ConsoleAgent.ID) -> String? {
+        hostStates[agentID.hostID]?.projection.agentsByPane[agentID.paneID]?.agent.openCodeDeclaration?.database
     }
 
     private func liveChatHostFiles(for hostID: Host.ID) throws -> ChatHostFiles {
@@ -4088,6 +4124,9 @@ package final class ConsoleStore {
 
     private func listsConversationsInResume(of agent: ConsoleAgent) -> Bool {
         guard let program = ChatProgram(rawValue: agent.agent.kind) else { return false }
+        if let declaration = agent.agent.openCodeDeclaration, declaration.hasOwnName || declaration.database != nil {
+            return false
+        }
         return capabilities(for: agent.hostID).startsAgents && readsConversations(of: program, on: agent.hostID)
     }
 
@@ -4155,6 +4194,7 @@ package final class ConsoleStore {
         } else {
             try await projection.closePane(terminal.paneID)
         }
+        pins.removePin(hostID: terminal.hostID, paneID: terminal.paneID)
         await terminalConnections.remove(
             hostID: terminal.hostID,
             identity: ShellTerminalIdentity(
@@ -5223,7 +5263,7 @@ package final class ConsoleStore {
                 !departedIDs.contains(id),
                 !panesAwaitingForeground.contains(id),
                 !shownIDs.contains(id),
-                !session.composer.hasUnsentDraft
+                !session.hasUnsentDraft
             else { continue }
             session.end()
             composerSessions[id] = nil

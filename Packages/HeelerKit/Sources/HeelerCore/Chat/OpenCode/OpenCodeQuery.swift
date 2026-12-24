@@ -36,12 +36,17 @@ package struct OpenCodeQuery: Equatable, Sendable {
     package var kind: Kind
     package var tables: Tables = .v2
     package var readsClosedStore = false
+    package var database: String?
 
-    package init(session: OpenCodeSessionID? = nil, kind: Kind, tables: Tables = .v2, readsClosedStore: Bool = false) {
+    package init(
+        session: OpenCodeSessionID? = nil, kind: Kind, tables: Tables = .v2, readsClosedStore: Bool = false,
+        database: String? = nil
+    ) {
         self.session = session
         self.kind = kind
         self.tables = tables
         self.readsClosedStore = readsClosedStore
+        self.database = database
     }
 }
 
@@ -170,6 +175,7 @@ package struct OpenCodeRowLine: Equatable, Sendable {
 package enum OpenCodeStoreProblem: Equatable, Sendable {
     /// No database at the default path, shown with `~` for the home directory.
     case noStore(path: String)
+    case noDeclaredStore(path: String)
     /// The Host has neither `sqlite3` nor a usable `python3`.
     case noReader
     /// The reader's SQLite is older than 3.25, lacks JSON1, or cannot parse

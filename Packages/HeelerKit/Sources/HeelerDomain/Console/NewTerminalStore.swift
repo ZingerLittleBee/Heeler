@@ -140,6 +140,10 @@ package final class NewTerminalStore {
         return workspacesProvider(selectedHostID).sorted { $0.order < $1.order }
     }
 
+    package func openingDirectory(ofWorkspace workspaceID: String) -> String? {
+        selectedHostID.flatMap { directory($0, workspaceID) }
+    }
+
     /// Whether the form asks for Workspace and tab names.
     package var offersWorkspaceAndTabNames: Bool {
         selectedHostID.map(offersTabNames) ?? true

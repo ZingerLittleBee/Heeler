@@ -51,6 +51,7 @@ jobs:
   archive:
     name: Upload or observe the candidate
     needs: meta
+    if: needs.meta.outputs.mode != 'external'
     # iPhone Duo fills its inner display only for apps built with the iOS
     # 27.1 SDK or later; an iOS 26 SDK build sits centered with empty space
     # around it (#625, developer.apple.com/iphone-duo/prepare). The Duo

@@ -1,9 +1,9 @@
 {
-  "version": "0.5.26",
+  "version": "0.5.27",
   "files": [
     {
       "path": "core/agent-rule.js",
-      "sha256": "9d2db83b79aff10b36a1bf0c1ed6136201b7d8fc23af56d35318a862769e2bb6"
+      "sha256": "17f18c033e248e777b79b7ca5df8c33d8a46045eedbdc5184f27ba3bf807bacc"
     },
     {
       "path": "core/client.js",
@@ -67,7 +67,7 @@
     },
     {
       "path": "notifications/notifier.js",
-      "sha256": "65b251944bb591a3f136313407ab6a6c8a68e7ff40825cf3be52ee98e505cfd2"
+      "sha256": "49a8ee5b1cc5771cd8ab76c3090c4f742f5eeff779b554116d67535241fac56f"
     },
     {
       "path": "notifications/seen-marks.js",
@@ -91,7 +91,7 @@
     },
     {
       "path": "rex/turn-state.js",
-      "sha256": "869128d0cb03f34ebccdc3afbbf98c208cc09a6c4e35c80589b49a8ced8b70be"
+      "sha256": "44dc61d95b93c9f969fa7ae0403adae0b9b7e989518e81234e06b48126364ed1"
     },
     {
       "path": "rex/websocket.js",
@@ -335,7 +335,7 @@
     },
     {
       "path": "version.json",
-      "sha256": "40c42dee15e4934639a10addf6828848b455bdfef6b0ba09e6e208123d3160c9"
+      "sha256": "dba4ef406dfb0fbb62ba07033d387c3eab5df471c81029aa1bd00e876b16b387"
     }
   ]
 }

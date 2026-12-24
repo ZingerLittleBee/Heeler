@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, UTC
 import hashlib
@@ -29,6 +30,13 @@ TAG_PATTERN = re.compile(rf"builds/({VERSION_PATTERN})/([1-9][0-9]*)")
 VERSION_FILES = ("project.yml", "Heeler.xcodeproj/project.pbxproj")
 BUNDLE_ID = "dev.bybee.heeler"
 CI_FULL_WORKFLOW = "ci-full.yml"
+GITHUB = "github"
+XCODE_CLOUD = "xcode-cloud"
+CLOUD_WORKFLOW = "TestFlight"
+CLOUD_XCCONFIG = "ci_scripts/testflight.xcconfig"
+CLOUD_GENERATED_XCCONFIG = "ci_scripts/testflight.generated.xcconfig"
+CLOUD_TAG_WAIT = 300
+CLOUD_OBSERVATIONS = 20
 
 
 class ReleaseError(Exception):
@@ -178,6 +186,16 @@ class Candidate:
     plugin: str
     bundle_id: str = BUNDLE_ID
     platform: str = "IOS"
+    builder: str = GITHUB
+    run: str = ""
+
+
+def stored(value) -> dict:
+    data = asdict(value)
+    candidate = data.get("candidate", data)
+    if candidate["builder"] == GITHUB:
+        del candidate["builder"], candidate["run"]
+    return data
 
 
 def remote_tags() -> dict[str, str]:
@@ -304,7 +322,7 @@ class BuildRecord:
             raise ReleaseError("Conflicting build manifests; reconcile the record")
         manifest = json.loads(run("gh", "api", "-H", "Accept: application/octet-stream",
                                   f"repos/{github.repo}/releases/assets/{assets[0]['id']}"))
-        if manifest != asdict(self):
+        if manifest != stored(self):
             raise ReleaseError("Build manifest conflicts with the checkpoint; preserve it and reconcile")
         return True
 
@@ -316,7 +334,7 @@ class BuildRecord:
         notes = build_notes(run("git", "show", f"{self.candidate.source}:CHANGELOG.md"), self.candidate.version)
         notes = run(sys.executable, "scripts/format-release-notes.py", input=notes)
         body = (f"{RECORD_MARKER}\n<details><summary>Build record</summary>\n\n```json\n"
-                + json.dumps(asdict(self), indent=2) + "\n```\n\n</details>\n\n" + notes)
+                + json.dumps(stored(self), indent=2) + "\n```\n\n</details>\n\n" + notes)
         payload = {"tag_name": self.candidate.tag, "name": f"{self.candidate.version} ({self.candidate.build}) - TestFlight",
                    "body": body, "draft": True if release is None else release["draft"],
                    "prerelease": True, "make_latest": "false"}
@@ -355,6 +373,50 @@ def unreserved_problem(github: GitHub, tag: str, source: str) -> str | None:
     if any(job["name"] != CANDIDATE_JOB and job["conclusion"] != "skipped" for job in jobs):
         return "no checkpoint although later jobs ran; reconcile it"
     return None
+
+
+def tag_builder(tag: str) -> tuple[str, str]:
+    ref = f"refs/tags/{tag}"
+    run("git", "fetch", "--quiet", "origin", f"+{ref}:{ref}")
+    try:
+        annotation = json.loads(run("git", "cat-file", "-p", ref).split("\n\n", 1)[1])
+        return annotation.get("builder", GITHUB), annotation.get("run", "")
+    except (IndexError, ValueError, AttributeError):
+        return GITHUB, ""
+
+
+def team_api() -> AppStoreConnect:
+    return AppStoreConnect() if os.environ.get("CI") else local_apple()
+
+
+def cloud_unreserved_problem(run_id: str) -> str | None:
+    found = team_api().cloud_run(run_id) if run_id else None
+    return None if found is None or found.finished else "no checkpoint, Xcode Cloud build still active"
+
+
+@dataclass(frozen=True)
+class RunState:
+    source: str
+    finished: bool
+    stopped: bool
+    succeeded: bool
+    event: str
+    summary: str
+
+
+def run_state(github: GitHub, record: BuildRecord) -> RunState:
+    candidate = record.candidate
+    if candidate.builder == XCODE_CLOUD:
+        found = team_api().cloud_run(record.run_id)
+        if found is None:
+            return RunState(candidate.source, True, True, False, XCODE_CLOUD, "expired")
+        return RunState(found.commit or candidate.source, found.finished, found.finished,
+                        found.completion == "SUCCEEDED", XCODE_CLOUD, f"{found.progress} / {found.completion or None}")
+    workflow_run = github.api(f"actions/runs/{record.run_id}")
+    conclusion = workflow_run.get("conclusion")
+    return RunState(workflow_run["head_sha"], workflow_run["status"] == "completed",
+                    conclusion in ("failure", "cancelled", "timed_out", "startup_failure"), conclusion == "success",
+                    workflow_run.get("event", ""), f"{workflow_run['status']} / {conclusion}")
 
 
 # GitHub's annotation on a job it never gave a runner, as when macOS arm64
@@ -406,7 +468,9 @@ def require_settled(github: GitHub, tags: dict[str, str]) -> None:
     for tag in sorted(tags, key=lambda value: int(value.rsplit("/", 1)[1]), reverse=True):
         release = github.release(tag)
         if release is None:
-            problem = unreserved_problem(github, tag, tags[tag])
+            builder, cloud_run = tag_builder(tag)
+            problem = (cloud_unreserved_problem(cloud_run) if builder == XCODE_CLOUD
+                       else unreserved_problem(github, tag, tags[tag]))
             if problem:
                 raise ReleaseError(f"{tag} is unresolved ({problem})")
             # Void: it never reserved its number, so check the older tags.
@@ -421,11 +485,10 @@ def require_settled(github: GitHub, tags: dict[str, str]) -> None:
             # This upload passed the same predecessor gate. Its durable record
             # remains sufficient after GitHub expires the workflow run.
             return
-        workflow_run = github.api(f"actions/runs/{record.run_id}")
-        if workflow_run["head_sha"] != tags[tag] or workflow_run["status"] != "completed":
+        state = run_state(github, record)
+        if state.source != tags[tag] or not state.finished:
             raise ReleaseError(f"{tag} is unresolved (workflow still active or identity mismatch)")
-        before_upload_failure = record.state in ("reserved", "prepared") and workflow_run["conclusion"] in (
-            "failure", "cancelled", "timed_out", "startup_failure")
+        before_upload_failure = record.state in ("reserved", "prepared") and state.stopped
         if not (before_upload_failure or record.state == "rejected"):
             raise ReleaseError(f"{tag} is unresolved ({record.state}); run make testflight-retry TAG={tag}")
         # A failed newer reservation must not hide an older uncertain upload.
@@ -451,9 +514,13 @@ def candidate_from_tag(tag: str) -> Candidate:
     plugin = re.search(r'(?m)^version = "([^"]+)"$', plugin_text)
     if plugin is None:
         raise ReleaseError("Candidate has no plugin version")
-    candidate = Candidate(tag, version, build, source, plugin[1])
-    annotation = run("git", "cat-file", "-p", ref).split("\n\n", 1)[1]
-    if json.loads(annotation) != asdict(candidate):
+    annotation = json.loads(run("git", "cat-file", "-p", ref).split("\n\n", 1)[1])
+    if not isinstance(annotation, dict):
+        raise ReleaseError("Tag and annotation disagree")
+    candidate = Candidate(tag, version, build, source, plugin[1],
+                          builder=annotation.get("builder", GITHUB), run=annotation.get("run", ""))
+    if (candidate.builder not in (GITHUB, XCODE_CLOUD) or (candidate.builder == XCODE_CLOUD) != bool(candidate.run)
+            or annotation != stored(candidate)):
         raise ReleaseError("Tag and annotation disagree")
     if remote_tags().get(tag) != source:
         raise ReleaseError("Remote tag identity changed")
@@ -484,6 +551,10 @@ def initialize() -> None:
     candidate = candidate_from_tag(os.environ.get("GITHUB_REF_NAME", ""))
     if candidate.source != os.environ.get("GITHUB_SHA") or candidate.source != run("git", "rev-parse", "HEAD"):
         raise ReleaseError("Workflow checkout does not match the candidate")
+    if candidate.builder != GITHUB:
+        print(f"{candidate.tag} belongs to {candidate.builder}; nothing to build here.")
+        output(mode="external")
+        return
     github = GitHub()
     release = github.release(candidate.tag)
     if release is None:
@@ -496,11 +567,15 @@ def initialize() -> None:
 
 
 def context() -> tuple[GitHub, dict, BuildRecord]:
+    if in_cloud():
+        return cloud_context()
     if os.environ.get("GITHUB_EVENT_NAME") != "push":
         raise ReleaseError("Only a build-tag push can authorize candidate side effects")
     candidate = candidate_from_tag(os.environ.get("GITHUB_REF_NAME", ""))
     if candidate.source != os.environ.get("GITHUB_SHA") or candidate.source != run("git", "rev-parse", "HEAD"):
         raise ReleaseError("Checkout does not match the candidate")
+    if candidate.builder != GITHUB:
+        raise ReleaseError(f"This candidate belongs to {candidate.builder}")
     github = GitHub()
     release = github.release(candidate.tag)
     if release is None:
@@ -558,7 +633,7 @@ def upload() -> None:
     ipa = Path(os.environ["IPA"])
     record.ipa_sha256 = file_sha256(ipa)
     record.toolchain = run("xcodebuild", "-version")
-    record.run_attempt = os.environ["GITHUB_RUN_ATTEMPT"]
+    record.run_attempt = "1" if in_cloud() else os.environ["GITHUB_RUN_ATTEMPT"]
     with tempfile.TemporaryDirectory() as directory:
         symbols = Path(directory) / "dSYMs.zip"
         record.dsym_uuids = package_symbols(Path(os.environ["ARCHIVE"]), ipa, symbols)
@@ -586,16 +661,16 @@ def upload() -> None:
     record.save(github, release)
 
 
-def observe() -> None:
-    github, release, record = context()
+def observe(found=None, apple: AppStoreConnect | None = None, attempts: int = 30) -> None:
+    github, release, record = found or context()
     if record.state not in ("upload_started", "processing", "valid"):
         raise ReleaseError("No upload checkpoint to observe")
     if record.state == "valid":
         print("Apple processing was already recorded as valid; preserve the original observation.")
         return
     candidate = record.candidate
-    apple = AppStoreConnect()
-    for attempt in range(30):
+    apple = apple or AppStoreConnect()
+    for attempt in range(attempts):
         inventory = apple.inventory(candidate.bundle_id, candidate.version, candidate.build)
         build = inventory.selected
         if build:
@@ -616,13 +691,13 @@ def observe() -> None:
                 return
             if record.state == "rejected":
                 raise ReleaseError("Apple processing rejected this binary; fix it in a new numbered candidate")
-        if attempt < 29:
+        if attempt < attempts - 1:
             time.sleep(30)
     raise ReleaseError("Apple visibility/processing is unresolved; keep the reservation and retry observation only")
 
 
-def publish_record() -> None:
-    github, release, record = context()
+def publish_record(found=None) -> None:
+    github, release, record = found or context()
     if record.state != "valid" or not record.apple_build_id or not record.ipa_sha256:
         raise ReleaseError("Only a processed build with upload provenance can have a public record")
     if not record.has_symbols(github, release):
@@ -632,7 +707,7 @@ def publish_record() -> None:
     if not record.has_manifest(github, release):
         with tempfile.TemporaryDirectory() as directory:
             manifest = Path(directory) / "build-manifest.json"
-            manifest.write_text(json.dumps(asdict(record), indent=2) + "\n")
+            manifest.write_text(json.dumps(stored(record), indent=2) + "\n")
             run("gh", "release", "upload", record.candidate.tag, str(manifest), "--repo", github.repo)
         release = github.release(record.candidate.tag)
         if release is None or not record.has_manifest(github, release):
@@ -655,21 +730,32 @@ def status(retry=False, run_id: str | None = None) -> None:
         raise ReleaseError("Checkpoint source mismatch")
     if run_id is not None and record.run_id != run_id:
         raise ReleaseError("Checkpoint names another workflow run")
-    workflow_run = github.api(f"actions/runs/{record.run_id}")
-    if workflow_run["head_sha"] != candidate.source or workflow_run["event"] != "push":
+    state = run_state(github, record)
+    cloud = candidate.builder == XCODE_CLOUD
+    if state.source != candidate.source or not (cloud or state.event == "push"):
         raise ReleaseError("Workflow source mismatch")
-    print(json.dumps(asdict(record), indent=2))
-    print(f"Workflow: {workflow_run['status']} / {workflow_run.get('conclusion')}\n"
+    print(json.dumps(stored(record), indent=2))
+    print(f"Workflow: {state.summary}\n"
           f"Draft: {release['draft']}. This is recorded Apple processing state, not live App Store status.")
     if not retry:
         return
-    if workflow_run["status"] != "completed":
+    if not state.finished:
         raise ReleaseError("Original workflow is still active; do not start a competing retry")
     if record.state == "rejected":
         raise ReleaseError("Rejected binary; create a new candidate")
-    if (record.state == "valid" and not release["draft"] and workflow_run["conclusion"] == "success"
+    if (record.state == "valid" and not release["draft"] and (cloud or state.succeeded)
             and record.has_manifest(github, release) and record.has_symbols(github, release)):
         print("Candidate is already recorded; nothing to retry.")
+        return
+    if cloud:
+        if record.state in ("reserved", "prepared"):
+            raise ReleaseError("Xcode Cloud never builds a number twice; cut a new build with "
+                               "make testflight BUILDER=xcode-cloud")
+        print("Finish from this Mac: observe Apple and repair the record; no rebuild or upload.")
+        if confirm():
+            observe((github, release, record), local_apple())
+            release = github.release(candidate.tag)
+            publish_record((github, release, BuildRecord.read(release)))
         return
     if record.state in ("reserved", "prepared"):
         if latest_tag(remote_tags()) != candidate.tag:
@@ -682,7 +768,17 @@ def status(retry=False, run_id: str | None = None) -> None:
         run("gh", "run", "rerun", record.run_id, "--failed", "--repo", github.repo)
 
 
+def chosen_builder() -> str:
+    builder = os.environ.get("BUILDER", "") or GITHUB
+    if builder not in (GITHUB, XCODE_CLOUD):
+        raise ReleaseError(f"BUILDER must be {GITHUB} or {XCODE_CLOUD}")
+    return builder
+
+
 def check() -> None:
+    if chosen_builder() == XCODE_CLOUD:
+        rehearse_in_cloud()
+        return
     version = os.environ.get("VERSION", "")
     version_tuple(version)
     github = GitHub()
@@ -690,6 +786,176 @@ def check() -> None:
           f"gh workflow run release.yml --ref main -f version={version} --repo {github.repo}")
     if confirm():
         run("gh", "workflow", "run", "release.yml", "--ref", "main", "-f", f"version={version}", "--repo", github.repo)
+
+
+def rehearse_in_cloud() -> None:
+    branch = run("git", "branch", "--show-current")
+    if branch in ("", "main"):
+        raise ReleaseError("Xcode Cloud rehearses a pushed branch other than main; its build of main waits for a build tag")
+    run("git", "fetch", "--quiet", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}")
+    source = run("git", "rev-parse", "HEAD")
+    if run("git", "status", "--porcelain") or source != run("git", "rev-parse", f"origin/{branch}"):
+        raise ReleaseError(f"Commit and push {branch} first; Xcode Cloud builds what origin has")
+    apple = local_apple()
+    workflow, repository = apple.cloud_workflow(apple.app_id(BUNDLE_ID, **apple.CLOUD), CLOUD_WORKFLOW)
+    reference = apple.cloud_branch(repository, branch)
+    print(f"Rehearse {branch} at {source[:12]} in the Xcode Cloud workflow {CLOUD_WORKFLOW!r}: archive, sign and "
+          "validate; no tag, upload or record.")
+    if confirm():
+        print(f"Xcode Cloud build {apple.start_cloud_run(workflow, reference).number} started.")
+
+
+def in_cloud() -> bool:
+    return os.environ.get("CI_XCODE_CLOUD") == "TRUE"
+
+
+def cloud_environment() -> None:
+    if not in_cloud():
+        raise ReleaseError("This command runs in Xcode Cloud")
+    key = os.environ.get("ASC_API_KEY_P8", "")
+    if key and "PRIVATE KEY" not in key:
+        try:
+            os.environ["ASC_API_KEY_P8"] = base64.b64decode("".join(key.split()), validate=True).decode()
+        except ValueError:
+            raise ReleaseError("ASC_API_KEY_P8 must be the .p8 file in base64") from None
+
+
+def cloud_rehearsal() -> bool:
+    branch = os.environ.get("CI_BRANCH") or os.environ.get("CI_GIT_REF", "").removeprefix("refs/heads/")
+    return branch not in ("", "main")
+
+
+def cloud_candidate(wait: int) -> Candidate:
+    number = int(os.environ["CI_BUILD_NUMBER"])
+    deadline = time.monotonic() + wait
+    while True:
+        tags = remote_tags()
+        own = [tag for tag in tags if int(tag.rsplit("/", 1)[1]) == number]
+        if own:
+            break
+        newest = latest_tag(tags)
+        if newest and int(newest.rsplit("/", 1)[1]) > number:
+            raise ReleaseError(f"Xcode Cloud numbered this build {number}, below {newest}; raise Next Build Number "
+                               "in App Store Connect (Xcode Cloud, Settings, Build Number)")
+        if time.monotonic() >= deadline:
+            raise ReleaseError(f"No build tag names Xcode Cloud build {number}; start builds of main with "
+                               "make testflight BUILDER=xcode-cloud")
+        time.sleep(10)
+    candidate = candidate_from_tag(own[0])
+    if candidate.builder != XCODE_CLOUD or candidate.run != os.environ["CI_BUILD_ID"]:
+        raise ReleaseError(f"{candidate.tag} names another build; raise Next Build Number in App Store Connect "
+                           "(Xcode Cloud, Settings, Build Number)")
+    if candidate.source != os.environ["CI_COMMIT"] or candidate.source != run("git", "rev-parse", "HEAD"):
+        raise ReleaseError("Checkout does not match the candidate")
+    return candidate
+
+
+def cloud_identity() -> tuple[str, int, str, Candidate | None]:
+    if not cloud_rehearsal():
+        candidate = cloud_candidate(0)
+        return candidate.version, candidate.build, candidate.source, candidate
+    number = int(os.environ["CI_BUILD_NUMBER"])
+    current, floor, _ = next_build(latest_tag(remote_tags()))
+    version = current or floor
+    if AppStoreConnect().inventory(BUNDLE_ID, version, number).closed:
+        major, minor, patch = version_tuple(version)
+        version = f"{major}.{minor}.{patch + 1}"
+    return version, number, run("git", "rev-parse", "HEAD"), None
+
+
+def cloud_context() -> tuple[GitHub, dict, BuildRecord]:
+    candidate = cloud_candidate(0)
+    github = GitHub()
+    release = github.release(candidate.tag)
+    if release is None:
+        raise ReleaseError("Missing checkpoint; reconcile original run evidence")
+    record = BuildRecord.read(release)
+    if record.candidate != candidate or record.run_id != candidate.run:
+        raise ReleaseError("Checkpoint source or workflow run mismatch")
+    return github, release, record
+
+
+def cloud_init() -> None:
+    cloud_environment()
+    if cloud_rehearsal():
+        version, build, source, _ = cloud_identity()
+        found = AppStoreConnect().cloud_run(os.environ["CI_BUILD_ID"])
+        if found is None or found.number != build:
+            raise ReleaseError("App Store Connect does not know this build by CI_BUILD_ID")
+        GitHub().api("releases?per_page=1")
+        print(f"Rehearsing {source[:12]} as {version} ({build}): no tag, upload or record.")
+        return
+    candidate = cloud_candidate(CLOUD_TAG_WAIT)
+    github = GitHub()
+    if github.release(candidate.tag) is not None:
+        raise ReleaseError("This build already has a checkpoint; Xcode Cloud never builds a number twice")
+    BuildRecord(candidate, "reserved", candidate.run, "1", "").save(github, None)
+    check_unused(github, candidate,
+                 AppStoreConnect().inventory(candidate.bundle_id, candidate.version, candidate.build))
+    print(f"Reserved {candidate.tag} for this Xcode Cloud build.")
+
+
+def cloud_configure() -> None:
+    cloud_environment()
+    version, build, source, _ = cloud_identity()
+    configured = os.environ.get("XCODE_XCCONFIG_FILE", "")
+    if not Path(configured).is_file() or not os.path.samefile(configured, CLOUD_XCCONFIG):
+        raise ReleaseError(f"Set XCODE_XCCONFIG_FILE to {ROOT / CLOUD_XCCONFIG} on the Xcode Cloud workflow")
+    Path(CLOUD_GENERATED_XCCONFIG).write_text(
+        f"MARKETING_VERSION = {version}\nCURRENT_PROJECT_VERSION = {build}\nHEELER_SOURCE_REVISION = {source}\n")
+    print(f"Archiving {version} ({build}) from {source[:12]}.")
+
+
+@contextlib.contextmanager
+def altool_key():
+    with tempfile.TemporaryDirectory() as directory:
+        key = Path(directory) / f"AuthKey_{os.environ['ASC_API_KEY_ID']}.p8"
+        key.touch(mode=0o600)
+        key.write_text(os.environ["ASC_API_KEY_P8"].strip() + "\n")
+        os.environ["API_PRIVATE_KEYS_DIR"] = directory
+        try:
+            yield
+        finally:
+            del os.environ["API_PRIVATE_KEYS_DIR"]
+
+
+def validate(ipa: Path) -> None:
+    run("xcrun", "altool", "--validate-app", "-f", str(ipa), "-t", "ios",
+        "--apiKey", os.environ["ASC_API_KEY_ID"], "--apiIssuer", os.environ["ASC_API_ISSUER_ID"])
+    print(f"App Store Connect validated {ipa.name}.")
+
+
+def cloud_upload() -> None:
+    cloud_environment()
+    if os.environ.get("CI_XCODEBUILD_EXIT_CODE") != "0":
+        raise ReleaseError("The archive failed; nothing was uploaded")
+    version, build, source, candidate = cloud_identity()
+    exports = list(Path(os.environ["CI_APP_STORE_SIGNED_APP_PATH"]).rglob("*.ipa"))
+    if len(exports) != 1:
+        raise ReleaseError("Expected exactly one IPA in CI_APP_STORE_SIGNED_APP_PATH")
+    ipa, archive = exports[0], Path(os.environ["CI_ARCHIVE_PATH"])
+    print(run(sys.executable, "scripts/release-signing.py", "verify-ipa", str(ipa),
+              "--version", version, "--build", str(build)))
+    with zipfile.ZipFile(ipa) as package:
+        revision = plistlib.loads(package.read("Payload/Heeler.app/Info.plist")).get("HeelerSourceRevision")
+    if revision != source:
+        raise ReleaseError(f"{CLOUD_XCCONFIG} did not reach the archive; check XCODE_XCCONFIG_FILE on the workflow")
+    os.environ.update(ARCHIVE=str(archive), IPA=str(ipa))
+    with altool_key():
+        if candidate is None:
+            inventory = AppStoreConnect().inventory(BUNDLE_ID, version, build)
+            if inventory.selected or inventory.highest_number >= build:
+                print(f"Skipped App Store Connect validation: Apple already has build {inventory.highest_number}.")
+            else:
+                validate(ipa)
+            with tempfile.TemporaryDirectory() as directory:
+                package_symbols(archive, ipa, Path(directory) / "dSYMs.zip")
+            print(f"Rehearsed {version} ({build}); nothing was uploaded or recorded.")
+            return
+        validate(ipa)
+        upload()
+    observe(attempts=CLOUD_OBSERVATIONS)
+    publish_record()
 
 
 # External TestFlight testing. Locally the Team API key comes from the login
@@ -889,6 +1155,14 @@ def cut_notes(text: str, version: str) -> str:
     return text[:headings[0].start()] + f"## [Unreleased]\n\n## [{version}]\n\n{merged}\n\n" + text[stop:]
 
 
+def require_no_mentions(notes: str) -> None:
+    prose = re.sub(r"(?ms)^(`{3,}|~{3,}).*?^\1[^\n]*$|`[^`\n]*`", "", notes)
+    found = sorted(set(re.findall(r"(?<![A-Za-z0-9_/])@[A-Za-z0-9][A-Za-z0-9-]*", prose)))
+    if found:
+        raise ReleaseError(f"Release notes mention {', '.join(found)} outside backticks; GitHub would link the "
+                           "release to those users and notify them")
+
+
 def next_build(latest: str) -> tuple[str, str, int]:
     """The version a cut continues (the newest build tag's, empty before the
     first), the lowest version it may take, and the next build number. Builds
@@ -901,7 +1175,8 @@ def next_build(latest: str) -> tuple[str, str, int]:
     return current, current, max(counter, int(latest.rsplit("/", 1)[1])) + 1
 
 
-def require_new_source(github: GitHub, latest: str, latest_source: str, source: str, version: str) -> None:
+def require_new_source(github: GitHub, latest: str, latest_source: str, source: str, version: str,
+                       builder: str = GITHUB) -> None:
     """Refuse to spend a number on the source the newest build already has.
 
     A void tag or a rejected binary may be built again from the same commit."""
@@ -912,8 +1187,10 @@ def require_new_source(github: GitHub, latest: str, latest_source: str, source: 
         return
     record = BuildRecord.read(release)
     if record.state in ("reserved", "prepared"):
-        raise ReleaseError(f"main is still {latest}'s source, which failed before upload; "
-                           f"run make testflight-retry TAG={latest} instead of spending a new number")
+        if builder == record.candidate.builder == GITHUB:
+            raise ReleaseError(f"main is still {latest}'s source, which failed before upload; "
+                               f"run make testflight-retry TAG={latest} instead of spending a new number")
+        return
     if record.state != "rejected" and record.candidate.version == version:
         raise ReleaseError(f"main is still {latest}'s source; merge a change or pass a new VERSION")
 
@@ -970,6 +1247,7 @@ def check_changelog() -> None:
             print(f"  {entry}")
     sys.stdout.flush()
     notes = build_notes(text, version)
+    require_no_mentions(notes)
     if latest and version != current:
         require_folded(notes, latest, tags[latest], version)
     entries = changelog_entries(notes)
@@ -1018,9 +1296,38 @@ def require_green_ci(github: GitHub, source: str) -> None:
         )
 
 
+def push_tag(tag: str, attempts: int) -> None:
+    for attempt in range(attempts):
+        try:
+            run("git", "push", "origin", f"refs/tags/{tag}")
+            return
+        except ReleaseError as error:
+            if attempt == attempts - 1:
+                raise ReleaseError(f"{error}\nPush outcome may be unknown. Preserve the local tag and inspect "
+                                   "the remote tags before retrying. Never force or reuse the number.") from error
+
+
+def cloud_tag(apple: AppStoreConnect, started, version: str, floor: int, source: str) -> str:
+    number = started.number
+    print(f"Xcode Cloud started build {number}.")
+    left = f"Build {number} gets no tag and stops by itself."
+    taken = max(floor - 1, apple.inventory(BUNDLE_ID, version, number).highest_number)
+    if number <= taken:
+        raise ReleaseError(f"Xcode Cloud numbered this build {number}, but builds through {taken} exist. Set Next "
+                           f"Build Number to {taken + 1} in App Store Connect (Xcode Cloud, Settings, Build Number) "
+                           f"and cut again. {left}")
+    if started.commit and started.commit != source:
+        raise ReleaseError(f"Xcode Cloud is building {started.commit[:12]}, not {source[:12]}. {left}")
+    tag = f"builds/{version}/{number}"
+    if subprocess.run(["git", "show-ref", "--verify", "--quiet", f"refs/tags/{tag}"]).returncode == 0:
+        raise ReleaseError(f"Local {tag} already exists; inspect it before proceeding. {left}")
+    return tag
+
+
 def cut(skip_ci_check: bool = False) -> None:
     if os.environ.get("BUILD"):
         raise ReleaseError("BUILD overrides are not supported; the command allocates the next build")
+    builder = chosen_builder()
     for tool in ("git", "gh"):
         if not shutil.which(tool):
             raise ReleaseError(f"{tool} is required")
@@ -1044,19 +1351,32 @@ def cut(skip_ci_check: bool = False) -> None:
     github = GitHub()
     if latest:
         require_settled(github, tags)
-        require_new_source(github, latest, tags[latest], source, version)
+        require_new_source(github, latest, tags[latest], source, version, builder)
     if not (skip_ci_check or flag("SKIP_CI_CHECK")):
         require_green_ci(github, source)
+    cloud = builder == XCODE_CLOUD
     tag = f"builds/{version}/{build}"
-    if subprocess.run(["git", "show-ref", "--verify", "--quiet", f"refs/tags/{tag}"]).returncode == 0:
+    if not cloud and subprocess.run(["git", "show-ref", "--verify", "--quiet", f"refs/tags/{tag}"]).returncode == 0:
         raise ReleaseError(f"Local {tag} already exists; inspect the previous push before proceeding")
     plugin = run("bash", "scripts/check-plugin-published.sh")
     notes = build_notes(Path("CHANGELOG.md").read_text(), version)
+    require_no_mentions(notes)
     if latest and version != current:
         require_folded(notes, latest, tags[latest], version)
-    print(f"TestFlight {version} ({build})\nTag: {tag} on {source[:12]}, main\nPlugin: {plugin}\n"
-          f"Push: git push origin refs/tags/{tag}\n"
-          f"GitHub Actions archives it as {version} ({build}) and uploads it. No tests run.\n\n" + notes)
+    if cloud:
+        apple = local_apple()
+        workflow, repository = apple.cloud_workflow(apple.app_id(BUNDLE_ID, **apple.CLOUD), CLOUD_WORKFLOW)
+        reference = apple.cloud_branch(repository, "main")
+        if apple.inventory(BUNDLE_ID, version, build).closed:
+            raise ReleaseError("Apple has closed this marketing version; choose the next VERSION explicitly")
+        print(f"TestFlight {version} (Xcode Cloud names the build, {build} or higher)\n"
+              f"Start: Xcode Cloud workflow {CLOUD_WORKFLOW!r} on main at {source[:12]}\n"
+              f"Tag: builds/{version}/<build>, pushed once Xcode Cloud names the build\nPlugin: {plugin}\n"
+              f"Xcode Cloud archives it and uploads it. No tests run.\n\n" + notes)
+    else:
+        print(f"TestFlight {version} ({build})\nTag: {tag} on {source[:12]}, main\nPlugin: {plugin}\n"
+              f"Push: git push origin refs/tags/{tag}\n"
+              f"GitHub Actions archives it as {version} ({build}) and uploads it. No tests run.\n\n" + notes)
     if not confirm():
         return
     # The prompt may have been open while somebody retried the previous
@@ -1066,14 +1386,19 @@ def cut(skip_ci_check: bool = False) -> None:
         raise ReleaseError("Another candidate was reserved meanwhile; cut again")
     if latest:
         require_settled(GitHub(), tags)
-    candidate = Candidate(tag, version, build, source, plugin)
-    run("git", "tag", "-a", tag, "-m", json.dumps(asdict(candidate), sort_keys=True))
-    try:
-        run("git", "push", "origin", f"refs/tags/{tag}")
-    except ReleaseError as error:
-        raise ReleaseError(f"{error}\nPush outcome may be unknown. Preserve the local tag and inspect "
-                           "the remote tags before retrying. Never force or reuse the number.") from error
-    print(f"Pushed {tag}; follow .github/workflows/release.yml. No App Store submission was made.")
+    if cloud:
+        started = apple.start_cloud_run(workflow, reference)
+        tag = cloud_tag(apple, started, version, build, source)
+        candidate = Candidate(tag, version, started.number, source, plugin, builder=XCODE_CLOUD, run=started.id)
+    else:
+        candidate = Candidate(tag, version, build, source, plugin)
+    run("git", "tag", "-a", tag, "-m", json.dumps(stored(candidate), sort_keys=True))
+    push_tag(tag, 3 if cloud else 1)
+    if cloud:
+        print(f"Pushed {tag}; Xcode Cloud build {candidate.build} archives and uploads it. "
+              "No App Store submission was made.")
+    else:
+        print(f"Pushed {tag}; follow .github/workflows/release.yml. No App Store submission was made.")
 
 
 def main() -> int:
@@ -1081,7 +1406,8 @@ def main() -> int:
     commands = {"cut": cut, "status": status, "retry": lambda: status(retry=True), "check": check,
                 "changelog": check_changelog, "notes": beta_notes, "beta": external_beta,
                 "ci-init": initialize, "ci-plan": plan, "ci-upload": upload, "ci-retry": automatic_retry,
-                "ci-observe": observe, "ci-publish": publish_record, "ci-symbols": check_symbols}
+                "ci-observe": observe, "ci-publish": publish_record, "ci-symbols": check_symbols,
+                "cloud-init": cloud_init, "cloud-configure": cloud_configure, "cloud-upload": cloud_upload}
     parser.add_argument("command", choices=commands)
     parser.add_argument("--skip-ci-check", action="store_true",
                         help="skip the ci-full.yml green check when cutting")

@@ -542,6 +542,19 @@ struct DialogActionPlannerTests {
         }
     }
 
+    @Test("Text in Claude's input box under a question refuses every answer but Stop")
+    func questionOverDraftTypesNothing() throws {
+        let stem = "claude-59-question-over-draft-in-box"
+        for action in [
+            DialogAction.choose(ordinal: 1), .choose(ordinal: 4), .respond(ordinal: 4, text: "x"),
+            .submitSelection([1]),
+        ] {
+            #expect(throws: DialogPlanError.inputBoxText, "\(action)") { try plan(action, stem) }
+        }
+        #expect(try plan(.dismiss, stem).keys == ["esc"])
+        #expect(try plan(.choose(ordinal: 1), "claude-60-question-no-draft").keys == ["1"])
+    }
+
     @Test("A draft in OMP's prompt refuses every answer but Stop")
     func guardedOMPQuestionRefusesEveryAnswerButStop() throws {
         let stem = "omp-29-guard-b-ask-with-draft"

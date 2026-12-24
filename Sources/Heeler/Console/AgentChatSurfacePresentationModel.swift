@@ -72,6 +72,11 @@ struct ChatCheckAgainHold {
     }
 }
 
+enum ChatPanelKind: Equatable, Sendable {
+    case sideChat
+    case swarm
+}
+
 @MainActor
 @Observable
 final class AgentChatSurfacePresentationModel {
@@ -92,12 +97,21 @@ final class AgentChatSurfacePresentationModel {
     var terminalOverviewCarriesKeyboard = false
     var isShowingBackgroundWork = false
     var backgroundWorkFocus: String?
-    var isShowingSwarm = false
-    var isShowingSideChat = false
-    var sideChatDraft = ""
+    var openPanel: ChatPanelKind?
+    var previewedImage: ChatPanelImage?
+    let swarmStage = ChatSwarmStage()
+    let swarmPull = ChatPanelPull()
+    var isSwarmFullScreen = false
+    var pendingReminder: ChatSwarmReminder?
+    var memberCardTookKeyboard = false
+    var composerFocusRequest = 0
+    var isSideChatFullScreen = false
+    var sideChatOverlapsHeader = false
+    let sideChatPull = ChatPanelPull()
     var sideChatNotice: String?
     var isSendingSideQuestion = false
     var focusesSideChatOnOpen = false
+    var keyboardServesSideChat = false
     var isShowingSteps = false
     var isShowingArtifacts = false
     var isChoosingConversation = false
@@ -140,7 +154,7 @@ final class AgentChatSurfacePresentationModel {
         sharedModals.isPresenting
             || isConfirmingClose
             || isShowingBackgroundWork
-            || isShowingSwarm
+            || (openPanel == .sideChat && isSideChatFullScreen)
             || isShowingSteps
             || isShowingArtifacts
             || switchQuestion != nil
@@ -152,19 +166,10 @@ final class AgentChatSurfacePresentationModel {
             || isShowingTimelineStatus
             || conversationSwitch != nil
             || previewedFile != nil
+            || previewedImage != nil
             || isShowingTerminalOverview
             || permissionErrorMessage != nil
             || certRenewalPendingManualPaste
-    }
-
-    func editSideChatDraft(_ draft: String) {
-        if sideChatNotice != nil { sideChatNotice = nil }
-        sideChatDraft = draft
-    }
-
-    func restoreSideQuestion(_ question: String, notice: String? = nil) {
-        sideChatDraft = sideChatDraft.isEmpty ? question : "\(question)\n\(sideChatDraft)"
-        if let notice { sideChatNotice = notice }
     }
 
     func requestJumpToEntry(_ entryID: ChatEntryID) {

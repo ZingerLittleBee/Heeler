@@ -179,6 +179,7 @@ package final class BlockedCardStore {
     /// manually selected conversation. Keep the displayed session with it.
     package typealias RexSessionCheck = (sessionID: String, verify: ChatSessionInputCheck)
     @ObservationIgnored package var captureSessionCheck: (@MainActor () -> RexSessionCheck?)?
+    @ObservationIgnored package var agyConversation: (@MainActor () -> String?)?
     @ObservationIgnored package var isAwaitingRexSessionCheck: (@MainActor () -> Bool)?
     /// Rex's live, fully read record.
     @ObservationIgnored package var readRexRequests: (@MainActor () async -> [ChatPendingRequest]?)?
@@ -989,7 +990,7 @@ package final class BlockedCardStore {
         }
         let outcome: AgyAnswer.Outcome
         do {
-            outcome = try await deliver(request)
+            outcome = try await deliver(request, agyConversation?())
         } catch TransportError.hostFeatureUnavailable {
             progress = .ready
             return false
@@ -1982,6 +1983,10 @@ package final class BlockedCardStore {
         closedPromptNotice = nil
     }
 
+    package func noteClosedPrompt() {
+        closedPromptNotice = Self.closedMessage
+    }
+
     private func finish(notice: String) {
         progress = unconfirmedFingerprint == nil ? .ready : .unconfirmed
         self.notice = notice
@@ -2401,6 +2406,7 @@ extension DialogPlanError {
         case .emptySelection: String(localized: "Pick at least one answer.")
         case .composerDraft:
             String(localized: "Oh My Pi's input box holds a draft, so keys would go into it. Press Enter in the terminal to queue it, or clear it, then answer.")
+        case .inputBoxText: Self.inputBoxTextNotice
         }
     }
 }

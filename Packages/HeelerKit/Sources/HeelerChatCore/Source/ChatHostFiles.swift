@@ -18,6 +18,7 @@ package struct ChatHostFiles: Sendable {
         @Sendable (_ path: String, _ headBytes: Int, _ tailBytes: Int, _ expectedSize: UInt64?) async throws -> RemoteFileHeadAndTailResult
     )?
     package var skimTranscript: (@Sendable (HostTranscriptSkim.Request) async throws -> HostTranscriptSkim.Page)?
+    package var scanSwarm: (@Sendable (HostSwarmScan.Request) async throws -> HostSwarmScan.Page)?
     /// Stats a path, following symlinks; nil when it does not exist.
     package let status: @Sendable (_ path: String) async throws -> RemoteFileStatus?
     /// Lists a directory's matching entries; nil when it does not exist.

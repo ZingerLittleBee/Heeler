@@ -69,6 +69,7 @@ struct ChatTimelineProjectionTests {
             case .turn(let id): "[turn \(id.rawValue)]"
             case .group(let id): "[group \(id.rawValue)]"
             case .liveGroup(let id): "[live group \(id.rawValue)]"
+            case .swarm(let id, let kind): "[\(kind) \(id.rawValue)]"
             }
         }
     }

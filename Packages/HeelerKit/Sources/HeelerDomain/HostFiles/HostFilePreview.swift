@@ -134,6 +134,8 @@ package final class HostFilePreview: Identifiable {
     @ObservationIgnored private var wholeText: Data?
     @ObservationIgnored private var isDiscarded = false
     @ObservationIgnored private var loadGeneration: UInt64 = 0
+    private var waitsForStatus = false
+    @ObservationIgnored private var openedBeforeShowing = false
 
     package init(
         path: String, name: String, displayTitle: String? = nil, size: UInt64?, modified: Date?,
@@ -174,6 +176,28 @@ package final class HostFilePreview: Identifiable {
     package var rendersHTML: Bool {
         guard kind == .html, let size else { return false }
         return size > 0 && size <= Self.copyLimit
+    }
+
+    package var isReadyToShow: Bool {
+        !waitsForStatus || phase != .loading
+    }
+
+    package func openBeforeShowing(waitingAtMost limit: Duration) {
+        waitsForStatus = true
+        openedBeforeShowing = true
+        open()
+        Task { [weak self] in
+            try? await Task.sleep(for: limit)
+            self?.waitsForStatus = false
+        }
+    }
+
+    package func pageAppeared() {
+        if openedBeforeShowing {
+            openedBeforeShowing = false
+        } else {
+            open()
+        }
     }
 
     /// The page showed, or Try Again was tapped.
@@ -320,6 +344,7 @@ package final class HostFilePreview: Identifiable {
                 openFolder(path)
                 return
             }
+            waitsForStatus = false
             guard status.kind == .regular, let size = status.size else {
                 phase = .failed(String(localized: "This is not a file Files can open."))
                 return

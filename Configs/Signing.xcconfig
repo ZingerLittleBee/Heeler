@@ -1,0 +1,18 @@
+// Code signing for every target. To build with your own Apple team, put
+// overrides in a gitignored Local.xcconfig next to this file
+// (CONTRIBUTING.md). scripts/release-signing.py checks these values.
+
+DEVELOPMENT_TEAM = 9VM4RM39R3
+HEELER_BUNDLE_ID = dev.bybee.heeler
+
+// The app's entitlements set aps-environment to development for Debug and
+// local device builds (sandbox APNs); App Store / TestFlight re-signing
+// flips it to production (#71). All three targets share the App Group,
+// which doubles as the Keychain access group for the Notification Keys.
+// Targets without an entry (tests, packages) get no entitlements.
+CODE_SIGN_ENTITLEMENTS = $(HEELER_ENTITLEMENTS_$(TARGET_NAME))
+HEELER_ENTITLEMENTS_Heeler = Sources/Heeler/Heeler.entitlements
+HEELER_ENTITLEMENTS_HeelerNotificationService = Sources/HeelerNotificationService/HeelerNotificationService.entitlements
+HEELER_ENTITLEMENTS_HeelerWidgets = Sources/HeelerWidgets/HeelerWidgets.entitlements
+
+#include? "Local.xcconfig"

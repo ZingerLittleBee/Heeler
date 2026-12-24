@@ -8,6 +8,30 @@ enum TerminalOverviewPick {
     case newTerminal
 }
 
+struct HomeOverviewEntry: Identifiable, Equatable {
+    let tab: ConsoleTab
+    let visit: TerminalOverviewVisit
+
+    var id: ConsoleTab { tab }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.tab == rhs.tab && lhs.visit === rhs.visit
+    }
+}
+
+@MainActor
+final class TerminalOverviewVisit {
+    let previews = TerminalPreviewStore()
+    private(set) var page: TerminalOverviewScope?
+    private(set) var offsets: [TerminalOverviewScope: CGFloat] = [:]
+    var liveOffsets: [TerminalOverviewScope: CGFloat] = [:]
+
+    func leave(on page: TerminalOverviewScope) {
+        self.page = page
+        offsets = liveOffsets
+    }
+}
+
 @MainActor
 final class TerminalPreviewStore {
     enum Preview {
@@ -23,7 +47,10 @@ final class TerminalPreviewStore {
     }
 
     private var slots: [String: Slot] = [:]
-    private var visiblePaneIDs: Set<String> = []
+    private var appearedPaneIDs: [TerminalOverviewScope: Set<String>] = [:]
+    private var shownPages: Set<TerminalOverviewScope> = []
+    private var sleepTask: Task<Void, Never>?
+    private var needsRefresh = false
 
     private static let normalConcurrentReads = 3
     private static let weakConcurrentReads = 1
@@ -43,12 +70,32 @@ final class TerminalPreviewStore {
         slot(for: paneID).preview
     }
 
-    func cardDidAppear(_ paneID: String) {
-        visiblePaneIDs.insert(paneID)
+    func cardDidAppear(_ paneID: String, on page: TerminalOverviewScope) {
+        appearedPaneIDs[page, default: []].insert(paneID)
+        if shownPages.contains(page) { refreshNowIfLoading([paneID]) }
     }
 
-    func cardDidDisappear(_ paneID: String) {
-        visiblePaneIDs.remove(paneID)
+    func cardDidDisappear(_ paneID: String, on page: TerminalOverviewScope) {
+        appearedPaneIDs[page]?.remove(paneID)
+    }
+
+    func pageDidChangeVisibility(_ page: TerminalOverviewScope, isShown: Bool) {
+        guard isShown else {
+            shownPages.remove(page)
+            return
+        }
+        guard shownPages.insert(page).inserted else { return }
+        refreshNowIfLoading(appearedPaneIDs[page] ?? [])
+    }
+
+    private func refreshNowIfLoading(_ paneIDs: some Sequence<String>) {
+        let isLoading = paneIDs.contains { paneID in
+            if case .loading = slot(for: paneID).preview { return true }
+            return false
+        }
+        guard isLoading else { return }
+        needsRefresh = true
+        sleepTask?.cancel()
     }
 
     func refresh(
@@ -59,6 +106,7 @@ final class TerminalPreviewStore {
         hostLatency: (@MainActor () -> Duration?)? = nil
     ) async {
         while !Task.isCancelled {
+            needsRefresh = false
             let isWeak = Self.isWeakLink(hostLatency?())
             let targets = activeTargets(from: paneIDs)
             await readOnce(
@@ -67,8 +115,20 @@ final class TerminalPreviewStore {
                 localScreen: localScreen,
                 readBatch: readBatch,
                 concurrentReads: isWeak ? Self.weakConcurrentReads : Self.normalConcurrentReads)
+            guard !Task.isCancelled else { break }
+            if needsRefresh {
+                await Task.yield()
+                continue
+            }
             let interval = isWeak ? Self.weakRefreshInterval : Self.normalRefreshInterval
-            try? await Task.sleep(for: interval)
+            let sleep = Task<Void, Never> { _ = try? await Task.sleep(for: interval) }
+            sleepTask = sleep
+            await withTaskCancellationHandler {
+                await sleep.value
+            } onCancel: {
+                sleep.cancel()
+            }
+            if sleepTask == sleep { sleepTask = nil }
         }
     }
 
@@ -78,10 +138,11 @@ final class TerminalPreviewStore {
     }
 
     private func activeTargets(from paneIDs: [String]) -> [String] {
-        guard !visiblePaneIDs.isEmpty else {
+        guard !shownPages.isEmpty else {
             return Array(paneIDs.prefix(Self.initialFallbackLimit))
         }
-        return paneIDs.filter { visiblePaneIDs.contains($0) }
+        let visible = shownPages.reduce(into: Set<String>()) { $0.formUnion(appearedPaneIDs[$1] ?? []) }
+        return paneIDs.filter { visible.contains($0) }
     }
 
     private func readOnce(
@@ -139,6 +200,9 @@ final class TerminalPreviewStore {
 struct WorkspaceTerminalOverview: View {
     let terminals: [ConsoleTerminal]
     let selectedPaneID: String
+    let initialScope: TerminalOverviewScope
+    var subtitle = ""
+    var previewKey: (ConsoleTerminal) -> String = { $0.paneID }
     let agentStatus: @MainActor (ConsoleTerminal) -> AgentStatus?
     let opensOnChat: @MainActor (ConsoleTerminal) -> Bool
     let screenColors: TerminalScreenColors
@@ -148,12 +212,20 @@ struct WorkspaceTerminalOverview: View {
     var localScreen: (@MainActor (String) -> ANSIScreen?)? = nil
     var readBatch: (@MainActor @Sendable ([String]) async -> [String: ANSIScreen]?)? = nil
     var hostLatency: (@MainActor () -> Duration?)? = nil
+    var detailCrossfade: DetailCrossfade? = nil
+    var zoomFillsWindow = false
+    var visit: TerminalOverviewVisit? = nil
     let onSelect: (ConsoleTerminal) -> Void
     var onNewTerminal: (() -> Void)?
     let onClose: () -> Void
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @State private var previews = TerminalPreviewStore()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var mountedWindow = WindowReference()
+    @State private var ownVisit = TerminalOverviewVisit()
+    @State private var gridPositions: [TerminalOverviewScope: ScrollPosition] = [:]
+    @State private var thumbnailFrames = TerminalOverviewThumbnailFrames()
+    @State private var pickedScope: TerminalOverviewScope?
     @ScaledMetric(relativeTo: .footnote) private var compactColumnWidth: CGFloat = 150
     @ScaledMetric(relativeTo: .footnote) private var regularColumnWidth: CGFloat = 220
     @ScaledMetric(relativeTo: .footnote) private var landscapeColumnWidth: CGFloat = 230
@@ -166,24 +238,19 @@ struct WorkspaceTerminalOverview: View {
         horizontalSizeClass == .regular
     }
 
-    private var ordered: [ConsoleTerminal] {
-        WorkspaceTerminalDrawer.ordered(terminals)
-    }
+    private var scope: TerminalOverviewScope { pickedScope ?? initialScope }
 
-    private var subtitle: String {
-        guard let first = terminals.first else { return "" }
-        var parts: [String] = []
-        if let workspace = first.workspaceLabel, !workspace.isEmpty { parts.append(workspace) }
-        if !first.hostName.isEmpty { parts.append(first.hostName) }
-        return parts.joined(separator: " · ")
-    }
+    private var shownVisit: TerminalOverviewVisit { visit ?? ownVisit }
+
+    private var previews: TerminalPreviewStore { shownVisit.previews }
 
     var body: some View {
-        let ordered = ordered
+        let keys = terminals.map(previewKey)
         NavigationStack {
             GeometryReader { geometry in
-                grid(ordered, isLandscape: geometry.size.width > geometry.size.height)
+                pages(isLandscape: geometry.size.width > geometry.size.height, sides: geometry.safeAreaInsets)
             }
+            .safeAreaInset(edge: .top) { scopePicker }
             .background(themeColors.background.ignoresSafeArea())
             .navigationTitle("Overview")
             .navigationBarTitleDisplayMode(.inline)
@@ -191,9 +258,11 @@ struct WorkspaceTerminalOverview: View {
             .toolbar { toolbar }
         }
         .wearsTheme(themeColors)
-        .task(id: ordered.map(\.paneID)) {
+        .background { WindowReader(onWindow: { mountedWindow.attach($0) }) }
+        .pullDownToClose(onClose)
+        .task(id: keys) {
             await previews.refresh(
-                ordered.map(\.paneID),
+                keys,
                 read: readScreen,
                 localScreen: localScreen,
                 readBatch: readBatch,
@@ -201,7 +270,67 @@ struct WorkspaceTerminalOverview: View {
         }
     }
 
-    private func grid(_ ordered: [ConsoleTerminal], isLandscape: Bool) -> some View {
+    private func pages(isLandscape: Bool, sides: EdgeInsets) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(spacing: 0) {
+                    ForEach(TerminalOverviewScope.allCases) { @Sendable page in
+                        MainActorContent {
+                            self.page(page, isLandscape: isLandscape, sides: sides)
+                        }
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: Binding(get: { scope }, set: { if let page = $0 { pickedScope = page } }))
+            .scrollIndicators(.hidden)
+            .ignoresSafeArea(.container, edges: .horizontal)
+            .onGeometryChange(for: CGFloat.self, of: \.size.width) { _ in
+                proxy.scrollTo(scope, anchor: .leading)
+            }
+        }
+    }
+
+    private func page(_ page: TerminalOverviewScope, isLandscape: Bool, sides: EdgeInsets) -> some View {
+        let shown = page.shown(terminals)
+        return grid(shown, on: page, isLandscape: isLandscape)
+            .overlay {
+                if shown.isEmpty { emptyPage(page) }
+            }
+            .safeAreaPadding(.leading, sides.leading)
+            .safeAreaPadding(.trailing, sides.trailing)
+            .containerRelativeFrame(.horizontal)
+            .id(page)
+            .accessibilityHidden(page != scope)
+            .onScrollVisibilityChange(threshold: 0.01) { previews.pageDidChangeVisibility(page, isShown: $0) }
+    }
+
+    private var scopePicker: some View {
+        let picked = Binding(
+            get: { scope },
+            set: { page in withAnimation(reduceMotion ? nil : .snappy) { pickedScope = page } })
+        return Picker("Overview", selection: picked) {
+            ForEach(TerminalOverviewScope.allCases) { @Sendable scope in
+                Text(scope.title).tag(scope)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .padding(.horizontal, isRegular ? 20 : 16)
+        .padding(.vertical, 8)
+        .background(themeColors.background)
+    }
+
+    @ViewBuilder
+    private func emptyPage(_ page: TerminalOverviewScope) -> some View {
+        switch page {
+        case .agents: ContentUnavailableView("No Agents", systemImage: "rectangle.on.rectangle.slash")
+        case .all, .terminals: ContentUnavailableView("No Terminals", systemImage: "terminal")
+        }
+    }
+
+    private func grid(_ ordered: [ConsoleTerminal], on page: TerminalOverviewScope, isLandscape: Bool) -> some View {
         let columnWidth = isLandscape ? landscapeColumnWidth : isRegular ? regularColumnWidth : compactColumnWidth
         let aspectRatio = isLandscape ? Self.landscapeAspectRatio : Self.portraitAspectRatio
         return ScrollViewReader { proxy in
@@ -212,10 +341,10 @@ struct WorkspaceTerminalOverview: View {
                 ) {
                     ForEach(ordered) { @Sendable terminal in
                         MainActorContent {
-                            card(terminal, aspectRatio: aspectRatio)
-                                .id(terminal.paneID)
-                                .onAppear { previews.cardDidAppear(terminal.paneID) }
-                                .onDisappear { previews.cardDidDisappear(terminal.paneID) }
+                            card(terminal, on: page, aspectRatio: aspectRatio)
+                                .id(previewKey(terminal))
+                                .onAppear { previews.cardDidAppear(previewKey(terminal), on: page) }
+                                .onDisappear { previews.cardDidDisappear(previewKey(terminal), on: page) }
                         }
                     }
                 }
@@ -223,7 +352,22 @@ struct WorkspaceTerminalOverview: View {
                 .padding(.top, 8)
                 .padding(.bottom, 24)
             }
-            .onAppear { proxy.scrollTo(selectedPaneID, anchor: .center) }
+            .scrollPosition(
+                Binding(
+                    get: { gridPositions[page] ?? ScrollPosition() },
+                    set: { gridPositions[page] = $0 }))
+            .onScrollGeometryChange(for: CGFloat.self) {
+                $0.contentOffset.y + $0.contentInsets.top
+            } action: { _, offset in
+                shownVisit.liveOffsets[page] = offset
+            }
+            .onAppear {
+                if let offset = shownVisit.offsets[page] {
+                    gridPositions[page] = ScrollPosition(y: offset)
+                } else {
+                    proxy.scrollTo(selectedPaneID, anchor: .center)
+                }
+            }
         }
     }
 
@@ -256,18 +400,24 @@ struct WorkspaceTerminalOverview: View {
         }
     }
 
-    private func card(_ terminal: ConsoleTerminal, aspectRatio: CGFloat) -> some View {
+    private func card(
+        _ terminal: ConsoleTerminal, on page: TerminalOverviewScope, aspectRatio: CGFloat
+    ) -> some View {
         let isSelected = terminal.paneID == selectedPaneID
         let name = WorkspaceTerminalDrawer.rowName(for: terminal)
         let status = agentStatus(terminal)
         let marksChat = terminal.isAgent && opensOnChat(terminal)
+        let source = TerminalOverviewThumbnailFrames.ID(page: page, key: previewKey(terminal))
         return Button {
-            onSelect(terminal)
+            select(terminal, zoomingFrom: source)
         } label: {
             VStack(alignment: .leading, spacing: 9) {
                 thumbnail(for: terminal)
                     .frame(maxWidth: .infinity)
                     .aspectRatio(aspectRatio, contentMode: .fit)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                        thumbnailFrames.frames[source] = frame
+                    }
                     .overlay(alignment: .topTrailing) {
                         if marksChat { chatMark }
                     }
@@ -278,13 +428,27 @@ struct WorkspaceTerminalOverview: View {
             }
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TerminalOverviewCardStyle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             terminal.isAgent
                 ? String(localized: "Agent, \(name.title)") : String(localized: "Terminal, \(name.title)"))
         .accessibilityValue(spokenValue(for: terminal, tab: name.tab, status: status, opensOnChat: marksChat))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func select(_ terminal: ConsoleTerminal, zoomingFrom id: TerminalOverviewThumbnailFrames.ID) {
+        shownVisit.leave(on: id.page)
+        guard let detailCrossfade, let window = mountedWindow.window, let frame = thumbnailFrames.frames[id],
+              detailCrossfade.beginZoom(
+                  from: DetailCrossfade.ZoomSource(
+                      frame: frame, cornerRadius: Self.cornerRadius, contentInset: TerminalScreenThumbnail.inset,
+                      fill: UIColor(screenColors.background)),
+                  in: window, fillingWindow: zoomFillsWindow, reducesMotion: reduceMotion)
+        else { return onSelect(terminal) }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { onSelect(terminal) }
     }
 
     private var chatMark: some View {
@@ -315,8 +479,9 @@ struct WorkspaceTerminalOverview: View {
 
     private func thumbnail(for terminal: ConsoleTerminal) -> some View {
         TerminalOverviewThumbnailSlotView(
-            slot: previews.slot(for: terminal.paneID),
-            colors: screenColors)
+            slot: previews.slot(for: previewKey(terminal)),
+            colors: screenColors,
+            zoomsToFill: terminal.isAgent)
     }
 
     private func caption(
@@ -397,14 +562,36 @@ struct WorkspaceTerminalOverview: View {
     }
 }
 
+@MainActor
+private final class TerminalOverviewThumbnailFrames {
+    struct ID: Hashable {
+        let page: TerminalOverviewScope
+        let key: String
+    }
+
+    var frames: [ID: CGRect] = [:]
+}
+
+private struct TerminalOverviewCardStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
+            .opacity(configuration.isPressed && reduceMotion ? 0.6 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
 private struct TerminalOverviewThumbnailSlotView: View {
     let slot: TerminalPreviewStore.Slot
     let colors: TerminalScreenColors
+    let zoomsToFill: Bool
 
     var body: some View {
         switch slot.preview {
         case .screen(let screen):
-            TerminalScreenThumbnail(screen: screen, colors: colors)
+            TerminalScreenThumbnail(screen: screen, colors: colors, zoomsToFill: zoomsToFill)
         case .loading:
             colors.background
                 .overlay { ProgressView().tint(colors.foreground.opacity(0.6)) }
@@ -421,6 +608,7 @@ private struct TerminalOverviewThumbnailSlotView: View {
 
 struct WorkspaceTerminalOverviewCover: ViewModifier {
     @Binding var isPresented: Bool
+    let scope: TerminalOverviewScope
     let drawer: WorkspaceTerminalDrawer?
     let screenColors: () -> TerminalScreenColors
     var localScreen: (@MainActor (String) -> ANSIScreen?)? = nil
@@ -429,14 +617,17 @@ struct WorkspaceTerminalOverviewCover: ViewModifier {
     let onPick: (TerminalOverviewPick) -> Void
 
     @Environment(\.themeColors) private var themeColors
+    @Environment(\.detailCrossfade) private var detailCrossfade
     @State private var pick: TerminalOverviewPick?
 
     func body(content: Content) -> some View {
         content.fullScreenCover(isPresented: $isPresented, onDismiss: complete) {
             if let drawer {
                 WorkspaceTerminalOverview(
-                    terminals: drawer.terminals,
+                    terminals: WorkspaceTerminalDrawer.ordered(drawer.terminals),
                     selectedPaneID: drawer.selectedPaneID,
+                    initialScope: scope,
+                    subtitle: Self.subtitle(of: drawer.terminals),
                     agentStatus: drawer.agentStatus,
                     opensOnChat: drawer.opensOnChat,
                     screenColors: screenColors(),
@@ -446,6 +637,7 @@ struct WorkspaceTerminalOverviewCover: ViewModifier {
                     localScreen: localScreen,
                     readBatch: readBatch,
                     hostLatency: hostLatency,
+                    detailCrossfade: detailCrossfade,
                     onSelect: { target in
                         if target.paneID != drawer.selectedPaneID { pick = .terminal(target) }
                         isPresented = false
@@ -461,16 +653,27 @@ struct WorkspaceTerminalOverviewCover: ViewModifier {
         }
     }
 
+    private static func subtitle(of terminals: [ConsoleTerminal]) -> String {
+        guard let first = terminals.first else { return "" }
+        return [first.workspaceLabel, first.hostName]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
     private func complete() {
-        guard let pick else { return }
-        self.pick = nil
-        onPick(pick)
+        if let pick {
+            self.pick = nil
+            var transaction = Transaction()
+            transaction.disablesAnimations = detailCrossfade?.isZooming == true
+            withTransaction(transaction) { onPick(pick) }
+        }
+        detailCrossfade?.zoomDidLand()
     }
 }
 
 extension View {
     func workspaceTerminalOverview(
         isPresented: Binding<Bool>,
+        scope: TerminalOverviewScope,
         drawer: WorkspaceTerminalDrawer?,
         screenColors: @escaping () -> TerminalScreenColors,
         localScreen: (@MainActor (String) -> ANSIScreen?)? = nil,
@@ -480,6 +683,7 @@ extension View {
     ) -> some View {
         modifier(WorkspaceTerminalOverviewCover(
             isPresented: isPresented,
+            scope: scope,
             drawer: drawer,
             screenColors: screenColors,
             localScreen: localScreen,
@@ -489,10 +693,82 @@ extension View {
     }
 
     func workspaceTerminalOverview(
-        isPresented: Binding<Bool>, drawer: WorkspaceTerminalDrawer?, screenColors: TerminalScreenColors,
+        isPresented: Binding<Bool>, scope: TerminalOverviewScope, drawer: WorkspaceTerminalDrawer?,
+        screenColors: TerminalScreenColors,
         onPick: @escaping (TerminalOverviewPick) -> Void
     ) -> some View {
         modifier(WorkspaceTerminalOverviewCover(
-            isPresented: isPresented, drawer: drawer, screenColors: { screenColors }, onPick: onPick))
+            isPresented: isPresented, scope: scope, drawer: drawer, screenColors: { screenColors },
+            onPick: onPick))
+    }
+}
+
+extension ConsoleView {
+    func homeOverview(from entry: HomeOverviewEntry) -> some View {
+        let inventory = console.terminals
+        let agentTerminals = Dictionary(
+            inventory.compactMap { pane in pane.agentID.map { ($0, pane) } },
+            uniquingKeysWith: { first, _ in first })
+        let listed = filteredAgents.compactMap { agentTerminals[$0.id] }
+            + terminalPresentation.projection(hosts: hosts.consoleHosts, console: console)
+                .shells(filteredHostIDs: hostFilter, searchQuery: ui.terminalSearchText)
+        let key: (ConsoleTerminal) -> String = { "\($0.hostID.uuidString)/\($0.paneID)" }
+        let byKey = Dictionary(listed.map { (key($0), $0) }, uniquingKeysWith: { first, _ in first })
+        let offersNewTerminal = entry.tab == .terminals && offersNewItem(on: .terminals)
+        return WorkspaceTerminalOverview(
+            terminals: listed,
+            selectedPaneID: "",
+            initialScope: entry.visit.page ?? (entry.tab == .terminals ? .terminals : .agents),
+            previewKey: key,
+            agentStatus: { [console] in console.agentStatus(of: $0) },
+            opensOnChat: { [console, detailSurface] target in
+                guard let id = target.agentID, let agent = console.detailAgent(for: id) else { return false }
+                return AgentDetailView.openingSurface(
+                    for: agent, console: console, preferred: detailSurface.preferred, keepingTo: nil) == .chat
+            },
+            screenColors: terminal.themes.selection(for: themeAppearance).screenColors(for: themeAppearance),
+            themeColors: themeColors,
+            readScreen: { [console] key in
+                guard let pane = byKey[key] else { throw CancellationError() }
+                return try await console.readTerminalScreen(pane.paneID, on: pane.hostID)
+            },
+            localScreen: { [console] key in
+                byKey[key].flatMap { console.localTerminalScreen($0.paneID, on: $0.hostID) }
+            },
+            hostLatency: { [console] in
+                byKey.values.compactMap { console.hostLatencies[$0.hostID] }.max()
+            },
+            detailCrossfade: detailCrossfade,
+            zoomFillsWindow: splitVisibility(for: currentTab).selectionOpensDetailAlone,
+            visit: entry.visit,
+            onSelect: { target in
+                ui.homeOverviewPick = .terminal(target)
+                ui.homeOverviewOrigin = pushesDetailOverList ? entry : nil
+                ui.homeOverview = nil
+            },
+            onNewTerminal: offersNewTerminal ? {
+                ui.homeOverviewPick = .newTerminal
+                ui.homeOverview = nil
+            } : nil,
+            onClose: { ui.homeOverview = nil }
+        )
+        .onAppear { detailCrossfade.returnDidLand() }
+    }
+
+    func completeHomeOverview() {
+        detailCrossfade.returnDidUnwind()
+        guard let pick = ui.homeOverviewPick else { return }
+        ui.homeOverviewPick = nil
+        switch pick {
+        case .terminal(let target):
+            let isZooming = detailCrossfade.isZooming
+            var transaction = Transaction()
+            transaction.disablesAnimations = isZooming
+            withTransaction(transaction) { selectTerminal(target) }
+            detailDidOpenFromSidebar(animated: !isZooming)
+            detailCrossfade.zoomDidLand()
+        case .newTerminal:
+            isStartingTerminal = true
+        }
     }
 }
