@@ -69,6 +69,7 @@ struct RemoteDirectoryBrowserView: View {
     @State private var isFiltering = false
     @State private var startsOnPlaces: Bool
     @State private var isBrowsingFolders = false
+    @State private var showsNewFolder = false
     @AppStorage(Self.hidesDotFoldersKey) private var prefersHidingDotFolders = true
 
     init(
@@ -92,6 +93,11 @@ struct RemoteDirectoryBrowserView: View {
 
     private var hidesDotFolders: Bool {
         purpose.offersHidingDotFolders && prefersHidingDotFolders
+    }
+
+    private var offersNewFolder: Bool {
+        if case .workspace = purpose { return browser.canCreateFolder }
+        return false
     }
 
     var body: some View {
@@ -222,6 +228,9 @@ struct RemoteDirectoryBrowserView: View {
             isFiltering = false
         }
         .onDisappear { browser.cancel() }
+        .sheet(isPresented: $showsNewFolder) {
+            NewFolderSheet(browser: browser, home: home)
+        }
         .navigationTitle(purpose.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -238,6 +247,15 @@ struct RemoteDirectoryBrowserView: View {
                     .accessibilityValue(prefersHidingDotFolders ? "On" : "Off")
                     .accessibilityAddTraits(.isToggle)
                     .accessibilityIdentifier("directory-browser-hide-dot-folders")
+                }
+                if offersNewFolder {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("New Folder", systemImage: "folder.badge.plus") {
+                            showsNewFolder = true
+                        }
+                        .disabled(browser.currentPath == nil || browser.isLoading)
+                        .accessibilityIdentifier("directory-browser-new-folder")
+                    }
                 }
                 // A view option, so it does not share Select's glass.
                 if #available(iOS 26.0, *) {
@@ -441,5 +459,68 @@ struct RemoteDirectoryBrowserView: View {
                     .accessibilityIdentifier("directory-browser-clear-filter")
             }
         }
+    }
+}
+
+private struct NewFolderSheet: View {
+    @Bindable var browser: RemoteDirectoryBrowser
+    let home: String?
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var errorMessage: String?
+    @State private var isCreating = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Name", text: $name)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .disabled(isCreating)
+                        .accessibilityIdentifier("new-folder-name")
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .foregroundStyle(.errorInk)
+                            .accessibilityIdentifier("new-folder-error")
+                    }
+                } header: {
+                    Text("Folder Name")
+                } footer: {
+                    if let path = browser.currentPath {
+                        Text(verbatim: RemoteHostPath.abbreviatingHome(path, home: home))
+                    }
+                }
+            }
+            .navigationTitle("New Folder")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .disabled(isCreating)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if isCreating {
+                        ProgressView()
+                    } else {
+                        Button("Create") {
+                            isCreating = true
+                            Task {
+                                let error = await browser.createFolder(named: name)
+                                isCreating = false
+                                if let error {
+                                    errorMessage = error
+                                } else {
+                                    dismiss()
+                                }
+                            }
+                        }
+                        .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .accessibilityIdentifier("new-folder-create")
+                    }
+                }
+            }
+        }
+        .interactiveDismissDisabled(isCreating)
     }
 }
