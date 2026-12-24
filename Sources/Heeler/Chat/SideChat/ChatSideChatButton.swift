@@ -35,7 +35,7 @@ struct ChatSideChatButton: View {
             .frame(width: AgentDetailHeader.controlSize, height: AgentDetailHeader.controlSize)
             .contentShape(.rect)
         }
-        .buttonStyle(ChatSideChatButtonStyle())
+        .buttonStyle(ChatFloatingIconButtonStyle())
         .hoverEffect(.highlight)
         .accessibilityLabel(Text("Side Chat"))
         .accessibilityValue(accessibilityValue)
@@ -65,7 +65,7 @@ struct ChatSideChatButton: View {
     }
 }
 
-private struct ChatSideChatButtonStyle: ButtonStyle {
+struct ChatFloatingIconButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {

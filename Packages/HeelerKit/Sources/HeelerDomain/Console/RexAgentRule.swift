@@ -10,12 +10,12 @@ import HeelerTransport
 /// program and no foreground are terminals only, whatever they reported.
 ///
 /// The status is the terminal's root Program Status while its owner, the
-/// foreground when it was reported, is the foreground now by process id and
-/// name: Rex keeps an exited program's idle, done and error records, and the
-/// system reuses process ids. A report whose `app` names another known program
-/// is that program's. Anything else reads Unknown. Done and idle both read
-/// Idle here; whether this device has seen the turn a record finished, and so
-/// whether it reads Done, is `RexTurnState`'s.
+/// foreground when it was reported, is the foreground now: Rex keeps an exited
+/// program's idle, done and error records, and the system reuses process ids. A
+/// report whose `app` names another known program is that program's. Anything
+/// else reads Unknown. Done and idle both read Idle here; whether this device
+/// has seen the turn a record finished, and so whether it reads Done, is
+/// `RexTurnState`'s.
 package enum RexAgentRule {
     /// The kind of the Agent this terminal hosts, if it hosts one.
     package static func agentKind(in details: RexTerminalDetails) -> String? {
@@ -37,11 +37,22 @@ package enum RexAgentRule {
 
     /// The root record, while it is the Agent of `kind`'s own.
     package static func report(of details: RexTerminalDetails, heldBy kind: String) -> RexProgramStatus? {
-        guard let report = details.status, let owner = report.ownerProcessID,
-            owner == details.processID, report.ownerName == details.program
+        guard let report = details.status, let owner = report.ownerProcessID, owner == details.processID
         else { return nil }
         let app = report.app?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
-        if let reported = HerdrCoreAgentRule.reportedApps[app], reported != kind { return nil }
+        let reported = HerdrCoreAgentRule.reportedApps[app]
+        if let reported, reported != kind { return nil }
+        let isRenamed = reported != nil && mayName(report.ownerName, kind) && mayName(details.program, kind)
+        guard report.ownerName == details.program || isRenamed else { return nil }
         return report
+    }
+
+    private static func mayName(_ name: String?, _ kind: String) -> Bool {
+        guard let name else { return false }
+        switch HerdrCoreAgentRule.program(arguments: [], name: name) {
+        case .known(let named): return named == kind
+        case .other: return true
+        case .shell: return false
+        }
     }
 }
