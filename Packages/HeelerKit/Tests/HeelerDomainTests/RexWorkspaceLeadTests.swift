@@ -118,6 +118,14 @@ struct RexWorkspaceLeadTests {
         rig.projection.workspaces.first { $0.id == Self.helperID }?.helperLead
     }
 
+    private func readPIDs(_ table: ScriptedProcessTable) async -> [String] {
+        await table.requests.flatMap(\.pids).sorted()
+    }
+
+    private func helperReads(_ table: ScriptedProcessTable) async -> Int {
+        await table.requests.filter { $0.pids.contains(String(Self.helperPID)) }.count
+    }
+
     private func settle(_ rig: Rig, title: String) async throws {
         await rig.server.push(
             "block_event",
@@ -140,10 +148,10 @@ struct RexWorkspaceLeadTests {
         try await waitUntil("the declared lead") { helperLead(rig) == .declared(Self.leadID) }
 
         #expect(WorkspaceHelperGrouping.leads(in: rig.projection.workspaces) == [Self.helperID: Self.leadID])
-        let request = try #require(await table.requests.first)
-        #expect(request.pids == [String(Self.leadPID), String(Self.helperPID)])
-        #expect(request.valuesOf == ["HEELER_LEAD"])
-        #expect(!request.readsOpenFiles && request.descendantsOf == nil)
+        try await waitUntil("both processes read") { await readPIDs(table).count >= 2 }
+        #expect(await readPIDs(table) == [String(Self.leadPID), String(Self.helperPID)])
+        let requests = await table.requests
+        #expect(requests.allSatisfy { $0.valuesOf == ["HEELER_LEAD"] && !$0.readsOpenFiles && $0.descendantsOf == nil })
     }
 
     @Test func eachAgentProcessIsReadOnceAndNotAgainOnLaterInventories() async throws {
@@ -154,11 +162,12 @@ struct RexWorkspaceLeadTests {
         defer { rig.projection.end() }
         try await ready(rig)
         try await waitUntil("the declared lead") { helperLead(rig) == .declared(Self.leadID) }
+        try await waitUntil("both processes read") { await readPIDs(table).count >= 2 }
 
         try await settle(rig, title: "one")
         try await settle(rig, title: "two")
 
-        #expect(await table.requests.count == 1)
+        #expect(await readPIDs(table) == [String(Self.leadPID), String(Self.helperPID)])
         #expect(helperLead(rig) == .declared(Self.leadID))
     }
 
@@ -169,7 +178,7 @@ struct RexWorkspaceLeadTests {
         let rig = await rig(Self.world(helperLabel: "└ task"), table: table)
         defer { rig.projection.end() }
         try await ready(rig)
-        try await waitUntil("the read") { await table.requests.count == 1 }
+        try await waitUntil("both processes read") { await readPIDs(table).count >= 2 }
         try await settle(rig, title: "after")
 
         #expect(helperLead(rig) == .listedBefore)
@@ -184,7 +193,7 @@ struct RexWorkspaceLeadTests {
         let rig = await rig(Self.world(), table: table)
         defer { rig.projection.end() }
         try await ready(rig)
-        try await waitUntil("the read") { await table.requests.count == 1 }
+        try await waitUntil("both processes read") { await readPIDs(table).count >= 2 }
         try await settle(rig, title: "after")
 
         #expect(WorkspaceHelperGrouping.leads(in: rig.projection.workspaces.sorted { $0.order < $1.order }).isEmpty)
@@ -192,12 +201,12 @@ struct RexWorkspaceLeadTests {
 
     private func settleUntilRead(_ rig: Rig, table: ScriptedProcessTable, count: Int) async throws {
         var round = 0
-        while await table.requests.count < count, round < 20 {
+        while await helperReads(table) < count, round < 20 {
             round += 1
             try await settle(rig, title: UUID().uuidString)
         }
         try await settle(rig, title: UUID().uuidString)
-        #expect(await table.requests.count == count)
+        #expect(await helperReads(table) == count)
     }
 
     @Test func aFailedReadFailsClosedToPositionAndIsRetriedOnlyAfterItsDelayAndUpToTheLimit() async throws {
@@ -209,7 +218,6 @@ struct RexWorkspaceLeadTests {
         let rig = await rig(Self.world(helperLabel: "└ task"), table: table, clock: clock)
         defer { rig.projection.end() }
         try await ready(rig)
-        try await waitUntil("the first attempt") { await table.requests.count == 1 }
 
         #expect(helperLead(rig) == .listedBefore)
         for _ in 0..<3 { try await settleUntilRead(rig, table: table, count: 1) }
@@ -238,7 +246,6 @@ struct RexWorkspaceLeadTests {
         let rig = await rig(Self.world(helperLabel: "└ task"), table: table, clock: clock)
         defer { rig.projection.end() }
         try await ready(rig)
-        try await waitUntil("the first attempt") { await table.requests.count == 1 }
 
         for _ in 0..<3 { try await settleUntilRead(rig, table: table, count: 1) }
         #expect(helperLead(rig) == .listedBefore)
