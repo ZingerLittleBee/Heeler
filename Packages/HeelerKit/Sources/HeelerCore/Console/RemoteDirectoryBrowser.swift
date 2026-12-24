@@ -281,6 +281,10 @@ package final class RemoteDirectoryBrowser: Identifiable {
             return String(
                 localized: "This Host's SSH server offers no SFTP, which creating a folder needs. Install or turn on SFTP on the Host, then try again.")
         }
+        if case TransportError.invalidDirectoryPath = error {
+            return String(
+                localized: "Couldn't create the folder here. A file with that name may already exist.")
+        }
         if let transportError = error as? TransportError {
             return transportError.presentation.message
         }

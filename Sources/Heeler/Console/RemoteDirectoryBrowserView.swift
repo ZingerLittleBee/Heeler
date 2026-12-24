@@ -205,7 +205,20 @@ struct RemoteDirectoryBrowserView: View {
                         .buttonStyle(.plain)
                     }
                 } header: {
-                    Text("Folders")
+                    HStack {
+                        Text("Folders")
+                        Spacer()
+                        if offersNewFolder {
+                            Button {
+                                showsNewFolder = true
+                            } label: {
+                                Label("New Folder", systemImage: "folder.badge.plus")
+                            }
+                            .textCase(nil)
+                            .disabled(browser.currentPath == nil || browser.isLoading)
+                            .accessibilityIdentifier("directory-browser-new-folder")
+                        }
+                    }
                 } footer: {
                     if browser.truncated {
                         Text("Only part of this folder is available. Filtering searches the loaded folders only.")
@@ -407,21 +420,6 @@ struct RemoteDirectoryBrowserView: View {
                 .accessibilityIdentifier("directory-browser-save")
             }
 
-            if offersNewFolder {
-                Button {
-                    showsNewFolder = true
-                } label: {
-                    Image(systemName: "folder.badge.plus")
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-                .foregroundStyle(Color.accentColor)
-                .accessibilityLabel("New Folder")
-                .accessibilityIdentifier("directory-browser-new-folder")
-                .disabled(browser.currentPath == nil || browser.isLoading)
-            }
-
             Button(action: browser.goBack) {
                 Image(systemName: "arrow.up")
                     .frame(minWidth: 44, minHeight: 44)
@@ -472,61 +470,133 @@ private struct NewFolderSheet: View {
     @Bindable var browser: RemoteDirectoryBrowser
     let home: String?
     @Environment(\.dismiss) private var dismiss
+    @FocusState private var isNameFocused: Bool
     @State private var name = ""
-    @State private var errorMessage: String?
+    @State private var hostError: String?
     @State private var isCreating = false
+    @ScaledMetric(relativeTo: .body) private var sheetHeight: CGFloat = 230
+
+    private var trimmedName: String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var validationError: String? {
+        trimmedName.isEmpty ? nil : RemoteDirectoryBrowser.folderNameProblem(trimmedName)
+    }
+
+    private var displayedError: String? {
+        validationError ?? hostError
+    }
+
+    private var canCreate: Bool {
+        !trimmedName.isEmpty && validationError == nil && !isCreating
+    }
+
+    private var iconStyle: Color {
+        if displayedError != nil { return .errorInk }
+        if !trimmedName.isEmpty { return .accentColor }
+        return .secondary
+    }
+
+    private var destinationPreview: String? {
+        guard let currentPath = browser.currentPath else { return nil }
+        let target = (!trimmedName.isEmpty && validationError == nil)
+            ? RemoteDirectoryBrowser.childPath(currentPath, name: trimmedName)
+            : currentPath
+        return RemoteHostPath.abbreviatingHome(target, home: home)
+    }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Name", text: $name)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                        .disabled(isCreating)
-                        .accessibilityIdentifier("new-folder-name")
-                    if let errorMessage {
-                        Text(errorMessage)
-                            .foregroundStyle(.errorInk)
-                            .accessibilityIdentifier("new-folder-error")
+                    HStack(spacing: 10) {
+                        Image(systemName: "folder.fill")
+                            .foregroundStyle(iconStyle)
+                            .accessibilityHidden(true)
+                        TextField("Folder Name", text: $name)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                            .submitLabel(.done)
+                            .focused($isNameFocused)
+                            .disabled(isCreating)
+                            .onSubmit(create)
+                            .accessibilityIdentifier("new-folder-name")
+                        if !name.isEmpty, !isCreating {
+                            Button {
+                                name = ""
+                                hostError = nil
+                                isNameFocused = true
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .symbolRenderingMode(.monochrome)
+                                    .foregroundStyle(Color(uiColor: .systemGray))
+                            }
+                            .buttonStyle(.borderless)
+                            .tint(Color(uiColor: .systemGray))
+                            .contentShape(Rectangle().inset(by: -6))
+                            .accessibilityLabel("Clear text")
+                        }
                     }
-                } header: {
-                    Text("Folder Name")
                 } footer: {
-                    if let path = browser.currentPath {
-                        Text(verbatim: RemoteHostPath.abbreviatingHome(path, home: home))
+                    if let displayedError {
+                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                            Text(displayedError)
+                        }
+                        .foregroundStyle(.errorInk)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("new-folder-error")
+                    } else if let destinationPreview {
+                        Text(verbatim: destinationPreview)
+                            .lineLimit(2)
+                            .truncationMode(.middle)
+                            .accessibilityIdentifier("new-folder-destination")
                     }
                 }
+            }
+            .onChange(of: name) { _, _ in
+                if hostError != nil { hostError = nil }
+            }
+            .onAppear {
+                isNameFocused = true
             }
             .navigationTitle("New Folder")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel", role: .cancel) { dismiss() }
                         .disabled(isCreating)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if isCreating {
                         ProgressView()
                     } else {
-                        Button("Create") {
-                            isCreating = true
-                            Task {
-                                let error = await browser.createFolder(named: name)
-                                isCreating = false
-                                if let error {
-                                    errorMessage = error
-                                } else {
-                                    dismiss()
-                                }
-                            }
-                        }
-                        .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        .accessibilityIdentifier("new-folder-create")
+                        Button("Create", action: create)
+                            .disabled(!canCreate)
+                            .accessibilityIdentifier("new-folder-create")
                     }
                 }
             }
         }
+        .presentationDetents([.height(sheetHeight)])
+        .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(isCreating)
+    }
+
+    private func create() {
+        guard canCreate else { return }
+        hostError = nil
+        isCreating = true
+        Task {
+            let error = await browser.createFolder(named: name)
+            isCreating = false
+            if let error {
+                hostError = error
+                isNameFocused = true
+            } else {
+                dismiss()
+            }
+        }
     }
 }
