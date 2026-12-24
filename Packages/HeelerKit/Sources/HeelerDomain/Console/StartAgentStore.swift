@@ -1004,10 +1004,18 @@ package final class StartAgentStore {
         return Self.defaultAgentName(base: base, taken: taken)
     }
 
+    private var selectedHostRecordID: Host.ID? {
+        selectedHostChoice?.servers.first?.id
+    }
+
     /// The presets of the harnesses the selected Host has, offered in the
     /// Agent picker to jump straight to a preset and its harness.
     package var availablePresets: [LaunchPreset] {
-        presetsProvider().filter { availableAgentKinds.contains($0.kind) }
+        let hostRecordID = selectedHostRecordID
+        return presetsProvider().filter {
+            availableAgentKinds.contains($0.kind)
+                && ($0.hostID == nil || $0.hostID == hostRecordID)
+        }
     }
 
     /// The presets for the currently selected harness, offered by the Preset

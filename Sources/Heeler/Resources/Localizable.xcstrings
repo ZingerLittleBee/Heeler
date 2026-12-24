@@ -50469,6 +50469,28 @@
         }
       }
     },
+    "New Agent offers the preset on Hosts where this harness is installed. A Host’s preset appears only on that Host." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「新規エージェント」は、このハーネスがインストールされているホストでプリセットを提案します。ホストのプリセットはそのホストにのみ表示されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在安装了此 Agent 程序的主机上，“新建 Agent”会提供此预设。某台主机的预设只会在那台主机上显示。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「新增 Agent」會在已安裝此 Agent 工具的主機上提供這個預設集。某台主機的預設集只會在那台主機上顯示。"
+          }
+        }
+      }
+    },
     "New Agent…" : {
       "localizations" : {
         "ja" : {
@@ -66053,6 +66075,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已移除"
+          }
+        }
+      }
+    },
+    "Removed Host" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "削除されたホスト"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已移除的主机"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已移除的主機"
           }
         }
       }

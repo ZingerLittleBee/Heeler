@@ -45,23 +45,38 @@ struct LaunchPresetEditor: View {
 
     let store: LaunchPresetStore
     let console: ConsoleStore
+    let hosts: [Host]
     @State private var draft: LaunchPreset
     @State private var environmentRows: [EnvironmentRow]
     @State private var usesOtherFolder: Bool
     @Environment(\.dismiss) private var dismiss
     private let isNew: Bool
 
-    init(preset: LaunchPreset?, store: LaunchPresetStore, console: ConsoleStore) {
+    init(preset: LaunchPreset?, store: LaunchPresetStore, console: ConsoleStore, hosts: [Host]) {
         self.store = store
         self.console = console
+        self.hosts = hosts
         isNew = preset == nil
         let draft = preset ?? LaunchPreset(name: "", kind: .claude)
         _draft = State(initialValue: draft)
         _environmentRows = State(initialValue: draft.environment.map { EnvironmentRow(variable: $0) })
+        let choices = console.presetAccountChoices(for: draft.kind)
         _usesOtherFolder = State(
             initialValue: draft.accountDirectory.map { directory in
-                !console.presetAccountChoices(for: draft.kind).contains { $0.directory == directory }
+                !choices.contains {
+                    $0.directory == directory && (draft.hostID == nil || $0.hostID == draft.hostID)
+                }
             } ?? false)
+    }
+
+    private var hostGroups: [AgentUsageHost] {
+        AgentUsageHost.grouped(hosts)
+    }
+
+    private var accountChoices: [ConsoleStore.PresetAccountChoice] {
+        let all = console.presetAccountChoices(for: draft.kind)
+        guard let hostID = draft.hostID else { return all }
+        return all.filter { $0.hostID == hostID }
     }
 
     private var currentDraft: LaunchPreset {
@@ -85,6 +100,21 @@ struct LaunchPresetEditor: View {
                 TextField("Name", text: $draft.name)
                     .autocorrectionDisabled()
                     .accessibilityIdentifier("preset.name")
+                Picker("Host", selection: $draft.hostID) {
+                    Text("All Hosts").tag(Optional<Host.ID>.none)
+                    ForEach(hostGroups) { host in
+                        Text(host.name).tag(Optional<Host.ID>.some(host.id))
+                    }
+                    if let hostID = draft.hostID, !hostGroups.contains(where: { $0.id == hostID }) {
+                        Text("Removed Host").tag(Optional<Host.ID>.some(hostID))
+                    }
+                }
+                .accessibilityIdentifier("preset.host")
+                .onChange(of: draft.hostID) {
+                    usesOtherFolder = draft.accountDirectory.map { directory in
+                        !accountChoices.contains { $0.directory == directory }
+                    } ?? false
+                }
                 Picker("Harness", selection: $draft.kind) {
                     ForEach(SupportedAgentKind.allCases) { kind in
                         AgentKindMenuLabel(kind.displayName, kind: kind).tag(kind)
@@ -95,7 +125,7 @@ struct LaunchPresetEditor: View {
                     usesOtherFolder = false
                 }
             } footer: {
-                Text("New Agent offers the preset on Hosts where this harness is installed.")
+                Text("New Agent offers the preset on Hosts where this harness is installed. A Host’s preset appears only on that Host.")
             }
 
             accountSection
@@ -158,12 +188,13 @@ struct LaunchPresetEditor: View {
 
     @ViewBuilder
     private var accountSection: some View {
-        let choices = console.presetAccountChoices(for: draft.kind)
+        let choices = accountChoices
         Section {
             Picker("Account", selection: accountSelection(choices)) {
                 Text("Default").tag(AccountChoice.defaultAccount)
                 ForEach(choices) { choice in
-                    Text("\(choice.name) · \(choice.directory)").tag(AccountChoice.folder(choice.directory))
+                    Text("\(choice.hostName) · \(choice.name) · \(choice.directory)")
+                        .tag(AccountChoice.folder(hostID: choice.hostID, directory: choice.directory))
                 }
                 Text("Other Folder…").tag(AccountChoice.other)
             }
@@ -187,7 +218,7 @@ struct LaunchPresetEditor: View {
 
     private enum AccountChoice: Hashable {
         case defaultAccount
-        case folder(String)
+        case folder(hostID: Host.ID, directory: String)
         case other
     }
 
@@ -196,16 +227,18 @@ struct LaunchPresetEditor: View {
             get: {
                 if usesOtherFolder { return .other }
                 guard let directory = draft.accountDirectory else { return .defaultAccount }
-                return choices.contains { $0.directory == directory } ? .folder(directory) : .other
+                guard let choice = choices.first(where: { $0.directory == directory }) else { return .other }
+                return .folder(hostID: choice.hostID, directory: directory)
             },
             set: { choice in
                 switch choice {
                 case .defaultAccount:
                     usesOtherFolder = false
                     draft.accountDirectory = nil
-                case .folder(let directory):
+                case .folder(let hostID, let directory):
                     usesOtherFolder = false
                     draft.accountDirectory = directory
+                    if draft.hostID == nil { draft.hostID = hostID }
                 case .other:
                     usesOtherFolder = true
                 }

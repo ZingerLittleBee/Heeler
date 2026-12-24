@@ -5241,16 +5241,19 @@ package final class ConsoleStore {
         package let name: String
         package let directory: String
         package let hostName: String
-        package var id: String { directory }
+        package let hostID: Host.ID
+        package var id: String { hostID.uuidString + ":" + directory }
 
         package init(
             name: String,
             directory: String,
-            hostName: String
+            hostName: String,
+            hostID: Host.ID
         ) {
             self.name = name
             self.directory = directory
             self.hostName = hostName
+            self.hostID = hostID
         }
     }
 
@@ -5262,12 +5265,15 @@ package final class ConsoleStore {
     /// The Accounts of `kind` the Hosts loaded so far keep, each folder once.
     package func presetAccountChoices(for kind: SupportedAgentKind) -> [PresetAccountChoice] {
         var choices: [PresetAccountChoice] = []
-        for host in catalog {
-            guard let store = hostAccountsStores[host.id] else { continue }
+        for host in AgentUsageHost.grouped(catalog) {
+            let record = usageRecord(of: host)
+            guard let store = hostAccountsStores[record.id] else { continue }
             for account in store.file.accounts(for: kind) {
                 let directory = AccountsListing.displayDirectory(account.directory, home: store.hostHome)
-                guard !choices.contains(where: { $0.directory == directory }) else { continue }
-                choices.append(.init(name: account.name, directory: directory, hostName: host.displayName))
+                guard !choices.contains(where: { $0.hostID == host.id && $0.directory == directory }) else { continue }
+                choices.append(
+                    .init(
+                        name: account.name, directory: directory, hostName: host.name, hostID: host.id))
             }
         }
         return choices
