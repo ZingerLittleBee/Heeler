@@ -249,21 +249,19 @@ struct ConsoleWorkspaceCardHeader: View {
     var onStash: (() -> Void)?
     var iconColumn = CardIconWidth()
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.isSidebarColumn) private var isSidebarColumn
 
-    /// At the two smallest accessibility text sizes in the iPad sidebar column,
-    /// the name needs every point of its row, so the Stash button sits under
-    /// the collapse button, right-aligned, and the cards come out a row
-    /// shorter. From the third size the button is wider than the collapse
-    /// button and would take the name's width, so it keeps its own row, as on
-    /// iPhone.
-    static func stashSitsUnderFoldButton(_ size: DynamicTypeSize, inSidebar: Bool) -> Bool {
-        inSidebar && size.isAccessibilitySize && size <= .accessibility2
+    /// At the smallest accessibility text size the name needs every point of
+    /// its row, so the Stash button sits under the collapse button,
+    /// right-aligned, and the cards come out a row shorter than with a row of
+    /// its own. From the second size the button is wider than the collapse
+    /// button and would take the name's width, so it keeps its own row.
+    static func stashSitsUnderFoldButton(_ size: DynamicTypeSize) -> Bool {
+        size == .accessibility1
     }
 
     var body: some View {
         if dynamicTypeSize.isAccessibilitySize, stashCount > 0, let onStash {
-            if Self.stashSitsUnderFoldButton(dynamicTypeSize, inSidebar: isSidebarColumn) {
+            if Self.stashSitsUnderFoldButton(dynamicTypeSize) {
                 headerRow(showsInlineStash: false, stashBelowFold: onStash)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
