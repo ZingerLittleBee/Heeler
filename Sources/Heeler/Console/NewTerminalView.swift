@@ -72,7 +72,8 @@ struct NewTerminalView: View {
                         onSelectDirectory: store.selectDirectory,
                         onSelectNewWorkspace: store.selectNewWorkspace,
                         makeBrowser: makeDirectoryBrowser,
-                        home: knownHome)
+                        home: knownHome,
+                        directory: { store.openingDirectory(ofWorkspace: $0.id) })
                     if store.target == .newWorkspace {
                         if store.offersWorkspaceName {
                             TextField("Workspace name (optional)", text: $store.newWorkspaceLabel)
