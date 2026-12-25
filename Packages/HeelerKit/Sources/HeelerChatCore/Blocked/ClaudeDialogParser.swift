@@ -439,15 +439,6 @@ private struct ClaudeDialogReader {
 
     // MARK: Kinds
 
-    private func readTitled(top: Int, titleRow: Int, firstOption: Int) -> DialogParseResult {
-        let title = Self.title(of: rows[titleRow])
-        guard let kind = Self.permissionTitles[title.text] else {
-            guard !title.text.isEmpty else { return unrecognized(from: top, String(localized: "The dialog's title could not be read.")) }
-            return unrecognized(from: top, String(localized: "Heeler does not know the dialog \u{201C}\(title.text)\u{201D}."))
-        }
-        return readPermission(kind: kind, top: top, titleRow: titleRow, title: title, firstOption: firstOption)
-    }
-
     private func readPermission(
         kind: BlockedDialogKind, top: Int, titleRow: Int, title: (text: String, suffix: String?, position: String?),
         firstOption: Int
@@ -527,6 +518,15 @@ private struct ClaudeDialogReader {
         return dialog(
             kind: kind, title: title.text, sourceSuffix: title.suffix, positionLabel: title.position, body: body,
             progress: nil, options: options, top: top, scan: scan, subject: subject)
+    }
+
+    private func readTitled(top: Int, titleRow: Int, firstOption: Int) -> DialogParseResult {
+        let title = Self.title(of: rows[titleRow])
+        guard let kind = Self.permissionTitles[title.text] else {
+            guard !title.text.isEmpty else { return unrecognized(from: top, String(localized: "The dialog's title could not be read.")) }
+            return unrecognized(from: top, String(localized: "Heeler does not know the dialog \u{201C}\(title.text)\u{201D}."))
+        }
+        return readPermission(kind: kind, top: top, titleRow: titleRow, title: title, firstOption: firstOption)
     }
 
     private func readPlan(lowerRule: Int, questionRow: Int, firstOption: Int) -> DialogParseResult {
@@ -1395,7 +1395,7 @@ private struct ClaudeDialogReader {
 
     /// Consecutive non-blank rows joined as wrapped text; blank rows, rules,
     /// quote-bar boundaries and the unattended auto-block banner separate
-    /// paragraphs. The banner itself is left out.
+    /// paragraphs.
     private func paragraphs(in range: Range<Int>, unquoting: Bool = false) -> [String] {
         var result: [String] = []
         var current: [ScreenRow] = []
@@ -1606,8 +1606,8 @@ private struct ClaudeDialogReader {
 /// Claude Code's unattended permission timer (`⚠ Claude Code will
 /// automatically block this request in 1:16, to avoid holding up an
 /// unattended session`, or `in about 2 minutes` in screen-reader mode).
-/// It ticks every second while the same dialog waits, and goes away with the
-/// first key, so it stays out of the body and fingerprint.
+/// It ticks every second while the same dialog waits, so its remaining
+/// time stays out of the body and fingerprint.
 private enum ClaudeAutoBlockBanner {
     private static let sentence = "Claude Code will automatically block this request"
 

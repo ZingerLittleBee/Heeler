@@ -73,7 +73,7 @@ private struct BlockedDialogCard: View {
     /// The answer tapped beside the previews, by ordinal, until the
     /// terminal's focus has followed it (`showPreview`).
     @State private var previewChoice: Int?
-    @State private var pinnedHeight: CGFloat = 0
+    @State private var pinnedChoicesHeight: CGFloat = 0
     @FocusState private var isTextFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -134,23 +134,23 @@ private struct BlockedDialogCard: View {
                     }
                     // A note takes the answers' place: its buttons send
                     // the same answers with it.
-                    if !isAddingNote {
+                    if !isAddingNote, !pinsAnswers {
                         choices
                     }
                 }
                 .disabled(!isReady)
             }
-            if pinsBelowText {
-                VStack(alignment: .leading, spacing: 10) {
-                    if let autoBlock = store.autoBlock {
-                        BlockedCountdownRow(deadline: autoBlock)
-                    }
-                    if showsPinnedChoices {
-                        pinnedChoices
-                            .disabled(!isReady)
-                    }
-                }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedHeight = $0 }
+            if pinsChoices {
+                trustChoices
+                    .disabled(!isReady)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedChoicesHeight = $0 }
+            }
+            if let autoBlock = store.autoBlock {
+                BlockedCountdownRow(deadline: autoBlock)
+            }
+            if pinsAnswers {
+                choices
+                    .disabled(!isReady)
             }
             // Below the scrolling part, so a field stays in view over the
             // keyboard it raises.
@@ -186,20 +186,16 @@ private struct BlockedDialogCard: View {
     /// a phone, where the folder and the program's warning fill the card's
     /// share. The text gives up their room, so the card stays as tall.
     private var pinsChoices: Bool {
-        if Self.pinnedTrustKinds.contains(dialog.kind) { return true }
-        return dialog.kind.isClaudePermission && dialog.kind != .claudePlan && verticalSizeClass != .compact
-            && !dynamicTypeSize.isAccessibilitySize
+        [.claudeWorkspaceTrust, .codexWorkspaceTrust, .agyWorkspaceTrust, .devinWorkspaceTrust, .droidWorkspaceTrust].contains(dialog.kind)
     }
 
-    private static let pinnedTrustKinds: Set<BlockedDialogKind> = [
-        .claudeWorkspaceTrust, .codexWorkspaceTrust, .agyWorkspaceTrust, .devinWorkspaceTrust, .droidWorkspaceTrust,
-    ]
-
-    private var showsPinnedChoices: Bool { pinsChoices && !isAddingNote }
-    private var pinsBelowText: Bool { store.autoBlock != nil || showsPinnedChoices }
-
     private var scrollingMaxHeight: CGFloat {
-        Self.pinnedTrustKinds.contains(dialog.kind) ? max(maxHeight - pinnedHeight - 10, 96) : maxHeight
+        pinsChoices ? max(maxHeight - pinnedChoicesHeight - 10, 96) : maxHeight
+    }
+
+    private var pinsAnswers: Bool {
+        dialog.kind.isClaudePermission && dialog.kind != .claudePlan && verticalSizeClass != .compact
+            && !dynamicTypeSize.isAccessibilitySize && !isAddingNote
     }
 
     /// Esc, named for what it does when no option sends it. While an answer
@@ -568,7 +564,24 @@ private struct BlockedDialogCard: View {
                 selectionButton(writing: nil)
             }
         } else if !pinsChoices {
-            answers
+            let buttons = dialog.options.filter { ![.otherText, .next, .chat].contains($0.role) }
+            // The first plain way to allow or go on leads, wherever the
+            // program lists it, and the first decline stands beside it:
+            // the two make the card's decision. A question's answers stand
+            // level, and a choice that saves a rule or switches the mode
+            // never leads.
+            let lead = buttons.first { [.approve, .trust, .submit].contains($0.role) }
+            let decline = lead == nil ? nil : buttons.first { $0.role == .decline }
+            let rest = buttons.filter { $0.ordinal != lead?.ordinal && $0.ordinal != decline?.ordinal }
+            VStack(spacing: 10) {
+                if let lead {
+                    decision(going: [lead], leaving: decline.map { [$0] } ?? [])
+                    moreAnswers(rest)
+                } else {
+                    optionRows(rest, row: answerRow)
+                }
+            }
+            .disabled(dialog.answersHeld)
         }
         if let note = dialog.note {
             Text(verbatim: note)
@@ -708,36 +721,6 @@ private struct BlockedDialogCard: View {
                     perform(.choose(ordinal: currentIndex))
                 }
             }
-        }
-    }
-
-    private var answers: some View {
-        let buttons = dialog.options.filter { ![.otherText, .next, .chat].contains($0.role) }
-        // The first plain way to allow or go on leads, wherever the
-        // program lists it, and the first decline stands beside it:
-        // the two make the card's decision. A question's answers stand
-        // level, and a choice that saves a rule or switches the mode
-        // never leads.
-        let lead = buttons.first { [.approve, .trust, .submit].contains($0.role) }
-        let decline = lead == nil ? nil : buttons.first { $0.role == .decline }
-        let rest = buttons.filter { $0.ordinal != lead?.ordinal && $0.ordinal != decline?.ordinal }
-        return VStack(spacing: 10) {
-            if let lead {
-                decision(going: [lead], leaving: decline.map { [$0] } ?? [])
-                moreAnswers(rest)
-            } else {
-                optionRows(rest, row: answerRow)
-            }
-        }
-        .disabled(dialog.answersHeld)
-    }
-
-    @ViewBuilder
-    private var pinnedChoices: some View {
-        if Self.pinnedTrustKinds.contains(dialog.kind) {
-            trustChoices
-        } else {
-            answers
         }
     }
 

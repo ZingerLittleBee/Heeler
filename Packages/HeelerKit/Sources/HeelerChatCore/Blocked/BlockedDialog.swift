@@ -332,8 +332,7 @@ package struct DialogSubject: Sendable, Hashable {
     package var notes: [String] = []
     /// Antigravity CLI permission: the screen cut the command (it ends in
     /// `…`) or the file's path (it reaches the dialog's right edge), so the
-    /// call it asks about only starts with it. Claude permission: the
-    /// command, URL or path ends in `…`, or the plan's top is off screen.
+    /// call it asks about only starts with it.
     package var isRequestCut = false
     /// Antigravity CLI file permission: the changed lines, by their place
     /// among them, that reach the dialog's right edge, where agy cuts a
