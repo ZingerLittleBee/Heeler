@@ -162,6 +162,7 @@ private struct ChatImageOpenPage: View {
     var isChecking = false
     var checkRest: () -> Void = {}
     let loadImage: ChatImagePreviewController.Loader
+    @State private var hasBottomInset = true
 
     var body: some View {
         VStack(spacing: 0) {
@@ -170,6 +171,7 @@ private struct ChatImageOpenPage: View {
             caption
         }
         .background(Color(uiColor: .systemBackground))
+        .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.bottom > 0 } action: { hasBottomInset = $0 }
     }
 
     private var caption: some View {
@@ -204,8 +206,8 @@ private struct ChatImageOpenPage: View {
                 }
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.bottom, 12)
+        .padding(.horizontal, hasBottomInset ? 18 : 24)
+        .padding(.bottom, hasBottomInset ? 12 : 24)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
     }
 }
@@ -308,7 +310,7 @@ private struct ChatImageProblemCard: View {
                     .overlay {
                         if isChecking { ProgressView().tint(.white) }
                     }
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: 400)
             }
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.capsule)
