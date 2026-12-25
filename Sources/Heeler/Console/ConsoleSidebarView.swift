@@ -634,6 +634,7 @@ extension ConsoleView {
                                 ConsoleDetailDepartureProbe(
                                     tab: tab,
                                     request: detailDeparture,
+                                    onDepart: { detailWillDepart(alongside: $0, in: $1) },
                                     onLeaveForList: { detailWillLeaveForList(in: tab) }
                                 )
                                     .frame(width: 0, height: 0)
@@ -723,6 +724,7 @@ extension ConsoleView {
                                     ConsoleDetailDepartureProbe(
                                         tab: tab,
                                         request: detailDeparture,
+                                        onDepart: { detailWillDepart(alongside: $0, in: $1) },
                                         onLeaveForList: { detailWillLeaveForList(in: tab) }
                                     )
                                         .frame(width: 0, height: 0)
@@ -984,7 +986,7 @@ extension ConsoleView {
 
     func overviewButton(for tab: ConsoleTab) -> some View {
         Button("Overview", systemImage: "square.grid.2x2") {
-            ui.homeOverview = tab
+            ui.homeOverview = HomeOverviewEntry(tab: tab, visit: TerminalOverviewVisit())
         }
         .accessibilityIdentifier("console.overview")
     }

@@ -1538,6 +1538,59 @@ struct ConsoleStoreTests {
         #expect(projection.agentsByPane["missing:p"]?.showsTabLabel == false)
     }
 
+    @Test func newAgentIntoAnExistingWorkspaceUsesTheWorkspacesDirectory() async throws {
+        let host = Host.fixture()
+        let snapshot = SessionSnapshot(
+            agents: [], layouts: [],
+            panes: [
+                PaneInfo(
+                    agentStatus: .idle, focused: false, paneID: "w1:p1", revision: 1,
+                    tabID: "w1:t1", terminalID: "term-1", workspaceID: "w1",
+                    cwd: "/home/dev/herdr-tabs"),
+                PaneInfo(
+                    agentStatus: .idle, focused: true, paneID: "w1:p2", revision: 1,
+                    tabID: "w1:t2", terminalID: "term-2", workspaceID: "w1",
+                    cwd: "/home/dev/other"),
+            ],
+            protocolVersion: 22,
+            tabs: [
+                TabInfo(agentStatus: .idle, focused: false, label: "first", number: 1,
+                        paneCount: 1, tabID: "w1:t1", workspaceID: "w1"),
+                TabInfo(agentStatus: .idle, focused: true, label: "second", number: 2,
+                        paneCount: 1, tabID: "w1:t2", workspaceID: "w1"),
+            ],
+            version: "0.9.5-fake",
+            workspaces: [.fixture(workspaceID: "w1", label: "herdr-tabs")],
+            focusedPaneID: "w1:p2", focusedTabID: "w1:t2", focusedWorkspaceID: "w1")
+        let transport = ScriptedTransport(snapshot: snapshot)
+        let session = EventsSession(subscriptions: [], connect: { transport }, keepalive: nil)
+        let changes = AsyncStream<Void>.makeStream()
+        let projection = HostConsoleProjection(
+            host: host, session: session, snapshotRetryDelay: .seconds(1),
+            onChange: { changes.continuation.yield(()) })
+        defer {
+            projection.end()
+            changes.continuation.finish()
+        }
+        projection.start(isActive: false)
+        await projection.resume()
+        for await _ in changes.stream {
+            if !projection.isAwaitingSnapshot { break }
+        }
+
+        #expect(projection.workspaces.first?.launchDirectory == "/home/dev/herdr-tabs")
+
+        _ = try await projection.startAgent(
+            AgentLaunchRequest(kind: "omp", name: "fresh", workspaceID: "w1"))
+        let fresh = await transport.agentStarts.last?.cwd
+        #expect(fresh == "/home/dev/herdr-tabs")
+
+        _ = try await projection.startAgent(
+            AgentLaunchRequest(kind: "omp", name: "beside", workspaceID: "w1", cwd: "/home/dev/other"))
+        let beside = await transport.agentStarts.last?.cwd
+        #expect(beside == "/home/dev/other")
+    }
+
     @Test func togglePinResortsThePublishedListImmediately() async throws {
         let defaults = InMemoryUserDefaults()
         let pins = PinnedAgentsStore(defaults: defaults)
