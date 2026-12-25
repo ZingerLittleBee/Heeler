@@ -567,8 +567,7 @@ private struct ClaudeDialogReader {
             return unrecognized(from: lowerRule, String(localized: "The plan dialog has too few options."), scan: scan)
         }
 
-        let question = paragraphs(in: questionRow..<firstOption, unquoting: true)
-            .map(ClaudeAutoBlockBanner.removed).filter { !$0.isEmpty }.joined(separator: " ")
+        let question = paragraphs(in: questionRow..<firstOption, unquoting: true).joined(separator: " ")
         let upper = planUpperBox(above: lowerRule)
         var subject = DialogSubject()
         subject.isRequestCut = !upper.isWhole
@@ -1267,7 +1266,7 @@ private struct ClaudeDialogReader {
         let question = range.last { rows[$0].trimmedText.hasPrefix("Do you want to ") }
         var reasons = paragraphs(in: range.lowerBound..<(question ?? range.upperBound), unquoting: true)
         if question == nil, reasons.last?.hasSuffix("?") == true { reasons.removeLast() }
-        return reasons.map(ClaudeAutoBlockBanner.removed).filter { !$0.isEmpty }
+        return reasons
     }
 
     private func commandLines(_ content: [ScreenRow]) -> [String] {
@@ -1396,20 +1395,26 @@ private struct ClaudeDialogReader {
 
     /// Consecutive non-blank rows joined as wrapped text; blank rows, rules,
     /// quote-bar boundaries and the unattended auto-block banner separate
-    /// paragraphs.
+    /// paragraphs. The banner itself is left out.
     private func paragraphs(in range: Range<Int>, unquoting: Bool = false) -> [String] {
         var result: [String] = []
         var current: [ScreenRow] = []
         var currentQuoted: Bool?
         func flush() {
             guard !current.isEmpty else { return }
-            let joined = joinRows(current)
-            result.append(unquoting ? ClaudeAutoBlockBanner.normalized(joined) : joined)
+            result.append(joinRows(current))
             current = []
             currentQuoted = nil
         }
-        for index in range {
+        var index = range.lowerBound
+        while index < range.upperBound {
+            if unquoting, let banner = ClaudeAutoBlockBanner.read(from: index, in: rows) {
+                flush()
+                index = banner.end
+                continue
+            }
             let raw = rows[index]
+            index += 1
             if raw.isBlank || isRuleRow(raw) {
                 flush()
                 continue
@@ -1420,11 +1425,7 @@ private struct ClaudeDialogReader {
                 flush()
                 continue
             }
-            if let currentQuoted, currentQuoted != wasQuoted {
-                flush()
-            } else if unquoting, ClaudeAutoBlockBanner.startsBanner(row.trimmedText) {
-                flush()
-            }
+            if let currentQuoted, currentQuoted != wasQuoted { flush() }
             current.append(row)
             currentQuoted = wasQuoted
         }
@@ -1605,10 +1606,12 @@ private struct ClaudeDialogReader {
 /// Claude Code's unattended permission timer (`⚠ Claude Code will
 /// automatically block this request in 1:16, to avoid holding up an
 /// unattended session`, or `in about 2 minutes` in screen-reader mode).
-/// It ticks every second while the same dialog waits, so its remaining
-/// time stays out of the body and fingerprint.
+/// It ticks every second while the same dialog waits, and goes away with the
+/// first key, so it stays out of the body and fingerprint.
 private enum ClaudeAutoBlockBanner {
-    static func startsBanner(_ trimmedText: String) -> Bool {
+    private static let sentence = "Claude Code will automatically block this request"
+
+    private static func startsBanner(_ trimmedText: String) -> Bool {
         var rest = Substring(trimmedText)
         if let first = rest.first, first == "⚠" || first == "!" {
             rest = rest.dropFirst()
@@ -1619,24 +1622,10 @@ private enum ClaudeAutoBlockBanner {
             || (trimmedText.first == "⚠" && rest.hasPrefix("Claude Code"))
     }
 
-    static func normalized(_ text: String) -> String {
-        text.replacing(
-            /Claude Code will automatically block this request in (?:\d+:\d{2}|about \d+ (?:minute|second)s?)/,
-            with: "Claude Code will automatically block this request")
-    }
-
-    static func removed(_ text: String) -> String {
-        let text = normalized(text)
-        guard startsBanner(text),
-            let banner = text.firstRange(
-                of: /Claude Code will automatically block this request(?:, to avoid holding up an unattended session)?/)
-        else { return text }
-        return text[banner.upperBound...].trimmingCharacters(in: .whitespaces)
-    }
-
     static func countdown(in rows: [ScreenRow]) -> AutoBlockCountdown? {
-        guard let start = rows.lastIndex(where: { startsBanner($0.trimmedText) }) else { return nil }
-        let text = read(from: start, in: rows).text
+        guard let text = rows.indices.reversed().lazy.compactMap({ read(from: $0, in: rows)?.text }).first else {
+            return nil
+        }
         if let match = text.firstMatch(of: /block this request in (\d+):(\d{2})/),
             let minutes = Int(match.1), let seconds = Int(match.2)
         {
@@ -1648,14 +1637,15 @@ private enum ClaudeAutoBlockBanner {
         return nil
     }
 
-    static func read(from start: Int, in rows: [ScreenRow]) -> (text: String, end: Int) {
+    static func read(from start: Int, in rows: [ScreenRow]) -> (text: String, end: Int)? {
+        guard startsBanner(rows[start].trimmedText) else { return nil }
         var text = rows[start].trimmedText
         var end = start + 1
         while end < rows.count, !text.contains("unattended session"), !rows[end].isBlank, !stops(at: rows[end]) {
             text += " " + rows[end].trimmedText
             end += 1
         }
-        return (text, end)
+        return text.contains(sentence) ? (text, end) : nil
     }
 
     private static func stops(at row: ScreenRow) -> Bool {
@@ -1682,14 +1672,11 @@ package enum ClaudeExcerpt {
         var result: [String] = []
         var index = 0
         while index < kept.count {
-            let row = kept[index]
-            if ClaudeAutoBlockBanner.startsBanner(row.trimmedText) {
-                let banner = ClaudeAutoBlockBanner.read(from: index, in: kept)
+            if let banner = ClaudeAutoBlockBanner.read(from: index, in: kept) {
                 index = banner.end
-                result.append(ClaudeAutoBlockBanner.normalized(banner.text))
                 continue
             }
-            result.append(row.text)
+            if !kept[index].isBlank { result.append(kept[index].text) }
             index += 1
         }
         return result
