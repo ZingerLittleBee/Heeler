@@ -20,30 +20,6 @@ struct ComposerKeyRowPresentationTests {
         #expect(Row.visibility(keyCount: 1, isFolded: false, isCovered: false) == .visible)
     }
 
-    @Test func theScrollerKeepsAUsableWidthInTheActionRowOrTakesItsOwnLine() {
-        let leading: CGFloat = 4 * 44 + 3 * 8
-        let trailing: CGFloat = 3 * 44 + 2 * 8
-        #expect(!Row.fitsInActionRow(rowWidth: 343, leadingWidth: leading, trailingWidth: trailing))
-        #expect(!Row.fitsInActionRow(rowWidth: 288, leadingWidth: leading, trailingWidth: trailing))
-        #expect(Row.fitsInActionRow(rowWidth: 460, leadingWidth: leading, trailingWidth: trailing))
-        #expect(Row.fitsInActionRow(rowWidth: 0, leadingWidth: leading, trailingWidth: trailing))
-        let exactly = leading + trailing + 2 * Row.actionRowSpacing + Row.minimumInlineWidth
-        #expect(Row.fitsInActionRow(rowWidth: exactly, leadingWidth: leading, trailingWidth: trailing))
-        #expect(!Row.fitsInActionRow(rowWidth: exactly - 1, leadingWidth: leading, trailingWidth: trailing))
-    }
-
-    @Test func aWideLabelMovesTheScrollerToItsOwnLine() {
-        let leading: CGFloat = 2 * 44 + 8
-        let trailing: CGFloat = 2 * 44 + 8
-        let wide = Row.estimatedChipWidth(labelLength: 17)
-        #expect(wide > 120)
-        #expect(Row.fitsInActionRow(rowWidth: 370, leadingWidth: leading, trailingWidth: trailing))
-        #expect(!Row.fitsInActionRow(rowWidth: 370, leadingWidth: leading, trailingWidth: trailing, widestChipWidth: wide))
-        #expect(Row.fitsInActionRow(rowWidth: 600, leadingWidth: leading, trailingWidth: trailing, widestChipWidth: wide))
-        #expect(Row.estimatedChipWidth(labelLength: 2) == Row.minimumChipWidth)
-        #expect(Row.estimatedChipWidth(labelLength: -1) == Row.minimumChipWidth)
-    }
-
     @Test func chipsAreAvailableWhenNothingHoldsThem() {
         #expect(Row.unavailable(.init()) == nil)
     }

@@ -72,25 +72,6 @@ package enum ComposerKeyRowPresentation {
     package static let minimumSingleRowWidth: CGFloat = 360
     package static let minimumEditorWidth: CGFloat = 96
 
-    package static let minimumInlineWidth: CGFloat = 2 * fadeWidth + minimumChipWidth + 2 * chipSpacing
-    package static let actionRowSpacing: CGFloat = 8
-
-    package static let estimatedCharacterWidth: CGFloat = 7.5
-    package static let chipPadding: CGFloat = 20
-
-    package static func estimatedChipWidth(labelLength: Int) -> CGFloat {
-        max(minimumChipWidth, CGFloat(max(labelLength, 0)) * estimatedCharacterWidth + chipPadding)
-    }
-
-    package static func fitsInActionRow(
-        rowWidth: CGFloat, leadingWidth: CGFloat, trailingWidth: CGFloat,
-        widestChipWidth: CGFloat = minimumChipWidth
-    ) -> Bool {
-        guard rowWidth > 0 else { return true }
-        let available = rowWidth - leadingWidth - trailingWidth - 2 * actionRowSpacing
-        return available >= 2 * fadeWidth + max(widestChipWidth, minimumChipWidth) + 2 * chipSpacing
-    }
-
     package static func singleRowFits(rowWidth: CGFloat) -> Bool {
         rowWidth <= 0 || rowWidth >= minimumSingleRowWidth
     }

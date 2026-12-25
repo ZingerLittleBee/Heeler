@@ -217,9 +217,6 @@ struct AgentComposerView: View {
     @State private var keyNotice: String?
     @State private var isKeyFailureDismissed = false
     @State private var keyRowWidth: CGFloat = 0
-    @State private var actionRowWidth: CGFloat = 0
-    @State private var leadingActionsWidth: CGFloat = 0
-    @State private var trailingActionsWidth: CGFloat = 0
     /// The app's microphone owner; absent in previews and tests, which
     /// leaves the mic out.
     @Environment(VoiceInputSession.self) private var voiceInput: VoiceInputSession?
@@ -832,46 +829,27 @@ struct AgentComposerView: View {
     }
 
     private var actionRow: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                leadingActions
-                    .modifier(ComposerVoiceCover(isCovered: isVoiceBarShown))
-                    .overlay {
-                        if isVoiceBarShown {
-                            voiceBar
-                        }
+        HStack(spacing: 8) {
+            leadingActions
+                .modifier(ComposerVoiceCover(isCovered: isVoiceBarShown))
+                .overlay {
+                    if isVoiceBarShown {
+                        voiceBar
                     }
-                HStack(spacing: 8) {
-                    ForEach(buttonLayout.right, id: \.self) { button in
-                        if button == .voice {
-                            voiceButton
-                        } else {
-                            composerButton(button)
-                                .modifier(ComposerVoiceCover(isCovered: isVoiceBarShown))
-                        }
-                    }
-                    primaryButton
-                        .modifier(ComposerVoiceCover(isCovered: isVoiceBarShown))
                 }
-                .onGeometryChange(for: CGFloat.self, of: \.size.width) { trailingActionsWidth = $0 }
-            }
-            if keyScrollerHasOwnLine {
-                keyScroller(cap: nil)
+            HStack(spacing: 8) {
+                ForEach(buttonLayout.right, id: \.self) { button in
+                    if button == .voice {
+                        voiceButton
+                    } else {
+                        composerButton(button)
+                            .modifier(ComposerVoiceCover(isCovered: isVoiceBarShown))
+                    }
+                }
+                primaryButton
+                    .modifier(ComposerVoiceCover(isCovered: isVoiceBarShown))
             }
         }
-        .onGeometryChange(for: CGFloat.self, of: \.size.width) { actionRowWidth = $0 }
-    }
-
-    private var keyScrollerHasOwnLine: Bool {
-        keyVisibility != .absent && !ComposerKeyRowPresentation.fitsInActionRow(
-            rowWidth: actionRowWidth, leadingWidth: leadingActionsWidth, trailingWidth: trailingActionsWidth,
-            widestChipWidth: widestKeyChipWidth)
-    }
-
-    private var widestKeyChipWidth: CGFloat {
-        buttonLayout.keys
-            .map { ComposerKeyRowPresentation.estimatedChipWidth(labelLength: $0.displayLabel.count) }
-            .max() ?? ComposerKeyRowPresentation.minimumChipWidth
     }
 
     private var leadingActions: some View {
@@ -879,10 +857,7 @@ struct AgentComposerView: View {
             HStack(spacing: 8) {
                 ForEach(buttonLayout.left, id: \.self) { composerButton($0) }
             }
-            .onGeometryChange(for: CGFloat.self, of: \.size.width) { leadingActionsWidth = $0 }
-            if !keyScrollerHasOwnLine {
-                keyScroller(cap: nil)
-            }
+            keyScroller(cap: nil)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
