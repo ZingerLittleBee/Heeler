@@ -1529,6 +1529,25 @@ package final class AgentChatStore {
             }
             return RemoteFilePath.windowsForSFTP(resolved)
         }
+        let search = try await findImage(written, files: files)
+        guard let match = search.matches.first else { throw ChatImagePreviewError.missing }
+        guard search.matches.count == 1 else { throw ChatImagePreviewError.ambiguous }
+        return match.path
+    }
+
+    package func findImage(
+        _ path: String, after earlier: ChatImageSearch? = nil, files: ChatHostFiles? = nil
+    ) async throws -> ChatImageSearch {
+        let files = files ?? source.files
+        if let earlier {
+            var looker = ImageLooker(files: files, search: earlier)
+            let unanswered = earlier.folders.filter { $0.result == .noAnswer }.map(\.file)
+            looker.search.folders.removeAll { $0.result == .noAnswer }
+            looker.search.unchecked = []
+            for candidate in unanswered + earlier.unchecked { try await looker.look(at: candidate) }
+            return try looker.finished()
+        }
+        let written = path.trimmingCharacters(in: .whitespaces)
         let home = try? await files.home()
         let directories = [agent.foregroundCwd.flatMap { $0.isEmpty ? nil : $0 } ?? agent.cwd, workspaceRoot]
             .compactMap { $0 }.filter { !$0.isEmpty }
@@ -1536,38 +1555,89 @@ package final class AgentChatStore {
             let plan = ChatImageCandidates.plan(
                 written: written, home: home, directories: directories, known: sessionKnownPaths(home: home))
         else { throw ChatImagePreviewError.invalidPath }
-        var tried: [String] = []
+        guard let name = plan.name else {
+            guard let rooted = plan.direct.first else { throw ChatImagePreviewError.invalidPath }
+            let file = RemoteFilePath.windowsForSFTP(rooted)
+            return ChatImageSearch(
+                name: RemoteHostPath.lastComponent(of: file),
+                matches: [.init(path: file, folder: RemoteHostPath.parentPath(of: file) ?? file)], home: home)
+        }
+        var looker = ImageLooker(
+            files: files,
+            search: ChatImageSearch(
+                name: name, base: plan.direct.first.map { ChatImageCandidates.folder(of: $0, name: name) },
+                home: home))
         for candidate in plan.direct {
-            if try await Self.isRegularFile(candidate, files: files) { return candidate }
-            tried.append(candidate)
+            try await looker.look(at: candidate)
+            if !looker.search.matches.isEmpty { return try looker.finished() }
         }
-        var found: [String] = []
-        var unanswered = false
-        for candidate in plan.session {
-            switch await Self.isRegularFileIfAnswered(candidate, files: files) {
-            case true?:
-                found.append(candidate)
-            case false?:
-                tried.append(candidate)
-            case nil:
-                unanswered = true
-                tried.append(candidate)
+        for candidate in plan.session { try await looker.look(at: candidate) }
+        var later = plan.later[...]
+        while looker.search.matches.isEmpty, let candidate = later.popFirst() {
+            try await looker.look(at: candidate)
+        }
+        looker.search.unchecked = Array(later)
+        return try looker.finished()
+    }
+
+    private struct ImageLooker {
+        let files: ChatHostFiles
+        var search: ChatImageSearch
+        private var hostIsSilent = false
+
+        init(files: ChatHostFiles, search: ChatImageSearch) {
+            self.files = files
+            self.search = search
+        }
+
+        mutating func look(at candidate: String) async throws {
+            let folder = ChatImageCandidates.folder(of: candidate, name: search.name)
+            switch try await answer(at: candidate) {
+            case .found(let status):
+                search.matches.append(
+                    .init(
+                        path: candidate, folder: folder, size: status.size,
+                        modified: status.modificationTime.map { Date(timeIntervalSince1970: TimeInterval($0)) }))
+            case .missed(let result):
+                search.folders.append(.init(path: folder, file: candidate, result: result))
             }
-            if found.count > 1 { break }
         }
-        try Task.checkCancellation()
-        if found.count == 1, !unanswered { return found[0] }
-        if found.count > 1 { throw ChatImagePreviewError.ambiguous(matches: found) }
-        throw ChatImagePreviewError.notFound(tried: found + tried)
-    }
 
-    private static func isRegularFile(_ path: String, files: ChatHostFiles) async throws -> Bool {
-        try Task.checkCancellation()
-        return try await files.status(path)?.kind == .regular
-    }
+        func finished() throws -> ChatImageSearch {
+            try Task.checkCancellation()
+            var search = search
+            search.matches = search.matches.enumerated().sorted { left, right in
+                let earlier = left.element.modified ?? .distantPast
+                let later = right.element.modified ?? .distantPast
+                return earlier == later ? left.offset < right.offset : earlier > later
+            }.map(\.element)
+            return search
+        }
 
-    private static func isRegularFileIfAnswered(_ path: String, files: ChatHostFiles) async -> Bool? {
-        try? await isRegularFile(path, files: files)
+        private enum Answer {
+            case found(RemoteFileStatus)
+            case missed(ChatImageSearch.Folder.Result)
+        }
+
+        private mutating func answer(at candidate: String) async throws -> Answer {
+            try Task.checkCancellation()
+            guard !hostIsSilent else { return .missed(.noAnswer) }
+            do {
+                guard let status = try await files.status(candidate), status.kind == .regular else {
+                    return .missed(.absent)
+                }
+                return .found(status)
+            } catch {
+                if HostFilesFailure.isCancellation(error) { throw error }
+                switch HostFilesFailure(error) {
+                case .denied: return .missed(.noAccess)
+                case .missing: return .missed(.absent)
+                case .unavailable, .other:
+                    if case TransportError.hostFileUnreadable = error {} else { hostIsSilent = true }
+                    return .missed(.noAnswer)
+                }
+            }
+        }
     }
 
     private func sessionKnownPaths(home: String?) -> ChatImageCandidates.Known {

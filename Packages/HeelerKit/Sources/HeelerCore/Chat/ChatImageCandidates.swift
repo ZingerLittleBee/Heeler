@@ -2,13 +2,14 @@ import Foundation
 
 package enum ChatImageCandidates {
     package static let maximumSessionChecks = 16
-    package static let maximumTried = 4
     package static let maximumKnownFiles = 64
     package static let maximumKnownDirectories = 32
 
     package struct Plan: Equatable, Sendable {
         package var direct: [String]
         package var session: [String]
+        package var later: [String] = []
+        package var name: String?
     }
 
     package struct Known: Equatable, Sendable {
@@ -92,7 +93,23 @@ package enum ChatImageCandidates {
             guard let parent = RemoteHostPath.parentPath(of: file) else { continue }
             add(RemoteHostPath.childPath(parent, name: name))
         }
-        return Plan(direct: direct, session: Array(session.prefix(maximumSessionChecks)))
+        return Plan(
+            direct: direct, session: Array(session.prefix(maximumSessionChecks)),
+            later: Array(session.dropFirst(maximumSessionChecks)), name: name)
+    }
+
+    package static func searches(_ value: String) -> Bool {
+        let written = value.trimmingCharacters(in: .whitespaces)
+        return !written.hasPrefix("/") && !written.hasPrefix("~")
+            && ChatImagePath.resolve(written, cwd: nil, home: nil) == nil
+    }
+
+    package static func folder(of candidate: String, name: String) -> String {
+        let ending = "/" + name
+        if candidate.hasSuffix(ending), candidate.count > ending.count {
+            return String(candidate.dropLast(ending.count))
+        }
+        return RemoteHostPath.parentPath(of: candidate) ?? candidate
     }
 
     package static func absolutePaths(in text: String, home: String?) -> (files: [String], directories: [String]) {
@@ -121,9 +138,5 @@ package enum ChatImageCandidates {
             }
         }
         return (files, directories)
-    }
-
-    package static func triedSummary(_ tried: [String]) -> String {
-        tried.prefix(maximumTried).joined(separator: ", ")
     }
 }

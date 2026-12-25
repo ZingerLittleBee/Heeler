@@ -78,6 +78,7 @@ struct ChatImageCandidatesTests {
         let result = plan("a.png", known: known)
         #expect(result?.session.count == ChatImageCandidates.maximumSessionChecks)
         #expect(result?.session.first == "/home/dev/d0/a.png")
+        #expect(result?.later.first == "/home/dev/d\(ChatImageCandidates.maximumSessionChecks)/a.png")
     }
 
     @Test func knownPathsComeFromTheTextOfACommand() {
@@ -94,11 +95,6 @@ struct ChatImageCandidatesTests {
             home: Self.home)
         #expect(found.files.isEmpty)
         #expect(found.directories.isEmpty)
-    }
-
-    @Test func theTriedPathsAreShortenedToTheFirstFew() {
-        let tried = (0..<9).map { "/p/\($0).png" }
-        #expect(ChatImageCandidates.triedSummary(tried).split(separator: ",").count == ChatImageCandidates.maximumTried)
     }
 
     @Test func theKnownPathsStopAtTheirLimits() {

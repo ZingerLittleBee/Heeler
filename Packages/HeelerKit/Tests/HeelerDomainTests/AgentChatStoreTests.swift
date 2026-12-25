@@ -271,33 +271,37 @@ struct AgentChatStoreTests {
         #expect(try await fixture.store.readImage(at: "demo/shot.png") == Data([7]))
     }
 
-    @Test func anImageNameInTwoFoldersTheSessionNamedReadsNothing() async throws {
+    @Test func anImageNameInTwoFoldersTheSessionNamedOffersBoth() async throws {
         let fixture = try await Self.fixtureRunning("cp /home/dev/one/x.png /home/dev/two/x.png")
         await fixture.files.write(Data([1]), at: "/home/dev/one/shot.png")
         await fixture.files.write(Data([2]), at: "/home/dev/two/shot.png")
+        let search = try await fixture.store.findImage("shot.png")
+        #expect(Set(search.matches.map(\.path)) == ["/home/dev/one/shot.png", "/home/dev/two/shot.png"])
         let error = await Self.readFailure(fixture, "shot.png")
-        let message = try #require(error?.errorDescription)
-        #expect(message.hasPrefix(String(localized: "More than one file on the Host matches this image.")))
-        #expect(message.contains("/home/dev/one/shot.png, /home/dev/two/shot.png"))
+        #expect(error?.errorDescription == String(localized: "More than one file on the Host matches this image."))
         #expect(error?.thumbnailMessage == String(localized: "More than one matching image"))
     }
 
-    @Test func aBareImageNameWithAnUnreadableCandidateOpensNothing() async throws {
+    @Test func aBareImageNameWithAnUnreadableCandidateOpensTheOneFound() async throws {
         let fixture = try await Self.fixtureRunning(
             "cp /home/dev/one/x.png /home/dev/two/x.png", unreadable: ["/home/dev/two/shot.png"])
         await fixture.files.write(Data([1]), at: "/home/dev/one/shot.png")
-        let error = await Self.readFailure(fixture, "shot.png")
-        #expect(error?.errorDescription?.contains("/home/dev/one/shot.png") == true)
-        #expect(error?.errorDescription?.contains("/home/dev/two/shot.png") == true)
+        let search = try await fixture.store.findImage("shot.png")
+        #expect(search.matches.map(\.path) == ["/home/dev/one/shot.png"])
+        #expect(search.folders.filter { $0.result == .noAnswer }.map(\.path) == ["/home/dev/two"])
+        #expect(search.pending == 1)
+        #expect(try await fixture.store.readImage(at: "shot.png") == Data([1]))
     }
 
     @Test func anImageNotFoundNamesWhereItLooked() async throws {
         let fixture = try await Self.fixtureRunning("cd /home/dev/proj/demo && python make.py")
+        let search = try await fixture.store.findImage("gone.png")
+        #expect(search.matches.isEmpty)
+        #expect(search.folders.allSatisfy { $0.result == .absent })
+        #expect(search.folders.map(\.path).contains(Self.cwd))
+        #expect(search.folders.map(\.path).contains("/home/dev/proj/demo"))
         let error = await Self.readFailure(fixture, "gone.png")
-        let message = try #require(error?.errorDescription)
-        #expect(message.hasPrefix(String(localized: "This image is no longer on the Host.")))
-        #expect(message.contains("\(Self.cwd)/gone.png"))
-        #expect(message.contains("/home/dev/proj/demo/gone.png"))
+        #expect(error?.errorDescription == ChatImagePreviewError.missing.errorDescription)
     }
 
     @Test func aBareImageNameReadsFromTheDirectoryAToolRanIn() async throws {
