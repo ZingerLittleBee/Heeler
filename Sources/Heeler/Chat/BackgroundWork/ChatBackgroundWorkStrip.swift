@@ -656,6 +656,7 @@ struct ChatBackgroundWorkSpinningArc: View, Equatable {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isSidebarListShown) private var isSidebarListShown
 
     var body: some View {
         ZStack {
@@ -674,7 +675,7 @@ struct ChatBackgroundWorkSpinningArc: View, Equatable {
                     startAngle: 0,
                     trimFraction: 0.28,
                     period: 1.1,
-                    isSpinning: scenePhase == .active)
+                    isSpinning: scenePhase == .active && isSidebarListShown)
                     .frame(width: size + lineWidth, height: size + lineWidth)
             }
         }
