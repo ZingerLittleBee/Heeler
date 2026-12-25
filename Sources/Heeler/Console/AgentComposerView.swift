@@ -962,6 +962,7 @@ struct AgentComposerView: View {
         .foregroundStyle(.secondary)
         .padding(.horizontal, 14)
         .padding(.bottom, 4)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("composer.sendTo.notice")
     }
 
