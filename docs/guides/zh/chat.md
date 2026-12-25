@@ -90,6 +90,7 @@ Heeler 会记住你的选择，之后打开的 Agent 都会先显示 Chat，直�
 - **停止。** Agent 工作时，如果输入框是空的，**Send** 会变成 **Stop**。轻点它可以中断这一轮。
 - **命令。** 输入 `/` 可以选择 `/compact` 或 Agent 的技能。其他命令请在终端中运行。
 - **按钮。** 收起的输入框只显示 **+** 和麦克风，轻点输入框即可显示其余按钮。要移动、隐藏或显示某个按钮，前往 **Settings > Composer Buttons**，打开一台 Host，再轻点这个按钮。
+- **按键按钮。** 要在输入框旁直接按下 Agent 的按键，前往 **Settings > Composer Buttons**，打开一台 Host，添加 **Key Buttons**：Enter、Ctrl+Enter、Shift+Tab、Esc、方向键，或自己输入的按键，例如 `ctrl+enter` 或 `esc esc`。它们在 **Send** 旁边横向滚动，只在 Agent 的程序里按键，不会改动你的消息。输入框收起时会隐藏，Side Chat 里也没有。
 - **Shell 命令。** 轻点 **Command Mode**（**!** 按钮），输入命令，不用带 `!`。支持 Claude Code、Codex、Antigravity CLI、Pi、Oh My Pi、Grok Build 和 OpenCode。Agent 工作时发出的命令可能显示 **Queued**，直到这一轮结束。
 - **模型和推理强度。** 使用 Claude Code、Codex 和 Antigravity CLI 时，轻点 Agent 顶部的标题，选择 **Model** 或 **Effort**。**Model** 和 **Effort** 按钮默认隐藏，在 **Settings > Composer Buttons** 中显示后，也可通过 Host 上的 Heeler 扩展用于 Pi 和 Oh My Pi。Agent 工作时做出的选择，会在它空闲后生效。
 - **图片和文件。** 在 Herdr TUI、Herdr Core、Tmux 和 Rex Host 上，轻点 **+**，再选择 **Add Image**、**Take Photo**、**Paste Image** 或 **Add File**。Take Photo 会打开相机：最多连拍 10 张，然后轻点 **Done**。拍下的照片不会存入相册。Paste Image 使用剪贴板里的图片，直接把图片粘贴到消息里也一样。Heeler 会把它上传到 Host，并把路径加到你的消息里。

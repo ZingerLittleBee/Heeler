@@ -7592,6 +7592,16 @@
         }
       }
     },
+    "A Host keeps at most %lld key buttons." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每台主机最多保留 %lld 个按键按钮。"
+          }
+        }
+      }
+    },
     "A Host with several Servers notifies from each of them." : {
       "localizations" : {
         "ja" : {
@@ -8207,6 +8217,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "有 hook 中止了這一輪"
+          }
+        }
+      }
+    },
+    "A key button presses at most %lld keys." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一个按键按钮最多按下 %lld 个按键。"
           }
         }
       }
@@ -9184,6 +9204,16 @@
         }
       }
     },
+    "Add Common Keys" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加常用按键"
+          }
+        }
+      }
+    },
     "Add Custom Field" : {
       "localizations" : {
         "ja" : {
@@ -9202,6 +9232,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新增自訂欄位"
+          }
+        }
+      }
+    },
+    "Add Custom Key Button" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加自定义按键按钮"
           }
         }
       }
@@ -9473,6 +9513,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新增圖片"
+          }
+        }
+      }
+    },
+    "Add Key Button" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加按键按钮"
           }
         }
       }
@@ -10622,6 +10672,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "將它新增為主機"
+          }
+        }
+      }
+    },
+    "Adds this key button" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加此按键按钮"
           }
         }
       }
@@ -19332,6 +19392,16 @@
         }
       }
     },
+    "Chords look like ctrl+enter, shift+tab, alt+x or f5. Separate several chords with spaces; they are pressed in order, one to eight of them." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "组合键的写法如 ctrl+enter、shift+tab、alt+x 或 f5。多个组合键用空格分隔，按顺序依次按下，一个按钮可包含 1 到 8 个。"
+          }
+        }
+      }
+    },
     "Claude Code" : {
       "localizations" : {
         "ja" : {
@@ -21664,6 +21734,16 @@
         }
       }
     },
+    "Command Mode types into a shell, not into the Agent." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "命令模式输入到 Shell，而不是Agent。"
+          }
+        }
+      }
+    },
     "Commands" : {
       "localizations" : {
         "ja" : {
@@ -22871,6 +22951,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重新啟動後繼續"
+          }
+        }
+      }
+    },
+    "Control" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Control"
           }
         }
       }
@@ -26204,6 +26294,16 @@
         }
       }
     },
+    "Ctrl+C and Ctrl+D interrupt or end the program they reach." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ctrl+C 和 Ctrl+D 会中断或结束收到它们的程序。"
+          }
+        }
+      }
+    },
     "Ctrl+C went, but the Agent still shows Working. A queued message may have started." : {
       "localizations" : {
         "ja" : {
@@ -29300,6 +29400,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "編輯主機…"
+          }
+        }
+      }
+    },
+    "Edit Key Button" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑按键按钮"
           }
         }
       }
@@ -32746,6 +32856,16 @@
         }
       }
     },
+    "Fills in the keys" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "填入这些按键"
+          }
+        }
+      }
+    },
     "Filter Agents" : {
       "comment" : "Console toolbar button that opens the Agent filters.",
       "localizations" : {
@@ -33900,6 +34020,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "全螢幕"
+          }
+        }
+      }
+    },
+    "Function Keys" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "功能键"
           }
         }
       }
@@ -42383,6 +42513,16 @@
         }
       }
     },
+    "Home, End, Page Up, Page Down, Insert and Delete do not work on a Host that uses herdr directly." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Home、End、Page Up、Page Down、Insert 和 Delete 在直接使用 herdr 的主机上无效。"
+          }
+        }
+      }
+    },
     "Hook" : {
       "localizations" : {
         "ja" : {
@@ -46172,6 +46312,16 @@
         }
       }
     },
+    "Key Buttons" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按键按钮"
+          }
+        }
+      }
+    },
     "Key Fingerprint" : {
       "localizations" : {
         "ja" : {
@@ -46284,6 +46434,16 @@
         }
       }
     },
+    "Keys aren't available in this Chat. Open the terminal." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此对话无法使用按键。请打开终端。"
+          }
+        }
+      }
+    },
     "Keys go straight to the Agent" : {
       "localizations" : {
         "ja" : {
@@ -46379,6 +46539,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "標籤"
+          }
+        }
+      }
+    },
+    "Label (optional)" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标签（可选）"
           }
         }
       }
@@ -59147,6 +59317,16 @@
         }
       }
     },
+    "Opens key button actions" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开按键按钮操作"
+          }
+        }
+      }
+    },
     "Opens terminal actions" : {
       "localizations" : {
         "ja" : {
@@ -59738,6 +59918,16 @@
         }
       }
     },
+    "Optional. Key buttons sit beside Send and press keys in the Agent's program, such as Shift+Tab or Esc. They are hidden while the text is folded and are not in Side Chat. Apply to All Hosts copies them too." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可选。按键按钮位于“发送”旁，在Agent的程序中按下 Shift+Tab 或 Esc 等按键。输入框折叠时会隐藏，附带问答中没有。“应用到所有主机”也会复制它们。"
+          }
+        }
+      }
+    },
     "Options" : {
       "localizations" : {
         "ja" : {
@@ -59778,6 +59968,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "或手動輸入"
+          }
+        }
+      }
+    },
+    "Other" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他"
           }
         }
       }
@@ -63139,6 +63339,16 @@
         }
       }
     },
+    "Presses these keys in the Agent's program" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在Agent的程序中按下这些按键"
+          }
+        }
+      }
+    },
     "Preview %@" : {
       "localizations" : {
         "ja" : {
@@ -65504,6 +65714,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在重新連線到 %@…"
+          }
+        }
+      }
+    },
+    "Reconnecting to the Host." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在重新连接主机。"
           }
         }
       }
@@ -74344,6 +74564,16 @@
         }
       }
     },
+    "Shown as %@ when the label is empty." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标签为空时显示为 %@。"
+          }
+        }
+      }
+    },
     "Shown at %lld columns by %lld rows" : {
       "localizations" : {
         "en" : {
@@ -77467,6 +77697,16 @@
         }
       }
     },
+    "Stop is in progress." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在停止。"
+          }
+        }
+      }
+    },
     "Stop is still ending the turn's background commands in Antigravity CLI. Try again in a moment." : {
       "comment" : "Why a Chat or terminal send waits while Stop types into Antigravity CLI's task list",
       "localizations" : {
@@ -79392,6 +79632,16 @@
         }
       }
     },
+    "Tab, Esc and Arrows" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tab、Esc 和方向键"
+          }
+        }
+      }
+    },
     "Tailscale" : {
       "localizations" : {
         "ja" : {
@@ -80979,6 +81229,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此窗格中的 Agent 已結束，或窗格已關閉。若窗格中再啟動 Agent，會再次顯示在此。"
+          }
+        }
+      }
+    },
+    "The Agent is changing a setting." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent正在更改设置。"
           }
         }
       }
@@ -84334,6 +84594,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "主机当前未连接。"
+          }
+        }
+      }
+    },
+    "The Host isn't ready for keys." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机尚未准备好接收按键。"
           }
         }
       }
@@ -91700,6 +91970,16 @@
         }
       }
     },
+    "These keys are not valid, so the key button was not saved." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这些按键无效，因此未保存该按键按钮。"
+          }
+        }
+      }
+    },
     "This %@ holds multiple conversations. Restart it to reconnect Chat." : {
       "comment" : "In Chat's place when an Agent holds multiple conversations after /new: the program's name",
       "localizations" : {
@@ -92041,6 +92321,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此裝置"
+          }
+        }
+      }
+    },
+    "This Host can't press that key." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此主机无法按下该按键。"
           }
         }
       }
@@ -94489,6 +94779,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "以下是 gh 的輸出。"
+          }
+        }
+      }
+    },
+    "This key button is no longer valid. Edit it in Settings." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此按键按钮已失效。请在设置中编辑。"
           }
         }
       }
@@ -101047,6 +101347,16 @@
         }
       }
     },
+    "Wait for the message to send." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请等待消息发送完成。"
+          }
+        }
+      }
+    },
     "Wait for the title rename to finish before sending input." : {
       "localizations" : {
         "ja" : {
@@ -104129,6 +104439,16 @@
         }
       }
     },
+    "ctrl+enter, or several: esc esc" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ctrl+enter，或多个：esc esc"
+          }
+        }
+      }
+    },
     "done" : {
       "comment" : "A Background Work state in a spoken list",
       "localizations" : {
@@ -106610,6 +106930,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@”"
+          }
+        }
+      }
+    },
+    "“%@” is not a key." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”不是按键。"
           }
         }
       }

@@ -44,6 +44,18 @@ struct AgentComposerModelButtons {
     var dismissFailure: () -> Void
 }
 
+struct AgentComposerKeyPath {
+    enum Route: Equatable, Sendable {
+        case unavailable
+        case herdrNames
+        case encoded
+    }
+
+    var route: Route
+    let keys: ChatAgentKeysStore
+    var isChangingSetting = false
+}
+
 struct AgentComposerActions {
     let canBegin: Bool
     let attachLinkCount: Int
@@ -195,12 +207,19 @@ struct AgentComposerView: View {
     var buttonLayout = ComposerButtonLayout.standard
     var sendTo: AgentComposerSendTo? = nil
     var modelButtons: AgentComposerModelButtons? = nil
+    var keyPath: AgentComposerKeyPath? = nil
     var addressee: String? = nil
     var statusOverride: AgentStatus? = nil
     var onEscape: (() -> Void)? = nil
     @State private var declinedAddressee: String?
     @State private var sendToNotice: AgentComposerSendToNotice?
     @State private var isSendingToAgent = false
+    @State private var keyNotice: String?
+    @State private var isKeyFailureDismissed = false
+    @State private var keyRowWidth: CGFloat = 0
+    @State private var actionRowWidth: CGFloat = 0
+    @State private var leadingActionsWidth: CGFloat = 0
+    @State private var trailingActionsWidth: CGFloat = 0
     /// The app's microphone owner; absent in previews and tests, which
     /// leaves the mic out.
     @Environment(VoiceInputSession.self) private var voiceInput: VoiceInputSession?
@@ -449,6 +468,10 @@ struct AgentComposerView: View {
                 .padding(.horizontal, 14)
                 .padding(.bottom, 4)
             }
+            if let feedback = keyFeedback {
+                keyFeedbackRow(feedback)
+                    .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
+            }
             if let notice = store.notice, notice.route == sendPolicy.route {
                 noticeRow(notice)
                     .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
@@ -467,6 +490,7 @@ struct AgentComposerView: View {
                     .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
             }
         }
+        .onChange(of: keyUnavailable) { _, _ in keyNotice = nil }
     }
 
     @ViewBuilder
@@ -516,10 +540,14 @@ struct AgentComposerView: View {
         HStack(alignment: rowAlignment, spacing: 8) {
             coverableEditorRow
             if isSingleRow {
+                keyScroller(cap: ComposerKeyRowPresentation.singleRowCap(rowWidth: keyRowWidth))
                 ForEach(rowButtons(buttonLayout.right), id: \.self) { rowButton($0) }
                 primaryButton
                     .modifier(ComposerVoiceCover(isCovered: isVoiceBarShown || showsLiveVoiceRecorder))
             }
+        }
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { width in
+            keyRowWidth = width
         }
     }
 
@@ -574,7 +602,7 @@ struct AgentComposerView: View {
                     }
                 }
             }
-            .frame(minHeight: 36, alignment: .topLeading)
+            .frame(minWidth: keyEditorMinimumWidth, minHeight: 36, alignment: .topLeading)
             .padding(.vertical, isSingleRow && !isCollapsed ? editorRowInset : 0)
             .accessibilityElement(children: .contain)
         }
@@ -804,32 +832,132 @@ struct AgentComposerView: View {
     }
 
     private var actionRow: some View {
-        HStack(spacing: 8) {
-            leadingActions
-                .modifier(ComposerVoiceCover(isCovered: isVoiceBarShown))
-                .overlay {
-                    if isVoiceBarShown {
-                        voiceBar
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                leadingActions
+                    .modifier(ComposerVoiceCover(isCovered: isVoiceBarShown))
+                    .overlay {
+                        if isVoiceBarShown {
+                            voiceBar
+                        }
                     }
-                }
-            ForEach(buttonLayout.right, id: \.self) { button in
-                if button == .voice {
-                    voiceButton
-                } else {
-                    composerButton(button)
+                HStack(spacing: 8) {
+                    ForEach(buttonLayout.right, id: \.self) { button in
+                        if button == .voice {
+                            voiceButton
+                        } else {
+                            composerButton(button)
+                                .modifier(ComposerVoiceCover(isCovered: isVoiceBarShown))
+                        }
+                    }
+                    primaryButton
                         .modifier(ComposerVoiceCover(isCovered: isVoiceBarShown))
                 }
+                .onGeometryChange(for: CGFloat.self, of: \.size.width) { trailingActionsWidth = $0 }
             }
-            primaryButton
-                .modifier(ComposerVoiceCover(isCovered: isVoiceBarShown))
+            if keyScrollerHasOwnLine {
+                keyScroller(cap: nil)
+            }
         }
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { actionRowWidth = $0 }
+    }
+
+    private var keyScrollerHasOwnLine: Bool {
+        keyVisibility != .absent && !ComposerKeyRowPresentation.fitsInActionRow(
+            rowWidth: actionRowWidth, leadingWidth: leadingActionsWidth, trailingWidth: trailingActionsWidth)
     }
 
     private var leadingActions: some View {
         HStack(spacing: 8) {
-            ForEach(buttonLayout.left, id: \.self) { composerButton($0) }
+            HStack(spacing: 8) {
+                ForEach(buttonLayout.left, id: \.self) { composerButton($0) }
+            }
+            .onGeometryChange(for: CGFloat.self, of: \.size.width) { leadingActionsWidth = $0 }
+            if !keyScrollerHasOwnLine {
+                keyScroller(cap: nil)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var keyVisibility: ComposerKeyRowPresentation.Visibility {
+        guard keyPath != nil else { return .absent }
+        let visibility = ComposerKeyRowPresentation.visibility(
+            keyCount: buttonLayout.keys.count,
+            isFolded: isCollapsed,
+            isCovered: isVoiceBarShown || showsLiveVoiceRecorder)
+        if isSingleRow, !ComposerKeyRowPresentation.singleRowFits(rowWidth: keyRowWidth) { return .absent }
+        return visibility
+    }
+
+    private var keyEditorMinimumWidth: CGFloat? {
+        isSingleRow && keyVisibility != .absent ? ComposerKeyRowPresentation.minimumEditorWidth : nil
+    }
+
+    private var keyUnavailable: ComposerKeyRowPresentation.Unavailable? {
+        guard let keyPath else { return .noKeyPath }
+        return ComposerKeyRowPresentation.unavailable(
+            .init(
+                hasKeyPath: keyPath.route != .unavailable,
+                isConnectionAvailable: store.acceptsDelivery,
+                isConnectionRecovering: store.isConnectionRecovering,
+                isMessageSending: store.messages.contains { $0.state == .sending },
+                isChangingSetting: keyPath.isChangingSetting,
+                isStopping: store.stop.isStopping,
+                isCommandMode: store.isCommandMode))
+    }
+
+    @ViewBuilder
+    private func keyScroller(cap: CGFloat?) -> some View {
+        let visibility = keyVisibility
+        if visibility != .absent, let keyPath {
+            ComposerKeyScroller(
+                buttons: buttonLayout.keys,
+                unavailable: keyUnavailable,
+                usesHerdrNames: keyPath.route == .herdrNames,
+                widthCap: cap,
+                press: pressKey,
+                explain: { keyNotice = $0 }
+            )
+            .modifier(ComposerVoiceCover(isCovered: visibility == .covered))
+        }
+    }
+
+    private func pressKey(_ button: ComposerKeyButton) {
+        guard let keys = keyPath?.keys else { return }
+        keyNotice = nil
+        isKeyFailureDismissed = false
+        let names = button.names
+        Task { @MainActor [store] in
+            let delivery = await keys.deliver(names) {
+                store.messages.contains { $0.state == .sending }
+                    ? ComposerKeyCopy.reason(for: .messageSending) : nil
+            }
+            if case .withheld(let reason) = delivery { keyNotice = reason }
+        }
+    }
+
+    private var keyFeedback: (text: String, isError: Bool)? {
+        guard keyVisibility != .absent else { return nil }
+        if let keyNotice { return (keyNotice, false) }
+        if !isKeyFailureDismissed, let failure = keyPath?.keys.failure { return (failure, true) }
+        return nil
+    }
+
+    private func keyFeedbackRow(_ feedback: (text: String, isError: Bool)) -> some View {
+        HStack(spacing: 8) {
+            Label(feedback.text, systemImage: feedback.isError ? "exclamationmark.triangle" : "keyboard")
+                .foregroundStyle(feedback.isError ? Color.errorInk : Color.secondary)
+            Spacer(minLength: 0)
+            Button("Dismiss") {
+                keyNotice = nil
+                isKeyFailureDismissed = true
+            }
+        }
+        .font(.footnote)
+        .padding(.horizontal, 14)
+        .padding(.bottom, 4)
+        .accessibilityIdentifier("composer.keys.notice")
     }
 
     @ViewBuilder
@@ -2699,6 +2827,136 @@ struct AgentToolsKeyboard: View {
         .onChange(of: selectedTab) { _, tab in
             guard tab == .skills, let skills = context.skills else { return }
             Task { await skills.store.loadIfNeeded() }
+        }
+    }
+}
+
+struct ComposerKeyScroller: View {
+    let buttons: [ComposerKeyButton]
+    let unavailable: ComposerKeyRowPresentation.Unavailable?
+    let usesHerdrNames: Bool
+    var widthCap: CGFloat?
+    let press: (ComposerKeyButton) -> Void
+    let explain: (String) -> Void
+
+    @State private var contentWidth: CGFloat = 0
+    @State private var fade = Fade(leading: 0, trailing: 0)
+
+    private struct Fade: Equatable {
+        var leading: CGFloat
+        var trailing: CGFloat
+    }
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: ComposerKeyRowPresentation.chipSpacing) {
+                ForEach(buttons) { @Sendable button in
+                    MainActorContent { chip(button) }
+                }
+            }
+            .onGeometryChange(for: CGFloat.self, of: \.size.width) { contentWidth = $0 }
+        }
+        .scrollBounceBehavior(.always, axes: .horizontal)
+        .onScrollGeometryChange(for: Fade.self) { geometry in
+            Fade(
+                leading: ComposerKeyRowPresentation.fadeStrength(distanceToEdge: geometry.contentOffset.x),
+                trailing: ComposerKeyRowPresentation.fadeStrength(
+                    distanceToEdge: geometry.contentSize.width - geometry.containerSize.width
+                        - geometry.contentOffset.x))
+        } action: { _, next in
+            fade = next
+        }
+        .mask { fadeMask }
+        .frame(
+            maxWidth: ComposerKeyRowPresentation.scrollerMaxWidth(contentWidth: contentWidth, cap: widthCap)
+                ?? .infinity,
+            alignment: .leading
+        )
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("composer.keys")
+    }
+
+    private var fadeMask: some View {
+        HStack(spacing: 0) {
+            LinearGradient(
+                colors: [.black.opacity(1 - fade.leading), .black], startPoint: .leading, endPoint: .trailing
+            )
+            .frame(width: ComposerKeyRowPresentation.fadeWidth)
+            Rectangle()
+            LinearGradient(
+                colors: [.black, .black.opacity(1 - fade.trailing)], startPoint: .leading, endPoint: .trailing
+            )
+            .frame(width: ComposerKeyRowPresentation.fadeWidth)
+        }
+    }
+
+    private func chip(_ button: ComposerKeyButton) -> some View {
+        let reason = ComposerKeyCopy.reason(
+            unavailable: unavailable, issue: button.pressIssue(usesHerdrNames: usesHerdrNames))
+        return Button {
+            if let reason {
+                explain(reason)
+            } else {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                press(button)
+            }
+        } label: {
+            Text(verbatim: button.displayLabel)
+                .font(.footnote.weight(.semibold))
+                .lineLimit(1)
+                .fixedSize()
+                .foregroundStyle(ComposerControlStyle.secondaryTint)
+                .padding(.horizontal, 10)
+                .frame(
+                    minWidth: ComposerKeyRowPresentation.minimumChipWidth,
+                    minHeight: ComposerKeyRowPresentation.chipHeight
+                )
+                .background(ComposerControlStyle.secondaryTint.opacity(0.14), in: Capsule())
+                .frame(minHeight: ComposerKeyRowPresentation.hitHeight)
+                .contentShape(.rect)
+        }
+        .buttonStyle(ComposerKeyChipStyle())
+        .opacity(reason == nil ? 1 : 0.38)
+        .accessibilityLabel(Text(verbatim: button.accessibilityDescription))
+        .accessibilityHint(Text(verbatim: reason ?? ComposerKeyCopy.hint))
+        .accessibilityValue(reason == nil ? Text(verbatim: "") : Text("Unavailable"))
+        .accessibilityIdentifier("composer.key.\(button.id.uuidString)")
+    }
+}
+
+private struct ComposerKeyChipStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.5 : 1)
+    }
+}
+
+enum ComposerKeyCopy {
+    static let hint = String(localized: "Presses these keys in the Agent's program")
+
+    static func reason(
+        unavailable: ComposerKeyRowPresentation.Unavailable?, issue: ComposerKeyButton.PressIssue?
+    ) -> String? {
+        if let unavailable { return reason(for: unavailable) }
+        return issue.map(reason(for:))
+    }
+
+    static func reason(for unavailable: ComposerKeyRowPresentation.Unavailable) -> String {
+        switch unavailable {
+        case .noKeyPath: String(localized: "Keys aren't available in this Chat. Open the terminal.")
+        case .notConnected: String(localized: "The Host isn't ready for keys.")
+        case .reconnecting: String(localized: "Reconnecting to the Host.")
+        case .messageSending: String(localized: "Wait for the message to send.")
+        case .settingChanging: String(localized: "The Agent is changing a setting.")
+        case .stopping: String(localized: "Stop is in progress.")
+        case .commandMode: String(localized: "Command Mode types into a shell, not into the Agent.")
+        }
+    }
+
+    static func reason(for issue: ComposerKeyButton.PressIssue) -> String {
+        switch issue {
+        case .invalidKeys: String(localized: "This key button is no longer valid. Edit it in Settings.")
+        case .hostHasNoSuchKey: String(localized: "This Host can't press that key.")
         }
     }
 }
