@@ -32,6 +32,12 @@ package enum ClaudeDialogParser {
         return .dialog(dialog.holdingDraft())
     }
 
+    package static func autoBlock(on screen: ANSIScreen, asking dialog: BlockedDialog) -> AutoBlockCountdown? {
+        guard dialog.kind.isClaudePermission else { return nil }
+        let rows = ClaudeSidePanel.removed(from: screen).rows
+        return ClaudeAutoBlockBanner.countdown(in: Array(rows[dialog.rows.clamped(to: rows.indices)]))
+    }
+
     private static let draftFooter = "Send or clear your message to answer"
 
     private static func read(_ screen: ANSIScreen) -> DialogParseResult {
@@ -480,6 +486,8 @@ private struct ClaudeDialogReader {
             let matchCommand =
                 command.hasSuffix("…") ? String(command.dropLast()).trimmingCharacters(in: .whitespaces) : command
             subject.command = matchCommand.isEmpty ? nil : matchCommand
+            subject.commandRows = commandLines(sections.content)
+            subject.isRequestCut = command.hasSuffix("…") || sections.content.contains(where: Self.namesHiddenLines)
             subject.commandDescription = description.isEmpty ? nil : description
             if !command.isEmpty { body.append(command) }
         case .claudeFetch:
@@ -509,6 +517,8 @@ private struct ClaudeDialogReader {
             subject.changeLines = changes
             body.append(contentsOf: changes)
         }
+        subject.permissionReasons = permissionReasons(in: sections.afterRows).filter { !body.contains($0) }
+        subject.isRequestCut = subject.isRequestCut || [subject.url, subject.filePath].contains { $0?.hasSuffix("…") == true }
         body.append(contentsOf: sections.after)
         return dialog(
             kind: kind, title: title.text, sourceSuffix: title.suffix, positionLabel: title.position, body: body,
@@ -553,9 +563,11 @@ private struct ClaudeDialogReader {
             return unrecognized(from: lowerRule, String(localized: "The plan dialog has too few options."), scan: scan)
         }
 
-        let question = paragraphs(in: questionRow..<firstOption).joined(separator: " ")
+        let question = paragraphs(in: questionRow..<firstOption, unquoting: true)
+            .map(ClaudeAutoBlockBanner.removed).filter { !$0.isEmpty }.joined(separator: " ")
         let upper = planUpperBox(above: lowerRule)
         var subject = DialogSubject()
+        subject.isRequestCut = !upper.isWhole
         subject.planFilePath = scan.footer?.extras.last { $0.contains("/") }
         let body = upper.planRows + (question.isEmpty ? [] : [question])
         return dialog(
@@ -1220,7 +1232,9 @@ private struct ClaudeDialogReader {
 
     /// The rows between a permission dialog's title and its options, split
     /// by the `╌` rules around the command, diff or URL. Tips are dropped.
-    private func bodySections(from start: Int, to end: Int) -> (before: [String], content: [ScreenRow], after: [String]) {
+    private func bodySections(
+        from start: Int, to end: Int
+    ) -> (before: [String], content: [ScreenRow], after: [String], afterRows: Range<Int>) {
         var index = start
         if index < end, isBoldRow(rows[index]), rows[index].trimmedText.hasPrefix("Tip:") {
             index += 1
@@ -1228,30 +1242,72 @@ private struct ClaudeDialogReader {
         }
         let dashed = (index..<end).filter { DialogRowScanner.isRule(rows[$0], of: "╌", minimumWidth: fullWidth) }
         guard let open = dashed.first else {
-            return (paragraphs(in: index..<end, unquoting: true), [], [])
+            return (paragraphs(in: index..<end, unquoting: true), [], [], end..<end)
         }
         let close = dashed.dropFirst().first ?? end
         let content = (open + 1..<close).map { withoutQuoteBar(rows[$0]) }
-        let after = close < end ? paragraphs(in: close + 1..<end, unquoting: true) : []
-        return (paragraphs(in: index..<open, unquoting: true), content, after)
+        let afterRows = min(close + 1, end)..<end
+        return (
+            paragraphs(in: index..<open, unquoting: true), content, paragraphs(in: afterRows, unquoting: true), afterRows
+        )
+    }
+
+    private func permissionReasons(in range: Range<Int>) -> [String] {
+        let question = range.last { rows[$0].trimmedText.hasPrefix("Do you want to ") }
+        var reasons = paragraphs(in: range.lowerBound..<(question ?? range.upperBound), unquoting: true)
+        if question == nil, reasons.last?.hasSuffix("?") == true { reasons.removeLast() }
+        return reasons.map(ClaudeAutoBlockBanner.removed).filter { !$0.isEmpty }
+    }
+
+    private func commandLines(_ content: [ScreenRow]) -> [String] {
+        let shown = Array(content.drop(while: \.isBlank).reversed().drop(while: \.isBlank).reversed())
+        let margin = shown.compactMap(\.indent).min() ?? 0
+        let indentsWraps = shown.contains { $0.indent == margin + 1 }
+        func continues(_ last: ScreenRow, with row: ScreenRow) -> Bool {
+            let fits = DialogRowScanner.wouldFit(firstWordOf: row.trimmedText, after: last, columns: columns - 5)
+            guard indentsWraps, row.indent != margin + 1 else { return !fits }
+            return last.contentWidth >= columns - 2
+        }
+        var lines: [String] = []
+        var line: [ScreenRow] = []
+        func flush() {
+            guard let first = line.first else { return }
+            lines.append(String(repeating: " ", count: (first.indent ?? margin) - margin) + joinRows(line))
+            line = []
+        }
+        for row in shown {
+            guard !row.isBlank else {
+                flush()
+                lines.append("")
+                continue
+            }
+            if let last = line.last, !continues(last, with: row) { flush() }
+            line.append(row)
+        }
+        flush()
+        return lines
+    }
+
+    private static func namesHiddenLines(_ row: ScreenRow) -> Bool {
+        row.trimmedText.firstMatch(of: /[0-9]+ more lines?\)$/) != nil
     }
 
     /// The plan's upper box: its title and plan rows, as far as the screen
     /// shows them. A long plan pushes the title off the top.
-    private func planUpperBox(above lowerRule: Int) -> (title: String?, planRows: [String], top: Int?) {
+    private func planUpperBox(above lowerRule: Int) -> (title: String?, planRows: [String], top: Int?, isWhole: Bool) {
         var index = lowerRule - 1
         while index >= 0, rows[index].isBlank { index -= 1 }
         guard index >= 0, DialogRowScanner.isRule(rows[index], of: "╌", minimumWidth: fullWidth) else {
-            return (nil, [], nil)
+            return (nil, [], nil, false)
         }
         let close = index
         index -= 1
         while index >= 0, !DialogRowScanner.isRule(rows[index], of: "╌", minimumWidth: fullWidth) { index -= 1 }
         let planRows = (max(index + 1, 0)..<close).map { rows[$0].trimmedText }.filter { !$0.isEmpty }
-        guard index >= 0 else { return (nil, planRows, nil) }
+        guard index >= 0 else { return (nil, planRows, nil, false) }
         let titleIndex = (max(0, index - 6)..<index).reversed().first { isBoldRow(rows[$0]) }
         let top = titleIndex.flatMap { title in (max(0, title - 3)..<title).reversed().first { isRuleRow(rows[$0]) } }
-        return (titleIndex.map { rows[$0].trimmedText }, planRows, top ?? titleIndex)
+        return (titleIndex.map { rows[$0].trimmedText }, planRows, top ?? titleIndex, true)
     }
 
     /// ` ● <question>` and `   → <answer>` pairs. A row not left of the
@@ -1337,7 +1393,7 @@ private struct ClaudeDialogReader {
         func flush() {
             guard !current.isEmpty else { return }
             let joined = joinRows(current)
-            result.append(unquoting ? ClaudeAutoBlockCountdown.normalized(joined) : joined)
+            result.append(unquoting ? ClaudeAutoBlockBanner.normalized(joined) : joined)
             current = []
             currentQuoted = nil
         }
@@ -1355,7 +1411,7 @@ private struct ClaudeDialogReader {
             }
             if let currentQuoted, currentQuoted != wasQuoted {
                 flush()
-            } else if unquoting, ClaudeAutoBlockCountdown.startsBanner(row.trimmedText) {
+            } else if unquoting, ClaudeAutoBlockBanner.startsBanner(row.trimmedText) {
                 flush()
             }
             current.append(row)
@@ -1540,7 +1596,7 @@ private struct ClaudeDialogReader {
 /// unattended session`, or `in about 2 minutes` in screen-reader mode).
 /// It ticks every second while the same dialog waits, so its remaining
 /// time stays out of the body and fingerprint.
-private enum ClaudeAutoBlockCountdown {
+private enum ClaudeAutoBlockBanner {
     static func startsBanner(_ trimmedText: String) -> Bool {
         var rest = Substring(trimmedText)
         if let first = rest.first, first == "⚠" || first == "!" {
@@ -1556,6 +1612,45 @@ private enum ClaudeAutoBlockCountdown {
         text.replacing(
             /Claude Code will automatically block this request in (?:\d+:\d{2}|about \d+ (?:minute|second)s?)/,
             with: "Claude Code will automatically block this request")
+    }
+
+    static func removed(_ text: String) -> String {
+        let text = normalized(text)
+        guard startsBanner(text),
+            let banner = text.firstRange(
+                of: /Claude Code will automatically block this request(?:, to avoid holding up an unattended session)?/)
+        else { return text }
+        return text[banner.upperBound...].trimmingCharacters(in: .whitespaces)
+    }
+
+    static func countdown(in rows: [ScreenRow]) -> AutoBlockCountdown? {
+        guard let start = rows.lastIndex(where: { startsBanner($0.trimmedText) }) else { return nil }
+        let text = read(from: start, in: rows).text
+        if let match = text.firstMatch(of: /block this request in (\d+):(\d{2})/),
+            let minutes = Int(match.1), let seconds = Int(match.2)
+        {
+            return AutoBlockCountdown(remaining: .seconds(minutes * 60 + seconds), isExact: true)
+        }
+        if let match = text.firstMatch(of: /block this request in about (\d+) (minute|second)/), let count = Int(match.1) {
+            return AutoBlockCountdown(remaining: .seconds(match.2 == "minute" ? count * 60 : count), isExact: false)
+        }
+        return nil
+    }
+
+    static func read(from start: Int, in rows: [ScreenRow]) -> (text: String, end: Int) {
+        var text = rows[start].trimmedText
+        var end = start + 1
+        while end < rows.count, !text.contains("unattended session"), !rows[end].isBlank, !stops(at: rows[end]) {
+            text += " " + rows[end].trimmedText
+            end += 1
+        }
+        return (text, end)
+    }
+
+    private static func stops(at row: ScreenRow) -> Bool {
+        if DialogRowScanner.numberedOption(in: row, pointer: "❯") != nil { return true }
+        if row.trimmedText.hasPrefix("❯ ") || row.trimmedText.hasPrefix("Do you want to ") { return true }
+        return ["─", "╌", "▔"].contains { DialogRowScanner.isRule(row, of: $0, minimumWidth: 8) }
     }
 }
 
@@ -1577,29 +1672,16 @@ package enum ClaudeExcerpt {
         var index = 0
         while index < kept.count {
             let row = kept[index]
-            if ClaudeAutoBlockCountdown.startsBanner(row.trimmedText) {
-                var banner = row.trimmedText
-                index += 1
-                while index < kept.count, !banner.contains("unattended session") {
-                    let next = kept[index]
-                    let text = next.trimmedText
-                    if next.isBlank || Self.stopsBanner(next, trimmedText: text) { break }
-                    banner += " " + text
-                    index += 1
-                }
-                result.append(ClaudeAutoBlockCountdown.normalized(banner))
+            if ClaudeAutoBlockBanner.startsBanner(row.trimmedText) {
+                let banner = ClaudeAutoBlockBanner.read(from: index, in: kept)
+                index = banner.end
+                result.append(ClaudeAutoBlockBanner.normalized(banner.text))
                 continue
             }
             result.append(row.text)
             index += 1
         }
         return result
-    }
-
-    private static func stopsBanner(_ row: ScreenRow, trimmedText: String) -> Bool {
-        if DialogRowScanner.numberedOption(in: row, pointer: "❯") != nil { return true }
-        if trimmedText.hasPrefix("❯ ") || trimmedText.hasPrefix("Do you want to ") { return true }
-        return ["─", "╌", "▔"].contains { DialogRowScanner.isRule(row, of: $0, minimumWidth: 8) }
     }
 }
 
