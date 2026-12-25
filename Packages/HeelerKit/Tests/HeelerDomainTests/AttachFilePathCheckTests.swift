@@ -32,8 +32,9 @@ struct AttachFilePathCheckTests {
 
     @Test func aPathExistsWhenTheHostHasIt() async throws {
         let files = await hostFiles(["/tmp/heeler.X/stage-1/image.jpg", "/home/dev/proj/shots/a.png", "/home/dev/b.png"])
-        func exists(_ path: String) async throws -> Bool? {
-            try await AttachFilePathCheck.exists(path, directory: "/home/dev/proj", home: "/home/dev", files: files)
+        func exists(_ path: String) async throws -> Bool {
+            try await AttachFilePathCheck.check(path, directory: "/home/dev/proj", home: "/home/dev", files: files)
+                != .missing
         }
         #expect(try await exists("/tmp/heeler.X/stage-1/image.jpg") == true)
         #expect(try await exists("./shots/a.png") == true)
@@ -44,10 +45,10 @@ struct AttachFilePathCheckTests {
 
     @Test func aPathThatCannotBeResolvedIsNeitherExistingNorMissing() async throws {
         let files = await hostFiles([])
-        let none = try await AttachFilePathCheck.exists("../a.png", directory: "/home/dev/proj", home: nil, files: files)
-        #expect(none == nil)
-        let relative = try await AttachFilePathCheck.exists("a.png", directory: nil, home: nil, files: files)
-        #expect(relative == nil)
+        let none = try await AttachFilePathCheck.check("../a.png", directory: "/home/dev/proj", home: nil, files: files)
+        #expect(none == .unresolved)
+        let relative = try await AttachFilePathCheck.check("a.png", directory: nil, home: nil, files: files)
+        #expect(relative == .unresolved)
     }
 
     @Test func aHostThatCannotBeAskedThrows() async {
@@ -55,7 +56,7 @@ struct AttachFilePathCheckTests {
         let files = ChatHostFiles(
             status: { _ in throw Unreachable() }, list: base.list, read: base.read, home: base.home)
         await #expect(throws: Unreachable.self) {
-            _ = try await AttachFilePathCheck.exists("/home/dev/a.png", directory: nil, home: nil, files: files)
+            _ = try await AttachFilePathCheck.check("/home/dev/a.png", directory: nil, home: nil, files: files)
         }
     }
 
@@ -89,9 +90,9 @@ struct AttachFilePathCheckTests {
                 let screen = wrapped("look at \(first) \(second) now", columns: columns, margin: margin)
                 var existing: [String] = []
                 for path in TerminalFilePaths.paths(in: screen, columns: columns) {
-                    let exists = try await AttachFilePathCheck.exists(
+                    let answer = try await AttachFilePathCheck.check(
                         path, directory: "/home/dev/proj", home: "/home/dev", files: files)
-                    if exists != false { existing.append(path) }
+                    if answer != .missing { existing.append(path) }
                 }
                 let listed = AttachFilePathCheck.droppingFragments(of: existing)
                 #expect(real.isSuperset(of: listed), "columns \(columns) margin \(margin): \(listed)")
@@ -131,19 +132,19 @@ struct AttachFilePathCheckTests {
         store.viewportTextDidChange("capture --out late/shot.png")
 
         await store.checkFilePaths(directory: "/home/dev/proj", files: files.hostFiles())
-        #expect(store.attachFilePaths.isEmpty)
+        #expect(store.attachFiles.isEmpty)
         let firstDelay = store.nextFilePathRecheckDelay
         #expect(firstDelay != nil)
 
         await files.write(Data([1]), at: "/home/dev/proj/late/shot.png")
         clock.advance(.seconds(5))
         await store.checkFilePaths(directory: "/home/dev/proj", files: files.hostFiles())
-        #expect(store.attachFilePaths.isEmpty)
+        #expect(store.attachFiles.isEmpty)
         #expect(store.nextFilePathRecheckDelay != nil)
 
         clock.advance(.seconds(5))
         await store.checkFilePaths(directory: "/home/dev/proj", files: files.hostFiles())
-        #expect(store.attachFilePaths == ["late/shot.png"])
+        #expect(store.attachFiles.map(\.path) == ["late/shot.png"])
         #expect(store.nextFilePathRecheckDelay == nil)
     }
 
@@ -155,11 +156,11 @@ struct AttachFilePathCheckTests {
         store.viewportTextDidChange("capture --out late/shot.png")
 
         await store.checkFilePaths(directory: "/home/dev/proj", files: files.hostFiles())
-        #expect(store.attachFilePaths.isEmpty)
+        #expect(store.attachFiles.isEmpty)
 
         await files.write(Data([1]), at: "/home/dev/proj/late/shot.png")
         await store.checkFilePaths(directory: "/home/dev/proj", files: files.hostFiles(), force: true)
-        #expect(store.attachFilePaths == ["late/shot.png"])
+        #expect(store.attachFiles.map(\.path) == ["late/shot.png"])
         #expect(store.nextFilePathRecheckDelay == nil)
     }
 }

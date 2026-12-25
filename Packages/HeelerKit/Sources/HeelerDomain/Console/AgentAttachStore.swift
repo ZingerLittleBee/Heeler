@@ -88,6 +88,7 @@ package final class AgentAttachStore {
 
         let state: State
         let checkedAt: ContinuousClock.Instant
+        var status: RemoteFileStatus?
     }
 
     private static let unsettledFileRecheck = Duration.seconds(10)
@@ -291,12 +292,21 @@ package final class AgentAttachStore {
         linkIndex.filePaths
     }
 
-    package var attachFilePaths: [String] {
+    package var attachFiles: [AttachFile] {
         let listed = linkIndex.filePaths.filter {
             guard let state = fileVerdicts[$0]?.state else { return false }
             return state != .missing
         }
-        return AttachFilePathCheck.droppingFragments(of: listed)
+        return AttachFilePathCheck.droppingFragments(of: listed).map { path in
+            let status = fileVerdicts[path]?.status
+            return AttachFile(
+                path: path, isDirectory: status?.kind == .directory,
+                modified: status?.modificationTime.map { Date(timeIntervalSince1970: TimeInterval($0)) })
+        }
+    }
+
+    package var uncheckedFilePathCount: Int {
+        linkIndex.filePaths.count { fileVerdicts[$0] == nil }
     }
 
     package var nextFilePathRecheckDelay: Duration? {
@@ -333,19 +343,19 @@ package final class AgentAttachStore {
         let home = try? await files.home()
         for path in pending {
             guard !Task.isCancelled else { return }
-            let state: FileVerdict.State
+            var verdict = FileVerdict(state: .unknown, checkedAt: now())
             do {
-                switch try await AttachFilePathCheck.exists(path, directory: directory, home: home, files: files) {
-                case true?: state = .exists
-                case false?: state = .missing
-                case nil: state = .unknown
+                switch try await AttachFilePathCheck.check(path, directory: directory, home: home, files: files) {
+                case .exists(let status): verdict = FileVerdict(state: .exists, checkedAt: now(), status: status)
+                case .missing: verdict = FileVerdict(state: .missing, checkedAt: now())
+                case .unresolved: break
                 }
             } catch is CancellationError {
                 return
             } catch {
-                state = .unknown
+                verdict = FileVerdict(state: .unknown, checkedAt: now())
             }
-            fileVerdicts[path] = FileVerdict(state: state, checkedAt: now())
+            fileVerdicts[path] = verdict
         }
     }
 

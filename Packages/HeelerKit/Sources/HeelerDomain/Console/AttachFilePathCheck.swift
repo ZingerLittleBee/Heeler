@@ -2,13 +2,34 @@ import Foundation
 import HeelerChatCore
 import HeelerCore
 
+package struct AttachFile: Equatable, Identifiable, Sendable {
+    package let path: String
+    package let isDirectory: Bool
+    package let modified: Date?
+
+    package var id: String { path }
+
+    package init(path: String, isDirectory: Bool = false, modified: Date? = nil) {
+        self.path = path
+        self.isDirectory = isDirectory
+        self.modified = modified
+    }
+}
+
 package enum AttachFilePathCheck {
-    package static func exists(
+    package enum Answer: Equatable, Sendable {
+        case exists(RemoteFileStatus)
+        case missing
+        case unresolved
+    }
+
+    package static func check(
         _ path: String, directory: String?, home: String?, files: ChatHostFiles
-    ) async throws -> Bool? {
-        guard let host = hostPath(path, directory: directory, home: home) else { return nil }
+    ) async throws -> Answer {
+        guard let host = hostPath(path, directory: directory, home: home) else { return .unresolved }
         try Task.checkCancellation()
-        return try await files.status(host) != nil
+        guard let status = try await files.status(host) else { return .missing }
+        return .exists(status)
     }
 
     package static func hostPath(_ path: String, directory: String?, home: String?) -> String? {

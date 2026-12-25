@@ -18610,6 +18610,47 @@
         }
       }
     },
+    "Checking %lld more path…" : {
+      "comment" : "Footer of File Links in the Links sheet while paths seen in the terminal wait for their first check. Argument: how many.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Checking %lld more path…"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Checking %lld more paths…"
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ほかに %lld 個のパスを確認中…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在检查另外 %lld 个路径…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在檢查另外 %lld 個路徑…"
+          }
+        }
+      }
+    },
     "Checking…" : {
       "localizations" : {
         "ja" : {
