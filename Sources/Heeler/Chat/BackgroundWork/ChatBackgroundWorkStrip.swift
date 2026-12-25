@@ -648,52 +648,42 @@ private struct ChatBackgroundWorkSummaryLine: View {
 struct ChatBackgroundWorkSpinningArc: View, Equatable {
     var size: CGFloat = 13
     var lineWidth: CGFloat = 2
+    let ink: UIColor
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.size == rhs.size && lhs.lineWidth == rhs.lineWidth
+        lhs.size == rhs.size && lhs.lineWidth == rhs.lineWidth && lhs.ink == rhs.ink
     }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
-    @State private var isSpinning = false
-
-    private var shouldSpin: Bool {
-        !reduceMotion && scenePhase == .active
-    }
+    @Environment(\.isSidebarListShown) private var isSidebarListShown
 
     var body: some View {
         ZStack {
             Circle()
                 .stroke(lineWidth: lineWidth)
                 .opacity(0.24)
-            Circle()
-                .trim(from: 0, to: 0.28)
-                .stroke(style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                .rotationEffect(.degrees(reduceMotion ? -45 : (isSpinning ? 360 : 0)))
-                .animation(
-                    isSpinning
-                        ? .linear(duration: 1.1).repeatForever(autoreverses: false)
-                        : .default,
-                    value: isSpinning)
+            if reduceMotion {
+                Circle()
+                    .trim(from: 0, to: 0.28)
+                    .stroke(style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    .rotationEffect(.degrees(-45))
+            } else {
+                Color.clear.overlay {
+                    SpinningArcLayerView(
+                        lineWidth: lineWidth,
+                        strokeColor: ink,
+                        startAngle: 0,
+                        trimFraction: 0.28,
+                        period: 1.1,
+                        isSpinning: scenePhase == .active && isSidebarListShown)
+                        .frame(width: size + lineWidth, height: size + lineWidth)
+                }
+            }
         }
         .frame(width: size, height: size)
         .geometryGroup()
         .accessibilityHidden(true)
-        .onAppear {
-            if shouldSpin, !isSpinning {
-                isSpinning = true
-            }
-        }
-        .onDisappear {
-            if isSpinning {
-                isSpinning = false
-            }
-        }
-        .onChange(of: shouldSpin) { _, active in
-            if isSpinning != active {
-                isSpinning = active
-            }
-        }
     }
 }
 
@@ -733,7 +723,7 @@ struct ChatBackgroundWorkGlyph: View {
         Group {
             switch status {
             case .running:
-                ChatBackgroundWorkSpinningArc(size: size.arc, lineWidth: 2)
+                ChatBackgroundWorkSpinningArc(size: size.arc, lineWidth: 2, ink: AgentStatusPalette.yellowInk)
                     .equatable()
                     // Sits on the line as a symbol does, not on its foot.
                     .alignmentGuide(.firstTextBaseline) { $0[.bottom] - size.arc * 0.16 }
