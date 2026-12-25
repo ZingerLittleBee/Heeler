@@ -733,7 +733,35 @@ struct KeptReplyDraftTests {
         #expect(kept.drafts()["current"]?.text == "private note for droid")
     }
 
-    @Test func firstBindDefersMergingWhileInputMethodIsComposing() {
+    @Test func aReplyKeptDuringSendToPreservesStashedSessionDraft() throws {
+        let unsent = UnsentTextStore(file: nil)
+        let rig = makeRig(offersSend: true, unsent: unsent)
+        defer { rig.store.setHosts([]) }
+        let other = ConsoleAgent(
+            hostID: rig.host.id, hostName: rig.host.displayName,
+            agent: Agent(.fixture(paneID: "w1:p2", kind: "claude")),
+            workspaceLabel: "Other", repositoryCheckout: nil)
+        rig.projection.agentsByPane[other.agent.paneID] = other
+        var updated = rig.host
+        updated.name = "with-other"
+        rig.store.setHosts([updated])
+        let target = try #require(rig.store.sendToTargets(for: rig.agent).first)
+        let kept = unsent.text(of: rig.agent.id)
+        kept.keepDrafts(["current": UnsentTextStore.Kept(text: "private note for droid")])
+        let composer = rig.store.composerSession(for: rig.agent).composer
+        composer.recipient = .agent(target)
+        composer.replaceDraft(with: "please review")
+        composer.bindChatDraft(to: "current", program: .droid)
+
+        rig.store.keepReplyDraft("ship it", for: rig.agent.id)
+        composer.didSendToRecipient()
+
+        #expect(composer.recipient == nil)
+        #expect(composer.draft == "private note for droid\n\nship it")
+        #expect(kept.drafts()["current"]?.text == "private note for droid\n\nship it")
+    }
+
+    @Test func firstBindDefersMergingWhileInputMethodIsComposing() async {
         let unsent = UnsentTextStore(file: nil)
         let rig = makeRig(offersSend: true, unsent: unsent)
         defer { rig.store.setHosts([]) }
@@ -750,11 +778,38 @@ struct KeptReplyDraftTests {
 
         composer.applyEditorDraft("你好", selection: NSRange(location: 2, length: 0))
         composer.setEditorComposing(false)
+        composer.applyEditorDraft("你好", selection: NSRange(location: 2, length: 0))
+        composer.setEditorComposing(false)
+        await Task.yield()
 
         #expect(composer.draftMatches("current"))
         #expect(composer.draft == "older draft\n\n你好")
         let drafts = kept.drafts()
         #expect(drafts["current"]?.text == "older draft\n\n你好")
+        #expect(drafts[nil] == nil)
+    }
+
+    @Test func firstBindDeferredAfterCompositionWaitsForCommittedTextInSameTurn() async {
+        let unsent = UnsentTextStore(file: nil)
+        let rig = makeRig(offersSend: true, unsent: unsent)
+        defer { rig.store.setHosts([]) }
+        let kept = unsent.text(of: rig.agent.id)
+        kept.keepDrafts(["current": UnsentTextStore.Kept(text: "older draft")])
+        let composer = rig.store.composerSession(for: rig.agent).composer
+        composer.setEditorComposing(true)
+        composer.applyEditorDraft("你ni", selection: NSRange(location: 3, length: 0))
+        composer.bindChatDraft(to: "current", program: .droid)
+
+        composer.applyEditorDraft("你ni", selection: NSRange(location: 3, length: 0))
+        composer.setEditorComposing(false)
+        composer.applyEditorDraft("你你", selection: NSRange(location: 2, length: 0))
+        composer.setEditorComposing(false)
+        await Task.yield()
+
+        #expect(composer.draftMatches("current"))
+        #expect(composer.draft == "older draft\n\n你你")
+        let drafts = kept.drafts()
+        #expect(drafts["current"]?.text == "older draft\n\n你你")
         #expect(drafts[nil] == nil)
     }
 }

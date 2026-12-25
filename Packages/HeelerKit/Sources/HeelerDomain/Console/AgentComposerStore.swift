@@ -199,6 +199,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
         var baseSelection: NSRange
         var expectedDraft: String
         var expectedAttachmentIDs: [UUID]
+        var stashedDraft: StoredDraft? = nil
     }
 
     @ObservationIgnored private var uneditedReply: UneditedReply?
@@ -479,6 +480,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
     /// The editor holds marked text. Writing the draft then would destroy
     /// it, so Voice Input's text waits until the composition ends.
     @ObservationIgnored private var isEditorComposing = false
+    @ObservationIgnored private var deferredDraftBindTask: Task<Void, Never>?
 
     package init(
         target: String,
@@ -549,6 +551,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
 
     deinit {
         statusTask?.cancel()
+        deferredDraftBindTask?.cancel()
         for watcher in prefetchWatchers.values {
             watcher.cancel()
         }
@@ -814,7 +817,16 @@ package final class AgentComposerStore: ComposerDraftOperations {
         let movedReply = takeUneditedReply()
         replaceDraft(with: "")
         recipient = nil
+        var replacedAttachments: [ComposerImageAttachment] = []
+        if let stashed = movedReply?.stashedDraft, stashedDraft == nil {
+            replacedAttachments = imageAttachments
+            imageAttachments = []
+            stashedDraft = stashed
+        }
         settleRecipient()
+        for attachment in replacedAttachments {
+            releaseLocalPreviewIfUnreferenced(attachment.preview)
+        }
         if let movedReply {
             reapplyMovedReply(movedReply)
         }
@@ -868,6 +880,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
     package func keepReplyDraft(_ text: String) {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         setCommandMode(false)
+        let stashedForSendTo = recipient?.agent != nil ? stashedDraft : nil
         leavePrefill()
         recipient = nil
         let attachmentIDs = imageAttachments.map(\.id)
@@ -883,7 +896,8 @@ package final class AgentComposerStore: ComposerDraftOperations {
             baseText: baseText,
             baseSelection: baseSelection,
             expectedDraft: draft,
-            expectedAttachmentIDs: attachmentIDs)
+            expectedAttachmentIDs: attachmentIDs,
+            stashedDraft: previous?.stashedDraft ?? stashedForSendTo)
     }
 
     package func recoverUnsentAnswer(_ text: String) {
@@ -942,8 +956,21 @@ package final class AgentComposerStore: ComposerDraftOperations {
     package func setEditorComposing(_ composing: Bool) {
         guard isEditorComposing != composing else { return }
         isEditorComposing = composing
-        if !composing {
-            if tracksDraftSession { bindChatDraft(to: draftForeground) }
+        if composing {
+            deferredDraftBindTask?.cancel()
+            deferredDraftBindTask = nil
+        } else if tracksDraftSession, draftOwner != draftForeground {
+            deferredDraftBindTask?.cancel()
+            deferredDraftBindTask = Task { @MainActor [weak self] in
+                guard let self, !Task.isCancelled else { return }
+                self.deferredDraftBindTask = nil
+                guard !self.isEditorComposing else { return }
+                if self.tracksDraftSession {
+                    self.bindChatDraft(to: self.draftForeground)
+                }
+                self.insertVoiceTextIfReady()
+            }
+        } else {
             insertVoiceTextIfReady()
         }
     }
