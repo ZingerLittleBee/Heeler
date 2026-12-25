@@ -16,6 +16,72 @@ package enum SendToDelivery: Equatable, Sendable {
     case typed
 }
 
+/// What the Composer's line under a Send To message says happened to it.
+package enum SendToNoticeKind: Equatable, Sendable {
+    case sent
+    case held
+    case failed
+}
+
+/// Something that can make the Composer take that line down before its own
+/// timer does.
+package enum SendToNoticeEvent: Equatable, Sendable {
+    /// The Composer sends a message, to another Agent or to its own.
+    case sentMessage
+    /// The Send To menu picks a target.
+    case pickedTarget
+    /// The draft changes to something other than empty. Sending empties it,
+    /// which is not a new message.
+    case draftEdited
+    /// This Agent's status changed after the send: it began a reply, asked a
+    /// question, finished, or was messaged.
+    case incomingActivity
+}
+
+/// How long a Send To line stays up and what ends it early.
+///
+/// A confirmation is read at a glance and a failure needs the person, so only
+/// the first has a short timer. A held message waits on an approval that
+/// Claude Code gives up on after 5 minutes, and its row carries the only
+/// Open terminal button, so it stays until then.
+package enum SendToNoticeLifetime {
+    package enum Clearing: Equatable, Sendable {
+        /// At once: the person just started something new.
+        case now
+        /// After `minimumDwell`, so the line is on screen long enough to read
+        /// even when something arrives right after the send.
+        case afterDwell
+    }
+
+    package static let sentLifetime: Duration = .seconds(4)
+    package static let heldLifetime: Duration = .seconds(300)
+    package static let minimumDwell: Duration = .milliseconds(1500)
+
+    /// How long the line stays with nothing else happening; nil keeps it
+    /// until it is dismissed or the next send.
+    package static func lifetime(of kind: SendToNoticeKind) -> Duration? {
+        switch kind {
+        case .sent: sentLifetime
+        case .held: heldLifetime
+        case .failed: nil
+        }
+    }
+
+    package static func clearing(_ kind: SendToNoticeKind, on event: SendToNoticeEvent) -> Clearing? {
+        switch event {
+        case .sentMessage, .pickedTarget:
+            return .now
+        case .draftEdited, .incomingActivity:
+            return kind == .sent ? .afterDwell : nil
+        }
+    }
+
+    /// How much longer a line shown `elapsed` ago must stay.
+    package static func remainingDwell(shownFor elapsed: Duration) -> Duration {
+        max(.zero, minimumDwell - elapsed)
+    }
+}
+
 package enum SendToError: LocalizedError, Equatable {
     case notAccepting
     case targetGone

@@ -22,6 +22,14 @@ enum AgentComposerSendToNotice: Equatable {
     case sent(String)
     case held(SendToTarget)
     case failed(String)
+
+    var kind: SendToNoticeKind {
+        switch self {
+        case .sent: .sent
+        case .held: .held
+        case .failed: .failed
+        }
+    }
 }
 
 struct AgentComposerPicker {
@@ -200,6 +208,13 @@ struct AgentComposerView: View {
     var onEscape: (() -> Void)? = nil
     @State private var declinedAddressee: String?
     @State private var sendToNotice: AgentComposerSendToNotice?
+    /// When the notice went up, and which notice it is, so a timer or an
+    /// event that outlives it cannot take down its successor.
+    @State private var sendToNoticeShownAt: ContinuousClock.Instant?
+    @State private var sendToNoticeSerial = 0
+    /// The draft as it stood when the notice went up. Sending empties it and
+    /// can bring a stashed draft back; neither is the start of a new message.
+    @State private var sendToNoticeDraft = ""
     @State private var isSendingToAgent = false
     /// The app's microphone owner; absent in previews and tests, which
     /// leaves the mic out.
@@ -360,7 +375,25 @@ struct AgentComposerView: View {
             keyboardPresentationFollowsFocus(isFocused)
             if isFocused { keyboardHandoff.keyboardCameUp() }
         }
-        .onChange(of: store.draft) { _, _ in
+        .task(id: sendToNoticeSerial) {
+            let serial = sendToNoticeSerial
+            guard let notice = sendToNotice,
+                  let lifetime = SendToNoticeLifetime.lifetime(of: notice.kind) else { return }
+            try? await Task.sleep(for: lifetime)
+            guard !Task.isCancelled, sendToNoticeSerial == serial else { return }
+            clearSendToNotice()
+        }
+        // The Agent began a reply or was messaged (working), or asked a
+        // question (blocked). Sending to another Agent leaves this one's
+        // status alone, so either is incoming. Going idle or unknown is not:
+        // it can be this Agent finishing work that predates the send.
+        .onChange(of: status) { _, next in
+            if next == .working || next == .blocked { retireSendToNotice(on: .incomingActivity) }
+        }
+        .onChange(of: store.draft) { _, draft in
+            // Not the start of a new message: sending empties the draft, and
+            // can bring a stashed one back, which `sendToNoticeDraft` holds.
+            if !draft.isEmpty, draft != sendToNoticeDraft { retireSendToNotice(on: .draftEdited) }
             if commandSuggestions == nil, mentionTrigger == nil, suggestionTrigger == nil {
                 isSuggestionsDismissed = false
             }
@@ -860,7 +893,7 @@ struct AgentComposerView: View {
                 ForEach(sendTo.targets) { target in
                     Button {
                         store.recipient = .agent(target)
-                        sendToNotice = nil
+                        retireSendToNotice(on: .pickedTarget)
                     } label: {
                         Text(verbatim: "\(target.name) · \(target.paneID)")
                     }
@@ -924,6 +957,16 @@ struct AgentComposerView: View {
                     .foregroundStyle(.errorInk)
             }
             Spacer(minLength: 0)
+            Button {
+                clearSendToNotice()
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .frame(minWidth: 28, minHeight: 28)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss")
+            .accessibilityIdentifier("composer.sendTo.notice.dismiss")
         }
         .font(.footnote)
         .foregroundStyle(.secondary)
@@ -932,18 +975,55 @@ struct AgentComposerView: View {
         .accessibilityIdentifier("composer.sendTo.notice")
     }
 
+    private func showSendToNotice(_ notice: AgentComposerSendToNotice) {
+        sendToNotice = notice
+        sendToNoticeShownAt = ContinuousClock.now
+        sendToNoticeDraft = store.draft
+        sendToNoticeSerial += 1
+    }
+
+    private func clearSendToNotice() {
+        sendToNotice = nil
+        sendToNoticeShownAt = nil
+        sendToNoticeSerial += 1
+    }
+
+    /// Takes the notice down when `event` calls for it: at once for something
+    /// the person just did, after the minimum time on screen for something
+    /// that arrived.
+    private func retireSendToNotice(on event: SendToNoticeEvent) {
+        guard let notice = sendToNotice,
+              let clearing = SendToNoticeLifetime.clearing(notice.kind, on: event) else { return }
+        guard clearing == .afterDwell, let shownAt = sendToNoticeShownAt else {
+            clearSendToNotice()
+            return
+        }
+        let wait = SendToNoticeLifetime.remainingDwell(shownFor: ContinuousClock.now - shownAt)
+        guard wait > .zero else {
+            clearSendToNotice()
+            return
+        }
+        let serial = sendToNoticeSerial
+        Task {
+            try? await Task.sleep(for: wait)
+            guard sendToNoticeSerial == serial else { return }
+            clearSendToNotice()
+        }
+    }
+
     private func sendToAgent(_ sendTo: AgentComposerSendTo, _ target: SendToTarget) async {
         let text = store.draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isSendingToAgent, !store.isSendHeld else { return }
         isSendingToAgent = true
         defer { isSendingToAgent = false }
+        retireSendToNotice(on: .sentMessage)
         do {
             let delivery = try await sendTo.send(text, target)
             store.didSendToRecipient()
-            sendToNotice = delivery == .held ? .held(target) : .sent(target.name)
+            showSendToNotice(delivery == .held ? .held(target) : .sent(target.name))
         } catch {
-            sendToNotice = .failed(
-                (error as? TransportError)?.presentation.message ?? error.localizedDescription)
+            showSendToNotice(.failed(
+                (error as? TransportError)?.presentation.message ?? error.localizedDescription))
         }
     }
 
@@ -1314,6 +1394,14 @@ struct AgentComposerView: View {
         _ deliver: () async -> AgentComposerStore.SendResult
     ) async {
         let result = await deliver()
+        // Only a message that went out is a new send; a refused one leaves the
+        // notice, which may be the only Open terminal for a held message.
+        switch result {
+        case .deliveredViaPrompt, .deliveredViaAttach, .pressedKey, .submittedViaAttach:
+            retireSendToNotice(on: .sentMessage)
+        case .ignored, .failed, .refused, .outcomeUnknown:
+            break
+        }
         guard result == .deliveredViaAttach else { return }
         var transaction = Transaction()
         transaction.disablesAnimations = true
