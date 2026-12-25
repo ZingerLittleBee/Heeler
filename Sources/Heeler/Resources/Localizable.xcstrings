@@ -77606,6 +77606,28 @@
         }
       }
     },
+    "Status unknown" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "状態不明"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "状态未知"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "狀態未知"
+          }
+        }
+      }
+    },
     "Status: %@" : {
       "localizations" : {
         "ja" : {

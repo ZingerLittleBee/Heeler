@@ -15,6 +15,8 @@ package struct StashPlan: Equatable, Sendable {
         package var stay: Stay?
 
         package var id: ConsoleAgent.ID { agent.id }
+
+        package var statusIsUnknown: Bool { agent.agent.status == .unknown }
     }
 
     package let items: [Item]

@@ -108,7 +108,12 @@ struct StashConfirmSheet: View {
                     .lineLimit(1)
                 Group {
                     switch item.stay {
-                    case nil: Text("Idle")
+                    case nil:
+                        if item.statusIsUnknown {
+                            Text("Status unknown")
+                        } else {
+                            Text("Idle")
+                        }
                     case .working: Text("Working")
                     case .blocked: Text("Needs you")
                     case .lastTab: Text("Last tab")
