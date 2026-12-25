@@ -281,7 +281,7 @@ struct KeptReplyDraftTests {
         #expect(composer.draft == "chat words\n\nship it")
     }
 
-    @Test func aReplyKeptBeforeTheComposerOpensJoinsTheSessionDraftAlreadyKept() {
+    @Test func aReplyKeptBeforeTheComposerOpensJoinsTheSessionDraftWhenBound() {
         let unsent = UnsentTextStore(file: nil)
         let rig = makeRig(offersSend: true, unsent: unsent)
         defer { rig.store.setHosts([]) }
@@ -289,9 +289,106 @@ struct KeptReplyDraftTests {
         kept.keepDrafts(["s1": UnsentTextStore.Kept(text: "unsent before")])
 
         rig.store.keepReplyDraft("ship it", for: rig.agent.id)
+        let composer = rig.store.composerSession(for: rig.agent).composer
+        composer.bindChatDraft(to: "s1", program: .droid)
 
+        #expect(composer.draft == "unsent before\n\nship it")
         let drafts = kept.drafts()
         #expect(drafts["s1"]?.text == "unsent before\n\nship it")
+        #expect(drafts[nil] == nil)
+    }
+
+    @Test func aReplyKeptWhileTheComposerIsUnboundJoinsTheBoundSessionDraft() {
+        let unsent = UnsentTextStore(file: nil)
+        let rig = makeRig(offersSend: true, unsent: unsent)
+        defer { rig.store.setHosts([]) }
+        let kept = unsent.text(of: rig.agent.id)
+        kept.keepDrafts(["current": UnsentTextStore.Kept(text: "unsent before")])
+        let composer = rig.store.composerSession(for: rig.agent).composer
+        composer.bindChatDraft(to: nil, program: .droid)
+
+        rig.store.keepReplyDraft("ship it", for: rig.agent.id)
+        composer.bindChatDraft(to: "current", program: .droid)
+
+        #expect(composer.draft == "unsent before\n\nship it")
+        let drafts = kept.drafts()
+        #expect(drafts["current"]?.text == "unsent before\n\nship it")
+        #expect(drafts[nil] == nil)
+    }
+
+    @Test func aReplyKeptWithOnlyAnOlderSessionDraftStaysWithTheBoundSession() {
+        let unsent = UnsentTextStore(file: nil)
+        let rig = makeRig(offersSend: true, unsent: unsent)
+        defer { rig.store.setHosts([]) }
+        let kept = unsent.text(of: rig.agent.id)
+        kept.keepDrafts(["old": UnsentTextStore.Kept(text: "old draft")])
+
+        rig.store.keepReplyDraft("ship it", for: rig.agent.id)
+        let composer = rig.store.composerSession(for: rig.agent).composer
+        composer.bindChatDraft(to: "current", program: .droid)
+
+        #expect(composer.draft == "ship it")
+        let drafts = kept.drafts()
+        #expect(drafts["old"]?.text == "old draft")
+        #expect(drafts["current"]?.text == "ship it")
+        #expect(drafts[nil] == nil)
+    }
+
+    @Test func aReplyKeptWithOlderAndCurrentSessionDraftsJoinsOnlyTheCurrentSession() {
+        let unsent = UnsentTextStore(file: nil)
+        let rig = makeRig(offersSend: true, unsent: unsent)
+        defer { rig.store.setHosts([]) }
+        let kept = unsent.text(of: rig.agent.id)
+        kept.keepDrafts([
+            "old": UnsentTextStore.Kept(text: "old draft"),
+            "current": UnsentTextStore.Kept(text: "current draft"),
+        ])
+
+        rig.store.keepReplyDraft("ship it", for: rig.agent.id)
+        let composer = rig.store.composerSession(for: rig.agent).composer
+        composer.bindChatDraft(to: "current", program: .droid)
+
+        #expect(composer.draft == "current draft\n\nship it")
+        let drafts = kept.drafts()
+        #expect(drafts["old"]?.text == "old draft")
+        #expect(drafts["current"]?.text == "current draft\n\nship it")
+        #expect(drafts[nil] == nil)
+    }
+
+    @Test func twoRepliesKeptBeforeBindingBothFollowTheSessionDraft() {
+        let unsent = UnsentTextStore(file: nil)
+        let rig = makeRig(offersSend: true, unsent: unsent)
+        defer { rig.store.setHosts([]) }
+        let kept = unsent.text(of: rig.agent.id)
+        kept.keepDrafts(["current": UnsentTextStore.Kept(text: "unsent before")])
+        let composer = rig.store.composerSession(for: rig.agent).composer
+
+        rig.store.keepReplyDraft("one", for: rig.agent.id)
+        rig.store.keepReplyDraft("two", for: rig.agent.id)
+        composer.bindChatDraft(to: "current", program: .droid)
+
+        #expect(composer.draft == "unsent before\n\none\n\ntwo")
+        let drafts = kept.drafts()
+        #expect(drafts["current"]?.text == "unsent before\n\none\n\ntwo")
+        #expect(drafts[nil] == nil)
+    }
+
+    @Test func aReplyKeptInCommandModeWhileUnboundJoinsTheSessionDraftOnBind() {
+        let unsent = UnsentTextStore(file: nil)
+        let rig = makeRig(offersSend: true, unsent: unsent)
+        defer { rig.store.setHosts([]) }
+        let kept = unsent.text(of: rig.agent.id)
+        kept.keepDrafts(["current": UnsentTextStore.Kept(text: "unsent before")])
+        let composer = rig.store.composerSession(for: rig.agent).composer
+        composer.setCommandMode(true)
+
+        rig.store.keepReplyDraft("ship it", for: rig.agent.id)
+        composer.bindChatDraft(to: "current", program: .droid)
+
+        #expect(!composer.isCommandMode)
+        #expect(composer.draft == "unsent before\n\nship it")
+        let drafts = kept.drafts()
+        #expect(drafts["current"]?.text == "unsent before\n\nship it")
         #expect(drafts[nil] == nil)
     }
 

@@ -2083,13 +2083,12 @@ package final class ConsoleStore {
     }
 
     package func keepReplyDraft(_ text: String, for agentID: ConsoleAgent.ID) {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         if let session = composerSessions[agentID] {
             session.composer.setCommandMode(false)
             session.composer.recoverUnsentAnswer(text)
         } else {
-            let kept = unsentText.text(of: agentID)
-            let owners = kept.drafts().keys.compactMap { $0 }
-            kept.appendToDraft(text, owner: owners.count == 1 ? owners[0] : nil)
+            unsentText.text(of: agentID).appendToDraft(text)
         }
     }
 

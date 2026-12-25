@@ -235,12 +235,44 @@ package final class AgentComposerStore: ComposerDraftOperations {
             replaceDraft(with: kept?.text ?? "")
             if let kept { draftSelection = kept.selection }
             imageAttachments = kept?.attachments ?? []
-        } else if draft.isEmpty, imageAttachments.isEmpty, let kept = parkedDrafts.removeValue(forKey: session) {
-            replaceDraft(with: kept.text)
-            draftSelection = kept.selection
-            imageAttachments = kept.attachments
+        } else if let kept = parkedDrafts.removeValue(forKey: session) {
+            restoreParkedDraft(kept)
         }
         draftOwner = session
+    }
+
+    private func restoreParkedDraft(_ kept: StoredDraft) {
+        if var stashed = stashedDraft {
+            if stashed.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                stashed.text = kept.text
+                stashed.selection = kept.selection
+            } else {
+                let merged = UnsentText.mergingRecoveredAnswer(stashed.text, into: kept.text)
+                stashed.text = merged
+                stashed.selection = NSRange(location: (merged as NSString).length, length: 0)
+            }
+            stashed.attachments = kept.attachments + stashed.attachments
+            stashedDraft = stashed
+            return
+        }
+        if isCommandMode {
+            let existing = savedChatDraft?.text ?? ""
+            if existing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                savedChatDraft = (kept.text, kept.selection)
+            } else {
+                let merged = UnsentText.mergingRecoveredAnswer(existing, into: kept.text)
+                savedChatDraft = (merged, NSRange(location: (merged as NSString).length, length: 0))
+            }
+            imageAttachments = kept.attachments + imageAttachments
+            return
+        }
+        if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            replaceDraft(with: kept.text)
+            draftSelection = kept.selection
+        } else {
+            replaceDraft(with: UnsentText.mergingRecoveredAnswer(draft, into: kept.text))
+        }
+        imageAttachments = kept.attachments + imageAttachments
     }
 
     /// A rejected proposal opens Droid's Spec composer. Its reply uses the
