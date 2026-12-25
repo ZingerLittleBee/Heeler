@@ -3560,6 +3560,285 @@ struct ConsoleStoreTests {
         #expect(stashes.count == 0)
     }
 
+    @Test func recoveredStashCloseKeepsPaneOpenWhenConversationChanged() async throws {
+        let host = Host.fixture()
+        let stashes = StashStore(defaults: InMemoryUserDefaults())
+        let switchedSessionUUID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+        let working = AgentInfo(
+            agentStatus: .working, focused: false, paneID: "w1:p2", revision: 1, tabID: "w1:t2",
+            terminalID: "term-2", workspaceID: "w1", agent: "claude", agentSession: nil, cwd: "/home/dev/proj")
+        let rig = try await DeferredCloseRig.start(
+            host: host,
+            agents: [
+                Self.claudeAgentInfo(paneID: "w1:p1", tabID: "w1:t1", session: Self.reportedSessionUUID),
+                working,
+            ],
+            tabs: [
+                Self.tabInfo("w1:t1", number: 1, paneCount: 1), Self.tabInfo("w1:t2", number: 2, paneCount: 1),
+            ],
+            stashes: stashes)
+        defer { rig.store.setHosts([]) }
+
+        let plan = await rig.store.stashPlan(for: rig.store.agents)
+        rig.store.beginStash(plan, title: "Proj")
+        await rig.store.suspend()
+        try await waitUntil("host suspends before commit") {
+            rig.store.hostStatuses[host.id] == .suspended && rig.store.agents.isEmpty
+        }
+
+        rig.store.commitPendingStashNow()
+        #expect(stashes.count == 1)
+
+        await rig.transport.setSnapshot(
+            SessionSnapshot(
+                agents: [
+                    Self.claudeAgentInfo(paneID: "w1:p1", tabID: "w1:t1", session: switchedSessionUUID),
+                    working,
+                ],
+                layouts: [], panes: [], protocolVersion: 17,
+                tabs: [
+                    Self.tabInfo("w1:t1", number: 1, paneCount: 1), Self.tabInfo("w1:t2", number: 2, paneCount: 1),
+                ],
+                version: "0.7.5-fake",
+                workspaces: [
+                    WorkspaceInfo(
+                        activeTabID: "w1:t1", agentStatus: .working, focused: true, label: "Proj",
+                        number: 1, paneCount: 2, tabCount: 2, workspaceID: "w1", worktree: nil),
+                ]))
+        await rig.store.resume()
+        try await waitUntil("switched conversation stays open after reconnect") {
+            rig.store.hostStatuses[host.id] == .connected && rig.store.agents.count == 2
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(await rig.transport.closedTabs.isEmpty)
+        #expect(await rig.transport.closedPanes.isEmpty)
+        let saved = try #require(stashes.stashes(on: HostMachine.Connection(host)).first)
+        #expect(saved.agents.map(\.sessionID) == [Self.reportedSessionUUID])
+    }
+
+    @Test func recoveredDeferredCloseKeepsPaneOpenWhenTerminalChanged() async throws {
+        let host = Host.fixture()
+        let working = AgentInfo(
+            agentStatus: .working, focused: false, paneID: "w1:p2", revision: 1, tabID: "w1:t2",
+            terminalID: "term-2", workspaceID: "w1", agent: "claude", agentSession: nil, cwd: "/home/dev/proj")
+        let rig = try await DeferredCloseRig.start(
+            host: host,
+            agents: [
+                Self.claudeAgentInfo(paneID: "w1:p1", tabID: "w1:t1", session: nil, terminalID: "term-1"),
+                working,
+            ],
+            tabs: [
+                Self.tabInfo("w1:t1", number: 1, paneCount: 1), Self.tabInfo("w1:t2", number: 2, paneCount: 1),
+            ])
+        defer { rig.store.setHosts([]) }
+
+        let target = try #require(rig.store.agents.first { $0.agent.paneID == "w1:p1" })
+        rig.store.scheduleDeferredClose(target, title: "claude")
+        await rig.store.suspend()
+        try await waitUntil("host suspends before deferred close commit") {
+            rig.store.hostStatuses[host.id] == .suspended && rig.store.agents.isEmpty
+        }
+
+        rig.store.commitPendingAgentCloseNow()
+
+        await rig.transport.setSnapshot(
+            SessionSnapshot(
+                agents: [
+                    Self.claudeAgentInfo(paneID: "w1:p1", tabID: "w1:t1", session: nil, terminalID: "term-99"),
+                    working,
+                ],
+                layouts: [], panes: [], protocolVersion: 17,
+                tabs: [
+                    Self.tabInfo("w1:t1", number: 1, paneCount: 1), Self.tabInfo("w1:t2", number: 2, paneCount: 1),
+                ],
+                version: "0.7.5-fake",
+                workspaces: [
+                    WorkspaceInfo(
+                        activeTabID: "w1:t1", agentStatus: .working, focused: true, label: "Proj",
+                        number: 1, paneCount: 2, tabCount: 2, workspaceID: "w1", worktree: nil),
+                ]))
+        await rig.store.resume()
+        try await waitUntil("new terminal in reused pane stays open after reconnect") {
+            rig.store.hostStatuses[host.id] == .connected
+                && rig.store.agents.contains { $0.agent.paneID == "w1:p1" && $0.agent.terminalID == "term-99" }
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(await rig.transport.closedTabs.isEmpty)
+        #expect(await rig.transport.closedPanes.isEmpty)
+    }
+
+    @Test func recoveredStashCloseProceedsWhenSessionIsUnreadable() async throws {
+        let host = Host.fixture()
+        let stashes = StashStore(defaults: InMemoryUserDefaults())
+        let working = AgentInfo(
+            agentStatus: .working, focused: false, paneID: "w1:p2", revision: 1, tabID: "w1:t2",
+            terminalID: "term-2", workspaceID: "w1", agent: "claude", agentSession: nil, cwd: "/home/dev/proj")
+        let rig = try await DeferredCloseRig.start(
+            host: host,
+            agents: [
+                Self.claudeAgentInfo(paneID: "w1:p1", tabID: "w1:t1", session: Self.reportedSessionUUID),
+                working,
+            ],
+            tabs: [
+                Self.tabInfo("w1:t1", number: 1, paneCount: 1), Self.tabInfo("w1:t2", number: 2, paneCount: 1),
+            ],
+            stashes: stashes)
+        defer { rig.store.setHosts([]) }
+
+        let plan = await rig.store.stashPlan(for: rig.store.agents)
+        rig.store.beginStash(plan, title: "Proj")
+        await rig.store.suspend()
+        try await waitUntil("host suspends before stash commit") {
+            rig.store.hostStatuses[host.id] == .suspended && rig.store.agents.isEmpty
+        }
+        rig.store.commitPendingStashNow()
+
+        await rig.transport.setSnapshot(
+            SessionSnapshot(
+                agents: [
+                    Self.claudeAgentInfo(paneID: "w1:p1", tabID: "w1:t1", session: nil),
+                    working,
+                ],
+                layouts: [], panes: [], protocolVersion: 17,
+                tabs: [
+                    Self.tabInfo("w1:t1", number: 1, paneCount: 1), Self.tabInfo("w1:t2", number: 2, paneCount: 1),
+                ],
+                version: "0.7.5-fake",
+                workspaces: [
+                    WorkspaceInfo(
+                        activeTabID: "w1:t1", agentStatus: .working, focused: true, label: "Proj",
+                        number: 1, paneCount: 2, tabCount: 2, workspaceID: "w1", worktree: nil),
+                ]))
+        await rig.store.resume()
+        try await waitUntil("same terminal with unreadable session closes after reconnect") {
+            await rig.transport.closedTabs == [TabTarget(tabID: "w1:t1")]
+        }
+        #expect(stashes.count == 1)
+    }
+
+    @Test func openingAgentWaitingForRecoveryCancelsDeferredCloseAndRemovesStash() async throws {
+        let host = Host.fixture()
+        let stashes = StashStore(defaults: InMemoryUserDefaults())
+        let working = AgentInfo(
+            agentStatus: .working, focused: false, paneID: "w1:p2", revision: 1, tabID: "w1:t2",
+            terminalID: "term-2", workspaceID: "w1", agent: "claude", agentSession: nil, cwd: "/home/dev/proj")
+        let rig = try await DeferredCloseRig.start(
+            host: host,
+            agents: [
+                Self.claudeAgentInfo(paneID: "w1:p1", tabID: "w1:t1", session: Self.reportedSessionUUID),
+                working,
+            ],
+            tabs: [
+                Self.tabInfo("w1:t1", number: 1, paneCount: 1), Self.tabInfo("w1:t2", number: 2, paneCount: 1),
+            ],
+            stashes: stashes)
+        defer { rig.store.setHosts([]) }
+
+        let target = try #require(rig.store.agents.first { $0.agent.paneID == "w1:p1" })
+        let plan = await rig.store.stashPlan(for: rig.store.agents)
+        rig.store.beginStash(plan, title: "Proj")
+        await rig.store.suspend()
+        try await waitUntil("host suspends before stash commit") {
+            rig.store.hostStatuses[host.id] == .suspended && rig.store.agents.isEmpty
+        }
+
+        rig.store.commitPendingStashNow()
+        #expect(stashes.count == 1)
+
+        rig.store.cancelDeferredClose(ifMatching: target.id)
+        #expect(stashes.count == 0)
+
+        await rig.store.resume()
+        try await waitUntil("opened agent stays open after reconnect") {
+            rig.store.hostStatuses[host.id] == .connected && rig.store.agents.count == 2
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(await rig.transport.closedTabs.isEmpty)
+        #expect(await rig.transport.closedPanes.isEmpty)
+    }
+
+    @Test func openingSingleDeferredCloseWaitingForRecoveryRevertsMarkDone() async throws {
+        let host = Host.fixture()
+        let doneStore = ResumeDoneStore(defaults: InMemoryUserDefaults())
+        let working = AgentInfo(
+            agentStatus: .working, focused: false, paneID: "w1:p2", revision: 1, tabID: "w1:t2",
+            terminalID: "term-2", workspaceID: "w1", agent: "claude", agentSession: nil, cwd: "/home/dev/proj")
+        let rig = try await DeferredCloseRig.start(
+            host: host,
+            agents: [
+                Self.claudeAgentInfo(paneID: "w1:p1", tabID: "w1:t1", session: Self.reportedSessionUUID),
+                working,
+            ],
+            tabs: [
+                Self.tabInfo("w1:t1", number: 1, paneCount: 1), Self.tabInfo("w1:t2", number: 2, paneCount: 1),
+            ],
+            doneConversations: doneStore)
+        defer { rig.store.setHosts([]) }
+
+        let target = try #require(rig.store.agents.first { $0.agent.paneID == "w1:p1" })
+        let conversationID = ResumableConversation(
+            program: .claude, sessionID: Self.reportedSessionUUID
+        ).id
+        let connection = HostMachine.Connection(host)
+        rig.store.scheduleDeferredClose(target, title: "claude")
+        rig.store.toggleDeferredCloseMarkedDone()
+        #expect(doneStore.isDone(conversationID, on: connection))
+
+        await rig.store.suspend()
+        try await waitUntil("host suspends before single deferred close commit") {
+            rig.store.hostStatuses[host.id] == .suspended && rig.store.agents.isEmpty
+        }
+
+        rig.store.commitPendingAgentCloseNow()
+        rig.store.cancelDeferredClose(ifMatching: target.id)
+        #expect(!doneStore.isDone(conversationID, on: connection))
+
+        await rig.store.resume()
+        try await waitUntil("canceled single deferred close stays open after reconnect") {
+            rig.store.hostStatuses[host.id] == .connected && rig.store.agents.count == 2
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(await rig.transport.closedTabs.isEmpty)
+        #expect(await rig.transport.closedPanes.isEmpty)
+    }
+
+    @Test func failedStashWithMultipleAgentsQueuesOneDuplicateNotice() async throws {
+        let stashes = StashStore(defaults: InMemoryUserDefaults())
+        let secondUUID = "22222222-2222-4222-8222-222222222222"
+        let thirdUUID = "33333333-3333-4333-8333-333333333333"
+        let working = AgentInfo(
+            agentStatus: .working, focused: false, paneID: "w1:p4", revision: 1, tabID: "w1:t4",
+            terminalID: "term-4", workspaceID: "w1", agent: "claude", agentSession: nil, cwd: "/home/dev/proj")
+        let rig = try await DeferredCloseRig.start(
+            agents: [
+                Self.claudeAgentInfo(
+                    paneID: "w1:p1", tabID: "w1:t1", session: Self.reportedSessionUUID, terminalID: "term-1"),
+                Self.claudeAgentInfo(paneID: "w1:p2", tabID: "w1:t2", session: secondUUID, terminalID: "term-2"),
+                Self.claudeAgentInfo(paneID: "w1:p3", tabID: "w1:t3", session: thirdUUID, terminalID: "term-3"),
+                working,
+            ],
+            tabs: [
+                Self.tabInfo("w1:t1", number: 1, paneCount: 1),
+                Self.tabInfo("w1:t2", number: 2, paneCount: 1),
+                Self.tabInfo("w1:t3", number: 3, paneCount: 1),
+                Self.tabInfo("w1:t4", number: 4, paneCount: 1),
+            ],
+            stashes: stashes)
+        defer { rig.store.setHosts([]) }
+
+        let plan = await rig.store.stashPlan(for: rig.store.agents)
+        #expect(plan.goes.count == 3)
+        rig.store.beginStash(plan, title: "Proj")
+        await rig.transport.setCloseFailure(.timedOut)
+        rig.store.commitPendingStashNow()
+
+        try await waitUntil("all three failed closes restore their agents") {
+            rig.store.agents.count == 4 && !rig.store.outcomeNotices.isEmpty
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(rig.store.outcomeNotices.count == 1)
+    }
+
     private static func claudeAgentInfo(
         paneID: String, tabID: String, session: String?, terminalID: String = "term-1"
     ) -> AgentInfo {

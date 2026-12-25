@@ -72,7 +72,6 @@ package final class ConsoleStore {
     @ObservationIgnored private var committingDeferredCloseInFlight: Set<ConsoleAgent.ID> = []
     private struct StashCloseConfirmation {
         let pending: PendingAgentClose
-        let terminalID: String
         let generation: UInt64?
         var awaitedFreshReport: Bool
     }
@@ -3683,6 +3682,12 @@ package final class ConsoleStore {
             undoDeferredClose()
             return
         }
+        if let waiting = deferredCloseAwaitingRecovery.removeValue(forKey: id) {
+            revertMarkedDoneIfNeeded(waiting.pending, previouslyDone: waiting.previouslyDone)
+            removeFromStashIfNeeded(waiting.pending)
+            rebuild()
+            return
+        }
         guard let pending = pendingStash,
             pending.closes.contains(where: { $0.agent.id == id })
         else { return }
@@ -3850,6 +3855,12 @@ package final class ConsoleStore {
             if shouldRebuild { rebuild() }
             return false
         }
+        guard live.agent.terminalID == pending.agent.agent.terminalID,
+            live.agent.kind == pending.agent.agent.kind
+        else {
+            if shouldRebuild { rebuild() }
+            return false
+        }
         let blockedByStatus =
             live.agent.status == .working
             || live.agent.status == .blocked
@@ -3898,19 +3909,52 @@ package final class ConsoleStore {
                     } else {
                         self.stashCloseAwaitingConfirmation[agentID] = StashCloseConfirmation(
                             pending: pending,
-                            terminalID: live.agent.terminalID,
                             generation: generationBeforeClose,
                             awaitedFreshReport: !self.isHostSettledConnected(agentID.hostID))
                     }
                 }
                 self.rebuild()
-                self.outcomeNotices.append(
+                self.enqueueOutcomeNotice(
                     ConsoleOutcomeNotice(
                         title: String(localized: "Couldn't Close Agent"),
                         message: Self.tabCloseFailureMessage(for: error)))
             }
         }
         return true
+    }
+
+    private func enqueueOutcomeNotice(_ notice: ConsoleOutcomeNotice) {
+        guard !outcomeNotices.contains(where: {
+            $0.title == notice.title && $0.message == notice.message
+        }) else { return }
+        outcomeNotices.append(notice)
+    }
+
+    private func matchesDeferredCloseIdentity(
+        _ pending: PendingAgentClose,
+        live: ConsoleAgent
+    ) -> Bool {
+        guard live.agent.terminalID == pending.agent.agent.terminalID,
+            live.agent.kind == pending.agent.agent.kind
+        else { return false }
+        guard !pending.conversationIDs.isEmpty else { return true }
+        let liveIDs = liveDeferredCloseConversationIDs(for: live)
+        guard !liveIDs.isEmpty else { return true }
+        return !Set(liveIDs).isDisjoint(with: pending.conversationIDs)
+    }
+
+    private func liveDeferredCloseConversationIDs(for row: ConsoleAgent) -> [ResumableConversation.ID] {
+        if let chatProgram = ChatProgram(rawValue: row.agent.kind),
+            chatProgram != .agy,
+            case .bound(let reported) = ConversationReference.resolve(row.agent.agentSession),
+            reported.program == chatProgram,
+            reported != switchedAway(of: row)
+        {
+            let program = ResumableProgram(chatProgram)
+            let sessionID = ConversationReference.canonicalUUID(reported.draftSessionID) ?? reported.draftSessionID
+            return [ResumableConversation(program: program, sessionID: sessionID).id]
+        }
+        return synchronousConversationIDs(for: row)
     }
 
     private func releaseDeferredCloseBackgroundToken() {
@@ -3946,13 +3990,15 @@ package final class ConsoleStore {
             }
         }
         for (id, waiting) in Array(deferredCloseAwaitingRecovery) {
-            if rawByID[id] != nil {
+            if let live = rawByID[id] {
                 if isHostSettledConnected(id.hostID) {
                     deferredCloseAwaitingRecovery.removeValue(forKey: id)
-                    commitDeferredClose(
-                        waiting.pending,
-                        previouslyDone: waiting.previouslyDone,
-                        shouldRebuild: false)
+                    if matchesDeferredCloseIdentity(waiting.pending, live: live) {
+                        commitDeferredClose(
+                            waiting.pending,
+                            previouslyDone: waiting.previouslyDone,
+                            shouldRebuild: false)
+                    }
                 }
             } else if isDeferredCloseHostRecovering(id.hostID) {
                 continue
@@ -3963,7 +4009,6 @@ package final class ConsoleStore {
                     if waiting.pending.stashID != nil {
                         stashCloseAwaitingConfirmation[id] = StashCloseConfirmation(
                             pending: waiting.pending,
-                            terminalID: waiting.pending.agent.agent.terminalID,
                             generation: hostStates[id.hostID]?.projection.transportGeneration,
                             awaitedFreshReport: true)
                     }
@@ -3981,7 +4026,7 @@ package final class ConsoleStore {
                 stashCloseAwaitingConfirmation[id] = awaiting
             }
             guard settled else { continue }
-            guard let live = rawByID[id], live.agent.terminalID == awaiting.terminalID else {
+            guard let live = rawByID[id], matchesDeferredCloseIdentity(awaiting.pending, live: live) else {
                 stashCloseAwaitingConfirmation.removeValue(forKey: id)
                 continue
             }
@@ -4358,7 +4403,7 @@ package final class ConsoleStore {
             return nil
         }
         return { [weak self] message in
-            self?.outcomeNotices.append(ConsoleOutcomeNotice(title: title, message: message))
+            self?.enqueueOutcomeNotice(ConsoleOutcomeNotice(title: title, message: message))
         }
     }
 
@@ -8264,7 +8309,7 @@ extension ConsoleStore {
         guard let host = hostStates[agent.hostID]?.projection.host,
             let conversation = await bookmarkableConversation(of: agent)
         else {
-            outcomeNotices.append(
+            enqueueOutcomeNotice(
                 ConsoleOutcomeNotice(
                     title: String(localized: "Couldn't Bookmark"),
                     message: String(
