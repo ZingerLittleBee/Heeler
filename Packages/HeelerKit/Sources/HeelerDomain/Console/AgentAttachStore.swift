@@ -83,11 +83,10 @@ package final class AgentAttachStore {
     private let target: String
     private let runTerminal: TerminalSessionRunner
     private let linkIndex: AttachLinkIndex
-    private struct FileVerdict {
+    private struct FileVerdict: Equatable {
         enum State { case exists, missing, unknown }
 
         let state: State
-        let checkedAt: ContinuousClock.Instant
         var status: RemoteFileStatus?
     }
 
@@ -95,6 +94,7 @@ package final class AgentAttachStore {
     private let now: @Sendable () -> ContinuousClock.Instant
     private var verdictDirectory: String?
     private var fileVerdicts: [String: FileVerdict] = [:]
+    @ObservationIgnored private var fileCheckTimes: [String: ContinuousClock.Instant] = [:]
     /// Whether this screen is still the Console's current detail. The
     /// router's path is the ground truth SwiftUI's appear/disappear
     /// callbacks lack: they hand out spurious pairs amid navigation churn,
@@ -313,12 +313,12 @@ package final class AgentAttachStore {
         let scanned = linkIndex.filePaths
         var earliest: ContinuousClock.Instant?
         for path in scanned {
-            guard let verdict = fileVerdicts[path] else { return .zero }
+            guard let verdict = fileVerdicts[path], let checkedAt = fileCheckTimes[path] else { return .zero }
             guard verdict.state != .exists else { continue }
             if let current = earliest {
-                if verdict.checkedAt < current { earliest = verdict.checkedAt }
+                if checkedAt < current { earliest = checkedAt }
             } else {
-                earliest = verdict.checkedAt
+                earliest = checkedAt
             }
         }
         guard let earliest else { return nil }
@@ -330,32 +330,37 @@ package final class AgentAttachStore {
         if directory != verdictDirectory {
             verdictDirectory = directory
             fileVerdicts.removeAll()
+            fileCheckTimes.removeAll()
         }
         let scanned = linkIndex.filePaths
-        for path in fileVerdicts.keys where !scanned.contains(path) { fileVerdicts[path] = nil }
+        for path in fileVerdicts.keys where !scanned.contains(path) {
+            fileVerdicts[path] = nil
+            fileCheckTimes[path] = nil
+        }
         let currentNow = now()
         let pending = scanned.filter { path in
-            guard let verdict = fileVerdicts[path] else { return true }
-            if force { return verdict.state != .exists }
-            return verdict.state != .exists && verdict.checkedAt.duration(to: currentNow) >= Self.unsettledFileRecheck
+            guard let verdict = fileVerdicts[path], let checkedAt = fileCheckTimes[path] else { return true }
+            guard verdict.state != .exists else { return false }
+            return force || checkedAt.duration(to: currentNow) >= Self.unsettledFileRecheck
         }
         guard !pending.isEmpty else { return }
         let home = try? await files.home()
         for path in pending {
             guard !Task.isCancelled else { return }
-            var verdict = FileVerdict(state: .unknown, checkedAt: now())
+            let verdict: FileVerdict
             do {
                 switch try await AttachFilePathCheck.check(path, directory: directory, home: home, files: files) {
-                case .exists(let status): verdict = FileVerdict(state: .exists, checkedAt: now(), status: status)
-                case .missing: verdict = FileVerdict(state: .missing, checkedAt: now())
-                case .unresolved: break
+                case .exists(let status): verdict = FileVerdict(state: .exists, status: status)
+                case .missing: verdict = FileVerdict(state: .missing)
+                case .unresolved: verdict = FileVerdict(state: .unknown)
                 }
             } catch is CancellationError {
                 return
             } catch {
-                verdict = FileVerdict(state: .unknown, checkedAt: now())
+                verdict = FileVerdict(state: .unknown)
             }
-            fileVerdicts[path] = verdict
+            fileCheckTimes[path] = now()
+            if fileVerdicts[path] != verdict { fileVerdicts[path] = verdict }
         }
     }
 
