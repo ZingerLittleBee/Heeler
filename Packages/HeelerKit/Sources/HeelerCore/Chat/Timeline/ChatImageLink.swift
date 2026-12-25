@@ -137,7 +137,7 @@ package enum ChatImageLink {
     /// Globs, URLs other than `file:`, and bare extensions name no file.
     package static func path(written value: String) -> String? {
         let path = value.trimmingCharacters(in: .whitespaces)
-        guard !path.isEmpty, path.utf8.count <= 4_096,
+        guard !path.isEmpty, path.utf8.count <= 4_096, !path.contains("…"),
             path.rangeOfCharacter(from: .controlCharacters) == nil,
             path.rangeOfCharacter(from: .newlines) == nil
         else { return nil }
