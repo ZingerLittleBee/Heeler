@@ -3428,7 +3428,7 @@ struct ConsoleStoreTests {
         #expect(saved.agents.map(\.sessionID) == [rotatedUUID])
     }
 
-    @Test func failedStashCloseRemovesUnclosedAgentFromStashStore() async throws {
+    @Test func timedOutStashCloseKeepsStashWhenHostClosedAgentBeforeReconnect() async throws {
         let stashes = StashStore(defaults: InMemoryUserDefaults())
         let working = AgentInfo(
             agentStatus: .working, focused: false, paneID: "w1:p2", revision: 1, tabID: "w1:t2",
@@ -3449,7 +3449,82 @@ struct ConsoleStoreTests {
         await rig.transport.setCloseFailure(.timedOut)
         rig.store.commitPendingStashNow()
 
-        try await waitUntil("failed close removes unclosed entry from stash store") {
+        try await waitUntil("timeout notice lands while stash is preserved") {
+            !rig.store.outcomeNotices.isEmpty && rig.store.agents.count == 2
+        }
+        #expect(stashes.count == 1)
+
+        await rig.transport.setSnapshot(
+            SessionSnapshot(
+                agents: [working], layouts: [], panes: [], protocolVersion: 17,
+                tabs: [Self.tabInfo("w1:t2", number: 2, paneCount: 1)],
+                version: "0.7.5-fake",
+                workspaces: [
+                    WorkspaceInfo(
+                        activeTabID: "w1:t2", agentStatus: .working, focused: true, label: "Proj",
+                        number: 1, paneCount: 1, tabCount: 1, workspaceID: "w1", worktree: nil),
+                ]))
+        await rig.transport.failEventStream(.sshUnreachable(detail: "drop"))
+        try await waitUntil("reconnected snapshot confirms agent closed on host") {
+            rig.store.agents.map(\.agent.paneID) == ["w1:p2"]
+        }
+        #expect(stashes.count == 1)
+    }
+
+    @Test func timedOutStashCloseRemovesEntryAfterReconnectConfirmsAgentStillOpen() async throws {
+        let stashes = StashStore(defaults: InMemoryUserDefaults())
+        let working = AgentInfo(
+            agentStatus: .working, focused: false, paneID: "w1:p2", revision: 1, tabID: "w1:t2",
+            terminalID: "term-2", workspaceID: "w1", agent: "claude", agentSession: nil, cwd: "/home/dev/proj")
+        let rig = try await DeferredCloseRig.start(
+            agents: [
+                Self.claudeAgentInfo(paneID: "w1:p1", tabID: "w1:t1", session: Self.reportedSessionUUID),
+                working,
+            ],
+            tabs: [
+                Self.tabInfo("w1:t1", number: 1, paneCount: 1), Self.tabInfo("w1:t2", number: 2, paneCount: 1),
+            ],
+            stashes: stashes)
+        defer { rig.store.setHosts([]) }
+
+        let plan = await rig.store.stashPlan(for: rig.store.agents)
+        rig.store.beginStash(plan, title: "Proj")
+        await rig.transport.setCloseFailure(.timedOut)
+        rig.store.commitPendingStashNow()
+
+        try await waitUntil("timeout notice lands while stash is preserved") {
+            !rig.store.outcomeNotices.isEmpty && rig.store.agents.count == 2
+        }
+        #expect(stashes.count == 1)
+
+        await rig.transport.failEventStream(.sshUnreachable(detail: "drop"))
+        try await waitUntil("reconnected snapshot confirms agent stayed open and removes stash") {
+            stashes.count == 0 && rig.store.agents.count == 2
+        }
+    }
+
+    @Test func definitiveCloseRefusalRemovesEntryFromStashStore() async throws {
+        let stashes = StashStore(defaults: InMemoryUserDefaults())
+        let working = AgentInfo(
+            agentStatus: .working, focused: false, paneID: "w1:p2", revision: 1, tabID: "w1:t2",
+            terminalID: "term-2", workspaceID: "w1", agent: "claude", agentSession: nil, cwd: "/home/dev/proj")
+        let rig = try await DeferredCloseRig.start(
+            agents: [
+                Self.claudeAgentInfo(paneID: "w1:p1", tabID: "w1:t1", session: Self.reportedSessionUUID),
+                working,
+            ],
+            tabs: [
+                Self.tabInfo("w1:t1", number: 1, paneCount: 1), Self.tabInfo("w1:t2", number: 2, paneCount: 1),
+            ],
+            stashes: stashes)
+        defer { rig.store.setHosts([]) }
+
+        let plan = await rig.store.stashPlan(for: rig.store.agents)
+        rig.store.beginStash(plan, title: "Proj")
+        await rig.transport.setCloseFailure(.apiRejected(code: "busy", message: "refused"))
+        rig.store.commitPendingStashNow()
+
+        try await waitUntil("definitive close refusal removes unclosed entry from stash store") {
             stashes.count == 0 && rig.store.agents.count == 2
         }
     }

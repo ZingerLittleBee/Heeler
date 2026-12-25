@@ -96,6 +96,9 @@ final class HeelerAppModel {
         self.sceneDirectory = sceneDirectory
         self.hostStore = hostStore
         self.console = console
+        sceneDirectory.onOpenAgent = { [console] in
+            console.cancelDeferredClose(ifMatching: $0)
+        }
         self.overlayNetworks = overlayNetworks
         self.activity = activity
         self.liveActivityHosts = liveActivityHosts

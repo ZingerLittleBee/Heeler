@@ -70,8 +70,15 @@ package final class ConsoleStore {
     @ObservationIgnored private var deferredCloseDidToggleDone = false
     @ObservationIgnored private var committingDeferredCloseAgents: [ConsoleAgent.ID: ConsoleAgent] = [:]
     @ObservationIgnored private var committingDeferredCloseInFlight: Set<ConsoleAgent.ID> = []
+    private struct StashCloseConfirmation {
+        let pending: PendingAgentClose
+        let terminalID: String
+        let generation: UInt64?
+        var awaitedFreshReport: Bool
+    }
     @ObservationIgnored private var deferredCloseAwaitingRecovery:
         [ConsoleAgent.ID: (pending: PendingAgentClose, previouslyDone: Set<ResumableConversation.ID>)] = [:]
+    @ObservationIgnored private var stashCloseAwaitingConfirmation: [ConsoleAgent.ID: StashCloseConfirmation] = [:]
     @ObservationIgnored private var deferredCloseBackgroundToken: BackgroundExecutionToken?
     private struct AgentViewer {
         let agent: ConsoleAgent.ID
@@ -3813,6 +3820,19 @@ package final class ConsoleStore {
         stashes.removeAgents(Set(pending.conversationIDs), from: stashID)
     }
 
+    private nonisolated static func isDefinitiveCloseRefusal(_ error: any Error) -> Bool {
+        switch error {
+        case is HerdrCoreCloseRefusal:
+            return true
+        case let apiError as HerdrAPIError:
+            return !apiError.code.hasSuffix("not_found")
+        case TransportError.apiRejected(let code, _):
+            return !code.hasSuffix("not_found")
+        default:
+            return false
+        }
+    }
+
     @discardableResult
     private func commitDeferredClose(
         _ pending: PendingAgentClose,
@@ -3826,7 +3846,6 @@ package final class ConsoleStore {
                 return true
             } else if !isHostSettledConnected(pending.agent.hostID) {
                 revertMarkedDoneIfNeeded(pending, previouslyDone: previouslyDone)
-                removeFromStashIfNeeded(pending)
             }
             if shouldRebuild { rebuild() }
             return false
@@ -3839,11 +3858,15 @@ package final class ConsoleStore {
             || closesWorkspaceWithTab(of: live) || closingAgentIDs.contains(live.id)
         {
             revertMarkedDoneIfNeeded(pending, previouslyDone: previouslyDone)
-            removeFromStashIfNeeded(pending)
+            if isHostSettledConnected(pending.agent.hostID) {
+                removeFromStashIfNeeded(pending)
+            }
             if shouldRebuild { rebuild() }
             return false
         }
         let agentID = live.id
+        let generationBeforeClose = hostStates[agentID.hostID]?.projection.transportGeneration
+        stashCloseAwaitingConfirmation.removeValue(forKey: agentID)
         committingDeferredCloseAgents[agentID] = live
         committingDeferredCloseInFlight.insert(agentID)
         if shouldRebuild { rebuild() }
@@ -3866,7 +3889,20 @@ package final class ConsoleStore {
                 self.committingDeferredCloseInFlight.remove(agentID)
                 self.committingDeferredCloseAgents.removeValue(forKey: agentID)
                 self.revertMarkedDoneIfNeeded(pending, previouslyDone: previouslyDone)
-                self.removeFromStashIfNeeded(pending)
+                if pending.stashID != nil {
+                    if Self.isDefinitiveCloseRefusal(error),
+                        self.isHostSettledConnected(agentID.hostID),
+                        self.rawLiveAgent(for: agentID)?.agent.terminalID == live.agent.terminalID
+                    {
+                        self.removeFromStashIfNeeded(pending)
+                    } else {
+                        self.stashCloseAwaitingConfirmation[agentID] = StashCloseConfirmation(
+                            pending: pending,
+                            terminalID: live.agent.terminalID,
+                            generation: generationBeforeClose,
+                            awaitedFreshReport: !self.isHostSettledConnected(agentID.hostID))
+                    }
+                }
                 self.rebuild()
                 self.outcomeNotices.append(
                     ConsoleOutcomeNotice(
@@ -3924,8 +3960,34 @@ package final class ConsoleStore {
                 deferredCloseAwaitingRecovery.removeValue(forKey: id)
                 if !isHostSettledConnected(id.hostID) {
                     revertMarkedDoneIfNeeded(waiting.pending, previouslyDone: waiting.previouslyDone)
-                    removeFromStashIfNeeded(waiting.pending)
+                    if waiting.pending.stashID != nil {
+                        stashCloseAwaitingConfirmation[id] = StashCloseConfirmation(
+                            pending: waiting.pending,
+                            terminalID: waiting.pending.agent.agent.terminalID,
+                            generation: hostStates[id.hostID]?.projection.transportGeneration,
+                            awaitedFreshReport: true)
+                    }
                 }
+            }
+        }
+        for (id, var awaiting) in Array(stashCloseAwaitingConfirmation) {
+            guard let projection = hostStates[id.hostID]?.projection else {
+                stashCloseAwaitingConfirmation.removeValue(forKey: id)
+                continue
+            }
+            let settled = isHostSettledConnected(id.hostID)
+            if !settled || projection.transportGeneration != awaiting.generation {
+                awaiting.awaitedFreshReport = true
+                stashCloseAwaitingConfirmation[id] = awaiting
+            }
+            guard settled else { continue }
+            guard let live = rawByID[id], live.agent.terminalID == awaiting.terminalID else {
+                stashCloseAwaitingConfirmation.removeValue(forKey: id)
+                continue
+            }
+            if awaiting.awaitedFreshReport {
+                stashCloseAwaitingConfirmation.removeValue(forKey: id)
+                removeFromStashIfNeeded(awaiting.pending)
             }
         }
         reconcilePendingStash(against: rawByID)
