@@ -54,7 +54,7 @@ struct ChatSwarmGlyph: View {
     }
 
     private func arc(_ color: Color) -> some View {
-        ChatBackgroundWorkSpinningArc(size: side * 15 / 16, lineWidth: 2)
+        ChatBackgroundWorkSpinningArc(size: side * 15 / 16, lineWidth: 2, ink: UIColor(color))
             .equatable()
             .foregroundStyle(color)
     }
