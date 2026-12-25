@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import UserNotifications
 import HeelerDomain
+import HeelerExtensionCore
 
 @MainActor
 final class PushRegistrationDelegate: NSObject, UIApplicationDelegate {
@@ -17,6 +18,9 @@ final class PushRegistrationDelegate: NSObject, UIApplicationDelegate {
         sceneDirectory = directory
         notificationCenterDelegate = AgentNotificationCenterDelegate(directory: directory)
         super.init()
+        notificationCenterDelegate.keepReplyDraft = { [weak self] text, agent in
+            self?.appModel.console.keepReplyDraft(text, for: agent)
+        }
     }
 
     func application(
@@ -24,6 +28,7 @@ final class PushRegistrationDelegate: NSObject, UIApplicationDelegate {
         willFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = notificationCenterDelegate
+        UNUserNotificationCenter.current().setNotificationCategories(AgentNotificationCategory.registered())
         return true
     }
 

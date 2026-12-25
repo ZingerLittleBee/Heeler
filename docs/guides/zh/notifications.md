@@ -15,6 +15,7 @@
 
 通知会显示 Workspace 和 Agent，例如 **Heeler · Claude**，下方是 **Blocked — waiting for input**、**Done** 或 **Error**。轻点通知即可打开对应的 Agent。
 
+- **直接在通知上回复。** **Done** 通知提供 **Reply**，可输入一行文字。它会先要求解锁，然后在 Heeler 中打开对应的 Agent，并把你的文字放进该 Agent 的草稿，等你发送；在你发送之前，不会有任何内容送达 Agent。Heeler 在你的设备上解密通知之后才添加这个按钮，因此中继服务器仍然什么都看不到。
 - **只在状态变化时发送。** 状态需要保持约五秒，Host 才会发送通知，因此来回闪动的状态不会发送，同一状态也不会连续发送两次。开启通知时已处于 Blocked 的 Agent，要等到下一次进入 Blocked 时才会通知。
 - **Heeler 打开时，** iOS 不会为它显示通知，而是由 Heeler 在屏幕顶部显示自己的横幅；你正在查看的 Agent 不会显示横幅。想保留横幅但不要提示音，在 **Settings > Notifications** 中关闭 **In-App Banner Sound**。
 - **Done 可以关闭。** 在 **Settings > Notifications** 的 **Notify Me When** 下关闭 **Done**，所有 Host 就只发送 Blocked 和 Error。Blocked 和 Error 不能单独关闭，如需关闭，请关掉整台 Host。

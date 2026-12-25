@@ -1873,6 +1873,7 @@ struct AgentComposerTextEditor: UIViewRepresentable {
         textView.draftLabel = draftLabel
         textView.updateMonospaced(isMonospaced)
         textView.updateVisuallyHidden(isVisuallyHidden)
+        context.coordinator.isUpdatingUIView = true
         if textView.text != text {
             textView.text = text
             textView.undoManager?.removeAllActions()
@@ -1880,6 +1881,9 @@ struct AgentComposerTextEditor: UIViewRepresentable {
         if textView.selectedRange != selectedRange {
             textView.selectedRange = selectedRange
         }
+        context.coordinator.lastReportedText = textView.text
+        context.coordinator.lastReportedSelection = textView.selectedRange
+        context.coordinator.isUpdatingUIView = false
         textView.updateLineLimit(lineLimit)
         textView.updateKeyboard(presentation: keyboardPresentation)
         textView.onKeyboardHandoffSettled = onKeyboardHandoffSettled
@@ -1961,6 +1965,9 @@ struct AgentComposerTextEditor: UIViewRepresentable {
         /// The latest focus intent, from either SwiftUI or UIKit, so a
         /// deferred focus change can recheck it before acting.
         var wantsFocus = false
+        var isUpdatingUIView = false
+        var lastReportedText = ""
+        var lastReportedSelection = NSRange(location: 0, length: 0)
         private var isFocused: Binding<Bool>
         private var foldedSelection: NSRange?
 
@@ -1974,14 +1981,24 @@ struct AgentComposerTextEditor: UIViewRepresentable {
             self.isFocused = isFocused
         }
 
+        private func reportEditIfNeeded(_ textView: UITextView) {
+            guard !isUpdatingUIView else { return }
+            let text = textView.text ?? ""
+            let selection = textView.selectedRange
+            guard text != lastReportedText || selection != lastReportedSelection else { return }
+            lastReportedText = text
+            lastReportedSelection = selection
+            onEdit(text, selection)
+        }
+
         func textViewDidChange(_ textView: UITextView) {
-            onEdit(textView.text, textView.selectedRange)
+            reportEditIfNeeded(textView)
             onComposingChange(textView.markedTextRange != nil)
             textView.invalidateIntrinsicContentSize()
         }
 
         func textViewDidChangeSelection(_ textView: UITextView) {
-            onEdit(textView.text, textView.selectedRange)
+            reportEditIfNeeded(textView)
             onComposingChange(textView.markedTextRange != nil)
         }
 
@@ -2012,6 +2029,8 @@ struct AgentComposerTextEditor: UIViewRepresentable {
                       NSMaxRange(selection) <= (textView.text as NSString).length
                 else { return }
                 textView.selectedRange = selection
+                lastReportedText = textView.text ?? ""
+                lastReportedSelection = selection
                 onEdit(textView.text, selection)
                 (textView as? AgentComposerUITextView)?.revealCaret()
             }

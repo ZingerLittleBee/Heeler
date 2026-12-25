@@ -14,6 +14,7 @@ Your Host sends these, not Heeler running in the background: the Heeler plugin o
 
 A notification names the Workspace and the Agent, such as **Heeler · Claude**, above **Blocked — waiting for input**, **Done**, or **Error**. Tap it to open that Agent.
 
+- **Reply from the notification.** A **Done** notification offers **Reply**, which takes a line of text. It asks you to unlock first, then opens that Agent in Heeler with your text in its draft, ready to send; nothing reaches the Agent until you send it. Heeler adds the button after it decrypts the notification on your device, so the relay still sees nothing.
 - **Changes only.** A status has to hold for about five seconds before the Host sends it, so a status that flickers sends nothing, and the same status is not sent twice in a row. An Agent that is already Blocked when you turn notifications on notifies the next time it becomes Blocked.
 - **While Heeler is open,** iOS shows no notification for it. Heeler shows its own banner at the top of the screen instead, except for the Agent you are looking at. To keep the banner and silence its sound, turn off **In-App Banner Sound** in **Settings > Notifications**.
 - **Done is optional.** Turn off **Done** under **Notify Me When** in **Settings > Notifications** to get only Blocked and Error, from every Host. Blocked and Error can't be turned off on their own; turn the Host off instead.
