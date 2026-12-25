@@ -136,6 +136,9 @@ package final class BlockedCardStore {
     /// Why the last action sent nothing or stopped part way.
     package private(set) var notice: String?
     package private(set) var closedPromptNotice: String?
+    package private(set) var autoBlock: AutoBlockDeadline?
+    @ObservationIgnored private var autoBlockSeen: ContinuousClock.Instant?
+    @ObservationIgnored private var answeredGeneration: Int?
     /// Bumped when an answer hands the turn back to the user (a Codex
     /// decline or interrupt), so Chat focuses its Composer.
     package private(set) var composerFocusRequest = 0
@@ -377,7 +380,9 @@ package final class BlockedCardStore {
         if activity == .blocked { quietSince = clock.now() }
         if progress != .acting {
             if !readsScreen {
+                let ranOut = activity != .unknown && autoBlockRanOut
                 clear(recoveringUnsentAnswers: activity != .unknown)
+                if ranOut { closedPromptNotice = Self.autoBlockedMessage }
             } else if program == .claude, activity == .idle, !showsCard {
                 clear()
             }
@@ -1067,6 +1072,7 @@ package final class BlockedCardStore {
         do {
             outcome = try await deliver()
         } catch {
+            answeredGeneration = dialogGeneration
             finish(notice: Self.sendFailure(error))
             return true
         }
@@ -1075,10 +1081,12 @@ package final class BlockedCardStore {
             progress = .ready
             return false
         case .unknown:
+            answeredGeneration = dialogGeneration
             unsentAnswers?.forgetAnswers(to: fingerprint.value)
             unconfirmedFingerprint = fingerprint
             finish(notice: String(localized: "Heeler sent the answer but Claude Code hasn't confirmed it yet. Check the terminal before sending again."))
         case .delivered:
+            answeredGeneration = dialogGeneration
             unsentAnswers?.forgetAnswers(to: fingerprint.value)
             await io.recordAnswer?(choice.declines ? .decline : .answer)
             let closed = await poll(within: timing.confirmationWindow) { $0.result.fingerprint != fingerprint }
@@ -1458,7 +1466,7 @@ package final class BlockedCardStore {
         }
         present(fresh)
         guard fresh.result.fingerprint == shown else {
-            if fresh.result.dialog == nil, fresh.result.excerpt?.isQuestion != true {
+            if fresh.result.dialog == nil, fresh.result.excerpt?.isQuestion != true, closedPromptNotice == nil {
                 closedPromptNotice = Self.closedMessage
             }
             finish(notice: Self.changedMessage)
@@ -1682,6 +1690,7 @@ package final class BlockedCardStore {
                         try await type(.keys(keys), over: fingerprint)
                     }
                     sentAny = true
+                    answeredGeneration = dialogGeneration
                     checked = nil
                 case .paste(let text):
                     if sentAny, let continuingForm {
@@ -1714,6 +1723,7 @@ package final class BlockedCardStore {
                 }
             } catch {
                 if program.pinsComposerToSession { unconfirmedFingerprint = fingerprint }
+                if !(error is HerdrCoreChatTyping.Refusal) { answeredGeneration = dialogGeneration }
                 if actingRexCard != nil, !(error is HerdrCoreChatTyping.Refusal) {
                     holdAnsweredRexCall()
                     unconfirmedFingerprint = fingerprint
@@ -2128,6 +2138,11 @@ package final class BlockedCardStore {
         let rexKey = Self.rexKey(request: request, recordEnd: recordEnd, dialog: observation.result.dialog)
         let changedCall = readRexRequests != nil && displayedRexKey != rexKey
         let keepsCard = changedCall && Self.onlyRecordEndMoved(from: displayedRexKey, to: rexKey)
+        let shownGeneration = dialogGeneration
+        if fingerprint == nil, autoBlockRanOut {
+            quietSince = clock.now()
+            closedPromptNotice = Self.autoBlockedMessage
+        }
         if changedCall {
             displayedRexKey = rexKey
             if !keepsCard { degraded = nil }
@@ -2191,6 +2206,7 @@ package final class BlockedCardStore {
         if note != unreadableNote { unreadableNote = note }
         if next != .none, answerHandedTurnBack { answerHandedTurnBack = false }
         if next != content { content = next }
+        syncAutoBlock(observation.autoBlock, continuesDialog: shownGeneration == dialogGeneration)
         readPreambleIfNeeded()
         switch content {
         case .card(let card):
@@ -2200,6 +2216,26 @@ package final class BlockedCardStore {
         case .none, .generic, .unreadable:
             break
         }
+    }
+
+    private func syncAutoBlock(_ countdown: AutoBlockCountdown?, continuesDialog: Bool) {
+        guard case .card = content, let countdown else {
+            autoBlockSeen = nil
+            if autoBlock != nil { autoBlock = nil }
+            return
+        }
+        let now = clock.now()
+        autoBlockSeen = now
+        let read = AutoBlockDeadline(countdown, readAt: now)
+        if continuesDialog, let autoBlock, autoBlock.agrees(with: read) { return }
+        autoBlock = read
+    }
+
+    private var autoBlockRanOut: Bool {
+        guard isVisible, !isSuspended, answeredGeneration != dialogGeneration, let autoBlock, let autoBlockSeen else {
+            return false
+        }
+        return clock.now() >= autoBlock.instant - .seconds(4) && autoBlockSeen >= autoBlock.instant - .seconds(10)
     }
 
     private var showsQuestionCard: Bool {
@@ -2292,6 +2328,8 @@ package final class BlockedCardStore {
         unconfirmedFingerprint = nil
         waitingWhenSent = []
         if notice != nil { notice = nil }
+        if autoBlock != nil { autoBlock = nil }
+        autoBlockSeen = nil
         isCollapsed = false
         firstSeen = nil
         shownSessionCheck = nil
@@ -2355,6 +2393,8 @@ package final class BlockedCardStore {
 
     package static let changedMessage = String(localized: "This prompt changed. Check it before answering.")
     package static let closedMessage = String(localized: "The prompt had already closed, so your answer wasn't sent.")
+    package static let autoBlockedMessage = String(
+        localized: "No one answered in time, so Claude Code blocked the request.")
     private static let unreadMessage = String(localized: "Heeler couldn't read the Agent's screen, so nothing was sent.")
     private static let stoppedMessage = String(
         localized: "The dialog didn't respond the way Heeler expected, so it stopped. Finish here or in the terminal.")
