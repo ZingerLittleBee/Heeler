@@ -163,7 +163,13 @@ package final class AgentComposerStore: ComposerDraftOperations {
     package private(set) var messages: [Message] = []
     package private(set) var lastChatSend: ChatSend?
     package private(set) var isCheckingSendToAgent = false
-    package var recipient: Recipient?
+    package var recipient: Recipient? {
+        didSet {
+            if recipient != oldValue, recipient != nil {
+                uneditedReply = nil
+            }
+        }
+    }
     package private(set) var draft = "" {
         didSet {
             if draft != oldValue {
@@ -192,6 +198,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
         var baseText: String
         var baseSelection: NSRange
         var expectedDraft: String
+        var expectedAttachmentIDs: [UUID]
     }
 
     @ObservationIgnored private var uneditedReply: UneditedReply?
@@ -253,22 +260,35 @@ package final class AgentComposerStore: ComposerDraftOperations {
             if let movedReply {
                 reapplyMovedReply(movedReply)
             }
-        } else if let kept = parkedDrafts.removeValue(forKey: session) {
-            let movedReply = takeUneditedReply()
-            if let movedReply {
-                replaceDraft(with: movedReply.baseText)
-                draftSelection = movedReply.baseSelection
-            }
-            restoreParkedDraft(kept)
-            if let movedReply {
-                reapplyMovedReply(movedReply)
+        } else {
+            guard !isEditorComposing else { return }
+            if let kept = parkedDrafts.removeValue(forKey: session) {
+                if !isCommandMode, stashedDraft == nil, recipient?.agent != nil,
+                    !draft.isEmpty || !imageAttachments.isEmpty
+                {
+                    stashedDraft = kept
+                } else {
+                    let movedReply = takeUneditedReply()
+                    if let movedReply {
+                        replaceDraft(with: movedReply.baseText)
+                        draftSelection = movedReply.baseSelection
+                    }
+                    restoreParkedDraft(kept)
+                    if let movedReply {
+                        reapplyMovedReply(movedReply)
+                    }
+                }
             }
         }
         draftOwner = session
     }
 
     private func takeUneditedReply() -> UneditedReply? {
-        guard !isCommandMode, stashedDraft == nil, let reply = uneditedReply, reply.expectedDraft == draft else {
+        guard !isCommandMode, stashedDraft == nil, recipient == nil,
+            let reply = uneditedReply,
+            reply.expectedDraft == draft,
+            reply.expectedAttachmentIDs == imageAttachments.map(\.id)
+        else {
             uneditedReply = nil
             return nil
         }
@@ -283,7 +303,11 @@ package final class AgentComposerStore: ComposerDraftOperations {
             recoverUnsentAnswer(reply)
         }
         uneditedReply = UneditedReply(
-            replies: movedReply.replies, baseText: baseText, baseSelection: baseSelection, expectedDraft: draft)
+            replies: movedReply.replies,
+            baseText: baseText,
+            baseSelection: baseSelection,
+            expectedDraft: draft,
+            expectedAttachmentIDs: imageAttachments.map(\.id))
     }
 
     private func restoreParkedDraft(_ kept: StoredDraft) {
@@ -787,9 +811,13 @@ package final class AgentComposerStore: ComposerDraftOperations {
     }
 
     package func didSendToRecipient() {
+        let movedReply = takeUneditedReply()
         replaceDraft(with: "")
         recipient = nil
         settleRecipient()
+        if let movedReply {
+            reapplyMovedReply(movedReply)
+        }
     }
 
     private func restoreStashedDraft() {
@@ -833,7 +861,8 @@ package final class AgentComposerStore: ComposerDraftOperations {
             replies: replies,
             baseText: baseText,
             baseSelection: Self.clamped(baseSelection, to: baseText),
-            expectedDraft: draft)
+            expectedDraft: draft,
+            expectedAttachmentIDs: imageAttachments.map(\.id))
     }
 
     package func keepReplyDraft(_ text: String) {
@@ -841,13 +870,20 @@ package final class AgentComposerStore: ComposerDraftOperations {
         setCommandMode(false)
         leavePrefill()
         recipient = nil
-        let previous = uneditedReply.flatMap { $0.expectedDraft == draft ? $0 : nil }
+        let attachmentIDs = imageAttachments.map(\.id)
+        let previous = uneditedReply.flatMap {
+            $0.expectedDraft == draft && $0.expectedAttachmentIDs == attachmentIDs ? $0 : nil
+        }
         let baseText = previous?.baseText ?? draft
         let baseSelection = previous?.baseSelection ?? draftSelection
         let replies = (previous?.replies ?? []) + [text]
         recoverUnsentAnswer(text)
         uneditedReply = UneditedReply(
-            replies: replies, baseText: baseText, baseSelection: baseSelection, expectedDraft: draft)
+            replies: replies,
+            baseText: baseText,
+            baseSelection: baseSelection,
+            expectedDraft: draft,
+            expectedAttachmentIDs: attachmentIDs)
     }
 
     package func recoverUnsentAnswer(_ text: String) {
@@ -906,7 +942,10 @@ package final class AgentComposerStore: ComposerDraftOperations {
     package func setEditorComposing(_ composing: Bool) {
         guard isEditorComposing != composing else { return }
         isEditorComposing = composing
-        if !composing { insertVoiceTextIfReady() }
+        if !composing {
+            if tracksDraftSession { bindChatDraft(to: draftForeground) }
+            insertVoiceTextIfReady()
+        }
     }
 
     /// The recorder's Send: stops recording, and once the text lands sends
