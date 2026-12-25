@@ -74,6 +74,7 @@ private struct BlockedDialogCard: View {
     /// terminal's focus has followed it (`showPreview`).
     @State private var previewChoice: Int?
     @State private var pinnedChoicesHeight: CGFloat = 0
+    @State private var answerVoice = CardAnswerVoice()
     @FocusState private var isTextFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -155,7 +156,7 @@ private struct BlockedDialogCard: View {
             // Below the scrolling part, so a field stays in view over the
             // keyboard it raises.
             textEntry
-                .disabled(!isReady || dialog.answersHeld)
+                .disabled(ownAnswerField == nil && (!isReady || dialog.answersHeld))
             // Above Stop, under any field: what Stop does.
             if [.ompQuestion, .ompQuestionReview].contains(dialog.kind) {
                 Text("Stop cancels the question and ends Oh My Pi's turn.")
@@ -163,7 +164,8 @@ private struct BlockedDialogCard: View {
                     .foregroundStyle(.secondary)
             }
             BlockedCardFooter(
-                notice: store.notice, stopTitle: stopTitle, isReady: isReady, canStop: store.canStop,
+                notice: store.notice, stopTitle: ownAnswerField == nil ? stopTitle : nil, isReady: isReady,
+                canStop: store.canStop,
                 stop: { perform(.dismiss) },
                 asideTitle: chat?.label,
                 canAside: isReady && !dialog.answersHeld,
@@ -443,12 +445,20 @@ private struct BlockedDialogCard: View {
         return dialog.options.first { $0.role == .otherText && $0.input != nil }
     }
 
+    private var ownAnswerField: DialogOption? {
+        guard [.claudeQuestion, .agyQuestion, .devinQuestion, .droidQuestion, .droidSpecFeedback].contains(dialog.kind),
+            !(dialog.kind == .claudeQuestion && dialog.subject.showsPreviews),
+            writeInWithSelection == nil, !isMultiSelect
+        else { return nil }
+        return dialog.options.first { $0.role == .otherText && $0.input != nil }
+    }
+
     /// Sends the checked answers, with `text` written in where given.
     private func selectionButton(writing text: String?) -> some View {
         BlockedPrimaryButton(title: selectionTitle) {
             perform(.submitSelection(selection, text: text))
         }
-        .disabled((selection.isEmpty && text == nil) || dialog.answersHeld)
+        .disabled((selection.isEmpty && text == nil) || dialog.answersHeld || answerVoice.voice.blocksSend)
     }
 
     /// The question this page asks as the call spells it out, where the
@@ -892,22 +902,24 @@ private struct BlockedDialogCard: View {
         case .claudeQuestion, .agyQuestion, .devinQuestion, .droidQuestion, .droidSpecFeedback:
             if writeInWithSelection != nil {
                 VStack(alignment: .leading, spacing: 10) {
-                    BlockedTextField(
-                        placeholder: String(localized: "Type your own answer"), text: $text, isFocused: $isTextFocused)
+                    BlockedAnswerEntry(
+                        placeholder: String(localized: "Type your own answer"), text: $text,
+                        isFocused: $isTextFocused, answerVoice: answerVoice,
+                        isHeld: !isReady || dialog.answersHeld)
                     selectionButton(writing: hasText ? text : nil)
                 }
-            } else if !isMultiSelect,
-                let field = dialog.options.first(where: { $0.role == .otherText && $0.input != nil })
-            {
-                HStack(spacing: 8) {
-                    BlockedTextField(
-                        placeholder: [.agyQuestion, .devinQuestion].contains(dialog.kind)
-                            ? String(localized: "Type your own answer") : field.label,
-                        text: $text, isFocused: $isTextFocused)
-                    Button("Send") { perform(.respond(ordinal: field.ordinal, text: text)) }
-                        .buttonStyle(BlockedButtonStyle())
-                        .disabled(!hasText)
-                }
+            } else if let field = ownAnswerField {
+                BlockedAnswerEntry(
+                    placeholder: [.agyQuestion, .devinQuestion].contains(dialog.kind)
+                        ? String(localized: "Type your own answer") : field.label,
+                    text: $text, isFocused: $isTextFocused, answerVoice: answerVoice,
+                    isHeld: !isReady || dialog.answersHeld,
+                    stop: stopTitle.map { title in
+                        .init(title: title, isEnabled: store.canStop) { perform(.dismiss) }
+                    },
+                    send: .init(title: String(localized: "Send")) {
+                        perform(.respond(ordinal: field.ordinal, text: text))
+                    })
             }
         case .ompQuestion:
             // An opened note brings its saved text to edit, in focus.

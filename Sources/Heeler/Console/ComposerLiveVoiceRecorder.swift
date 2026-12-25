@@ -11,6 +11,7 @@ struct ComposerLiveVoiceRecorder: View {
     let voice: ComposerVoiceInput
     let draft: String
     let selection: NSRange
+    var offersSend = true
     var blocksSend = false
     var textTrailingInset: CGFloat = 0
     let stop: () -> Void
@@ -79,7 +80,9 @@ struct ComposerLiveVoiceRecorder: View {
             .frame(height: 36)
             .background(Color(uiColor: .systemBackground).opacity(0.55), in: Capsule())
             stopButton
-            sendButton
+            if offersSend {
+                sendButton
+            }
         }
     }
 
