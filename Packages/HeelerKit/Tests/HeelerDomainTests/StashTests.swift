@@ -40,11 +40,11 @@ struct StashTests {
         #expect(plan.stays.map(\.stay) == [.working, .blocked])
     }
 
-    @Test func anAgentWithUnknownStatusIsFlaggedSoTheSheetDoesNotCallItIdle() {
+    @Test func anAgentWithUnknownStatusStays() {
         let agents = [Self.agent("p1", tab: "t1", status: .unknown), Self.agent("p2", tab: "t2")]
         let plan = StashPlan.make(agents: agents, conversations: Self.saved(agents))
-        #expect(plan.goes.count == 2)
-        #expect(plan.items.map(\.statusIsUnknown) == [true, false])
+        #expect(plan.goes.map(\.agent.agent.paneID) == ["p2"])
+        #expect(plan.stays.map(\.stay) == [.unknown])
     }
 
     @Test func aWorkspacesLastTabStays() {

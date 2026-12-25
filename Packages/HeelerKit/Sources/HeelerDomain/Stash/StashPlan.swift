@@ -5,6 +5,7 @@ package struct StashPlan: Equatable, Sendable {
     package enum Stay: Equatable, Sendable {
         case working
         case blocked
+        case unknown
         case lastTab
         case unsaved
     }
@@ -15,8 +16,6 @@ package struct StashPlan: Equatable, Sendable {
         package var stay: Stay?
 
         package var id: ConsoleAgent.ID { agent.id }
-
-        package var statusIsUnknown: Bool { agent.agent.status == .unknown }
     }
 
     package let items: [Item]
@@ -33,6 +32,7 @@ package struct StashPlan: Equatable, Sendable {
                 switch agent.agent.status {
                 case .working: .working
                 case .blocked: .blocked
+                case .unknown: .unknown
                 default: conversations != nil && conversation == nil ? .unsaved : nil
                 }
             return Item(agent: agent, conversation: conversation, stay: stay)

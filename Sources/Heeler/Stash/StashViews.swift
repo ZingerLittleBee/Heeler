@@ -92,7 +92,7 @@ struct StashConfirmSheet: View {
                 } header: {
                     Text("Stay open")
                 } footer: {
-                    Text("Working and blocked Agents, Agents Resume can't list, and a Workspace's last tab stay open.")
+                    Text("Working and blocked Agents, Agents whose status Heeler can't read, Agents Resume can't list, and a Workspace's last tab stay open.")
                 }
             }
         }
@@ -108,14 +108,10 @@ struct StashConfirmSheet: View {
                     .lineLimit(1)
                 Group {
                     switch item.stay {
-                    case nil:
-                        if item.statusIsUnknown {
-                            Text("Status unknown")
-                        } else {
-                            Text("Idle")
-                        }
+                    case nil: Text("Idle")
                     case .working: Text("Working")
                     case .blocked: Text("Needs you")
+                    case .unknown: Text("Status unknown")
                     case .lastTab: Text("Last tab")
                     case .unsaved: Text("Resume can't list it")
                     }

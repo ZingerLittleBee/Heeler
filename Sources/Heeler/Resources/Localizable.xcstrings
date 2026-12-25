@@ -103640,24 +103640,24 @@
         }
       }
     },
-    "Working and blocked Agents, Agents Resume can't list, and a Workspace's last tab stay open." : {
+    "Working and blocked Agents, Agents whose status Heeler can't read, Agents Resume can't list, and a Workspace's last tab stay open." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "作業中またはブロック中のAgent、Resumeが一覧できないAgent、Workspaceの最後のタブは開いたままです。"
+            "value" : "作業中またはブロック中のAgent、状態を読み取れないAgent、Resumeが一覧できないAgent、Workspaceの最後のタブは開いたままです。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "工作中和被阻塞的 Agent、Resume 无法列出的 Agent，以及 Workspace 的最后一个标签页会保持打开。"
+            "value" : "工作中和被阻塞的 Agent、状态无法读取的 Agent、Resume 无法列出的 Agent，以及 Workspace 的最后一个标签页会保持打开。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "工作中和被阻擋的 Agent、Resume 無法列出的 Agent，以及 Workspace 的最後一個分頁會保持開啟。"
+            "value" : "工作中和被阻擋的 Agent、狀態無法讀取的 Agent、Resume 無法列出的 Agent，以及 Workspace 的最後一個分頁會保持開啟。"
           }
         }
       }
