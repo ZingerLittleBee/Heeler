@@ -199,7 +199,7 @@ private struct BlockedDialogCard: View {
     private var pinsBelowText: Bool { store.autoBlock != nil || showsPinnedChoices }
 
     private var scrollingMaxHeight: CGFloat {
-        pinsBelowText ? max(maxHeight - pinnedHeight - 10, 96) : maxHeight
+        Self.pinnedTrustKinds.contains(dialog.kind) ? max(maxHeight - pinnedHeight - 10, 96) : maxHeight
     }
 
     /// Esc, named for what it does when no option sends it. While an answer
