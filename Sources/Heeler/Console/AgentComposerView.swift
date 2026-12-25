@@ -208,12 +208,8 @@ struct AgentComposerView: View {
     var onEscape: (() -> Void)? = nil
     @State private var declinedAddressee: String?
     @State private var sendToNotice: AgentComposerSendToNotice?
-    /// When the notice went up, and which notice it is, so a timer or an
-    /// event that outlives it cannot take down its successor.
     @State private var sendToNoticeShownAt: ContinuousClock.Instant?
     @State private var sendToNoticeSerial = 0
-    /// The draft as it stood when the notice went up. Sending empties it and
-    /// can bring a stashed draft back; neither is the start of a new message.
     @State private var sendToNoticeDraft = ""
     @State private var isSendingToAgent = false
     /// The app's microphone owner; absent in previews and tests, which
@@ -383,16 +379,10 @@ struct AgentComposerView: View {
             guard !Task.isCancelled, sendToNoticeSerial == serial else { return }
             clearSendToNotice()
         }
-        // The Agent began a reply or was messaged (working), or asked a
-        // question (blocked). Sending to another Agent leaves this one's
-        // status alone, so either is incoming. Going idle or unknown is not:
-        // it can be this Agent finishing work that predates the send.
         .onChange(of: status) { _, next in
             if next == .working || next == .blocked { retireSendToNotice(on: .incomingActivity) }
         }
         .onChange(of: store.draft) { _, draft in
-            // Not the start of a new message: sending empties the draft, and
-            // can bring a stashed one back, which `sendToNoticeDraft` holds.
             if !draft.isEmpty, draft != sendToNoticeDraft { retireSendToNotice(on: .draftEdited) }
             if commandSuggestions == nil, mentionTrigger == nil, suggestionTrigger == nil {
                 isSuggestionsDismissed = false
@@ -988,9 +978,6 @@ struct AgentComposerView: View {
         sendToNoticeSerial += 1
     }
 
-    /// Takes the notice down when `event` calls for it: at once for something
-    /// the person just did, after the minimum time on screen for something
-    /// that arrived.
     private func retireSendToNotice(on event: SendToNoticeEvent) {
         guard let notice = sendToNotice,
               let clearing = SendToNoticeLifetime.clearing(notice.kind, on: event) else { return }
@@ -1394,8 +1381,6 @@ struct AgentComposerView: View {
         _ deliver: () async -> AgentComposerStore.SendResult
     ) async {
         let result = await deliver()
-        // Only a message that went out is a new send; a refused one leaves the
-        // notice, which may be the only Open Agent button for a held message.
         switch result {
         case .deliveredViaPrompt, .deliveredViaAttach, .pressedKey, .submittedViaAttach:
             retireSendToNotice(on: .sentMessage)
