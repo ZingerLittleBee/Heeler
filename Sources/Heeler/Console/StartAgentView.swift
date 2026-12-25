@@ -938,6 +938,7 @@ struct StartWorkspacePicker: View {
     let makeBrowser: () -> RemoteDirectoryBrowser?
     var home: String? = nil
     var tintsValue = false
+    var directory: (ConsoleWorkspace) -> String? = { $0.launchDirectory }
 
     @State private var isPresented = false
     @State private var browser: RemoteDirectoryBrowser?
@@ -963,8 +964,10 @@ struct StartWorkspacePicker: View {
     }
 
     private var selectedDirectory: String? {
-        if isNewWorkspaceSelected { return newDirectory.map { RemoteHostPath.abbreviatingHome($0, home: home) } }
-        return workspaces.first { $0.id == selectedWorkspaceID }?.launchDirectory
+        let path =
+            isNewWorkspaceSelected
+            ? newDirectory : workspaces.first { $0.id == selectedWorkspaceID }.flatMap(directory)
+        return path.map { RemoteHostPath.abbreviatingHome($0, home: home) }
     }
 
     var body: some View {
@@ -1044,7 +1047,7 @@ struct StartWorkspacePicker: View {
                     ForEach(workspaces) { workspace in
                         option(
                             Text(verbatim: workspace.label),
-                            detail: workspace.launchDirectory.map { RemoteHostPath.abbreviatingHome($0, home: home) },
+                            detail: directory(workspace).map { RemoteHostPath.abbreviatingHome($0, home: home) },
                             isSelected: selection == .existing(workspace.id)
                         ) { onSelect(workspace.id) }
                     }
