@@ -294,6 +294,7 @@ private struct SolvingOrbFrames: @unchecked Sendable {
     }
 
     static let frameRate: Float = 30
+    private static let canvasWeightArea = 0.04
 
     let images: [CGImage]
     let duration: CFTimeInterval
@@ -334,7 +335,8 @@ private struct SolvingOrbFrames: @unchecked Sendable {
             for dot in renderer.dots(at: time) {
                 let ink = min(1, max(0, dot.white))
                 let gray = CGFloat(key.isDark ? 1 - ink : ink)
-                let radius = max(0.3, dot.radius)
+                let drawn = max(0.3, dot.radius)
+                let radius = (drawn * drawn + canvasWeightArea / Double(key.scale)).squareRoot()
                 context.setFillColor(CGColor(srgbRed: gray, green: gray, blue: gray, alpha: 1))
                 context.fillEllipse(in: CGRect(
                     x: dot.x - radius, y: dot.y - radius,
