@@ -864,7 +864,14 @@ struct AgentComposerView: View {
 
     private var keyScrollerHasOwnLine: Bool {
         keyVisibility != .absent && !ComposerKeyRowPresentation.fitsInActionRow(
-            rowWidth: actionRowWidth, leadingWidth: leadingActionsWidth, trailingWidth: trailingActionsWidth)
+            rowWidth: actionRowWidth, leadingWidth: leadingActionsWidth, trailingWidth: trailingActionsWidth,
+            widestChipWidth: widestKeyChipWidth)
+    }
+
+    private var widestKeyChipWidth: CGFloat {
+        buttonLayout.keys
+            .map { ComposerKeyRowPresentation.estimatedChipWidth(labelLength: $0.displayLabel.count) }
+            .max() ?? ComposerKeyRowPresentation.minimumChipWidth
     }
 
     private var leadingActions: some View {
