@@ -1238,12 +1238,14 @@ private struct BlockedCollapsedBar: View {
             } else {
                 HStack(spacing: 10) {
                     icon
-                    title
-                        .lineLimit(1)
-                    countdown
-                        .lineLimit(1)
-                        .fixedSize()
-                    Spacer(minLength: 8)
+                    HStack(spacing: 6) {
+                        title
+                            .lineLimit(1)
+                        countdown
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                    Spacer(minLength: 0)
                     // Only the title gives way on a narrow screen.
                     buttons
                         .lineLimit(1)
