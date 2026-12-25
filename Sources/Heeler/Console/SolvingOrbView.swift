@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// The "solving" thought-orb: a dotted sphere whose bands twist in eased
 /// quarter turns — rapid moves scramble, then replay in reverse so every
@@ -59,6 +60,7 @@ struct SolvingOrbRenderer: Sendable {
     static let moveCount = 14
     static let slotDuration = 0.42
     static let restDuration = 1.2
+    static let cycleDuration = 2 * Double(moveCount) * slotDuration + restDuration
 
     /// The fixed scramble, derived from a deterministic hash so every orb
     /// plays the same choreography.
@@ -137,8 +139,7 @@ struct SolvingOrbRenderer: Sendable {
     /// move has turned (0...1) and which one is mid-turn.
     static func solveCycle(at time: Double) -> (amounts: [Double], active: Int) {
         let count = moveCount
-        let cycle = 2 * Double(count) * slotDuration + restDuration
-        let tc = time.truncatingRemainder(dividingBy: cycle)
+        let tc = time.truncatingRemainder(dividingBy: cycleDuration)
         var amounts = [Double](repeating: 0, count: count)
         var active = -1
         if tc < 2 * Double(count) * slotDuration {
@@ -185,8 +186,8 @@ struct SolvingOrbRenderer: Sendable {
     func dots(at t: Double) -> [Dot] {
         let center = size / 2
         let radius = size / 2 * 0.82
-        let yaw = t * 0.55
-        let tilt = 0.35 + 0.1 * sin(t * 0.9)
+        let yaw = t * (2 * Double.pi / Self.cycleDuration)
+        let tilt = 0.35 + 0.1 * sin(t * (4 * Double.pi / Self.cycleDuration))
         let (sy, cy) = (sin(yaw), cos(yaw))
         let (st, ct) = (sin(tilt), cos(tilt))
         // Dot radii were tuned for a 300pt frame; sub-linear scaling keeps
@@ -227,19 +228,16 @@ struct SolvingOrbRenderer: Sendable {
     }
 }
 
-/// The animated orb view. All mounted orbs share the wall clock, so they
-/// stay in phase; reduced-motion users get a static representative frame.
 struct SolvingOrbView: View {
     var size: CGFloat = 16
 
-    /// The orb is a 10–12 pt glyph: 30 Hz reads the same as ProMotion's
-    /// 120 Hz for a quarter of the main-thread drawing.
     static let frameInterval: TimeInterval = 1.0 / 30
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.isSidebarListShown) private var isSidebarListShown
+    @Environment(\.displayScale) private var displayScale
     @State private var isOnScreen = false
 
     var body: some View {
@@ -247,6 +245,13 @@ struct SolvingOrbView: View {
         Group {
             if reduceMotion {
                 frame(renderer, at: 0.6)
+            } else if size <= 16 {
+                Color.clear.overlay {
+                    SolvingOrbLayerView(
+                        key: SolvingOrbFrames.Key(
+                            size: size, isDark: colorScheme == .dark, scale: displayScale),
+                        isAnimating: !reduceMotion && scenePhase == .active && isSidebarListShown)
+                }
             } else {
                 // Holds its last frame while off screen or not in the
                 // foreground, so a hidden orb costs nothing.
@@ -258,11 +263,11 @@ struct SolvingOrbView: View {
                         renderer,
                         at: timeline.date.timeIntervalSinceReferenceDate * renderer.preset.speed)
                 }
+                .onAppear { isOnScreen = true }
+                .onDisappear { isOnScreen = false }
             }
         }
         .frame(width: size, height: size)
-        .onAppear { isOnScreen = true }
-        .onDisappear { isOnScreen = false }
     }
 
     private func frame(_ renderer: SolvingOrbRenderer, at t: Double) -> some View {
@@ -277,6 +282,240 @@ struct SolvingOrbView: View {
                         width: radius * 2, height: radius * 2)),
                     with: .color(Color(white: dark ? 1 - ink : ink)))
             }
+        }
+    }
+}
+
+private struct SolvingOrbFrames: @unchecked Sendable {
+    struct Key: Hashable, Sendable {
+        let size: CGFloat
+        let isDark: Bool
+        let scale: CGFloat
+    }
+
+    static let frameRate: Float = 30
+    private static let canvasWeightArea = 0.04
+
+    let images: [CGImage]
+    let duration: CFTimeInterval
+
+    init(key: Key) {
+        let renderer = SolvingOrbRenderer(size: Double(key.size))
+        let duration = SolvingOrbRenderer.cycleDuration / renderer.preset.speed
+        let count = Int((duration * Double(Self.frameRate)).rounded())
+        self.duration = duration
+        self.images = Self.render(
+            renderer, key: key,
+            times: (0..<count).map { Double($0) / Double(count) * SolvingOrbRenderer.cycleDuration })
+    }
+
+    static func still(key: Key, at mediaTime: CFTimeInterval) -> CGImage? {
+        let renderer = SolvingOrbRenderer(size: Double(key.size))
+        let time = (mediaTime * renderer.preset.speed)
+            .truncatingRemainder(dividingBy: SolvingOrbRenderer.cycleDuration)
+        return render(renderer, key: key, times: [time]).first
+    }
+
+    private static func render(
+        _ renderer: SolvingOrbRenderer, key: Key, times: [Double]
+    ) -> [CGImage] {
+        let pixels = Int((key.size * key.scale).rounded(.up))
+        let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        guard !times.isEmpty, pixels > 0,
+            let context = CGContext(
+                data: nil,
+                width: pixels,
+                height: pixels,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
+                    | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return [] }
+        context.translateBy(x: 0, y: CGFloat(pixels))
+        context.scaleBy(x: key.scale, y: -key.scale)
+        let canvas = CGRect(
+            x: 0, y: 0, width: CGFloat(pixels) / key.scale, height: CGFloat(pixels) / key.scale)
+        var images: [CGImage] = []
+        images.reserveCapacity(times.count)
+        for time in times {
+            context.clear(canvas)
+            for dot in renderer.dots(at: time) {
+                let ink = min(1, max(0, dot.white))
+                let gray = CGFloat(key.isDark ? 1 - ink : ink)
+                let drawn = max(0.3, dot.radius)
+                let radius = (drawn * drawn + canvasWeightArea / Double(key.scale)).squareRoot()
+                context.setFillColor(CGColor(srgbRed: gray, green: gray, blue: gray, alpha: 1))
+                context.fillEllipse(in: CGRect(
+                    x: dot.x - radius, y: dot.y - radius,
+                    width: radius * 2, height: radius * 2))
+            }
+            guard let image = context.makeImage() else { return [] }
+            images.append(image)
+        }
+        return images
+    }
+}
+
+@MainActor
+private enum SolvingOrbFrameCache {
+    typealias Waiter = @MainActor (SolvingOrbFrames) -> Void
+
+    private static var ready: [SolvingOrbFrames.Key: SolvingOrbFrames] = [:]
+    private static var waiters: [SolvingOrbFrames.Key: [Waiter]] = [:]
+
+    static func frames(
+        for key: SolvingOrbFrames.Key, onReady: @escaping Waiter
+    ) -> SolvingOrbFrames? {
+        if let frames = ready[key] { return frames }
+        let isBuilding = waiters[key] != nil
+        waiters[key, default: []].append(onReady)
+        guard !isBuilding else { return nil }
+        Task.detached(priority: .userInitiated) {
+            let frames = SolvingOrbFrames(key: key)
+            await SolvingOrbFrameCache.finish(frames, for: key)
+        }
+        return nil
+    }
+
+    private static func finish(_ frames: SolvingOrbFrames, for key: SolvingOrbFrames.Key) {
+        if !frames.images.isEmpty { ready[key] = frames }
+        for waiter in waiters.removeValue(forKey: key) ?? [] {
+            waiter(frames)
+        }
+    }
+}
+
+private struct SolvingOrbLayerView: UIViewRepresentable {
+    let key: SolvingOrbFrames.Key
+    let isAnimating: Bool
+
+    func makeUIView(context: Context) -> OrbView {
+        OrbView(key: key, isAnimating: isAnimating)
+    }
+
+    func updateUIView(_ view: OrbView, context: Context) {
+        view.configure(key: key, isAnimating: isAnimating)
+    }
+
+    func sizeThatFits(
+        _ proposal: ProposedViewSize, uiView: OrbView, context: Context
+    ) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions(by: .zero)
+    }
+
+    final class OrbView: UIView {
+        private static let animationKey = "heeler.solvingOrb.loop"
+
+        private let imageLayer = CALayer()
+        private var key: SolvingOrbFrames.Key
+        private var isAnimating: Bool
+        private var frames: SolvingOrbFrames?
+        private var lastBoundsSize: CGSize = .zero
+
+        init(key: SolvingOrbFrames.Key, isAnimating: Bool) {
+            self.key = key
+            self.isAnimating = isAnimating
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+            isOpaque = false
+            clearsContextBeforeDrawing = false
+            backgroundColor = .clear
+            imageLayer.contentsGravity = .resize
+            imageLayer.contentsScale = key.scale
+            layer.addSublayer(imageLayer)
+            loadFrames()
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+        func configure(key: SolvingOrbFrames.Key, isAnimating: Bool) {
+            let keyChanged = self.key != key
+            guard keyChanged || self.isAnimating != isAnimating else { return }
+            self.key = key
+            self.isAnimating = isAnimating
+            if keyChanged {
+                imageLayer.removeAnimation(forKey: Self.animationKey)
+                imageLayer.contentsScale = key.scale
+                loadFrames()
+            } else {
+                syncAnimation()
+            }
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil {
+                if bounds.width > 0, bounds.height > 0 {
+                    syncAnimation()
+                }
+            } else if imageLayer.animation(forKey: Self.animationKey) != nil {
+                imageLayer.removeAnimation(forKey: Self.animationKey)
+            }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard bounds.size != lastBoundsSize else { return }
+            lastBoundsSize = bounds.size
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            imageLayer.frame = bounds
+            CATransaction.commit()
+            syncAnimation()
+        }
+
+        private func loadFrames() {
+            let requested = key
+            frames = SolvingOrbFrameCache.frames(for: requested) { [weak self] loaded in
+                guard let self, self.key == requested else { return }
+                self.frames = loaded
+                self.syncAnimation()
+            }
+            syncAnimation()
+        }
+
+        private func syncAnimation() {
+            let isRunning = imageLayer.animation(forKey: Self.animationKey) != nil
+            guard let frames, !frames.images.isEmpty, frames.duration > 0 else {
+                if isRunning {
+                    imageLayer.removeAnimation(forKey: Self.animationKey)
+                }
+                let isLoading = self.frames == nil && window != nil
+                setContents(isLoading ? SolvingOrbFrames.still(key: key, at: CACurrentMediaTime()) : nil)
+                return
+            }
+            let shouldAnimate =
+                isAnimating && window != nil && bounds.width > 0 && bounds.height > 0
+            if shouldAnimate, isRunning { return }
+            let count = frames.images.count
+            let mediaNow = CACurrentMediaTime()
+            let phase = mediaNow.truncatingRemainder(dividingBy: frames.duration)
+            setContents(frames.images[Int(phase / frames.duration * Double(count)) % count])
+            if shouldAnimate {
+                let loop = CAKeyframeAnimation(keyPath: "contents")
+                loop.values = frames.images
+                loop.calculationMode = .discrete
+                loop.duration = frames.duration
+                loop.repeatCount = .infinity
+                loop.isRemovedOnCompletion = false
+                loop.preferredFrameRateRange = CAFrameRateRange(
+                    minimum: 15,
+                    maximum: SolvingOrbFrames.frameRate,
+                    preferred: SolvingOrbFrames.frameRate)
+                loop.beginTime = imageLayer.convertTime(mediaNow, from: nil) - phase
+                imageLayer.add(loop, forKey: Self.animationKey)
+            } else if isRunning {
+                imageLayer.removeAnimation(forKey: Self.animationKey)
+            }
+        }
+
+        private func setContents(_ image: CGImage?) {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            imageLayer.contents = image
+            CATransaction.commit()
         }
     }
 }
