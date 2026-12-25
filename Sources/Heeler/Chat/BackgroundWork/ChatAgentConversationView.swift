@@ -174,6 +174,10 @@ struct ChatAgentConversationView: View {
                 guard let chat else { throw ChatImagePreviewError.unavailable }
                 return try await chat.readImage(at: path)
             },
+            findImage: { [weak chat] path, earlier in
+                guard let chat else { throw ChatImagePreviewError.unavailable }
+                return try await chat.findImage(path, after: earlier)
+            },
             thumbnails: chat.thumbnails)
     }
 

@@ -26,6 +26,7 @@ struct ChatTimelineActions {
     /// Shown in an expanded tool row whose output was never read.
     var missingOutputText: String = String(localized: "Output is available when connected.")
     var loadImage: ChatImagePreviewController.Loader = { _ in throw ChatImagePreviewError.unavailable }
+    var findImage: ChatImageFinder?
     /// Files preview, also used for staged videos on Hosts without Files browsing.
     var previewFile: (@MainActor (String, String?) -> Void)?
     var offersFiles = false
@@ -525,9 +526,19 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
             actions.previewFile?(path, title)
             return
         }
-        ChatImagePreviewController(
-            path: path, displayTitle: title, placeholder: thumbnail, loadImage: actions.loadImage)
-            .present(from: self)
+        guard ChatImageCandidates.searches(path), let find = actions.findImage else {
+            ChatImagePreviewController(
+                path: path, displayTitle: title, placeholder: thumbnail, loadImage: actions.loadImage)
+                .present(from: self)
+            return
+        }
+        let sheet = UIHostingController(
+            rootView: ChatImageOpenSheet(
+                written: path, title: title, find: find, loadImage: actions.loadImage,
+                thumbnails: actions.thumbnails))
+        sheet.modalPresentationStyle = .pageSheet
+        sheet.sheetPresentationController?.detents = [.large()]
+        present(sheet, animated: true)
     }
 
     // MARK: Updates
