@@ -186,7 +186,7 @@ package final class BlockedCardStore {
     @ObservationIgnored package var readRexRecordEnd: (@MainActor () async -> UInt64?)?
     private enum RexAnswerKey: Hashable {
         case call(String)
-        case recordEnd(UInt64)
+        case recordEnd(UInt64, dialog: String?)
         case beforeConversation
     }
     @ObservationIgnored private var rexRecordEnd: UInt64?
@@ -1790,7 +1790,7 @@ package final class BlockedCardStore {
                 case .call:
                     guard let calls = await readRexRequests(), Self.uniqueRequest(for: current, in: calls) == card.request
                     else { return false }
-                case .recordEnd(let end):
+                case .recordEnd(let end, _):
                     guard let readRexRecordEnd, await readRexRecordEnd() == end else { return false }
                 case .beforeConversation:
                     break
@@ -1820,22 +1820,37 @@ package final class BlockedCardStore {
         return true
     }
 
-    private static func rexKey(request: ChatPendingRequest?, recordEnd: UInt64?, kind: BlockedDialogKind?) -> RexAnswerKey? {
+    private static func rexKey(
+        request: ChatPendingRequest?, recordEnd: UInt64?, dialog: BlockedDialog?
+    ) -> RexAnswerKey? {
         if let id = request?.callID { return .call(id) }
-        if let recordEnd { return .recordEnd(recordEnd) }
-        return kind.map(answeredBeforeConversation.contains) == true ? .beforeConversation : nil
+        guard let dialog else { return nil }
+        if let recordEnd {
+            return .recordEnd(recordEnd, dialog: dialog.kind.isClaudePermission ? dialog.fingerprint.value : nil)
+        }
+        return answeredBeforeConversation.contains(dialog.kind) ? .beforeConversation : nil
     }
 
     private static func rexKey(of card: BlockedCard) -> RexAnswerKey? {
-        rexKey(request: card.request, recordEnd: card.rexRecordEnd, kind: card.dialog.kind)
+        rexKey(request: card.request, recordEnd: card.rexRecordEnd, dialog: card.dialog)
+    }
+
+    private static func onlyRecordEndMoved(from old: RexAnswerKey?, to new: RexAnswerKey?) -> Bool {
+        guard case .recordEnd(_, let old?) = old, case .recordEnd(_, let new?) = new else { return false }
+        return old == new
     }
 
     private static let answeredBeforeConversation: Set<BlockedDialogKind> = [.agyWorkspaceTrust, .piWorkspaceTrust]
 
-    private static let recordedOnceAnswered: Set<BlockedDialogKind> = [.claudeQuestion, .claudeQuestionReview]
+    private static func answersUnderRecordEnd(_ dialog: BlockedDialog) -> Bool {
+        switch dialog.kind {
+        case .claudeQuestion, .claudeQuestionReview: true
+        default: dialog.kind.isClaudePermission && !dialog.subject.isRequestCut
+        }
+    }
 
     private func unrecordedRexEnd(for dialog: BlockedDialog) -> UInt64? {
-        guard readRexRecordEnd != nil, Self.recordedOnceAnswered.contains(dialog.kind),
+        guard readRexRecordEnd != nil, Self.answersUnderRecordEnd(dialog),
               BlockedRequestMatch.requests(answering: dialog, in: pendingRequests).isEmpty else { return nil }
         return rexRecordEnd
     }
@@ -2110,11 +2125,12 @@ package final class BlockedCardStore {
         let fingerprint = observation.result.fingerprint
         let request = observation.result.dialog.flatMap(matchingRequest)
         let recordEnd = observation.result.dialog.flatMap(unrecordedRexEnd)
-        let rexKey = Self.rexKey(request: request, recordEnd: recordEnd, kind: observation.result.dialog?.kind)
+        let rexKey = Self.rexKey(request: request, recordEnd: recordEnd, dialog: observation.result.dialog)
         let changedCall = readRexRequests != nil && displayedRexKey != rexKey
+        let keepsCard = changedCall && Self.onlyRecordEndMoved(from: displayedRexKey, to: rexKey)
         if changedCall {
             displayedRexKey = rexKey
-            degraded = nil
+            if !keepsCard { degraded = nil }
             if progress == .unconfirmed, canAnswerRex(displayedRexKey, in: shownSessionCheck) {
                 progress = .ready
                 unconfirmedFingerprint = nil
@@ -2126,12 +2142,14 @@ package final class BlockedCardStore {
         } else if fingerprint != nil || firstSeen != nil {
             firstSeen = fingerprint.map { ($0, clock.now()) }
             shownSessionCheck = fingerprint == nil ? nil : captureSessionCheck?()
-            dialogGeneration += 1
-            keptDraft = nil
-            if let degraded, fingerprint.map(degraded.fingerprint.matches) != true { self.degraded = nil }
-            if fingerprint != nil {
-                isCollapsed = false
-                closedPromptNotice = nil
+            if !keepsCard {
+                dialogGeneration += 1
+                keptDraft = nil
+                if let degraded, fingerprint.map(degraded.fingerprint.matches) != true { self.degraded = nil }
+                if fingerprint != nil {
+                    isCollapsed = false
+                    closedPromptNotice = nil
+                }
             }
             notice = nil
         }
