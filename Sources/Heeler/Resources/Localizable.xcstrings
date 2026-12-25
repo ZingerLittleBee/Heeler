@@ -15763,6 +15763,52 @@
         }
       }
     },
+    "Blocks automatically in %@" : {
+      "comment" : "Countdown on a permission card: Claude Code refuses the request by itself once it runs out. The argument is a clock time, 1:35.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@後に自動でブロックされます"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 后自动阻止"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 後自動阻擋"
+          }
+        }
+      }
+    },
+    "Blocks automatically in about %@" : {
+      "comment" : "Countdown on a permission card when Claude Code gives only a rough time. The argument is a duration, 2 minutes.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "約%@後に自動でブロックされます"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "约 %@后自动阻止"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "約 %@後自動阻擋"
+          }
+        }
+      }
+    },
     "Board" : {
       "localizations" : {
         "ja" : {

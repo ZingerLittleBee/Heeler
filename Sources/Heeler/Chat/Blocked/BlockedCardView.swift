@@ -73,9 +73,11 @@ private struct BlockedDialogCard: View {
     /// The answer tapped beside the previews, by ordinal, until the
     /// terminal's focus has followed it (`showPreview`).
     @State private var previewChoice: Int?
-    @State private var pinnedChoicesHeight: CGFloat = 0
+    @State private var pinnedHeight: CGFloat = 0
     @FocusState private var isTextFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     init(card: BlockedCard, store: BlockedCardStore, maxHeight: CGFloat, openTerminal: @escaping () -> Void) {
         self.card = card
@@ -120,10 +122,16 @@ private struct BlockedDialogCard: View {
                         } icon: {
                             Image(systemName: "arrow.triangle.branch")
                         }
+                        .labelStyle(BlockedCardLabelStyle())
                         .font(.footnote.weight(.medium))
                         .foregroundStyle(.secondary)
                     }
                     content
+                    ForEach(Array(dialog.subject.permissionReasons.enumerated()), id: \.offset) { @Sendable _, reason in
+                        MainActorContent {
+                            BlockedCardNotice(text: reason)
+                        }
+                    }
                     // A note takes the answers' place: its buttons send
                     // the same answers with it.
                     if !isAddingNote {
@@ -132,10 +140,17 @@ private struct BlockedDialogCard: View {
                 }
                 .disabled(!isReady)
             }
-            if pinsChoices {
-                trustChoices
-                    .disabled(!isReady)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedChoicesHeight = $0 }
+            if pinsBelowText {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let autoBlock = store.autoBlock {
+                        BlockedCountdownRow(deadline: autoBlock)
+                    }
+                    if showsPinnedChoices {
+                        pinnedChoices
+                            .disabled(!isReady)
+                    }
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedHeight = $0 }
             }
             // Below the scrolling part, so a field stays in view over the
             // keyboard it raises.
@@ -171,11 +186,20 @@ private struct BlockedDialogCard: View {
     /// a phone, where the folder and the program's warning fill the card's
     /// share. The text gives up their room, so the card stays as tall.
     private var pinsChoices: Bool {
-        [.claudeWorkspaceTrust, .codexWorkspaceTrust, .agyWorkspaceTrust, .devinWorkspaceTrust, .droidWorkspaceTrust].contains(dialog.kind)
+        if Self.pinnedTrustKinds.contains(dialog.kind) { return true }
+        return dialog.kind.isClaudePermission && dialog.kind != .claudePlan && verticalSizeClass != .compact
+            && !dynamicTypeSize.isAccessibilitySize
     }
 
+    private static let pinnedTrustKinds: Set<BlockedDialogKind> = [
+        .claudeWorkspaceTrust, .codexWorkspaceTrust, .agyWorkspaceTrust, .devinWorkspaceTrust, .droidWorkspaceTrust,
+    ]
+
+    private var showsPinnedChoices: Bool { pinsChoices && !isAddingNote }
+    private var pinsBelowText: Bool { store.autoBlock != nil || showsPinnedChoices }
+
     private var scrollingMaxHeight: CGFloat {
-        pinsChoices ? max(maxHeight - pinnedChoicesHeight - 10, 96) : maxHeight
+        pinsBelowText ? max(maxHeight - pinnedHeight - 10, 96) : maxHeight
     }
 
     /// Esc, named for what it does when no option sends it. While an answer
@@ -218,7 +242,8 @@ private struct BlockedDialogCard: View {
             if let description = card.request?.detail ?? subject.commandDescription {
                 BlockedCardText(description)
             }
-            BlockedCodeBox(text: card.request?.summary ?? subject.command ?? "", isCommand: true)
+            let shown = subject.commandRows.isEmpty ? subject.command ?? "" : subject.commandRows.joined(separator: "\n")
+            BlockedCodeBox(text: card.request?.summary ?? shown, isCommand: true)
         case .codexExec:
             if let reason = subject.reason {
                 BlockedCardText(reason)
@@ -543,24 +568,7 @@ private struct BlockedDialogCard: View {
                 selectionButton(writing: nil)
             }
         } else if !pinsChoices {
-            let buttons = dialog.options.filter { ![.otherText, .next, .chat].contains($0.role) }
-            // The first plain way to allow or go on leads, wherever the
-            // program lists it, and the first decline stands beside it:
-            // the two make the card's decision. A question's answers stand
-            // level, and a choice that saves a rule or switches the mode
-            // never leads.
-            let lead = buttons.first { [.approve, .trust, .submit].contains($0.role) }
-            let decline = lead == nil ? nil : buttons.first { $0.role == .decline }
-            let rest = buttons.filter { $0.ordinal != lead?.ordinal && $0.ordinal != decline?.ordinal }
-            VStack(spacing: 10) {
-                if let lead {
-                    decision(going: [lead], leaving: decline.map { [$0] } ?? [])
-                    moreAnswers(rest)
-                } else {
-                    optionRows(rest, row: answerRow)
-                }
-            }
-            .disabled(dialog.answersHeld)
+            answers
         }
         if let note = dialog.note {
             Text(verbatim: note)
@@ -700,6 +708,36 @@ private struct BlockedDialogCard: View {
                     perform(.choose(ordinal: currentIndex))
                 }
             }
+        }
+    }
+
+    private var answers: some View {
+        let buttons = dialog.options.filter { ![.otherText, .next, .chat].contains($0.role) }
+        // The first plain way to allow or go on leads, wherever the
+        // program lists it, and the first decline stands beside it:
+        // the two make the card's decision. A question's answers stand
+        // level, and a choice that saves a rule or switches the mode
+        // never leads.
+        let lead = buttons.first { [.approve, .trust, .submit].contains($0.role) }
+        let decline = lead == nil ? nil : buttons.first { $0.role == .decline }
+        let rest = buttons.filter { $0.ordinal != lead?.ordinal && $0.ordinal != decline?.ordinal }
+        return VStack(spacing: 10) {
+            if let lead {
+                decision(going: [lead], leaving: decline.map { [$0] } ?? [])
+                moreAnswers(rest)
+            } else {
+                optionRows(rest, row: answerRow)
+            }
+        }
+        .disabled(dialog.answersHeld)
+    }
+
+    @ViewBuilder
+    private var pinnedChoices: some View {
+        if Self.pinnedTrustKinds.contains(dialog.kind) {
+            trustChoices
+        } else {
+            answers
         }
     }
 
@@ -1092,6 +1130,7 @@ private struct BlockedDialogCard: View {
                 isTextFocused = true
             } label: {
                 Label("Add a Note", systemImage: "text.bubble")
+                    .labelStyle(BlockedCardLabelStyle())
                     .frame(minHeight: 44)
                     .contentShape(.rect)
             }
@@ -1190,6 +1229,7 @@ private struct BlockedCollapsedBar: View {
                         icon
                         title
                     }
+                    countdown
                     HStack(spacing: 10) {
                         buttons
                     }
@@ -1200,6 +1240,9 @@ private struct BlockedCollapsedBar: View {
                     icon
                     title
                         .lineLimit(1)
+                    countdown
+                        .lineLimit(1)
+                        .fixedSize()
                     Spacer(minLength: 8)
                     // Only the title gives way on a narrow screen.
                     buttons
@@ -1218,6 +1261,13 @@ private struct BlockedCollapsedBar: View {
     private var title: some View {
         Text(verbatim: dialog?.cardTitle ?? String(localized: "Waiting for Input"))
             .font(.subheadline.weight(.semibold))
+    }
+
+    @ViewBuilder
+    private var countdown: some View {
+        if let autoBlock = store.autoBlock {
+            BlockedCollapsedCountdown(deadline: autoBlock)
+        }
     }
 
     @ViewBuilder
@@ -1364,14 +1414,49 @@ enum BlockedCardStyle {
 /// the title beside it.
 struct BlockedCardSymbol: View {
     let name: String
+
+    var body: some View {
+        BlockedCardSymbolColumn {
+            Image(systemName: name)
+                .font(.body.weight(.medium))
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+struct BlockedCardSymbolColumn<Symbol: View>: View {
+    @ViewBuilder let symbol: Symbol
     @ScaledMetric(relativeTo: .body) private var width: CGFloat = 22
 
     var body: some View {
-        Image(systemName: name)
-            .font(.body.weight(.medium))
-            .foregroundStyle(.secondary)
-            .frame(width: width)
-            .accessibilityHidden(true)
+        symbol.frame(width: width)
+    }
+}
+
+struct BlockedCardLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            BlockedCardSymbolColumn { configuration.icon }
+            configuration.title
+        }
+    }
+}
+
+private struct BlockedCardNotice: View {
+    let text: String
+
+    var body: some View {
+        Label {
+            Text(verbatim: text)
+                .foregroundStyle(.secondary)
+        } icon: {
+            Image(systemName: "exclamationmark.circle")
+                .foregroundStyle(BlockedCardStyle.caution)
+        }
+        .labelStyle(BlockedCardLabelStyle())
+        .font(.footnote)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -1445,16 +1530,8 @@ struct BlockedCardFooter: View {
         if notice != nil || hasControls {
             VStack(alignment: .leading, spacing: 8) {
                 if let notice {
-                    Label {
-                        Text(verbatim: notice)
-                            .foregroundStyle(.secondary)
-                    } icon: {
-                        Image(systemName: "exclamationmark.circle")
-                            .foregroundStyle(BlockedCardStyle.caution)
-                    }
-                    .font(.footnote)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("chat.blocked-card.notice")
+                    BlockedCardNotice(text: notice)
+                        .accessibilityIdentifier("chat.blocked-card.notice")
                 }
                 if hasControls {
                     HStack(spacing: 16) {
@@ -1788,7 +1865,7 @@ struct BlockedCodeBox: View {
     var isCommand = false
 
     var body: some View {
-        ChatTerminalText(text: text, isCommand: isCommand, lineLimit: 6)
+        ChatTerminalText(text: text, isCommand: isCommand, foldedLines: 6)
     }
 }
 
