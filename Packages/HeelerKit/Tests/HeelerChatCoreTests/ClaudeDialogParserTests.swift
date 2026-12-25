@@ -683,7 +683,6 @@ struct ClaudeDialogParserTests {
                 "Run the workflow self-test and exercise the build-finished gate on sample phase files",
                 expectedCommand,
                 "This shell -c script runs rm and could not be checked",
-                "⚠ Claude Code will automatically block this request, to avoid holding up an unattended session",
                 "Do you want to proceed?",
             ])
 

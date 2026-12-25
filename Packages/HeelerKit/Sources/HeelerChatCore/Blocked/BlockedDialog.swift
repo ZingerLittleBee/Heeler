@@ -95,6 +95,13 @@ package enum BlockedDialogKind: String, Sendable, Hashable, CaseIterable {
             .agy
         }
     }
+
+    package var isClaudePermission: Bool {
+        switch self {
+        case .claudeBash, .claudeFileEdit, .claudeFileCreate, .claudeFileRead, .claudeFetch, .claudePlan: true
+        default: false
+        }
+    }
 }
 
 /// What choosing an option does, which sets its button style: the first
@@ -270,6 +277,7 @@ package struct DialogSubject: Sendable, Hashable {
     package var prompt: String?
     /// Codex and Oh My Pi: the `Reason:` text.
     package var reason: String?
+    package var permissionReasons: [String] = []
     /// Codex: the `Environment:` value.
     package var environment: String?
     /// Questions: the question text shown on this page.
@@ -357,6 +365,7 @@ package struct DialogSubject: Sendable, Hashable {
         host: String? = nil,
         prompt: String? = nil,
         reason: String? = nil,
+        permissionReasons: [String] = [],
         environment: String? = nil,
         question: String? = nil,
         escReleasesFocus: Bool = false,
@@ -388,6 +397,7 @@ package struct DialogSubject: Sendable, Hashable {
         self.host = host
         self.prompt = prompt
         self.reason = reason
+        self.permissionReasons = permissionReasons
         self.environment = environment
         self.question = question
         self.escReleasesFocus = escReleasesFocus

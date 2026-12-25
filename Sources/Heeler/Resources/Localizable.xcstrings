@@ -15763,6 +15763,52 @@
         }
       }
     },
+    "Blocks automatically in %@" : {
+      "comment" : "Countdown on a permission card: Claude Code refuses the request by itself once it runs out. The argument is a clock time, 1:35.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@後に自動でブロックされます"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 后自动阻止"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 後自動阻擋"
+          }
+        }
+      }
+    },
+    "Blocks automatically in about %@" : {
+      "comment" : "Countdown on a permission card when Claude Code gives only a rough time. The argument is a duration, 2 minutes.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "約%@後に自動でブロックされます"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "约 %@后自动阻止"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "約 %@後自動阻擋"
+          }
+        }
+      }
+    },
     "Board" : {
       "localizations" : {
         "ja" : {
@@ -53385,6 +53431,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "檔案結尾沒有換行"
+          }
+        }
+      }
+    },
+    "No one answered in time, so Claude Code blocked the request." : {
+      "comment" : "Chat notice when a permission prompt's countdown ran out before anyone answered it",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "時間内に回答がなかったため、Claude Codeがこのリクエストをブロックしました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有人及时回答，Claude Code 已阻止该请求。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有人及時回答，Claude Code 已阻擋該請求。"
           }
         }
       }
