@@ -134,7 +134,7 @@ struct ComposerButtonLayoutTests {
         #expect(layout.left == [.add] && layout.right == [.voice])
         #expect(layout.keys.map(\.id) == [good, duplicate, unique])
         #expect(layout.keys.map(\.names) == [["ctrl+enter"], ["shift+tab"], ["f5"]])
-        #expect(layout.keys[1].label == "Spacey label")
+        #expect(layout.keys[1].label == "Spacey label that is far")
         #expect(layout.isValid)
     }
 
@@ -217,7 +217,7 @@ struct ComposerButtonLayoutTests {
         #expect(!ComposerButtonLayout(left: [], right: [], keys: [key("tab", id: id), key("esc", id: id)]).isValid)
         #expect(!ComposerButtonLayout(left: [], right: [], keys: [key("nope")]).isValid)
         #expect(!ComposerButtonLayout(left: [], right: [], keys: [ComposerKeyButton(keys: [])]).isValid)
-        let longLabel = ComposerKeyButton(label: String(repeating: "x", count: 13), keys: ["tab"])
+        let longLabel = ComposerKeyButton(label: String(repeating: "x", count: 25), keys: ["tab"])
         #expect(!ComposerButtonLayout(left: [], right: [], keys: [longLabel]).isValid)
         let tooMany = (0...ComposerKeyButton.maxCount).map { _ in key("tab") }
         #expect(!ComposerButtonLayout(left: [], right: [], keys: tooMany).isValid)

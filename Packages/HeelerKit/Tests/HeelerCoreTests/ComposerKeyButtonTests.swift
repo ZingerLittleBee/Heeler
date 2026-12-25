@@ -109,15 +109,24 @@ struct ComposerKeyButtonTests {
         #expect(!ComposerKeyButton(keys: []).isValid)
         #expect(!ComposerKeyButton(keys: ["enter", "nope"]).isValid)
         #expect(!ComposerKeyButton(keys: Array(repeating: "tab", count: 9)).isValid)
-        #expect(ComposerKeyButton(label: String(repeating: "x", count: 12), keys: ["tab"]).isValid)
-        #expect(!ComposerKeyButton(label: String(repeating: "x", count: 13), keys: ["tab"]).isValid)
+        #expect(ComposerKeyButton(label: String(repeating: "x", count: 24), keys: ["tab"]).isValid)
+        #expect(!ComposerKeyButton(label: String(repeating: "x", count: 25), keys: ["tab"]).isValid)
     }
 
     @Test func sanitizingTrimsAndCutsTheLabelAndDropsBadKeys() {
         let long = ComposerKeyButton(label: "  " + String(repeating: "y", count: 30) + " ", keys: ["tab"])
-        #expect(long.sanitized?.label == String(repeating: "y", count: 12))
+        #expect(long.sanitized?.label == String(repeating: "y", count: 24))
         #expect(ComposerKeyButton(label: "   ", keys: ["tab"]).sanitized?.label == nil)
         #expect(ComposerKeyButton(keys: ["nope"]).sanitized == nil)
+    }
+
+    @Test func aPresetKeyCanCarryAnyLabelUpToTheLimit() {
+        let renamed = ComposerKeyButton(label: "Change Permission", keys: ["shift+tab"])
+        #expect(renamed.isValid)
+        #expect(renamed.sanitized?.label == "Change Permission")
+        #expect(renamed.displayLabel == "Change Permission")
+        #expect(renamed.accessibilityDescription == "Change Permission, Shift+Tab")
+        #expect(renamed.names == ["shift+tab"])
     }
 
     @Test func aHerdrHostRefusesKeysItHasNoNameFor() {

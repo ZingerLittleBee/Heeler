@@ -23,7 +23,7 @@ package struct ComposerKeyButton: Codable, Hashable, Identifiable, Sendable {
 
     package static let maxCount = 24
     package static let maxChords = 8
-    package static let maxLabelLength = 12
+    package static let maxLabelLength = 24
 
     package var id: UUID
     package var label: String?
