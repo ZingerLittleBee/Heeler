@@ -416,6 +416,7 @@ private struct ClaudeDialogReader {
                     from: nil, String(localized: "The top of the question is off screen."), scan: scan,
                     isQuestion: true)
             }
+            if startsUnderHiddenRule { return readTitled(top: 0, titleRow: 0, firstOption: firstRow) }
             return unrecognized(from: nil, String(localized: "The top of the dialog is off screen."))
         }
         guard let headerRow = (top + 1..<firstRow).first(where: { !rows[$0].isBlank }) else {
@@ -433,16 +434,19 @@ private struct ClaudeDialogReader {
         {
             return readPlan(lowerRule: top, questionRow: headerRow, firstOption: firstRow)
         }
-        let title = Self.title(of: header)
+        return readTitled(top: top, titleRow: headerRow, firstOption: firstRow)
+    }
+
+    // MARK: Kinds
+
+    private func readTitled(top: Int, titleRow: Int, firstOption: Int) -> DialogParseResult {
+        let title = Self.title(of: rows[titleRow])
         guard let kind = Self.permissionTitles[title.text] else {
             guard !title.text.isEmpty else { return unrecognized(from: top, String(localized: "The dialog's title could not be read.")) }
             return unrecognized(from: top, String(localized: "Heeler does not know the dialog \u{201C}\(title.text)\u{201D}."))
         }
-        return readPermission(
-            kind: kind, top: top, titleRow: headerRow, title: title, firstOption: firstRow)
+        return readPermission(kind: kind, top: top, titleRow: titleRow, title: title, firstOption: firstOption)
     }
-
-    // MARK: Kinds
 
     private func readPermission(
         kind: BlockedDialogKind, top: Int, titleRow: Int, title: (text: String, suffix: String?, position: String?),
@@ -997,7 +1001,7 @@ private struct ClaudeDialogReader {
             if sawSessionRule { break }
             // `↑ 3 more lines`, in a color of its own, can sit right over
             // the footer.
-            if footerRows.isEmpty, isMoreLinesRow(rows[index]) {
+            if footerRows.isEmpty, hiddenRowCount(rows[index]) != nil {
                 index += 1
                 continue
             }
@@ -1228,6 +1232,13 @@ private struct ClaudeDialogReader {
         (0..<row).reversed().first { index in
             DialogRowScanner.isRule(rows[index], of: "─", minimumWidth: fullWidth) && (rows[index].indent ?? 0) <= 2
         }
+    }
+
+    private var startsUnderHiddenRule: Bool {
+        guard let accent = block.accent, let lastOption = block.rows.last,
+            let title = rows.first?.visibleRuns.first, title.style.isBold, title.style.foreground == accent
+        else { return false }
+        return rows[(lastOption.rowIndex + 1)...].lazy.compactMap(hiddenRowCount).first == 1
     }
 
     /// The rows between a permission dialog's title and its options, split
@@ -1471,8 +1482,8 @@ private struct ClaudeDialogReader {
         return !visible.isEmpty && visible.allSatisfy { $0.style.foreground == block.inactive }
     }
 
-    private func isMoreLinesRow(_ row: ScreenRow) -> Bool {
-        row.trimmedText.wholeMatch(of: /↑ [0-9]+ more lines?/) != nil
+    private func hiddenRowCount(_ row: ScreenRow) -> Int? {
+        row.trimmedText.wholeMatch(of: /↑ ([0-9]+) more lines?/).flatMap { Int($0.1) }
     }
 
     private func isBoldRow(_ row: ScreenRow) -> Bool {
