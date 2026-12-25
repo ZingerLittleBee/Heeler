@@ -2085,8 +2085,7 @@ package final class ConsoleStore {
     package func keepReplyDraft(_ text: String, for agentID: ConsoleAgent.ID) {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         if let session = composerSessions[agentID] {
-            session.composer.setCommandMode(false)
-            session.composer.recoverUnsentAnswer(text)
+            session.composer.keepReplyDraft(text)
         } else {
             unsentText.text(of: agentID).appendToDraft(text)
         }
