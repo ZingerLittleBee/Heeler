@@ -531,8 +531,18 @@ package final class ConsoleStore {
     /// Composer ownership sits above the detail branch so a failed Host's
     /// missing-Agent placeholder cannot destroy a draft, and
     /// no view's lifetime decides an upload's.
+    private struct PendingReplyDraft {
+        var replies: [String]
+        var baseText: String
+        var baseSelection: NSRange
+        var expectedDraft: String
+    }
+
     @ObservationIgnored private var composerSessions: [
         ConsoleAgent.ID: AgentComposerSession
+    ] = [:]
+    @ObservationIgnored private var pendingReplyDrafts: [
+        ConsoleAgent.ID: PendingReplyDraft
     ] = [:]
     /// The shell tab this app created per Workspace, so Open Terminal
     /// reattaches to it instead of accumulating a new tab per visit.
@@ -953,6 +963,9 @@ package final class ConsoleStore {
         for (id, session) in composerSessions where incoming[id.hostID] == nil {
             session.end()
             composerSessions[id] = nil
+        }
+        for id in Array(pendingReplyDrafts.keys) where incoming[id.hostID] == nil {
+            pendingReplyDrafts[id] = nil
         }
         for (id, store) in chatStores where incoming[id.hostID] != hostStates[id.hostID]?.projection.host {
             shedHiddenChatStore(id, store: store)
@@ -2059,6 +2072,13 @@ package final class ConsoleStore {
             guard let self else { throw TransportError.cancelled }
             return try await self.promptAgent(params, on: hostID)
         }
+        if let pending = pendingReplyDrafts.removeValue(forKey: agent.id) {
+            composer.adoptPendingReply(
+                pending.replies,
+                baseText: pending.baseText,
+                baseSelection: pending.baseSelection,
+                expectedDraft: pending.expectedDraft)
+        }
         composer.offersStopWhileBlocked = catalog.first(where: { $0.id == hostID })?.serverKind == .tmux
         composer.isConnectionAvailable = isHostReadyForInput(hostID)
         composer.isConnectionRecovering = connectionRecoveryTitle(for: hostID) != nil
@@ -2084,10 +2104,27 @@ package final class ConsoleStore {
 
     package func keepReplyDraft(_ text: String, for agentID: ConsoleAgent.ID) {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        if let session = composerSessions[agentID] {
+        if let session = composerSessions[agentID], !hasLeftCore(session.corePin, on: agentID.hostID) {
             session.composer.keepReplyDraft(text)
         } else {
-            unsentText.text(of: agentID).appendToDraft(text)
+            let unsent = unsentText.text(of: agentID)
+            let existing = unsent.drafts()[nil]
+            let existingText = existing?.text ?? ""
+            let existingEnd = NSRange(location: (existingText as NSString).length, length: 0)
+            let existingSelection = existing?.selection ?? existingEnd
+            let previous = pendingReplyDrafts[agentID].flatMap {
+                $0.expectedDraft == existingText ? $0 : nil
+            }
+            let baseText = previous?.baseText ?? existingText
+            let baseSelection = previous?.baseSelection ?? existingSelection
+            let replies = (previous?.replies ?? []) + [text]
+            unsent.appendToDraft(text)
+            let expectedDraft = unsent.drafts()[nil]?.text ?? ""
+            pendingReplyDrafts[agentID] = PendingReplyDraft(
+                replies: replies,
+                baseText: baseText,
+                baseSelection: baseSelection,
+                expectedDraft: expectedDraft)
         }
     }
 
