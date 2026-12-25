@@ -1536,24 +1536,25 @@
         }
       }
     },
-    "%@ has not taken the message yet. Claude Code holds it until it is approved in the terminal, and drops it after 5 minutes." : {
+    "%@ has not taken the message yet. Claude Code holds it until it is approved on that Agent, and drops it after 5 minutes." : {
+      "comment" : "Under the Composer after a Send To message that Claude Code holds for approval. %@ is the receiving Agent's name.",
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ はまだメッセージを受け取っていません。Claude Code はターミナルで承認されるまで保留し、5分後に破棄します。"
+            "value" : "%@ はまだメッセージを受け取っていません。Claude Code はそのエージェントで承認されるまで保留し、5分後に破棄します。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 尚未接收该消息。Claude Code 会保留它，直到在终端中批准，5 分钟后丢弃。"
+            "value" : "%@ 尚未接收该消息。Claude Code 会保留它，直到在该 Agent 中批准，5 分钟后丢弃。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 尚未接收該訊息。Claude Code 會保留它，直到在終端機中核准，5 分鐘後捨棄。"
+            "value" : "%@ 尚未接收該訊息。Claude Code 會保留它，直到在該 Agent 中核准，5 分鐘後捨棄。"
           }
         }
       }
@@ -56976,6 +56977,29 @@
         }
       }
     },
+    "Open Agent" : {
+      "comment" : "Button in the Composer's Send To notice that switches to the Agent holding the message.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントを開く"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 Agent"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟 Agent"
+          }
+        }
+      }
+    },
     "Open Commit %@" : {
       "localizations" : {
         "zh-Hans" : {
@@ -57569,28 +57593,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你建立的或請你審查、尚未關閉的 Pull Request 會顯示在這裡。"
-          }
-        }
-      }
-    },
-    "Open terminal" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ターミナルを開く"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打开终端"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "開啟終端機"
           }
         }
       }

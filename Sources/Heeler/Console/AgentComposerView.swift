@@ -947,9 +947,9 @@ struct AgentComposerView: View {
             case .sent(let name):
                 Label("Sent to \(name)", systemImage: "checkmark.circle")
             case .held(let target):
-                Text("\(target.name) has not taken the message yet. Claude Code holds it until it is approved in the terminal, and drops it after 5 minutes.")
+                Text("\(target.name) has not taken the message yet. Claude Code holds it until it is approved on that Agent, and drops it after 5 minutes.")
                     .fixedSize(horizontal: false, vertical: true)
-                Button("Open terminal") { sendTo?.open(target.id) }
+                Button("Open Agent") { sendTo?.open(target.id) }
                     .buttonStyle(.bordered)
                     .buttonBorderShape(.capsule)
             case .failed(let message):
@@ -1395,7 +1395,7 @@ struct AgentComposerView: View {
     ) async {
         let result = await deliver()
         // Only a message that went out is a new send; a refused one leaves the
-        // notice, which may be the only Open terminal for a held message.
+        // notice, which may be the only Open Agent button for a held message.
         switch result {
         case .deliveredViaPrompt, .deliveredViaAttach, .pressedKey, .submittedViaAttach:
             retireSendToNotice(on: .sentMessage)

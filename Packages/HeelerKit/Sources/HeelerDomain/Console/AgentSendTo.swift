@@ -43,7 +43,7 @@ package enum SendToNoticeEvent: Equatable, Sendable {
 /// A confirmation is read at a glance and a failure needs the person, so only
 /// the first has a short timer. A held message waits on an approval that
 /// Claude Code gives up on after 5 minutes, and its row carries the only
-/// Open terminal button, so it stays until then.
+/// Open Agent button, so it stays until then.
 package enum SendToNoticeLifetime {
     package enum Clearing: Equatable, Sendable {
         /// At once: the person just started something new.
