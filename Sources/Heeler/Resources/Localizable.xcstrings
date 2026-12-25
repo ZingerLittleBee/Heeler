@@ -5273,6 +5273,47 @@
         }
       }
     },
+    "%lld more folders not checked" : {
+      "comment" : "Under an image Chat opened from a short name. Argument: how many folders that could hold a file of the same name were not checked.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld more folder not checked"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld more folders not checked"
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ほかに %lld 個のフォルダが未確認です"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还有 %lld 个文件夹未检查"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還有 %lld 個資料夾未檢查"
+          }
+        }
+      }
+    },
     "%lld more found" : {
       "localizations" : {
         "zh-Hans" : {
@@ -17826,6 +17867,29 @@
         }
       }
     },
+    "Chat looks in the Agent's directory, the Workspace, and the folders this conversation names." : {
+      "comment" : "Footer under the folders Chat looked in for an image.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャットは、エージェントのディレクトリ、ワークスペース、この会話に出てきたフォルダを確認します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对话视图会查找 Agent 的目录、工作区，以及此对话中提到的文件夹。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對話檢視會搜尋 Agent 的目錄、工作區，以及此對話中提到的資料夾。"
+          }
+        }
+      }
+    },
     "Chat needs SFTP on the Host" : {
       "comment" : "Name of a feature that is unavailable, shown under \"This feature is unavailable on the Host\".",
       "localizations" : {
@@ -17845,6 +17909,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "對話需要主機上有 SFTP"
+          }
+        }
+      }
+    },
+    "Chat opens an image by itself when only one file on the Host has its name." : {
+      "comment" : "Footer under the files that share the image name a Chat message wrote.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホスト上にその名前のファイルが 1 つだけのとき、チャットは画像をそのまま開きます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机上只有一个文件使用该名称时，对话视图会直接打开图片。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主機上只有一個檔案使用該名稱時，對話檢視會直接打開圖片。"
           }
         }
       }
@@ -17943,6 +18030,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "再檢查一次"
+          }
+        }
+      }
+    },
+    "Check Now" : {
+      "comment" : "Button under an image Chat opened from a short name: checks the folders not checked yet.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今すぐ確認"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即检查"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即檢查"
           }
         }
       }
@@ -18496,6 +18606,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "檢查中"
+          }
+        }
+      }
+    },
+    "Checking %lld more path…" : {
+      "comment" : "Footer of File Links in the Links sheet while paths seen in the terminal wait for their first check. Argument: how many.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Checking %lld more path…"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Checking %lld more paths…"
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ほかに %lld 個のパスを確認中…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在检查另外 %lld 个路径…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在檢查另外 %lld 個路徑…"
           }
         }
       }
@@ -24910,6 +25061,29 @@
         }
       }
     },
+    "Couldn't Look Everywhere" : {
+      "comment" : "Title when an image a Chat message names was not found and the Host did not answer for some folders.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべての場所を確認できませんでした"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未能查完所有位置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未能查完所有位置"
+          }
+        }
+      }
+    },
     "Couldn't Open Link" : {
       "localizations" : {
         "ja" : {
@@ -24972,6 +25146,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法打開檔案"
+          }
+        }
+      }
+    },
+    "Couldn't Open the Image" : {
+      "comment" : "Title when an image a Chat message names cannot be looked for at all.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画像を開けませんでした"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开图片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法打開圖片"
           }
         }
       }
@@ -33569,6 +33766,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "找到 1 個帳號資料夾"
+          }
+        }
+      }
+    },
+    "Found in %lld Folders" : {
+      "comment" : "Header over the files that share the image name a Chat message wrote. Argument: how many folders hold one, always two or more.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 個のフォルダで見つかりました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 %lld 个文件夹中找到"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 %lld 個資料夾中找到"
           }
         }
       }
@@ -43565,6 +43785,29 @@
         }
       }
     },
+    "Image Not Found" : {
+      "comment" : "Title when no folder a conversation used holds the image a Chat message names.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画像が見つかりません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未找到图片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到圖片"
+          }
+        }
+      }
+    },
     "Image generation" : {
       "localizations" : {
         "ja" : {
@@ -48096,6 +48339,47 @@
         }
       }
     },
+    "Looked in %lld Folders" : {
+      "comment" : "Header over the folders Chat looked in for an image. Argument: how many.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Looked in %lld Folder"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Looked in %lld Folders"
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 個のフォルダを確認しました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已查找 %lld 个文件夹"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已搜尋 %lld 個資料夾"
+          }
+        }
+      }
+    },
     "Looking for machines…" : {
       "localizations" : {
         "ja" : {
@@ -49479,6 +49763,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "更多選項"
+          }
+        }
+      }
+    },
+    "More than one file on the Host matches this image." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホスト上にこの画像と一致するファイルが複数あります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机上有多个文件与此图片匹配。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主機上有多個檔案與此圖片相符。"
+          }
+        }
+      }
+    },
+    "More than one matching image" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一致する画像が複数あります"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有多个匹配的图片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有多個相符的圖片"
           }
         }
       }
@@ -51201,6 +51529,29 @@
         }
       }
     },
+    "No Access" : {
+      "comment" : "Beside a folder the Host does not let Chat look in.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アクセス不可"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无权访问"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無權存取"
+          }
+        }
+      }
+    },
     "No Active Certificate" : {
       "localizations" : {
         "ja" : {
@@ -51424,6 +51775,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此主機上沒有 Agent"
+          }
+        }
+      }
+    },
+    "No Answer" : {
+      "comment" : "Beside a folder the Host did not answer for.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "応答なし"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未响应"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未回應"
           }
         }
       }
@@ -52766,6 +53140,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "沒有欄位"
+          }
+        }
+      }
+    },
+    "No file named “%@” is in the folders this conversation has used." : {
+      "comment" : "Under Image Not Found. Argument: the image name as the message wrote it.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この会話で使ったフォルダに「%@」という名前のファイルはありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此对话用过的文件夹中没有名为“%@”的文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此對話用過的資料夾中沒有名為「%@」的檔案。"
           }
         }
       }
@@ -83508,6 +83905,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "主機未及時接受「停止」，因此未送出。"
+          }
+        }
+      }
+    },
+    "The Host didn't answer for %lld of %lld folders. “%@” may be in one of them." : {
+      "comment" : "Under Couldn't Look Everywhere. Arguments: folders without an answer, folders looked in, the image name as written; the plural follows the second number.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Host didn't answer for %1$lld of %2$#@folders@. “%3$@” may be in one of them."
+          },
+          "substitutions" : {
+            "folders" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg folder"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg folders"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$lld 個中 %1$lld 個のフォルダについて、ホストが応答しませんでした。「%3$@」はそのいずれかにあるかもしれません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$lld 个文件夹中有 %1$lld 个主机未响应。“%3$@”可能在其中。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$lld 個資料夾中有 %1$lld 個主機未回應。「%3$@」可能在其中。"
           }
         }
       }

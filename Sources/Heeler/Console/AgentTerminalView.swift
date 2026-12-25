@@ -673,6 +673,29 @@ struct AgentTerminalView: View {
             },
             onPick: pickFromTerminalOverview)
         .task { composer.open() }
+        .task(id: FilePathCheckKey(paths: attach.scannedFilePaths, directory: agent.directory)) {
+            guard showFiles != nil, !attach.scannedFilePaths.isEmpty else { return }
+            try? await Task.sleep(for: .milliseconds(300))
+            while !Task.isCancelled {
+                await attach.checkFilePaths(
+                    directory: agent.directory,
+                    files: console.chatHostFiles(for: agent.hostID).finishingEachRequest)
+                guard !Task.isCancelled, let delay = attach.nextFilePathRecheckDelay else { break }
+                try? await Task.sleep(for: delay)
+            }
+        }
+        .task(id: attachLinksOrigin) {
+            guard attachLinksOrigin != nil, showFiles != nil, !attach.scannedFilePaths.isEmpty else { return }
+            await attach.checkFilePaths(
+                directory: agent.directory,
+                files: console.chatHostFiles(for: agent.hostID).finishingEachRequest,
+                force: true)
+        }
+    }
+
+    private struct FilePathCheckKey: Equatable {
+        let paths: [String]
+        let directory: String?
     }
 
     private var presentedSurface: some View {
@@ -1472,17 +1495,18 @@ struct AgentTerminalView: View {
             open: { link in openAttachLink(link) },
             copy: { link in UIPasteboard.general.string = link.target },
             previews: { [portPreview] link in portPreview?.accepts(link.url) ?? false },
-            filePaths: offeredFilePaths,
+            files: offeredFiles,
+            uncheckedFiles: showFiles != nil ? attach.uncheckedFilePathCount : 0,
             filePreview: { path in makeFilePreview(path) },
             insertPath: canInsertFilePath ? { path in insertFilePath(path) } : nil)
     }
 
-    private var offeredFilePaths: [String] {
-        showFiles != nil ? attach.attachFilePaths : []
+    private var offeredFiles: [AttachFile] {
+        showFiles != nil ? attach.attachFiles : []
     }
 
     private var linkCount: Int {
-        attach.attachLinks.count + offeredFilePaths.count
+        attach.attachLinks.count + offeredFiles.count
     }
 
     private var canInsertFilePath: Bool {
@@ -2286,7 +2310,8 @@ struct AttachLinksPopover: ViewModifier {
     let copy: (AttachLink) -> Void
     /// Whether a link opens in the Port Preview: a page on the Host itself.
     var previews: (AttachLink) -> Bool = { _ in false }
-    var filePaths: [String] = []
+    var files: [AttachFile] = []
+    var uncheckedFiles = 0
     var filePreview: ((String) -> HostFilePreview)?
     var insertPath: ((String) -> Void)?
 
@@ -2298,7 +2323,7 @@ struct AttachLinksPopover: ViewModifier {
         ) {
             AttachLinksView(
                 links: links, open: open, copy: copy, previews: previews,
-                filePaths: filePaths, filePreview: filePreview, insertPath: insertPath)
+                files: files, uncheckedFiles: uncheckedFiles, filePreview: filePreview, insertPath: insertPath)
                 // Regular width keeps the popover; only compact size classes adapt.
                 .presentationCompactAdaptation(.sheet)
         }
@@ -2310,13 +2335,15 @@ private struct AttachLinksView: View {
     let open: (AttachLink) -> Void
     let copy: (AttachLink) -> Void
     let previews: (AttachLink) -> Bool
-    let filePaths: [String]
+    let files: [AttachFile]
+    let uncheckedFiles: Int
     let filePreview: ((String) -> HostFilePreview)?
     let insertPath: ((String) -> Void)?
 
     @State private var previewedFile: HostFilePreview?
 
     var body: some View {
+        let now = Date.now
         NavigationStack {
             List {
                 if !links.isEmpty {
@@ -2326,10 +2353,22 @@ private struct AttachLinksView: View {
                         }
                     }
                 }
-                if !filePaths.isEmpty {
-                    Section("File Links") {
-                        ForEach(filePaths, id: \.self) { path in
-                            fileRow(path)
+                if !files.isEmpty || uncheckedFiles > 0 {
+                    Section {
+                        ForEach(files) { file in
+                            fileRow(file, now: now)
+                        }
+                    } header: {
+                        Text("File Links")
+                    } footer: {
+                        if uncheckedFiles > 0 {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                Text("Checking \(uncheckedFiles) more path…")
+                            }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("attach.links.checking")
                         }
                     }
                 }
@@ -2352,25 +2391,50 @@ private struct AttachLinksView: View {
         }
     }
 
-    private func fileRow(_ path: String) -> some View {
-        Button {
+    private func fileRow(_ file: AttachFile, now: Date) -> some View {
+        let path = file.path
+        let name = RemoteHostPath.lastComponent(of: path)
+        let folder = Self.folder(of: path, name: name)
+        return Button {
             previewedFile = filePreview?(path)
         } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(wrappingAnywhere: RemoteHostPath.lastComponent(of: path))
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                Text(wrappingAnywhere: path)
-                    .font(.footnote.monospaced())
+            HStack(spacing: 12) {
+                Group {
+                    if file.isDirectory {
+                        Image(systemName: "folder.fill")
+                            .foregroundStyle(.tint)
+                    } else {
+                        Image(systemName: HostFileKind(name: name).symbol)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .font(.title3)
+                .frame(width: 28)
+                .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: name)
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if let folder {
+                        Text(verbatim: folder)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.head)
+                    }
+                }
+                Spacer(minLength: 8)
+                HostFileRecency(modified: file.modified, now: now)
+                    .font(.footnote)
                     .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .fixedSize()
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(RemoteHostPath.lastComponent(of: path))
+        .accessibilityLabel(name)
         .accessibilityValue(path)
         .accessibilityHint(Text("Opens in a preview"))
         .accessibilityAction(named: "Copy Path") {
@@ -2383,28 +2447,51 @@ private struct AttachLinksView: View {
         }
     }
 
+    private static func folder(of path: String, name: String) -> String? {
+        guard path.hasSuffix(name) else { return nil }
+        var folder = Substring(path.dropLast(name.count))
+        while folder.count > 1, let last = folder.last, last == "/" || last == "\\" { folder.removeLast() }
+        return folder.isEmpty || folder == "." ? nil : String(folder)
+    }
+
     private func linkRow(_ link: AttachLink) -> some View {
-        Button {
+        let opensPreview = previews(link)
+        return Button {
             open(link)
         } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(wrappingAnywhere: link.host)
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                Text(wrappingAnywhere: link.target)
-                    .font(.footnote.monospaced())
+            HStack(spacing: 12) {
+                Image(systemName: "link")
+                    .font(.title3)
                     .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: 28)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: link.host)
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text(verbatim: link.target)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                Spacer(minLength: 8)
+                if !opensPreview {
+                    Image(systemName: "arrow.up.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(link.host)
         .accessibilityValue(link.target)
         .accessibilityHint(
-            previews(link) ? Text("Opens in a preview") : Text("Opens in your default browser"))
+            opensPreview ? Text("Opens in a preview") : Text("Opens in your default browser"))
         .accessibilityAction(named: "Copy Link") {
             copy(link)
         }
@@ -2413,12 +2500,6 @@ private struct AttachLinksView: View {
                 copy(link)
             }
         }
-    }
-}
-
-private extension Text {
-    init(wrappingAnywhere string: String) {
-        self = Text(string.map(String.init).joined(separator: "\u{200B}")).accessibilityLabel(string)
     }
 }
 

@@ -2529,6 +2529,7 @@ package final class ConsoleStore {
         let store = AgentChatStore(
             agentID: agent.id, agent: rawAgent, program: program, source: source,
             timing: chatTiming, now: chatNow)
+        store.workspaceRoot = agent.checkoutPath
         let agentID = agent.id
         store.blocked.unsentAnswers = unsentText.text(of: agentID)
         store.blocked.onRecoverUnsentAnswer = { [weak self] text in
