@@ -437,6 +437,7 @@
 		DD27F0225C28822FD088E38F /* ChatSwarmTaskList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A364932AEE19AC78AA4C168 /* ChatSwarmTaskList.swift */; };
 		DDE54585C36C1BBC0BD561DC /* RexTerminalInputLiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 761D997909AC2A06E266F0EA /* RexTerminalInputLiveTests.swift */; };
 		DE020395E7459D508F0CC401 /* NotificationSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDC98A5038CD109556BE903F /* NotificationSettingsView.swift */; };
+		DF33BD932AB18FD58D28C569 /* ChatImagePreviewZoomTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEA45AC74BBA087070835A36 /* ChatImagePreviewZoomTests.swift */; };
 		DF88C6F619C253A98F0EC3F6 /* NotificationDisclosureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5416AE7B7A89E2987620E65E /* NotificationDisclosureView.swift */; };
 		DFB9F3DD64996FFAF4E519EC /* pairing-code-v1.json in Resources */ = {isa = PBXBuildFile; fileRef = F9EF9F515ABC98C4B0B483C0 /* pairing-code-v1.json */; };
 		E154DBF5F4766423BF567E52 /* ChatSwarmTaskRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = F45E8E84FB8128E310509445 /* ChatSwarmTaskRow.swift */; };
@@ -1045,6 +1046,7 @@
 		FD07C01D7AE3C97B04EB273D /* ChatSwarmNarratorPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatSwarmNarratorPage.swift; sourceTree = "<group>"; };
 		FDC98A5038CD109556BE903F /* NotificationSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationSettingsView.swift; sourceTree = "<group>"; };
 		FDDEF16E06B7DD163A682168 /* ShellWord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellWord.swift; sourceTree = "<group>"; };
+		FEA45AC74BBA087070835A36 /* ChatImagePreviewZoomTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatImagePreviewZoomTests.swift; sourceTree = "<group>"; };
 		FF040C59DE303388318514C2 /* LocalSSHTestEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalSSHTestEnvironment.swift; sourceTree = "<group>"; };
 		FF2636E054EB44C6D3731431 /* resume-conversation.mp4 */ = {isa = PBXFileReference; path = "resume-conversation.mp4"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -1170,6 +1172,7 @@
 				E9F961651EBA7FE1BEE00647 /* AppModelActivityDriverTests.swift */,
 				8C5A562F5A01AE08691B8479 /* AttachTerminalStoreTests.swift */,
 				82758F9BDAA54EE7A79E8780 /* ChatFixtures */,
+				FEA45AC74BBA087070835A36 /* ChatImagePreviewZoomTests.swift */,
 				741669F713FEC7982B6C9CC6 /* ComposerLiveVoiceRecorderTests.swift */,
 				7FCA00B5F2A05A599D74FCCE /* DeviceKeyStoreTests.swift */,
 				15105F7C3583B7CA352E654B /* HeelerTestsCoreExport.swift */,
@@ -2771,6 +2774,7 @@
 				BBE73034832207FBB58318D4 /* CancellablePhaseGate.swift in Sources */,
 				F522ECA4B8CB274566711D33 /* ChangesManualSleeper.swift in Sources */,
 				47C00121C1AE14FA3F261854 /* ChatFixture.swift in Sources */,
+				DF33BD932AB18FD58D28C569 /* ChatImagePreviewZoomTests.swift in Sources */,
 				AAC25C693363F1A293DA3EA1 /* CodexRolloutBuilder.swift in Sources */,
 				7A81333EE49F80664EF980BE /* ComposerLiveVoiceRecorderTests.swift in Sources */,
 				A31760A02791D680E25AC528 /* DeviceKeyCertificateFixtures.swift in Sources */,
