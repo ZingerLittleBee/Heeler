@@ -3344,6 +3344,147 @@ struct ConsoleStoreTests {
         try await directClose.value
     }
 
+    @Test func openingStashedAgentDuringUndoWindowCancelsItsPendingStashClose() async throws {
+        let stashes = StashStore(defaults: InMemoryUserDefaults())
+        let working = AgentInfo(
+            agentStatus: .working, focused: false, paneID: "w1:p3", revision: 1, tabID: "w1:t3",
+            terminalID: "term-3", workspaceID: "w1", agent: "claude", agentSession: nil, cwd: "/home/dev/proj")
+        let secondUUID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        let rig = try await DeferredCloseRig.start(
+            agents: [
+                Self.claudeAgentInfo(paneID: "w1:p1", tabID: "w1:t1", session: Self.reportedSessionUUID),
+                Self.claudeAgentInfo(paneID: "w1:p2", tabID: "w1:t2", session: secondUUID, terminalID: "term-2"),
+                working,
+            ],
+            tabs: [
+                Self.tabInfo("w1:t1", number: 1, paneCount: 1), Self.tabInfo("w1:t2", number: 2, paneCount: 1),
+                Self.tabInfo("w1:t3", number: 3, paneCount: 1),
+            ],
+            stashes: stashes)
+        defer { rig.store.setHosts([]) }
+        let first = try #require(rig.store.agents.first { $0.agent.paneID == "w1:p1" })
+        let second = try #require(rig.store.agents.first { $0.agent.paneID == "w1:p2" })
+
+        let plan = await rig.store.stashPlan(for: rig.store.agents)
+        rig.store.beginStash(plan, title: "Proj")
+        #expect(rig.store.pendingStash?.closes.count == 2)
+
+        rig.store.cancelDeferredClose(ifMatching: first.id)
+        #expect(rig.store.pendingStash?.closes.map(\.agent.id) == [second.id])
+        #expect(rig.store.pendingStash?.stayingCount == 2)
+        #expect(rig.store.agents.contains { $0.id == first.id })
+
+        rig.store.cancelDeferredClose(ifMatching: second.id)
+        #expect(rig.store.pendingStash == nil)
+        #expect(rig.store.agents.count == 3)
+        #expect(stashes.count == 0)
+    }
+
+    @Test func stashRefreshesLiveSessionBeforeCommit() async throws {
+        let stashes = StashStore(defaults: InMemoryUserDefaults())
+        let working = AgentInfo(
+            agentStatus: .working, focused: false, paneID: "w1:p2", revision: 1, tabID: "w1:t2",
+            terminalID: "term-2", workspaceID: "w1", agent: "claude", agentSession: nil, cwd: "/home/dev/proj")
+        let rig = try await DeferredCloseRig.start(
+            agents: [
+                Self.claudeAgentInfo(paneID: "w1:p1", tabID: "w1:t1", session: Self.reportedSessionUUID),
+                working,
+            ],
+            tabs: [
+                Self.tabInfo("w1:t1", number: 1, paneCount: 1), Self.tabInfo("w1:t2", number: 2, paneCount: 1),
+            ],
+            stashes: stashes)
+        defer { rig.store.setHosts([]) }
+
+        let plan = await rig.store.stashPlan(for: rig.store.agents)
+        rig.store.beginStash(plan, title: "Proj")
+
+        let rotatedUUID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+        let snapshotsBefore = await rig.transport.snapshotFetchCount
+        await rig.transport.setSnapshot(
+            SessionSnapshot(
+                agents: [
+                    Self.claudeAgentInfo(paneID: "w1:p1", tabID: "w1:t1", session: rotatedUUID),
+                    working,
+                ],
+                layouts: [], panes: [], protocolVersion: 17,
+                tabs: [
+                    Self.tabInfo("w1:t1", number: 1, paneCount: 1), Self.tabInfo("w1:t2", number: 2, paneCount: 1),
+                ],
+                version: "0.7.5-fake",
+                workspaces: [
+                    WorkspaceInfo(
+                        activeTabID: "w1:t1", agentStatus: .idle, focused: true, label: "Proj",
+                        number: 1, paneCount: 2, tabCount: 2, workspaceID: "w1", worktree: nil),
+                ]))
+        _ = await rig.transport.emit(.agentStatusChanged(paneID: "w1:p1", status: .idle))
+        try await waitUntil("rotated session snapshot lands") {
+            await rig.transport.snapshotFetchCount > snapshotsBefore
+        }
+        try await Task.sleep(for: .milliseconds(50))
+
+        rig.store.commitPendingStashNow()
+        let saved = try #require(stashes.stashes(on: HostMachine.Connection(.fixture())).first)
+        #expect(saved.agents.map(\.sessionID) == [rotatedUUID])
+    }
+
+    @Test func failedStashCloseRemovesUnclosedAgentFromStashStore() async throws {
+        let stashes = StashStore(defaults: InMemoryUserDefaults())
+        let working = AgentInfo(
+            agentStatus: .working, focused: false, paneID: "w1:p2", revision: 1, tabID: "w1:t2",
+            terminalID: "term-2", workspaceID: "w1", agent: "claude", agentSession: nil, cwd: "/home/dev/proj")
+        let rig = try await DeferredCloseRig.start(
+            agents: [
+                Self.claudeAgentInfo(paneID: "w1:p1", tabID: "w1:t1", session: Self.reportedSessionUUID),
+                working,
+            ],
+            tabs: [
+                Self.tabInfo("w1:t1", number: 1, paneCount: 1), Self.tabInfo("w1:t2", number: 2, paneCount: 1),
+            ],
+            stashes: stashes)
+        defer { rig.store.setHosts([]) }
+
+        let plan = await rig.store.stashPlan(for: rig.store.agents)
+        rig.store.beginStash(plan, title: "Proj")
+        await rig.transport.setCloseFailure(.timedOut)
+        rig.store.commitPendingStashNow()
+
+        try await waitUntil("failed close removes unclosed entry from stash store") {
+            stashes.count == 0 && rig.store.agents.count == 2
+        }
+    }
+
+    @Test func pendingStashEvictsAgentWhoseStatusBecomesUnknown() async throws {
+        let stashes = StashStore(defaults: InMemoryUserDefaults())
+        let working = AgentInfo(
+            agentStatus: .working, focused: false, paneID: "w1:p2", revision: 1, tabID: "w1:t2",
+            terminalID: "term-2", workspaceID: "w1", agent: "claude", agentSession: nil, cwd: "/home/dev/proj")
+        let rig = try await DeferredCloseRig.start(
+            agents: [
+                Self.claudeAgentInfo(paneID: "w1:p1", tabID: "w1:t1", session: Self.reportedSessionUUID),
+                working,
+            ],
+            tabs: [
+                Self.tabInfo("w1:t1", number: 1, paneCount: 1), Self.tabInfo("w1:t2", number: 2, paneCount: 1),
+            ],
+            stashes: stashes)
+        defer { rig.store.setHosts([]) }
+
+        let plan = await rig.store.stashPlan(for: rig.store.agents)
+        rig.store.beginStash(plan, title: "Proj")
+        #expect(rig.store.pendingStash?.closes.count == 1)
+
+        _ = await rig.transport.emit(.agentStatusChanged(paneID: "w1:p1", status: .unknown))
+        try await waitUntil("pendingStash clears when its agent status becomes unknown") {
+            rig.store.pendingStash == nil && rig.store.agents.count == 2
+        }
+        #expect(stashes.count == 0)
+
+        rig.store.beginStash(plan, title: "Proj")
+        #expect(rig.store.pendingStash == nil)
+        #expect(stashes.count == 0)
+    }
+
     private static func claudeAgentInfo(
         paneID: String, tabID: String, session: String?, terminalID: String = "term-1"
     ) -> AgentInfo {

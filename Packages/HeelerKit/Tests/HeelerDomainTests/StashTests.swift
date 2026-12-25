@@ -186,4 +186,12 @@ struct StashTests {
         #expect(
             ConsoleStore.accountDirectory(fromTranscriptRoot: "/home/dev/.opencode", for: .opencode) == nil)
     }
+
+    @Test func isDefaultAccountDirectoryMatchesExactHomeAndKeepsCustomNestedAccount() {
+        #expect(ConsoleStore.isDefaultAccountDirectory("/home/dev/.claude", for: .claude, hostHome: "/home/dev"))
+        #expect(ConsoleStore.isDefaultAccountDirectory("~/.claude", for: .claude, hostHome: "/home/dev"))
+        #expect(!ConsoleStore.isDefaultAccountDirectory("/home/dev/work/.claude", for: .claude, hostHome: "/home/dev"))
+        #expect(ConsoleStore.isDefaultAccountDirectory("/home/dev/.pi/agent", for: .pi, hostHome: "/home/dev/"))
+        #expect(!ConsoleStore.isDefaultAccountDirectory("/home/dev/work/.pi/agent", for: .pi, hostHome: "/home/dev"))
+    }
 }

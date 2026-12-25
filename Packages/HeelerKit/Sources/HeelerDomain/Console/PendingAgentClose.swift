@@ -6,6 +6,7 @@ package struct PendingAgentClose: Identifiable, Equatable, Sendable {
     package let agent: ConsoleAgent
     package let title: String
     package let hostConnection: HostMachine.Connection?
+    package let stashID: UUID?
     package var conversationIDs: [ResumableConversation.ID]
     package var isMarkedDone: Bool
 
@@ -25,6 +26,7 @@ package struct PendingAgentClose: Identifiable, Equatable, Sendable {
         agent: ConsoleAgent,
         title: String,
         hostConnection: HostMachine.Connection?,
+        stashID: UUID? = nil,
         conversationIDs: [ResumableConversation.ID],
         isMarkedDone: Bool = false
     ) {
@@ -32,6 +34,7 @@ package struct PendingAgentClose: Identifiable, Equatable, Sendable {
         self.agent = agent
         self.title = title
         self.hostConnection = hostConnection
+        self.stashID = stashID
         self.conversationIDs = conversationIDs
         self.isMarkedDone = isMarkedDone
     }

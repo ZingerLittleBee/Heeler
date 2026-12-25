@@ -76,6 +76,7 @@ package struct HostRuntimeState {
     package var workspaces: [ConsoleWorkspace]?
     package var workspaceFallbackDirectories: [String: String]?
     package var platform: HostPlatform?
+    package var homeDirectory: String?
     package var desktopAppNaming: HerdrAppNaming?
     package var coreKernel: String?
     package var core: String?
