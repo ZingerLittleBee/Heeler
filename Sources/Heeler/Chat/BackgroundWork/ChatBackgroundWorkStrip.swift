@@ -669,14 +669,16 @@ struct ChatBackgroundWorkSpinningArc: View, Equatable {
                     .stroke(style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                     .rotationEffect(.degrees(-45))
             } else {
-                SpinningArcLayerView(
-                    lineWidth: lineWidth,
-                    strokeColor: ink,
-                    startAngle: 0,
-                    trimFraction: 0.28,
-                    period: 1.1,
-                    isSpinning: scenePhase == .active && isSidebarListShown)
-                    .frame(width: size + lineWidth, height: size + lineWidth)
+                Color.clear.overlay {
+                    SpinningArcLayerView(
+                        lineWidth: lineWidth,
+                        strokeColor: ink,
+                        startAngle: 0,
+                        trimFraction: 0.28,
+                        period: 1.1,
+                        isSpinning: scenePhase == .active && isSidebarListShown)
+                        .frame(width: size + lineWidth, height: size + lineWidth)
+                }
             }
         }
         .frame(width: size, height: size)

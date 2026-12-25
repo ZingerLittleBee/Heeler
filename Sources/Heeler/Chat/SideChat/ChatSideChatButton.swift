@@ -94,14 +94,18 @@ struct ChatSideChatSpinner: View {
                 .rotationEffect(.degrees(-30))
                 .frame(width: diameter, height: diameter)
         } else {
-            SpinningArcLayerView(
-                lineWidth: lineWidth,
-                strokeColor: AgentStatusPalette.yellowInk,
-                startAngle: 0.08 * 2 * .pi,
-                trimFraction: 0.70,
-                period: 1.1,
-                isSpinning: scenePhase == .active && isSidebarListShown)
-                .frame(width: diameter + lineWidth, height: diameter + lineWidth)
+            Color.clear
+                .frame(width: diameter, height: diameter)
+                .overlay {
+                    SpinningArcLayerView(
+                        lineWidth: lineWidth,
+                        strokeColor: AgentStatusPalette.yellowInk,
+                        startAngle: 0.08 * 2 * .pi,
+                        trimFraction: 0.70,
+                        period: 1.1,
+                        isSpinning: scenePhase == .active && isSidebarListShown)
+                        .frame(width: diameter + lineWidth, height: diameter + lineWidth)
+                }
         }
     }
 }

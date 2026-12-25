@@ -246,10 +246,12 @@ struct SolvingOrbView: View {
             if reduceMotion {
                 frame(renderer, at: 0.6)
             } else if size <= 16 {
-                SolvingOrbLayerView(
-                    key: SolvingOrbFrames.Key(
-                        size: size, isDark: colorScheme == .dark, scale: displayScale),
-                    isAnimating: !reduceMotion && scenePhase == .active && isSidebarListShown)
+                Color.clear.overlay {
+                    SolvingOrbLayerView(
+                        key: SolvingOrbFrames.Key(
+                            size: size, isDark: colorScheme == .dark, scale: displayScale),
+                        isAnimating: !reduceMotion && scenePhase == .active && isSidebarListShown)
+                }
             } else {
                 // Holds its last frame while off screen or not in the
                 // foreground, so a hidden orb costs nothing.
