@@ -302,17 +302,26 @@ private struct SolvingOrbFrames: @unchecked Sendable {
     init(key: Key) {
         let renderer = SolvingOrbRenderer(size: Double(key.size))
         let duration = SolvingOrbRenderer.cycleDuration / renderer.preset.speed
+        let count = Int((duration * Double(Self.frameRate)).rounded())
         self.duration = duration
         self.images = Self.render(
-            renderer, key: key, count: Int((duration * Double(Self.frameRate)).rounded()))
+            renderer, key: key,
+            times: (0..<count).map { Double($0) / Double(count) * SolvingOrbRenderer.cycleDuration })
+    }
+
+    static func still(key: Key, at mediaTime: CFTimeInterval) -> CGImage? {
+        let renderer = SolvingOrbRenderer(size: Double(key.size))
+        let time = (mediaTime * renderer.preset.speed)
+            .truncatingRemainder(dividingBy: SolvingOrbRenderer.cycleDuration)
+        return render(renderer, key: key, times: [time]).first
     }
 
     private static func render(
-        _ renderer: SolvingOrbRenderer, key: Key, count: Int
+        _ renderer: SolvingOrbRenderer, key: Key, times: [Double]
     ) -> [CGImage] {
         let pixels = Int((key.size * key.scale).rounded(.up))
         let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-        guard count > 0, pixels > 0,
+        guard !times.isEmpty, pixels > 0,
             let context = CGContext(
                 data: nil,
                 width: pixels,
@@ -328,10 +337,9 @@ private struct SolvingOrbFrames: @unchecked Sendable {
         let canvas = CGRect(
             x: 0, y: 0, width: CGFloat(pixels) / key.scale, height: CGFloat(pixels) / key.scale)
         var images: [CGImage] = []
-        images.reserveCapacity(count)
-        for index in 0..<count {
+        images.reserveCapacity(times.count)
+        for time in times {
             context.clear(canvas)
-            let time = Double(index) / Double(count) * SolvingOrbRenderer.cycleDuration
             for dot in renderer.dots(at: time) {
                 let ink = min(1, max(0, dot.white))
                 let gray = CGFloat(key.isDark ? 1 - ink : ink)
@@ -474,7 +482,8 @@ private struct SolvingOrbLayerView: UIViewRepresentable {
                 if isRunning {
                     imageLayer.removeAnimation(forKey: Self.animationKey)
                 }
-                setContents(nil)
+                let isLoading = self.frames == nil && window != nil
+                setContents(isLoading ? SolvingOrbFrames.still(key: key, at: CACurrentMediaTime()) : nil)
                 return
             }
             let shouldAnimate =
