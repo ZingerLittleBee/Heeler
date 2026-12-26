@@ -7,7 +7,6 @@ import {
   buildActivityState,
   eligibleStatusMap,
   hasNewlyBlocked,
-  parsePinnedPaneIds,
   sameStatusMap,
 } from "../src/activity-state.js";
 

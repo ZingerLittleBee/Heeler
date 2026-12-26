@@ -18,8 +18,6 @@ suite("createApnsSigner", () => {
   const nowMs = 1_753_305_600_000;
   /** @type {{teamId: string, keyId: string, p8: string}} */
   let config;
-  /** @type {CryptoKey} */
-  let publicKey;
 
   before(async () => {
     const pair = await crypto.subtle.generateKey(
@@ -27,7 +25,6 @@ suite("createApnsSigner", () => {
       true,
       ["sign", "verify"],
     );
-    publicKey = pair.publicKey;
     const der = await crypto.subtle.exportKey("pkcs8", pair.privateKey);
     config = { teamId: "TEAM123456", keyId: "KEY1234567", p8: derToPem(der) };
   });
