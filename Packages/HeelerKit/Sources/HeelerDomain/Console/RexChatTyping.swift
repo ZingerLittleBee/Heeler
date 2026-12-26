@@ -91,6 +91,7 @@ package final class RexChatTyping: CheckedChatTyping {
     private weak var projection: RexConsoleProjection?
     private let corePin: TerminalCorePin
     private var screenHolder: RexAgentHolder?
+    private var lastReading: RexChatScreen.Reading?
     private var holderChangedAtLastRead = false
     private var cachedKittyFlags: CachedKittyKeyboardFlags?
 
@@ -188,8 +189,9 @@ package final class RexChatTyping: CheckedChatTyping {
         do {
             let requests = try await projection.blockRequests(at: address, keepingTo: corePin)
             async let holderRead = RexAgentHolder.read(on: requests)
-            async let screenRead = RexChatScreen.read(on: requests)
+            async let screenRead = RexChatScreen.read(on: requests, reusing: lastReading)
             let (rawHolder, reading) = try await (holderRead, screenRead)
+            lastReading = reading
             let holder: RexAgentHolder?
             if case .holds(let current) = rawHolder {
                 holder = current

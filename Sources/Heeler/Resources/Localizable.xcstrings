@@ -1536,28 +1536,6 @@
         }
       }
     },
-    "%@ has not taken the message yet. Claude Code holds it until it is approved in the terminal, and drops it after 5 minutes." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ はまだメッセージを受け取っていません。Claude Code はターミナルで承認されるまで保留し、5分後に破棄します。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 尚未接收该消息。Claude Code 会保留它，直到在终端中批准，5 分钟后丢弃。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 尚未接收該訊息。Claude Code 會保留它，直到在終端機中核准，5 分鐘後捨棄。"
-          }
-        }
-      }
-    },
     "%@ hasn't reported a status." : {
       "comment" : "%@ is a program name",
       "localizations" : {
@@ -12767,6 +12745,28 @@
         }
       }
     },
+    "Answer its question first" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先に質問に回答してください"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先回答它的问题"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先回答它的問題"
+          }
+        }
+      }
+    },
     "Answer this dialog in the Agent terminal." : {
       "localizations" : {
         "ja" : {
@@ -13555,6 +13555,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "核准"
+          }
+        }
+      }
+    },
+    "Approve on %@ within 5 min" : {
+      "comment" : "Above the message field: Claude Code holds the message until it is approved on that Agent",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "5 分以内に %@ で承認してください"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在 5 分钟内到 %@ 中批准"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請在 5 分鐘內到 %@ 中核准"
           }
         }
       }
@@ -15715,6 +15738,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "待處理（%lld）"
+          }
+        }
+      }
+    },
+    "Blocked by Claude" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claudeがブロック"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已被 Claude 阻止"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已被 Claude 阻擋"
           }
         }
       }
@@ -19378,6 +19423,28 @@
         }
       }
     },
+    "Chooses another Agent" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "別のエージェントを選びます"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择其他 Agent"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇其他 Agent"
+          }
+        }
+      }
+    },
     "Claude Code" : {
       "localizations" : {
         "ja" : {
@@ -19939,6 +20006,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "清除篩選條件"
+          }
+        }
+      }
+    },
+    "Clear Search" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "検索をクリア"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除搜索内容"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除搜尋內容"
           }
         }
       }
@@ -51473,28 +51562,6 @@
         }
       }
     },
-    "Next message goes to %@" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "次のメッセージは %@ に送られます"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "下一条消息将发送给 %@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "下一則訊息將傳送給 %@"
-          }
-        }
-      }
-    },
     "Next try in %@" : {
       "localizations" : {
         "zh-Hans" : {
@@ -51660,6 +51727,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "尚無 Agent 活動"
+          }
+        }
+      }
+    },
+    "No Agent matches “%@”" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」に一致するエージェントはありません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有匹配“%@”的 Agent"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有符合「%@」的 Agent"
           }
         }
       }
@@ -53458,24 +53547,24 @@
         }
       }
     },
-    "No other Agents on this Host" : {
+    "No other Agents on %@" : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このホストに他のエージェントはありません"
+            "value" : "%@ に他のエージェントはありません"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此主机上没有其他智能体"
+            "value" : "%@ 上没有其他 Agent"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此主機上沒有其他代理"
+            "value" : "%@ 上沒有其他 Agent"
           }
         }
       }
@@ -55055,6 +55144,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未執行"
+          }
+        }
+      }
+    },
+    "Not sent to %@" : {
+      "comment" : "Above the message field: a message to another Agent did not go",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ に送信できませんでした"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未发送给 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未傳送給 %@"
           }
         }
       }
@@ -57045,6 +57157,29 @@
         }
       }
     },
+    "Open Agent" : {
+      "comment" : "Button in the Composer's Send To notice that switches to the Agent holding the message.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントを開く"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 Agent"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟 Agent"
+          }
+        }
+      }
+    },
     "Open Commit %@" : {
       "localizations" : {
         "zh-Hans" : {
@@ -57638,28 +57773,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你建立的或請你審查、尚未關閉的 Pull Request 會顯示在這裡。"
-          }
-        }
-      }
-    },
-    "Open terminal" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ターミナルを開く"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打开终端"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "開啟終端機"
           }
         }
       }
@@ -71325,6 +71438,46 @@
         }
       }
     },
+    "Search %lld Agents on %@" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Search %1$lld Agent on %2$@"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Search %1$lld Agents on %2$@"
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@ のエージェント %1$lld 個を検索"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索 %2$@ 上的 %1$lld 个 Agent"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋 %2$@ 上的 %1$lld 個 Agent"
+          }
+        }
+      }
+    },
     "Search Agents" : {
       "localizations" : {
         "ja" : {
@@ -71978,6 +72131,28 @@
         }
       }
     },
+    "Send Next Message To" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "次のメッセージの送信先"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下一条消息发送给"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下一則訊息傳送給"
+          }
+        }
+      }
+    },
     "Send Recordings" : {
       "localizations" : {
         "ja" : {
@@ -72261,6 +72436,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "送出這段內容會讓 %@ 結束。若要結束，請開啟終端機。"
+          }
+        }
+      }
+    },
+    "Sending to %@" : {
+      "comment" : "Above the message field while a message goes to another Agent",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ に送信中"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在发送给 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在傳送給 %@"
           }
         }
       }
@@ -80545,24 +80743,24 @@
         }
       }
     },
-    "That Agent is not taking messages. Open it and try again." : {
+    "That Agent is not taking messages." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "そのエージェントはメッセージを受け付けていません。開いてもう一度お試しください。"
+            "value" : "そのエージェントはメッセージを受け付けていません。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "该智能体未接收消息。请打开它后重试。"
+            "value" : "该 Agent 目前不接收消息。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "該代理未接收訊息。請開啟後重試。"
+            "value" : "該 Agent 目前不接收訊息。"
           }
         }
       }

@@ -164,6 +164,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
     package private(set) var lastChatSend: ChatSend?
     package private(set) var isCheckingSendToAgent = false
     package var recipient: Recipient?
+    package private(set) var mentions: [ComposerMention] = []
     package private(set) var draft = "" {
         didSet {
             if draft != oldValue {
@@ -412,6 +413,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
         for (owner, kept) in unsent.drafts() {
             let end = NSRange(location: (kept.text as NSString).length, length: 0)
             let selection = Self.clamped(kept.selection ?? end, to: kept.text)
+            for mention in kept.mentions ?? [] { remember(mention) }
             if let owner {
                 parkedDrafts[owner] = .init(text: kept.text, selection: selection, attachments: [])
             } else {
@@ -425,17 +427,22 @@ package final class AgentComposerStore: ComposerDraftOperations {
         guard let unsent else { return }
         var drafts: [String?: UnsentTextStore.Kept] = [:]
         for (owner, parked) in parkedDrafts {
-            drafts[owner] = .init(text: parked.text, selection: parked.selection)
+            drafts[owner] = kept(parked.text, selection: parked.selection)
         }
         if let stashedDraft {
-            drafts[draftOwner] = .init(text: stashedDraft.text, selection: stashedDraft.selection)
+            drafts[draftOwner] = kept(stashedDraft.text, selection: stashedDraft.selection)
         } else if isCommandMode {
             let chat = savedChatDraft ?? (text: "", selection: NSRange(location: 0, length: 0))
-            drafts[draftOwner] = .init(text: chat.text, selection: chat.selection)
+            drafts[draftOwner] = kept(chat.text, selection: chat.selection)
         } else {
-            drafts[draftOwner] = .init(text: draft, selection: draftSelection)
+            drafts[draftOwner] = kept(draft, selection: draftSelection)
         }
         unsent.keepDrafts(drafts)
+    }
+
+    private func kept(_ text: String, selection: NSRange) -> UnsentTextStore.Kept {
+        let present = mentions.present(in: text)
+        return .init(text: text, selection: selection, mentions: present.isEmpty ? nil : present)
     }
 
     /// The shell-readiness wait in `HeelerSSHTransport.startAgentAwaitingShell`
@@ -511,7 +518,11 @@ package final class AgentComposerStore: ComposerDraftOperations {
     /// The text Send delivers: typed prose plus any ready staged image paths.
     package var composedDraft: String {
         if isCommandMode { return draft }
-        return Self.composePrompt(draft: draft, imagePaths: readyImagePaths)
+        return Self.composePrompt(draft: deliveredDraft, imagePaths: readyImagePaths)
+    }
+
+    package var deliveredDraft: String {
+        isCommandMode ? draft : mentions.expanded(in: draft)
     }
 
     package static func composePrompt(draft: String, imagePaths: [String]) -> String {
@@ -1000,6 +1011,17 @@ package final class AgentComposerStore: ComposerDraftOperations {
         draft.removeLast(token.count)
         draft.append(text)
         draftSelection = NSRange(location: (draft as NSString).length, length: 0)
+    }
+
+    package func mention(_ mention: ComposerMention, replacing token: String) {
+        guard !token.isEmpty, draft.hasSuffix(token) else { return }
+        remember(mention)
+        replaceTrailingToken(token, with: mention.token + " ")
+    }
+
+    private func remember(_ mention: ComposerMention) {
+        mentions.removeAll { $0.label == mention.label }
+        mentions.append(mention)
     }
 
     package func open() {
