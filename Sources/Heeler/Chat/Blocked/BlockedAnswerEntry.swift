@@ -38,9 +38,17 @@ struct BlockedAnswerEntry: View {
         ComposerCardAnswerRow(layout: buttonLayout, offersVoice: offersVoice && voiceInput != nil)
     }
 
-    private var showsRecorder: Bool { voiceInput != nil && offersVoice && voice.showsRecorder }
+    private var streamsWords: Bool {
+        guard voiceInput != nil, offersVoice, voice.streams else { return false }
+        switch voice.phase {
+        case .starting, .recording, .transcribing: return true
+        case .idle, .downloadingModel, .failed: return false
+        }
+    }
+
+    private var showsRecorder: Bool { voiceInput != nil && offersVoice && voice.showsRecorder && !streamsWords }
     private var showsFailure: Bool { !showsRecorder && voice.failure != nil }
-    private var showsBar: Bool { voiceInput != nil && voice.isBusy && !voice.showsRecorder }
+    private var showsBar: Bool { voiceInput != nil && voice.isBusy && !showsRecorder }
 
     var body: some View {
         let _ = bindVoice()
@@ -115,10 +123,28 @@ struct BlockedAnswerEntry: View {
         }
     }
 
+    @ViewBuilder
     private var field: some View {
-        BlockedTextField(
-            placeholder: placeholder, text: $text, isFocused: isFocused, keyboardType: keyboardType)
-            .disabled(isHeld)
+        if streamsWords {
+            HStack(alignment: .center, spacing: 10) {
+                Image(systemName: "pencil")
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                ComposerLiveVoiceText(
+                    draft: text, selection: NSRange(location: NSNotFound, length: 0), heard: voice.heard,
+                    placeholder: String(localized: "Start speaking"), showsCaret: voice.isRecording,
+                    fillsHeight: true)
+            }
+            .padding(.horizontal, BlockedCardStyle.rowInset)
+            .padding(.vertical, 4)
+            .frame(minHeight: 46)
+            .fixedSize(horizontal: false, vertical: true)
+            .background(ThemeVeil.control, in: BlockedCardStyle.shape)
+        } else {
+            BlockedTextField(
+                placeholder: placeholder, text: $text, isFocused: isFocused, keyboardType: keyboardType)
+                .disabled(isHeld)
+        }
     }
 
     @ViewBuilder
@@ -134,17 +160,29 @@ struct BlockedAnswerEntry: View {
         }
     }
 
+    private func sendIsDisabled(_ send: Control) -> Bool {
+        if streamsWords {
+            return isHeld || !send.isEnabled || !voice.isRecording || (voice.heard.text.isEmpty && !hasText)
+        }
+        return isHeld || !send.isEnabled || !hasText || voice.blocksSend
+    }
+
     @ViewBuilder
     private func sendButton(fillsWidth: Bool) -> some View {
         if let send {
-            Button(action: send.action) {
+            Button(action: sendAction(send)) {
                 Text(verbatim: send.title)
                     .frame(maxWidth: fillsWidth ? .infinity : nil)
             }
                 .buttonStyle(BlockedButtonStyle())
-                .disabled(isHeld || !send.isEnabled || !hasText || voice.blocksSend)
+                .disabled(sendIsDisabled(send))
                 .accessibilityIdentifier("blocked.answer.send")
         }
+    }
+
+    private func sendAction(_ send: Control) -> () -> Void {
+        guard streamsWords, let voiceInput else { return send.action }
+        return { answerVoice.sendVoice(using: voiceInput) }
     }
 
     private func recorder(_ voiceInput: VoiceInputSession) -> some View {

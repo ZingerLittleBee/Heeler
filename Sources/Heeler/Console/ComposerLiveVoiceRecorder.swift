@@ -195,20 +195,70 @@ struct ComposerLiveVoiceRecorder: View {
     }
 }
 
-private struct ComposerLiveVoiceText: View {
+struct ComposerLiveVoiceText: View {
     let draft: String
     let selection: NSRange
     let heard: VoiceHeard
     /// Shown only when there is neither draft nor heard text.
     let placeholder: String?
     let showsCaret: Bool
+    var fillsHeight = false
     @State private var peakHeight: CGFloat = 0
+    @State private var boxHeight: CGFloat = 0
     @State private var contentHeight: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    init(
+        draft: String, selection: NSRange, heard: VoiceHeard, placeholder: String?, showsCaret: Bool,
+        fillsHeight: Bool = false
+    ) {
+        self.draft = draft
+        self.selection = selection
+        self.heard = heard
+        self.placeholder = placeholder
+        self.showsCaret = showsCaret
+        self.fillsHeight = fillsHeight
+    }
 
     private static let maximumLines: CGFloat = 3
 
     var body: some View {
+        if fillsHeight {
+            fillingBody
+        } else {
+            growingBody
+        }
+    }
+
+    private var fillingBody: some View {
+        let _ = dynamicTypeSize
+        let metrics = AgentComposerUITextView.typographyMetrics(for: .current)
+        let lineHeight = metrics.bodyFont.lineHeight
+        let verticalInset = AgentComposerUITextView.verticalTextInset(isMonospaced: false, traits: .current)
+        return Color.clear
+            .frame(minHeight: lineHeight, maxHeight: .infinity)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { boxHeight = $0 }
+            .overlay(alignment: .bottomLeading) {
+                content
+                    .font(.body)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+            }
+            .clipped()
+            .mask {
+                LinearGradient(
+                    stops: [
+                        .init(color: contentHeight > boxHeight ? .clear : .black, location: 0),
+                        .init(color: .black, location: contentHeight > boxHeight ? 0.35 : 0),
+                    ],
+                    startPoint: .top, endPoint: .bottom)
+            }
+            .padding(.top, verticalInset)
+            .accessibilityElement(children: .combine)
+    }
+
+    private var growingBody: some View {
         let _ = dynamicTypeSize
         let metrics = AgentComposerUITextView.typographyMetrics(for: .current)
         let lineHeight = metrics.bodyFont.lineHeight
@@ -216,7 +266,7 @@ private struct ComposerLiveVoiceText: View {
         let verticalInset = AgentComposerUITextView.verticalTextInset(isMonospaced: false, traits: .current)
         let textHeight = max(lineHeight, peakHeight)
         let containerHeight = max(metrics.bodySingleLineHeight, textHeight + verticalInset * 2)
-        content
+        return content
             .font(.body)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)

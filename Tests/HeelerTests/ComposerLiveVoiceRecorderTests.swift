@@ -103,4 +103,46 @@ struct ComposerLiveVoiceRecorderTests {
         textView.updateVisuallyHidden(false)
         #expect(textView.selectedRange == NSRange(location: 32, length: 0))
     }
+
+    private static let shortWords = VoiceHeard(settled: "Please keep the ", revising: "header")
+    private static let longWords = VoiceHeard(
+        settled: String(repeating: "Please keep the invoice header taller and make the table rows compact. ", count: 6),
+        revising: "then")
+
+    private func liveWordsHeight(of heard: VoiceHeard, fillsHeight: Bool, inBoxOf height: CGFloat) async -> CGFloat {
+        let host = UIHostingController(
+            rootView: ComposerLiveVoiceText(
+                draft: "", selection: NSRange(location: NSNotFound, length: 0), heard: heard,
+                placeholder: nil, showsCaret: false, fillsHeight: fillsHeight))
+        host.safeAreaRegions = []
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 640))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        host.view.layoutIfNeeded()
+        try? await Task.sleep(for: .milliseconds(400))
+        host.view.layoutIfNeeded()
+        return host.sizeThatFits(in: CGSize(width: 320, height: height)).height
+    }
+
+    @Test func liveWordsBoxKeepsItsHeightAsWordsArrive() async {
+        let box: CGFloat = 90
+        let empty = await liveWordsHeight(of: VoiceHeard(), fillsHeight: true, inBoxOf: box)
+        let few = await liveWordsHeight(of: Self.shortWords, fillsHeight: true, inBoxOf: box)
+        let many = await liveWordsHeight(of: Self.longWords, fillsHeight: true, inBoxOf: box)
+        #expect(empty == box)
+        #expect(few == box)
+        #expect(many == box)
+    }
+
+    @Test func longWordsStayInsideTheBoxAndScroll() async {
+        let box: CGFloat = 40
+        let many = await liveWordsHeight(of: Self.longWords, fillsHeight: true, inBoxOf: box)
+        #expect(many <= box)
+    }
+
+    @Test func theSideChatRecorderStillGrowsToItsPeak() async {
+        let empty = await liveWordsHeight(of: VoiceHeard(), fillsHeight: false, inBoxOf: 90)
+        let many = await liveWordsHeight(of: Self.longWords, fillsHeight: false, inBoxOf: 90)
+        #expect(many > empty)
+    }
 }
