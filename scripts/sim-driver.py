@@ -19,6 +19,8 @@ COMMANDS = """commands for send (points; SpringBoard-rooted unless noted):
   type TEXT | typefile PATH   type into the focused field
   tapb LABEL | tapt LABEL     tap a button | any element by label or identifier, logged at its center
   waittap LABEL X Y           tap X Y once button LABEL exists and is enabled (15 s cap)
+  wait SECONDS LABEL          go on as soon as any element has this label or identifier, fail after SECONDS
+  gone SECONDS LABEL          go on as soon as no element has it, fail after SECONDS
   dump                        write the app's accessibility tree to DIR/dump.txt
   home | lock | activate | land | port | sleep SECONDS   lock presses the side button: locks, or wakes the Lock Screen
 
