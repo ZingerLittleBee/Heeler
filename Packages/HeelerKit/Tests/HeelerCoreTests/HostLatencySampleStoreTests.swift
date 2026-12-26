@@ -47,6 +47,28 @@ struct HostLatencySampleStoreTests {
         #expect(store.snapshot().map(\.link) == [.direct, .overlay, .jumpHost, .unknown])
     }
 
+    @Test func recordsTimeoutsApartFromTheLatencySummary() {
+        let store = HostLatencySampleStore()
+        let direct = HostRoute(address: "a", jumpHost: nil)
+        let overlay = HostRoute(address: "b", jumpHost: nil, overlayNetworkID: UUID())
+        let routes = [direct, overlay]
+        store.record(.milliseconds(40), routeID: direct.id, routes: routes)
+        store.record(.milliseconds(15_000), routeID: direct.id, routes: routes, timedOut: true)
+        store.record(.milliseconds(30_000), routeID: overlay.id, routes: routes, timedOut: true)
+
+        #expect(store.snapshot().map(\.timedOut) == [nil, true, true])
+        #expect(store.snapshot().map(\.link) == [.direct, .direct, .overlay])
+        #expect(
+            HostLatencySummary.summarize(store.snapshot()) == [
+                HostLatencySummary(
+                    link: .direct, appState: .launch, count: 1, medianMilliseconds: 40,
+                    p95Milliseconds: 40, maxMilliseconds: 40, timedOutCount: 1),
+                HostLatencySummary(
+                    link: .overlay, appState: .launch, count: 0, medianMilliseconds: 0,
+                    p95Milliseconds: 0, maxMilliseconds: 0, timedOutCount: 1),
+            ])
+    }
+
     @Test func keepsTheNewestSamplesAndSummarizesThem() {
         let clock = Clock()
         let store = HostLatencySampleStore(capacity: 20, now: { clock.now })

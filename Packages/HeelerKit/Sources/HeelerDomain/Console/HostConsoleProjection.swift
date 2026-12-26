@@ -32,7 +32,9 @@ package final class HostConsoleProjection: ConsoleHostProjection {
     /// The catalog route the current connection reached, mirrored from
     /// `EventsSession.currentRouteID` exactly as `latency` is.
     package private(set) var routeID: UUID?
-    package private(set) var syncError: String?
+    package var syncError: String? {
+        largeReplyStalls >= Self.largeReplyStallsBeforeHint ? Self.largeReplyHint : snapshotError
+    }
     package let leakedEnvironmentNames: Set<String> = []
     package private(set) var transportGeneration: UInt64 = 0
     package private(set) var sidebarRevision: UInt64 = 0
@@ -87,6 +89,21 @@ package final class HostConsoleProjection: ConsoleHostProjection {
     }
 
     private static let eventResyncDebounce: Duration = .milliseconds(200)
+    package static let largeReplyStallsBeforeHint = 2
+    package nonisolated static var largeReplyHint: String {
+        String(localized: "The Host answers small requests but not large ones. A VPN or tunnel on the path may be dropping large packets (MTU).")
+    }
+    private struct WatchedConnection {
+        let generation: UInt64
+        let connectedAt: ContinuousClock.Instant
+        var endedAt: ContinuousClock.Instant? = nil
+        var replyArrived = false
+    }
+
+    private var snapshotError: String?
+    private var largeReplyStalls = 0
+    private var watchedConnection: WatchedConnection?
+    private let stalledConnectionLifetime: Duration
     private let snapshotRetryDelay: Duration
     private let onLatencyChange: (@MainActor @Sendable () -> Void)?
     private let onChange: @MainActor @Sendable () -> Void
@@ -124,12 +141,14 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         host: Host,
         session: EventsSession,
         snapshotRetryDelay: Duration,
+        stalledConnectionLifetime: Duration = SSHTransportSettings.defaultRequestTimeout,
         onLatencyChange: (@MainActor @Sendable () -> Void)? = nil,
         onChange: @escaping @MainActor @Sendable () -> Void
     ) {
         self.host = host
         self.session = session
         self.snapshotRetryDelay = snapshotRetryDelay
+        self.stalledConnectionLifetime = stalledConnectionLifetime
         self.onLatencyChange = onLatencyChange
         self.onChange = onChange
     }
@@ -263,6 +282,7 @@ package final class HostConsoleProjection: ConsoleHostProjection {
     /// yet been asked to publish the status that clears its own copy.
     private func beginNewActivation() {
         status = .connecting
+        resetLargeReplyStalls()
         latency = nil
         routeID = nil
         invalidateSnapshot()
@@ -1129,10 +1149,20 @@ package final class HostConsoleProjection: ConsoleHostProjection {
             switch status {
             case .failed(let failure):
                 standingFailure = failure
-            case .connected, .reconnecting:
+                resetLargeReplyStalls()
+            case .connected:
                 standingFailure = nil
+                watchConnection(session.currentTransportGeneration)
+            case .reconnecting(let attempt, _, _):
+                standingFailure = nil
+                if attempt > 1 {
+                    resetLargeReplyStalls()
+                } else if var watched = watchedConnection, watched.endedAt == nil {
+                    watched.endedAt = ContinuousClock.now
+                    watchedConnection = watched
+                }
             case .connecting, .suspended, .ended:
-                break
+                resetLargeReplyStalls()
             }
             if status == .connected {
                 // Subscription acknowledgement precedes this signal, including
@@ -1221,20 +1251,27 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         let statusRevisionBeforeSnapshot = statusChangeRevision
         let paneRevisionBeforeSnapshot = paneChangeRevision
         let transportGenerationBeforeSnapshot = session.currentTransportGeneration
+        let routeIDBeforeSnapshot = routeID
+        let started = ContinuousClock.now
         do {
             let read = PerfTrace.beginInterval("host.snapshot", "host=\(host.name)")
             let snapshot = try await session.withTransport { transport in
                 try await transport.sessionSnapshot()
             }
             PerfTrace.endInterval(read)
+            let syncErrorBeforeReply = syncError
+            noteLargeReply()
             guard
                 !hasEnded,
                 status == .connected,
                 snapshotEpoch == epochBeforeSnapshot
-            else { return }
+            else {
+                if syncError != syncErrorBeforeReply { publish() }
+                return
+            }
             resyncRetryTask?.cancel()
             resyncRetryTask = nil
-            syncError = nil
+            snapshotError = nil
             // A replacement during this request reschedules through its
             // `.connected`, so the older generation here cannot reopen input.
             snapshotTransportGeneration = transportGenerationBeforeSnapshot
@@ -1248,15 +1285,62 @@ package final class HostConsoleProjection: ConsoleHostProjection {
             let session = session
             Task { await session.redialIfHostHomeMoved() }
         } catch {
+            guard !hasEnded else { return }
+            let syncErrorBefore = syncError
+            if error as? TransportError == .timedOut {
+                HostLatencySampleStore.shared.record(
+                    started.duration(to: .now),
+                    routeID: session.currentRouteID ?? routeIDBeforeSnapshot,
+                    routes: host.routes,
+                    timedOut: true)
+            } else if Self.replyArrived(despite: error) {
+                noteLargeReply()
+            }
             guard
-                !hasEnded,
                 status == .connected,
                 snapshotEpoch == epochBeforeSnapshot
-            else { return }
-            syncError = Self.snapshotErrorMessage(error)
+            else {
+                if syncError != syncErrorBefore { publish() }
+                return
+            }
+            snapshotError = Self.snapshotErrorMessage(error)
             publish()
             scheduleSnapshotRetry()
         }
+    }
+
+    private static func replyArrived(despite error: any Error) -> Bool {
+        switch error {
+        case is HerdrAPIError, is DecodingError, TransportError.malformedResponse(_):
+            true
+        default:
+            false
+        }
+    }
+
+    private func watchConnection(_ generation: UInt64) {
+        let now = ContinuousClock.now
+        if let watched = watchedConnection {
+            guard watched.generation != generation else {
+                watchedConnection?.endedAt = nil
+                return
+            }
+            let lifetime = watched.connectedAt.duration(to: watched.endedAt ?? now)
+            if !watched.replyArrived, lifetime >= stalledConnectionLifetime {
+                largeReplyStalls += 1
+            }
+        }
+        watchedConnection = WatchedConnection(generation: generation, connectedAt: now)
+    }
+
+    private func noteLargeReply() {
+        largeReplyStalls = 0
+        watchedConnection?.replyArrived = true
+    }
+
+    private func resetLargeReplyStalls() {
+        largeReplyStalls = 0
+        watchedConnection = nil
     }
 
     private func scheduleSnapshotRetry() {
@@ -1283,7 +1367,7 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         resyncDebounceTask = nil
         resyncRetryTask?.cancel()
         resyncRetryTask = nil
-        syncError = nil
+        snapshotError = nil
         latestStatusChanges.removeAll(keepingCapacity: true)
         latestPaneChanges.removeAll(keepingCapacity: true)
         terminalsByPane.removeAll(keepingCapacity: true)

@@ -396,6 +396,12 @@ struct HostMachineDetailView: View {
                     // one line.
                     .lineLimit(2)
             }
+            if let detail = state?.detail {
+                Text(detail)
+                    .font(.footnote)
+                    .foregroundStyle(Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

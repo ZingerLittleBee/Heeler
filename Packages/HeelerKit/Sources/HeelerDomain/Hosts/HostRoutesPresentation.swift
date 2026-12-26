@@ -222,6 +222,7 @@ package struct HostRoutesPresentation: Equatable {
 /// state, never the connection's, which is the Host's (ADR 0058).
 package struct HostServerStateLine: Equatable {
     package let text: String?
+    package let detail: String?
     /// The Server stopped Heeler: red.
     package let isProblem: Bool
 
@@ -231,6 +232,7 @@ package struct HostServerStateLine: Equatable {
         syncIssue: String? = nil, usesHerdrEndpoint: Bool = false
     ) {
         let seen = found?.stateLine
+        detail = status == .connected ? syncIssue : nil
         switch status {
         case .connected:
             if syncIssue != nil {
