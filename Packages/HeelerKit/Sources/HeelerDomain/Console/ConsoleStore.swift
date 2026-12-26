@@ -684,6 +684,7 @@ package final class ConsoleStore {
     package let cachedChats: ConsoleChatCache
     @ObservationIgnored private var chatPrefetchTasks: [Host.ID: Task<Void, Never>] = [:]
     @ObservationIgnored private var chatPrefetchActiveAgent: [Host.ID: ConsoleAgent.ID] = [:]
+    @ObservationIgnored private var chatPrefetchesWithoutPlugin: Set<Host.ID> = []
     @ObservationIgnored private var claudeTaskRoots: [Host.ID: ClaudeTaskRoots] = [:]
     @ObservationIgnored private var chatPrefetched: [ConsoleAgent.ID: String] = [:]
     /// Prefetches that found no conversation yet, by the key they ran for.
@@ -2853,6 +2854,9 @@ package final class ConsoleStore {
             },
             accountDirectories: { [weak self] kind in
                 guard let self else { throw TransportError.cancelled }
+                if let agentID, await self.isBackgroundPrefetchRead(for: agentID, on: hostID) {
+                    return try await self.prefetchAccountDirectories(for: kind, on: hostID)
+                }
                 return try await self.cachedAccountDirectories(for: kind, on: hostID)
             },
             retrySFTP: { [weak self] in
@@ -2912,6 +2916,7 @@ package final class ConsoleStore {
         }
         accountDirectoriesCache = accountDirectoriesCache.filter { $0.key.hostID != hostID }
         accountDirectoriesInFlight = accountDirectoriesInFlight.filter { $0.key.hostID != hostID }
+        chatPrefetchesWithoutPlugin.remove(hostID)
     }
 
     private func cachedAccountDirectories(
@@ -2952,6 +2957,18 @@ package final class ConsoleStore {
             accountDirectoriesCache[key] = (directories, ContinuousClock.now)
         }
         return directories
+    }
+
+    private func prefetchAccountDirectories(
+        for kind: SupportedAgentKind, on hostID: Host.ID
+    ) async throws -> [String] {
+        if chatPrefetchesWithoutPlugin.contains(hostID) { throw NotificationRegistrationError.pluginNotInstalled }
+        do {
+            return try await cachedAccountDirectories(for: kind, on: hostID)
+        } catch NotificationRegistrationError.pluginNotInstalled {
+            if !Task.isCancelled { chatPrefetchesWithoutPlugin.insert(hostID) }
+            throw NotificationRegistrationError.pluginNotInstalled
+        }
     }
 
     package func hasVisibleChat(on hostID: Host.ID) -> Bool {
@@ -6599,6 +6616,7 @@ package final class ConsoleStore {
                 return lhs.agent.paneID < rhs.agent.paneID
             }
             guard !candidates.isEmpty else { continue }
+            chatPrefetchesWithoutPlugin.remove(host.id)
             chatPrefetchTasks[host.id] = Task { [weak self, weak projection] in
                 guard let self, let projection else { return }
                 var needsRetry = false
