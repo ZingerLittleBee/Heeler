@@ -10,9 +10,10 @@ import Layout from '../layouts/Layout.astro';
 import '../styles/substrate/index.css';
 import '../styles/landing.css';
 
-const title = 'Herdr on iPhone & iPad: Heeler for Herdr TUI and Herdr Core';
+const title = 'Herdr on iOS (iPhone & iPad): Heeler for Herdr TUI & Core';
 const description =
-  'Use Herdr TUI and Herdr desktop (Herdr Core) on iPhone and iPad with Heeler, a free app: every Agent, live terminals, Chat, and notifications over SSH.';
+  'Use Herdr TUI and Herdr desktop (Herdr Core) on iPhone and iPad with Heeler, a free iOS app: every Agent, live terminals, Chat, and notifications over SSH.';
+const homeUrl = new URL('/', Astro.site).href;
 const canonical = new URL('/herdr', Astro.site).href;
 const guide = (slug: string) => `${links.docs}${slug}`;
 const herdrMobile = 'https://herdr.dev/mobile/';
@@ -48,6 +49,13 @@ const structuredData = {
       inLanguage: 'en',
       isPartOf: { '@id': `${Astro.site}#website` },
       about: { '@id': `${Astro.site}#app` },
+    },
+    {
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Home', item: homeUrl },
+        { '@type': 'ListItem', position: 2, name: 'Herdr', item: canonical },
+      ],
     },
   ],
 };

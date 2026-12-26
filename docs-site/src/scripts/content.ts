@@ -28,7 +28,7 @@ const closeIcon = `<svg xmlns="${svgNamespace}" viewBox="0 0 24 24" fill="none" 
 const copyCodeSelector = '[data-copy-code]';
 /** Guide heading buttons (data-copy-anchor) and MDX <Heading> buttons alike. */
 const copyAnchorSelector = '.prose :is(h1, h2, h3, h4, h5, h6)[id] > button';
-const screenshotSelector = '.prose a[href^="/images/"]';
+const screenshotSelector = '.prose a';
 const statusSelector = '[data-copy-status]';
 
 function isZhPage(): boolean {
@@ -187,7 +187,7 @@ function onClick(event: MouseEvent): void {
     return;
   }
   const link = target.closest<HTMLAnchorElement>(screenshotSelector);
-  const image = link?.querySelector('img');
+  const image = link && link.origin === location.origin && link.pathname.split('/')[1] === 'images' ? link.querySelector('img') : null;
   if (!link || !image) return;
   // Runs in the capture phase, so Astro's router sees defaultPrevented and
   // does not navigate to the image.
