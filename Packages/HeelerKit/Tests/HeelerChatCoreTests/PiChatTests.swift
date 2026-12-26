@@ -1560,6 +1560,165 @@ struct PiChatTests {
         #expect(PreSendGate.check(screen, program: .pi, activity: .idle) != .send)
     }
 
+    @Test(arguments: [
+        "pi-43-reporter-idle-empty-120",
+        "pi-44-reporter-idle-empty-62",
+        "pi-59-powerline-idle-empty-120",
+        "pi-62-ccui-idle-empty-120",
+        "pi-65-ccext-idle-empty-120",
+        "pi-66-ccext-idle-empty-62",
+        "pi-72-statusline-idle-empty-120",
+        "pi-75-lookpack-idle-empty-120",
+    ])
+    func piPluginEmptyEditorIsEmptyAndSends(stem: String) throws {
+        let screen = try ScreenFixture.screen(stem)
+        #expect(InputBoxStateDetector.detect(screen, program: .pi) == .empty(placeholder: nil))
+        #expect(PreSendGate.check(screen, program: .pi, activity: .idle) == .send)
+    }
+
+    @Test(arguments: [
+        "pi-52-reporter-working-empty-120",
+        "pi-53-reporter-working-empty-62",
+        "pi-56-reporter-queued-empty-120",
+        "pi-61-powerline-working-empty-120",
+        "pi-64-ccui-working-empty-120",
+        "pi-69-ccext-working-empty-120",
+        "pi-74-statusline-working-empty-62",
+        "pi-77-lookpack-working-empty-120",
+    ])
+    func piPluginWorkingEmptyEditorIsEmptyAndSteers(stem: String) throws {
+        let screen = try ScreenFixture.screen(stem)
+        #expect(InputBoxStateDetector.detect(screen, program: .pi) == .empty(placeholder: nil))
+        #expect(PreSendGate.check(screen, program: .pi, activity: .working) == .send)
+    }
+
+    @Test(arguments: [
+        ("pi-45-reporter-draft-120", "fix the build"),
+        ("pi-46-reporter-draft-62", "fix the build"),
+        ("pi-47-reporter-quote-draft-120", "> note this"),
+        ("pi-48-reporter-quote-draft-62", "> note this"),
+        ("pi-60-powerline-quote-draft-120", "> note this"),
+        ("pi-63-ccui-quote-draft-120", "> note this"),
+        ("pi-67-ccext-quote-draft-120", "> note this"),
+        ("pi-73-statusline-quote-draft-120", "> note this"),
+        ("pi-76-lookpack-quote-draft-120", "> note this"),
+        ("pi-78-stock-quote-draft-120", "> note this"),
+        ("pi-49-reporter-gt-only-120", ">"),
+        ("pi-68-ccext-gt-only-120", ">"),
+        ("pi-79-stock-gt-only-120", ">"),
+        ("pi-50-reporter-multiline-draft-120", "line one\nline two\nline three"),
+        ("pi-54-reporter-working-draft-120", "more words"),
+        ("pi-55-reporter-working-quote-draft-120", "> quoted"),
+        ("pi-70-ccext-working-quote-draft-120", "> quoted"),
+    ])
+    func piPluginDraftsKeepTheirTextAndHoldTheSend(stem: String, draft: String) throws {
+        let screen = try ScreenFixture.screen(stem)
+        #expect(InputBoxStateDetector.detect(screen, program: .pi) == .text(draft))
+        #expect(PreSendGate.check(screen, program: .pi, activity: .idle) != .send)
+    }
+
+    @Test func piPluginShellDraftIsShellMode() throws {
+        let screen = try ScreenFixture.screen("pi-51-reporter-shell-draft-120")
+        #expect(InputBoxStateDetector.detect(screen, program: .pi) == .shellMode("!ls"))
+    }
+
+    @Test(arguments: ["pi-57-reporter-slash-popup-120", "pi-71-ccext-slash-popup-120"])
+    func piPluginSlashPopupIsOverlay(stem: String) throws {
+        let screen = try ScreenFixture.screen(stem)
+        switch InputBoxStateDetector.detect(screen, program: .pi) {
+        case .overlay(let row): #expect(row.hasPrefix("→ "))
+        default: Issue.record("\(stem) did not read as an overlay")
+        }
+        #expect(PreSendGate.check(screen, program: .pi, activity: .idle) != .send)
+    }
+
+    @Test(arguments: [
+        "pi-58-reporter-model-overlay-120", "pi-80-vim-idle-empty-120", "pi-81-opentui-idle-empty-120",
+        "pi-82-slate-idle-empty-120", "pi-83-zentui-idle-empty-120", "pi-84-powerline-bash-mode-empty-120",
+    ])
+    func piLayoutsTheDetectorDoesNotReadStayHeld(stem: String) throws {
+        let screen = try ScreenFixture.screen(stem)
+        #expect(!InputBoxStateDetector.detect(screen, program: .pi).isSendable)
+        #expect(PreSendGate.check(screen, program: .pi, activity: .idle) != .send)
+    }
+
+    @Test func piPromptMarkerIsChromeOnlyWhenItIsOneStyledCellFollowedByADifferentlyStyledGap() {
+        let rule = String(repeating: "─", count: 40)
+        let status = "\u{1B}[38;5;244m Mock | 14k/1.0M (1.4%) AC\u{1B}[39m"
+        let marker = "\u{1B}[38;2;200;200;200m>\u{1B}[39m"
+        let styledGt = "\u{1B}[38;2;200;200;200m> \u{1B}[39m"
+        let cursor = "\u{1B}[7m \u{1B}[0m"
+        let padding = String(repeating: " ", count: 20)
+        func detect(_ editor: String) -> InputBoxState {
+            InputBoxStateDetector.detect(
+                ANSIScreenDecoder.decode([status, rule, editor, rule].joined(separator: "\r\n")), program: .pi)
+        }
+        #expect(detect(" \(marker)    \(cursor)") == .empty(placeholder: nil))
+        #expect(detect(" \(marker)    \(cursor)\(padding)") == .empty(placeholder: nil))
+        #expect(detect(" \(marker)    quote\(cursor)") == .text("quote"))
+        #expect(detect(" \(marker)    > quote\(cursor)") == .text("> quote"))
+        #expect(detect(" \(marker)    !ls\(cursor)") == .shellMode("!ls"))
+        #expect(detect(" \(marker)    \(marker)\(cursor)") == .text(">"))
+        #expect(detect(" >    \(cursor)") == .text(">"))
+        #expect(detect("\(marker)    \(cursor)") == .text(">"))
+        #expect(detect("  \(marker)    \(cursor)") == .text(">"))
+        #expect(detect(" \(marker)\(cursor)") == .text(">"))
+        #expect(detect(" \(marker)\(cursor)\(padding)") == .text(">"))
+        #expect(detect(" \(styledGt)\(cursor)\(padding)") == .text(">"))
+        #expect(detect(" \(styledGt)\(cursor)") == .text(">"))
+    }
+
+    @Test func piGaugeAboveTheEditorIsAFooterButPopupAndWidgetRowsBelowStillHold() {
+        let rule = String(repeating: "─", count: 40)
+        let cursor = "\u{1B}[7m \u{1B}[0m"
+        let status = "\u{1B}[38;5;244m ◫ 14k/1.0M (1.4%) AC\u{1B}[39m"
+        let widget = "\u{1B}[2m ↳ hello\u{1B}[0m"
+        func detect(_ rows: String...) -> InputBoxState {
+            InputBoxStateDetector.detect(ANSIScreenDecoder.decode(rows.joined(separator: "\r\n")), program: .pi)
+        }
+        #expect(detect(status, rule, cursor, rule) == .empty(placeholder: nil))
+        #expect(detect(status, rule, cursor, rule, widget) == .empty(placeholder: nil))
+        #expect(detect(status, rule, cursor, rule, widget, widget) != .empty(placeholder: nil))
+        #expect(detect(status, rule, cursor, rule, " ↳ hello") != .empty(placeholder: nil))
+        #expect(detect(status, rule, cursor, rule, "  → settings   Open", "    model   Pick", widget) == .overlay("→ settings   Open"))
+        #expect(detect(status, rule, cursor, rule, "  → model  200k/1M (20%)", widget) == .overlay("→ model  200k/1M (20%)"))
+        #expect(detect(status, rule, cursor, rule, "    report 3/4 (75%).md", "  → notes.md") == .overlay("→ notes.md"))
+        #expect(!detect(" 14k/1.0M (1.4%) AC", rule, cursor, rule).isSendable)
+        #expect(!detect(" ████░░░░ 62%", rule, cursor, rule).isSendable)
+        #expect(!detect(" Mock | think:off", rule, cursor, rule).isSendable)
+        #expect(!detect(" (1/69)", rule, cursor, rule).isSendable)
+        #expect(!detect(rule, cursor, rule, widget).isSendable)
+        #expect(detect(rule, cursor, rule, widget, "~/app (main)", "0.0%/1.0M (auto)") == .empty(placeholder: nil))
+        #expect(detect(rule, cursor, rule, widget, widget, "~/app (main)", "0.0%/1.0M (auto)") != .empty(placeholder: nil))
+        #expect(detect(rule, cursor, rule, "  → a", "  b", "~/app (main)", "0.0%/1.0M (auto)") == .overlay("→ a"))
+        #expect(detect(rule, cursor, rule, "~/app (main)", "14k/1.0M (1.4%)") == .empty(placeholder: nil))
+        #expect(detect(rule, cursor, rule, " ⎇ main  │ ↑14.2k ↓20 $0.000 │  ▱▱▱▱▱▱▱▱▱▱ 1%") == .empty(placeholder: nil))
+    }
+
+    @Test(arguments: ["✶", "✽", "✢", "·", "⠸", "✦"])
+    func piWorkingRuleAcceptsAnyGlyphButNotAScrolledEditorRuleOrAShortTypedLine(glyph: String) {
+        let rule = String(repeating: "─", count: 40)
+        let footer = "~/app (main)\r\n0.3%/200k (auto)"
+        let cursor = "\u{1B}[7m \u{1B}[0m"
+        func detect(_ top: String, _ editor: String) -> InputBoxState {
+            InputBoxStateDetector.detect(
+                ANSIScreenDecoder.decode([top, editor, rule, footer].joined(separator: "\r\n")), program: .pi)
+        }
+        func fill(_ head: String) -> String { head + String(repeating: "─", count: 40 - head.count) }
+        let working = fill("── \(glyph) Enchanting… (↓ 6 tokens · 5s) ")
+        #expect(detect(working, cursor) == .empty(placeholder: nil))
+        #expect(detect(working, "more\(cursor)") == .text("more"))
+        #expect(detect("── \(glyph) typed line ──", cursor) != .empty(placeholder: nil))
+        #expect(detect(fill("── \(glyph) Enchanting… "), cursor) == .empty(placeholder: nil))
+        #expect(!detect("─── ↑ 2 more " + String(repeating: "─", count: 27), cursor).isSendable)
+        #expect(!detect(fill("── ↑ \(glyph) more "), cursor).isSendable)
+        #expect(!detect(fill("── Working "), cursor).isSendable)
+        #expect(
+            !InputBoxStateDetector.detect(
+                ANSIScreenDecoder.decode([working, cursor, rule, footer].joined(separator: "\r\n")), program: .omp
+            ).isSendable)
+    }
+
     @Test func piTrustSelectorIsDialogAndHoldsSending() throws {
         let screen = try ScreenFixture.screen("pi-03-trust-1s")
         #expect(InputBoxStateDetector.detect(screen, program: .pi) == .dialog(title: nil))
