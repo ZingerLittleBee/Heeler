@@ -265,6 +265,7 @@ struct DiagnosticsObservabilityTests {
         )
         let latencyStore = HostLatencySampleStore(now: { fixedDate })
         latencyStore.record(.milliseconds(1_226), routeID: nil, routes: [])
+        latencyStore.record(.milliseconds(15_000), routeID: nil, routes: [], timedOut: true)
         let bundle = DiagnosticsExportBundle.capture(
             ringBuffer: ring,
             metricStore: metricStore,
@@ -292,9 +293,41 @@ struct DiagnosticsObservabilityTests {
         #expect(summary.contains("SSH Events: 1 retained"))
         #expect(summary.contains("MetricKit Payloads: 1 retained"))
         #expect(summary.contains("unknown launch: count 1, median 1226 ms"))
+        #expect(summary.contains("max 1226 ms, timed out 1"))
+        #expect(decoded.latency?.samples.map(\.timedOut) == [nil, true])
         #expect(!summary.contains("secret.host.local"))
 
         let filename = DiagnosticsExportBundle.suggestedFilename(at: fixedDate)
         #expect(filename == "heeler-diagnostics-20241208-100348Z.json")
+    }
+
+    @Test("export summary lists only the timeout count for a group without latencies")
+    func exportSummaryForTimeoutsOnly() throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let fixedDate = Date(timeIntervalSince1970: 1_733_652_228)
+        let latencyStore = HostLatencySampleStore(now: { fixedDate })
+        latencyStore.record(.milliseconds(31_000), routeID: nil, routes: [], timedOut: true)
+        latencyStore.record(.milliseconds(46_000), routeID: nil, routes: [], timedOut: true)
+        let bundle = DiagnosticsExportBundle.capture(
+            ringBuffer: DiagnosticsRingBuffer(capacity: 10, now: { fixedDate }),
+            metricStore: MetricKitPayloadStore(directory: dir, now: { fixedDate }),
+            latencyStore: latencyStore,
+            app: DiagnosticsExportBundle.AppMetadata(
+                version: "0.1.18",
+                build: "43",
+                osVersion: "18.2",
+                deviceModel: "iPhone",
+                configuration: "release"
+            ),
+            exportedAt: fixedDate
+        )
+
+        let lines = bundle.formattedTextSummary().split(separator: "\n").map(String.init)
+        #expect(lines.contains("Latency Samples: 2 retained"))
+        #expect(lines.contains("unknown launch: timed out 2"))
+        #expect(!lines.contains { $0.contains("median") })
+        #expect(bundle.latency?.summaries.map(\.count) == [0])
     }
 }

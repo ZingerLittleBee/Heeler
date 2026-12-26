@@ -188,10 +188,17 @@ package struct DiagnosticsExportBundle: Codable, Sendable, Equatable {
         if let latency {
             lines.append("Latency Samples: \(latency.retainedCount) retained")
             for summary in latency.summaries {
+                var parts: [String] = []
+                if summary.count > 0 {
+                    parts.append(
+                        "count \(summary.count), median \(summary.medianMilliseconds) ms, "
+                            + "p95 \(summary.p95Milliseconds) ms, max \(summary.maxMilliseconds) ms")
+                }
+                if let timedOutCount = summary.timedOutCount {
+                    parts.append("timed out \(timedOutCount)")
+                }
                 lines.append(
-                    "\(summary.link.rawValue) \(summary.appState.rawValue): count \(summary.count), "
-                        + "median \(summary.medianMilliseconds) ms, p95 \(summary.p95Milliseconds) ms, "
-                        + "max \(summary.maxMilliseconds) ms")
+                    "\(summary.link.rawValue) \(summary.appState.rawValue): \(parts.joined(separator: ", "))")
             }
         }
         if !sshDiagnostics.events.isEmpty {

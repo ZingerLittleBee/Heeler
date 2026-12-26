@@ -231,6 +231,7 @@ If the Mac still appears in the Tailscale admin console, remove it there.
 | SSH times out | Check that the Mac is awake and online, and your access rules allow port 22. |
 | SSH sign-in fails | Use the Mac account's key or password, not your Tailscale login. |
 | SSH works but backend checks fail | Recheck your backend (Herdr TUI, Herdr Core, Tmux, or Rex) in [Prepare the Host](overlay-networks.md#prepare-the-host). |
+| The Mac connects, but **Loading Agents…** never finishes, or Heeler says large packets may be dropped | On the Mac, compare `tailscale ping --size 1200 heeler` (use your Device name) with `--size 1312`. If only the small ping answers `via <ip:port>`, something on the path drops large packets. With the app, clamp the TCP MSS for tailnet traffic on the Mac, or lower the Tailscale interface's MTU while you debug. If both answer `via DERP(...)`, the test proves nothing. With the app, first install its command-line tool from the app's settings; without a VPN, add the guide's `--socket`. |
 | **Not signed in** or **Signed out** | Tap **Sign In** on the network's row, or open the network and tap **Sign In with Browser**. |
 | Without a VPN: Terminal B can't connect to Tailscale, or shows a different machine | Keep Terminal A running or check the LaunchAgent, and use the guide's exact socket path. |
 | Without a VPN: the Mac is online but SSH times out | Check that `nc -vz 127.0.0.1 22` works on the Mac, and that your access rules allow Heeler to reach the Mac on `tcp:22`. |

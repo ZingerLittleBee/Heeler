@@ -261,4 +261,24 @@ struct HostRoutesPresentationTests {
         #expect(dialing.text == stopped.presentation.summary)
         #expect(!dialing.isProblem)
     }
+
+    @Test func aConnectedServersRowSaysWhySyncFailsUnderItsState() {
+        let found = FoundServer(key: HostServerKey(kind: .herdrTUI, name: ""), isRunning: true, version: "0.7.5")
+        let hint = HostConsoleProjection.largeReplyHint
+
+        let stalled = HostServerStateLine(found: found, status: .connected, syncIssue: hint)
+        #expect(stalled.text == "Sync issue")
+        #expect(stalled.detail == hint)
+        #expect(!stalled.isProblem)
+
+        let slow = "The Host did not answer while syncing. Retrying…"
+        #expect(HostServerStateLine(found: found, status: .connected, syncIssue: slow).detail == slow)
+        #expect(HostServerStateLine(found: found, status: .connected).detail == nil)
+
+        let retrying = EventsSessionStatus.reconnecting(
+            attempt: 1, delay: .seconds(1), failure: .sshUnreachable(detail: "The SSH connection is no longer reusable."))
+        #expect(HostServerStateLine(found: found, status: retrying, syncIssue: hint).detail == nil)
+        #expect(HostServerStateLine(found: found, status: .failed(noRouteReached), syncIssue: hint).detail == nil)
+        #expect(HostServerStateLine(found: found, status: nil, syncIssue: hint).detail == nil)
+    }
 }
