@@ -301,7 +301,8 @@ struct AgentChatSurfaceView: View {
             isPresented: $presentationModel.isShowingTerminalOverview, scope: .agents, drawer: workspaceDrawer,
             screenColors: terminal.themes.selection(for: themeAppearance).screenColors(for: themeAppearance),
             readBatch: { [console, hostID = agent.hostID] paneIDs, leading, onLead in
-                await console.readTerminalScreens(paneIDs, on: hostID, leading: leading, onLead: onLead)
+                guard console.catalogHost(hostID)?.serverKind == .herdrTUI else { return nil }
+                return await console.readTerminalScreens(paneIDs, on: hostID, leading: leading, onLead: onLead)
             },
             onPick: pickFromTerminalOverview)
         .alert("Couldn't Change Setting", isPresented: Binding(
