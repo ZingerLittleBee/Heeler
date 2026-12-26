@@ -72,35 +72,12 @@ package final actor FakeTransport: Transport {
         []
     }
 
-    /// Ranged Host-file reads (#325): scripted answers, in order.
-    private var scriptedFileSlices: [RemoteFileSlice] = []
-    package private(set) var fileRanges: [RemoteFileRange] = []
-
-    package func setFileSlices(_ slices: [RemoteFileSlice]) {
-        scriptedFileSlices = slices
-    }
-
     package func readFileSlice(_ range: RemoteFileRange) async throws -> RemoteFileSlice {
-        fileRanges.append(range)
-        guard !scriptedFileSlices.isEmpty else {
-            throw TransportError.channelFailed(
-                detail: "FakeTransport does not script file slices")
-        }
-        return scriptedFileSlices.removeFirst()
-    }
-
-    /// Model window lookups (#325): scripted per selector; unscripted ones
-    /// are unknown, as with a model omp does not list.
-    private var scriptedContextWindows: [String: Int] = [:]
-    package private(set) var contextWindowSelectors: [String] = []
-
-    package func setContextWindows(_ windows: [String: Int]) {
-        scriptedContextWindows = windows
+        throw TransportError.channelFailed(detail: "FakeTransport does not script file slices")
     }
 
     package func modelContextWindow(selector: String) async throws -> Int? {
-        contextWindowSelectors.append(selector)
-        return scriptedContextWindows[selector]
+        nil
     }
 
     package func sessionSnapshot() async throws -> SessionSnapshot {

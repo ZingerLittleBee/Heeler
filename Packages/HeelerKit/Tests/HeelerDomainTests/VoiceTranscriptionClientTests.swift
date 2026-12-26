@@ -72,7 +72,6 @@ struct VoiceInputEndpointTests {
         #expect(a.consentID != b.consentID)
         #expect(!a.keyAccount.contains("example"), "the account does not spell out the URL")
     }
-
 }
 
 @Suite("Voice transcription client")

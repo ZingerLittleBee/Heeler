@@ -117,7 +117,8 @@ class ProbeTests(unittest.TestCase):
         self.tool(directory / "npm", "#!/bin/sh\n" + ("echo 10.0.0\n" if npm_runs else "exit 1\n"))
         return directory
 
-    def run_install(self, command: str = "herdr plugin install 'a b' --yes", shell: str = "/bin/sh"):
+    def run_install(self, command: str = "herdr plugin install 'a b' --yes", shell: str = "/bin/sh",
+                    watchdog: int | None = None):
         wrapped = subprocess.run(
             [str(self.binary), command], check=True, capture_output=True, text=True
         ).stdout
@@ -127,6 +128,9 @@ class ProbeTests(unittest.TestCase):
             wrapped = wrapped.replace(prefix, f"{self.root}/abs{prefix}")
         self.assertRegex(wrapped, SYSTEM_BIN)
         wrapped = SYSTEM_BIN.sub(f"{self.root}/abs/usr/bin", wrapped)
+        if watchdog is not None:
+            self.assertIn("sleep 10 &", wrapped)
+            wrapped = wrapped.replace("sleep 10 &", f"sleep {watchdog} &")
         if shell != "/bin/sh":
             wrapped = shell + wrapped[len("/bin/sh"):]
         process = subprocess.Popen(
@@ -254,8 +258,8 @@ class ProbeTests(unittest.TestCase):
         # The trailing `:` keeps the shell from exec-ing into the sleep.
         self.env["SHELL"] = str(self.tool(self.root / "shells/bash", "#!/bin/sh\nsleep 61\n:\n"))
         started = time.monotonic()
-        result = self.run_install()
-        self.assertLess(time.monotonic() - started, 20)
+        result = self.run_install(watchdog=1)
+        self.assertLess(time.monotonic() - started, 10)
         self.assertEqual(result.returncode, 3)
         self.assertIn("__HEELER_NODE_NOT_FOUND__", result.stderr)
         # Neither what the setup waited on nor the watchdog's sleep stays.
@@ -267,7 +271,7 @@ class ProbeTests(unittest.TestCase):
             if len(parts) != 2:
                 continue
             pgid, args = parts[0], parts[1].strip()
-            if args == "sleep 61" or (pgid == str(self.last_pgid) and args == "sleep 10"):
+            if args == "sleep 61" or (pgid == str(self.last_pgid) and args == "sleep 1"):
                 left.append(args)
         self.assertEqual(left, [])
 

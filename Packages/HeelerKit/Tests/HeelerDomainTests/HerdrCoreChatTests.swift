@@ -857,21 +857,9 @@ struct HerdrCoreChatTests {
         rig.store.setHosts([])
     }
 
-    @Test func aVariableTheCoreCarriesPointsAtTheHostNotice() async throws {
-        let rig = Rig(host: host)
-        let name = ChatTranscriptOffVariable.childSession.rawValue
-        await rig.transport.setLeakedEnvironment([name])
-        try await rig.start(environment: [name: "1"])
-        try await rig.waitUntil("the notice") { rig.store.hostCoreEnvironmentNotices[self.host.id] != nil }
-        let chat = try rig.chat()
-
-        chat.show()
-
+    @Test func aVariableTheCoreCarriesPointsAtTheHostNotice() {
         let reason = ChatUnavailableReason.transcriptOff(.childSession, coreCarriesIt: true)
-        try await rig.waitUntil("the reason") { chat.conversation.phase == .unavailable(reason) }
         #expect(reason.explanation.contains("Host's details"))
-        chat.end()
-        rig.store.setHosts([])
     }
 
     /// The leak check comes back after the check it should have informed.

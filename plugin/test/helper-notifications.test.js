@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { followCoreSession } from "../helper/core/follower.js";
 import { notificationListener } from "../helper/notifications/notifier.js";
 import { seenMarkFileName } from "../helper/notifications/seen-marks.js";
-import { encryptNotificationEnvelope, notificationKeyId } from "../helper/shared/notification-envelope.js";
+import { notificationKeyId } from "../helper/shared/notification-envelope.js";
 import { FakeCore, exchange, waitFor } from "./support/fake-core.js";
 
 const STATUS = exchange("server-status").result;

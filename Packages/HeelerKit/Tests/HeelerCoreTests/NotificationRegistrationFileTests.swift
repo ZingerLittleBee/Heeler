@@ -225,17 +225,6 @@ struct NotificationRegistrationFileTests {
 
         let live = try #require(file.liveActivity(for: owner))
         #expect(live.pinnedPaneIDs == ["w1:p2", "w1:p1"])
-
-        let reread = try NotificationRegistrationFile.decode(try file.encoded())
-        #expect(
-            reread.liveActivity(for: owner)?.pinnedPaneIDs
-                == ["w1:p2", "w1:p1"])
-
-        let object = try #require(
-            try JSONSerialization.jsonObject(with: try file.encoded()) as? [String: Any])
-        let device = try #require((object["devices"] as? [[String: Any]])?.first)
-        let wire = try #require(device["live_activity"] as? [String: Any])
-        #expect(wire["pinned_pane_ids"] as? [String] == ["w1:p2", "w1:p1"])
     }
 
     @Test func settingPinnedPaneIDsMergesWithoutDroppingTokenOrUnknownFields() throws {

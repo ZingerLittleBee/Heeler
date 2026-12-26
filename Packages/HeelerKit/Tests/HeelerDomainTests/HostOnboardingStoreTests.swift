@@ -392,7 +392,6 @@ struct HostOnboardingStoreTests {
 
         // The abandoned connect times out later; that is never shown.
         await running.value
-        try await Task.sleep(for: .milliseconds(1_200))
         #expect(store.report == .failure(TransportError.cancelled, authMethod: store.host.authMethod))
         #expect(store.phase == .finished)
     }

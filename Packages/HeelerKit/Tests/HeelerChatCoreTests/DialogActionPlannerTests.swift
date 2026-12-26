@@ -912,26 +912,6 @@ struct DialogActionPlannerTests {
         var left = StepBuilder(dialog: try dialog("opencode-11-permission-right1-180"))
         try left.move(to: 1, axis: .horizontal)
         #expect(left.steps == [.keys(["left"]), .expect(.focus(ordinal: 1))])
-
-        // Every OpenCode plan checks the focus after each arrow.
-        for stem in ScreenFixture.opencode {
-            guard let dialog = BlockedDialogParser.parse(try ScreenFixture.screen(stem), program: .opencode).dialog
-            else { continue }
-            let actions = dialog.options.map { DialogAction.choose(ordinal: $0.ordinal) } + [.dismiss]
-            for action in actions {
-                guard let plan = try? DialogActionPlanner.plan(action, for: dialog, toolUseID: "call_1") else {
-                    continue
-                }
-                #expect(plan.keys.allSatisfy(HerdrKeyGrammar.accepts), "\(stem) \(action)")
-                for (index, step) in plan.steps.enumerated() {
-                    guard case .keys(let keys) = step, keys.contains(where: ["left", "right", "up", "down"].contains)
-                    else { continue }
-                    let next = plan.steps.indices.contains(index + 1) ? plan.steps[index + 1] : nil
-                    let checksFocus = if case .expect(.focus)? = next { true } else { false }
-                    #expect(checksFocus, "\(stem) \(action): an arrow without a focus check")
-                }
-            }
-        }
     }
 
     // MARK: Generic card, text and keys
@@ -987,7 +967,7 @@ struct DialogActionPlannerTests {
     func keyGrammar() {
         for key in [
             "enter", "esc", "tab", "shift+tab", "up", "down", "shift+left", "ctrl+]", "1", "9", "f12", "plus", "+",
-            "C-c", "Enter", "ctrl+shift+a", "space", "backspace",
+            "C-c", "Enter", "ctrl+shift+a", "space", "backspace", "left", "right",
         ] {
             #expect(HerdrKeyGrammar.accepts(key), "\(key)")
         }

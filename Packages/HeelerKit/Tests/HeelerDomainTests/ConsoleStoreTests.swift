@@ -578,7 +578,7 @@ struct ConsoleStoreTests {
         store.setHosts([host])
         await store.resume()
         try await waitUntil("the first look and three retries") { await transport.chatAgentReads.count == 4 }
-        try await Task.sleep(for: .milliseconds(300))
+        try await Task.sleep(for: .milliseconds(100))
         #expect(await transport.chatAgentReads.count == 4)
 
         await transport.setSnapshot(.fixture(agents: [AgentInfo(
@@ -590,7 +590,7 @@ struct ConsoleStoreTests {
             return store.agents.first?.agent.status == .working
         }
         try await waitUntil("the new status looks again") { await transport.chatAgentReads.count == 8 }
-        try await Task.sleep(for: .milliseconds(300))
+        try await Task.sleep(for: .milliseconds(100))
         #expect(await transport.chatAgentReads.count == 8)
     }
 

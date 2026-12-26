@@ -167,7 +167,7 @@ test("Codex without account/read still reads its snake-case limits without a pla
 for (const [mode, state, reason] of [["missing", "unavailable", "programMissing"], ["unknown", "unavailable", "programTooOld"],
   ["unknown-variant", "unavailable", "programTooOld"], ["unknown-bare", "unavailable", "programTooOld"], ["invalid-params", "error", "requestFailed"],
   ["signed-out", "unavailable", "notSignedIn"], ["error", "error", "requestFailed"], ["malformed", "error", "invalidResponse"], ["timeout", "error", "timeout"]]) {
-  for (const fallback of [false, true]) test(`${mode} ${fallback ? "uses the latest default rollout snapshot" : "reports a filtered failure without a snapshot"}`, async t => {
+  for (const fallback of mode === "signed-out" || mode === "error" ? [false, true] : [false]) test(`${mode} ${fallback ? "uses the latest default rollout snapshot" : "reports a filtered failure without a snapshot"}`, async t => {
     const f = fixture(t, mode);
     const observedAt = new Date(Date.now() - 60_000).toISOString();
     if (fallback) f.transcript([

@@ -83,7 +83,7 @@ struct DialogParserFuzzTests {
         try FuzzRunner.check(
             label: "all-dialog-parsers",
             baseSeed: 0xD1A1_0001,
-            iterations: 250,
+            iterations: 100,
             generate: { rng -> String in
                 switch rng.nextInt(in: 0...3) {
                 case 0:

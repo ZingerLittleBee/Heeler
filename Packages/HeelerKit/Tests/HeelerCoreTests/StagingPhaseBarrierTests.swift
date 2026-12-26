@@ -12,7 +12,9 @@ struct StagingPhaseBarrierTests {
         let waiter = Task {
             try await gate.waitUntilEntered()
         }
-        try await gate.waitForEntryWaiterRegistration()
+        while await gate.entryWaiterCount == 0, !Task.isCancelled {
+            await Task.yield()
+        }
         await gate.release()
         await #expect(throws: PhaseGateError.releasedWithoutEntry) {
             try await waiter.value

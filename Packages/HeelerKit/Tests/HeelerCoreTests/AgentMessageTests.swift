@@ -198,7 +198,6 @@ struct AgentMessageTests {
 
     @Test func deliveryScriptConfirmsBodyWithClosingTagInJsonTranscript() throws {
         let body = "Check </cross-session-message> handling in transcript"
-        #expect(try runDeliveryScript(body: body, bodyExcerpt: AgentMessage.bodyExcerpt(for: body)) == .delivered)
         #expect(try runDeliveryScript(body: body, bodyExcerpt: String(body.prefix(60))) == .delivered)
 
         let straddlingBody = String(repeating: "a", count: 50) + "</cross-session-message> tail"

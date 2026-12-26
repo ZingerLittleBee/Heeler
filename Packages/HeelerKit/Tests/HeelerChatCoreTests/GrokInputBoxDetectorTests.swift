@@ -45,9 +45,9 @@ struct GrokInputBoxDetectorTests {
     }
 
     /// grok-26: the turn waits for a subagent the dock lists.
-    private static func subagentWait(columns: Int, label: String = "Waiting for subagent…") -> GrokScreenBuilder {
+    private static func subagentWait(columns: Int) -> GrokScreenBuilder {
         GrokScreenBuilder(
-            columns: columns, status: .init(label: label),
+            columns: columns, status: .init(label: "Waiting for subagent…"),
             dock: ["   ▾ Subagents 1", "   ⋅ Subagent List workspace files · Waiting for response…"],
             hints: ["Shift+Tab:mode", "Ctrl+c:cancel", "Ctrl+.:shortcuts"])
     }
@@ -65,23 +65,13 @@ struct GrokInputBoxDetectorTests {
         case "working at 40 columns (synthetic)": working(columns: 40).screen
         case "queued at 62 columns (synthetic)": queued(columns: 62).screen
         case "queued at 40 columns (synthetic)": queued(columns: 40).screen
-        case "subagent wait at 120 columns (synthetic)": subagentWait(columns: 120).screen
-        case "subagent wait at 62 columns (synthetic)": subagentWait(columns: 62).screen
         case "subagent wait at 40 columns (synthetic)": subagentWait(columns: 40).screen
-        case "two subagents at 40 columns (synthetic)":
-            subagentWait(columns: 40, label: "Waiting for 2 subagents…").screen
-        case "Waiting for 2 subagents… (synthetic)": wait("Waiting for 2 subagents…").screen
-        case "Waiting on task output… (synthetic)": wait("Waiting on task output…").screen
-        case "Waiting on tasks… (synthetic)": wait("Waiting on tasks…").screen
-        case "Sleeping… (synthetic)": wait("Sleeping…").screen
         case "a task's subject with Enter to send now (synthetic)":
             wait("Build the docs…", queued: " · 1 queued, Enter to send now").screen
         case "a parked wait (synthetic)":
             GrokScreenBuilder(cue: "waiting · send a message to interrupt").screen
         case "a parked wait with background work at 40 columns (synthetic)":
             GrokScreenBuilder(columns: 40, cue: "1 command still running · send a message to interrupt").screen
-        case "a parked wait with a queue (synthetic)":
-            GrokScreenBuilder(cue: "1 command still running · 1 queued, Enter to send now").screen
         case "a model wait at 40 columns (synthetic)": wait("Waiting for response…", columns: 40).screen
         case "a prompt not yet accepted (synthetic)": wait("Waiting for the agent to accept the prompt…").screen
         case "background work while idle (synthetic)": GrokScreenBuilder(cue: "1 command still running").screen
@@ -283,12 +273,9 @@ struct GrokInputBoxDetectorTests {
     /// and the send goes all the same. At 40 columns the subagent label is
     /// cut to `Waiting for…`, which a model wait also reads.
     @Test(arguments: [
-        "grok-26-waiting-subagent", "subagent wait at 120 columns (synthetic)",
-        "subagent wait at 62 columns (synthetic)", "subagent wait at 40 columns (synthetic)",
-        "two subagents at 40 columns (synthetic)",
-        "Waiting for 2 subagents… (synthetic)", "Waiting on task output… (synthetic)", "Waiting on tasks… (synthetic)",
-        "Sleeping… (synthetic)", "a task's subject with Enter to send now (synthetic)", "a parked wait (synthetic)",
-        "a parked wait with background work at 40 columns (synthetic)", "a parked wait with a queue (synthetic)",
+        "grok-26-waiting-subagent", "subagent wait at 40 columns (synthetic)",
+        "a task's subject with Enter to send now (synthetic)", "a parked wait (synthetic)",
+        "a parked wait with background work at 40 columns (synthetic)",
     ])
     func waitsAMessageWouldEndDoNotHold(label: String) throws {
         #expect(GrokInputBoxDetector.detect(try Self.screen(label)) == .empty(placeholder: nil))

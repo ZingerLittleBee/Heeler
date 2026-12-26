@@ -175,26 +175,6 @@ struct HerdrCoreLinuxSessionBinderTests {
             program: .agy, processes: { try await table.read($0) }, files: files.hostFiles(), clearLabels: { _ in })
     }
 
-    /// Each scene and what it says: the conversation its lock names, none yet before
-    /// the first prompt of a bare `agy`, and cannot tell for a second agy on a
-    /// conversation already open.
-    private nonisolated static let agyScenes: [(scene: String, evidence: ChatSessionEvidence)] = [
-        (
-            "after-first-prompt",
-            .bound(
-                sessionID: "00000000-0000-4000-8000-000000000103", transcriptRoot: "\(home)/.gemini/antigravity-cli",
-                directory: nil)
-        ),
-        (
-            "follow-after-fork",
-            .bound(
-                sessionID: "00000000-0000-4000-8000-000000000105", transcriptRoot: "\(home)/.gemini/antigravity-cli",
-                directory: nil)
-        ),
-        ("at-prompt", .unavailable(.noConversationYet(.agy))),
-        ("second-instance", cannotTell(.agy)),
-    ]
-
     /// The Linux run of 2026-11-09 (`core-color-C12-fds`): a second agy on a
     /// conversation another agy held, past the about 30 s it held that conversation's
     /// database, held only its log and its crash log, which is all a new agy holds at

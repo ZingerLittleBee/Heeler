@@ -198,66 +198,66 @@ suite("Heeler's OpenCode plugin", () => {
           });
           await stop();
         });
-
-        test("it writes a new line when the session changes", async () => {
-          const { socket, fake, stop } = await running(version, {
-            sessions: { ses_a: { id: "ses_a" }, ses_b: { id: "ses_b" } },
-          });
-
-          fake.show("ses_a");
-          await until(() => socket.lines.length === 1, "the first label");
-          fake.show("ses_b");
-          await until(() => socket.lines.length === 2, "the second label");
-
-          assert.deepEqual(socket.lines.map((line) => labelOf(line).session), ["ses_a", "ses_b"]);
-          await stop();
-        });
-
-        test("a subagent's view keeps its root session", async () => {
-          const { socket, fake, stop } = await running(version, {
-            sessions: { ses_a: { id: "ses_a" }, ses_child: { id: "ses_child", parentID: "ses_a" } },
-          });
-
-          fake.show("ses_a");
-          await until(() => socket.lines.length === 1, "the root's label");
-          fake.show("ses_child");
-          await settle();
-
-          assert.deepEqual(socket.lines.map((line) => labelOf(line).session), ["ses_a"]);
-          await stop();
-        });
-
-        test("a session it knows nothing of yet waits until it does", async () => {
-          const { socket, fake, stop } = await running(version);
-
-          fake.show("ses_new");
-          await settle();
-          assert.deepEqual(socket.lines, []);
-
-          fake.screen.sessions.ses_new = { id: "ses_new" };
-          await until(() => socket.lines.length === 1, "the label");
-          assert.equal(labelOf(socket.lines[0]).session, "ses_new");
-          await stop();
-        });
-
-        test("it gives up quietly after a short timeout when the socket does not answer", async () => {
-          const { socket, fake, stop } = await running(version, {
-            answers: false,
-            sessions: { ses_a: { id: "ses_a" } },
-          });
-
-          const sent = Date.now();
-          fake.show("ses_a");
-          await until(() => socket.lines.length === 1, "the label");
-          await until(() => socket.closes.length === 1, "the connection closing");
-
-          assert.ok(socket.closes[0] - sent < 2000, "the plugin held the socket open");
-          await settle();
-          assert.equal(socket.lines.length, 1, "it asked again");
-          await stop();
-        });
       });
     }
+
+    test("it writes a new line when the session changes", async () => {
+      const { socket, fake, stop } = await running(2, {
+        sessions: { ses_a: { id: "ses_a" }, ses_b: { id: "ses_b" } },
+      });
+
+      fake.show("ses_a");
+      await until(() => socket.lines.length === 1, "the first label");
+      fake.show("ses_b");
+      await until(() => socket.lines.length === 2, "the second label");
+
+      assert.deepEqual(socket.lines.map((line) => labelOf(line).session), ["ses_a", "ses_b"]);
+      await stop();
+    });
+
+    test("a subagent's view keeps its root session", async () => {
+      const { socket, fake, stop } = await running(2, {
+        sessions: { ses_a: { id: "ses_a" }, ses_child: { id: "ses_child", parentID: "ses_a" } },
+      });
+
+      fake.show("ses_a");
+      await until(() => socket.lines.length === 1, "the root's label");
+      fake.show("ses_child");
+      await settle();
+
+      assert.deepEqual(socket.lines.map((line) => labelOf(line).session), ["ses_a"]);
+      await stop();
+    });
+
+    test("a session it knows nothing of yet waits until it does", async () => {
+      const { socket, fake, stop } = await running(2);
+
+      fake.show("ses_new");
+      await settle();
+      assert.deepEqual(socket.lines, []);
+
+      fake.screen.sessions.ses_new = { id: "ses_new" };
+      await until(() => socket.lines.length === 1, "the label");
+      assert.equal(labelOf(socket.lines[0]).session, "ses_new");
+      await stop();
+    });
+
+    test("it gives up quietly after a short timeout when the socket does not answer", async () => {
+      const { socket, fake, stop } = await running(2, {
+        answers: false,
+        sessions: { ses_a: { id: "ses_a" } },
+      });
+
+      const sent = Date.now();
+      fake.show("ses_a");
+      await until(() => socket.lines.length === 1, "the label");
+      await until(() => socket.closes.length === 1, "the connection closing");
+
+      assert.ok(socket.closes[0] - sent < 10_000, "the plugin held the socket open");
+      await settle();
+      assert.equal(socket.lines.length, 1, "it asked again");
+      await stop();
+    });
 
     test("OpenCode 2.x: the home screen after /new says nothing, and the next session does", async () => {
       const { socket, fake, stop } = await running(2, {

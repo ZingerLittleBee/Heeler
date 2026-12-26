@@ -33,17 +33,3 @@ struct InMemoryUserDefaultsTests {
         #expect(defaults.object(forKey: "storedOnly") == nil)
     }
 }
-
-private final class WriteRecorder: InMemoryUserDefaults {
-    private let writesLock = NSLock()
-    private var writes: [String] = []
-
-    var keys: [String] { writesLock.withLock { writes } }
-
-    override func set(_ value: Any?, forKey defaultName: String) {
-        super.set(value, forKey: defaultName)
-        writesLock.withLock {
-            writes.append(defaultName)
-        }
-    }
-}

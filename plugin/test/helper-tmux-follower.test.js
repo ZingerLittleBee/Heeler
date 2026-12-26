@@ -12,8 +12,6 @@ import { tmpdir } from "node:os";
 import { basename, delimiter, join } from "node:path";
 
 import {
-  TMUX_BLOCKED_POLL_INTERVAL_MS,
-  TMUX_POLL_INTERVAL_MS,
   combineTmuxListeners,
   followStoredTmuxServers,
   followTmuxServer,

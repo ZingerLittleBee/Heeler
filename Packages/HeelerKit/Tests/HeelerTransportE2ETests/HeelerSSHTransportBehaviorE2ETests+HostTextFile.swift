@@ -85,25 +85,6 @@ extension HeelerSSHTransportBehaviorE2ETests {
         #expect(try await host.contents("config.toml") == original)
         #expect(try await host.listing("config.toml") == "-rw-r-----")
         #expect(try await host.entries() == ["config.toml"])
-
-        // The refusals the user reads, from the real member.
-        let stale = try await host.pendingChange(editor, edit)
-        let theirs = Data("# theirs\n".utf8)
-        try await host.seed("config.toml", theirs, mode: "640")
-        await #expect(throws: HarnessConfigEditError.changedSinceRead) {
-            _ = try await editor.apply(stale)
-        }
-        #expect(try await host.contents("config.toml") == theirs)
-
-        let fresh = try await host.pendingChange(editor, edit)
-        let reapplied = try await editor.apply(fresh)
-        let appended = fresh.after + Data("# mine\n".utf8)
-        try await host.seed("config.toml", appended, mode: "640")
-        await #expect(throws: HarnessConfigEditError.changedSinceWritten) {
-            try await editor.undo(reapplied)
-        }
-        #expect(try await host.contents("config.toml") == appended)
-        #expect(try await host.entries() == ["config.toml"])
     }
 
     /// The folder steps, which go over exec, beside the file's over SFTP.

@@ -60,7 +60,6 @@ struct HostServicesSeamTests {
 @Suite("Host notification files seam")
 struct HostNotificationFilesSeamTests {
     private let files = BareNotificationFiles()
-    private let contents = Data("{}".utf8)
 
     @Test func agentUsageDeclinesAsAnUnavailableFeature() async {
         await #expect(throws: TransportError.hostFeatureUnavailable(feature: "Usage")) {

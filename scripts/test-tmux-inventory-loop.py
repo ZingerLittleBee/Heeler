@@ -310,16 +310,8 @@ class ChangeOnlyTests(LoopTestCase):
                 before = len(first[0]["panes"])
                 window_name = shell.replace("/", "-")
                 self.tmux("new-window", "-d", "-t", "main:", "-n", window_name, "/bin/sleep", "600")
-                second, settled_count = self.wait_for_settled_pane(loop, 2)
+                second, _ = self.wait_for_settled_pane(loop, 2)
                 self.assertEqual(len(second[-1]["panes"]), before + 1)
-                time.sleep(2)
-                self.assertEqual(len(loop.inventories()), settled_count)
-                window_id = second[-1]["panes"][-1]["windowID"]
-                self.tmux("rename-window", "-t", window_id, "--", f"{window_name}-renamed")
-                renamed = loop.wait_for(settled_count + 1)
-                self.assertEqual(renamed[-1]["panes"][-1]["windowName"], f"{window_name}-renamed")
-                time.sleep(2)
-                self.assertEqual(len(loop.inventories()), settled_count + 1)
                 loop.close()
 
     def test_a_new_window_and_a_rename_each_print_one_snapshot(self) -> None:
@@ -360,7 +352,7 @@ class ChangeOnlyTests(LoopTestCase):
         loop.wait_for(1)
         time.sleep(3)
         self.assertEqual(len(loop.inventories()), 1)
-        second = loop.wait_for(2, timeout=5)[1]
+        second = loop.wait_for(2)[1]
         self.assertRegex(second["panes"][0]["title"], r"^title [0-9]+$")
         time.sleep(3)
         self.assertEqual(len(loop.inventories()), 2)

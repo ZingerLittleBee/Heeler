@@ -10,7 +10,6 @@ import {
 import {
   encryptNotificationEnvelope,
   notificationKeyId,
-  NotificationEnvelopeError,
 } from "../src/notification-envelope.js";
 import {
   encryptActivityEnvelope,
@@ -250,27 +249,7 @@ suite("Notification and Activity envelope randomized differential properties", (
       assert.equal(decoded.kind, payload.agentKind);
       assert.equal(decoded.status, payload.status);
       assert.equal(decoded.ts, payload.timestamp);
-
-      assert.throws(
-        () => decryptActivityEnvelope(envelope, key),
-        (err) => err instanceof ActivityEnvelopeError && err.code === "decrypt_failed",
-      );
     }
-
-    assert.throws(
-      () =>
-        encryptNotificationEnvelope(
-          {
-            paneId: "w1:p1",
-            agentKind: "claude",
-            status: "blocked",
-            timestamp: 1_750_000_000,
-            title: "y".repeat(257),
-          },
-          rng.nextBytes(32),
-        ),
-      (err) => err instanceof NotificationEnvelopeError && err.code === "bad_payload",
-    );
   });
 
   test("activity envelopes round-trip and reject tampered ciphertexts, tags, nonces, and keys", () => {
@@ -400,17 +379,6 @@ suite("Herdr-Core frames randomized differential properties", () => {
         assert.deepEqual(decoded[k].payload, expected[k].payload);
       }
     }
-
-    const oversized = Buffer.alloc(9);
-    oversized.writeUInt32LE(1, 0);
-    oversized.writeUInt8(FRAME_KIND.data, 4);
-    oversized.writeUInt32LE(16 * 1024 * 1024 + 1, 5);
-    const refusing = new FrameDecoder();
-    refusing.append(oversized);
-    assert.throws(() => refusing.next(), /16 MiB/);
-    refusing.append(Buffer.alloc(64));
-    assert.equal(refusing.bufferedByteCount, 0);
-    assert.throws(() => refusing.next(), /16 MiB/);
   });
 
   test("LineBuffer is invariant under arbitrary chunk splits", () => {

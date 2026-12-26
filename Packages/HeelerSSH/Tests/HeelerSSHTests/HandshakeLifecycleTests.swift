@@ -1,25 +1,8 @@
-import CLibSSH2
 import Darwin
 import Foundation
 import Testing
 
 @testable import HeelerSSH
-
-extension SessionDriverE2ETests {
-}
-
-private final class HandshakeFailureCodeRecorder: @unchecked Sendable {
-    private let lock = NSLock()
-    private var storedValue: Int32?
-
-    func record(_ code: Int32) {
-        lock.withLock { storedValue = code }
-    }
-
-    var value: Int32? {
-        lock.withLock { storedValue }
-    }
-}
 
 /// A minimal loopback SSH peer that selects production-supported algorithms,
 /// observes the client's key-exchange request, then closes before replying.

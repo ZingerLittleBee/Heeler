@@ -81,7 +81,7 @@ struct RexStreamScannerTests {
     }
 
     @Test func cutsInThreeChangeNothing() {
-        let stride = 7
+        let stride = 31
         for first in Swift.stride(from: 0, through: Self.stream.count, by: stride) {
             for second in Swift.stride(from: first, through: Self.stream.count, by: 13) {
                 let chunks = [

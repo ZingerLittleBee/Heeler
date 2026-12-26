@@ -28,11 +28,3 @@ struct ImageStagingTests {
             ).fractionCompleted == 0)
     }
 }
-
-private actor AttachmentProgressRecorder {
-    private(set) var values: [AttachmentStageProgress] = []
-
-    func record(_ progress: AttachmentStageProgress) {
-        values.append(progress)
-    }
-}

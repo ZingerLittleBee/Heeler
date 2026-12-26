@@ -26,7 +26,7 @@ struct CodexAnswerTests {
     }
 
     private static func deliver(_ choice: CodexAnswer.Choice, _ socket: ScriptedWebSocket) async -> CodexAnswer.Outcome {
-        await CodexAnswer.deliver(choice, over: socket, wait: .seconds(5), settle: .seconds(1))
+        await CodexAnswer.deliver(choice, over: socket, wait: .seconds(5), settle: .milliseconds(200))
     }
 
     private static func replies(_ socket: ScriptedWebSocket) async throws -> [[String: Any]] {

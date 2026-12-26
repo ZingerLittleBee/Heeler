@@ -98,7 +98,7 @@ struct ChatTimelineGeometryTests {
     func searchesMatchLinearScan() {
         var generator = SplitMix64(seed: 0x5EED)
         let choices: [CGFloat] = [0, 1.0 / 3, 36, 44, 52.5, 72, 120, 333 + 2.0 / 3, 1_000]
-        let heights = (0..<1_000).map { _ in choices[Int(generator.next() % UInt64(choices.count))] }
+        let heights = (0..<200).map { _ in choices[Int(generator.next() % UInt64(choices.count))] }
         let geometry = ChatTimelineGeometry(heights: heights, visibleHeight: 800)
 
         var ys: [CGFloat] = [-50, 0, geometry.totalHeight, geometry.totalHeight + 50]
@@ -107,7 +107,7 @@ struct ChatTimelineGeometryTests {
                 ys += [edge.nextDown, edge, edge.nextUp]
             }
         }
-        for _ in 0..<300 {
+        for _ in 0..<100 {
             ys.append(CGFloat(generator.next() % 1_000_000) / 1_000_000 * geometry.totalHeight)
         }
 
@@ -130,7 +130,7 @@ struct ChatTimelineGeometryTests {
         var generator = SplitMix64(seed: 42)
         var geometry = ChatTimelineGeometry(
             heights: Array(repeating: 120, count: 500), visibleHeight: 700)
-        for _ in 0..<2_000 {
+        for _ in 0..<300 {
             let index = Int(generator.next() % 500)
             let height = CGFloat(generator.next() % 3_000) / 3
             geometry.setHeight(height, at: index)

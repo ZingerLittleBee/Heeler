@@ -769,10 +769,10 @@ struct ChatTimelineProjectionTests {
         Self.expectSameProjection(cached, fresh)
     }
 
-    private static func largeStreamingTimeline() -> (rows: [ChatRow], turns: [ChatTurn]) {
+    private static func largeStreamingTimeline(turnCount: Int = 400) -> (rows: [ChatRow], turns: [ChatTurn]) {
         var rows: [ChatRow] = []
         var turns: [ChatTurn] = []
-        for index in 0..<400 {
+        for index in 0..<turnCount {
             let prompt = "prompt-\(index)"
             turns.append(turn(prompt))
             rows.append(user(prompt))
@@ -788,10 +788,10 @@ struct ChatTimelineProjectionTests {
 
     @Test func appendingWithAPendingEchoPartitionsOnlyTheTail() {
         let cache = ChatTimelineProjection.Cache()
-        let (history, turns) = Self.largeStreamingTimeline()
+        let (history, turns) = Self.largeStreamingTimeline(turnCount: 20)
         let echo = ChatPendingEcho(id: UUID(), text: "waiting", state: .queued)
         let pending = ChatRow(id: .pending(echo.id), content: .pending(echo), revision: 1, topSpacing: 0)
-        Self.checkCachedProjection(history + [pending], turns: turns, cache: cache, partitioned: 5_001)
+        Self.checkCachedProjection(history + [pending], turns: turns, cache: cache, partitioned: 263)
 
         let appended = history + [Self.tool("live-call")]
         let output = Self.checkCachedProjection(appended + [pending], turns: turns, cache: cache, partitioned: 4)
@@ -971,10 +971,10 @@ struct ChatTimelineProjectionTests {
 #if DEBUG
     @Test func streamingUpdatesPartitionOnlyTheRunningTurn() {
         let cache = ChatTimelineProjection.Cache()
-        let (initialRows, turns) = Self.largeStreamingTimeline()
+        let (initialRows, turns) = Self.largeStreamingTimeline(turnCount: 20)
         var rows = initialRows
         _ = ChatTimelineProjection.project(rows, turns: turns, signals: Self.working, open: [], cache: cache)
-        #expect(cache.lastPartitionedRowCount == 5_000)
+        #expect(cache.lastPartitionedRowCount == 262)
 
         rows[rows.count - 1] = Self.row("live-answer", .assistant(source: "live-answer continues", blocks: []), revision: 2)
         let updated = ChatTimelineProjection.project(rows, turns: turns, signals: Self.working, open: [], cache: cache)

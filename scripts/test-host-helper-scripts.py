@@ -14,7 +14,6 @@ Python's standard library.
 import hashlib
 import json
 import os
-import plistlib
 import re
 import shutil
 import stat

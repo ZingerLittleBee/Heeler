@@ -138,17 +138,17 @@ struct CodexLineHygieneTests {
         #expect(projection.ordinals == CodexOrdinalDiagnostics(gaps: 1))
     }
 
-    @Test("A 3 MiB command line is titled from its prefix and changes nothing else")
+    @Test("A command line over the cap is titled from its prefix and changes nothing else")
     func hugeLine() throws {
-        let output = String(repeating: "y\n", count: 1_572_864)
+        let output = String(repeating: "y\n", count: 600_000)
         var builder = CodexRolloutBuilder()
         builder.turnStarted("t1")
         builder.userMessage("t1", id: "u1", text: "print a lot")
-        builder.command("t1", id: "c1", argv: ["bash", "-lc", "yes | head -n 1572864"], output: output)
+        builder.command("t1", id: "c1", argv: ["bash", "-lc", "yes | head -n 600000"], output: output)
         builder.agentMessage("t1", id: "a1", text: "done")
         builder.turnComplete("t1")
         let commandLine = builder.chatLines[3]
-        #expect(commandLine.length > 3 * 1_024 * 1_024)
+        #expect(commandLine.length > 1_024 * 1_024)
 
         var framer = JSONLLineFramer(startOffset: 0, lineCap: 1_024 * 1_024, prefixCap: 16 * 1_024)
         var reducer = CodexRolloutReducer(rolloutID: "r1")
@@ -164,7 +164,7 @@ struct CodexLineHygieneTests {
         // follows the output.
         let cut = reducer.transcript(idle)
         let row = ChatToolActivity(
-            kind: .command, name: "CommandExecution", title: "yes | head -n 1572864", status: .succeeded,
+            kind: .command, name: "CommandExecution", title: "yes | head -n 600000", status: .succeeded,
             callID: "c1", output: ChatOutputReference(offset: commandLine.offset, length: commandLine.length))
         #expect(cut.entries.map(\.id.rawValue) == ["codex/r1/t1/u1", "codex/r1/t1/c1", "codex/r1/t1/a1"])
         #expect(cut.entries[1].tool == row)

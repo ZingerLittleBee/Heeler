@@ -3992,7 +3992,7 @@ struct AgentChatStoreTests {
     @Test func theWitnessNeverCancelsAHostRead() async throws {
         let gate = HistoryGate()
         var markTiming = AgentChatStore.Timing(activeInterval: .milliseconds(5), idleInterval: .milliseconds(5))
-        markTiming.witnessMarkTimeout = .milliseconds(200)
+        markTiming.witnessMarkTimeout = .milliseconds(20)
         markTiming.witnessReadTimeout = .seconds(20)
         let (_, markStore, _) = try await Self.grokStore(through: 4, status: .idle, gate: gate, timing: markTiming)
 
@@ -4004,7 +4004,7 @@ struct AgentChatStoreTests {
 
         var readTiming = AgentChatStore.Timing(activeInterval: .milliseconds(5), idleInterval: .milliseconds(5))
         readTiming.witnessMarkTimeout = .seconds(20)
-        readTiming.witnessReadTimeout = .milliseconds(500)
+        readTiming.witnessReadTimeout = .milliseconds(50)
         let (files, store, clock) = try await Self.grokStore(through: 4, status: .idle, gate: gate, timing: readTiming)
 
         let id = await Self.witnessedGrokSend("Reply with the word lime. ", store: store)

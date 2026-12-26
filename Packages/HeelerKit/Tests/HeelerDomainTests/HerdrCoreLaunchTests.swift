@@ -373,6 +373,11 @@ struct HerdrCoreLaunchTests {
         ("1.19.5", false), ("2.0.32", false), ("opencode v2.0.32", false), ("0.0.0-main-2025", false),
         ("", false), ("not a version", false), ("2", false),
     ])
+    func openCodeNamesNewSessionsOnlyFromTwoPointOneOn(version: String, named: Bool) {
+        #expect(HerdrCoreLaunch.openCodeNamesNewSessions(version: version) == named)
+    }
+
+    @Test(arguments: [("opencode v2.2.2", true), ("2.0.32", false)])
     func openCodeGetsItsIDOnlyFromTwoPointOneOn(version: String, named: Bool) async throws {
         let fixture = try await Fixture(host: host)
         defer { fixture.finish() }

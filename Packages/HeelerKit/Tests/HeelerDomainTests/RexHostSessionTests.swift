@@ -72,6 +72,53 @@ struct RexHostSessionTests {
         return server
     }
 
+    private func answerSetWindowLabel(on server: FakeRexServer, world: FakeRexWorld) async {
+        await server.answer(RexControlProtocol.setWindowLabelMethod) { [world] request in
+            guard let sessionID = request.payload?["session_id"]?.stringValue,
+                let targetWindowID = request.payload?["window_id"]?.stringValue,
+                let label = request.payload?["label"]?.stringValue
+            else {
+                return .error(code: "bad_request", message: "missing fields", status: 400)
+            }
+            let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
+            world.update { sessions in
+                guard let sessionIndex = sessions.firstIndex(where: { $0.id == sessionID }),
+                    let windowIndex = sessions[sessionIndex].windows.firstIndex(where: { $0.id == targetWindowID })
+                else { return }
+                if trimmed.isEmpty {
+                    let digits = targetWindowID.split(separator: ":").last
+                        .map { $0.replacingOccurrences(of: "-", with: "") } ?? ""
+                    sessions[sessionIndex].windows[windowIndex].label = "Window \(digits.suffix(8))"
+                } else {
+                    sessions[sessionIndex].windows[windowIndex].label = trimmed
+                }
+            }
+            return .result(.object([:]))
+        }
+    }
+
+    private func answerTransferWindow(on server: FakeRexServer, world: FakeRexWorld) async {
+        await server.answer(RexControlProtocol.transferWindowMethod) { [world] request in
+            guard let sourceID = request.payload?["session_id"]?.stringValue,
+                let targetWindowID = request.payload?["window_id"]?.stringValue,
+                let destID = request.payload?["to_session_id"]?.stringValue
+            else {
+                return .error(code: "bad_request", message: "missing transfer fields", status: 400)
+            }
+            world.update { sessions in
+                guard let sourceIndex = sessions.firstIndex(where: { $0.id == sourceID }),
+                    let destIndex = sessions.firstIndex(where: { $0.id == destID }),
+                    let windowIndex = sessions[sourceIndex].windows.firstIndex(where: { $0.id == targetWindowID })
+                else { return }
+                let moved = sessions[sourceIndex].windows.remove(at: windowIndex)
+                sessions[destIndex].windows.append(moved)
+                sessions[sourceIndex].revision += 1
+                sessions[destIndex].revision += 1
+            }
+            return .result(["revision": 4, "to_revision": 2])
+        }
+    }
+
     /// Waits for the first link's inventory with its details, after which
     /// it publishes nothing more until something changes.
     private func waitForSettledInventory(_ log: UpdateLog) async throws {
@@ -596,28 +643,7 @@ struct RexHostSessionTests {
         let world = world()
         let server = await server(world)
         let windowID = "window:0000-0000-0000-00000000a0a0"
-        await server.answer(RexControlProtocol.setWindowLabelMethod) { [world] request in
-            guard let sessionID = request.payload?["session_id"]?.stringValue,
-                let targetWindowID = request.payload?["window_id"]?.stringValue,
-                let label = request.payload?["label"]?.stringValue
-            else {
-                return .error(code: "bad_request", message: "missing fields", status: 400)
-            }
-            let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
-            world.update { sessions in
-                guard let sessionIndex = sessions.firstIndex(where: { $0.id == sessionID }),
-                    let windowIndex = sessions[sessionIndex].windows.firstIndex(where: { $0.id == targetWindowID })
-                else { return }
-                if trimmed.isEmpty {
-                    let digits = targetWindowID.split(separator: ":").last
-                        .map { $0.replacingOccurrences(of: "-", with: "") } ?? ""
-                    sessions[sessionIndex].windows[windowIndex].label = "Window \(digits.suffix(8))"
-                } else {
-                    sessions[sessionIndex].windows[windowIndex].label = trimmed
-                }
-            }
-            return .result(.object([:]))
-        }
+        await answerSetWindowLabel(on: server, world: world)
         let session = session(Dialer([ScriptedRexHost(control: [.server(server)])]))
         let log = UpdateLog(session)
         await session.resume()
@@ -651,28 +677,7 @@ struct RexHostSessionTests {
         let world = world()
         let server = await server(world)
         let windowID = "window:0000-0000-0000-00000000a0a0"
-        await server.answer(RexControlProtocol.setWindowLabelMethod) { [world] request in
-            guard let sessionID = request.payload?["session_id"]?.stringValue,
-                let targetWindowID = request.payload?["window_id"]?.stringValue,
-                let label = request.payload?["label"]?.stringValue
-            else {
-                return .error(code: "bad_request", message: "missing fields", status: 400)
-            }
-            let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
-            world.update { sessions in
-                guard let sessionIndex = sessions.firstIndex(where: { $0.id == sessionID }),
-                    let windowIndex = sessions[sessionIndex].windows.firstIndex(where: { $0.id == targetWindowID })
-                else { return }
-                if trimmed.isEmpty {
-                    let digits = targetWindowID.split(separator: ":").last
-                        .map { $0.replacingOccurrences(of: "-", with: "") } ?? ""
-                    sessions[sessionIndex].windows[windowIndex].label = "Window \(digits.suffix(8))"
-                } else {
-                    sessions[sessionIndex].windows[windowIndex].label = trimmed
-                }
-            }
-            return .result(.object([:]))
-        }
+        await answerSetWindowLabel(on: server, world: world)
         let host = Host(address: "rex.example", username: "dev", serverKind: .rex, rexSocket: RexSocket(path: Self.path))
         let rexSession = session(Dialer([ScriptedRexHost(control: [.server(server)])]))
         let defaults = InMemoryUserDefaults()
@@ -794,25 +799,7 @@ struct RexHostSessionTests {
             }
             return .result(["session_id": "session:created-1"])
         }
-        await server.answer(RexControlProtocol.transferWindowMethod) { [world] request in
-            guard let sourceID = request.payload?["session_id"]?.stringValue,
-                let targetWindowID = request.payload?["window_id"]?.stringValue,
-                let destID = request.payload?["to_session_id"]?.stringValue
-            else {
-                return .error(code: "bad_request", message: "missing transfer fields", status: 400)
-            }
-            world.update { sessions in
-                guard let sourceIndex = sessions.firstIndex(where: { $0.id == sourceID }),
-                    let destIndex = sessions.firstIndex(where: { $0.id == destID }),
-                    let windowIndex = sessions[sourceIndex].windows.firstIndex(where: { $0.id == targetWindowID })
-                else { return }
-                let moved = sessions[sourceIndex].windows.remove(at: windowIndex)
-                sessions[destIndex].windows.append(moved)
-                sessions[sourceIndex].revision += 1
-                sessions[destIndex].revision += 1
-            }
-            return .result(["revision": 4, "to_revision": 2])
-        }
+        await answerTransferWindow(on: server, world: world)
         var welcome = FakeRexServer.Welcome()
         welcome.apiRevision = 24
         welcome.serverRevision = 24
@@ -867,25 +854,7 @@ struct RexHostSessionTests {
             ])
         let world = FakeRexWorld(sessions: [studio, dest])
         let server = await server(world)
-        await server.answer(RexControlProtocol.transferWindowMethod) { [world] request in
-            guard let sourceID = request.payload?["session_id"]?.stringValue,
-                let targetWindowID = request.payload?["window_id"]?.stringValue,
-                let destID = request.payload?["to_session_id"]?.stringValue
-            else {
-                return .error(code: "bad_request", message: "missing transfer fields", status: 400)
-            }
-            world.update { sessions in
-                guard let sourceIndex = sessions.firstIndex(where: { $0.id == sourceID }),
-                    let destIndex = sessions.firstIndex(where: { $0.id == destID }),
-                    let windowIndex = sessions[sourceIndex].windows.firstIndex(where: { $0.id == targetWindowID })
-                else { return }
-                let moved = sessions[sourceIndex].windows.remove(at: windowIndex)
-                sessions[destIndex].windows.append(moved)
-                sessions[sourceIndex].revision += 1
-                sessions[destIndex].revision += 1
-            }
-            return .result(["revision": 4, "to_revision": 2])
-        }
+        await answerTransferWindow(on: server, world: world)
         var welcome = FakeRexServer.Welcome()
         welcome.apiRevision = 24
         welcome.serverRevision = 24

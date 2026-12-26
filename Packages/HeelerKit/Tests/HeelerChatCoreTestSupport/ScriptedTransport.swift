@@ -184,9 +184,6 @@ package final actor ScriptedTransport: Transport {
     package private(set) var stageRequests: [PreparedImage] = []
     private var stageOutcomes: [Result<StagedImage, AttachmentStagingError>] = []
     private var stageGate: ScriptedTransportCallGate?
-    package private(set) var fileStageRequests: [PreparedFile] = []
-    private var fileStageOutcomes: [Result<StagedFile, AttachmentStagingError>] = []
-    private var fileStageGate: ScriptedTransportCallGate?
     /// The Host's current Notification Registration file bytes; nil scripts
     /// "no device registered yet".
     package private(set) var notificationRegistration: Data?
@@ -371,14 +368,6 @@ package final actor ScriptedTransport: Transport {
     ) {
         stageOutcomes = outcomes
         stageGate = gate
-    }
-
-    package func configureFileStaging(
-        outcomes: [Result<StagedFile, AttachmentStagingError>],
-        gate: ScriptedTransportCallGate? = nil
-    ) {
-        fileStageOutcomes = outcomes
-        fileStageGate = gate
     }
 
     package func gateNextAttachEnd(on gate: ScriptedTransportCallGate) {
@@ -946,21 +935,9 @@ package final actor ScriptedTransport: Transport {
         _ file: PreparedFile,
         progress: @escaping @Sendable (AttachmentStageProgress) async -> Void
     ) async throws -> StagedFile {
-        fileStageRequests.append(file)
         await progress(
             AttachmentStageProgress(transferredBytes: 0, totalBytes: file.byteCount))
-        let gate = fileStageGate
-        fileStageGate = nil
-        await gate?.waitUntilOpen()
-        try Task.checkCancellation()
-        await progress(
-            AttachmentStageProgress(
-                transferredBytes: file.byteCount,
-                totalBytes: file.byteCount))
-        guard !fileStageOutcomes.isEmpty else {
-            throw AttachmentStagingError.transferFailed
-        }
-        return try fileStageOutcomes.removeFirst().get()
+        throw AttachmentStagingError.transferFailed
     }
 
     package func readNotificationRegistration() async throws -> Data? {

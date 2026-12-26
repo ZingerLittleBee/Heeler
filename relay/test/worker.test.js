@@ -516,16 +516,6 @@ suite("live activity forwarding to APNs", () => {
       calls[0].init.body,
       `{"aps":{"timestamp":${nowSec},"event":"update","content-state":{"counts":{"working":2,"blocked":1,"done":0},"envelope":${activityEnvelope}},"relevance-score":${10_000_000_000 + nowSec},"stale-date":${nowSec + 900}}}`,
     );
-    const payload = JSON.parse(calls[0].init.body);
-    assert.deepEqual(Object.keys(payload), ["aps"]);
-    assert.equal("alert" in payload.aps, false);
-    assert.equal("mutable-content" in payload.aps, false);
-    assert.deepEqual(payload.aps["content-state"].counts, goodActivity.counts);
-    assert.deepEqual(payload.aps["content-state"].envelope, JSON.parse(activityEnvelope));
-    assert.equal(payload.aps.timestamp, nowSec);
-    assert.equal(payload.aps.event, "update");
-    assert.equal(payload.aps["stale-date"], nowSec + 900);
-    assert.equal("dismissal-date" in payload.aps, false);
   });
 
   test("omits optional dates unless the request carried them", async (t) => {

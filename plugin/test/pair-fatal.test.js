@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 
 import {
   MISSING_ADDRESS,
-  MISSING_HOST_KEY,
   MISSING_STATE_DIR,
   fatalLines,
   pairingStartFailed,

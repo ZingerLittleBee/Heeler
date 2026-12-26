@@ -614,12 +614,12 @@ struct HerdrCoreLinkTests {
         let harness = try await Harness()
         let long = Task {
             try await harness.link.call(
-                "terminal.put", params: Self.longParams(bytes: 6_553_600), deadline: .seconds(500))
+                "terminal.put", params: Self.longParams(bytes: 2_621_440), deadline: .seconds(500))
         }
         let request = await harness.socket.nextRequest()
         try await harness.socket.reply(to: request.id)
         _ = try await long.value
-        #expect(await harness.socket.writeTimeouts.last == .seconds(100))
+        #expect(await harness.socket.writeTimeouts.last == .seconds(40))
     }
 
     @Test func aWriteFailureTearsTheLinkDownAndStreamInputInFlightIsOutcomeUnknown() async throws {

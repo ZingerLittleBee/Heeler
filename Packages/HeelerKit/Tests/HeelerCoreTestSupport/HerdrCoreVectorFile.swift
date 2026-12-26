@@ -59,16 +59,6 @@ package struct HerdrCoreVectorFile: Decodable, Sendable {
         package let lines: Int
     }
 
-    /// Every case's name and source, across the file's sections.
-    package var allCases: [(name: String, source: String)] {
-        [(hello.name, hello.source)]
-            + frames.map { ($0.name, $0.source) }
-            + exchanges.map { ($0.name, $0.source) }
-            + errors.map { ($0.name, $0.source) }
-            + events.map { ($0.name, $0.source) }
-            + eventFrames.map { ($0.name, $0.source) }
-    }
-
     package func exchange(_ name: String) throws -> Exchange {
         guard let exchange = exchanges.first(where: { $0.name == name }) else {
             throw CocoaError(.coderValueNotFound, userInfo: [NSDebugDescriptionErrorKey: name])

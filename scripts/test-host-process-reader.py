@@ -17,7 +17,6 @@ import sys
 import tempfile
 import time
 import unittest
-from datetime import datetime, UTC
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -750,13 +749,13 @@ class MacOSReadTests(ReaderTestCase):
             process.wait()
         super().tearDown()
 
-    def start(self, program: Path | str | None = None, **options) -> str:
+    def start(self, program: Path | str | None = None, settle: float = 0.3, **options) -> str:
         process = subprocess.Popen(
             [str(program or self.sleep), "300"], env=self.ENV,
             stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             stdout=options.pop("stdout", subprocess.DEVNULL), **options)
         self.running.append(process)
-        time.sleep(0.3)
+        time.sleep(settle)
         return str(process.pid)
 
     def start_ready(self, *argv: str, executable: str | None = None,
@@ -927,7 +926,8 @@ class MacOSReadTests(ReaderTestCase):
         for name in names:
             path = self.proc / name
             with path.open("w") as output:
-                pids[name] = self.start(stdout=output)
+                pids[name] = self.start(stdout=output, settle=0)
+        time.sleep(0.3)
 
         def check(shell: list[str]) -> None:
             facts = self.read(shell, pids=list(pids.values()), files=True, macOS=True)

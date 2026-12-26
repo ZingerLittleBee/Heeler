@@ -139,7 +139,6 @@ private struct DirectStreamLocalTestEnvironment: Decodable, Sendable {
     let host: String
     let port: UInt16
     let globalPolicyPort: UInt16
-    let keyPolicyPort: UInt16
     let username: String
     let deviceKeySeed: String
     let socketPath: String
@@ -151,7 +150,6 @@ private struct DirectStreamLocalTestEnvironment: Decodable, Sendable {
     var globalPolicyEndpoint: SSHEndpoint {
         SSHEndpoint(host: host, port: globalPolicyPort)
     }
-    var keyPolicyEndpoint: SSHEndpoint { SSHEndpoint(host: host, port: keyPolicyPort) }
 
     static let current: DirectStreamLocalTestEnvironment? = {
         guard

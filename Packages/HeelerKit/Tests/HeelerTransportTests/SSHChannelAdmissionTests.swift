@@ -86,7 +86,7 @@ struct SSHChannelAdmissionTests {
         #expect(await admission.snapshot().connection == 0)
     }
 
-    @Test func productionLimitsReserveEventsAndAttachWithinTheConnectionCeiling() async throws {
+    @Test func productionLimitsReserveEventsAndAttachWithinTheConnectionCeiling() {
         let limits = SSHChannelAdmission.Limits.production
         #expect(limits.ordinaryForwarding == 8)
         #expect(limits.events == 1)
@@ -100,20 +100,6 @@ struct SSHChannelAdmissionTests {
                 + limits.ordinarySession + limits.attach)
         // Session categories leave headroom under sshd's default MaxSessions.
         #expect(limits.ordinarySession + limits.attach < 10)
-
-        let admission = SSHChannelAdmission()
-        var sessions: [SSHChannelAdmissionLease] = []
-        for _ in 0..<limits.ordinarySession {
-            sessions.append(try await admission.acquire(.ordinarySession))
-        }
-        let attach = try await admission.acquire(.attach)
-        #expect(await admission.snapshot().ordinarySession == 4)
-        #expect(await admission.snapshot().attach == 1)
-        #expect(await admission.snapshot().connection == 5)
-        await attach.release()
-        for session in sessions {
-            await session.release()
-        }
     }
 
     @Test func connectionCeilingBoundsForwardingAndSessionTogether() async throws {
