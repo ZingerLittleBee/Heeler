@@ -232,6 +232,7 @@ struct AgentTerminalView: View {
         _messageJump = State(
             initialValue: AgentMessageJumpWiring(
                 profile: .forAgentKind(agent.agent.kind),
+                messageIndex: attachStore.input.userMessageIndex,
                 measuredRTT: { [console, hostID = agent.hostID] in
                     console.hostLatencies[hostID]
                 }))

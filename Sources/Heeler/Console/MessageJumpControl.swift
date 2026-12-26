@@ -177,18 +177,22 @@ enum MessageJumpPlacement {
 struct AgentMessageJumpProfile: Equatable {
     let policy: TerminalMessageJumpPolicy
     let maximumPromptIndent: Int
+    let matchesSubmittedMessages: Bool
 
     static func forAgentKind(_ kind: String) -> Self {
-        if kind == SupportedAgentKind.grok.rawValue {
-            return Self(policy: .stickyPromptOvershoot, maximumPromptIndent: 5)
+        let indent = AttachUserMessageIndex.maximumPromptIndent
+        return switch SupportedAgentKind(rawValue: kind) {
+        case .grok:
+            Self(policy: .stickyPromptOvershoot, maximumPromptIndent: 5, matchesSubmittedMessages: false)
+        case .claude, .codex, .antigravity:
+            Self(policy: .neighborAppearance, maximumPromptIndent: indent, matchesSubmittedMessages: false)
+        default:
+            Self(policy: .neighborAppearance, maximumPromptIndent: indent, matchesSubmittedMessages: true)
         }
-        return Self(
-            policy: .neighborAppearance,
-            maximumPromptIndent: AttachUserMessageIndex.maximumPromptIndent)
     }
 }
 
-/// Owns the per-Attach index, scroll handle, and jump loop for Agent detail.
+/// Owns the scroll handle and jump loop for Agent detail.
 /// Constructed once per screen; reset when the Attach session is replaced.
 ///
 /// ``SessionGeneration`` mirrors ``TerminalInputController/SessionGeneration``:
@@ -202,7 +206,6 @@ final class AgentMessageJumpWiring {
     }
 
     let scrollControl: TerminalScrollControl
-    let messageIndex: AttachUserMessageIndex
     let controller: TerminalMessageJumpController
 
     private(set) var liveGeneration = SessionGeneration(value: 0)
@@ -214,37 +217,29 @@ final class AgentMessageJumpWiring {
     @ObservationIgnored private var jumpTask: Task<Void, Never>?
 
     init(
-        policy: TerminalMessageJumpPolicy = .neighborAppearance,
-        maximumPromptIndent: Int = AttachUserMessageIndex.maximumPromptIndent,
+        profile: AgentMessageJumpProfile,
+        messageIndex: AttachUserMessageIndex,
         measuredRTT: @escaping @MainActor () -> Duration? = { nil }
     ) {
         let scrollControl = TerminalScrollControl()
-        let messageIndex = AttachUserMessageIndex(maximumPromptIndent: maximumPromptIndent)
         self.scrollControl = scrollControl
-        self.messageIndex = messageIndex
         self.controller = TerminalMessageJumpController(
-            policy: policy,
+            policy: profile.policy,
             step: { direction, rows in
                 scrollControl.scrollRows(
                     towardOlderContent: direction == .older,
                     rows: rows)
             },
-            visibleMessages: { messageIndex.visibleMessageKeys($0) },
+            visibleMessages: {
+                messageIndex.visibleMessageKeys(
+                    $0, maximumPromptIndent: profile.maximumPromptIndent,
+                    includesSubmitted: profile.matchesSubmittedMessages)
+            },
             viewportRows: { scrollControl.viewportRows },
             measuredRTT: measuredRTT)
         scrollControl.onTouchScroll = { [weak self] towardOlderContent in
             self?.noteTouchScroll(towardOlderContent: towardOlderContent)
         }
-    }
-
-    convenience init(
-        profile: AgentMessageJumpProfile,
-        measuredRTT: @escaping @MainActor () -> Duration? = { nil }
-    ) {
-        self.init(
-            policy: profile.policy,
-            maximumPromptIndent: profile.maximumPromptIndent,
-            measuredRTT: measuredRTT)
     }
 
     /// Feeds the jump controller from `TerminalScreenView.onViewportTextChanged`.
@@ -350,9 +345,7 @@ final class AgentMessageJumpWiring {
         }
     }
 
-    /// Drops indexed messages, cancels an in-flight jump Task, and advances
-    /// the session generation. Entries describe one session's scrollback and
-    /// must not outlive it.
+    /// Cancels an in-flight jump Task and advances the session generation.
     func resetSession() {
         jumpTask?.cancel()
         jumpTask = nil
@@ -363,7 +356,6 @@ final class AgentMessageJumpWiring {
         scrollControl.setJumpActive(false)
         reach = MessageJumpReach()
         controller.cancel()
-        messageIndex.reset()
     }
 }
 
