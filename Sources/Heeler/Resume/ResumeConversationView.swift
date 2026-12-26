@@ -96,6 +96,7 @@ struct ResumeConversationView: View {
     @ViewBuilder
     private func listed(programs: [ResumableProgram]) -> some View {
         let groups = store.groups
+        let groupsWithMore = store.groupsWithMore(among: groups.map(\.kind))
         bookmarked
         ForEach(groups) { group in
             Section {
@@ -103,7 +104,7 @@ struct ResumeConversationView: View {
                     row(listed)
                         .task(id: listed) { await store.readTitle(of: listed) }
                 }
-                if store.loadingGroup == group.kind || store.canLoadMore(for: group.kind) {
+                if store.loadingGroup == group.kind || groupsWithMore.contains(group.kind) {
                     ResumeGroupShowMoreRow(
                         isLoading: store.loadingGroup == group.kind,
                         isDisabled: store.isLoadingMore
