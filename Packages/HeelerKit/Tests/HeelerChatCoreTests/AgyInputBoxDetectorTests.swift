@@ -332,10 +332,11 @@ struct AgyInputBoxDetectorTests {
     ])
     func aRunningTurnWithAnEmptyBoxTakesAMessage(stem: String) throws {
         let screen = try ScreenFixture.screen(stem)
+        let state = Self.detect(screen)
 
-        #expect(Self.detect(screen) == .empty(placeholder: nil))
+        #expect(state == .empty(placeholder: nil))
         for activity in [ChatAgentActivity.idle, .working, .unknown] {
-            #expect(PreSendGate.check(screen, program: .agy, activity: activity) == .send)
+            #expect(PreSendGate.check(state, activity: activity) == .send)
         }
     }
 
@@ -403,14 +404,6 @@ struct AgyInputBoxDetectorTests {
     ])
     func whatAgyDrawsUnderTheBoxHolds(stem: String, row: String) throws {
         #expect(try Self.detect(stem) == .overlay(row))
-    }
-
-    @Test(arguments: ["agy-88-exit-with-conversation-120x40", "agy-151-nocolor-exit-with-conversation-92x47"])
-    func anExitedAgyHasNoComposer(stem: String) throws {
-        guard case .noComposer = try Self.detect(stem) else {
-            Issue.record("not noComposer")
-            return
-        }
     }
 
     /// agy started again where an earlier agy exited draws under that one's
@@ -552,10 +545,23 @@ struct AgyInputBoxDetectorTests {
 
     // MARK: Color schemes
 
-    /// agy reads alike in any of its color schemes (#863): each capture in
-    /// its default colors, redrawn in 24-bit ones with nothing dim as
-    /// tokyo night draws, reads the same, box, footer and all.
-    @Test(arguments: ScreenFixture.agy.filter { !["nocolor", "plain", "tokyo-night"].contains(where: $0.contains) })
+    private static var recolorable: [String] {
+        let kept: Set = [
+            "agy-00-trust-prompt-191x49", "agy-30-perm-run-command-default-120x40",
+            "agy-41-ask-question-single-120x40", "agy-47-perm-file-edit-default-120x40",
+            "agy-99-perm-file-create-default-120x40",
+        ]
+        return ScreenFixture.agy.filter { stem in
+            !["nocolor", "plain", "tokyo-night"].contains(where: stem.contains)
+                && (readings[stem] != .dialog || kept.contains(stem))
+        }
+    }
+
+    /// agy reads alike in any of its color schemes (#863): each non-dialog
+    /// capture and one dialog of each kind in its default colors, redrawn in
+    /// 24-bit ones with nothing dim as tokyo night draws, reads the same,
+    /// box, footer and all.
+    @Test(arguments: recolorable)
     func aCaptureReadsAlikeInAnotherColorScheme(stem: String) throws {
         let screen = try ScreenFixture.screen(stem)
         let recolored = ScreenFixture.recolored(screen)

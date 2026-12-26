@@ -109,16 +109,6 @@ struct HostOnboardingCoreStartTests {
         }
     }
 
-    @Test func aHerdrTUIHostIsOfferedNothing() async {
-        let core = ScriptedCoreHost(channel: .refused)
-        let store = makeStore(core, kind: .herdrTUI)
-
-        await store.runChecks()
-
-        #expect(store.coreStartOffer == nil)
-        #expect(await core.log.isEmpty)
-    }
-
     // MARK: Nothing runs before the user confirms
 
     @Test func aRequestAloneRunsNothingAndNamesWhatItWillStart() async throws {

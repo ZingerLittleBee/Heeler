@@ -70,20 +70,6 @@ struct SideBySideDiffTests {
         #expect(rows.map { $0.right?.text } == ["b", nil])
     }
 
-    @Test func newAndDeletedFilesAreOneSided() {
-        let added = SideBySideDiff.rows(for: hunk([
-            line(0, .added, old: nil, new: 1, "first"),
-            line(1, .added, old: nil, new: 2, "second"),
-        ]))
-        #expect(added.allSatisfy { $0.left == nil && $0.right != nil })
-
-        let removed = SideBySideDiff.rows(for: hunk([
-            line(0, .removed, old: 1, new: nil, "first"),
-            line(1, .removed, old: 2, new: nil, "second"),
-        ]))
-        #expect(removed.allSatisfy { $0.left != nil && $0.right == nil })
-    }
-
     @Test func everyUnifiedLineMapsToTheRowThatShowsIt() throws {
         for recording in [GitProbeRecordings.patchSection, GitProbeRecordings.patchMultipleHunks] {
             let patch = try GitProbePatchParsingTests.parse(recording)

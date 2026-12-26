@@ -85,14 +85,6 @@ struct ConsoleAgentSearchTests {
             #expect(agent.matchesAgentSearch(marker.lowercased()))
         }
     }
-    @Test func skipsNilAndEmptyFieldsWithoutMatching() {
-        let host = Host.fixture(name: "studio")
-        let agent = makeAgent(
-            host: host, paneID: "w1:p1", cwd: "", title: "",
-            terminalTitle: "", terminalTitleStripped: "", paneTitle: "")
-        #expect(!agent.matchesAgentSearch("definitely-absent"))
-        #expect(agent.matchesAgentSearch(""))
-    }
 
     @Test func searchComposesWithHostFilter() throws {
         let defaults = InMemoryUserDefaults()

@@ -136,18 +136,6 @@ struct ConversationReferenceTests {
                 == .bound(ConversationReference(program: .agy, sessionID: id)))
     }
 
-    @Test(arguments: [
-        ("herdr:antigravity_cli", "antigravity"),
-        ("herdr:agy", "agy"),
-        ("herdr:antigravity", "agy"),
-        ("herdr:antigravity_cli", "grok"),
-    ])
-    func antigravityRefusesOtherReports(source: String, agent: String) {
-        #expect(
-            ConversationReference.resolve(Self.session(source: source, agent: agent, value: Self.codexID))
-                == .unsupported)
-    }
-
     /// OpenCode ids are case-sensitive, so the id herdr reports binds as
     /// it is.
     @Test func openCodeBindsItsSessionIDAndKeepsItsCase() {

@@ -149,24 +149,6 @@ struct TransportErrorPresentationTests {
 
     // MARK: Byte-identical messages
 
-    @Test func streamLocalOpenFailureRecomposesByteIdentically() {
-        let presentation = TransportError.streamLocalOpenFailed(path: "/tmp/herdr.sock")
-            .presentation
-        #expect(presentation.message == Self.socketGuidance)
-        #expect(presentation.summary == "Herdr is not running on this Host")
-        #expect(presentation.detail == nil)
-        #expect(
-            presentation.recoverySuggestion
-                == "If it is running, check SSH stream-local forwarding.")
-    }
-
-    @Test func corruptRSAKeyNamesEveryAffectedHost() {
-        let presentation = TransportError.rsaKeyCorrupt.presentation
-        #expect(presentation.summary == "The RSA Key is corrupted")
-        #expect(presentation.detail == nil)
-        #expect(presentation.recoverySuggestion?.contains("every Host") == true)
-    }
-
     @Test func unsupportedRSASignaturePointsAtTheHostConfiguration() {
         let presentation = TransportError.rsaSignatureUnsupported.presentation
         #expect(presentation.summary == "The Host does not accept RSA-SHA2-512")

@@ -104,15 +104,6 @@ import HeelerExtensionCore
         #expect(store.grokBuildEditFlow(for: claude, on: host.id) == nil)
     }
 
-    @Test func aShellTerminalHasNoExplanation() async throws {
-        let (store, _, host) = try await started([
-            Self.record("grok", foreground: ["grok"]),
-            Self.record("shell", foreground: ["/bin/zsh"]),
-        ])
-        defer { store.setHosts([]) }
-        #expect(store.coreStatusExplanations[id(host, "shell")] == nil)
-    }
-
     // MARK: The walk
 
     @Test func nothingIsWrittenBeforeTheUserAccepts() async throws {

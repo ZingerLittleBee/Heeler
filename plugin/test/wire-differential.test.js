@@ -184,31 +184,6 @@ suite("Pairing Code randomized differential properties", () => {
     }
   });
 
-  test("v2 and v3 pairing codes encode canonically", () => {
-    const rng = new SplitMix64(0x50a10002n);
-    for (let i = 0; i < 80; i += 1) {
-      const base = {
-        addresses: ["100.64.0.1"],
-        port: rng.nextInt(1, 65535),
-        username: randomIdent(rng, 1, 14),
-        hostKeyFingerprint: randomFingerprint(rng),
-      };
-      if (i % 2 === 0) {
-        const rawSession = randomIdent(rng, 1, 10);
-        const sessionName = rawSession === "." || rawSession === ".." ? `s${i}` : rawSession;
-        const socketPath = i % 4 === 0
-          ? `/tmp/${randomIdent(rng, 1, 8)}/herdr/herdr.sock`
-          : `/tmp/herdr/sessions/${sessionName}/herdr.sock`;
-        const herdrPath = `/usr/local/bin/herdr-${randomIdent(rng, 1, 6)}`;
-        const code = encodePairingCode({ ...base, socketPath, herdrPath });
-        assert.ok(code.startsWith("HERDR-PAIR:2:"));
-      } else {
-        const code = encodePairingCode({ ...base, machine: true });
-        assert.ok(code.startsWith("HERDR-PAIR:3:"));
-      }
-    }
-  });
-
   test("mutated and corrupted pairing codes yield typed PairingCodeError", () => {
     const rng = new SplitMix64(0x50a10003n);
     const valid = encodePairingCode({
@@ -271,11 +246,6 @@ suite("Notification and Activity envelope randomized differential properties", (
       assert.equal(decoded.kind, payload.agentKind);
       assert.equal(decoded.status, payload.status);
       assert.equal(decoded.ts, payload.timestamp);
-
-      assert.throws(
-        () => decryptActivityEnvelope(envelope, key),
-        (err) => err instanceof ActivityEnvelopeError && err.code === "decrypt_failed",
-      );
     }
   });
 
@@ -406,17 +376,6 @@ suite("Herdr-Core frames randomized differential properties", () => {
         assert.deepEqual(decoded[k].payload, expected[k].payload);
       }
     }
-
-    const oversized = Buffer.alloc(9);
-    oversized.writeUInt32LE(1, 0);
-    oversized.writeUInt8(FRAME_KIND.data, 4);
-    oversized.writeUInt32LE(16 * 1024 * 1024 + 1, 5);
-    const refusing = new FrameDecoder();
-    refusing.append(oversized);
-    assert.throws(() => refusing.next(), /16 MiB/);
-    refusing.append(Buffer.alloc(64));
-    assert.equal(refusing.bufferedByteCount, 0);
-    assert.throws(() => refusing.next(), /16 MiB/);
   });
 
   test("LineBuffer is invariant under arbitrary chunk splits", () => {

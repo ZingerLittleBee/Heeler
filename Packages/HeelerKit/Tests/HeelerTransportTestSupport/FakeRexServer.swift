@@ -93,7 +93,7 @@ package actor FakeRexServer {
     package func helloText() async -> (value: JSONValue, text: String) {
         while true {
             if let hello { return hello }
-            await waitForChange()
+            guard await changed() else { return (.null, "") }
         }
     }
 
@@ -149,7 +149,9 @@ package actor FakeRexServer {
 
     /// The next request no scripted answer took, once it arrives.
     package func nextRequest() async -> Request {
-        while unanswered.isEmpty { await waitForChange() }
+        while unanswered.isEmpty {
+            guard await changed() else { return Request(id: "", method: "", payload: nil, text: "") }
+        }
         return unanswered.removeFirst()
     }
 
@@ -302,6 +304,15 @@ package actor FakeRexServer {
 
     private func waitForChange() async {
         await withCheckedContinuation { waiters.append($0) }
+    }
+
+    private func changed() async -> Bool {
+        await withTaskCancellationHandler {
+            await waitForChange()
+        } onCancel: {
+            Task { await self.signalChange() }
+        }
+        return !Task.isCancelled
     }
 
     private func signalChange() {

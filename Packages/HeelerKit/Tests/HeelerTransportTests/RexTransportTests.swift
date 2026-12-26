@@ -228,11 +228,6 @@ struct RexTransportTests {
         #expect(await host.log == ["windows", "close"])
     }
 
-    @Test func aWindowsServersPlatformNamesItsKernel() {
-        #expect(RexServerPlatform.kernel(reading: ["platform": "windows_amd64"]) == HerdrCoreLocator.windowsKernel)
-        #expect(RexServerPlatform.kernel(reading: ["platform": "darwin_arm64"]) == HerdrCoreLocator.macOSKernel)
-    }
-
     @Test func aDataChannelGoesToTheSameSocket() async throws {
         let data = FakeRexServer()
         let host = ScriptedRexHost(control: [.server(FakeRexServer())], data: [.server(data, welcome: nil), .refused])

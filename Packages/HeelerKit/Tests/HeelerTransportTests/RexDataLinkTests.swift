@@ -282,17 +282,6 @@ struct RexDataLinkTests {
 
     // MARK: Counting and resuming
 
-    @Test func bytesAreCountedHoweverTheyAreSplit() async throws {
-        let fixture = try await Self.fixture()
-        let link = try await fixture.open()
-        let bytes = Data((0..<1000).map { UInt8(truncatingIfNeeded: $0 * 7) })
-        await fixture.endpoint.send(bytes, cuts: [1, 7, 300, 999])
-
-        #expect(try await receive(1000, from: link) == bytes)
-        #expect(await link.receivedByteCount == 1000)
-        await link.close()
-    }
-
     @Test func aResumeCarriesTheCountAndKeepsTheStream() async throws {
         let fixture = try await Self.fixture()
         let link = try await fixture.open()

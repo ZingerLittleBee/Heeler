@@ -154,7 +154,7 @@ package struct RexChatRig {
     package static func start(
         _ block: FakeRexChatBlock, world: FakeRexWorld = FakeRexWorld(sessions: [RexChatRig.studio()]),
         inputDeadline: RexDeliveryDeadline? = nil,
-        sendClock: BlockedCardClock = .live, servers: Int = 1
+        sendClock: BlockedCardClock = ManualClock().clock, servers: Int = 1
     ) async throws -> RexChatRig {
         let server = FakeRexServer()
         await world.install(on: server)

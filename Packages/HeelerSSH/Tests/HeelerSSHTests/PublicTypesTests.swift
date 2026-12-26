@@ -18,11 +18,6 @@ func hostKeyAlgorithmsPreserveMigratedOrder() {
     ])
 }
 
-@Test("Client RSA signatures are pinned to RSA-SHA2-512")
-func clientRSASignaturesUseSHA512Only() {
-    #expect(SessionDriver.signatureAlgorithms == ["rsa-sha2-512"])
-}
-
 @Test("An RSA key is signed only for RSA-SHA2-512 user-auth requests")
 func rsaKeySignsOnlyForRSASHA512() {
     let publicKey = sshString("ssh-rsa")

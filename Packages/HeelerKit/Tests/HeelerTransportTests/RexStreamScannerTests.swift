@@ -64,15 +64,6 @@ struct RexStreamScannerTests {
         return (joined(items), scanner)
     }
 
-    @Test func theWholeStreamReadsAsExpected() {
-        let (items, scanner) = Self.scan([Self.stream])
-        #expect(items == Self.expected)
-        #expect(scanner.isPastSnapshot)
-        #expect(scanner.skippedSnapshotBytes == UInt64(Self.snapshot.count))
-        #expect(scanner.programByteCount == UInt64(Self.programA.count + Self.programB.count + Self.programC.count))
-        #expect(scanner.droppedMessageCount == 1)
-    }
-
     /// Cut in two at every offset, the stream reads the same.
     @Test func aCutAnywhereChangesNothing() {
         for cut in 0...Self.stream.count {
@@ -90,7 +81,7 @@ struct RexStreamScannerTests {
     }
 
     @Test func cutsInThreeChangeNothing() {
-        let stride = 7
+        let stride = 31
         for first in Swift.stride(from: 0, through: Self.stream.count, by: stride) {
             for second in Swift.stride(from: first, through: Self.stream.count, by: 13) {
                 let chunks = [

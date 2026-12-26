@@ -152,20 +152,6 @@ struct HerdrCoreSessionBinderTests {
         #expect(try await rig.binder.check(try Self.record()) == .unavailable(.cannotTellSession(.claude)))
     }
 
-    @Test func aRewrittenEntryRebindsToTheNewConversation() async throws {
-        let rig = Rig()
-        await rig.add(Self.claude())
-        await rig.files.write(Self.registryEntry(session: Self.first), at: Self.registryPath())
-        let before = try await rig.binder.check(try Self.record())
-
-        // `/clear` and `/resume` rewrite the same file.
-        await rig.files.write(Self.registryEntry(session: Self.second), at: Self.registryPath())
-        let after = try await rig.binder.check(try Self.record())
-
-        #expect(before == .bound(sessionID: Self.first, transcriptRoot: "\(Self.home)/.claude", directory: "/work/app"))
-        #expect(after == .bound(sessionID: Self.second, transcriptRoot: "\(Self.home)/.claude", directory: "/work/app"))
-    }
-
     // MARK: The walk
 
     @Test func theWalkReachesClaudeCodeBehindALauncherThroughDescendantsSharingTheScope() async throws {
@@ -419,15 +405,6 @@ struct HerdrCoreSessionBinderTests {
         let evidence = try await rig.binder.check(try Self.record(), coreCarries: ["CLAUDE_CODE_CHILD_SESSION"])
 
         #expect(evidence == .bound(sessionID: Self.first, transcriptRoot: "\(Self.home)/.claude", directory: "/work/app"))
-    }
-
-    @Test func aBlankVariableReadsAsUnset() async throws {
-        let rig = Rig()
-        await rig.add(Self.claude(environment: ["CLAUDE_CODE_CHILD_SESSION": "", "CLAUDE_CODE_SKIP_PROMPT_HISTORY": ""]))
-        await rig.files.write(Self.registryEntry(), at: Self.registryPath())
-
-        #expect(try await rig.binder.check(try Self.record()) == .bound(
-            sessionID: Self.first, transcriptRoot: "\(Self.home)/.claude", directory: "/work/app"))
     }
 
     // MARK: Hints

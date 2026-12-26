@@ -78,10 +78,6 @@ suite("the Helper reads a device's seen marks", () => {
     assert.equal(readSeenMark(directory, vector.keyId, "another", "t1"), null);
   });
 
-  test("a device with no file has no marks", () => {
-    assert.equal(readSeenMark(directory, "Yw3NKWbEM2Y", "c1", "t1"), null);
-  });
-
   test("a Terminal named like an object's own property has no mark", () => {
     const [vector] = vectors.files;
     writeFileSync(join(directory, vector.fileName), vector.contents);

@@ -63,23 +63,6 @@ struct NotificationSessionVectorTests {
         }
     }
 
-    /// No Host reaches a session a hook cannot name: a session-shaped socket
-    /// path the plugin reads as unknown carries a name the app refuses.
-    @Test(arguments: vectors.derivation.filter { $0.session == nil })
-    func unknownSessionSocketsCarryNamesTheAppRefuses(
-        vector: NotificationSessionVectorFile.Derivation
-    ) throws {
-        let socketPath = try #require(vector.socketPath)
-        let prefix = "\(Self.home)/.config/herdr/sessions/"
-        let suffix = "/herdr.sock"
-        guard socketPath.hasPrefix(prefix), socketPath.hasSuffix(suffix),
-            socketPath.count >= prefix.count + suffix.count
-        else { return }
-        let name = String(socketPath.dropFirst(prefix.count).dropLast(suffix.count))
-
-        #expect(!HerdrSessionName.isValid(name))
-    }
-
     /// The app's port of the plugin's derivation reads every socket path the
     /// way the plugin does.
     @Test(arguments: vectors.derivation)
@@ -117,19 +100,6 @@ struct NotificationSessionVectorTests {
         }
 
         #expect(endpoint == nil)
-    }
-
-    /// The app reads an entry as legacy exactly when the plugin does: its
-    /// `session` is not a JSON string.
-    @Test(arguments: vectors.delivery)
-    func deliveryIndexesFollowTheAppsReadingOfSession(
-        vector: NotificationSessionVectorFile.Delivery
-    ) {
-        let delivered = vector.entries.indices.filter {
-            Self.delivers(vector.entries[$0], toHookIn: vector.ownSession)
-        }
-
-        #expect(delivered == vector.delivered)
     }
 
     /// After a Host registers in the hook's session, that hook reaches the

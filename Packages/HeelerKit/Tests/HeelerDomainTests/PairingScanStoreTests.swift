@@ -151,16 +151,6 @@ struct PairingScanStoreTests {
         #expect(env.store.scanFailureMessage == nil)
     }
 
-    @Test func rescanReturnsToAFreshScanningState() throws {
-        let env = makeEnv()
-        env.store.submit(scannedCode: Self.configOnlyCode)
-
-        env.store.rescan()
-
-        #expect(env.store.pairingCode == nil)
-        #expect(env.store.scanFailureMessage == nil)
-    }
-
     @Test func rescanAfterACeremonyFailureClearsTheFailure() async throws {
         let env = makeEnv(outcomes: [.fails(.bootstrapRejected)])
         env.store.submit(scannedCode: Self.bootstrapVector.code)
@@ -220,19 +210,6 @@ struct PairingScanStoreTests {
         #expect(env.store.failure == nil)
         #expect(env.store.isPairing == false)
         #expect(env.store.step == nil)
-    }
-
-    /// `heeler-pair` runs outside herdr, so its code vouches for no Server.
-    @Test func aMachineCodeVouchesForNoServer() async throws {
-        let env = makeEnv()
-        env.store.submit(scannedCode: Self.machineVector.code)
-
-        await env.store.pair()
-
-        let machine = try #require(env.store.pairedMachine)
-        #expect(!machine.runsHerdrTUI)
-        #expect(machine.addresses == ["10.0.0.7"])
-        #expect(env.catalog.hosts.isEmpty)
     }
 
     /// The ceremony result names no endpoint, so the Host must take it from

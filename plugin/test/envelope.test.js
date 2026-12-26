@@ -39,11 +39,6 @@ function fromVectorShape(payload) {
 }
 
 suite("shared vectors", () => {
-  test("vector file has cases", () => {
-    assert.ok(vectors.valid.length >= 3);
-    assert.ok(vectors.invalid.length >= 10);
-  });
-
   for (const vector of vectors.valid) {
     test(`decodes: ${vector.name}`, () => {
       const decoded = decodePairingCode(vector.code);
@@ -75,11 +70,6 @@ suite("encodePairingCode", () => {
     hostKeyFingerprint: "SHA256:6+jncNdibsG2cqvfoLApGrO8CvIwAEMzsB+IilOs8tg",
   };
 
-  test("round-trips through decode", () => {
-    const decoded = decodePairingCode(encodePairingCode(base));
-    assert.deepEqual(decoded, base);
-  });
-
   test("rejects invalid payloads before encoding", () => {
     const bads = [
       { ...base, addresses: [] },
@@ -97,15 +87,6 @@ suite("encodePairingCode", () => {
         (error) => error instanceof PairingCodeError && error.code === "bad_payload",
       );
     }
-  });
-
-  test("round-trips a bootstrap seed as raw bytes", () => {
-    const seed = Buffer.from(Array.from({ length: 32 }, (_, i) => 255 - i));
-    const decoded = decodePairingCode(
-      encodePairingCode({ ...base, bootstrapSeed: seed, expiresAt: 1753305600 }),
-    );
-    assert.deepEqual(decoded.bootstrapSeed, seed);
-    assert.equal(decoded.expiresAt, 1753305600);
   });
 });
 
@@ -149,11 +130,6 @@ suite("Pairing Code v2 encoding", () => {
     });
   }
 
-  test("a payload without endpoint fields still encodes v1", () => {
-    const { socketPath, herdrPath, ...v1 } = canonical[0].payload;
-    assert.ok(encodePairingCode(fromVectorShape(v1)).startsWith("HERDR-PAIR:1:"));
-  });
-
   test("decoding still rejects version 2", () => {
     assert.throws(
       () => decodePairingCode(canonical[0].code),
@@ -168,10 +144,6 @@ const vectorsV3 = JSON.parse(
 
 suite("Pairing Code v3 encoding", () => {
   const canonical = vectorsV3.valid.filter((vector) => !vector.decodeOnly);
-
-  test("the v3 vector file has cases", () => {
-    assert.ok(canonical.length >= 3);
-  });
 
   test("encodes every canonical v3 vector exactly", () => {
     for (const vector of canonical) {

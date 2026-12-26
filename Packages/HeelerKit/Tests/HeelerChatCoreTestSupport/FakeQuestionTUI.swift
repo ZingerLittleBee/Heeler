@@ -7,10 +7,10 @@ import HeelerChatCore
 import HeelerCoreTestSupport
 #endif
 
-/// A multi-question ask as Claude Code and Codex draw it, in the
-/// captures' colors and layout, reacting to keys and pastes the way the
-/// probes saw. It reaches states no capture holds, such as focus on every
-/// row, so a question form can be driven page by page.
+/// A multi-question ask as Claude Code and Codex draw it, in the captures'
+/// colors and layout, reacting to keys and pastes the way the probes saw. It
+/// reaches states no capture holds, such as focus on every row, so a question
+/// form can be driven page by page.
 package actor FakeQuestionTUI {
     package struct Question: Sendable {
         package var header: String

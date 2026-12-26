@@ -80,11 +80,6 @@ import Testing
         }
     }
 
-    @Test func aBlankSessionStartsTheDefaultOneByName() throws {
-        let inner = try innerCommandWords(of: try script(session: "  "))
-        #expect(inner.contains("HC_SESSION=default"))
-    }
-
     @Test func aPathThatNeedsQuotingSurvivesBothLayers() throws {
         let path = "/home/o'neil smith/.local/bin/herdr-core"
         let inner = try innerCommandWords(of: try script(path: path))

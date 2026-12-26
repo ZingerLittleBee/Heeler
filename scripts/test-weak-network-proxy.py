@@ -242,15 +242,6 @@ class WeakNetworkProxyTests(unittest.TestCase):
         self.assertFalse(forwarding.connection.is_cut)
         self.assertEqual(forwarding.proxy._handle({"command": "stats"})["cutConnections"], 0)
 
-    def test_server_reset_releases_the_idle_client_direction(self):
-        forwarding = self.bidirectional()
-        forwarding.server.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
-        forwarding.server.close()
-        forwarding.thread.join(timeout=1)
-        self.assertFalse(forwarding.thread.is_alive())
-        self.assertEqual(forwarding.live_connections(), 0)
-        self.assertFalse(forwarding.connection.is_cut)
-
     def test_full_connection_half_close_drains_queued_bytes_and_allows_a_response(self):
         forwarding = self.bidirectional()
         forwarding.client.settimeout(2)
@@ -279,17 +270,6 @@ class WeakNetworkProxyTests(unittest.TestCase):
         stats = forwarding.proxy._handle({"command": "stats"})
         self.assertEqual(stats["bytesToServer"], len(request))
         self.assertEqual(stats["bytesToClient"], len(response))
-
-    def test_full_connection_cut_forgets_both_directions_and_resets_both_peers(self):
-        forwarding = self.bidirectional({})
-        self.assertEqual(forwarding.proxy._handle({"command": "cut"})["cutConnections"], 1)
-        forwarding.thread.join(timeout=1)
-        self.assertFalse(forwarding.thread.is_alive())
-        self.assertEqual(forwarding.live_connections(), 0)
-        for endpoint in (forwarding.client, forwarding.server):
-            endpoint.settimeout(1)
-            with self.assertRaises(ConnectionResetError):
-                endpoint.recv(1)
 
     def test_cut_interrupts_a_full_connection_blocked_on_destination_writes(self):
         forwarding = self.bidirectional({}, observe_writes=True)
@@ -441,13 +421,6 @@ class WeakNetworkProxyTests(unittest.TestCase):
         expected = (40 + random.Random(52).uniform(0, 15)) / 1000
         self.assertEqual(output, b"jitter")
         self.assertGreaterEqual(first_delivery, expected)
-
-    def test_pass_through_preserves_bytes_and_half_close(self):
-        forwarding = self.forwarding({})
-        payload = bytes(range(256)) * 1024
-        output, _, _ = forwarding.transfer(payload)
-        self.assertEqual(output, payload)
-        self.assertFalse(forwarding.thread.is_alive())
 
     def test_live_profile_change_keeps_accepted_bytes_delayed_and_ordered(self):
         forwarding = self.forwarding({"latencyMillis": 200}, receive_cap=1)

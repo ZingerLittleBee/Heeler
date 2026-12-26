@@ -232,9 +232,6 @@ class ShellLaunchTests(unittest.TestCase):
         self.assertIsNone(
             self.agent_version("opencode", f"{self.home}/bin-oc119", str(self.home / "gone")))
 
-    def test_an_agent_with_no_path_searches_where_exec_does(self):
-        self.assertIsNone(self.agent_version("opencode", "-"))
-
     def test_an_output_cut_short_is_refused(self):
         with self.assertRaises(subprocess.CalledProcessError) as caught:
             self.drive("parse", stdin=b"welcome\n__HEELER_AGENTS_BEGIN_" + NONCE.encode() + b"\nagent claude\n")

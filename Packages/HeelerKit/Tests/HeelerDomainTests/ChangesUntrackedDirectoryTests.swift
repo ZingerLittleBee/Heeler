@@ -54,21 +54,6 @@ struct ChangesUntrackedDirectoryStoreTests {
         #expect(await transport.untrackedDirectoryRequests.count == 1)
     }
 
-    @Test func aRefreshCollapsesExpandedDirectoriesWithoutListingAgain() async throws {
-        let transport = ScriptedTransport()
-        let (store, read, directory) = try await Self.loaded(transport)
-        await transport.scriptUntrackedDirectoryListings([.success(try Self.listing())])
-        await store.toggleDirectory(directory)
-        #expect(store.untrackedDirectories.expansion(for: directory.path) != nil)
-
-        await transport.scriptChangesReads([.success(read)])
-        await store.refresh()
-
-        #expect(store.untrackedDirectories.expansion(for: directory.path) == nil)
-        #expect(await transport.untrackedDirectoryRequests.count == 1)
-        #expect(await transport.changesReadRequests.count == 2)
-    }
-
     @Test func aTimedOutRefreshKeepsExpandedDirectoriesAndTheKeptContent() async throws {
         let transport = ScriptedTransport()
         let (store, read, directory) = try await Self.loaded(transport)

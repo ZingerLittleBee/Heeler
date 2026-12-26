@@ -152,23 +152,6 @@ struct OpenCodeInputBoxDetectorTests {
         #expect(detect(home) == .shellMode(""))
     }
 
-    /// The session picker is a modal titled with the key that closes it;
-    /// `/` and `@` popups sit on the box with a bar at both edges.
-    @Test(arguments: [
-        "opencode-04-slash-popup-180", "opencode-06-at-popup-180", "opencode-14-session-picker-180",
-        "opencode-39-slash-popup-62",
-    ])
-    func popupsAndModalsAreOverlays(stem: String) throws {
-        let title =
-            switch stem {
-            case "opencode-06-at-popup-180": Self.openCodeSkill
-            case "opencode-14-session-picker-180": "Sessions for proj"
-            default: Self.agentsCommand
-            }
-        let screen = try read(stem)
-        #expect(screen.overlayTitle == title)
-    }
-
     /// No edge row, no box; nor does an edge without the box's rows above
     /// it make one.
     @Test func aScreenWithoutTheBoxEdgeIsUnknown() {

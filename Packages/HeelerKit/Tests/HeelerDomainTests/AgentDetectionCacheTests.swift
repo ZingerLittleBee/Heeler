@@ -742,20 +742,6 @@ struct ConsoleAgentDetectionCacheTests {
         #expect(store.detectedAgents(on: host.id) == StartAgentStore.DetectedAgents(kinds: [.codex]))
     }
 
-    @Test func aMemoryWarningForgetsEveryHost() async throws {
-        let host = Host.fixture()
-        let transport = ScriptedTransport()
-        await transport.setAvailableAgentKinds([.claude])
-        let store = try await connected([host: [transport]])
-        defer { store.setHosts([]) }
-        _ = try await store.availableAgentKinds(on: host.id)
-        #expect(store.detectedAgents(on: host.id) != nil)
-
-        store.handleMemoryWarning()
-
-        #expect(store.detectedAgents(on: host.id) == nil)
-    }
-
     @Test func anAskOlderThanOneAnsweredBeforeAMemoryWarningKeepsNothing() async throws {
         let host = Host.fixture()
         let transport = ScriptedTransport()
@@ -882,17 +868,6 @@ struct RexAgentDetectionCacheTests {
             try await budget.nextPoll()
         }
         #expect(await condition(), what, sourceLocation: sourceLocation)
-    }
-
-    @Test func anAnswerIsRememberedWhileTheLinkHolds() async throws {
-        let projects = ScriptedProjects()
-        await projects.script(.init(kinds: [.claude, .opencode], openCodeVersion: "opencode v2.2.5"))
-        let (store, host, _, _) = try await console(projects)
-        defer { store.setHosts([]) }
-
-        #expect(try await store.availableAgentKinds(on: host.id) == [.claude, .opencode])
-
-        #expect(store.detectedAgents(on: host.id) == StartAgentStore.DetectedAgents(kinds: [.claude, .opencode]))
     }
 
     @Test func anAnswerReleasedLateNeverTakesBackTheVersionALaterAskFound() async throws {

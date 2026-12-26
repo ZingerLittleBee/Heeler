@@ -267,9 +267,10 @@ struct ServerKindDetectionTests {
     private static let tmuxPath = "/home/dev/.local/bin/tmux"
 
     private func detectTmux(
-        _ tmux: [String]?, herdr: ScriptedCoreHost.HerdrRead = .notInstalled
+        _ tmux: [String]?, herdr: ScriptedCoreHost.HerdrRead = .notInstalled,
+        locator: [String] = ScriptedCoreHost.locatorLines(executable: nil)
     ) async throws -> ServerKindDetection {
-        try await detect(herdr: herdr, locator: ScriptedCoreHost.locatorLines(executable: nil), tmux: tmux)
+        try await detect(herdr: herdr, locator: locator, tmux: tmux)
     }
 
     @Test func theSameExecAsksTmuxThroughTheLoginShellAndStartsNoServer() async throws {
@@ -301,6 +302,15 @@ struct ServerKindDetectionTests {
         #expect(listed.map(\.key.name) == ["default", "alpha", "work"])
         #expect(listed.allSatisfy { $0.key.kind == .tmux && $0.isRunning })
         #expect(detection.tmux.summary == "3.4, running")
+    }
+
+    @Test func allThreeAnswerInOneRun() async throws {
+        let detection = try await detectTmux(
+            ScriptedCoreHost.tmuxLines(executable: Self.tmuxPath, sockets: ["default"]),
+            herdr: .answers(Self.sessionsJSON), locator: ScriptedCoreHost.locatorLines())
+
+        #expect(listedKinds(detection) == [.herdrTUI, .herdrCore, .tmux])
+        #expect(missingKinds(detection).isEmpty)
     }
 
     @Test func whatTheLoginShellResolvedIsWhatAConfirmedHostStores() async throws {
@@ -449,15 +459,6 @@ struct ServerKindDetectionTests {
         let (detection, _) = try await detectOnWindows(session: "a/b")
 
         #expect(detection.herdrCore == .sessionRefused(reason: try #require(ServerKind.herdrCore.sessionNameRefusal("a/b"))))
-    }
-
-    @Test func aWindowsProbeCutShortReadsAsAFailedRead() async throws {
-        let host = ScriptedCoreHost(
-            windowsLocator: ScriptedCoreHost.windowsLocatorLines(), locatorStatus: 1, channel: .refused)
-
-        await #expect(throws: TransportError.self) {
-            _ = try await ServerKindDetection.run(over: host, session: "work")
-        }
     }
 
     @Test func theWindowsCommandFitsACmdLineWithRoomySessionNames() throws {

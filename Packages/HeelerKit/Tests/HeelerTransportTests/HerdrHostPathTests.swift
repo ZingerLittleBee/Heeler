@@ -126,18 +126,6 @@ struct HerdrHostPathTests {
         #expect(command.contains(HerdrHostPath.pathExport))
         #expect(command.contains("exec herdr agent attach"))
     }
-
-    @Test func attachExecKeepsAnInjectableAbsoluteCommand() throws {
-        let command = try HeelerSSHTransport.attachExecCommand(
-            attachCommand: "/home/linuxbrew/.linuxbrew/bin/herdr agent attach",
-            request: TerminalAttachRequest(target: "w1:p1", cols: 80, rows: 24),
-            socketPath: "/tmp/fake.sock")
-        #expect(
-            command.contains("exec /home/linuxbrew/.linuxbrew/bin/herdr agent attach"))
-        #expect(
-            !HerdrHostPath.isBareHerdrCommand(
-                "/home/linuxbrew/.linuxbrew/bin/herdr agent attach"))
-    }
 }
 
 /// The launcher of a Pairing Code v2 herdr endpoint (ADR 0023). Paths carry

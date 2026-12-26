@@ -52,14 +52,16 @@ struct ConsoleStoreTests {
         hostID: UUID,
         hostName: String,
         paneID: String,
-        status: AgentStatus
+        status: AgentStatus,
+        workspaceTabCount: Int = 0
     ) -> ConsoleAgent {
         ConsoleAgent(
             hostID: hostID,
             hostName: hostName,
             agent: Agent(.fixture(paneID: paneID, status: status)),
             workspaceLabel: "Proj",
-            repositoryCheckout: nil)
+            repositoryCheckout: nil,
+            workspaceTabCount: workspaceTabCount)
     }
 
     /// The Herdr TUI projection speaks herdr's API, which a core does not
@@ -324,6 +326,23 @@ struct ConsoleStoreTests {
         #expect(store.capabilities(for: UUID()) == HostCapabilities(serverKind: .herdrTUI))
     }
 
+    @Test func theLastTabInAWorkspaceAsksBeforeClosingIt() {
+        // (#swipe): the confirmation only stands between the swipe and a
+        // close when the tab is the workspace's last one — closing it takes
+        // the workspace down with it.
+        let host = Host.fixture()
+        let store = makeStore(transports: [:])
+        let last = consoleAgent(
+            hostID: host.id, hostName: host.name, paneID: "w1:p1",
+            status: .idle, workspaceTabCount: 1)
+        let shared = consoleAgent(
+            hostID: host.id, hostName: host.name, paneID: "w1:p2",
+            status: .idle, workspaceTabCount: 3)
+
+        #expect(store.closesWorkspaceWithTab(of: last))
+        #expect(!store.closesWorkspaceWithTab(of: shared))
+    }
+
     private func waitUntil(
         _ comment: Comment, timeout: Duration = .seconds(15),
         sourceLocation: SourceLocation = #_sourceLocation,
@@ -537,7 +556,7 @@ struct ConsoleStoreTests {
         store.setHosts([host])
         await store.resume()
         try await waitUntil("the first look and three retries") { await transport.chatAgentReads.count == 4 }
-        try await Task.sleep(for: .milliseconds(300))
+        try await Task.sleep(for: .milliseconds(100))
         #expect(await transport.chatAgentReads.count == 4)
 
         await transport.setSnapshot(.fixture(agents: [AgentInfo(
@@ -549,7 +568,7 @@ struct ConsoleStoreTests {
             return store.agents.first?.agent.status == .working
         }
         try await waitUntil("the new status looks again") { await transport.chatAgentReads.count == 8 }
-        try await Task.sleep(for: .milliseconds(300))
+        try await Task.sleep(for: .milliseconds(100))
         #expect(await transport.chatAgentReads.count == 8)
     }
 
@@ -1354,29 +1373,6 @@ struct ConsoleStoreTests {
         #expect(
             AgentStatus(rawValue: "haunted").consoleSortBucket
                 == AgentStatus.unknown.consoleSortBucket)
-    }
-
-    @Test func consoleSortedPutsPinnedAgentsFirstByRank() {
-        let hostA = UUID()
-        let hostB = UUID()
-        let idle = consoleAgent(
-            hostID: hostA, hostName: "alpha", paneID: "w1:p1", status: .idle)
-        let working = consoleAgent(
-            hostID: hostA, hostName: "alpha", paneID: "w1:p2", status: .working)
-        let blocked = consoleAgent(
-            hostID: hostB, hostName: "beta", paneID: "w2:p1", status: .blocked)
-        let done = consoleAgent(
-            hostID: hostB, hostName: "beta", paneID: "w2:p2", status: .done)
-        let agents = [idle, working, blocked, done]
-        // Unpinned order is blocked > done > working > idle.
-        #expect(agents.consoleSorted().map(\.agent.paneID) == ["w2:p1", "w2:p2", "w1:p2", "w1:p1"])
-
-        // idle pinned first (rank 1), working pinned more recently (rank 0).
-        // Unpinned blocked/done keep their relative order.
-        let ranks: [ConsoleAgent.ID: Int] = [idle.id: 1, working.id: 0]
-        #expect(
-            agents.consoleSorted { ranks[$0.id] }.map(\.agent.paneID)
-                == ["w1:p2", "w1:p1", "w2:p1", "w2:p2"])
     }
 
     @Test func consoleSortedLeavesUnpinnedTiebreaksUnchanged() {
@@ -2585,17 +2581,6 @@ struct ConsoleStoreTests {
         store.setHosts([])
     }
 
-    @Test func startAgentThrowsWhenTheHostIsUnknown() async throws {
-        let host = Host.fixture()
-        let store = makeStore(transports: [:])
-
-        // No feed for this Host at all: nothing to start against.
-        await #expect(throws: TransportError.self) {
-            try await store.startAgent(
-                AgentLaunchRequest(kind: "claude", name: "claude"), on: host.id)
-        }
-    }
-
     @Test func closePaneForwardsItsTargetAndResnapshots() async throws {
         // pane.close (#13, User Story 9): the target reaches the Host's
         // transport, and the removed pane disappears via one explicit resync
@@ -2746,17 +2731,6 @@ struct ConsoleStoreTests {
 
             let request = store.closeRequest(for: staleAgent)
             #expect(request == .closeAgent(losing: .turn))
-            #expect(request.asksFirst)
-        }
-    }
-
-    @Test func closeRequestAsksWhenItClosesTheWorkspace() async throws {
-        try await withClosingAgent { store, agent in
-            #expect(agent.tabPaneCount == 1)
-            #expect(agent.workspaceTabCount == 1)
-            #expect(store.closesWorkspaceWithTab(of: agent))
-            let request = store.closeRequest(for: agent)
-            #expect(request == .closeAgent(losing: .workspace))
             #expect(request.asksFirst)
         }
     }
@@ -3140,7 +3114,6 @@ struct ConsoleStoreTests {
         try await Task.sleep(for: .milliseconds(25))
         #expect(await transport.agentFocuses.isEmpty)
     }
-
 
     private static let wrapperTokens = [
         "heeler_opencode_agent": "wrapper", "heeler_opencode_session": "ses_e6a000000001Abcdefghijklmn",

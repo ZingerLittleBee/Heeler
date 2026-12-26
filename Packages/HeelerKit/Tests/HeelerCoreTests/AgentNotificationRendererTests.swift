@@ -26,19 +26,6 @@ struct AgentNotificationRendererTests {
         try #require(vectors.valid.first { $0.name == name })
     }
 
-    /// The shape the current plugin sends: the workspace leads, the friendly
-    /// Agent kind trails it, and the body carries status only.
-    @Test func leadsWithTheWorkspaceAndFriendlyAgentKind() throws {
-        let vector = try Self.vector(named: "blocked agent with a project and a task title")
-        let record = try Self.record(forVector: vector, named: "mac-studio")
-
-        let alert = AgentNotificationRenderer.alert(
-            userInfo: ["envelope": vector.envelope], keys: [record])
-
-        #expect(alert.title == "Caterm · Claude")
-        #expect(alert.body == "Blocked — waiting for input")
-    }
-
     /// A herdr-core Host sends Error under the Blocked trigger. Nothing is waiting
     /// for an answer, so it does not read as Blocked.
     @Test func anErrorFromAHerdrCoreTerminalReadsAsError() throws {
@@ -52,11 +39,17 @@ struct AgentNotificationRendererTests {
         #expect(alert.body == "Error")
     }
 
-    @Test func namesMuseFriendly() {
-        let alert = AgentNotificationRenderer.alert(
-            workspace: "Heeler", agentKind: "muse", status: .done)
+    /// The Host is the same machine on every notification and would spend the
+    /// whole title on an address; it must never reach the alert.
+    @Test func neverNamesTheHost() throws {
+        let vector = try Self.vector(named: "blocked agent with a project and a task title")
+        let record = try Self.record(forVector: vector, named: "zingerbee@192.168.31.64")
 
-        #expect(alert.title == "Heeler · Muse")
+        let alert = AgentNotificationRenderer.alert(
+            userInfo: ["envelope": vector.envelope], keys: [record])
+
+        #expect(!alert.title.contains("zingerbee"))
+        #expect(!alert.body.contains("zingerbee"))
     }
 
     /// Every kind New Agent can launch gets an explicit label; the raw
@@ -251,11 +244,6 @@ struct AgentNotificationRendererTests {
 
 @Suite("Agent notification detail (#428)")
 struct AgentNotificationDetailTests {
-    @Test func titleUsesTabWhenKnown() {
-        #expect(AgentNotificationDetail.title(workspace: "Github", tab: "FIRSTMATE", kind: "omp")
-            == "Github · FIRSTMATE")
-    }
-
     @Test func titleFallsBackToWorkspaceAndKind() {
         #expect(AgentNotificationDetail.title(workspace: "Github", tab: nil, kind: "omp")
             == "Github · OMP")

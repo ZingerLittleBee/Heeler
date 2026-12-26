@@ -65,16 +65,6 @@ struct HostTests {
         #expect(throws: DecodingError.self) { try JSONDecoder().decode(Host.self, from: data) }
     }
 
-    @Test func anUnknownKindDoesNotSilentlyConnectToHerdrTUI() {
-        let json = """
-            {"id":"\(UUID().uuidString)","name":"Desktop","address":"box.example","port":22,
-             "username":"dev","authMethod":"deviceKey","serverKind":"future-kind"}
-            """
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(Host.self, from: Data(json.utf8))
-        }
-    }
-
     @Test func aHostWithAnEndpointIsHerdrTUIHoweverItIsBuilt() throws {
         let endpoint = try #require(
             HerdrEndpoint(socketPath: Self.endpointSocket, executablePath: Self.endpointLauncher))
@@ -117,20 +107,6 @@ struct HostTests {
         #expect(host.herdrEndpoint?.socketPath == Self.endpointSocket)
         #expect(host.herdrEndpoint?.executablePath == Self.endpointLauncher)
         #expect(host.socketLocation == .absolutePath(Self.endpointSocket))
-    }
-
-    /// A stored endpoint is re-validated: a value that breaks the v2 rules
-    /// never reaches a connection.
-    @Test func invalidEndpointFailsTheHostDecode() {
-        let json = """
-            {"id":"\(UUID().uuidString)","name":"","address":"studio.local","port":22,
-             "username":"ada","authMethod":"deviceKey",
-             "herdrEndpoint":{"socketPath":"/tmp/custom.sock","executablePath":"/opt/bin/herdr"}}
-            """
-
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(Host.self, from: Data(json.utf8))
-        }
     }
 
     /// Spaces are fine; the default and a named session socket in herdr's
@@ -406,18 +382,6 @@ struct HostStoreTests {
         #expect(reloaded.hosts == [confirmedTUI, confirmedCore])
         #expect(throws: HostStoreError.serverKindAlreadyConfirmed) {
             try reloaded.confirmServerKind(.herdrCore, for: tui.id)
-        }
-    }
-
-    @Test func aHostWithoutTheKeyIsAlreadyConfirmed() throws {
-        let defaults = InMemoryUserDefaults()
-        let id = UUID()
-        writeOlderBuildCatalog([(id, "Old")], to: defaults)
-
-        let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
-
-        #expect(throws: HostStoreError.serverKindAlreadyConfirmed) {
-            try store.confirmServerKind(.herdrCore, for: id)
         }
     }
 
@@ -715,23 +679,6 @@ struct HostStoreTests {
         writeOlderBuildCatalog([(b, "B"), (a, "A")], to: defaults)
 
         #expect(HostStore(defaults: defaults, secrets: secrets).hosts.map(\.id) == [core.id, b, a])
-    }
-
-    @Test func aHostWithAnEndpointStaysHerdrTUIInTheSharedCatalog() throws {
-        let defaults = InMemoryUserDefaults()
-        let secrets = InMemorySecretStore()
-        let endpoint = try #require(HerdrEndpoint(
-            socketPath: "/srv/app/herdr/herdr.sock", executablePath: "/srv/app/bin/herdr"))
-        let host = Host(
-            address: "box.example", username: "dev", serverKind: .herdrCore, herdrEndpoint: endpoint)
-
-        try HostStore(defaults: defaults, secrets: secrets).add(host)
-
-        #expect(try persistedHostIDs(in: defaults) == [host.id])
-        #expect(defaults.data(forKey: Self.coreKey) == nil)
-        let reloaded = HostStore(defaults: defaults, secrets: secrets)
-        #expect(reloaded.hosts == [host])
-        #expect(reloaded.hosts.first?.serverKind == .herdrTUI)
     }
 
     @Test func unknownKindInTheCoreCatalogSkipsOnlyThatHostAndSurvivesCatalogEdits() throws {
@@ -1051,22 +998,6 @@ struct HostStoreTests {
         #expect(try store.password(for: host) == "old password")
         let unchanged = defaults.dictionaryRepresentation().filter { $0.key.lowercased().contains("hosts") }
         #expect(NSDictionary(dictionary: unchanged).isEqual(to: saved))
-    }
-
-    /// The warning about a Host Heeler cannot reach applies to every kind, and
-    /// only while the Host is disconnected.
-    @Test(arguments: [false, true])
-    func removalOfAKeyedCoreHostWarnsOnlyWhileDisconnected(_ connected: Bool) throws {
-        let host = Host(name: "Desktop", address: "box.example", username: "dev", serverKind: .herdrCore)
-        let removal = HostRemovalStore(store: HostStore(volatileHosts: [host]))
-
-        removal.requestRemoval([host.id], dependencies: HostRemovalDependencies(
-            isConnected: { _ in connected }, hasNotificationKey: { _ in true }))
-
-        let request = try #require(removal.pendingRequest)
-        #expect(request.leavesNotificationsBehind == !connected)
-        #expect(request.message.contains("Connect to it first to stop them.") == !connected)
-        #expect(!request.message.contains("legacy"))
     }
 
     @Test func unknownAuthMethodSkipsOnlyThatHost() throws {

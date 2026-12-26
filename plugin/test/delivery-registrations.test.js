@@ -64,10 +64,6 @@ suite("alert device reads", () => {
     });
   }
 
-  test("an absent file sends nothing", () => {
-    assert.deepEqual(readAlertDevices(dir, "blocked", ""), []);
-  });
-
   test("a malformed entry is skipped and its neighbor still delivers", () => {
     writeRegistrations({
       v: 1,

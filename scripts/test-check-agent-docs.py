@@ -9,7 +9,6 @@ import sys
 import tempfile
 import unittest
 
-
 SCRIPT = Path(__file__).with_name("check-agent-docs.py")
 SPEC = importlib.util.spec_from_file_location("check_agent_docs", SCRIPT)
 if SPEC is None or SPEC.loader is None:

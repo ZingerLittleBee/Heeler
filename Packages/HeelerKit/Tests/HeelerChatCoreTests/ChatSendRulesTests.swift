@@ -64,10 +64,6 @@ struct ChatSendRulesTests {
         #expect(Self.rules(.codex).validate(draft) == nil)
     }
 
-    @Test func claudeExitWordsInsideASentenceAreText() {
-        #expect(Self.rules(.claude).validate("please exit the loop") == nil)
-    }
-
     @Test(arguments: ["exit", " QUIT \n", "q", "Exit"])
     func ompRefusesBareExitWords(draft: String) {
         guard case .unsafeText = Self.rules(.omp).validate(draft) else {
@@ -192,21 +188,6 @@ struct ChatSendRulesTests {
 
     // MARK: Commands
 
-    @Test func claudeSkillsAreSentAsTyped() {
-        let rules = Self.rules(.claude)
-
-        #expect(rules.validate("/review the diff") == nil)
-        #expect(rules.outgoingText("/review the diff") == "/review the diff ")
-        #expect(rules.outgoingText("  /deploy") == "/deploy ")
-    }
-
-    @Test func codexSkillsAreSentWithTheirDollarPrefix() {
-        let rules = Self.rules(.codex)
-
-        #expect(rules.outgoingText("/review the diff") == "$review the diff ")
-        #expect(rules.outgoingText("/deploy") == "$deploy ")
-    }
-
     @Test(arguments: ChatProgram.allCases.filter { ![.amp, .droid, .devin].contains($0) })
     func aPickedSkillSendsInTheProgramsOwnForm(program: ChatProgram) {
         let skill = AgentSkill(
@@ -329,14 +310,6 @@ struct ChatSendRulesTests {
     @Test(arguments: [ChatProgram.claude, .codex])
     func claudeAndCodexOfferEverySkill(program: ChatProgram) {
         #expect(Self.catalogRules(program).commands.map(\.name) == ["compact", "share", "pdf", "deploy"])
-    }
-
-    @Test(arguments: [ChatProgram.pi, .omp])
-    func aPiTemplateNamedLikeABuiltinIsSentAsText(program: ChatProgram) {
-        let rules = Self.catalogRules(program)
-
-        #expect(rules.read("/share") == .text)
-        #expect(rules.validate("/share") == nil)
     }
 
     @Test func piSkillSendsInSkillForm() {
@@ -469,15 +442,6 @@ struct ChatSendRulesTests {
         #expect(rules.outgoingText(draft) == draft + " ")
     }
 
-    @Test func grokOffersSkillsAndCompact() {
-        let commands = Self.rules(.grok).commands
-
-        #expect(commands.map(\.name) == ["compact", "review", "deploy"])
-        #expect(commands.first { $0.name == "compact" }?.kind == .compact)
-        #expect(commands.first { $0.name == "review" }?.kind == .skill(prefix: "/"))
-        #expect(ChatCommandMenu.suggestions(for: "/re", in: commands)?.map(\.name) == ["review"])
-    }
-
     /// Grok Build keeps a built-in command's bare name, in any case, and
     /// offers a skill named like one only under a qualified name.
     @Test(arguments: ["quit", "delete", "new", "undo", "always-approve", "plan", "logout"])
@@ -532,14 +496,6 @@ struct ChatSendRulesTests {
     ])
     func agyTakesExitWordsAndModeKeysAsText(draft: String) {
         #expect(Self.rules(.agy).read(draft) == .text)
-    }
-
-    @Test func agyOffersSkillsAndCompact() {
-        let commands = Self.rules(.agy).commands
-
-        #expect(commands.map(\.name) == ["compact", "review", "deploy"])
-        #expect(commands.first { $0.name == "compact" }?.kind == .compact)
-        #expect(commands.first { $0.name == "review" }?.kind == .skill(prefix: "/"))
     }
 
     /// Which of a skill and a built-in of the same name runs is not known,

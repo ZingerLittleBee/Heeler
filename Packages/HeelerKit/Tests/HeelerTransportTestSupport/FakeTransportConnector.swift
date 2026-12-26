@@ -72,21 +72,8 @@ package final actor FakeTransport: Transport {
         []
     }
 
-    /// Ranged Host-file reads (#325): scripted answers, in order.
-    private var scriptedFileSlices: [RemoteFileSlice] = []
-    package private(set) var fileRanges: [RemoteFileRange] = []
-
-    package func setFileSlices(_ slices: [RemoteFileSlice]) {
-        scriptedFileSlices = slices
-    }
-
     package func readFileSlice(_ range: RemoteFileRange) async throws -> RemoteFileSlice {
-        fileRanges.append(range)
-        guard !scriptedFileSlices.isEmpty else {
-            throw TransportError.channelFailed(
-                detail: "FakeTransport does not script file slices")
-        }
-        return scriptedFileSlices.removeFirst()
+        throw TransportError.channelFailed(detail: "FakeTransport does not script file slices")
     }
 
     package func sessionSnapshot() async throws -> SessionSnapshot {

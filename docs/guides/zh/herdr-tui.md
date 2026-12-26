@@ -5,7 +5,7 @@ Herdr TUI 是用 `herdr` 启动的终端应用。Heeler 通过 SSH 连接它，�
 
 ## 开始之前
 
-- 在 iPhone 或 iPad 上安装 [Heeler](https://apps.apple.com/app/id6797263135)。
+- 在 iPhone 或 iPad 上安装 [Heeler](https://apps.apple.com/app/id6797263135)（概览以及与官方 Herdr 应用的对比，参见 [Herdr on iPhone and iPad](https://heelerapp.com/herdr)）。
 - 在 Host 上开启 SSH：macOS 或 Linux 参见[准备 Host](overlay-networks.md#准备-host)，Windows 参见 [Windows 配置](windows-setup.md#1-启用-ssh)。
 - 已安装并运行 Herdr TUI 0.7.5 或更新版本，原生 Windows 上需要 0.9.3 或更新版本（参见下方[安装并启动 Herdr TUI](#安装并启动-herdr-tui)）。
 - 可选：在 macOS 或 Linux 上使用 [Heeler 插件](#heeler-插件)需要 [Node.js](https://nodejs.org/) 20 或更新版本。注意 Ubuntu 24.04 和 Debian 12 的 `sudo apt install nodejs` 默认安装 Node 18（版本过旧），请改用 [NodeSource](https://nodesource.com/)、`fnm`、`nvm` 或 Homebrew 安装 Node 20+。

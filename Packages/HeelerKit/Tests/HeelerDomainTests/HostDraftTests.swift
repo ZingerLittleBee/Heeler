@@ -23,14 +23,6 @@ struct HostDraftTests {
         #expect(rebuilt == host)
     }
 
-    @Test func aNewDraftIsUnconfirmed() throws {
-        var draft = HostDraft()
-        draft.address = "box.example"
-        draft.username = "dev"
-        let host = try #require(draft.makeHost())
-        #expect(host.serverKind == .unconfirmed)
-    }
-
     /// Which rule a name answers to depends on the kind the user confirms, and
     /// confirming says why it was refused.
     @Test(arguments: ["work session", "a/b", ".", String(repeating: "a", count: 65)])

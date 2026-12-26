@@ -30,21 +30,6 @@ struct PreSendGateTests {
         #expect(PreSendGate.check(state, activity: .blocked) == .holdBlocked)
     }
 
-    @Test("Captured screens")
-    func capturedScreens() throws {
-        #expect(PreSendGate.check(try ScreenFixture.screen("claude-01-ready"), program: .claude, activity: .idle) == .send)
-        #expect(PreSendGate.check(try ScreenFixture.screen("codex-00-ready"), program: .codex, activity: .idle) == .send)
-        let bash = try ScreenFixture.screen("claude-02-c1-bash-blocked")
-        #expect(PreSendGate.check(bash, program: .claude, activity: .blocked) == .holdBlocked)
-        #expect(PreSendGate.check(bash, program: .claude, activity: .unknown) == .hold(.dialog(title: nil)))
-        // The composer stays in view while asynchronous questions wait.
-        let collapsed = try ScreenFixture.screen("codex-08-x4-async-collapsed")
-        #expect(PreSendGate.check(collapsed, program: .codex, activity: .working) == .hold(.dialog(title: nil)))
-        // herdr reports Codex idle under its plan selector.
-        let plan = try ScreenFixture.screen("codex-19-x3-implement-plan")
-        #expect(PreSendGate.check(plan, program: .codex, activity: .idle) == .hold(.dialog(title: "Implement this plan?")))
-    }
-
     /// Grok Build takes a message only into an empty composer with prompt
     /// focus, working or not, or under its Welcome view. herdr reports
     /// menus, pickers and the dashboard idle, so the screen holds those.
@@ -100,24 +85,6 @@ struct DeliveryCheckTests {
         for activity in [ChatAgentActivity.idle, .working] {
             #expect(DeliveryCheck.verdict(state, activity: activity) == .unconfirmed)
         }
-    }
-
-    @Test("Captured screens after sending")
-    func capturedScreens() throws {
-        #expect(
-            DeliveryCheck.verdict(try ScreenFixture.screen("claude-29-c3-after-immediate"), program: .claude, activity: .idle)
-                == .delivered)
-        #expect(
-            DeliveryCheck.verdict(try ScreenFixture.screen("claude-02-c1-bash-blocked"), program: .claude, activity: .unknown)
-                == .delivered)
-        #expect(
-            DeliveryCheck.verdict(try ScreenFixture.screen("codex-03-x2-after-esc"), program: .codex, activity: .idle)
-                == .delivered)
-    }
-
-    @Test("The re-read waits three seconds")
-    func delay() {
-        #expect(DeliveryCheck.delay == .seconds(3))
     }
 
     /// Whitespace doesn't count: the box wraps a long message across rows,

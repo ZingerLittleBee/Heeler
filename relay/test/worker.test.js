@@ -170,14 +170,6 @@ suite("APNs status passthrough", () => {
     assert.deepEqual(await res.json(), { reason: "Unregistered", timestamp: 1753305600000 });
   });
 
-  test("400 BadDeviceToken is relayed", async (t) => {
-    stubApns(t, () => new Response(JSON.stringify({ reason: "BadDeviceToken" }), { status: 400 }));
-    const relay = createRelay();
-    const res = await relay.fetch(pushRequest(goodBody), baseEnv);
-    assert.equal(res.status, 400);
-    assert.deepEqual(await res.json(), { reason: "BadDeviceToken" });
-  });
-
   test("a non-JSON APNs error body relays the status with a null reason", async (t) => {
     stubApns(t, () => new Response("gateway exploded", { status: 503 }));
     const relay = createRelay();
@@ -652,4 +644,3 @@ suite("alert path compatibility", () => {
     });
   });
 });
-

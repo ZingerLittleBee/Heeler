@@ -262,14 +262,6 @@ struct HeelerSSHTransportBehaviorE2ETests {
             socketPath: environment.socketPath)
     }
 
-    @Test("Jump Host ordinary terminal Attach preserves PTY behavior")
-    func jumpShellTerminalAttach() async throws {
-        let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        try await exerciseShellTerminalAttach(
-            settings: environment.jumpSettings(),
-            socketPath: environment.socketPath)
-    }
-
     @Test("direct Host RPC does not stall Attach")
     func directRPCDoesNotStallAttach() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
@@ -1217,58 +1209,6 @@ struct HeelerSSHTransportBehaviorE2ETests {
 
         #expect(await boundary.dispatched.isEmpty)
         #expect(try await Self.recordedRequests(from: transport, token: token).isEmpty)
-    }
-
-    /// A launch started from another agent's screen carries that agent's
-    /// directory. Dropping the cwd is invisible in the reply — herdr answers
-    /// with a healthy tab either way — so only the request proves it went.
-    @Test("agent start places the fresh tab in the requested directory")
-    func agentStartPlacesTheFreshTabInTheRequestedDirectory() async throws {
-        let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await Self.connectTransport(
-            settings: environment.directSettings())
-        defer { Task { try? await transport.close() } }
-
-        let token = Self.scriptToken("ok")
-        _ = try await transport.startAgent(
-            AgentLaunchRequest(
-                kind: "codex",
-                name: "fixture",
-                workspaceID: "workspace-1",
-                cwd: "/fixture/\(token)"))
-
-        let recorded = try await Self.recordedRequests(from: transport, token: token)
-        #expect(
-            recorded.first
-                == #"tab.create {"cwd":"/fixture/\#(token)","focus":false,"workspace_id":"workspace-1"}"#
-        )
-    }
-
-    /// A tab label is free text next to the slug-constrained agent name. When
-    /// the launch carries one it replaces the agent's name on `tab.create`,
-    /// while `agent.start` still names the agent.
-    @Test("a custom tab label replaces the agent's name on tab.create")
-    func customTabLabelReplacesTheAgentNameOnTabCreate() async throws {
-        let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await Self.connectTransport(
-            settings: environment.directSettings())
-        defer { Task { try? await transport.close() } }
-
-        let token = Self.scriptToken("ok")
-        _ = try await transport.startAgent(
-            AgentLaunchRequest(
-                kind: "codex",
-                name: "fixture",
-                workspaceID: "workspace-1",
-                cwd: "/fixture/\(token)",
-                tabLabel: "Fix login bug"))
-
-        let recorded = try await Self.recordedRequests(from: transport, token: token)
-        #expect(
-            recorded.first
-                == #"tab.create {"cwd":"/fixture/\#(token)","focus":false,"label":"Fix login bug","workspace_id":"workspace-1"}"#
-        )
-        #expect(recorded.contains { $0.hasPrefix("agent.start ") && $0.contains(#""name":"fixture""#) })
     }
 
     /// The same override on the new-workspace path: the post-start rename

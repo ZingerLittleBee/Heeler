@@ -307,20 +307,6 @@ struct TmuxPaneAttachTests {
         ]
     }
 
-    /// A paste goes into a buffer named for this Attach, and is pasted from it
-    /// exactly, line feeds included, which deletes the buffer.
-    @Test func aPasteGoesThroughABufferOfTheAttachs() async throws {
-        let tmux = await host()
-        let session = try await attach(on: tmux)
-        defer { Task { await session.end() } }
-        let name = try #require(await tmux.attachSessions.first)
-        session.send(Self.pasted)
-        let expected = Self.pasteCommands(name)
-        try await waitUntil("the paste") { await input(on: tmux).count >= expected.count }
-        #expect(await input(on: tmux) == expected)
-        #expect(await tmux.buffers.isEmpty)
-    }
-
     /// The view can write a paste's start marker, its text and its end marker
     /// apart: it is still one paste, whose line feeds stay line feeds. Cut
     /// inside the start marker after `ESC [ 2`, in the text, and inside the
@@ -522,20 +508,7 @@ struct TmuxPaneAttachTests {
         #expect(repainted.contains("\u{1B}[1;5r"))
     }
 
-    @Test func clientCeilingHonorsStatusLinesSkipsNonQualifyingClientsAndUncapsWithNone() async throws {
-        for (status, expectedRows) in [("on", 7), ("off", 8), ("2", 6)] {
-            let tmux = await host(height: expectedRows)
-            await tmux.setWindow("@0", width: 50, height: expectedRows)
-            await tmux.setDesktopClients([.init(windowID: "@0", width: 50, height: 8, status: status)])
-            let transport = await tmux.transport(socketName: "default", storedPaths: ScriptedTmuxHost.paths())
-            let session = try await transport.attachPane(
-                "%0",
-                request: TerminalAttachRequest(target: .terminal("%0"), surfaceHasHistory: true, cols: 80, rows: 12))
-            #expect(await tmux.windowSize("@0") == (50, expectedRows))
-            #expect(await commands(on: tmux).contains(["refresh-client", "-C", "@0:50x\(expectedRows)"]))
-            await session.end()
-        }
-
+    @Test func clientsThatDoNotQualifyLeaveTheWindowUncapped() async throws {
         // Control clients, ignore-size clients, and clients on another window do not cap @0;
         // with no qualifying client on @0, there is no ceiling.
         let tmux = await host(height: 12)

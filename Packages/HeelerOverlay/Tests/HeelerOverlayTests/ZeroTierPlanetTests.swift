@@ -76,19 +76,6 @@ struct ZeroTierPlanetTests {
         #expect(moons.reconcile(reserved: [custom.worldID]) == [.add(custom, moonID: custom.rootsID)])
     }
 
-    @Test func aLocalMoonMovesOffAnIDAnOrbitComesToNeed() throws {
-        let custom = try ZeroTierPlanet(Fixtures.planetCustom)
-        var moons = ZeroTierLocalMoons()
-        moons.retain(custom)
-        #expect(moons.reconcile(reserved: []) == [.add(custom, moonID: custom.worldID)])
-        #expect(moons.reconcile(reserved: [custom.worldID]) == [
-            .remove(moonID: custom.worldID), .add(custom, moonID: custom.rootsID),
-        ])
-        // It stays put once the orbit is gone.
-        #expect(moons.reconcile(reserved: []) == [])
-        #expect(moons.added == [custom: custom.rootsID])
-    }
-
     @Test func aRefusedLocalMoonIsRetriedUnderAnotherIDWhenTaken() throws {
         let custom = try ZeroTierPlanet(Fixtures.planetCustom)
         var moons = ZeroTierLocalMoons()

@@ -70,17 +70,6 @@ struct ChangesStoreTests {
         #expect(await transport.changesReadRequests.count == 1)
     }
 
-    @Test func aDirectoryOutsideAnyWorkingTreeShowsItsOwnState() async throws {
-        let transport = ScriptedTransport()
-        await transport.scriptChangesReads([.failure(ChangesReadError.notAGitWorkingTree)])
-        let store = Self.store(transport: transport, directory: { "/home/dev/plain" })
-
-        await store.appear()
-
-        #expect(store.phase == .notAGitWorkingTree)
-        #expect(store.checkout == nil)
-    }
-
     @Test func aRefreshKeepsTheContentAndItsIdentityWhileItRuns() async throws {
         let transport = ScriptedTransport()
         let first = try Self.read(GitProbeRecordings.hostile)

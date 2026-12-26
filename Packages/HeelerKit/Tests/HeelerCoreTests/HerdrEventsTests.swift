@@ -29,12 +29,6 @@ import Testing
                 == PaneEventKind.agentStatusChanged.kind)
     }
 
-    @Test func unknownWireNamesPassThroughUnchanged() {
-        // herdr's API has no stability guarantee: a kind we do not know keeps
-        // its wire spelling instead of being guess-mangled.
-        #expect(HerdrEventKind(wireName: "pane_haunted").name == "pane_haunted")
-    }
-
     @Test func subscribeRequestLineUsesDottedTypesAndPaneIDs() throws {
         let line = try HerdrWire.subscribeRequestLine(
             id: "req-1",

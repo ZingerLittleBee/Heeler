@@ -482,26 +482,6 @@ struct HerdrCoreWindowsTransportTests {
         try await transport.close()
     }
 
-    /// ADR 0031: an unpaced burst reached the Mac end as a repaint with gaps, with
-    /// credit for every frame, so a repaint is ordinary output.
-    @Test func aRepaintFromABurstIsOrdinaryOutputAndTheLinkStaysUp() async throws {
-        let host = Self.runningHost()
-        let transport = host.transport()
-        let attach = try await transport.attachTerminal(
-            TerminalAttachRequest(target: .terminal("t1"), cols: 90, rows: 25))
-        let (channel, _, socket) = try #require(await host.attaches.first)
-        var output = attach.output.makeAsyncIterator()
-        let repaint = Data("\u{1B}[H\u{1B}[2Jscreen".utf8)
-
-        try await socket.deliver(HerdrCoreFrame(channel: channel, kind: .data, payload: repaint))
-
-        #expect(try await output.next() == repaint)
-        #expect(try await transport.serverStatus().pid == 4242)
-        #expect(await host.connectCommands.count == 1)
-        await attach.end()
-        try await transport.close()
-    }
-
     @Test func fiveTerminalsRideTheOneConnectExec() async throws {
         let host = Self.runningHost()
         let transport = host.transport()

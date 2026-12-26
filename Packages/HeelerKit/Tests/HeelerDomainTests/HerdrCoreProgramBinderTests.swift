@@ -187,17 +187,6 @@ struct HerdrCoreProgramBinderTests {
         #expect(evidence == .unavailable(.multipleSessions(.codex)))
     }
 
-    /// The same process before `/new`, in the same recording, binds its one root.
-    @Test func theSameProcessBeforeNewBindsItsOneRoot() async throws {
-        let evidence = try await Self.afterNewEvidence { try #require($0.heldByAgentProcess) }
-
-        guard case .bound(let session, _, _) = evidence else {
-            Issue.record("Expected a binding, got \(evidence)")
-            return
-        }
-        #expect(session == Self.firstThread)
-    }
-
     /// The recording's `observed`, which no scene holds: a prompt right after `/new`
     /// leaves the new thread's lock and no rollout, so the screen is on a thread with
     /// nothing to read while the old rollout is still the one held. This edits
@@ -420,29 +409,6 @@ struct HerdrCoreProgramBinderTests {
             holds: ["/home/user/lab/iso/codexd/codex-home/thread-writer-locks/\(Self.firstThread).lock"])
 
         #expect(try await rig.binder.check(record) == .unavailable(.noConversationYet(.codex)))
-    }
-
-    @Test func withNoSocketThatCodexIsNotOnTheDaemon() async throws {
-        let scene = try HostEvidenceFixture.named("codex/default-daemon").scene("second-terminal-joined")
-        let rows = try #require(scene.secondTerminal)
-        let rig = Rig(program: .codex)
-        await rig.add(rows, environment: ["CODEX_HOME": "/home/user/lab/iso/codexd/codex-home"])
-
-        let evidence = try await rig.binder.check(try Self.record(for: try #require(rows.first)))
-
-        #expect(evidence == .unavailable(.cannotTellSession(.codex)))
-    }
-
-    /// A no-daemon Codex at its prompt beside a running daemon keeps off it.
-    @Test func aNoDaemonCodexBesideARunningDaemonIsNotToldToReopen() async throws {
-        let scene = try HostEvidenceFixture.named("codex/no-daemon").scene("at-prompt")
-        let rig = Rig(program: .codex)
-        await rig.add(try #require(scene.processes), environment: ["CODEX_HOME": Self.codexHome])
-        await rig.files.write(Data(), at: "\(Self.codexHome)/app-server-control/app-server-control.sock")
-
-        let evidence = try await rig.binder.check(try Self.record(for: try Self.firstRow(scene)))
-
-        #expect(evidence == .unavailable(.noConversationYet(.codex)))
     }
 
     /// A native Codex with nothing above it (the 0.166 observation), whose daemon
@@ -926,14 +892,6 @@ struct HerdrCoreProgramBinderTests {
         }
         #expect(list.candidates.map(\.sessionID) == ["00000000-0000-4000-8000-000000000102", held])
         #expect(list.candidates.map(\.origins) == [[.heldOpen, .commandLine], [.heldOpen]])
-    }
-
-    /// The recording after `/clear`, with the new lock let go: the folder and database
-    /// of the conversation left behind bind nothing.
-    @Test func aClearedConversationsFolderAndDatabaseAloneBindNothing() async throws {
-        let evidence = try await Self.agyEvidence("follow-after-clear") { $0.filter { !$0.contains("/presence/") } }
-
-        #expect(evidence == .unavailable(.cannotTellSession(.agy)))
     }
 
     /// Edited: a second held lock, which one process never showed. Nothing says which

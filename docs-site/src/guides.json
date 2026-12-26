@@ -111,8 +111,8 @@
         "seoDescription": "Connect Heeler over SSH to Herdr TUI on macOS, Linux or Windows. Add the Heeler plugin for QR pairing, notifications and Usage, and set up native Chat."
       },
       "herdr-core": {
-        "seoTitle": "Herdr Core & Herdr Desktop on iPhone and iPad",
-        "seoDescription": "Use the Herdr desktop app or Herdr Core on macOS, Linux or Windows from iPhone or iPad, with Chat. The Host Helper adds notifications and Usage on macOS/Linux."
+        "seoTitle": "Install & Connect Herdr Core & Desktop on iOS",
+        "seoDescription": "Install and set up Herdr Core or Herdr Desktop on macOS, Linux, or Windows and connect from iPhone or iPad over SSH, with Chat, notifications, and Usage."
       },
       "tmux": {
         "seoTitle": "Tmux on iPhone & iPad: Claude Code and Codex",

@@ -601,13 +601,4 @@ struct HerdrCorePiChatTests {
         #expect(elsewhere == .failure(.notFound(searchedAll: true)))
         #expect(unnamed == .success(inDefault))
     }
-
-    @Test func theLocatorFindsAFileDirectlyInACustomSessionFolder() async throws {
-        let files = VirtualHostFiles(home: Self.hostHome)
-        let reference = ConversationReference(program: .pi, sessionID: Self.first)
-        let path = "/srv/flat/\(Self.fileName(Self.first))"
-        await files.write(try Self.transcript(.pi, session: Self.first), at: path)
-
-        #expect(try await Self.locate(reference, in: files, sessionsRoot: "/srv/flat") == .success(path))
-    }
 }

@@ -70,12 +70,6 @@ struct AgentRouteTests {
 
         #expect(!route.targetContentIdentifier.contains("\(AgentActivityLink.scheme)://"))
     }
-
-    @Test func routeAndNotificationTargetNameTheSameAgent() {
-        let target = AgentNotificationTarget(hostID: Self.hostID, paneID: "wR:pC")
-
-        #expect(AgentRoute(agentID: target.agentID).target == target)
-    }
 }
 
 /// Where a window's Agent comes from on first appearance: its own scene

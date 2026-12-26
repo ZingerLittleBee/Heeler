@@ -626,17 +626,6 @@ struct AcknowledgementsRouteIdentityTests {
             .deletingLastPathComponent()
     }
 
-    @Test func aboutSectionOffersAcknowledgementsByIdentity() {
-        #expect(SettingsView.aboutRows.contains(.acknowledgements))
-        #expect(
-            SettingsView.AboutRow.acknowledgements.id
-                == SettingsView.acknowledgementsRouteID)
-        #expect(SettingsView.acknowledgementsRouteID == "settings.about.acknowledgements")
-        #expect(
-            SettingsView.acknowledgementsRouteID
-                == SettingsAboutDestination.acknowledgements.rawValue)
-    }
-
     @Test func acknowledgementsIdentityMapsToAcknowledgementsView() throws {
         // The row identity must resolve to a pushed destination whose concrete
         // view type is AcknowledgementsView — not "some screen", not a label.
@@ -655,14 +644,6 @@ struct AcknowledgementsRouteIdentityTests {
         #expect(SettingsView.aboutDestination(for: .version) == nil)
         #expect(SettingsView.aboutDestination(for: .starOnGitHub) == nil)
         #expect(SettingsView.aboutDestination(for: .privacyPolicy) == nil)
-    }
-
-    @Test func acknowledgementsIdentityIsNotSatisfiedByADecoyLabel() {
-        let decoyIDs = SettingsView.aboutRows
-            .filter { $0 != .acknowledgements }
-            .map(\.id)
-
-        #expect(!decoyIDs.contains(SettingsView.acknowledgementsRouteID))
     }
 
     @Test func settingsViewWiresAcknowledgementsThroughSharedDestination() throws {

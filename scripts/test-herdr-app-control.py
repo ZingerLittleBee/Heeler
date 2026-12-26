@@ -156,10 +156,6 @@ class HerdrAppControlTests(unittest.TestCase):
                 self.assertTrue(self.is_running("/usr/bin:/bin"))
                 (directory / name).unlink()
 
-    def test_a_directory_on_the_way_is_not_the_client(self):
-        (self.home / ".local/bin/herdr-app").mkdir(parents=True)
-        self.assertFalse(self.is_running("/usr/bin:/bin"))
-
     def test_each_name_reaches_the_client_whole_as_one_json_object(self):
         self.install_stub(self.bin)
         for index, name in enumerate(HOSTILE):

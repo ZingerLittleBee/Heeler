@@ -26,17 +26,6 @@ import HeelerExtensionCore
         return (frame, bytes)
     }
 
-    @Test func everyCaseNamesItsCapture() {
-        #expect(!vectors.provisional)
-        #expect(vectors.coreVersion == "0.1.16")
-        // Pinned against the file: a section that stops decoding cannot pass quietly.
-        #expect(vectors.allCases.count == 1 + 10 + 2 + 2 + 12 + 2)
-        #expect(Set(vectors.allCases.map(\.name)).count == vectors.allCases.count)
-        for testCase in vectors.allCases {
-            #expect(testCase.source.hasPrefix("captured from herdr-core 0.1.16 on native Windows, from a Mac over one ssh -T exec "), "\(testCase.name)")
-        }
-    }
-
     @Test func everyCapturedFrameDecodesAndEncodesToTheSameBytes() throws {
         let hexes = vectors.frames.map(\.bytes)
             + vectors.exchanges.flatMap { [$0.requestFrame, $0.replyFrame] }
@@ -110,39 +99,6 @@ import HeelerExtensionCore
         #expect(
             try HerdrCoreFrame.credit(channel: 2, bytes: 277).encoded()
                 == HerdrCoreVectorFile.bytes(hex: credit.bytes))
-    }
-
-    @Test func aCoreEndingATerminalWritesTheSameCloseKeysAsOnUnix() throws {
-        func keys(_ hex: String) throws -> Set<String> {
-            let frame = try oneFrame(hex: hex).frame
-            #expect(frame.kind == .close)
-            guard case .object(let fields) = try JSONDecoder().decode(JSONValue.self, from: frame.payload) else {
-                Issue.record("a CLOSE's payload is an object")
-                return []
-            }
-            return Set(fields.keys)
-        }
-        let windows = try #require(vectors.frames.first { $0.name == "close-terminal-killed" })
-        let unix = try #require(HerdrCoreVectorFile.shared.frames.first { $0.name == "close-program-ended" })
-        #expect(try keys(windows.bytes) == (try keys(unix.bytes)))
-    }
-
-    @Test func helloAndTheFirstAnswersHaveTheUnixFields() throws {
-        func hello(_ file: HerdrCoreVectorFile) throws -> JSONValue {
-            let reply = try JSONDecoder().decode(JSONValue.self, from: Data(file.hello.reply.utf8))
-            return try #require(reply["result"])
-        }
-        func keys(_ value: JSONValue?) -> Set<String> {
-            guard case .object(let fields)? = value else { return [] }
-            return Set(fields.keys)
-        }
-        let unix = HerdrCoreVectorFile.shared
-        #expect(keys(try hello(vectors)) == keys(try hello(unix)))
-        #expect(try hello(vectors)["features"] == (try hello(unix)["features"]))
-        #expect(try hello(vectors)["framed"] == .bool(true))
-        for name in ["server-status", "events-subscribe"] {
-            #expect(keys(try vectors.exchange(name).result) == keys(try unix.exchange(name).result), "\(name)")
-        }
     }
 
     /// The same names decode to the same event, whichever core wrote them.

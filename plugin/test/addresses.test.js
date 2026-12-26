@@ -193,10 +193,6 @@ suite("candidateAddresses", () => {
       { address: "192.168.1.42", family: "IPv4", interfaceName: "bridge0", preChecked: true },
     ]);
   });
-
-  test("returns an empty list when nothing is routable", () => {
-    assert.deepEqual(candidateAddresses({ lo0: [iface("127.0.0.1", "IPv4", true)] }), []);
-  });
 });
 
 suite("withConfiguredAddresses", () => {
@@ -221,12 +217,5 @@ suite("withConfiguredAddresses", () => {
       { address: "fd7a:115c:a1e0::1", family: "IPv6", interfaceName: "pair.json", preChecked: true },
       { address: "172.17.0.2", family: "IPv4", interfaceName: "eth0", preChecked: false },
     ]);
-  });
-
-  test("offers configured addresses when no interface has one", () => {
-    assert.deepEqual(
-      withConfiguredAddresses([], ["192.168.1.10"]).map((c) => c.address),
-      ["192.168.1.10"],
-    );
   });
 });

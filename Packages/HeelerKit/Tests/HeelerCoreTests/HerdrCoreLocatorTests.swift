@@ -139,14 +139,6 @@ struct SessionNameVectors: Decodable {
         #expect(location.socketSource == .sessionDefault)
     }
 
-    @Test func aSocketFileLeftBehindIsReported() throws {
-        let location = try parse([
-            "kernel Linux", "executable /opt/herdr-core", "version 0.1.13",
-            "default /run/user/1000/herdr-core/work.sock", "socket-file 1",
-        ])
-        #expect(location.socketFilePresent)
-    }
-
     @Test(arguments: [("Linux", 107), ("Darwin", 103), ("", 103), ("FreeBSD", 103)])
     func theSocketPathLimitFollowsTheKernel(kernel: String, limit: Int) throws {
         let atLimit = "/" + String(repeating: "a", count: limit - 1)

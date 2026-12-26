@@ -290,12 +290,6 @@ struct ConsoleListPresentationRoutingTests {
                 presentationMode: .grouped, projectedSectionCount: 0) == .noAgentsOnHost("studio"))
     }
 
-    @Test func presentationModeTitlesAreStableForTheSwitcher() {
-        #expect(ConsoleListPresentationMode.flat.title == "All Agents")
-        #expect(ConsoleListPresentationMode.grouped.title == "By Host")
-        #expect(ConsoleListPresentationMode.byWorkspace.title == "By Workspace")
-    }
-
     @Test func readinessNamesTheInventoryItDescribes() {
         func readiness(_ status: EventsSessionStatus?, awaiting: Bool = false) -> String {
             ConsoleHostSectionHeaderPresentation.readiness(

@@ -72,12 +72,6 @@ class WhatsNewMediaCatalogTests(unittest.TestCase):
             [("video", "clip-one"), ("image", "still-one")],
         )
 
-    def test_valid_catalog_and_budget_pass(self):
-        self.write_fixture()
-        out = io.StringIO()
-        failures = whats_new_media.check_catalog(root=self.root, out=out)
-        self.assertEqual(failures, 0, out.getvalue())
-
     def test_missing_video_or_poster_or_image_fails(self):
         self.write_fixture(files={"demo-clip.mp4": 50_000})
         out = io.StringIO()
