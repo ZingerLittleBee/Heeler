@@ -104,45 +104,26 @@ struct ComposerLiveVoiceRecorderTests {
         #expect(textView.selectedRange == NSRange(location: 32, length: 0))
     }
 
-    private static let shortWords = VoiceHeard(settled: "Please keep the ", revising: "header")
-    private static let longWords = VoiceHeard(
-        settled: String(repeating: "Please keep the invoice header taller and make the table rows compact. ", count: 6),
-        revising: "then")
-
-    private func liveWordsHeight(of heard: VoiceHeard, fillsHeight: Bool, inBoxOf height: CGFloat) async -> CGFloat {
-        let host = UIHostingController(
-            rootView: ComposerLiveVoiceText(
-                draft: "", selection: NSRange(location: NSNotFound, length: 0), heard: heard,
-                placeholder: nil, showsCaret: false, fillsHeight: fillsHeight))
-        host.safeAreaRegions = []
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 640))
-        window.rootViewController = host
-        window.makeKeyAndVisible()
-        host.view.layoutIfNeeded()
-        try? await Task.sleep(for: .milliseconds(400))
-        host.view.layoutIfNeeded()
-        return host.sizeThatFits(in: CGSize(width: 320, height: height)).height
+    @Test func fillingBoxKeepsItsHeightWhateverTheWordsCome() {
+        for content in [0, 20, 60, 400] as [CGFloat] {
+            #expect(ComposerLiveWordsBox.fillingHeight(available: 90, lineHeight: 20) == 90)
+            #expect(!ComposerLiveWordsBox.fadesAtTop(content: min(content, 90), box: 90))
+        }
     }
 
-    @Test func liveWordsBoxKeepsItsHeightAsWordsArrive() async {
-        let box: CGFloat = 90
-        let empty = await liveWordsHeight(of: VoiceHeard(), fillsHeight: true, inBoxOf: box)
-        let few = await liveWordsHeight(of: Self.shortWords, fillsHeight: true, inBoxOf: box)
-        let many = await liveWordsHeight(of: Self.longWords, fillsHeight: true, inBoxOf: box)
-        #expect(empty == box)
-        #expect(few == box)
-        #expect(many == box)
+    @Test func longTextFadesAtTheTopInsteadOfGrowingTheBox() {
+        #expect(ComposerLiveWordsBox.fadesAtTop(content: 400, box: 90))
+        #expect(ComposerLiveWordsBox.fillingHeight(available: 40, lineHeight: 20) == 40)
     }
 
-    @Test func longWordsStayInsideTheBoxAndScroll() async {
-        let box: CGFloat = 40
-        let many = await liveWordsHeight(of: Self.longWords, fillsHeight: true, inBoxOf: box)
-        #expect(many <= box)
+    @Test func aBoxShorterThanOneLineStillShowsOneLine() {
+        #expect(ComposerLiveWordsBox.fillingHeight(available: 4, lineHeight: 20) == 20)
     }
 
-    @Test func theSideChatRecorderStillGrowsToItsPeak() async {
-        let empty = await liveWordsHeight(of: VoiceHeard(), fillsHeight: false, inBoxOf: 90)
-        let many = await liveWordsHeight(of: Self.longWords, fillsHeight: false, inBoxOf: 90)
-        #expect(many > empty)
+    @Test func theGrowingBoxStillGrowsToItsPeakAndStopsAtItsCap() {
+        #expect(ComposerLiveWordsBox.grownHeight(peak: 0, content: 20, cap: 60, lineHeight: 20) == 20)
+        #expect(ComposerLiveWordsBox.grownHeight(peak: 20, content: 44, cap: 60, lineHeight: 20) == 44)
+        #expect(ComposerLiveWordsBox.grownHeight(peak: 44, content: 10, cap: 60, lineHeight: 20) == 44)
+        #expect(ComposerLiveWordsBox.grownHeight(peak: 60, content: 400, cap: 60, lineHeight: 20) == 60)
     }
 }
