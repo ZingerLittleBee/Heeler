@@ -102,9 +102,33 @@
         "seoTitle": "SSH to Your Mac over Tailscale, No iOS VPN App",
         "seoDescription": "Heeler runs a built-in Tailscale node and joins your tailnet itself, so iPhone and iPad need no Tailscale app or iOS VPN slot. The Mac can skip the VPN too."
       },
+      "zerotier": {
+        "seoTitle": "SSH to Your Mac over ZeroTier, No iOS VPN App",
+        "seoDescription": "Connect Heeler on iPhone or iPad to a Mac, Linux, or Windows Host over SSH via ZeroTier. Heeler joins the private network itself with no iOS VPN app."
+      },
+      "easytier": {
+        "seoTitle": "SSH to Your Mac over EasyTier, No iOS VPN App",
+        "seoDescription": "Connect iPhone or iPad to a Mac, Linux, or Windows Host over SSH via EasyTier, with no iOS VPN app. Covers Network mode, Config Server, and VPS relay."
+      },
+      "tailcat": {
+        "seoTitle": "SSH to Your Mac via tailcat, No Account or VPN",
+        "seoDescription": "Reach a Mac, Linux, or Windows Host from iPhone or iPad over SSH with tailcat. Run tailcat serve and connect in Heeler with no account or iOS VPN app."
+      },
       "cloudflare-tunnel": {
         "seoTitle": "SSH to a Mac from iPhone via Cloudflare Tunnel",
         "seoDescription": "Reach your Mac over SSH through Cloudflare Tunnel with no open port. The Cloudflare One Agent app on iPhone carries the connection, or a VPS runs cloudflared."
+      },
+      "vps-jump-host-setup": {
+        "seoTitle": "VPS Jump Host Setup: Reverse SSH Tunnel to Mac",
+        "seoDescription": "Step-by-step guide to reach a Mac or Linux Host behind NAT from iPhone via a VPS Jump Host and loopback reverse SSH tunnel, with LaunchAgent recovery."
+      },
+      "vps-jump-host": {
+        "seoTitle": "VPS Jump Host & Reverse SSH: Security Guide",
+        "seoDescription": "Architecture and security reference for a VPS SSH Jump Host and loopback reverse tunnel: trust boundaries, OpenSSH hardening, migration, and key rotation."
+      },
+      "host-routes": {
+        "seoTitle": "Auto-Switch LAN & Remote SSH Routes on iPhone",
+        "seoDescription": "Add LAN, overlay network, and Jump Host routes to one Heeler Host. Heeler races routes and auto-switches between local Wi-Fi and remote SSH access."
       },
       "herdr-tui": {
         "seoTitle": "Herdr TUI on iPhone and iPad: Connect over SSH",
@@ -149,6 +173,14 @@
       "usage": {
         "seoTitle": "Claude Code & Codex Usage Widgets for iPhone",
         "seoDescription": "See Claude Code, Codex and Antigravity CLI Usage Limits and 30-day token usage from macOS and Linux Hosts, with Home Screen and Lock Screen widgets."
+      },
+      "updates": {
+        "seoTitle": "Update & Repair Heeler Plugin and Host Helper",
+        "seoDescription": "Update the Heeler plugin for Herdr TUI and Host Helper for Herdr Core, Tmux, and Rex from the iPhone app or by hand, and fix failed or damaged updates."
+      },
+      "selinux": {
+        "seoTitle": "Fix SELinux SSH Socket Denial on Fedora & RHEL",
+        "seoDescription": "Allow OpenSSH direct-streamlocal forwarding to open Herdr TUI's Unix socket under SELinux on Fedora, RHEL, CentOS Stream, AlmaLinux, and Rocky Linux."
       }
     },
     "zh": {
@@ -168,13 +200,33 @@
         "seoTitle": "Tailscale 远程连接 Mac：iPhone 免装 VPN",
         "seoDescription": "Heeler 内置 Tailscale 节点并直接加入 tailnet，iPhone 和 iPad 无需安装 Tailscale 应用，也不占用 iOS VPN；Mac 端也可免 VPN 运行。"
       },
+      "zerotier": {
+        "seoTitle": "ZeroTier 异地组网连接 Mac：iPhone 免 VPN",
+        "seoDescription": "通过 ZeroTier 异地组网，用 iPhone 和 iPad 经 SSH 连接 Mac、Linux 或 Windows 主机。Heeler 直接加入私有网络，手机无需安装 ZeroTier 或 VPN 应用。"
+      },
       "easytier": {
         "seoTitle": "EasyTier 异地组网：iPhone 连接 Mac",
         "seoDescription": "用 EasyTier 把 Heeler 和 Mac 组进同一私有网络，无需注册账号，手机也无需 VPN 应用；在外连接需要中继或可从公网访问的 Mac。"
       },
+      "tailcat": {
+        "seoTitle": "tailcat 隧道连接 Mac：iPhone 免账号免 VPN",
+        "seoDescription": "用 tailcat 隧道从 iPhone 通过 SSH 连接 Mac、Linux 或 Windows 主机：运行 tailcat serve，在 Heeler 填入地址即可连接，无需账号与 VPN。"
+      },
       "cloudflare-tunnel": {
         "seoTitle": "Cloudflare Tunnel：iPhone 连接 Mac",
         "seoDescription": "通过 Cloudflare Tunnel 用 SSH 连接 Mac，路由器无需开放端口：由手机上的 Cloudflare One Agent 承载连接，或用一台 VPS 运行 cloudflared。"
+      },
+      "vps-jump-host-setup": {
+        "seoTitle": "VPS 反向 SSH 隧道配置：iPhone 远程连接 Mac",
+        "seoDescription": "用公网 VPS 搭建受限 SSH 跳板机与本地回环反向 SSH 隧道，从 iPhone 远程连接 NAT 后的 Mac 或 Linux 主机，含 LaunchAgent 自动重连步骤。"
+      },
+      "vps-jump-host": {
+        "seoTitle": "VPS 跳板机与反向 SSH 隧道：安全架构与迁移",
+        "seoDescription": "深入解析 VPS SSH 跳板机与回环反向隧道方案：双层 SSH 握手、信任边界、OpenSSH 受限账户加固、故障行为、VPS 迁移及密钥吊销与轮换。"
+      },
+      "host-routes": {
+        "seoTitle": "多条 SSH 路由：局域网与异地远程自动切换",
+        "seoDescription": "为同一台 Heeler 主机配置局域网直连、Tailscale 等异地组网或跳板机等多条路由。连接时自动竞速选路，回家后自动切回局域网，无需手动切换。"
       },
       "herdr-tui": {
         "seoTitle": "手机远程控制 Herdr TUI：通过 SSH 连接",
@@ -219,6 +271,14 @@
       "usage": {
         "seoTitle": "Claude Code、Codex 用量与 iPhone 小组件",
         "seoDescription": "在 iPhone 和 iPad 上查看 Claude Code、Codex 与 Antigravity CLI 的用量限额和 30 天 Token 用量，并用主屏与锁屏小组件随时查看。"
+      },
+      "updates": {
+        "seoTitle": "更新与修复 Heeler 插件与 Host Helper",
+        "seoDescription": "在 Heeler 中批量更新 Herdr TUI 插件及 Herdr Core、Tmux、Rex 的 Host Helper，排查 Node.js 20+ 与网络等失败原因，并支持手动更新与修复。"
+      },
+      "selinux": {
+        "seoTitle": "Fedora/RHEL 解决 SELinux 拦截 SSH Socket",
+        "seoDescription": "解决 Fedora、RHEL、CentOS Stream 与 Rocky Linux 上 SELinux 拦截 SSH 连接 Herdr TUI socket 的问题，用 audit2allow 放行且无需关闭 SELinux。"
       }
     }
   },
