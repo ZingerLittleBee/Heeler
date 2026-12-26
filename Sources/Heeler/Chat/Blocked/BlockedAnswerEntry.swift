@@ -94,7 +94,6 @@ struct BlockedAnswerEntry: View {
         .onDisappear { answerVoice.cardDidLeave() }
     }
 
-
     private func bindVoice() {
         let binding = $text
         var deliver: (@MainActor () -> Void)?
@@ -108,19 +107,17 @@ struct BlockedAnswerEntry: View {
     @ViewBuilder
     private var fieldRow: some View {
         if stop == nil && send == nil {
-            if showsInlineVoice {
-                HStack(spacing: 8) {
-                    field
-                        .modifier(ComposerVoiceCover(isCovered: showsBar))
-                        .overlay {
-                            if showsBar {
-                                ComposerVoiceBar(voice: voice) { voice.cancel() }
-                            }
+            HStack(spacing: 8) {
+                field
+                    .modifier(ComposerVoiceCover(isCovered: showsInlineVoice && showsBar))
+                    .overlay {
+                        if showsInlineVoice && showsBar {
+                            ComposerVoiceBar(voice: voice) { voice.cancel() }
                         }
+                    }
+                if showsInlineVoice {
                     inlineVoiceButton
                 }
-            } else {
-                field
             }
         } else if dynamicTypeSize.isAccessibilitySize {
             VStack(spacing: 8) {
@@ -221,7 +218,6 @@ struct BlockedAnswerEntry: View {
             .background(ThemeVeil.control, in: BlockedCardStyle.shape)
             .disabled(isHeld)
     }
-
 
     private var buttonRow: some View {
         HStack(spacing: 8) {
