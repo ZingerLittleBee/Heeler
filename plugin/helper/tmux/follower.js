@@ -12,7 +12,7 @@ import { storedTmuxServers } from "./socket-name.js";
 import { readHeelerStatus, wordForTmuxAgent } from "./status.js";
 
 export const TMUX_POLL_INTERVAL_MS = 5000;
-const TMUX_BLOCKED_POLL_INTERVAL_MS = 1000;
+export const TMUX_BLOCKED_POLL_INTERVAL_MS = 1000;
 const RECONCILE_MS = 10_000;
 
 const FIXED_FIELDS = [

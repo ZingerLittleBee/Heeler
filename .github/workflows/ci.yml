@@ -205,7 +205,7 @@ jobs:
           if [[ "${{ github.event_name }}" == "pull_request" ]]; then
             base=$(git rev-parse HEAD^1:Packages/HeelerKit HEAD^1:Packages/HeelerSSH | git hash-object --stdin)
             printf 'key=%s\n' "$prefix-pr-$base-$SOURCES_HASH" >> "$GITHUB_OUTPUT"
-            printf 'restore-keys<<EOF\n%s\n%s\nEOF\n' "$prefix-pr-$base-" "$prefix-branch-" >> "$GITHUB_OUTPUT"
+            printf 'restore-keys<<EOF\n%s\n%s\n%s\nEOF\n' "$prefix-pr-$base-" "$prefix-branch-" "$prefix-pr-" >> "$GITHUB_OUTPUT"
           else
             printf 'key=%s\n' "$prefix-branch-$SOURCES_HASH" >> "$GITHUB_OUTPUT"
             printf 'restore-keys=%s\n' "$prefix-branch-" >> "$GITHUB_OUTPUT"
@@ -355,7 +355,7 @@ jobs:
             if [[ "${{ github.event_name }}" == "pull_request" ]]; then
               pr="ios-app-cas-v2-$arch-pr-$(tree_hash HEAD^1)"
               printf 'snapshot=%s\n' "$pr-$(tree_hash HEAD)"
-              printf 'restore-keys<<EOF\n%s\n%s\n%s\n%s\nEOF\n' "$pr-" "$branch-$DEPS_HASH-" "$branch-" "$deps-"
+              printf 'restore-keys<<EOF\n%s\n%s\n%s\n%s\n%s\nEOF\n' "$pr-" "$branch-$DEPS_HASH-" "$branch-" "ios-app-cas-v2-$arch-pr-" "$deps-"
             else
               printf 'snapshot=%s\n' "$branch-$DEPS_HASH-$(tree_hash HEAD)"
               printf 'restore-keys=%s\n' "$deps-$DEPS_HASH"
