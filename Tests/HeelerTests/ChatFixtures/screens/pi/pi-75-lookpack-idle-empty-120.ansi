@@ -1,0 +1,40 @@
+
+  [38;2;167;152;215m[48;2;33;59;73m awesome-pi-themes [38;2;157;165;169m[49m theme: dark[39m
+[38;2;95;168;204m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[38;2;205;154;34m[Theme conflicts][39m
+[38;2;205;154;34m  ~/.pi/agent/npm/node_modules/awesome-pi-themes/themes/codex-slate.json[39m
+[38;2;205;154;34m    Invalid theme
+
+
+
+Other errors:
+  - /colors/link: schema is false
+  - /colors/statusLineBg: schema is false
+  - /colors/statusLineSep: schema is false
+  - /colors/statusLineModel: schema is false
+  - /colors/statusLinePath: schema is false
+  - /colors/statusLineGitClean: schema is false
+  - /colors/statusLineGitDirty: schema is false
+  - /colors/statusLineContext: schema is false[39m
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[38;2;108;118;123m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[7m[39m [0m
+[38;2;108;118;123m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[38;2;167;152;215m[48;2;33;59;73m ⎇ main [39m[49m                                                                         [38;2;157;165;169m[48;2;33;59;73m mock [38;2;126;136;142m[49m │ ↑0 ↓0 $0.000 │ [38;2;104;183;141m[48;2;37;65;49m ▱▱▱▱▱▱▱▱▱▱ 0%
