@@ -26,7 +26,9 @@ final class ChatImagePreviewController: UIViewController, UIScrollViewDelegate {
     private let caption: String?
     private let retry = UIButton(type: .system)
     private var loadTask: Task<Void, Never>?
-    private var lastSize = CGSize.zero
+    private var barHeight: CGFloat = 0
+    private var fittedSpace = CGSize.zero
+    private var fittedImageSize = CGSize.zero
     private(set) var isLoaded = false
 
     init(
@@ -64,6 +66,7 @@ final class ChatImagePreviewController: UIViewController, UIScrollViewDelegate {
         view.accessibilityIdentifier = "chat.image-preview"
         scroll.delegate = self
         scroll.maximumZoomScale = 6
+        scroll.contentInsetAdjustmentBehavior = .never
         scroll.accessibilityIdentifier = "chat.image-preview.zoom"
         let doubleTap = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap(_:)))
         doubleTap.numberOfTapsRequired = 2
@@ -124,21 +127,70 @@ final class ChatImagePreviewController: UIViewController, UIScrollViewDelegate {
         captionLabel.frame = CGRect(
             x: area.minX + 18, y: area.maxY - captionHeight - 12, width: captionWidth, height: captionHeight)
         let captionSpace = caption == nil ? 0 : captionHeight + 24
-        scroll.frame = area.inset(by: UIEdgeInsets(top: 0, left: 0, bottom: captionSpace, right: 0))
+        let shown = shownCenter
+        let space = CGSize(width: area.width, height: max(0, area.maxY - captionSpace))
+        let refits = scroll.bounds.size != space || scroll.zoomScale <= 1.01
+        barHeight = refits ? area.minY : max(barHeight, area.minY)
+        let frame = CGRect(origin: CGPoint(x: area.minX, y: 0), size: space)
+        if scroll.frame != frame { scroll.frame = frame }
         spinner.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
         let textSize = message.sizeThatFits(CGSize(width: max(0, view.bounds.width - 40), height: .greatestFiniteMagnitude))
         message.frame = CGRect(x: 20, y: max(20, view.bounds.midY - textSize.height / 2 - 22),
                                width: max(0, view.bounds.width - 40), height: textSize.height)
         retry.frame = CGRect(x: 20, y: message.frame.maxY + 8, width: max(0, view.bounds.width - 40), height: 44)
-        if scroll.bounds.size != lastSize {
-            lastSize = scroll.bounds.size
-            scroll.zoomScale = 1
-            imageView.frame = CGRect(origin: .zero, size: scroll.bounds.size)
-            scroll.contentSize = scroll.bounds.size
-        }
+        fitImage(keeping: shown, refits: refits)
+        centerImage()
+    }
+
+    private func fitImage(keeping shown: CGPoint, refits: Bool) {
+        let space = CGSize(width: scroll.bounds.width, height: scroll.bounds.height - barHeight)
+        guard let size = imageView.image?.size, size.width > 0, size.height > 0,
+            space.width > 0, space.height > 0,
+            size != fittedImageSize || (refits && space != fittedSpace)
+        else { return }
+        let zoom = scroll.zoomScale
+        let scale = min(space.width / size.width, space.height / size.height)
+        let fitted = CGSize(width: size.width * scale, height: size.height * scale)
+        fittedSpace = space
+        fittedImageSize = size
+        scroll.zoomScale = 1
+        imageView.frame = CGRect(origin: .zero, size: fitted)
+        scroll.contentSize = fitted
+        scroll.zoomScale = zoom
+        centerImage()
+        show(center: shown)
+    }
+
+    private func centerImage() {
+        let content = imageView.frame.size
+        let x = max(0, (scroll.bounds.width - content.width) / 2)
+        let y = max(0, (scroll.bounds.height - barHeight - content.height) / 2)
+        let inset = UIEdgeInsets(top: barHeight + y, left: x, bottom: y, right: x)
+        if scroll.contentInset != inset { scroll.contentInset = inset }
+    }
+
+    private var shownCenter: CGPoint {
+        let content = imageView.frame.size
+        guard content.width > 0, content.height > 0 else { return CGPoint(x: 0.5, y: 0.5) }
+        return CGPoint(
+            x: scroll.bounds.midX / content.width,
+            y: (scroll.bounds.midY + barHeight / 2) / content.height)
+    }
+
+    private func show(center: CGPoint) {
+        let content = imageView.frame.size
+        let inset = scroll.contentInset
+        let bounds = scroll.bounds.size
+        let x = center.x * content.width - bounds.width / 2
+        let y = center.y * content.height - (bounds.height + barHeight) / 2
+        scroll.contentOffset = CGPoint(
+            x: max(-inset.left, min(x, content.width + inset.right - bounds.width)),
+            y: max(-inset.top, min(y, content.height + inset.bottom - bounds.height)))
     }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
+
+    func scrollViewDidZoom(_ scrollView: UIScrollView) { centerImage() }
 
     @objc private func handleDoubleTap(_ recognizer: UITapGestureRecognizer) {
         guard isLoaded || imageView.image != nil else { return }

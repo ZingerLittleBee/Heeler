@@ -81,7 +81,7 @@ struct HostFilePreviewView: View {
                 .ignoresSafeArea(edges: .bottom)
         case .image(let url):
             HostFileImageView(url: url, name: preview.name)
-                .ignoresSafeArea(edges: .bottom)
+                .ignoresSafeArea()
         case .media(let url):
             HostFileMediaView(url: url)
         case .document(let url):
