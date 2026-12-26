@@ -370,6 +370,12 @@ struct ClaudeTranscriptReducerTests {
         #expect(Self.tool("tool:toolu_019oBhnhaxeeZbkHonqnhwsE", in: transcript)?.status == .awaitingApproval)
     }
 
+    @Test("A working Claude's open question waits too, as its card reads the screen")
+    func workingOpenQuestionWaits() throws {
+        let transcript = try Self.transcript(activity: .working) { $0.offset < 20502 }
+        #expect(Self.tool("tool:toolu_019oBhnhaxeeZbkHonqnhwsE", in: transcript)?.status == .awaitingApproval)
+    }
+
     @Test("Pending questions and plans carry what a Blocked card shows")
     func pendingQuestionsAndPlans() throws {
         let questions = try Self.transcript(activity: .blocked) { $0.offset < 20502 }

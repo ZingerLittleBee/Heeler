@@ -32,6 +32,7 @@ package enum ScreenFixture {
         "claude-56-diff-panel-question", "claude-57-diff-panel-divider-question", "claude-58-diff-panel-short-pane-question",
         "claude-59-question-over-draft-in-box", "claude-60-question-no-draft",
         "claude-61-two-questions-over-draft-in-box",
+        "claude-62-ask-single-narrow-52", "claude-63-ask-multiselect-narrow-46", "claude-64-ask-multiselect-phone-67",
     ]
 
     package static let codex = [

@@ -247,6 +247,21 @@ struct ClaudeDialogParserTests {
         #expect(held.answersHeld)
     }
 
+    @Test(
+        "A question whose footer Claude Code cuts to fit a narrow screen still reads",
+        arguments: [
+            ("claude-62-ask-single-narrow-52", false),
+            ("claude-63-ask-multiselect-narrow-46", true),
+            ("claude-64-ask-multiselect-phone-67", true),
+        ])
+    func questionWithACutFooter(_ stem: String, _ multiSelect: Bool) throws {
+        let question = try dialog(stem)
+        #expect(question.kind == .claudeQuestion)
+        #expect(question.title == "Which color do you pick?")
+        #expect(question.isMultiSelect == multiSelect)
+        #expect(question.options.map(\.label).prefix(4) == ["Red", "Green", "Blue", "Type something else"])
+    }
+
     @Test("An input box under a screen that is not a held question is still no dialog")
     func boxWithoutQuestionIsNoDialog() throws {
         #expect(ClaudeDialogParser.parse(try ScreenFixture.screen("claude-01-ready")) == .none)
