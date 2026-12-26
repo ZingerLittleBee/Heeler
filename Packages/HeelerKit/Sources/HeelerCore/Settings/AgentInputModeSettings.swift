@@ -9,15 +9,6 @@ package enum AgentInputMode: String, CaseIterable, Identifiable, Sendable {
     case direct
 
     package var id: Self { self }
-
-    /// Short segment title for the iPad mode control. VoiceOver speaks this
-    /// value under the "Input mode" label.
-    package var segmentTitle: String {
-        switch self {
-        case .composer: String(localized: "Composer")
-        case .direct: String(localized: "Keyboard")
-        }
-    }
 }
 
 /// App-wide Agent detail input mode. Persists across navigation, reconnect,
