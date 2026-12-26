@@ -91,7 +91,6 @@ export default defineConfig({
     react(),
     mdx({ extendMarkdownConfig: true }),
     sitemap({
-      filter: (page) => !/\/404(?:\.html)?\/?$/.test(page),
       i18n: { defaultLocale: 'en', locales: { en: 'en', zh: 'zh-Hans' } },
       serialize: (item) => {
         const lastmod = lastModified(repoRoot, new URL(item.url).pathname);

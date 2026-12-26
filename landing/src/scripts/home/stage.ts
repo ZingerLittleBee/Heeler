@@ -182,9 +182,6 @@ export function wireStage() {
       hero.style.transform = `translate3d(0,${(-h * 62).toFixed(2)}vh,0)`;
       hero.style.opacity = heroOff ? '0' : heroAlpha.toFixed(3);
       hero.classList.toggle('is-off', heroOff);
-      hero.inert = heroOff;
-      if (heroOff) hero.setAttribute('aria-hidden', 'true');
-      else hero.removeAttribute('aria-hidden');
       heroFocusables.forEach((el) => (el.tabIndex = heroOff ? -1 : 0));
       copy.style.opacity = rail.style.opacity = scrim.style.opacity = storyAlpha.toFixed(3);
       rail.classList.toggle('is-off', railOff);

@@ -558,8 +558,6 @@
     .mq ul { flex-wrap: wrap; width: auto; row-gap: 6px; }
     .mq [aria-hidden] { display: none; }
     .pv-l .ln::after { clip-path: none; }
-    .su::before, .su-n, .pv-ln::before, .pv-x { transition: none; }
-    .x-sk p i, .x-sh i { animation: none; }
   }
 
   /* Without scripts the direct line is already drawn. */

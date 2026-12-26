@@ -173,11 +173,6 @@ export function magnet(el: HTMLElement, pull: number) {
 /** Type `text` into `el`. Resolves when done, or early once `alive()` turns false. */
 export function type(el: Element, text: string, cps: number, alive: () => boolean) {
   return new Promise<void>((resolve) => {
-    if (still) {
-      el.textContent = text;
-      resolve();
-      return;
-    }
     let i = 0;
     (function step() {
       if (!alive()) return resolve();

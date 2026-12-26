@@ -153,11 +153,6 @@ html[data-astro-transition] :is(#nd-sidebar, #nd-sidebar-mobile) a {
   transition: none;
 }
 
-html > body[data-scroll-locked] {
-  margin-right: 0px !important;
-  --removed-body-scroll-bar-size: 0px !important;
-}
-
 /* Screenshots carry a fixed width attribute from the guides; never overflow. */
 .prose :where(img) {
   max-width: 100%;
