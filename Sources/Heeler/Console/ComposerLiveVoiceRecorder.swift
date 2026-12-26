@@ -202,75 +202,29 @@ struct ComposerLiveVoiceText: View {
     /// Shown only when there is neither draft nor heard text.
     let placeholder: String?
     let showsCaret: Bool
-    var fillsHeight = false
     @State private var peakHeight: CGFloat = 0
-    @State private var boxHeight: CGFloat = 0
     @State private var contentHeight: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    init(
-        draft: String, selection: NSRange, heard: VoiceHeard, placeholder: String?, showsCaret: Bool,
-        fillsHeight: Bool = false
-    ) {
+    init(draft: String, selection: NSRange, heard: VoiceHeard, placeholder: String?, showsCaret: Bool) {
         self.draft = draft
         self.selection = selection
         self.heard = heard
         self.placeholder = placeholder
         self.showsCaret = showsCaret
-        self.fillsHeight = fillsHeight
     }
 
     private static let maximumLines: CGFloat = 3
 
     var body: some View {
-        if fillsHeight {
-            fillingBody
-        } else {
-            growingBody
-        }
-    }
-
-    private var fadesFilled: Bool {
-        ComposerLiveWordsBox.fadesAtTop(content: contentHeight, box: boxHeight)
-    }
-
-    private var fillingBody: some View {
-        let _ = dynamicTypeSize
-        let metrics = AgentComposerUITextView.typographyMetrics(for: .current)
-        let lineHeight = metrics.bodyFont.lineHeight
-        let verticalInset = AgentComposerUITextView.verticalTextInset(isMonospaced: false, traits: .current)
-        return Color.clear
-            .frame(minHeight: lineHeight, maxHeight: .infinity)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { boxHeight = $0 }
-            .overlay(alignment: .bottomLeading) {
-                content
-                    .font(.body)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
-            }
-            .clipped()
-            .mask {
-                LinearGradient(
-                    stops: [
-                        .init(color: fadesFilled ? .clear : .black, location: 0),
-                        .init(color: .black, location: fadesFilled ? 0.35 : 0),
-                    ],
-                    startPoint: .top, endPoint: .bottom)
-            }
-            .padding(.top, verticalInset)
-            .accessibilityElement(children: .combine)
-    }
-
-    private var growingBody: some View {
         let _ = dynamicTypeSize
         let metrics = AgentComposerUITextView.typographyMetrics(for: .current)
         let lineHeight = metrics.bodyFont.lineHeight
         let cap = (lineHeight * Self.maximumLines).rounded(.up)
         let verticalInset = AgentComposerUITextView.verticalTextInset(isMonospaced: false, traits: .current)
-        let textHeight = ComposerLiveWordsBox.grownHeight(peak: peakHeight, content: 0, cap: cap, lineHeight: lineHeight)
+        let textHeight = max(lineHeight, peakHeight)
         let containerHeight = max(metrics.bodySingleLineHeight, textHeight + verticalInset * 2)
-        return content
+        content
             .font(.body)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
@@ -283,8 +237,8 @@ struct ComposerLiveVoiceText: View {
             .mask {
                 LinearGradient(
                     stops: [
-                        .init(color: ComposerLiveWordsBox.fadesAtTop(content: contentHeight, box: cap) ? .clear : .black, location: 0),
-                        .init(color: .black, location: ComposerLiveWordsBox.fadesAtTop(content: contentHeight, box: cap) ? 0.35 : 0),
+                        .init(color: contentHeight > cap ? .clear : .black, location: 0),
+                        .init(color: .black, location: contentHeight > cap ? 0.35 : 0),
                     ],
                     startPoint: .top, endPoint: .bottom)
             }
@@ -439,19 +393,5 @@ private struct ComposerLiveVoiceDownload: View {
             }
         }
         .padding(.vertical, 4)
-    }
-}
-
-enum ComposerLiveWordsBox {
-    static func fillingHeight(available: CGFloat, lineHeight: CGFloat) -> CGFloat {
-        max(lineHeight, available)
-    }
-
-    static func grownHeight(peak: CGFloat, content: CGFloat, cap: CGFloat, lineHeight: CGFloat) -> CGFloat {
-        max(lineHeight, max(peak, min(content, cap)))
-    }
-
-    static func fadesAtTop(content: CGFloat, box: CGFloat) -> Bool {
-        content > box
     }
 }

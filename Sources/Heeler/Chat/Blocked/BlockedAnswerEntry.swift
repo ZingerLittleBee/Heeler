@@ -132,8 +132,7 @@ struct BlockedAnswerEntry: View {
                     .accessibilityHidden(true)
                 ComposerLiveVoiceText(
                     draft: text, selection: NSRange(location: NSNotFound, length: 0), heard: voice.heard,
-                    placeholder: String(localized: "Start speaking"), showsCaret: voice.isRecording,
-                    fillsHeight: true)
+                    placeholder: String(localized: "Start speaking"), showsCaret: voice.isRecording)
             }
             .padding(.horizontal, BlockedCardStyle.rowInset)
             .padding(.vertical, 4)

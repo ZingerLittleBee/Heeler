@@ -103,27 +103,4 @@ struct ComposerLiveVoiceRecorderTests {
         textView.updateVisuallyHidden(false)
         #expect(textView.selectedRange == NSRange(location: 32, length: 0))
     }
-
-    @Test func fillingBoxKeepsItsHeightWhateverTheWordsCome() {
-        for content in [0, 20, 60, 400] as [CGFloat] {
-            #expect(ComposerLiveWordsBox.fillingHeight(available: 90, lineHeight: 20) == 90)
-            #expect(!ComposerLiveWordsBox.fadesAtTop(content: min(content, 90), box: 90))
-        }
-    }
-
-    @Test func longTextFadesAtTheTopInsteadOfGrowingTheBox() {
-        #expect(ComposerLiveWordsBox.fadesAtTop(content: 400, box: 90))
-        #expect(ComposerLiveWordsBox.fillingHeight(available: 40, lineHeight: 20) == 40)
-    }
-
-    @Test func aBoxShorterThanOneLineStillShowsOneLine() {
-        #expect(ComposerLiveWordsBox.fillingHeight(available: 4, lineHeight: 20) == 20)
-    }
-
-    @Test func theGrowingBoxStillGrowsToItsPeakAndStopsAtItsCap() {
-        #expect(ComposerLiveWordsBox.grownHeight(peak: 0, content: 20, cap: 60, lineHeight: 20) == 20)
-        #expect(ComposerLiveWordsBox.grownHeight(peak: 20, content: 44, cap: 60, lineHeight: 20) == 44)
-        #expect(ComposerLiveWordsBox.grownHeight(peak: 44, content: 10, cap: 60, lineHeight: 20) == 44)
-        #expect(ComposerLiveWordsBox.grownHeight(peak: 60, content: 400, cap: 60, lineHeight: 20) == 60)
-    }
 }

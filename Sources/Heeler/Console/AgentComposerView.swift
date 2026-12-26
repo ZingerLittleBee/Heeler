@@ -552,11 +552,9 @@ struct AgentComposerView: View {
                         onHardwareEscape: hardwareEscape,
                         onComposingChange: { store.setEditorComposing($0) },
                         onPasteImage: (actions.canBegin && !store.isCommandMode) ? actions.pasteImage : nil)
-                        .overlay(alignment: .topLeading) {
-                            if showsWordsInInput {
-                                liveWordsInInput
-                            }
-                        }
+                    if showsWordsInInput {
+                        liveWordsInInput
+                    }
                     if store.draft.isEmpty, !showsWordsInInput {
                         let _ = dynamicTypeSize
                         Text(verbatim: placeholder)
@@ -1057,8 +1055,7 @@ struct AgentComposerView: View {
     private var liveWordsInInput: some View {
         ComposerLiveVoiceText(
             draft: store.draft, selection: store.draftSelection, heard: store.voice.heard,
-            placeholder: String(localized: "Start speaking"), showsCaret: store.voice.isRecording,
-            fillsHeight: true)
+            placeholder: String(localized: "Start speaking"), showsCaret: store.voice.isRecording)
     }
 
     private var canSendWords: Bool {
