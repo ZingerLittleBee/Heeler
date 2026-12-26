@@ -194,8 +194,10 @@ package final class HerdrCoreChatViewer: HerdrCoreTypingSeat {
 @MainActor
 package final class HerdrCoreChatTyping: CheckedChatTyping {
     /// Why nothing was typed, for the user: nothing left Heeler.
-    package struct Refusal: Error, Equatable {
+    package struct Refusal: LocalizedError, Equatable {
         package let message: String
+
+        package var errorDescription: String? { message }
 
         package init(
             message: String

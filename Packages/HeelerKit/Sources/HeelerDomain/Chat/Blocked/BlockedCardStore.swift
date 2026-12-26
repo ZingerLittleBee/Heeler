@@ -1343,7 +1343,7 @@ package final class BlockedCardStore {
         let awaitingRexSessionCheck = readRexRequests != nil && isAwaitingRexSessionCheck?() == true
         let holdsAwaitingRexTrust =
             readRexRequests != nil
-            && [.agyWorkspaceTrust, .piWorkspaceTrust].contains(observation?.result.dialog?.kind)
+            && observation?.result.dialog.map { Self.answeredBeforeConversation.contains($0.kind) } == true
             && captureSessionCheck?() == nil
             && (activity != .blocked || awaitingRexSessionCheck)
         let holdsAgyStartup =
@@ -1850,7 +1850,9 @@ package final class BlockedCardStore {
         return old == new
     }
 
-    private static let answeredBeforeConversation: Set<BlockedDialogKind> = [.agyWorkspaceTrust, .piWorkspaceTrust]
+    private static let answeredBeforeConversation: Set<BlockedDialogKind> = [
+        .agyWorkspaceTrust, .claudeWorkspaceTrust, .piWorkspaceTrust,
+    ]
 
     private static func answersUnderRecordEnd(_ dialog: BlockedDialog) -> Bool {
         switch dialog.kind {
@@ -1880,6 +1882,13 @@ package final class BlockedCardStore {
     private func holdAnsweredRexCall() {
         guard let card = actingRexCard, let key = Self.rexKey(of: card), let session = actingSessionCheck else { return }
         answeredRexKeys[session.sessionID, default: []].insert(key)
+    }
+
+    private func releaseAnsweredClaudeStart() {
+        guard program == .claude, let card = actingRexCard, Self.rexKey(of: card) == .beforeConversation,
+            let session = actingSessionCheck
+        else { return }
+        answeredRexKeys[session.sessionID]?.remove(.beforeConversation)
     }
 
     private func typeDroid(_ typing: BlockedScreenIO.Typing, on card: BlockedCard,
@@ -1937,6 +1946,7 @@ package final class BlockedCardStore {
             releaseIfAWaitingCallStarted()
             return false
         }
+        releaseAnsweredClaudeStart()
         progress = .ready
         unconfirmedFingerprint = nil
         quietSince = clock.now()
@@ -2072,6 +2082,7 @@ package final class BlockedCardStore {
     /// screen reads as no dialog: its start screen and lists are no prompt
     /// to answer.
     @ObservationIgnored private var expectedStepFocus: Int?
+    @ObservationIgnored private var cutScreen: ANSIScreen?
     @ObservationIgnored private var expectedStepText: String?
     @ObservationIgnored private var observedDroidTarget: DroidDialogTarget?
     @ObservationIgnored private var actingDroidCard: BlockedCard?
@@ -2086,10 +2097,11 @@ package final class BlockedCardStore {
                 screen: ANSIScreen(rows: []), result: .dialog(dialog), activity: activity,
                 resolvedToolUseIDs: resolvedToolUseIDs)
         }
-        guard let screen = try? await io.readScreen() else {
+        guard var screen = try? await io.readScreen() else {
             if program == .droid, awaitingSession { droidStartupStep = nil; droidHooksDisabled = false }
             return nil
         }
+        if program == .claude { screen = await completed(screen) }
         if program == .droid, awaitingSession {
             droidStartupStep = DroidInputBox.startupGuidance(screen.rows.map(\.trimmedText))
             if DroidInputBox.read(screen).isSendable, let target = try? await io.droidTarget?() {
@@ -2127,6 +2139,17 @@ package final class BlockedCardStore {
             return observation
         default: return observation.withoutDialog
         }
+    }
+
+    private func completed(_ screen: ANSIScreen) async -> ANSIScreen {
+        guard let readHistory = io.readHistory, ClaudeCutDialog.needsRows(above: screen) else { return screen }
+        if progress != .acting, let cutScreen, ClaudeCutDialog.showsSame(cutScreen.rows, screen.rows) {
+            return screen.with(rowsAbove: cutScreen.rowsAbove)
+        }
+        guard let history = try? await readHistory() else { return screen }
+        let completed = screen.with(rowsAbove: ClaudeCutDialog.rows(above: screen, in: history))
+        cutScreen = completed
+        return completed
     }
 
     // MARK: Presenting
