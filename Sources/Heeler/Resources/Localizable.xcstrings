@@ -15742,6 +15742,28 @@
         }
       }
     },
+    "Blocked by Claude" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claudeがブロック"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已被 Claude 阻止"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已被 Claude 阻擋"
+          }
+        }
+      }
+    },
     "Blocked or Error" : {
       "localizations" : {
         "ja" : {

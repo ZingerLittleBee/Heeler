@@ -702,6 +702,16 @@ package final class AgentChatStore {
         }
     }
 
+    private func unnamedInputSession(_ reason: ChatUnavailableReason) -> ChatSessionInputCheck {
+        { [weak self] in
+            guard let self, let read = self.source.sessionEvidence else { return false }
+            let fresh = try? await ProcessIdentityCache.withCache(self.processIdentityCache) {
+                try await read()
+            }
+            return !Task.isCancelled && fresh == .unavailable(reason) && self.followed == nil
+        }
+    }
+
     private func readRexRecord() async -> ChatConversationSnapshot? {
         guard let engine, let followed else { return nil }
         let snapshot = await engine.poll(context: projectionContext)
@@ -1143,8 +1153,12 @@ package final class AgentChatStore {
             blocked.captureSessionCheck = { [weak self] in
                 guard let self else { return nil }
                 if let session = followed?.sessionID { return (session, self.independentInputSession()) }
-                guard case .noConversationYet = evidenceReason else { return nil }
-                return (firstDraftID.uuidString, self.independentInputSession(allowFirstPrompt: true))
+                guard let reason = evidenceReason else { return nil }
+                if case .noConversationYet = reason {
+                    return (firstDraftID.uuidString, self.independentInputSession(allowFirstPrompt: true))
+                }
+                guard program == .claude else { return nil }
+                return (firstDraftID.uuidString, self.unnamedInputSession(reason))
             }
             blocked.isAwaitingRexSessionCheck = { [weak self] in
                 guard let self else { return false }
