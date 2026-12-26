@@ -135,6 +135,29 @@ package struct ClaudeInputBox: Sendable, Hashable {
     }
 }
 
+private extension ScreenRow {
+    var withoutQuoteBar: ScreenRow {
+        guard let indent, indent <= 2 else { return self }
+        let rest = text(from: indent)
+        guard rest.first == "│" else { return self }
+        let after = rest.dropFirst()
+        guard after.isEmpty || after.first.map(ScreenRow.isBlank) == true,
+            let runIndex = runs.firstIndex(where: { $0.column <= indent && indent < $0.endColumn })
+        else { return self }
+        let run = runs[runIndex]
+        guard run.style.isDim || run.style.foreground != nil else { return self }
+        var updated = ""
+        var column = run.column
+        for character in run.text {
+            updated.append(column == indent ? " " : character)
+            column += TerminalCellWidth.width(of: character)
+        }
+        var runs = runs
+        runs[runIndex] = ScreenRun(text: updated, style: run.style, column: run.column, width: run.width)
+        return ScreenRow(index: index, runs: runs)
+    }
+}
+
 /// The numbered options nearest the bottom of the screen: rows 1…N whose
 /// numbers share one color, with no blank row between them. Numbers in a
 /// plan or a reply carry no color, so they never join the block.
@@ -1437,26 +1460,7 @@ private struct ClaudeDialogReader {
     /// description, command, URL, prompt or permission reason, keeping each
     /// run's column so wrapped-word checks still see where the box starts
     /// and where the row ended.
-    private func withoutQuoteBar(_ row: ScreenRow) -> ScreenRow {
-        guard let indent = row.indent, indent <= 2 else { return row }
-        let rest = row.text(from: indent)
-        guard rest.first == "│" else { return row }
-        let after = rest.dropFirst()
-        guard after.isEmpty || after.first.map(ScreenRow.isBlank) == true,
-            let runIndex = row.runs.firstIndex(where: { $0.column <= indent && indent < $0.endColumn })
-        else { return row }
-        let run = row.runs[runIndex]
-        guard run.style.isDim || run.style.foreground != nil else { return row }
-        var updated = ""
-        var column = run.column
-        for character in run.text {
-            updated.append(column == indent ? " " : character)
-            column += TerminalCellWidth.width(of: character)
-        }
-        var runs = row.runs
-        runs[runIndex] = ScreenRun(text: updated, style: run.style, column: run.column, width: run.width)
-        return ScreenRow(index: row.index, runs: runs)
-    }
+    private func withoutQuoteBar(_ row: ScreenRow) -> ScreenRow { row.withoutQuoteBar }
 
     private func joinRows(_ group: [ScreenRow]) -> String {
         var text = ""
@@ -1687,17 +1691,18 @@ package enum ClaudeExcerpt {
 /// bold `Accessing workspace:` title and two unnumbered options. Esc and
 /// `No, exit` quit Claude Code.
 private enum ClaudeTrustDialogReader {
-    static let title = "Accessing workspace:"
+    private static let titles = ["Accessing workspace:", "Trust this folder?", "Trust this repository?"]
 
     static func read(_ screen: ANSIScreen) -> DialogParseResult? {
         let rows = screen.rows
         let fullWidth = max(8, screen.columns - 4)
         guard
             let titleIndex = rows.lastIndex(where: { row in
-                row.trimmedText == title && row.visibleRuns.allSatisfy(\.style.isBold)
+                titles.contains(row.trimmedText) && row.visibleRuns.allSatisfy(\.style.isBold)
             }), titleIndex > 0, DialogRowScanner.isRule(rows[titleIndex - 1], of: "─", minimumWidth: fullWidth),
             let last = rows.lastIndex(where: { !$0.isBlank }), last > titleIndex
         else { return nil }
+        let title = rows[titleIndex].trimmedText
         let top = titleIndex - 1
 
         // The footer, then a blank row, then the options above it.
@@ -1763,21 +1768,28 @@ private enum ClaudeTrustDialogReader {
                     } ?? row.trimmedText
                 previous = row
             }
+            if subject.workspacePath == nil, paragraph.allSatisfy(isPath) { subject.workspacePath = text }
             body.append(text)
             paragraph = []
         }
+        var isUnderPath = false
         for index in (titleIndex + 1)..<optionsStart {
-            let row = rows[index]
+            let row = rows[index].withoutQuoteBar
             if row.isBlank {
                 flush()
+                isUnderPath = false
+                continue
+            }
+            if isUnderPath, isInactive(row) {
+                if let last = paragraph.last, isPath(last) { flush() }
+                paragraph.append(row)
                 continue
             }
             // Leave out the inactive `Security guide` link.
             guard row.visibleRuns.contains(where: { $0.style.foreground == nil }) else { continue }
-            if subject.workspacePath == nil, row.visibleRuns.allSatisfy(\.style.isBold) {
-                subject.workspacePath = row.trimmedText
-            }
-            paragraph.append(row)
+            if !isPath(row), isUnderPath { flush() }
+            isUnderPath = isPath(row)
+            paragraph.append(isUnderPath ? row : withoutTrailingLink(row))
         }
         flush()
 
@@ -1790,6 +1802,21 @@ private enum ClaudeTrustDialogReader {
                 kind: .claudeWorkspaceTrust, title: title, sourceSuffix: nil, positionLabel: nil, body: body,
                 progress: nil, options: options, rows: top..<(last + 1), fingerprint: fingerprint, focus: focus,
                 subject: subject))
+    }
+
+    private static func isPath(_ row: ScreenRow) -> Bool {
+        row.visibleRuns.allSatisfy(\.style.isBold)
+    }
+
+    private static func isInactive(_ row: ScreenRow) -> Bool {
+        !row.visibleRuns.contains { $0.style.foreground == nil }
+    }
+
+    private static func withoutTrailingLink(_ row: ScreenRow) -> ScreenRow {
+        guard row.visibleRuns.last?.style.foreground != nil,
+            let last = row.runs.lastIndex(where: { !DialogRowScanner.isBlank($0) && $0.style.foreground == nil })
+        else { return row }
+        return ScreenRow(index: row.index, runs: Array(row.runs[...last]))
     }
 }
 

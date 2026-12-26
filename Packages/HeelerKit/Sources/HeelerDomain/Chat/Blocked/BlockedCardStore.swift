@@ -1343,7 +1343,7 @@ package final class BlockedCardStore {
         let awaitingRexSessionCheck = readRexRequests != nil && isAwaitingRexSessionCheck?() == true
         let holdsAwaitingRexTrust =
             readRexRequests != nil
-            && [.agyWorkspaceTrust, .piWorkspaceTrust].contains(observation?.result.dialog?.kind)
+            && observation?.result.dialog.map { Self.answeredBeforeConversation.contains($0.kind) } == true
             && captureSessionCheck?() == nil
             && (activity != .blocked || awaitingRexSessionCheck)
         let holdsAgyStartup =
@@ -1850,7 +1850,9 @@ package final class BlockedCardStore {
         return old == new
     }
 
-    private static let answeredBeforeConversation: Set<BlockedDialogKind> = [.agyWorkspaceTrust, .piWorkspaceTrust]
+    private static let answeredBeforeConversation: Set<BlockedDialogKind> = [
+        .agyWorkspaceTrust, .claudeWorkspaceTrust, .piWorkspaceTrust,
+    ]
 
     private static func answersUnderRecordEnd(_ dialog: BlockedDialog) -> Bool {
         switch dialog.kind {
@@ -1880,6 +1882,13 @@ package final class BlockedCardStore {
     private func holdAnsweredRexCall() {
         guard let card = actingRexCard, let key = Self.rexKey(of: card), let session = actingSessionCheck else { return }
         answeredRexKeys[session.sessionID, default: []].insert(key)
+    }
+
+    private func releaseAnsweredClaudeStart() {
+        guard program == .claude, let card = actingRexCard, Self.rexKey(of: card) == .beforeConversation,
+            let session = actingSessionCheck
+        else { return }
+        answeredRexKeys[session.sessionID]?.remove(.beforeConversation)
     }
 
     private func typeDroid(_ typing: BlockedScreenIO.Typing, on card: BlockedCard,
@@ -1937,6 +1946,7 @@ package final class BlockedCardStore {
             releaseIfAWaitingCallStarted()
             return false
         }
+        releaseAnsweredClaudeStart()
         progress = .ready
         unconfirmedFingerprint = nil
         quietSince = clock.now()
