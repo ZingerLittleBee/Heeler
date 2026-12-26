@@ -174,6 +174,7 @@ actor OverlayNetworkRuntime {
     /// When each hibernated node was suspended, to tell one that stayed
     /// hibernated longer than `hibernationLimit`.
     private var hibernatedAt: [UUID: ContinuousClock.Instant] = [:]
+    private var connectionEpochs: [UUID: UInt64] = [:]
     private let hibernationLimit: Duration
     private var networkChangedWhileHibernated: Set<UUID> = []
     private var retirements: [UUID: Retirement] = [:]
@@ -300,6 +301,11 @@ actor OverlayNetworkRuntime {
         try await Self.returningOnCancellation(abandon: Self.closeAbandonedStream) {
             try await self.performDial(networkID: networkID, host: host, port: port, timeout: timeout)
         }
+    }
+
+    func connectionEpoch(for networkID: UUID) async -> UInt64 {
+        retireIfHibernatedTooLong(networkID)
+        return connectionEpochs[networkID, default: 0]
     }
 
     /// How long a hibernated node is still worth waking. Measured on an
@@ -663,6 +669,7 @@ actor OverlayNetworkRuntime {
         hibernatedAt[networkID] = nil
         networkChangedWhileHibernated.remove(networkID)
         nodes[networkID] = nil
+        connectionEpochs[networkID, default: 0] &+= 1
         let previous = retirements[networkID]?.task
         let logout = Task { () -> (any Error)? in
             await previous?.value
@@ -1069,6 +1076,7 @@ actor OverlayNetworkRuntime {
     /// `stop()`, against the catalog as it is by then.
     private func beginRetirement(_ networkID: UUID, _ entry: Entry) -> Task<Void, Never> {
         nodes[networkID] = nil
+        connectionEpochs[networkID, default: 0] &+= 1
         hibernated.remove(networkID)
         hibernatedAt[networkID] = nil
         networkChangedWhileHibernated.remove(networkID)

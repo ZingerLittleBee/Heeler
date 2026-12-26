@@ -243,6 +243,7 @@ package actor EventsSession {
     private let connect: @Sendable () async throws -> any Transport
     private let keepalive: KeepalivePolicy?
     private let terminalWaiterDidRegister: (@Sendable () -> Void)?
+    private let parkedPolicy: ParkedConnectionPolicy?
     private let now: Now
     private let sleep: Sleep
 
@@ -251,6 +252,9 @@ package actor EventsSession {
 
     private var stateMachine: HostSessionStateMachine
     private var currentTransport: (any Transport)?
+    private var parked: ParkedConnection?
+    private var connectionStamp: Task<ConnectionStamp, Never>?
+    private var operationsInFlight = 0
     package var transportGeneration: UInt64 { stateMachine.connectionGeneration }
     private var lastConnectionActivity: ContinuousClock.Instant?
     private var liveStream: HerdrEventStream?
@@ -273,6 +277,7 @@ package actor EventsSession {
         keepalive: KeepalivePolicy? = .default,
         updatesBufferLimit: Int = HerdrEventStream.bufferLimit,
         terminalWaiterDidRegister: (@Sendable () -> Void)? = nil,
+        parkedConnection: ParkedConnectionPolicy? = nil,
         now: @escaping Now = { .now },
         sleep: @escaping Sleep = { try await Task.sleep(for: $0) }
     ) {
@@ -281,6 +286,7 @@ package actor EventsSession {
         self.stateMachine = HostSessionStateMachine(reconnectPolicy: reconnectPolicy)
         self.keepalive = keepalive
         self.terminalWaiterDidRegister = terminalWaiterDidRegister
+        self.parkedPolicy = parkedConnection
         self.now = now
         self.sleep = sleep
         (updates, updatesContinuation) = AsyncStream.makeStream(
@@ -454,6 +460,8 @@ package actor EventsSession {
         _ operation: @escaping @Sendable (any Transport) async throws -> ErasedSendable
     ) async throws -> ErasedSendable {
         let transport = try await awaitUsableTransport()
+        operationsInFlight += 1
+        defer { operationsInFlight -= 1 }
         let activityBefore = lastConnectionActivity
         do {
             let value = try await operation(transport)
@@ -619,6 +627,8 @@ package actor EventsSession {
         case .ignored:
             return
         case .startRun(let generation, let status):
+            await discardParked(abandon: true)
+            guard stateMachine.isActivationCurrent(generation) else { return }
             yieldUpdate(.status(status))
             runTask = Task { await self.run(generation: generation) }
         case .windDownAndStartRun(let generation, let status, let abandon):
@@ -630,9 +640,38 @@ package actor EventsSession {
     }
 
     private func deactivate() async {
+        let park = canParkConnection
         guard case .windDown(let status) = stateMachine.suspend() else { return }
-        await windDown()
+        await windDown(park: park)
         yieldUpdate(.status(status))
+    }
+
+    private var canParkConnection: Bool {
+        guard parkedPolicy != nil else { return false }
+        guard currentTransport != nil else { return parked != nil }
+        return stateMachine.isConnected
+            && !stateMachine.isTransportSuspect
+            && stateMachine.pendingKeepaliveFailure == nil
+            && stateMachine.activeProbe == nil
+            && hasNoUsersOfTheTransport
+    }
+
+    private var hasNoUsersOfTheTransport: Bool {
+        terminalsInUse.isEmpty && operationsInFlight == 0
+    }
+
+    package func releaseParkedConnection() async {
+        await enqueueLifecycleTransition { await self.discardParked(abandon: true) }
+    }
+
+    private func discardParked(abandon: Bool) async {
+        guard let discarded = parked else { return }
+        parked = nil
+        if abandon {
+            await discarded.transport.abandon()
+        } else {
+            try? await discarded.transport.close()
+        }
     }
 
     private func finish() async {
@@ -869,6 +908,9 @@ package actor EventsSession {
             currentTransport = nil
             await transport.abandon()
         }
+        if let reused = try await reuseParkedTransport(for: generation) {
+            return try await subscribe(on: reused)
+        }
         // Whatever installed the set, a new connection has not proven it:
         // a silent replacement may reach a Host that refuses part of it.
         subscriptionsAreSeed = subscriptionsWereInstalled
@@ -924,16 +966,11 @@ package actor EventsSession {
             try? await transport.close()
             throw TransportError.cancelled
         }
-        routeIDBox.withLock { $0 = transport.routeID }
-        publishLatency(latency)
-        noteConnectionActivity()
-        currentTransport = transport
-        transportGenerationBox.withLock { $0 = installedGeneration }
-        terminalTransportContinuation.yield(installedGeneration)
-        resumeTerminalTransportWaiters(
-            with: transport,
+        installTransport(
+            transport,
             activationGeneration: generation,
-            transportGeneration: installedGeneration)
+            transportGeneration: installedGeneration,
+            latency: latency)
         if subscriptions == requestedSubscriptions {
             return try await subscribeAttempt.get()
         }
@@ -941,6 +978,116 @@ package actor EventsSession {
             await orphaned.end()
         }
         return try await subscribe(on: transport)
+    }
+
+    private func installTransport(
+        _ transport: any Transport,
+        activationGeneration: UInt64,
+        transportGeneration: UInt64,
+        latency: Duration,
+        stamp: ConnectionStamp? = nil
+    ) {
+        if let stamp {
+            connectionStamp = Task { stamp }
+        } else if let policy = parkedPolicy {
+            connectionStamp = Task { await policy.stamp(transport) }
+        }
+        routeIDBox.withLock { $0 = transport.routeID }
+        publishLatency(latency)
+        noteConnectionActivity()
+        currentTransport = transport
+        transportGenerationBox.withLock { $0 = transportGeneration }
+        terminalTransportContinuation.yield(transportGeneration)
+        resumeTerminalTransportWaiters(
+            with: transport,
+            activationGeneration: activationGeneration,
+            transportGeneration: transportGeneration)
+    }
+
+    private struct ParkedConnection {
+        let transport: any Transport
+        let parkedAt: ContinuousClock.Instant
+        let stamp: ConnectionStamp
+    }
+
+    private enum ParkedDiscard: String {
+        case age, path, overlay, probe, closed
+    }
+
+    private enum ParkedVerdict {
+        case reuse(latency: Duration)
+        case discard(ParkedDiscard)
+    }
+
+    private func vet(
+        _ candidate: ParkedConnection,
+        policy: ParkedConnectionPolicy
+    ) async -> ParkedVerdict {
+        if now() - candidate.parkedAt > policy.maxAge { return .discard(.age) }
+        let transport = candidate.transport
+        guard await transport.isConnected else { return .discard(.closed) }
+        if let moved = await movement(since: candidate.stamp, on: transport, policy: policy) {
+            return .discard(moved)
+        }
+        let timeout = policy.probeTimeout
+        let latency: Duration
+        do {
+            latency = try await AsyncDeadline.run(for: timeout, sleep: sleep) {
+                let started = ContinuousClock.now
+                _ = try await transport.ping(timeout: timeout)
+                return started.duration(to: .now)
+            }
+        } catch {
+            return .discard(.probe)
+        }
+        if let moved = await movement(since: candidate.stamp, on: transport, policy: policy) {
+            return .discard(moved)
+        }
+        return .reuse(latency: latency)
+    }
+
+    private func movement(
+        since stamp: ConnectionStamp,
+        on transport: any Transport,
+        policy: ParkedConnectionPolicy
+    ) async -> ParkedDiscard? {
+        let fresh = await policy.stamp(transport)
+        guard let before = stamp.path, let after = fresh.path, before == after else { return .path }
+        if fresh.overlayEpoch != stamp.overlayEpoch { return .overlay }
+        return nil
+    }
+
+    private func reuseParkedTransport(for generation: UInt64) async throws -> (any Transport)? {
+        guard let policy = parkedPolicy, let candidate = parked else { return nil }
+        parked = nil
+        let reuse = PerfTrace.beginInterval("host.connect")
+        let verdict = await vet(candidate, policy: policy)
+        guard activationIsCurrent(generation) else {
+            await candidate.transport.abandon()
+            throw TransportError.cancelled
+        }
+        let latency: Duration
+        switch verdict {
+        case .reuse(let proven):
+            latency = proven
+        case .discard(let reason):
+            PerfTrace.event("host.reuse", "outcome=\(reason.rawValue)")
+            await candidate.transport.abandon()
+            return nil
+        }
+        guard let installedGeneration = stateMachine.markTransportEstablished(generation: generation) else {
+            await candidate.transport.abandon()
+            throw TransportError.cancelled
+        }
+        installTransport(
+            candidate.transport,
+            activationGeneration: generation,
+            transportGeneration: installedGeneration,
+            latency: latency,
+            stamp: candidate.stamp)
+        PerfTrace.endInterval(reuse, "reused=1")
+        PerfTrace.event("host.reuse", "outcome=reused")
+        return candidate.transport
     }
 
     private func activationIsCurrent(_ generation: UInt64) -> Bool {
@@ -965,7 +1112,7 @@ package actor EventsSession {
         _ = stateMachine.timerFired(generation: generation, token: token)
     }
 
-    private func windDown(abandon: Bool = false) async {
+    private func windDown(abandon: Bool = false, park: Bool = false) async {
         failTerminalTransportWaiters(TransportError.cancelled)
         failTransportWaiters(TransportError.cancelled)
         backoffSleep?.cancel()
@@ -980,6 +1127,11 @@ package actor EventsSession {
         liveStream = nil
         let transport = currentTransport
         currentTransport = nil
+        let stampTask = connectionStamp
+        connectionStamp = nil
+        let retained = park && transport == nil ? parked : nil
+        let superseded = retained == nil ? parked : nil
+        parked = retained
         if abandon {
             if let transport {
                 await transport.abandon()
@@ -992,7 +1144,24 @@ package actor EventsSession {
                 await stream.end()
             }
             if let transport {
-                try? await transport.close()
+                if park, let policy = parkedPolicy, hasNoUsersOfTheTransport, await transport.isConnected {
+                    let stamp: ConnectionStamp
+                    if let stampTask {
+                        stamp = await stampTask.value
+                    } else {
+                        stamp = await policy.stamp(transport)
+                    }
+                    parked = ParkedConnection(transport: transport, parkedAt: now(), stamp: stamp)
+                } else {
+                    try? await transport.close()
+                }
+            }
+        }
+        if let superseded {
+            if abandon {
+                await superseded.transport.abandon()
+            } else {
+                try? await superseded.transport.close()
             }
         }
         await waitForTerminalIdle()

@@ -127,7 +127,7 @@ connects first. See [multiple routes](host-routes.md).
 4. In a **New Terminal**, `pwd` prints a folder on the Mac.
 5. Turn off Wi-Fi on the phone and repeat over cellular, checking **In Use**
    again.
-6. Leave Heeler for more than 20 seconds and come back. The Host and terminal
+6. Leave Heeler for more than 10 minutes and come back. The Host and terminal
    reconnect. The VPN app runs its own connection in the background; check
    **In Use** again to confirm which route reconnected.
 

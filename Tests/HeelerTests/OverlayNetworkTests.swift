@@ -661,6 +661,99 @@ struct OverlayNetworkRuntimeLifecycleTests {
         #expect(factory.events.all == ["n0.dial", "n0.stop.begin", "n0.stop.end", "n1.dial"])
     }
 
+    @Test func theConnectionEpochIsStableWhileTheNodeLives() async throws {
+        let factory = FakeNodeFactory(supportsSuspendWake: true)
+        let runtime = OverlayNetworkRuntime(
+            secrets: VolatileSecretStore(), stateRoot: temporaryStateRoot(), makeNode: factory.make,
+            hibernationLimit: .seconds(60))
+        runtime.publish([.init(network: tailnet)])
+        _ = try await runtime.dial(networkID: tailnet.id, host: "box", port: 22, timeout: .seconds(1))
+        let before = await runtime.connectionEpoch(for: tailnet.id)
+
+        await runtime.suspend()
+        await runtime.wakeForForeground(defaultInterface: nil)
+
+        #expect(await runtime.connectionEpoch(for: tailnet.id) == before)
+        #expect(factory.built.count == 1)
+    }
+
+    @Test func theConnectionEpochChangesWhenTheHibernationLimitRetiresTheNode() async throws {
+        let factory = FakeNodeFactory(supportsSuspendWake: true)
+        let runtime = OverlayNetworkRuntime(
+            secrets: VolatileSecretStore(), stateRoot: temporaryStateRoot(), makeNode: factory.make,
+            hibernationLimit: .zero)
+        runtime.publish([.init(network: tailnet)])
+        _ = try await runtime.dial(networkID: tailnet.id, host: "box", port: 22, timeout: .seconds(1))
+        let before = await runtime.connectionEpoch(for: tailnet.id)
+
+        await runtime.suspend()
+
+        #expect(await runtime.connectionEpoch(for: tailnet.id) != before)
+    }
+
+    @Test func theConnectionEpochChangesWhenTheNodeIsRetired() async throws {
+        let factory = FakeNodeFactory()
+        let runtime = OverlayNetworkRuntime(
+            secrets: VolatileSecretStore(), stateRoot: temporaryStateRoot(), makeNode: factory.make)
+        runtime.publish([.init(network: tailnet)])
+        _ = try await runtime.dial(networkID: tailnet.id, host: "box", port: 22, timeout: .seconds(1))
+        let before = await runtime.connectionEpoch(for: tailnet.id)
+
+        await runtime.stop(networkID: tailnet.id)
+
+        #expect(await runtime.connectionEpoch(for: tailnet.id) != before)
+    }
+
+    @Test func theConnectionEpochChangesWhenAMemoryWarningRetiresAHibernatedNode() async throws {
+        let factory = FakeNodeFactory(supportsSuspendWake: true)
+        let runtime = OverlayNetworkRuntime(
+            secrets: VolatileSecretStore(), stateRoot: temporaryStateRoot(), makeNode: factory.make,
+            hibernationLimit: .seconds(60))
+        runtime.publish([.init(network: tailnet)])
+        _ = try await runtime.dial(networkID: tailnet.id, host: "box", port: 22, timeout: .seconds(1))
+        let before = await runtime.connectionEpoch(for: tailnet.id)
+
+        await runtime.suspend()
+        await runtime.handleMemoryWarning()
+
+        #expect(await runtime.connectionEpoch(for: tailnet.id) != before)
+    }
+
+    @Test func theConnectionEpochChangesWhenANetworkChangeRetiresANodeThatCannotRebind() async throws {
+        let factory = FakeNodeFactory()
+        let runtime = OverlayNetworkRuntime(
+            secrets: VolatileSecretStore(), stateRoot: temporaryStateRoot(), makeNode: factory.make)
+        runtime.publish([.init(network: tailnet)])
+        _ = try await runtime.dial(networkID: tailnet.id, host: "box", port: 22, timeout: .seconds(1))
+        let before = await runtime.connectionEpoch(for: tailnet.id)
+
+        await runtime.handleNetworkPathChange()
+
+        #expect(await runtime.connectionEpoch(for: tailnet.id) != before)
+    }
+
+    @Test func theConnectionEpochChangesWhenSuspendRetiresANodeThatCannotHibernate() async throws {
+        let factory = FakeNodeFactory()
+        let runtime = OverlayNetworkRuntime(
+            secrets: VolatileSecretStore(), stateRoot: temporaryStateRoot(), makeNode: factory.make)
+        runtime.publish([.init(network: tailnet)])
+        _ = try await runtime.dial(networkID: tailnet.id, host: "box", port: 22, timeout: .seconds(1))
+        let before = await runtime.connectionEpoch(for: tailnet.id)
+
+        await runtime.suspend()
+
+        #expect(await runtime.connectionEpoch(for: tailnet.id) != before)
+    }
+
+    @Test func theConnectionEpochOfANetworkWithoutANodeIsZeroAndSteady() async throws {
+        let runtime = OverlayNetworkRuntime(
+            secrets: VolatileSecretStore(), stateRoot: temporaryStateRoot(), makeNode: FakeNodeFactory().make)
+        runtime.publish([.init(network: tailnet)])
+
+        #expect(await runtime.connectionEpoch(for: tailnet.id) == 0)
+        #expect(await runtime.connectionEpoch(for: tailnet.id) == 0)
+    }
+
     /// The stop of the old node counts against the dial's own timeout.
     @Test func aDialDoesNotWaitPastItsTimeoutForTheOldNodeToStop() async throws {
         let factory = FakeNodeFactory(stopDelay: .seconds(2), supportsSuspendWake: true)
