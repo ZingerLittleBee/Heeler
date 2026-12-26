@@ -263,6 +263,7 @@ struct AgentTerminalView: View {
     /// Keeps reverse-handoff preloading from adopting Composer's taller layout
     /// before Composer actually owns keyboard input.
     @State private var directInputChromeHeight: CGFloat?
+    @State private var suggestionsCoverHeader = false
     /// Holds `.system` presentation across the Tools→iOS coalesce window so
     /// the terminal does not expand then shrink while UIKit re-shows the
     /// software keyboard. Cleared once `keyboardInset.height` becomes positive
@@ -995,18 +996,6 @@ struct AgentTerminalView: View {
             softwareKeyboardDismissed: keyboardInset.releasesLastPresentedHeight)
     }
 
-    private var composerSendTo: AgentComposerSendTo? {
-        guard console.capabilities(for: agent.hostID).composerSend else { return nil }
-        let sender = agent
-        return AgentComposerSendTo(
-            targets: console.sendToTargets(for: sender),
-            send: { [console] text, target in
-                try await console.sendToAgent(text, from: sender, to: target.id)
-            },
-            open: { id in onSwitch(id) },
-            offersMentions: true)
-    }
-
     private var composerActions: AgentComposerActions {
         let capabilities = console.capabilities(for: agent.hostID)
         let removesSavedChat = console.isSavedChat(agent.id)
@@ -1206,6 +1195,7 @@ struct AgentTerminalView: View {
                     .padding(.horizontal, 12)
                     .padding(.top, backHeaderTop)
                 }
+                .modifier(CoveredByChatPanel(isCovered: suggestionsCoverHeader))
             }
         }
         .onWindowControlsHeightChange { windowControlsHeight = $0 }
@@ -1385,7 +1375,7 @@ struct AgentTerminalView: View {
             .frame(
                 height: directToComposerHandoffID == nil ? nil : directInputChromeHeight,
                 alignment: .bottom)
-            .clipped()
+            .clipShape(Rectangle().inset(by: directToComposerHandoffID == nil ? -2_000 : 0))
         }
     }
 
@@ -1469,7 +1459,10 @@ struct AgentTerminalView: View {
             interrupt: stopInterrupt,
             offersSend: console.capabilities(for: agent.hostID).composerSend,
             buttonLayout: console.composerButtons.layout(for: agent.hostID),
-            sendTo: composerSendTo)
+            sendTo: AgentComposerSendTo(from: agent, console: console, open: { id in onSwitch(id) }),
+            keyboardInset: keyboardInset,
+            suggestionCeiling: max(terminalTopInset, backHeaderTop + AgentDetailHeader.controlSize + 4),
+            suggestionsCoverCeiling: { suggestionsCoverHeader = $0 })
     }
 
     /// The Composer's Stop: one Esc over the Attach PTY, or on a core Host the

@@ -210,7 +210,7 @@ package enum HandOffRecord {
             guard tool.kind == .fileEdit || tool.kind == .fileWrite else { return nil }
             let stats = tool.diff.map { " (+\($0.added) -\($0.removed))" } ?? ""
             return "- Changed a file: \(subject)\(stats)"
-        case .failed, .declined, .interrupted, .notCompleted:
+        case .failed, .declined, .blockedByClaude, .interrupted, .notCompleted:
             var line = "- \(statusWord(tool.status).capitalized): \(subject)"
             if let exitCode = tool.exitCode { line += " (exit \(exitCode))" }
             if let note = tool.note, !note.isEmpty { line += ". User's note: \(oneLine(note))" }
@@ -247,6 +247,7 @@ package enum HandOffRecord {
         case .succeeded: "approved"
         case .failed: "failed"
         case .declined: "declined"
+        case .blockedByClaude: "blocked by Claude"
         case .interrupted: "interrupted"
         case .notCompleted: "not completed"
         case .noResult: "no result"

@@ -45,6 +45,21 @@ final class Driver: XCTestCase {
             append("taps.log", kind + String(format: " %.1f %.1f %.3f %.3f\n", x, y, start, end))
         }
 
+        func poll(_ seconds: Double, until done: () -> Bool) -> Bool {
+            let deadline = Date().addingTimeInterval(seconds)
+            while !done() {
+                if Date() >= deadline { return false }
+                usleep(50_000)
+            }
+            return true
+        }
+
+        func named(_ name: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(
+                NSPredicate(format: "label == %@ OR identifier == %@", name, name)
+            ).firstMatch
+        }
+
         func run(_ line: String) -> String? {
             let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
             guard let command = parts.first else { return nil }
@@ -80,7 +95,7 @@ final class Driver: XCTestCase {
                     : app.descendants(matching: .any).matching(
                         NSPredicate(format: "label == %@ OR identifier == %@", argument, argument)
                     ).firstMatch
-                guard element.waitForExistence(timeout: 5) else { return "no element" }
+                guard element.exists || element.waitForExistence(timeout: 5) else { return "no element" }
                 let frame = element.frame
                 touch("tap", Double(frame.midX), Double(frame.midY), lastingAtMost: 0.45) { element.tap() }
             case "waittap":
@@ -96,6 +111,13 @@ final class Driver: XCTestCase {
                     usleep(30_000)
                 }
                 return "never enabled"
+            case "wait", "gone":
+                guard tokens.count >= 2, let seconds = Double(tokens[0]) else { return "needs seconds label" }
+                let element = named(tokens.dropFirst().joined(separator: " "))
+                let expected = command == "wait"
+                if !poll(seconds, until: { element.exists == expected }) {
+                    return expected ? "never appeared" : "still there"
+                }
             case "dump":
                 write("dump.txt", app.debugDescription)
             case "home":
