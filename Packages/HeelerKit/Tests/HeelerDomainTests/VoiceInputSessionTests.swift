@@ -754,3 +754,129 @@ private actor ScriptedTranscriber {
     }
 }
 
+
+@MainActor
+@Suite("Voice Input in a question card's answer field")
+struct CardAnswerVoiceTests {
+    @MainActor
+    private final class Field {
+        var text = ""
+        var sends = 0
+    }
+
+    private func makeSession() throws -> (VoiceInputSession, FakeLiveTranscriber) {
+        let settings = VoiceInputSettings(defaults: InMemoryUserDefaults(), secrets: InMemorySecretStore())
+        settings.saveOnDevice(language: "en-US")
+        let live = FakeLiveTranscriber()
+        let session = VoiceInputSession(
+            settings: settings, recorder: FakeVoiceRecorder(),
+            recognizers: VoiceRecognizers(
+                upload: { _ in "" },
+                connect: { _ in throw VoiceTranscriptionError.emptyTranscript },
+                onDevice: { language, keywords in
+                    live.listen(language: language, keywords: keywords)
+                    return live
+                },
+                installOnDeviceModel: { _, _ in }),
+            sleep: { _ in try await Task.sleep(for: .milliseconds(1)) })
+        return (session, live)
+    }
+
+    private func bound(_ answer: CardAnswerVoice, to field: Field, sendable: Bool = true) {
+        if sendable {
+            answer.bind(read: { field.text }, write: { field.text = $0 }, send: { field.sends += 1 })
+        } else {
+            answer.bind(read: { field.text }, write: { field.text = $0 }, send: nil)
+        }
+    }
+
+    @Test func stopPutsTheWordsAtTheEndOfTheField() async throws {
+        let (session, live) = try makeSession()
+        let answer = CardAnswerVoice()
+        let field = Field()
+        field.text = "Use the"
+        bound(answer, to: field)
+
+        session.toggle(answer.voice)
+        try await waitUntil("recording") { answer.voice.isRecording }
+        live.hear(VoiceHeard(settled: "second option", revising: ""))
+        live.finalText = "second option"
+        session.stop(answer.voice)
+        try await waitUntil("landed") { answer.voice.phase == .idle }
+
+        #expect(field.text == "Use the second option")
+        #expect(field.sends == 0, "Stop sends nothing")
+    }
+
+    @Test func sendWaitsForTheLastWordsThenSendsTheFieldOnce() async throws {
+        let (session, live) = try makeSession()
+        let answer = CardAnswerVoice()
+        let field = Field()
+        bound(answer, to: field)
+
+        session.toggle(answer.voice)
+        try await waitUntil("recording") { answer.voice.isRecording }
+        live.hear(VoiceHeard(settled: "go with A", revising: ""))
+        live.finalText = "go with A"
+        answer.sendVoice(using: session)
+        #expect(answer.voice.sendsWhenSettled)
+        try await waitUntil("sent") { field.sends == 1 }
+
+        #expect(field.text == "go with A", "the text is in the field before Send acts")
+        #expect(answer.voice.phase == .idle)
+    }
+
+    @Test func aFieldWithoutSendKeepsTheTextAndSendsNothing() async throws {
+        let (session, live) = try makeSession()
+        let answer = CardAnswerVoice()
+        let field = Field()
+        bound(answer, to: field, sendable: false)
+
+        session.toggle(answer.voice)
+        try await waitUntil("recording") { answer.voice.isRecording }
+        live.hear(VoiceHeard(settled: "ten", revising: ""))
+        live.finalText = "ten"
+        answer.sendVoice(using: session)
+        try await waitUntil("landed") { answer.voice.phase == .idle }
+
+        #expect(field.text == "ten")
+        #expect(field.sends == 0)
+    }
+
+    @Test func aCardThatLeavesDropsTheRecordingAndTouchesNoField() async throws {
+        let (session, live) = try makeSession()
+        let answer = CardAnswerVoice()
+        let field = Field()
+        field.text = "kept"
+        bound(answer, to: field)
+
+        session.toggle(answer.voice)
+        try await waitUntil("recording") { answer.voice.isRecording }
+        live.hear(VoiceHeard(settled: "lost", revising: ""))
+        answer.cardDidLeave()
+
+        #expect(answer.voice.phase == .idle)
+        #expect(field.text == "kept")
+        #expect(field.sends == 0)
+    }
+
+    @Test func eachFieldHasItsOwnRecordingState() {
+        let first = CardAnswerVoice()
+        let second = CardAnswerVoice()
+        #expect(first.voice !== second.voice)
+    }
+
+    private func waitUntil(
+        _ comment: Comment,
+        timeout: Duration = .seconds(20),
+        sourceLocation: SourceLocation = #_sourceLocation,
+        condition: () async -> Bool
+    ) async throws {
+        var budget = PollBudget(timeout)
+        while budget.hasTimeLeft {
+            if await condition() { return }
+            try await budget.nextPoll()
+        }
+        #expect(await condition(), comment, sourceLocation: sourceLocation)
+    }
+}

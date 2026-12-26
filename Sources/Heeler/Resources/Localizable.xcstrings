@@ -21799,6 +21799,29 @@
         }
       }
     },
+    "Command Mode is for messages, not answers." : {
+      "comment" : "A dimmed Composer button on a question card",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コマンドモードはメッセージ用で、回答には使えません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "命令模式用于消息，不适用于回答。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "指令模式用於訊息，不適用於回答。"
+          }
+        }
+      }
+    },
     "Commands" : {
       "localizations" : {
         "ja" : {
@@ -32723,6 +32746,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "下次打開時，「檔案」和對話會重新從主機下載檔案。"
+          }
+        }
+      }
+    },
+    "Files can't be attached to an answer yet." : {
+      "comment" : "A dimmed Composer button on a question card: files can't go with an answer",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答にファイルはまだ添付できません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂时无法在回答中附加文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暫時無法在回答中附加檔案。"
           }
         }
       }
@@ -47675,6 +47721,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "連結"
+          }
+        }
+      }
+    },
+    "Links go with a message, not an answer." : {
+      "comment" : "A dimmed Composer button on a question card",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リンクはメッセージに付けるもので、回答には付けられません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "链接随消息发送，不能附在回答中。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連結隨訊息傳送，不能附在回答中。"
           }
         }
       }
@@ -72241,6 +72310,29 @@
         }
       }
     },
+    "Send To is for messages, not answers." : {
+      "comment" : "A dimmed Composer button on a question card",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「送信先」はメッセージ用で、回答には使えません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“发送给”用于消息，不适用于回答。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「傳送給」用於訊息，不適用於回答。"
+          }
+        }
+      }
+    },
     "Send a first message in the terminal, or close the other terminal holding this conversation." : {
       "localizations" : {
         "ja" : {
@@ -93325,6 +93417,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此版本由 commit %@ 建置，其原始碼已鎖定各元件的確切版本。"
+          }
+        }
+      }
+    },
+    "This button works on messages, not answers." : {
+      "comment" : "A dimmed Composer button on a question card: any button with no use in an answer",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このボタンはメッセージ用で、回答には使えません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此按钮用于消息，不适用于回答。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此按鈕用於訊息，不適用於回答。"
           }
         }
       }
