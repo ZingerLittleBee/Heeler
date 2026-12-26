@@ -366,6 +366,48 @@ final class OverlayNetworkStore {
         return ((try? secrets.read(account: account)) ?? nil).map { !$0.isEmpty } ?? false
     }
 
+    func hasKnownTailscaleLogin(for id: OverlayNetwork.ID) -> Bool {
+        knownTailscaleLogins.contains(id)
+    }
+
+    func applyMergedNetworks(
+        _ merged: [OverlayNetwork],
+        matchedIDs: Set<OverlayNetwork.ID>
+    ) throws {
+        try ensureCatalogIsWritable()
+        var nextNetworks = networks
+        var nextEntries = entries
+        var changed = false
+
+        for incoming in merged {
+            if let index = nextNetworks.firstIndex(where: { $0.id == incoming.id }) {
+                let previous = nextNetworks[index]
+                guard matchedIDs.contains(incoming.id), previous.settings != incoming.settings || previous.name != incoming.name else {
+                    continue
+                }
+                if previous.settings != incoming.settings {
+                    cancelConnect(incoming.id)
+                    revisions[incoming.id, default: 0] += 1
+                }
+                nextNetworks[index] = incoming
+                if let entryIndex = nextEntries.firstIndex(where: { $0.knownNetwork?.id == incoming.id }) {
+                    nextEntries[entryIndex] = .known(incoming)
+                }
+                connectFailures[incoming.id] = nil
+                changed = true
+            } else {
+                nextNetworks.append(incoming)
+                nextEntries.append(.known(incoming))
+                changed = true
+            }
+        }
+
+        guard changed else { return }
+        networks = nextNetworks
+        entries = nextEntries
+        try persist()
+    }
+
     // MARK: Node status
 
     func primaryAction(for network: OverlayNetwork) -> OverlayNetworkPrimaryAction {

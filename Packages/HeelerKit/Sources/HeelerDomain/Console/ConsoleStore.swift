@@ -657,7 +657,7 @@ package final class ConsoleStore {
     /// Writes the widgets' snapshot of those readings. Only the app passes
     /// one: demo mode and tests must not replace the real widgets' figures.
     @ObservationIgnored package let usageWidgets: AgentUsageWidgetPublisher?
-    @ObservationIgnored private let usageSettings: AgentUsageSettings
+    @ObservationIgnored package let usageSettings: AgentUsageSettings
     /// The GitHub tab's lists (ADR 0065).
     package let gitHub: GitHubStore
     /// The connection on which each record's gh last needed the macOS

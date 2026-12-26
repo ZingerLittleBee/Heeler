@@ -292,6 +292,14 @@ package final class VoiceInputSettings {
         return loadedOnDeviceLanguage
     }
 
+    package var persistedOnDeviceLanguage: String? {
+        _ = stateRevision
+        ensureLoaded()
+        let trimmed = defaults.string(forKey: Key.onDeviceLanguage)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return (trimmed?.isEmpty == false) ? trimmed : nil
+    }
+
     @ObservationIgnored private nonisolated(unsafe) let defaults: UserDefaults
     @ObservationIgnored private let secrets: any SecretStore
 
@@ -347,6 +355,19 @@ package final class VoiceInputSettings {
     package var isReady: Bool {
         if service == .onDevice { return true }
         guard let endpoint else { return false }
+        return hasKey(for: endpoint) && hasConsent(for: endpoint)
+    }
+
+    package func isReady(
+        forImportedService importedService: VoiceInputService?,
+        custom importedCustom: VoiceInputCustomService?
+    ) -> Bool {
+        guard let importedService else { return isReady }
+        if case .onDevice = importedService { return true }
+        ensureLoaded()
+        guard let endpoint = importedService.endpoint(custom: resolvedCustom(imported: importedCustom)) else {
+            return false
+        }
         return hasKey(for: endpoint) && hasConsent(for: endpoint)
     }
 
@@ -489,6 +510,85 @@ package final class VoiceInputSettings {
         stateRevision &+= 1
     }
 
+    package func applyImportedNonSecretSettings(
+        service: VoiceInputService?,
+        custom: VoiceInputCustomService?,
+        requestOptions: [String: VoiceInputRequestOptions]?,
+        keywords: [String]?,
+        prompt: String?,
+        onDeviceLanguage: String?
+    ) {
+        ensureLoaded()
+        var changed = false
+        if let service {
+            let isSupported: Bool
+            if case .onDevice = service {
+                if #available(iOS 26.0, macOS 26.0, *) {
+                    isSupported = true
+                } else {
+                    isSupported = false
+                }
+            } else {
+                isSupported = true
+            }
+            if isSupported, loadedService != service {
+                loadedService = service
+                defaults.set(service.storageValue, forKey: Key.service)
+                changed = true
+            }
+        }
+        if let custom {
+            let nextCustom = resolvedCustom(imported: custom)
+            if nextCustom != loadedCustom {
+                loadedCustom = nextCustom
+                defaults.set(nextCustom.baseURL, forKey: Key.customURL)
+                defaults.set(nextCustom.model, forKey: Key.customModel)
+                changed = true
+            }
+        }
+        if let requestOptions, !requestOptions.isEmpty {
+            let validOptions = VoiceInputRequestOptions.validatedEntries(requestOptions)
+            var nextOptions = loadedRequestOptions
+            for (consentID, value) in validOptions {
+                nextOptions[consentID] = value
+            }
+            if nextOptions != loadedRequestOptions,
+                let data = try? JSONEncoder().encode(nextOptions)
+            {
+                loadedRequestOptions = nextOptions
+                defaults.set(data, forKey: Key.requestOptions)
+                changed = true
+            }
+        }
+        if let keywords {
+            let normalized = Self.keywords(in: keywords.joined(separator: "\n"))
+            if normalized != loadedKeywords {
+                loadedKeywords = normalized
+                defaults.set(normalized, forKey: Key.keywords)
+                changed = true
+            }
+        }
+        if let prompt {
+            let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed != loadedPrompt {
+                loadedPrompt = trimmed
+                defaults.set(trimmed, forKey: Key.prompt)
+                changed = true
+            }
+        }
+        if let onDeviceLanguage {
+            let trimmed = onDeviceLanguage.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty, trimmed != loadedOnDeviceLanguage {
+                loadedOnDeviceLanguage = trimmed
+                defaults.set(trimmed, forKey: Key.onDeviceLanguage)
+                changed = true
+            }
+        }
+        if changed {
+            stateRevision &+= 1
+        }
+    }
+
     /// Terms split at commas, semicolons, and line breaks, in either width.
     /// `<` and `>` are dropped: OpenAI refuses a whole request over them.
     package static func keywords(in text: String) -> [String] {
@@ -520,6 +620,23 @@ package final class VoiceInputSettings {
         keyRevision += 1
         stateRevision &+= 1
         persist()
+    }
+
+    private func resolvedCustom(imported: VoiceInputCustomService?) -> VoiceInputCustomService {
+        var nextCustom = loadedCustom
+        guard let imported else { return nextCustom }
+        let trimmedURL = imported.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedURL.isEmpty {
+            guard case .success(let normalized) = VoiceInputCustomURL.normalize(trimmedURL) else {
+                return nextCustom
+            }
+            nextCustom.baseURL = normalized.absoluteString
+        }
+        let trimmedModel = imported.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedModel.isEmpty {
+            nextCustom.model = trimmedModel
+        }
+        return nextCustom
     }
 
     private func persist() {

@@ -100,6 +100,12 @@ package final class AgentUsageSettings {
         choice(records.map { Self.fields(for: $0, in: defaults) })
     }
 
+    package func persistedChoice(for id: Host.ID) -> AgentUsageHostChoice? {
+        let fields = Self.fields(for: id, in: defaults)
+        guard !fields.isEmpty else { return nil }
+        return Self.choice([fields])
+    }
+
     package nonisolated static func removeChoice(for id: Host.ID, in defaults: UserDefaults) {
         for field in Field.allCases { defaults.removeObject(forKey: field.key(for: id)) }
     }

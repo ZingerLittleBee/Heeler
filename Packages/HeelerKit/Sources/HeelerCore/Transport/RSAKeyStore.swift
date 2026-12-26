@@ -74,6 +74,16 @@ package struct RSAKeyStore: Sendable {
         }
     }
 
+    package func hasStoredKey() -> Bool {
+        if let key = cacheKey, Self.cache.withLock({ $0[key] }) != nil {
+            return true
+        }
+        guard let stored = (try? secrets.read(account: account)) ?? nil else {
+            return false
+        }
+        return (try? RSAKey(privateKeyDER: stored)) != nil
+    }
+
     package static func clearCache() {
         cache.withLock { $0.removeAll() }
     }
