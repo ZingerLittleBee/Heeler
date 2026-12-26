@@ -128,6 +128,7 @@ package struct TmuxControlReader: Sendable {
             }
             open.size += line.count + 1
             guard open.size <= blockLimit else { throw Overflow() }
+            block = nil
             open.lines.append(Data(line))
             block = open
             return nil
