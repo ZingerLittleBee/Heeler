@@ -898,7 +898,7 @@ struct ChatConversationEngineTests {
             NumberedChatReducer.prompt(name) + String(repeating: filler, count: kib / 64) + NumberedChatReducer.turnEnd
         }
         let early = turn("a", kib: 512)
-        await fixture.files.write(early + (0..<4).map { turn("b\($0)", kib: 768) }.joined(), at: Self.claudePath)
+        await fixture.files.write(early + (0..<8).map { turn("b\($0)", kib: 768) }.joined(), at: Self.claudePath)
         let first = fixture.makeEngine()
         var snapshot = await fixture.open(first)
         let oldestSaved = ChatEntryID("p-\(early.utf8.count)")
