@@ -1134,6 +1134,7 @@ struct AgentComposerView: View {
     }
 
     private func sendToAgent(_ sendTo: AgentComposerSendTo, _ target: SendToTarget) async {
+        let rawDraft = store.draft
         let text = store.deliveredDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, sendingTo == nil, !store.isSendHeld else { return }
         sendingTo = target
@@ -1141,7 +1142,7 @@ struct AgentComposerView: View {
         retireSendToNotice(on: .sentMessage)
         do {
             let delivery = try await sendTo.send(text, target)
-            store.didSendToRecipient()
+            store.didSendToRecipient(sentText: rawDraft)
             showSendToNotice(delivery == .held ? .held(target) : .sent(target))
         } catch {
             showSendToNotice(.failed(

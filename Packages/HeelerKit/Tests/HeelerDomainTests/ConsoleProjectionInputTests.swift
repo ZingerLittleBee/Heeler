@@ -856,6 +856,146 @@ struct KeptReplyDraftTests {
         #expect(composer.mentions.isEmpty)
         #expect(composer.deliveredDraft == "ask @droid")
     }
+
+    @Test func anEditedReplySurvivesSendToCompletion() throws {
+        let unsent = UnsentTextStore(file: nil)
+        let rig = makeRig(offersSend: true, unsent: unsent)
+        defer { rig.store.setHosts([]) }
+        let other = ConsoleAgent(
+            hostID: rig.host.id, hostName: rig.host.displayName,
+            agent: Agent(.fixture(paneID: "w1:p2", kind: "claude")),
+            workspaceLabel: "Other", repositoryCheckout: nil)
+        rig.projection.agentsByPane[other.agent.paneID] = other
+        var updated = rig.host
+        updated.name = "with-other"
+        rig.store.setHosts([updated])
+        let target = try #require(rig.store.sendToTargets(for: rig.agent).first)
+        let composer = rig.store.composerSession(for: rig.agent).composer
+        composer.bindChatDraft(to: "current", program: .droid)
+        composer.recipient = .agent(target)
+        composer.replaceDraft(with: "please review")
+
+        rig.store.keepReplyDraft("ship it", for: rig.agent.id)
+        composer.applyEditorDraft(
+            "please review\n\nship it now",
+            selection: NSRange(location: 26, length: 0))
+        composer.didSendToRecipient()
+
+        #expect(composer.recipient == nil)
+        #expect(composer.draft == "ship it now")
+        #expect(composer.draftSelection == NSRange(location: 11, length: 0))
+        #expect(unsent.text(of: rig.agent.id).drafts()["current"]?.text == "ship it now")
+    }
+
+    @Test func anEditedReplyDuringSendToWithStashedDraftKeepsBoth() throws {
+        let unsent = UnsentTextStore(file: nil)
+        let rig = makeRig(offersSend: true, unsent: unsent)
+        defer { rig.store.setHosts([]) }
+        let other = ConsoleAgent(
+            hostID: rig.host.id, hostName: rig.host.displayName,
+            agent: Agent(.fixture(paneID: "w1:p2", kind: "claude")),
+            workspaceLabel: "Other", repositoryCheckout: nil)
+        rig.projection.agentsByPane[other.agent.paneID] = other
+        var updated = rig.host
+        updated.name = "with-other"
+        rig.store.setHosts([updated])
+        let target = try #require(rig.store.sendToTargets(for: rig.agent).first)
+        let kept = unsent.text(of: rig.agent.id)
+        kept.keepDrafts(["current": UnsentTextStore.Kept(text: "private note for droid")])
+        let composer = rig.store.composerSession(for: rig.agent).composer
+        composer.recipient = .agent(target)
+        composer.replaceDraft(with: "please review")
+        composer.bindChatDraft(to: "current", program: .droid)
+
+        rig.store.keepReplyDraft("ship it", for: rig.agent.id)
+        composer.applyEditorDraft(
+            "please review\nprivate note for droid\n\nship it now",
+            selection: NSRange(location: 49, length: 0))
+        composer.didSendToRecipient()
+
+        #expect(composer.recipient == nil)
+        #expect(composer.draft == "private note for droid\n\nship it now")
+        #expect(kept.drafts()["current"]?.text == "private note for droid\n\nship it now")
+    }
+
+    @Test func aRewrittenReplyDuringSendToSurvivesCompletion() throws {
+        let unsent = UnsentTextStore(file: nil)
+        let rig = makeRig(offersSend: true, unsent: unsent)
+        defer { rig.store.setHosts([]) }
+        let other = ConsoleAgent(
+            hostID: rig.host.id, hostName: rig.host.displayName,
+            agent: Agent(.fixture(paneID: "w1:p2", kind: "claude")),
+            workspaceLabel: "Other", repositoryCheckout: nil)
+        rig.projection.agentsByPane[other.agent.paneID] = other
+        var updated = rig.host
+        updated.name = "with-other"
+        rig.store.setHosts([updated])
+        let target = try #require(rig.store.sendToTargets(for: rig.agent).first)
+        let composer = rig.store.composerSession(for: rig.agent).composer
+        composer.bindChatDraft(to: "current", program: .droid)
+        composer.recipient = .agent(target)
+        composer.replaceDraft(with: "please review")
+
+        rig.store.keepReplyDraft("ship it", for: rig.agent.id)
+        composer.applyEditorDraft("ship it now", selection: NSRange(location: 11, length: 0))
+        composer.didSendToRecipient()
+
+        #expect(composer.recipient == nil)
+        #expect(composer.draft == "ship it now")
+        #expect(unsent.text(of: rig.agent.id).drafts()["current"]?.text == "ship it now")
+    }
+
+    @Test func anEditedReplyDuringSendToAfterSessionSwitchOnlyTrimsTheOriginalSession() throws {
+        let unsent = UnsentTextStore(file: nil)
+        let rig = makeRig(offersSend: true, unsent: unsent)
+        defer { rig.store.setHosts([]) }
+        let other = ConsoleAgent(
+            hostID: rig.host.id, hostName: rig.host.displayName,
+            agent: Agent(.fixture(paneID: "w1:p2", kind: "claude")),
+            workspaceLabel: "Other", repositoryCheckout: nil)
+        rig.projection.agentsByPane[other.agent.paneID] = other
+        var updated = rig.host
+        updated.name = "with-other"
+        rig.store.setHosts([updated])
+        let target = try #require(rig.store.sendToTargets(for: rig.agent).first)
+        let kept = unsent.text(of: rig.agent.id)
+        kept.keepDrafts(["next": UnsentTextStore.Kept(text: "draft for next")])
+        let composer = rig.store.composerSession(for: rig.agent).composer
+        composer.bindChatDraft(to: "old", program: .droid)
+        composer.recipient = .agent(target)
+        composer.replaceDraft(with: "please review")
+
+        rig.store.keepReplyDraft("ship it", for: rig.agent.id)
+        composer.applyEditorDraft(
+            "please review\n\nship it now",
+            selection: NSRange(location: 26, length: 0))
+        composer.bindChatDraft(to: "next", program: .droid)
+        composer.didSendToRecipient()
+
+        #expect(composer.draft == "draft for next")
+        let drafts = kept.drafts()
+        #expect(drafts["old"]?.text == "ship it now")
+        #expect(drafts["next"]?.text == "draft for next")
+    }
+
+    @Test func firstBindWhileComposingWithNoOlderDraftStillSends() async {
+        let unsent = UnsentTextStore(file: nil)
+        let rig = makeRig(offersSend: true, unsent: unsent)
+        defer { rig.store.setHosts([]) }
+        let composer = rig.store.composerSession(for: rig.agent).composer
+        composer.setEditorComposing(true)
+        composer.applyEditorDraft("ni hao", selection: NSRange(location: 6, length: 0))
+
+        composer.bindChatDraft(to: "current", program: .droid)
+
+        #expect(composer.draftMatches("current"))
+        #expect(composer.draft == "ni hao")
+
+        let result = await composer.send()
+
+        #expect(result == .submittedViaAttach)
+        #expect(rig.projection.sent == ["ni hao"])
+    }
 }
 
 // MARK: - Rig
