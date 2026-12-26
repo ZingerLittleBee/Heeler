@@ -95,6 +95,21 @@ package struct CodexTranscriptLocator: Sendable {
         } ?? .failure(.notFound)
     }
 
+    package func path(ofRollout rolloutID: String, root: String) async throws -> String? {
+        let folders =
+            Self.dateDirectories(threadID: rolloutID, now: now()).map { RemoteFilePath.join(root, "sessions", $0) }
+            + [RemoteFilePath.join(root, "archived_sessions")]
+        for folder in folders {
+            let listing = try await files.list(
+                RemoteFileListingRequest(
+                    directory: folder, kinds: [.regular, .symlink], namePrefix: "rollout-",
+                    nameSuffixes: [".jsonl"], nameContains: rolloutID, maximumEntries: 200))
+            let match = listing?.entries.first { CodexRolloutFileName(fileName: $0.name)?.rolloutID == rolloutID }
+            if let match { return RemoteFilePath.join(folder, match.name) }
+        }
+        return nil
+    }
+
     private func matches(in directory: String, threadID: String) async throws -> [CodexRolloutSegment] {
         let listing = try await files.list(
             RemoteFileListingRequest(

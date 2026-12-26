@@ -539,6 +539,7 @@ package actor ChatConversationEngine {
     private var cached: ChatCacheDocument?
     /// The line before the window is too long to page past.
     private var olderUnreadable = false
+    private var historyBase: HistoryBase?
     /// The request for older history still reading, between its pages.
     private var olderSearch: OlderSearch?
     private var context = ChatProjectionContext()
@@ -954,7 +955,7 @@ package actor ChatConversationEngine {
         // So the opener compared below can only come from this page.
         projectIfNeeded()
         if olderSearch == nil {
-            guard var first = source, first.hasOlder, !olderUnreadable,
+            guard var first = source, first.hasOlder || pendingHistoryBase != nil, !olderUnreadable,
                 !((automatic || seeksPrompt) && snapshot.olderAwaitsUser)
             else { return snapshot }
             let allowance: Int?
@@ -966,6 +967,7 @@ package actor ChatConversationEngine {
             }
             first.beginOlderSearch()
             source = first
+            historyBase?.follower.beginOlderSearch()
             // Each page projects everything loaded again, so a long search
             // reads larger pages.
             olderSearch = OlderSearch(
@@ -980,22 +982,26 @@ package actor ChatConversationEngine {
         let limit = search.allowance.map { min(search.pageLength, $0) }
         search.allowance = search.allowance.map { $0 - (limit ?? 0) }
         do {
-            switch try await source.loadOlder(files, length: limit ?? search.pageLength, limit: limit) {
-            case .lines(let lines):
-                self.source = source
-                reducer?.prepend(lines)
-            case .headReached:
-                self.source = source
-            case .unreadable:
-                olderUnreadable = true
-            case .beyondLimit:
-                // A line longer than this page; the next is larger.
-                break
-            case .missing, .rewritten:
-                endOlderSearch()
-                return await openLocked(
-                    directories: directories, context: context, lostAMessage: lostAMessage,
-                    requiresLiveBody: requiresLiveBody)
+            if !source.hasOlder, let base = pendingHistoryBase {
+                try await loadHistoryBase(base, length: limit ?? search.pageLength, limit: limit)
+            } else {
+                switch try await source.loadOlder(files, length: limit ?? search.pageLength, limit: limit) {
+                case .lines(let lines):
+                    self.source = source
+                    reducer?.prepend(lines)
+                case .headReached:
+                    self.source = source
+                case .unreadable:
+                    olderUnreadable = true
+                case .beyondLimit:
+                    // A line longer than this page; the next is larger.
+                    break
+                case .missing, .rewritten:
+                    endOlderSearch()
+                    return await openLocked(
+                        directories: directories, context: context, lostAMessage: lostAMessage,
+                        requiresLiveBody: requiresLiveBody)
+                }
             }
             needsProjection = true
             update { $0.readFailure = nil }
@@ -1028,9 +1034,11 @@ package actor ChatConversationEngine {
         if reachedGoal {
             update { $0.olderAwaitsUser = false }
             endOlderSearch()
-        } else if snapshot.older == .reachedStart || self.source?.hasOlder != true || olderUnreadable {
+        } else if snapshot.older == .reachedStart || olderUnreadable
+            || (self.source?.hasOlder != true && pendingHistoryBase == nil)
+        {
             endOlderSearch()
-        } else if self.source?.olderSearchExhausted != false {
+        } else if olderSearchExhausted {
             if search.seeksPrompt { update { $0.olderAwaitsUser = true } }
             endOlderSearch()
         } else if search.allowance == 0 {
@@ -1039,6 +1047,58 @@ package actor ChatConversationEngine {
             endOlderSearch()
         }
         return snapshot
+    }
+
+    private struct HistoryBase {
+        let rolloutID: String
+        let firstLine: ChatLine
+        var follower: TranscriptFollower
+    }
+
+    private var pendingHistoryBase: CodexHistoryBase? {
+        (reducer as? CodexRolloutReducer)?.pendingHistoryBase
+    }
+
+    private var olderSearchExhausted: Bool {
+        guard let source else { return true }
+        guard !source.hasOlder, let historyBase else { return source.olderSearchExhausted }
+        return historyBase.follower.olderSearchExhausted
+    }
+
+    private func loadHistoryBase(_ base: CodexHistoryBase, length: Int, limit: Int?) async throws {
+        guard var codex = reducer as? CodexRolloutReducer else { return }
+        if historyBase?.rolloutID != base.baseRolloutID {
+            historyBase = try await openHistoryBase(base)
+        }
+        var lines: [ChatLine] = []
+        if var opened = historyBase {
+            switch try await opened.follower.loadOlder(files, length: length, limit: limit) {
+            case .lines(let page):
+                historyBase = opened
+                lines = page
+            case .beyondLimit:
+                return
+            case .headReached, .unreadable, .missing, .rewritten:
+                break
+            }
+        }
+        codex.setBaseSegment(
+            rolloutID: base.baseRolloutID, path: historyBase?.follower.path ?? "", lines: lines,
+            firstLine: historyBase?.firstLine)
+        reducer = codex
+    }
+
+    private func openHistoryBase(_ base: CodexHistoryBase) async throws -> HistoryBase? {
+        guard let livePath = source?.path,
+            let root = codexRoot ?? CodexTranscriptLocator.root(ofRolloutPath: livePath),
+            let path = try await CodexTranscriptLocator(files: files, now: now).path(
+                ofRollout: base.baseRolloutID, root: root),
+            case .line(let head)? = try await files.firstLine(of: path, initialBytes: 64 << 10, limit: 1 << 20)
+        else { return nil }
+        var follower = TranscriptFollower.reading(path, before: base.endByteOffset, limits: adapter.limits)
+        follower.beginOlderSearch()
+        return HistoryBase(
+            rolloutID: base.baseRolloutID, firstLine: ChatLine(offset: 0, data: head), follower: follower)
     }
 
     private func endOlderSearch() {
@@ -1074,7 +1134,13 @@ package actor ChatConversationEngine {
     package func save(force: Bool = false) async {
         guard await acquireMutationGate() else { return }
         defer { releaseMutationGate() }
-        let entries = snapshot.transcript.recordedEntries
+        var entries = snapshot.transcript.recordedEntries
+        var turns = snapshot.transcript.turns
+        let codex = reducer as? CodexRolloutReducer
+        if let codex, codex.holdsHistoryBase {
+            entries.removeAll { codex.isInHistoryBase($0.id) }
+            turns.removeAll { codex.isInHistoryBase($0.firstEntryID) }
+        }
         guard case .following(let path) = snapshot.phase, let source,
             let head = source.head, !entries.isEmpty
         else { return }
@@ -1091,7 +1157,8 @@ package actor ChatConversationEngine {
             if lastSave.revision == snapshot.revision, lastSavedArtifacts == mergedArtifacts { return }
             if !force, date.timeIntervalSince(lastSave.date) < saveInterval { return }
         }
-        let reachedStart = (joined?.reachedStart ?? (windowStart == 0)) || olderUnreadable
+        let continuesHistoryBase = codex?.holdsHistoryBase == true || codex?.pendingHistoryBase != nil
+        let reachedStart = (joined?.reachedStart ?? (windowStart == 0 && !continuesHistoryBase)) || olderUnreadable
         let savedArtifactScanCoverage = reachedStart ? 0 : min(artifactScanCoverageStart ?? windowStart, windowStart)
         let hadTransientState =
             !transcript.unrecordedEntryIDs.isEmpty
@@ -1108,8 +1175,9 @@ package actor ChatConversationEngine {
                 item.taskID.flatMap { foundTeammates[$0] }?.id != item.id
             },
             steps: transcript.steps,
-            latestPromptOffset: transcript.latestPromptOffset, turns: savedTurns(transcript.turns),
-            precedingTurnEnd: transcript.precedingTurnEnd, model: transcript.model,
+            latestPromptOffset: transcript.latestPromptOffset, turns: savedTurns(turns),
+            precedingTurnEnd: codex?.holdsHistoryBase == true ? nil : transcript.precedingTurnEnd,
+            model: transcript.model,
             effort: transcript.effort, permissionMode: transcript.permissionMode,
             tailAnchor: source.savedTailAnchor, hadTransientState: hadTransientState,
             olderAwaitsUser: snapshot.olderAwaitsUser ? true : nil,
@@ -2685,6 +2753,7 @@ package actor ChatConversationEngine {
         isCacheBacked = true
         hasFollowed = true
         olderUnreadable = false
+        historyBase = nil
         olderSearch = nil
         needsProjection = false
         var restored = Self.restoredTranscript(from: cached)
@@ -2755,6 +2824,7 @@ package actor ChatConversationEngine {
         isCacheBacked = false
         hasFollowed = true
         olderUnreadable = false
+        historyBase = nil
         olderSearch = nil
         needsProjection = true
         update {
@@ -2795,6 +2865,7 @@ package actor ChatConversationEngine {
         endOlderSearch()
         source = nil
         reducer = nil
+        historyBase = nil
         isCacheBacked = false
         update {
             $0.phase = .unavailable(reason)
@@ -2830,7 +2901,7 @@ package actor ChatConversationEngine {
         var context = context
         context.windowStart = windowStart
         var transcript = reducer.transcript(context)
-        var reachedStart = windowStart == 0
+        var reachedStart = windowStart == 0 && pendingHistoryBase == nil
         var gaveUpSeekingPrompt = false
         if let joined = joinedCache(windowStart: windowStart) {
             let live = Set(transcript.entries.map(\.id))

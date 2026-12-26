@@ -258,6 +258,7 @@ package enum CodexTimelineProjector {
         context: ChatProjectionContext, liveRolloutID: String, turnDate: Date?, output: inout Output
     ) -> ChatEntry {
         let isLive = entry.rolloutID == liveRolloutID
+        let sourceOffset = isLive ? entry.sourceOffset : 0
         let content: ChatEntry.Content
         switch entry.content {
         case .item(.user(let user)):
@@ -326,7 +327,7 @@ package enum CodexTimelineProjector {
                         kind: .plan,
                         target: .transcriptEntry(entryID: entry.id, markdown: text),
                         source: .transcript,
-                        sourceOffset: entry.sourceOffset,
+                        sourceOffset: sourceOffset,
                         updatedAt: turnDate))
             }
         case .item(.compaction):
@@ -362,7 +363,7 @@ package enum CodexTimelineProjector {
                         kind: .image,
                         target: .hostFile(path: imagePath, size: nil, modifiedAt: nil),
                         source: .transcript,
-                        sourceOffset: entry.sourceOffset,
+                        sourceOffset: sourceOffset,
                         updatedAt: turnDate,
                         displayPath: snapshot.subtitle ?? imagePath))
             }
@@ -405,7 +406,7 @@ package enum CodexTimelineProjector {
         case .divider(let divider):
             content = .divider(divider)
         }
-        return ChatEntry(id: entry.id, sourceOffset: entry.sourceOffset, content: content)
+        return ChatEntry(id: entry.id, sourceOffset: sourceOffset, content: content)
     }
 
     /// Answers from async-question replies. Current clients name each
