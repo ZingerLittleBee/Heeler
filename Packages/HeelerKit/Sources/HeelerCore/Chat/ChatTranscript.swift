@@ -300,7 +300,6 @@ package struct ChatToolActivity: Equatable, Codable, Sendable {
         case awaitingApproval
         case succeeded
         case failed
-        /// The user (or a permission rule) declined it.
         case declined
         case blockedByClaude
         /// The user interrupted it.
