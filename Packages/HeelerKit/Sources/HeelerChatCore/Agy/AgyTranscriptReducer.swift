@@ -1,4 +1,5 @@
 import Foundation
+import os
 import HeelerExtensionCore
 import HeelerCore
 
@@ -9,8 +10,7 @@ import HeelerCore
 /// the file says when a turn ends: a planner response without tool calls is
 /// the reply, and the next prompt closes the turn. Esc or Ctrl+C writes
 /// nothing, so a prompt that follows a turn with no reply means it was
-/// interrupted. Every pass therefore projects all the loaded steps again, as
-/// Grok Build's reducer does. Tool results carry no call id; they follow
+/// interrupted. Tool results carry no call id; they follow
 /// their planner response in call order. Entry ids come from `step_index`,
 /// which agy numbers once per conversation.
 ///
@@ -25,6 +25,15 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
     private var orderedSteps: [AgyStep] = []
     private var invalid: Set<UInt64> = []
     private var oversized: Set<UInt64> = []
+    private let kept = OSAllocatedUnfairLock<Kept?>(initialState: nil)
+
+    private struct Kept {
+        let locale: Locale
+        var windowStart: UInt64 = 0
+        var steps: [AgyStep] = []
+        var projection = Projection()
+        var rows: [ChatEntryID: (call: AgyToolCall, row: ChatToolActivity)] = [:]
+    }
 
     package mutating func append(_ lines: [ChatLine]) {
         guard !lines.isEmpty else { return }
@@ -122,16 +131,26 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
 
     package func transcript(_ context: ChatProjectionContext) -> ChatTranscript {
         let ordered = AgyStep.resolveRewinds(orderedSteps)
-        var projection = Projection(activity: context.activity, windowStart: context.windowStart)
-        // A fork's file starts where its parent stopped numbering, without
-        // the parent's steps.
-        if context.windowStart == 0, let first = ordered.first, let index = first.stepIndex, index > 0 {
-            projection.placeForkDivider(first)
+        let locale = Locale.current
+        var kept = self.kept.withLock { $0.take() } ?? Kept(locale: locale)
+        if kept.locale != locale { kept = Kept(locale: locale) }
+        if kept.steps.isEmpty || kept.windowStart != context.windowStart || !ordered.starts(with: kept.steps) {
+            kept.windowStart = context.windowStart
+            kept.steps = []
+            kept.projection = Projection(windowStart: context.windowStart)
+            // A fork's file starts where its parent stopped numbering, without
+            // the parent's steps.
+            if context.windowStart == 0, let first = ordered.first, let index = first.stepIndex, index > 0 {
+                kept.projection.placeForkDivider(first)
+            }
         }
-        for step in ordered {
-            projection.read(step)
+        for step in ordered[kept.steps.count...] {
+            kept.projection.read(step)
         }
-        var transcript = projection.finish()
+        kept.steps = ordered
+        var projection = kept.projection
+        var transcript = projection.finish(activity: context.activity, rows: &kept.rows)
+        self.kept.withLock { [kept] in $0 = kept }
         transcript.needsOlderHistory = context.windowStart > 0
         transcript.diagnostics.invalidLines = invalid.count
         transcript.diagnostics.oversizedLines = oversized.count
@@ -331,7 +350,6 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
     }
 
     private struct Projection {
-        let activity: ChatAgentActivity
         let windowStart: UInt64
         var transcript = ChatTranscript()
         var open: OpenTurn?
@@ -352,8 +370,7 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
         var boardSteps: Set<Int> = []
         var openBoardNotice: String?
 
-        init(activity: ChatAgentActivity, windowStart: UInt64 = 0) {
-            self.activity = activity
+        init(windowStart: UInt64 = 0) {
             self.windowStart = windowStart
             open = OpenTurn(turn: nil, isAboveWindow: true, startedAt: nil, isCompact: false)
         }
@@ -398,7 +415,9 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
             }
         }
 
-        mutating func finish() -> ChatTranscript {
+        mutating func finish(
+            activity: ChatAgentActivity, rows: inout [ChatEntryID: (call: AgyToolCall, row: ChatToolActivity)]
+        ) -> ChatTranscript {
             if let open, open.hasSettled {
                 close(open, ending: .completed, interruptedNotice: false)
             } else if let open {
@@ -410,7 +429,7 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
             if !transcript.hasSwarmActivity {
                 for index in transcript.turns.indices { transcript.turns[index].swarm = nil }
             }
-            resolveTools()
+            resolveTools(activity: activity, rows: &rows)
             return transcript
         }
 
@@ -1094,7 +1113,9 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
         /// every open call to the Blocked card, whatever herdr reports: an
         /// idle agy can be asking about a command, whose row reads `no
         /// result`, and a card's answer waits on its call to resolve.
-        private mutating func resolveTools() {
+        private mutating func resolveTools(
+            activity: ChatAgentActivity, rows: inout [ChatEntryID: (call: AgyToolCall, row: ChatToolActivity)]
+        ) {
             guard !calls.isEmpty else { return }
             var positions: [ChatEntryID: Int] = [:]
             for (index, entry) in transcript.entries.enumerated() {
@@ -1102,7 +1123,13 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
             }
             for call in calls {
                 guard let index = positions[call.entryID] else { continue }
-                let tool = call.activity(agent: activity)
+                let tool: ChatToolActivity
+                if !call.isOpen, let kept = rows[call.entryID], kept.call == call {
+                    tool = kept.row
+                } else {
+                    tool = call.activity(agent: activity)
+                    rows[call.entryID] = (call, tool)
+                }
                 transcript.entries[index].content = .tool(tool)
                 if call.isOpen {
                     transcript.pendingRequests.append(call.pendingRequest(for: tool))

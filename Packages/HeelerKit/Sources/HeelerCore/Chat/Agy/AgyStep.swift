@@ -8,7 +8,7 @@ import HeelerExtensionCore
 /// in that order, so a line cut short still says what it was. The full file
 /// records tool arguments as JSON values; the compact `transcript.jsonl`
 /// beside it encodes them as strings and cuts long fields.
-package struct AgyStep: Sendable {
+package struct AgyStep: Equatable, Sendable {
     package enum Kind: Equatable, Sendable {
         /// `USER_INPUT`: a prompt, wrapped in `<USER_REQUEST>`.
         case userInput
@@ -40,7 +40,7 @@ package struct AgyStep: Sendable {
 
     /// One `tool_calls` element. agy records no call id: results follow
     /// their planner response in call order.
-    package struct Call: Sendable {
+    package struct Call: Equatable, Sendable {
         package let name: String
         package let args: JSONValue?
 
@@ -50,7 +50,7 @@ package struct AgyStep: Sendable {
         }
     }
 
-    package struct Media: Sendable {
+    package struct Media: Equatable, Sendable {
         package let mimeType: String?
         package let uri: String?
 

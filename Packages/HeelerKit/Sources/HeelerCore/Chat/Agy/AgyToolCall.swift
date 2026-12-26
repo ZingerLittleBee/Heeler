@@ -5,10 +5,10 @@ import HeelerExtensionCore
 /// result and, for a command sent to the background, the system message
 /// that ends its task. The projection builds its row once every record is
 /// read.
-package struct AgyToolCall: Sendable {
+package struct AgyToolCall: Equatable, Sendable {
     /// How a background task ended, from `Task id "<task>" finished with
     /// result:` or `… was canceled with result:`.
-    package struct TaskEnd: Sendable {
+    package struct TaskEnd: Equatable, Sendable {
         package let wasCanceled: Bool
         package let result: String
         package let line: ChatOutputReference
@@ -24,7 +24,7 @@ package struct AgyToolCall: Sendable {
 
     /// How a subagent launched by `invoke_subagent` ended, from its reply,
     /// an error message from `system`, or a `manage_subagents` kill.
-    package struct SubagentEnd: Sendable {
+    package struct SubagentEnd: Equatable, Sendable {
         package enum Outcome: Sendable {
             case completed
             case failed
