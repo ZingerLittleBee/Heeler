@@ -346,7 +346,7 @@ jobs:
         env:
           DEPS_HASH: ${{ hashFiles('project.yml', 'Heeler.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Packages/**/Package.swift', 'Packages/HeelerSSH/Artifacts/SHA256SUMS') }}
         run: |
-          tree_hash() { git rev-parse "$1:Sources" "$1:Packages" "$1:Heeler.xcodeproj" "$1:project.yml" | git hash-object --stdin; }
+          tree_hash() { git rev-parse "$1:Sources" "$1:Packages" "$1:Heeler.xcodeproj" "$1:project.yml" "$1:Makefile" | git hash-object --stdin; }
           arch="${{ runner.arch }}"
           deps="ios-deps-cas-v5-$arch"
           branch="ios-app-cas-v2-$arch-branch"
