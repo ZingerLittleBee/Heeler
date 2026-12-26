@@ -107,18 +107,24 @@ final class TerminalPreviewStore {
         read: @escaping @MainActor @Sendable (String) async throws -> ANSIScreen,
         localScreen: (@MainActor (String) -> ANSIScreen?)? = nil,
         readBatch: TerminalScreenBatch? = nil,
-        hostLatency: (@MainActor () -> Duration?)? = nil
+        hostLatency: (@MainActor () -> Duration?)? = nil,
+        hostIDs: [String: Host.ID] = [:]
     ) async {
         while !Task.isCancelled {
             needsRefresh = false
             let isWeak = Self.isWeakLink(hostLatency?())
-            let targets = activeTargets(from: paneIDs)
-            await readOnce(
-                targets,
-                read: read,
-                localScreen: localScreen,
-                readBatch: readBatch,
-                concurrentReads: isWeak ? Self.weakConcurrentReads : Self.normalConcurrentReads)
+            await withTaskGroup(of: Void.self) { group in
+                for targets in Dictionary(grouping: activeTargets(from: paneIDs), by: { hostIDs[$0] }).values {
+                    group.addTask {
+                        await self.readOnce(
+                            targets,
+                            read: read,
+                            localScreen: localScreen,
+                            readBatch: readBatch,
+                            concurrentReads: isWeak ? Self.weakConcurrentReads : Self.normalConcurrentReads)
+                    }
+                }
+            }
             guard !Task.isCancelled else { break }
             if needsRefresh {
                 await Task.yield()
@@ -273,7 +279,9 @@ struct WorkspaceTerminalOverview: View {
                 read: readScreen,
                 localScreen: localScreen,
                 readBatch: readBatch,
-                hostLatency: hostLatency)
+                hostLatency: hostLatency,
+                hostIDs: Dictionary(
+                    terminals.map { (previewKey($0), $0.hostID) }, uniquingKeysWith: { first, _ in first }))
         }
     }
 
@@ -742,6 +750,15 @@ extension ConsoleView {
             },
             localScreen: { [console] key in
                 byKey[key].flatMap { console.localTerminalScreen($0.paneID, on: $0.hostID) }
+            },
+            readBatch: { [console] keys, leading, onLead in
+                let panes = keys.compactMap { byKey[$0] }
+                guard let hostID = panes.first?.hostID, console.catalogHost(hostID)?.serverKind == .herdrTUI
+                else { return nil }
+                let prefix = "\(hostID.uuidString)/"
+                let screens = await console.readTerminalScreens(
+                    panes.map(\.paneID), on: hostID, leading: leading, onLead: { onLead(prefix + $0, $1) })
+                return screens.map { Dictionary(uniqueKeysWithValues: $0.map { (prefix + $0, $1) }) }
             },
             hostLatency: { [console] in
                 byKey.values.compactMap { console.hostLatencies[$0.hostID] }.max()
