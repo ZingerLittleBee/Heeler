@@ -185,7 +185,12 @@ case $event in
           has_tool_input=1
         fi
         open_input=$(json_field tool_input < "$open")
-        [ "$open_input" = "$tool_input" ] || continue
+        if [ "$open_input" != "$tool_input" ]; then
+          [ "$tool" = '"AskUserQuestion"' ] || continue
+          open_questions=$(printf '%s' "$open_input" | json_field questions)
+          done_questions=$(printf '%s' "$tool_input" | json_field questions)
+          [ -n "$open_questions" ] && [ "$open_questions" = "$done_questions" ] || continue
+        fi
       fi
       rm -f "$open"
     done

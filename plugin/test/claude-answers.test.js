@@ -97,6 +97,38 @@ test("PostToolUse clears only the matching call when tool_use_id or tool_input m
   assert.deepEqual(readdirSync(dir), []);
 });
 
+test("an answered question clears its request even though PostToolUse adds the answers to tool_input", async (t) => {
+  const dir = folder(t);
+  const questions = [
+    {
+      question: "Pick one",
+      header: "Pick",
+      options: [
+        { label: "A", description: "first" },
+        { label: "B", description: "second" },
+      ],
+      multiSelect: false,
+    },
+  ];
+  const waiting = hook(dir, "PermissionRequest", { tool_name: "AskUserQuestion", tool_input: { questions } });
+  const name = await waitingName(dir);
+
+  await hook(dir, "PostToolUse", {
+    tool_name: "AskUserQuestion",
+    tool_use_id: "toolu_other_question",
+    tool_input: { questions: [{ ...questions[0], question: "Pick another" }], answers: { "Pick another": "A" } },
+  }).done;
+  assert.equal(existsSync(join(dir, `${name}.open`)), true);
+
+  await hook(dir, "PostToolUse", {
+    tool_name: "AskUserQuestion",
+    tool_use_id: "toolu_question",
+    tool_input: { questions, answers: { "Pick one": "A" }, annotations: {} },
+  }).done;
+  assert.deepEqual(await waiting.done, { code: 0, stdout: "" });
+  assert.deepEqual(readdirSync(dir), []);
+});
+
 test("Stop clears open requests without deleting sent acknowledgments", async (t) => {
   const dir = folder(t);
   const answered = hook(dir, "PermissionRequest", { tool_input: { command: "ls" } });
