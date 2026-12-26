@@ -26,13 +26,6 @@ struct RexHostModelTests {
         #expect(ServerKind.rex.storedSessionName(typed) == "")
     }
 
-    @Test func rexIsConfirmedWithoutHostIntegrations() {
-        #expect(ServerKind.rex.isConfirmed)
-        #expect(ServerKind.rex.hasHostIntegrations)
-        #expect(ServerKind.rex.displayName == "Rex")
-        #expect(ServerKind.rex.rawValue == "rex")
-    }
-
     @Test func aSocketPathIsAbsoluteAndQuotableAndMayHaveSpaces() throws {
         #expect(RexSocket(path: Self.socketPath)?.path == Self.socketPath)
         #expect(RexSocket(path: "/run/user/1000/rex/server.sock") != nil)

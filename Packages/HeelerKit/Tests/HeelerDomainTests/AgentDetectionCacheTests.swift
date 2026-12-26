@@ -651,23 +651,6 @@ struct ConsoleAgentDetectionCacheTests {
         #expect(store.detectedAgents(on: host.id) == nil)
     }
 
-    @Test func aReplacedConnectionKeepsTheLastAnswer() async throws {
-        let host = Host.fixture()
-        let first = ScriptedTransport()
-        await first.setAvailableAgentKinds([.claude, .codex])
-        let store = try await connected([host: [first, ScriptedTransport()]])
-        defer { store.setHosts([]) }
-        _ = try await store.availableAgentKinds(on: host.id)
-        #expect(store.hostConnectionGenerations[host.id] == 0)
-
-        try await first.close()
-        try await until("the replacement connects") {
-            store.hostConnectionGenerations[host.id] == 1 && store.hostStatuses[host.id] == .connected
-        }
-
-        #expect(store.detectedAgents(on: host.id) == StartAgentStore.DetectedAgents(kinds: [.claude, .codex]))
-    }
-
     @Test func aFormOpenedAfterTheConnectionWasReplacedShowsTheLastAnswerAtOnce() async throws {
         let host = Host.fixture()
         let first = ScriptedTransport()
@@ -875,12 +858,6 @@ struct RexAgentDetectionCacheTests {
             name: "Rex", address: "rex.example", username: "dev", serverKind: .rex,
             rexSocket: RexSocket(path: RexChatRig.socket))
         let store = ConsoleStore(
-            makeSession: { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions,
-                    connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                    keepalive: nil)
-            },
             makeRexSession: { _ in
                 RexHostSession(
                     storedSocket: host.rexSocket, connect: { try await dialer.dial($0, $1) },

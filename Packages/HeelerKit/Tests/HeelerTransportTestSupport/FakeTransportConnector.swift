@@ -89,20 +89,6 @@ package final actor FakeTransport: Transport {
         return scriptedFileSlices.removeFirst()
     }
 
-    /// Model window lookups (#325): scripted per selector; unscripted ones
-    /// are unknown, as with a model omp does not list.
-    private var scriptedContextWindows: [String: Int] = [:]
-    package private(set) var contextWindowSelectors: [String] = []
-
-    package func setContextWindows(_ windows: [String: Int]) {
-        scriptedContextWindows = windows
-    }
-
-    package func modelContextWindow(selector: String) async throws -> Int? {
-        contextWindowSelectors.append(selector)
-        return scriptedContextWindows[selector]
-    }
-
     package func sessionSnapshot() async throws -> SessionSnapshot {
         SessionSnapshot(
             agents: [], layouts: [], panes: [], protocolVersion: 17, tabs: [],

@@ -83,12 +83,6 @@ struct HerdrCoreCloseTests {
         let defaults = InMemoryUserDefaults()
         let store = ConsoleStore(
             pins: PinnedAgentsStore(defaults: defaults),
-            makeSession: { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions,
-                    connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                    keepalive: nil)
-            },
             makeCoreSession: { _ in HerdrCoreHostSession(connect: { transport }, keepalive: nil) },
             coreHostMemory: HerdrCoreHostMemory())
         return (store, transport)

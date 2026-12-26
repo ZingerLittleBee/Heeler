@@ -153,7 +153,6 @@ package enum CodexTimelineProjector {
         package var turns: [CodexTurnSummary] = []
         package var chatTurns: [ChatTurn] = []
         package var precedingTurnEnd: ChatTurnEnd?
-        package var echoCandidates: [CodexEchoCandidate] = []
         package var artifacts: [ChatArtifact] = []
 
         package init(
@@ -163,7 +162,6 @@ package enum CodexTimelineProjector {
             turns: [CodexTurnSummary] = [],
             chatTurns: [ChatTurn] = [],
             precedingTurnEnd: ChatTurnEnd? = nil,
-            echoCandidates: [CodexEchoCandidate] = [],
             artifacts: [ChatArtifact] = []
         ) {
             self.entries = entries
@@ -172,7 +170,6 @@ package enum CodexTimelineProjector {
             self.turns = turns
             self.chatTurns = chatTurns
             self.precedingTurnEnd = precedingTurnEnd
-            self.echoCandidates = echoCandidates
             self.artifacts = artifacts
         }
     }
@@ -286,10 +283,6 @@ package enum CodexTimelineProjector {
                             offset: entry.sourceOffset, text: text, entryID: entry.id,
                             pastedImagePaths: ChatRecordedPrompt.isImagePlaceholder(user.text)
                                 ? user.localImagePaths : nil))
-                    output.echoCandidates.append(
-                        CodexEchoCandidate(
-                            rolloutID: entry.rolloutID, offset: entry.sourceOffset, entryID: entry.id,
-                            kind: .prompt(text: user.text, localImagePaths: user.localImagePaths)))
                 }
             }
         case .item(.agent(let agent)):
@@ -338,11 +331,6 @@ package enum CodexTimelineProjector {
             }
         case .item(.compaction):
             content = .divider(ChatDivider(kind: .compaction))
-            if isLive {
-                output.echoCandidates.append(
-                    CodexEchoCandidate(
-                        rolloutID: entry.rolloutID, offset: entry.sourceOffset, entryID: entry.id, kind: .compaction))
-            }
         case .item(.hook(let text)):
             content = .notice(ChatNotice(kind: .hook, title: String(localized: "Hook"), detail: text.isEmpty ? nil : text))
         case .item(.review(let title, let detail)):
@@ -356,7 +344,7 @@ package enum CodexTimelineProjector {
             content = .tool(
                 ChatToolActivity(
                     kind: snapshot.kind, name: snapshot.name, title: snapshot.title, subtitle: snapshot.subtitle,
-                    status: status, note: snapshot.note, diff: snapshot.diff, exitCode: snapshot.exitCode,
+                    status: status, diff: snapshot.diff, exitCode: snapshot.exitCode,
                     callID: snapshot.callID, preview: snapshot.preview, output: reference,
                     subagentActivity: snapshot.subagentActivity, imagePath: snapshot.imagePath))
             if snapshot.name == "image_generation",

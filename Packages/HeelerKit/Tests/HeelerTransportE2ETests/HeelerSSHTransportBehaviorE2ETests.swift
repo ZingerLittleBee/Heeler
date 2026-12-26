@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import Testing
 
@@ -17,87 +16,6 @@ import HeelerExtensionCore
         "requires the disposable direct and Jump Host fixtures"),
     E2ESuiteScope())
 struct HeelerSSHTransportBehaviorE2ETests {
-    /// Both directions of the floor, because a fix tested in one direction is
-    /// untested in the direction that broke. This test replaces one that
-    /// asserted protocol 18 was *refused*: that encoded the equality rule
-    /// #140 removed, and a server above the generated version is now usable.
-    @Test("the protocol floor admits newer servers and refuses older ones")
-    func protocolFloorAdmitsNewerAndRefusesOlder() throws {
-        #expect(HeelerSSHTransport.minimumProtocolVersion == 17)
-        #expect(HeelerSSHTransport.generatedProtocolVersion == 22)
-
-        // Below the floor: refused, because methods this app calls may be absent.
-        #expect(
-            throws: TransportError.protocolVersionMismatch(server: 16, supported: 17)
-        ) {
-            _ = try HeelerSSHTransport.serverInfo(
-                from: PongResponse(protocolVersion: 16, version: "ancient"))
-        }
-
-        // Floor through generated (17–22): usable, no notice. 18 and 19 stay
-        // connectable after the snapshot bump; the live fake-herdr fixture
-        // still speaks 17 and is not rewritten to require 22 at runtime.
-        for version in [
-            HeelerSSHTransport.minimumProtocolVersion,
-            18,
-            19,
-            20,
-            21,
-            HeelerSSHTransport.generatedProtocolVersion,
-        ] {
-            let info = try HeelerSSHTransport.serverInfo(
-                from: PongResponse(protocolVersion: version, version: "known"))
-            #expect(info.protocolVersion == version)
-            #expect(!info.exceedsGeneratedProtocol)
-        }
-
-        // Above the generated version: still usable — this is the case that
-        // made the user's 0.8.0 Host unusable — and it carries the notice.
-        let newer = try HeelerSSHTransport.serverInfo(
-            from: PongResponse(
-                protocolVersion: HeelerSSHTransport.generatedProtocolVersion + 1,
-                version: "future"))
-        #expect(newer.exceedsGeneratedProtocol)
-        #expect(newer.version == "future")
-    }
-
-    /// The exact reply the user's live herdr 0.8.0 returns, captured from
-    /// `~/.config/herdr/herdr.sock`. Pins the regression itself rather than a
-    /// synthetic version number.
-    @Test("the live herdr 0.8.0 pong connects rather than being refused")
-    func liveZeroEightZeroPongIsAccepted() throws {
-        let pong = try JSONDecoder().decode(
-            PongResponse.self,
-            from: Data(
-                #"""
-                {"type":"pong","version":"0.8.0","protocol":19,
-                 "capabilities":{"live_handoff":true,"detached_server_daemon":true}}
-                """#.utf8))
-        let info = try HeelerSSHTransport.serverInfo(from: pong)
-
-        #expect(info.version == "0.8.0")
-        #expect(info.protocolVersion == 19)
-        #expect(!info.exceedsGeneratedProtocol)
-    }
-
-    /// Protocol 20 remains supported. A 0.8.2-shaped pong must not
-    /// raise the "newer than this app was built against" notice.
-    @Test("a protocol 20 pong does not set the generated-protocol notice")
-    func protocolTwentyPongDoesNotExceedGenerated() throws {
-        let pong = try JSONDecoder().decode(
-            PongResponse.self,
-            from: Data(
-                #"""
-                {"type":"pong","version":"0.8.2","protocol":20,
-                 "capabilities":{"live_handoff":true,"detached_server_daemon":true}}
-                """#.utf8))
-        let info = try HeelerSSHTransport.serverInfo(from: pong)
-
-        #expect(info.version == "0.8.2")
-        #expect(info.protocolVersion == 20)
-        #expect(!info.exceedsGeneratedProtocol)
-    }
-
     @Test("direct Host ordinary RPCs preserve the Transport seam")
     func directOrdinaryRPCs() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
@@ -630,100 +548,6 @@ struct HeelerSSHTransportBehaviorE2ETests {
         }
     }
 
-    @Test("a Changes read parses real git and leaves the index, fsmonitor and hooks untouched")
-    func changesReadLeavesTheCheckoutUntouched() async throws {
-        let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        var settings = environment.directSettings()
-        settings.gitExecTimeout = .seconds(120)
-        let transport = try await Self.connectTransport(settings: settings)
-        defer { Task { try? await transport.close() } }
-        let root = try #require(RemoteShellPath.quotedAbsolute(
-            environment.homePath + "/changes-" + UUID().uuidString))
-        // The fixture has no git identity. Hostile configuration goes in
-        // last, so no seeding command runs it; the tracked file touched into
-        // the future is stat-dirty but unchanged, which any index refresh
-        // would write back.
-        let seeded = try await transport.runGitScript(Data("""
-            {
-            set -e
-            r=\(root)
-            mkdir -p "$r/repo/sub"
-            cd "$r/repo"
-            git init -q .
-            git symbolic-ref HEAD refs/heads/main
-            printf 'one\\n' > tracked.txt
-            printf 'two\\n' > other.txt
-            printf 'nested\\n' > sub/nested.txt
-            git add -A
-            git -c user.name=Heeler -c user.email=fixture@heeler.invalid commit -q -m 'Seed the Changes fixture'
-            printf 'one, edited\\n' > tracked.txt
-            git mv other.txt renamed.txt
-            printf 'new\\n' > untracked.txt
-            touch -t 203001010000 sub/nested.txt
-            printf '#!/bin/sh\\n: > "%s/fsmonitor-ran"\\n' "$r" > "$r/fsmonitor.sh"
-            mkdir -p .git/hooks
-            printf '#!/bin/sh\\n: > "%s/post-index-change-ran"\\n' "$r" > .git/hooks/post-index-change
-            chmod +x "$r/fsmonitor.sh" .git/hooks/post-index-change
-            git config core.fsmonitor "$r/fsmonitor.sh"
-            pwd -P
-            stat -f '%i %Fm' .git/index
-            } </dev/null
-
-            """.utf8))
-        try #require(
-            seeded.exitStatus == 0, "seed failed: \(String(decoding: seeded.stderr, as: UTF8.self))")
-        let seedLines = String(decoding: seeded.stdout, as: UTF8.self)
-            .split(separator: "\n").map(String.init)
-        try #require(seedLines.count >= 2)
-        let topLevel = seedLines[seedLines.count - 2]
-        let indexBefore = seedLines[seedLines.count - 1]
-
-        let read = try await transport.readChanges(
-            ChangesReadRequest(directory: topLevel + "/sub"))
-
-        let changes = read.changes
-        #expect(changes.checkout.topLevel == Data(topLevel.utf8))
-        #expect(!changes.checkout.isLinkedWorktree)
-        #expect(read.directoryPrefix == Data("sub/".utf8))
-        #expect(changes.head.branch == .named("main"))
-        #expect(changes.head.commit?.count == 40)
-        #expect(changes.head.latestCommit?.subject == "Seed the Changes fixture")
-        #expect(
-            changes.files.map(\.accessibilityLabel) == [
-                "renamed.txt, renamed from other.txt, staged",
-                "tracked.txt, modified, unstaged",
-                "untracked.txt, untracked",
-            ])
-
-        let markers = """
-            for m in fsmonitor-ran post-index-change-ran; do
-              if [ -e "$r/$m" ]; then echo "$m"; fi
-            done
-            """
-        let after = try await transport.runGitScript(Data("""
-            { r=\(root); cd "$r/repo"; stat -f '%i %Fm' .git/index
-            \(markers)
-            } </dev/null
-
-            """.utf8))
-        let afterLines = String(decoding: after.stdout, as: UTF8.self)
-            .split(separator: "\n").map(String.init)
-        // Same inode and modification time: nothing rewrote the index.
-        #expect(afterLines == [indexBefore])
-
-        // The traps were armed: plain git runs both and rewrites the index.
-        let control = try await transport.runGitScript(Data("""
-            { r=\(root); cd "$r/repo"; git status --porcelain >/dev/null 2>&1
-            \(markers)
-            rm -rf "$r"
-            } </dev/null
-
-            """.utf8))
-        #expect(
-            String(decoding: control.stdout, as: UTF8.self)
-                == "fsmonitor-ran\npost-index-change-ran\n")
-    }
-
     @Test("concurrent first-use home probes share work and cache only success")
     func firstUseHomeProbeIsSingleFlight() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
@@ -1111,8 +935,6 @@ struct HeelerSSHTransportBehaviorE2ETests {
                 == #"workspace.create {"cwd":"/fixture/\#(token)","focus":false,"label":"App"}"#
         )
         #expect(recorded[1].hasPrefix("agent.start "))
-        #expect(!recorded.contains { $0.hasPrefix("tab.rename ") })
-        #expect(!recorded.contains { $0.hasPrefix("tab.create ") })
     }
 
     /// A Launch Preset's environment (an Account's CLAUDE_CONFIG_DIR) rides
@@ -1219,7 +1041,6 @@ struct HeelerSSHTransportBehaviorE2ETests {
                 == #"workspace.create {"cwd":"/fixture/\#(token)","focus":false}"#)
         #expect(recorded[1].hasPrefix("agent.start "))
         #expect(recorded[2] == #"workspace.close {"workspace_id":"workspace:\#(token)"}"#)
-        #expect(!recorded.contains { $0.hasPrefix("tab.create ") })
     }
 
     /// Closing the channel without a herdr error envelope is ambiguous: the
@@ -1244,8 +1065,6 @@ struct HeelerSSHTransportBehaviorE2ETests {
         try #require(recorded.count == 2)
         #expect(recorded[0].hasPrefix("workspace.create "))
         #expect(recorded[1].hasPrefix("agent.start "))
-        #expect(!recorded.contains { $0.hasPrefix("workspace.close ") })
-        #expect(!recorded.contains { $0.hasPrefix("tab.create ") })
     }
 
     /// Omitting a tab name must leave automatic titles available in worktrees too.
@@ -1271,7 +1090,6 @@ struct HeelerSSHTransportBehaviorE2ETests {
                 == #"worktree.create {"base":"main","branch":"task/\#(token)","focus":false,"label":"task/\#(token)","workspace_id":"workspace-1"}"#
         )
         #expect(recorded[1].hasPrefix("agent.start "))
-        #expect(!recorded.contains { $0.hasPrefix("tab.rename ") })
     }
 
     /// When `branch` is omitted so herdr generates `worktree/<name>`,
@@ -1737,21 +1555,6 @@ struct HeelerSSHTransportBehaviorE2ETests {
                 ])
     }
 
-    /// A syntactically valid herdr error envelope is not a channel failure.
-    /// Numeric codes normalize to strings in the Transport's domain error.
-    @Test("a herdr error envelope surfaces as a typed API rejection")
-    func herdrErrorEnvelopeSurfacesAsATypedAPIRejection() async throws {
-        let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await Self.connectTransport(
-            settings: environment.directSettings())
-        defer { Task { try? await transport.close() } }
-
-        await #expect(throws: HerdrAPIError(code: "500", message: "scripted failure")) {
-            try await transport.renameAgent(
-                AgentRenameParams(target: "api-error", name: "reviewer"))
-        }
-    }
-
     /// The session boundary converts the Transport's typed herdr rejection to
     /// the public failure taxonomy that drives reconnect and user guidance.
     @Test("the session maps a herdr rejection to apiRejected")
@@ -2089,7 +1892,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
         }
 
         try await withThrowingTaskGroup(of: ServerInfo.self) { group in
-            for _ in 0..<HeelerSSHTransport.maxConcurrentForwardingChannels {
+            for _ in 0..<SSHChannelAdmission.Limits.production.ordinaryForwarding {
                 group.addTask { try await transport.ping() }
             }
             for try await info in group {

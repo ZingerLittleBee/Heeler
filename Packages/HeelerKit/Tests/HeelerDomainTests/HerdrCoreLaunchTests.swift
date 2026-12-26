@@ -418,15 +418,6 @@ struct HerdrCoreLaunchTests {
         #expect(program.dropFirst().first == "-s")
     }
 
-    @Test func openCodeWithNoProbedVersionGetsNoID() async throws {
-        let fixture = try await Fixture(host: host)
-        defer { fixture.finish() }
-
-        let params = try await fixture.launch(.opencode)
-
-        #expect(Self.program(of: params) == ["opencode"])
-    }
-
     /// These programs refuse a second session flag, so the user's choice stands.
     @Test(arguments: [
         (SupportedAgentKind.claude, ["--resume"]),
@@ -752,7 +743,6 @@ struct HerdrCoreLaunchTests {
         #expect(try #require(labels["herdr.tab"]).wholeMatch(of: Self.tabID) != nil)
         let row = try #require(fixture.store.terminals.first { $0.terminalID == identity.terminalID })
         #expect(row.workspaceID == "space-\(space)")
-        #expect(await fixture.transport.documentWrites.isEmpty)
     }
 
     @Test func aNewAgentAtAPickedDirectoryStartsANewDesktopSpace() async throws {
@@ -770,7 +760,6 @@ struct HerdrCoreLaunchTests {
         #expect(space.wholeMatch(of: Self.spaceID) != nil)
         #expect(try #require(labels["herdr.tab"]).wholeMatch(of: Self.tabID) != nil)
         #expect(agent.workspaceID == "space-\(space)")
-        #expect(await fixture.transport.documentWrites.isEmpty)
     }
 
     @Test func eachNewWorkspaceIsItsOwnSpaceEvenInTheSameDirectory() async throws {
@@ -814,7 +803,6 @@ struct HerdrCoreLaunchTests {
         let params = try #require(await fixture.transport.runs.last)
         #expect(params["cwd"]?.stringValue == "/srv/picked")
         #expect(Self.labels(of: params)["herdr.space"] != nil)
-        #expect(await fixture.transport.documentWrites.isEmpty)
     }
 
     @Test func theFormOffersNoTabNameOnACoreHost() async throws {
@@ -823,13 +811,6 @@ struct HerdrCoreLaunchTests {
         let form = fixture.startAgentForm()
         #expect(!form.offersWorkspaceAndTabNames)
         #expect(!form.offersWorktree)
-
-        let terminals = NewTerminalStore(
-            hosts: [host], workspaces: { _ in [] }, directory: { _, _ in nil },
-            remoteHome: { _ in "/home/dev" },
-            create: { _, _ in ShellTerminalIdentity(paneID: "", tabID: "", terminalID: "") },
-            awaitTerminal: { _, _ in nil })
-        #expect(!terminals.offersWorkspaceAndTabNames)
     }
 
     @Test func aDerivedWorkspaceThatNoLongerExistsStartsNothing() async throws {
@@ -909,18 +890,6 @@ struct HerdrCoreLaunchTests {
             ])
         #expect(form.selectedAgentKind == .claude)
         #expect(form.selectedTemplate == nil)
-    }
-
-    @Test func aHostWithNoTemplatesListsNone() async throws {
-        let fixture = try await Fixture(host: host)
-        defer { fixture.finish() }
-        await fixture.transport.setDiscovery(programs: ["omp"])
-        let form = fixture.startAgentForm()
-
-        await form.discoverAgents()
-
-        #expect(form.availableTemplates.isEmpty)
-        #expect(form.availableAgentKinds == [.omp])
     }
 
     @Test func aTemplateFileThatCannotBeUsedIsNotOffered() async throws {
@@ -1024,13 +993,6 @@ struct HerdrCoreLaunchTests {
         #expect(
             fixture.store.launchDirectory(
                 ofWorkspace: fixture.derived, asked: "/work/app/sub", on: host.id) == "/work/app")
-
-        _ = try await fixture.store.startAgent(
-            AgentLaunchRequest(
-                kind: "claude", name: "claude", arguments: [], workspaceID: fixture.derived,
-                cwd: "/work/app/sub"),
-            on: host.id)
-        #expect(await fixture.transport.runs.last?["cwd"]?.stringValue == "/work/app")
     }
 
     /// A desktop space takes the directory it is given.

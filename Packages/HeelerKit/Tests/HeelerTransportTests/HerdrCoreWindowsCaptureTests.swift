@@ -55,12 +55,6 @@ import HeelerExtensionCore
         #expect(payload.dropFirst(256) == Data([0x0D, 0x0A, 0x0D, 0x0A, 0x1A]) + Data("ZZEND".utf8))
     }
 
-    @Test func aProgramsLineEndsAndCtrlZStayInTheCapturedStream() throws {
-        let vector = try #require(vectors.frames.first { $0.name == "data-attach-cr-lf-crlf-ctrl-z" })
-        let payload = try oneFrame(hex: vector.bytes).frame.payload
-        #expect(payload == Data("crlf\r\nlf\r\ncr\rtab\tsub\u{1A}sub\r\n".utf8))
-    }
-
     /// A text-mode stream would change these three bytes wherever they fall, a frame's
     /// length included, and the decoder would then lose the stream.
     @Test func aLengthThatIsALineEndOrCtrlZArrivedAsALength() throws {
@@ -116,19 +110,6 @@ import HeelerExtensionCore
         #expect(
             try HerdrCoreFrame.credit(channel: 2, bytes: 277).encoded()
                 == HerdrCoreVectorFile.bytes(hex: credit.bytes))
-    }
-
-    @Test func aWindowsResizeAndCreditHaveTheUnixFramesShape() throws {
-        func frame(_ file: HerdrCoreVectorFile, _ name: String) throws -> HerdrCoreFrame {
-            try oneFrame(hex: try #require(file.frames.first { $0.name == name }).bytes).frame
-        }
-        let unix = HerdrCoreVectorFile.shared
-        let resize = (try frame(vectors, "resize-from-client"), try frame(unix, "resize-80x24"))
-        #expect(resize.0.kind == resize.1.kind)
-        #expect(resize.0.payload.count == resize.1.payload.count)
-        let credit = (try frame(vectors, "credit-from-client"), try frame(unix, "credit-256-kib"))
-        #expect(credit.0.kind == credit.1.kind)
-        #expect(credit.0.payload.count == credit.1.payload.count)
     }
 
     @Test func aCoreEndingATerminalWritesTheSameCloseKeysAsOnUnix() throws {

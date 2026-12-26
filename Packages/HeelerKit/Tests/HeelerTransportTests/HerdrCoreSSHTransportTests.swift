@@ -55,16 +55,6 @@ import HeelerExtensionCore
         try await transport.close()
     }
 
-    @Test func noLockTriesTheSessionsDefaultSocket() async throws {
-        let host = ScriptedCoreHost(channel: .answersHello(ScriptedCoreHost.helloReply()))
-        let transport = host.transport()
-
-        _ = try await transport.hello()
-
-        #expect(await host.log.last == "open \(ScriptedCoreHost.socketPath)")
-        try await transport.close()
-    }
-
     @Test func aVersionOtherThanTheTestedOneIsAdvisory() async throws {
         let host = ScriptedCoreHost(
             locator: ScriptedCoreHost.locatorLines(version: "9.8.7"),

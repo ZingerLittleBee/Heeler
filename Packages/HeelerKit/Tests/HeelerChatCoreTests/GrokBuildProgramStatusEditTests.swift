@@ -3,7 +3,6 @@ import Testing
 
 @testable import HeelerCore
 @testable import HeelerChatCore
-import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 
 /// What Grok Build's `config.toml` becomes. Expected files are written out in full,

@@ -393,7 +393,6 @@ package actor TmuxChatControlClient {
         let client = TmuxControlClient(
             channel: channel,
             closeCommand: TmuxAttachScript.killSession(session: sessionName),
-            waitsForFirstOutput: true,
             batchesWrites: true)
         let replies: [TmuxControlReply]
         do {
@@ -448,7 +447,7 @@ package actor TmuxChatControlClient {
         return nil
     }
 
-    private static func parseBracketedPaste(from reply: TmuxControlReply, pane: String) -> TmuxPaneFeed.BracketedPaste {
+    private static func parseBracketedPaste(from reply: TmuxControlReply, pane: String) -> TmuxBracketedPaste {
         guard let line = reply.lines.first else { return .unreportedAndNotTurnedOff }
         let text = String(decoding: line, as: UTF8.self)
         let fields = text.split(separator: " ", omittingEmptySubsequences: false)

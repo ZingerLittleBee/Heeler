@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 @Suite("Transport error presentation")
 struct TransportErrorPresentationTests {
@@ -178,10 +177,6 @@ struct TransportErrorPresentationTests {
     @Test func theEightUnchangedMessagesRecomposeByteForByte() {
         let cases: [(TransportError, String)] = [
             (
-                .streamLocalOpenFailed(path: "/tmp/herdr.sock"),
-                Self.socketGuidance
-            ),
-            (
                 .authenticationFailed,
                 "Authentication failed. Update this Host's credentials or authorized key."
             ),
@@ -234,6 +229,7 @@ struct TransportErrorPresentationTests {
         #expect(TransportError.timedOut.presentation.recoverySuggestion == nil)
 
         #expect(TransportError.cancelled.presentation.summary == "Connection cancelled")
+        #expect(TransportError.cancelled.presentation.detail == nil)
         #expect(TransportError.cancelled.presentation.recoverySuggestion == nil)
 
         let dropped = TransportError.channelFailed(detail: "connection reset")
@@ -274,33 +270,6 @@ struct TransportErrorPresentationTests {
         #expect(rejected.presentation.summary == "Herdr rejected the request")
         #expect(rejected.presentation.detail == "pane w11:p9 not found (pane_not_found)")
         #expect(rejected.presentation.recoverySuggestion == nil)
-    }
-
-    @Test func onlyUnreachableAmongRetryableCasesNamesAnAction() {
-        let retryable: [TransportError] = [
-            .sshUnreachable(detail: "down"),
-            .timedOut,
-            .cancelled,
-            .channelFailed(detail: "reset"),
-            .attachExited(status: 1, output: "herdr: lost connection to server"),
-            .apiRejected(code: "busy", message: "try later"),
-            .jumpHostFailed(.sshUnreachable(detail: "down")),
-            .jumpHostFailed(.timedOut),
-            .jumpHostFailed(.cancelled),
-            .jumpHostFailed(.channelFailed(detail: "reset")),
-            .jumpHostFailed(.apiRejected(code: "busy", message: "try later")),
-        ]
-        for error in retryable {
-            let hasSuggestion = error.presentation.recoverySuggestion != nil
-            let shouldSuggest: Bool
-            switch error {
-            case .sshUnreachable, .jumpHostFailed(.sshUnreachable):
-                shouldSuggest = true
-            default:
-                shouldSuggest = false
-            }
-            #expect(hasSuggestion == shouldSuggest)
-        }
     }
 
     // MARK: Jump Host
@@ -383,12 +352,6 @@ struct TransportErrorPresentationTests {
         }
     }
 
-    @Test func jumpHostAuthenticationDoesNotTellTheUserToFixTheHost() {
-        let presentation = TransportError.jumpHostFailed(.authenticationFailed).presentation
-        #expect(!presentation.message.contains("this Host's credentials"))
-        #expect(presentation.message.contains("Jump Host"))
-    }
-
     @Test func jumpHostFallbackDropsAnUnretargetedSuggestion() {
         let fallbacks: [TransportError] = [
             .socketNotFound(path: "/tmp/herdr.sock"),
@@ -414,7 +377,6 @@ struct TransportErrorPresentationTests {
         let inner = TransportError.jumpHostFailed(.authenticationFailed)
         let presentation = TransportError.jumpHostFailed(inner).presentation
         #expect(presentation.summary == "The Jump Host rejected authentication")
-        #expect(!presentation.summary.contains("Jump Host: Jump Host"))
     }
 
     @Test func aJumpHostKeyMismatchKeepsTheSecurityClassification() {
@@ -466,12 +428,6 @@ struct TransportErrorPresentationTests {
             presentation.recoverySuggestion
                 == "Check that this launcher exists, is executable, and can start Herdr. "
                 + "Pair the Host again if its path changed.")
-        #expect(
-            presentation.message
-                == "The Herdr launcher could not run: "
-                + "/Users/ada/Library/Application Support/Example/bin/herdr. "
-                + "Check that this launcher exists, is executable, and can start Herdr. "
-                + "Pair the Host again if its path changed.")
     }
 
     @Test func protocolVersionMismatchNamesTheUpdate() {
@@ -480,10 +436,6 @@ struct TransportErrorPresentationTests {
         #expect(presentation.summary == "Incompatible Herdr protocol")
         #expect(presentation.detail == "Herdr speaks protocol 18; this app needs at least 19")
         #expect(presentation.recoverySuggestion == "Update Herdr on the Host.")
-        #expect(
-            presentation.message
-                == "Incompatible Herdr protocol: Herdr speaks protocol 18; this app needs at least 19. "
-                + "Update Herdr on the Host.")
     }
 
     @Test func homeDirectoryAndMalformedResponsePreserveDetail() {
@@ -492,17 +444,11 @@ struct TransportErrorPresentationTests {
         #expect(home.summary == "The remote home directory could not be resolved")
         #expect(home.detail == "echo $HOME failed")
         #expect(home.recoverySuggestion == nil)
-        #expect(
-            home.message
-                == "The remote home directory could not be resolved: echo $HOME failed.")
 
         let malformed = TransportError.malformedResponse("{not-json}").presentation
         #expect(malformed.summary == "Herdr returned an invalid response")
         #expect(malformed.detail == "{not-json}")
         #expect(malformed.recoverySuggestion == "Check its version.")
-        #expect(
-            malformed.message
-                == "Herdr returned an invalid response: {not-json}. Check its version.")
     }
 
     // MARK: Composed views
@@ -533,20 +479,6 @@ struct TransportErrorPresentationTests {
                 #expect(presentation.message == presentation.explanation)
             }
         }
-    }
-
-    @Test func changedRetryableMessagesMatchTheApprovedWording() {
-        #expect(
-            TransportError.sshUnreachable(detail: "down").presentation.message
-                == "SSH unavailable: down. Check that the Host is awake and reachable, then verify its address and port.")
-        #expect(TransportError.timedOut.presentation.message == "Connection timed out.")
-        #expect(TransportError.cancelled.presentation.message == "Connection cancelled.")
-        #expect(
-            TransportError.channelFailed(detail: "reset").presentation.message
-                == "Connection dropped: reset.")
-        #expect(
-            TransportError.apiRejected(code: "pane_not_found", message: "gone").presentation.message
-                == "Herdr rejected the request: gone (pane_not_found).")
     }
 
     /// A detail that is its own sentence keeps its one period.

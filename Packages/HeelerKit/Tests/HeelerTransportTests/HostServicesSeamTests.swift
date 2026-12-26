@@ -129,16 +129,8 @@ struct HostNotificationFilesSeamTests {
     @Test func agentUsageDeclinesAsAnUnavailableFeature() async {
         await #expect(throws: TransportError.hostFeatureUnavailable(feature: "Usage")) {
             _ = try await files.readAgentUsage(
-                timeZone: "UTC", claudeLimits: false, pluginRoot: "/home/dev/plugin")
-        }
-    }
-
-    @Test func aTransportKeepsThePluginAbsentDefault() async {
-        let files: any HostNotificationFiles = FakeTransport(
-            pingResult: .success(ServerInfo(version: "0.9.0", protocolVersion: 22)))
-
-        await #expect(throws: NotificationRegistrationError.pluginNotInstalled) {
-            _ = try await files.readNotificationRegistration()
+                timeZone: "UTC", claudeLimits: false, codexLimits: true, agyLimits: true,
+                pluginRoot: "/home/dev/plugin")
         }
     }
 }

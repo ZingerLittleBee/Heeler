@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 @Suite struct HerdrCoreFrameTests {
     @Test func aFrameEncodesItsHeaderLittleEndian() throws {
@@ -96,7 +95,8 @@ import HeelerCoreTestSupport
         let read = line + Data([0x0A]) + (try frame.encoded())
         let split = try #require(HerdrCoreFrameDecoder.splitHelloLine(read))
         #expect(split.line == line)
-        var decoder = HerdrCoreFrameDecoder(leftover: split.rest)
+        var decoder = HerdrCoreFrameDecoder()
+        decoder.append(split.rest)
         #expect(try decoder.next() == frame)
         #expect(HerdrCoreFrameDecoder.splitHelloLine(line) == nil)
     }

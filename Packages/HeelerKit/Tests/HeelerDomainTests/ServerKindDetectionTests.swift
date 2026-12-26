@@ -124,22 +124,6 @@ struct ServerKindDetectionTests {
         #expect(listedKinds(detection) == [.herdrTUI])
     }
 
-    @Test func neither() async throws {
-        let detection = try await detect(locator: ScriptedCoreHost.locatorLines(executable: nil))
-
-        #expect(detection.herdrTUI == .notFound)
-        #expect(detection.herdrCore == .notInstalled)
-        #expect(listedKinds(detection).isEmpty)
-    }
-
-    @Test func both() async throws {
-        let detection = try await detect(
-            herdr: .answers(Self.sessionsJSON),
-            locator: ScriptedCoreHost.locatorLines(socketFile: true))
-
-        #expect(listedKinds(detection) == [.herdrTUI, .herdrCore])
-    }
-
     @Test func herdrCoreOnlyInEachLocatorState() async throws {
         let socket = ScriptedCoreHost.socketPath
         let long = "/" + String(repeating: "a", count: 107)
@@ -283,10 +267,9 @@ struct ServerKindDetectionTests {
     private static let tmuxPath = "/home/dev/.local/bin/tmux"
 
     private func detectTmux(
-        _ tmux: [String]?, herdr: ScriptedCoreHost.HerdrRead = .notInstalled,
-        locator: [String] = ScriptedCoreHost.locatorLines(executable: nil)
+        _ tmux: [String]?, herdr: ScriptedCoreHost.HerdrRead = .notInstalled
     ) async throws -> ServerKindDetection {
-        try await detect(herdr: herdr, locator: locator, tmux: tmux)
+        try await detect(herdr: herdr, locator: ScriptedCoreHost.locatorLines(executable: nil), tmux: tmux)
     }
 
     @Test func theSameExecAsksTmuxThroughTheLoginShellAndStartsNoServer() async throws {
@@ -318,15 +301,6 @@ struct ServerKindDetectionTests {
         #expect(listed.map(\.key.name) == ["default", "alpha", "work"])
         #expect(listed.allSatisfy { $0.key.kind == .tmux && $0.isRunning })
         #expect(detection.tmux.summary == "3.4, running")
-    }
-
-    @Test func allThreeAnswerInOneRun() async throws {
-        let detection = try await detectTmux(
-            ScriptedCoreHost.tmuxLines(executable: Self.tmuxPath, sockets: ["default"]),
-            herdr: .answers(Self.sessionsJSON), locator: ScriptedCoreHost.locatorLines())
-
-        #expect(listedKinds(detection) == [.herdrTUI, .herdrCore, .tmux])
-        #expect(missingKinds(detection).isEmpty)
     }
 
     @Test func whatTheLoginShellResolvedIsWhatAConfirmedHostStores() async throws {

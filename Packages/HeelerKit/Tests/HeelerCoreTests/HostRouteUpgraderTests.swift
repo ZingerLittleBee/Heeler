@@ -3,7 +3,6 @@ import Synchronization
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 @Suite("Host route upgrade")
 @MainActor

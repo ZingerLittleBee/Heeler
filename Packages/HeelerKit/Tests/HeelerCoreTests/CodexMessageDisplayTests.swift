@@ -269,10 +269,6 @@ struct CodexMessageDisplayTests {
                         text: "compare [Image #1] with this", imageCount: 2, imagePaths: ["/tmp/shot.png"],
                         attachmentLabels: ["Audio", "Attachment"]))
             ])
-        #expect(
-            projection.echoCandidates.map(\.kind) == [
-                .prompt(text: "compare [Image #1] with this", localImagePaths: ["/tmp/shot.png"])
-            ])
     }
 
     @Test("A sent image path matches the `[Image #1]` prompt Codex 0.162.1 recorded for it")

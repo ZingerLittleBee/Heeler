@@ -245,36 +245,8 @@ package struct ChatConversationSnapshot: Equatable, Sendable {
     package var revision = 0
     package var entriesVersion: UInt64 = 0
 
-    package init(
-        phase: Phase = .locating,
-        transcript: ChatTranscript = ChatTranscript(),
-        isFromCache: Bool = false,
-        older: ChatOlderHistory = .reachedStart,
-        olderAwaitsUser: Bool = false,
-        seeksLatestPrompt: Bool = false,
-        readFailure: TransportError? = nil,
-        readOffset: UInt64 = 0,
-        hasUnreadRecords: Bool = false,
-        readsFromStart: Bool = false,
-        windowStart: UInt64? = nil,
-        layoutGeneration: Int = 0,
-        revision: Int = 0,
-        entriesVersion: UInt64 = 0
-    ) {
+    package init(phase: Phase = .locating) {
         self.phase = phase
-        self.transcript = transcript
-        self.isFromCache = isFromCache
-        self.older = older
-        self.olderAwaitsUser = olderAwaitsUser
-        self.seeksLatestPrompt = seeksLatestPrompt
-        self.readFailure = readFailure
-        self.readOffset = readOffset
-        self.hasUnreadRecords = hasUnreadRecords
-        self.readsFromStart = readsFromStart
-        self.windowStart = windowStart
-        self.layoutGeneration = layoutGeneration
-        self.revision = revision
-        self.entriesVersion = entriesVersion
     }
 }
 
@@ -284,11 +256,6 @@ package struct ChatConversationSnapshot: Equatable, Sendable {
 package struct ChatReducerSeed: Sendable {
     package let path: String
     package let firstLine: ChatLine?
-
-    package init(path: String, firstLine: ChatLine?) {
-        self.path = path
-        self.firstLine = firstLine
-    }
 }
 
 /// How Chat reads one program's transcript.
@@ -541,7 +508,7 @@ package actor ChatConversationEngine {
     private let adapter: ChatTranscriptAdapter
     private let now: @Sendable () -> Date
     /// How often entries that keep changing are saved.
-    private let saveInterval: TimeInterval
+    private let saveInterval: TimeInterval = 10
 
     /// Where the Agent runs and was launched, which Claude files sessions
     /// under, and the newest directory the transcript says it moved to.
@@ -582,10 +549,10 @@ package actor ChatConversationEngine {
     private var lastSavedArtifacts: [ChatArtifact]?
     private var turnSwarms: [ChatEntryID: ChatTurnSwarm.Shown] = [:]
     private var codexRoot: String?
-    private let artifactDirectoryLimits: ChatArtifactDirectoryFollower.Limits
+    private let artifactDirectoryLimits = ChatArtifactDirectoryFollower.Limits()
     private var artifactDirectoryFollower = ChatArtifactDirectoryFollower()
     private var restoredDirectoryArtifacts: [ChatArtifact]?
-    private let claudeArtifactBackscanLimits: ClaudeArtifactBackscan.Limits
+    private let claudeArtifactBackscanLimits = ClaudeArtifactBackscan.Limits()
     private var claudeArtifactBackscan = ClaudeArtifactBackscan()
     private var backscannedArtifacts: [ChatArtifact] = []
     private var artifactScanCoverageStart: UInt64?
@@ -628,12 +595,10 @@ package actor ChatConversationEngine {
     private static let keptMemberPeeks = 8
     private static let startSearchPages = 8
 
-    private let agySwarmLimits: AgySwarmFollower.Limits
     private var agySwarm = AgySwarmFollower()
     private var agySwarmFold = AgySwarmFold()
     private var agySwarmTranscriptPath: String?
     private var agyMemberPeeks: [PeekedConversation] = []
-    private let agySideQuestionLimits: AgySideQuestionFollower.Limits
     private var agySideQuestions = AgySideQuestionFollower()
     private var agySideQuestionWakes = 0
     private var grokSideQuestions = GrokSideQuestionFollower()
@@ -659,13 +624,8 @@ package actor ChatConversationEngine {
         files: ChatHostFiles,
         cache: any ChatTranscriptCache,
         adapter: ChatTranscriptAdapter,
-        saveInterval: TimeInterval = 10,
         workflowLimits: WorkflowLimits = WorkflowLimits(),
         agyBackgroundWorkLimits: AgyBackgroundWorkFollower.Limits = AgyBackgroundWorkFollower.Limits(),
-        agySwarmLimits: AgySwarmFollower.Limits = AgySwarmFollower.Limits(),
-        agySideQuestionLimits: AgySideQuestionFollower.Limits = AgySideQuestionFollower.Limits(),
-        artifactDirectoryLimits: ChatArtifactDirectoryFollower.Limits = ChatArtifactDirectoryFollower.Limits(),
-        claudeArtifactBackscanLimits: ClaudeArtifactBackscan.Limits = ClaudeArtifactBackscan.Limits(),
         transcriptRoot: String? = nil,
         sessionMayPrecedeItsStore: Bool = false,
         startsAwaitingFirstMessage: Bool = false,
@@ -685,13 +645,8 @@ package actor ChatConversationEngine {
         self.files = files
         self.cache = cache
         self.adapter = adapter
-        self.saveInterval = saveInterval
         self.workflowLimits = workflowLimits
         self.agyBackgroundWorkLimits = agyBackgroundWorkLimits
-        self.agySwarmLimits = agySwarmLimits
-        self.agySideQuestionLimits = agySideQuestionLimits
-        self.artifactDirectoryLimits = artifactDirectoryLimits
-        self.claudeArtifactBackscanLimits = claudeArtifactBackscanLimits
         self.now = now
     }
 
@@ -866,10 +821,6 @@ package actor ChatConversationEngine {
     package func relocate(context: ChatProjectionContext) async -> ChatConversationSnapshot {
         guard await acquireMutationGate() else { return snapshot }
         defer { releaseMutationGate() }
-        return await relocateLocked(context: context)
-    }
-
-    private func relocateLocked(context: ChatProjectionContext) async -> ChatConversationSnapshot {
         guard reference.program == .codex, !adapter.readsByQuery, let current = source?.path else {
             return await pollLocked(context: context)
         }
@@ -980,12 +931,6 @@ package actor ChatConversationEngine {
     ) async -> ChatConversationSnapshot {
         guard await acquireMutationGate() else { return snapshot }
         defer { releaseMutationGate() }
-        return await loadOlderLocked(context: context, automatic: automatic, seeksPrompt: seeksPrompt)
-    }
-
-    private func loadOlderLocked(
-        context: ChatProjectionContext, automatic: Bool = false, seeksPrompt: Bool = false
-    ) async -> ChatConversationSnapshot {
         setContext(context)
         if isCacheBacked {
             do {
@@ -1723,8 +1668,7 @@ package actor ChatConversationEngine {
             items: snapshot.transcript.listedBackgroundWork,
             files: files,
             limits: agyBackgroundWorkLimits,
-            at: date,
-            isCancellation: Self.isCancellation)
+            at: date)
         if case .following(let currentPath) = snapshot.phase, currentPath == path {
             agyBackgroundWork = follower
             return evidence
@@ -1749,9 +1693,7 @@ package actor ChatConversationEngine {
             root: AgyTranscriptLocator.root(ofTranscript: path),
             coordinatorID: coordinatorID,
             files: files,
-            limits: agySwarmLimits,
-            now: now,
-            isCancellation: Self.isCancellation)
+            now: now)
         guard case .following(let currentPath) = snapshot.phase, currentPath == path, agySwarmTranscriptPath == path
         else { return nil }
         agySwarm = follower
@@ -1807,8 +1749,7 @@ package actor ChatConversationEngine {
                 sessionID: reference.sessionID,
                 files: files,
                 expectingActivity: expectingActivity,
-                at: date,
-                isCancellation: Self.isCancellation)
+                at: date)
             if case .following(let currentPath) = snapshot.phase, currentPath == path {
                 if sideQuestionWakes != wakes { follower.wake() }
                 grokSideQuestions = follower
@@ -1829,8 +1770,7 @@ package actor ChatConversationEngine {
                 transcriptPath: path,
                 files: files,
                 expectingActivity: expectingActivity,
-                at: date,
-                isCancellation: Self.isCancellation)
+                at: date)
             if case .following(let currentPath) = snapshot.phase, currentPath == path {
                 if sideQuestionWakes != wakes { follower.wake() }
                 ompSideQuestions = follower
@@ -1859,10 +1799,8 @@ package actor ChatConversationEngine {
             parentID: parentID,
             parentOffset: snapshot.readOffset,
             files: files,
-            limits: agySideQuestionLimits,
             expectingActivity: expectingActivity,
-            at: date,
-            isCancellation: Self.isCancellation)
+            at: date)
         if case .following(let currentPath) = snapshot.phase, currentPath == path {
             if agySideQuestionWakes != wakes { follower.wake() }
             agySideQuestions = follower
@@ -1904,8 +1842,7 @@ package actor ChatConversationEngine {
                 forceRefresh: forceRefresh,
                 files: files,
                 limits: artifactDirectoryLimits,
-                at: date,
-                isCancellation: Self.isCancellation)
+                at: date)
             if case .following(let currentPath) = snapshot.phase, currentPath == path {
                 artifactDirectoryFollower = follower
                 if follower.hasCompletedScan {
@@ -1937,8 +1874,7 @@ package actor ChatConversationEngine {
                 forceRefresh: forceRefresh,
                 files: files,
                 limits: claudeArtifactBackscanLimits,
-                at: date,
-                isCancellation: Self.isCancellation)
+                at: date)
             if case .following(let currentPath) = snapshot.phase, currentPath == path {
                 claudeArtifactBackscan = scanner
                 backscannedArtifacts = status.found

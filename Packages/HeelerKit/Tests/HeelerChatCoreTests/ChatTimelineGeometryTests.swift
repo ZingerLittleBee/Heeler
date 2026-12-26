@@ -3,7 +3,6 @@ import Testing
 
 @testable import HeelerCore
 @testable import HeelerChatCore
-import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 
 @Suite("Chat timeline geometry")
@@ -198,15 +197,6 @@ struct ChatTimelineGeometryTests {
         #expect(geometry.offsetAdjustment(restoring: anchor) == 0)
     }
 
-    @Test("A visible top on a row boundary anchors the row below it")
-    func anchorOnBoundary() {
-        var geometry = ChatTimelineGeometry(heights: Array(repeating: 100, count: 20), visibleHeight: 600)
-        let anchor = geometry.anchor(visibleTop: 1_000)
-        #expect(anchor?.index == 10)
-        geometry.setHeight(130, at: 9)
-        #expect(geometry.offsetAdjustment(restoring: anchor) == 30)
-    }
-
     @Test("Top padding changes count as changes above the anchor")
     func paddingIsAboveAnchor() {
         var geometry = ChatTimelineGeometry(heights: [100, 100], visibleHeight: 500)
@@ -356,18 +346,18 @@ struct ChatTimelineGeometryTests {
         let answer = ChatRow(
             id: .entry(ChatEntryID("a")), content: .assistant(source: text, blocks: ChatMarkdown.blocks(from: text)),
             revision: 1, topSpacing: 8)
-        #expect(answer.extent == ChatRowExtent(textBytes: text.utf8.count, blocks: 2, chrome: 8))
+        #expect(answer.estimatedExtent() == ChatRowExtent(textBytes: text.utf8.count, blocks: 2, chrome: 8))
 
         let prompt = ChatRow(
             id: .entry(ChatEntryID("u")), content: .user(ChatUserMessage(text: text)), revision: 1, topSpacing: 16)
-        #expect(prompt.extent?.textBytes == text.utf8.count)
-        #expect(prompt.extent?.blocks == 1)
+        #expect(prompt.estimatedExtent()?.textBytes == text.utf8.count)
+        #expect(prompt.estimatedExtent()?.blocks == 1)
 
         let tool = ChatRow(
             id: .entry(ChatEntryID("t")),
             content: .tool(ChatToolActivity(kind: .command, name: "Bash", title: "ls", status: .succeeded)),
             revision: 1, topSpacing: 8)
-        #expect(tool.extent == ChatRowExtent(textBytes: 0, blocks: 1, chrome: 8))
+        #expect(tool.estimatedExtent() == ChatRowExtent(textBytes: 0, blocks: 1, chrome: 8))
 
         let group = ChatRow(
             id: .entry(ChatEntryID("g")),
@@ -377,7 +367,7 @@ struct ChatTimelineGeometryTests {
                     failed: 0, isRunning: false, calls: 2, isOpen: false)),
             revision: 1, topSpacing: 8)
         #expect(
-            group.extent
+            group.estimatedExtent()
                 == ChatRowExtent(textBytes: group.copyText?.utf8.count ?? 0, blocks: 1, chrome: 8, lineLimit: 2))
         #expect(
             group.estimatedExtent(groupLineLimit: nil)
@@ -390,7 +380,7 @@ struct ChatTimelineGeometryTests {
             id: .entry(ChatEntryID("code")),
             content: .assistant(source: fenced, blocks: ChatMarkdown.blocks(from: fenced)),
             revision: 1, topSpacing: 8)
-        let codeHeight = codeRow.extent?.height(textWidth: 358, metrics: .standard) ?? 0
+        let codeHeight = codeRow.estimatedExtent()?.height(textWidth: 358, metrics: .standard) ?? 0
         #expect(codeHeight >= 30 * 22)
 
         // Image and inline file-change tools carry non-nil extents instead of the 28pt tool seed.
@@ -400,7 +390,7 @@ struct ChatTimelineGeometryTests {
                 ChatToolActivity(
                     kind: .fileRead, name: "Read", title: "shot.png", status: .succeeded, imagePath: "/tmp/shot.png")),
             revision: 1, topSpacing: 8)
-        #expect((imageTool.extent?.height(textWidth: 358, metrics: .standard) ?? 0) > 190)
+        #expect((imageTool.estimatedExtent()?.height(textWidth: 358, metrics: .standard) ?? 0) > 190)
     }
 
     @Test("Reading anchor and controller candidates stay unified on the first unclipped row across passes")

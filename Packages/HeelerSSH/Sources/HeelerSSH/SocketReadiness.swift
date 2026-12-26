@@ -679,7 +679,6 @@ final class DispatchWaiter: @unchecked Sendable {
     private var result: Result<Void, any Error>?
     private var sources: [any DispatchSourceProtocol] = []
     private var pendingSourceCancellations = 0
-    private var timeoutTask: Task<Void, Never>?
 
     var isFinished: Bool {
         lock.withLock { result != nil }
@@ -690,17 +689,6 @@ final class DispatchWaiter: @unchecked Sendable {
         pendingSourceCancellations += 1
         source.setCancelHandler { [self] in sourceDidCancel() }
         sources.append(source)
-        lock.unlock()
-    }
-
-    func setTimeout(_ task: Task<Void, Never>) {
-        lock.lock()
-        if result != nil {
-            lock.unlock()
-            task.cancel()
-            return
-        }
-        timeoutTask = task
         lock.unlock()
     }
 
@@ -736,13 +724,10 @@ final class DispatchWaiter: @unchecked Sendable {
         self.result = result
         let currentSources = sources
         sources.removeAll()
-        let timeoutTask = self.timeoutTask
-        self.timeoutTask = nil
         let continuation = pendingSourceCancellations == 0 ? self.continuation : nil
         if continuation != nil { self.continuation = nil }
         lock.unlock()
 
-        timeoutTask?.cancel()
         for source in currentSources {
             source.cancel()
         }

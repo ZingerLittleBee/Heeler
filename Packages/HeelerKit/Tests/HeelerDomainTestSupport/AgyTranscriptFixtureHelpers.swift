@@ -1,10 +1,4 @@
 import Foundation
-import HeelerCore
-import HeelerChatCore
-#if canImport(HeelerChatCoreTestSupport)
-import HeelerChatCoreTestSupport
-#endif
-import Testing
 import HeelerExtensionCore
 
 package enum AgyTranscriptFixtureHelpers {
@@ -37,11 +31,10 @@ package enum AgyTranscriptFixtureHelpers {
     package static func systemMessage(
         timestamp: String,
         sender: String,
-        priority: String = "MESSAGE_PRIORITY_HIGH",
         content: String
     ) -> String {
         "The following is a <SYSTEM_MESSAGE> not actually sent by the user.\n\n<SYSTEM_MESSAGE>\n"
-            + "[Message] timestamp=\(timestamp) sender=\(sender) priority=\(priority) content="
+            + "[Message] timestamp=\(timestamp) sender=\(sender) priority=MESSAGE_PRIORITY_HIGH content="
             + content + "\n</SYSTEM_MESSAGE>"
     }
 
@@ -52,11 +45,7 @@ package enum AgyTranscriptFixtureHelpers {
         }.joined(separator: "\n") + "\n"
     }
 
-    package static func launchedSubagentResult(
-        _ id: String,
-        type: String = "research",
-        role: String = "Codebase Researcher"
-    ) -> String {
+    package static func launchedSubagentResult(_ id: String) -> String {
         """
         Created At: 2026-11-08T00:22:00+08:00
         Completed At: 2026-11-08T00:22:01+08:00
@@ -64,16 +53,10 @@ package enum AgyTranscriptFixtureHelpers {
         {
           "conversationId": "\(id)",
           "description": "Read-only codebase research",
-          "role": "\(role)",
-          "type": "\(type)"
+          "role": "Codebase Researcher",
+          "type": "research"
         }
         The subagent will send you a message when it has completed its task or requires guidance. There is no need to poll for its response.
         """
-    }
-
-    package static func captured(_ stem: String) throws -> ANSIScreen {
-        guard stem.contains("-core-") else { return try ScreenFixture.screen(stem) }
-        var paint = HerdrCoreFirstPaint()
-        return try #require(paint.receive(Data(try ChatFixture.text("screens/core-paint/\(stem).paint").utf8)))
     }
 }

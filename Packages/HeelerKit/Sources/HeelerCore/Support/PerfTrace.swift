@@ -180,11 +180,6 @@ package struct PerfFrameLedger: Equatable {
                     max: PerfRecord.milliseconds($0.value.longest))
             }
     }
-
-    package init(spans: [String: Total] = [:], counts: [String: Int] = [:]) {
-        self.spans = spans
-        self.counts = counts
-    }
 }
 
 /// Decides which frames came late.
@@ -287,8 +282,6 @@ package final class PerfTraceRecorder: NSObject {
     private var contexts: [String: String] = [:]
     #if canImport(UIKit)
     private var link: CADisplayLink?
-    #else
-    private var started = false
     #endif
     private var lastTimestamp: CFTimeInterval = 0
     private var windowStart: CFTimeInterval = 0
@@ -304,9 +297,6 @@ package final class PerfTraceRecorder: NSObject {
     package func start() {
         #if canImport(UIKit)
         guard link == nil else { return }
-        #else
-        guard !started else { return }
-        started = true
         #endif
         var launch = PerfRecord(time: CACurrentMediaTime(), kind: "launch")
         launch.info = Self.launchInfo()
@@ -475,8 +465,8 @@ package final class PerfTraceRecorder: NSObject {
     }
 
     private static func launchInfo() -> [String: String] {
-        let bundle = Bundle.main
         #if canImport(UIKit)
+        let bundle = Bundle.main
         var info: [String: String] = [
             "version": bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
             "build": bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
@@ -486,14 +476,7 @@ package final class PerfTraceRecorder: NSObject {
             "pid": String(ProcessInfo.processInfo.processIdentifier),
         ]
         #else
-        var info: [String: String] = [
-            "version": bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
-            "build": bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
-            "os": ProcessInfo.processInfo.operatingSystemVersionString,
-            "model": "macOS",
-            "fps": "60",
-            "pid": String(ProcessInfo.processInfo.processIdentifier),
-        ]
+        var info: [String: String] = [:]
         #endif
         #if DEBUG
             info["configuration"] = "debug"

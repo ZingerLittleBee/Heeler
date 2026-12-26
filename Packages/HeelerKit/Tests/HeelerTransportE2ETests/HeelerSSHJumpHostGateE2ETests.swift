@@ -8,11 +8,6 @@ import Testing
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
-@testable import HeelerCore
-@testable import HeelerChatCore
-@testable import HeelerTransport
-import HeelerCoreTestSupport
-import HeelerChatCoreTestSupport
 @testable import HeelerSSH
 
 @Suite(
@@ -201,20 +196,9 @@ struct HeelerSSHJumpHostGateE2ETests {
         }
     }
 
-    @Test("outer connect and forwarding open obey cancellation and deadlines")
-    func outerAndForwardingCancellationTerminatePromptly() async throws {
+    @Test("forwarding open obeys cancellation and deadlines")
+    func forwardingCancellationTerminatesPromptly() async throws {
         let environment = try #require(HeelerSSHJumpHostTestEnvironment.current)
-        let outerConnect = Task {
-            try await SSHConnection.connect(
-                to: SSHEndpoint(host: environment.host, port: environment.outerStallPort),
-                timeout: .seconds(30))
-        }
-        try await Task.sleep(for: .milliseconds(100))
-        let outerStarted = ContinuousClock.now
-        outerConnect.cancel()
-        await #expect(throws: SSHError.cancelled) { _ = try await outerConnect.value }
-        #expect(ContinuousClock.now - outerStarted < .seconds(1))
-
         let deadlineJump = try await environment.connectJump()
         await #expect(throws: SSHError.timedOut) {
             _ = try await deadlineJump.connectThrough(

@@ -200,17 +200,11 @@ struct HerdrCoreDesktopAppNamingTests {
             await transport.setDocument(HerdrCoreDesktopAppNamingTests.document, version: 1)
             await transport.setDesktopApp(running: isRunning)
             self.transport = transport
-            let makeSession: @Sendable (Host, [EventSubscription]) -> EventsSession = { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions,
-                    connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                    keepalive: nil)
-            }
             let makeCoreSession: @Sendable (Host) -> HerdrCoreHostSession = { _ in
                 HerdrCoreHostSession(connect: { transport }, keepalive: nil)
             }
             store = ConsoleStore(
-                makeSession: makeSession, makeCoreSession: makeCoreSession,
+                makeCoreSession: makeCoreSession,
                 coreHostMemory: HerdrCoreHostMemory(), herdrAppRename: rename)
             store.setHosts([host])
             await store.resume()
@@ -474,7 +468,6 @@ struct HerdrCoreDesktopAppNamingTests {
         try await fixture.store.renameWorkspace(Self.adoptedSpaceID, label: "Beta", on: host.id)
 
         #expect(await fixture.transport.desktopAppRenames == [.init(space: "s1", name: "Beta")])
-        #expect(await fixture.transport.documentWrites.isEmpty)
     }
 
     @Test(arguments: [
@@ -579,7 +572,6 @@ struct HerdrCoreDesktopAppNamingTests {
         try await fixture.until("a new link") { await fixture.transport.subscribeCount > subscribes }
         try await fixture.until("the new link's document") { fixture.capabilities.desktopAppNaming != nil }
         #expect(await fixture.transport.desktopAppRenames.count == 1)
-        #expect(await fixture.transport.documentWrites.isEmpty)
     }
 
     @Test func theAgentFormsNameGoesTheSameWay() async throws {

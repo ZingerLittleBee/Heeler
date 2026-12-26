@@ -5518,52 +5518,6 @@
         }
       }
     },
-    "%lld of %lld Host" : {
-      "comment" : "Usage widget coverage, total of one Host",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ホスト %2$lld 台中 %1$lld 台"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$lld / %2$lld 台主机"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld / %lld 台主機"
-          }
-        }
-      }
-    },
-    "%lld of %lld Hosts" : {
-      "comment" : "Usage widget coverage: Hosts that report out of all Hosts",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ホスト %2$lld 台中 %1$lld 台"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$lld / %2$lld 台主机"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld / %lld 台主機"
-          }
-        }
-      }
-    },
     "%lld of %lld agents done" : {
       "localizations" : {
         "ja" : {
@@ -22096,29 +22050,6 @@
         }
       }
     },
-    "Composer" : {
-      "comment" : "Agent input mode segment",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "コンポーザー"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "输入框"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "輸入框"
-          }
-        }
-      }
-    },
     "Composer Buttons" : {
       "localizations" : {
         "ja" : {
@@ -33476,28 +33407,6 @@
         }
       }
     },
-    "Folders that hold a sign-in or Transcripts. None counts until you add it." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "サインインやトランスクリプトを含むフォルダです。追加するまで、どのフォルダも数えられません。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "包含登录信息或会话记录的文件夹。添加前不会计入。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "存放登入資訊或對話記錄的資料夾。新增後才會計入。"
-          }
-        }
-      }
-    },
     "Follow OpenCode" : {
       "localizations" : {
         "ja" : {
@@ -36843,28 +36752,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Heeler 在畫面上找不到 Grok Build 的輸入框。"
-          }
-        }
-      }
-    },
-    "Heeler can't find the Agent's input box on screen." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Heeler は画面内のエージェントの入力欄を見つけられません。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Heeler 在屏幕上找不到 Agent 的输入栏。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Heeler 在畫面上找不到 Agent 的輸入框。"
           }
         }
       }
@@ -46347,29 +46234,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "金鑰 ID"
-          }
-        }
-      }
-    },
-    "Keyboard" : {
-      "comment" : "Agent input mode segment",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "キーボード"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "键盘"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "鍵盤"
           }
         }
       }
@@ -88582,28 +88446,6 @@
         }
       }
     },
-    "The network is not connected" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ネットワークが接続されていません"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "网络未连接"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "網路未連線"
-          }
-        }
-      }
-    },
     "The network is not ready yet" : {
       "localizations" : {
         "ja" : {
@@ -89238,29 +89080,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "私有暫存檔驗證失敗。"
-          }
-        }
-      }
-    },
-    "The private temporary file is unavailable." : {
-      "comment" : "Detail of a connection error.",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "非公開の一時ファイルを利用できません。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "私有临时文件不可用。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "私有暫存檔無法使用。"
           }
         }
       }
@@ -92533,28 +92352,6 @@
         }
       }
     },
-    "This Host has neither sha256sum nor shasum, so Heeler cannot check the Host Helper's files." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このホストには sha256sum も shasum もないため、Heeler は Host Helper のファイルを検証できません。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此主机既没有 sha256sum 也没有 shasum，因此 Heeler 无法校验 Host Helper 的文件。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此主機沒有 sha256sum 也沒有 shasum，因此 Heeler 無法檢查 Host Helper 的檔案。"
-          }
-        }
-      }
-    },
     "This Host has no %@ conversations from the last %lld days." : {
       "localizations" : {
         "en" : {
@@ -95040,29 +94837,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此程式尚未回報狀態。"
-          }
-        }
-      }
-    },
-    "This program hasn't reported a status. It reports one from version %@, so an older version stays Unknown." : {
-      "comment" : "%@ is a version",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このプログラムはステータスを報告していません。ステータスはバージョン %@ から報告されるため、それより古いバージョンでは「不明」のままです。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此程序尚未报告状态。该程序从 %@ 版本起才支持报告状态，因此旧版本会一直显示为“未知”。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此程式尚未回報狀態。從版本 %@ 起才會回報，因此較舊的版本會維持「未知」。"
           }
         }
       }

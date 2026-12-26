@@ -34,7 +34,7 @@ struct CodexLineHygieneTests {
         builder.userMessage("t1", id: "u1", text: "hello")
         builder.item(
             "t1", ["type": "AgentMessage", "id": "a0", "content": [["type": "Text", "text": "unordered"]]],
-            ordinal: .some(nil))
+            writesOrdinal: false)
         builder.agentMessage("t1", id: "a1", text: "ordered")
         builder.turnComplete("t1")
 

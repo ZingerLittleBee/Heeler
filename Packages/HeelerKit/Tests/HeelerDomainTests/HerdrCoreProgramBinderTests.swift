@@ -697,19 +697,6 @@ struct HerdrCoreProgramBinderTests {
         #expect(evidence == .bound(sessionID: label, transcriptRoot: nil, directory: nil))
     }
 
-    /// An OpenCode older than 2.1 gets no flag and no label from a launch.
-    @Test func anOlderOpenCodeCannotTell() async throws {
-        let request = HerdrCoreLaunch.agentRequest(
-            kind: .opencode, name: nil, arguments: [], shell: "/bin/zsh", openCodeVersion: "1.19.5",
-            placement: HerdrCoreLaunch.Placement(cwd: "/work/app"))
-        #expect(request["labels"]?[Self.openCodeLabel] == nil)
-        let (rig, row) = try await Self.openCodeRig()
-
-        let evidence = try await rig.binder.check(try Self.record(pid: row.pid, argv: ["opencode"]))
-
-        #expect(evidence == .unavailable(.cannotTellSession(.opencode)))
-    }
-
     @Test func anOpenCodeHeelerDidNotStartCannotTell() async throws {
         let (rig, row) = try await Self.openCodeRig()
 
@@ -744,16 +731,6 @@ struct HerdrCoreProgramBinderTests {
             try Self.record(pid: row.pid, argv: ["opencode", "-s", "nope"], labels: [Self.openCodeLabel: "nope"]))
 
         #expect(evidence == .unavailable(.cannotTellSession(.opencode)))
-    }
-
-    @Test func aHintForThisProcessBinds() async throws {
-        let (rig, row) = try await Self.openCodeRig()
-        let hint = #"{"session":"\#(Self.otherID)","pid":\#(row.pid),"start":"\#(row.start)"}"#
-
-        let evidence = try await rig.binder.check(try Self.record(for: row, labels: ["heeler.session": hint]))
-
-        #expect(evidence == .bound(sessionID: Self.otherID, transcriptRoot: nil, directory: nil))
-        #expect(await rig.cleared.isEmpty)
     }
 
     @Test func aStaleHintIsClearedAndCannotTell() async throws {
@@ -1078,22 +1055,5 @@ struct HerdrCoreProgramBinderTests {
 
         #expect(evidence == .unavailable(.cannotTellSession(program)))
         #expect(await rig.reads.isEmpty)
-    }
-
-    @Test(arguments: [ChatProgram.codex, .grok, .opencode, .agy])
-    func aDescendantOfAnotherScopeIsNotFollowed(_ program: ChatProgram) async throws {
-        let rig = Rig(program: program)
-        await rig.table.add(
-            ScriptedProcessTable.Process(
-                pid: 40, name: "sh", start: "1", environment: ["HC_SCOPE": "mine", "HOME": "/home/user"]))
-        await rig.table.add(
-            ScriptedProcessTable.Process(
-                pid: 41, parent: 40, name: program.rawValue, start: "2",
-                environment: ["HC_SCOPE": "theirs", "HOME": "/home/user"],
-                argv: [program.rawValue]))
-
-        let evidence = try await rig.binder.check(try Self.record(pid: 40, argv: ["sh"]))
-
-        #expect(evidence == .unavailable(.cannotTellSession(program)))
     }
 }

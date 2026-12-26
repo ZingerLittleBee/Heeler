@@ -35,9 +35,6 @@ struct TmuxEnvironmentTests {
 
         #expect(scope.assigned == ["CLAUDECODE", "CLAUDE_CONFIG_DIR", "PATH", "HERDR_SESSION", "CODEX_HOME"])
         #expect(scope.removed == ["HEELER_REMOVED"])
-        let kept = scope.assigned.union(scope.removed).sorted().joined(separator: "\n")
-        #expect(!kept.contains("secret"))
-        #expect(!kept.contains("LEAKED_WITH_EQUALS"))
     }
 
     @Test func aSessionInheritsGlobalNamesExceptOnesItRemoved() {

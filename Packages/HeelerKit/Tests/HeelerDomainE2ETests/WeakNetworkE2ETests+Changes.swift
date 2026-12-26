@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 import HeelerCore
@@ -119,11 +120,11 @@ struct WeakNetworkChangesE2ETests {
         settings.connectTimeout = .seconds(30)
         settings.gitExecTimeout = .seconds(3)
         let capturedSettings = settings
-        let dials = DialCounter()
+        let dials = Mutex(0)
         let session = EventsSession(
             subscriptions: [.global(.paneCreated)],
             connect: {
-                await dials.record()
+                dials.withLock { $0 += 1 }
                 return try await HeelerSSHTransport.connect(settings: capturedSettings)
             })
         let statuses = SessionStatusLog()
@@ -179,7 +180,7 @@ struct WeakNetworkChangesE2ETests {
                 try await Task.sleep(for: .milliseconds(25))
             }
             #expect(openExecs == 0, "the watchdog should have ended the git exec")
-            #expect(await dials.count == 1, "the Host was redialed")
+            #expect(dials.withLock { $0 } == 1, "the Host was redialed")
             #expect(await session.transportGeneration == generationBefore)
             #expect(try await fixture.control.stats().acceptedConnections == acceptedBefore)
             #expect(await !statuses.hasReconnected)
@@ -191,7 +192,7 @@ struct WeakNetworkChangesE2ETests {
                 echoed += String(decoding: chunk, as: UTF8.self)
             }
             #expect(try await session.withTransport { try await $0.ping() }.protocolVersion == 17)
-            #expect(await dials.count == 1)
+            #expect(dials.withLock { $0 } == 1)
 
             await terminal.end()
             await session.end()
@@ -448,12 +449,6 @@ struct WeakNetworkChangesE2ETests {
         let satisfied = await condition()
         #expect(satisfied, comment)
         return satisfied
-    }
-
-    private actor DialCounter {
-        private(set) var count = 0
-
-        func record() { count += 1 }
     }
 
     private actor SessionStatusLog {

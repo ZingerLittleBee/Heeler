@@ -119,7 +119,6 @@ package final class AgentComposerStore: ComposerDraftOperations {
 
     package enum AgentProgress: Equatable {
         case acknowledged
-        case agentBusy
         case working
         case done
     }
@@ -192,7 +191,6 @@ package final class AgentComposerStore: ComposerDraftOperations {
     package private(set) var inputFocusRequests = 0
     @ObservationIgnored private var isSendingOverStash = false
     @ObservationIgnored private var sendHeldUntil: ContinuousClock.Instant?
-    @ObservationIgnored private let now: @Sendable () -> ContinuousClock.Instant
     private static let sendHoldAfterRestore: Duration = .milliseconds(500)
 
     @ObservationIgnored private var parkedDrafts: [String: StoredDraft] = [:] {
@@ -205,8 +203,6 @@ package final class AgentComposerStore: ComposerDraftOperations {
     private var draftForeground: String?
     private var tracksDraftSession = false
 
-    package func droidDraftMatches(_ foreground: String?) -> Bool { draftMatches(foreground) }
-
     package func draftMatches(_ foreground: String?) -> Bool {
         foreground != nil && foreground == draftOwner && foreground == draftForeground
     }
@@ -215,10 +211,6 @@ package final class AgentComposerStore: ComposerDraftOperations {
     /// owned the Composer when they were picked. Let active upload callbacks
     /// settle on that draft before parking it.
     private var draftProgram: ChatProgram = .droid
-
-    package func bindDroidDraft(to session: String?, program: ChatProgram? = nil) {
-        bindChatDraft(to: session, program: program)
-    }
 
     package func bindChatDraft(to session: String?, program: ChatProgram? = nil) {
         if let program { draftProgram = program }
@@ -248,12 +240,12 @@ package final class AgentComposerStore: ComposerDraftOperations {
     /// same checked delivery path without taking text or files from Chat.
     package func sendDroidRevision(_ revision: BlockedCardStore.DroidRevision, policy: ComposerDeliveryPolicy,
                            readScreen: @escaping @MainActor () async throws -> ANSIScreen) async -> Bool {
-        guard !revision.isSending, !revision.outcomeUnknown, droidDraftMatches(revision.session),
+        guard !revision.isSending, !revision.outcomeUnknown, draftMatches(revision.session),
               !revision.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         revision.isSending = true
         defer { revision.isSending = false }
         let sender = AgentComposerStore(target: target, initialStatus: agentStatus, checkedSend: checkedSend, prompt: prompt)
-        sender.bindDroidDraft(to: revision.session, program: draftProgram)
+        sender.bindChatDraft(to: revision.session, program: draftProgram)
         sender.replaceDraft(with: revision.text)
         var delivery = policy
         delivery.requiresSpec = true
@@ -261,7 +253,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
             delivery.droidScreen = readScreen
         }
         delivery.prependingPreflight { _ in
-            guard self.droidDraftMatches(revision.session) else {
+            guard self.draftMatches(revision.session) else {
                 return .inputNotReady(String(localized: "Open this proposal’s empty message field in the terminal."))
             }
             return nil
@@ -332,12 +324,6 @@ package final class AgentComposerStore: ComposerDraftOperations {
     package private(set) var isWorkingInBackgroundOnly = false
     private var statusRevision: UInt64 = 0
     private let statusUpdates: AsyncStream<ConsoleStore.AgentStatusUpdate>?
-    /// Pace and budget for waiting out a fresh Agent's launch on
-    /// `agent_not_ready`; the defaults mirror the transport's
-    /// shell-readiness wait (`startAgentAwaitingShell`). Tests inject
-    /// smaller values so the wait itself stays under test.
-    private let agentNotReadyRetryDelay: Duration
-    private let agentNotReadyRetryBudget: Duration
     private let prompt: @Sendable (AgentPromptParams) async throws -> Agent
     /// How this Host's projection delivers instead of `prompt`, when it checks
     /// Send itself (ADR 0035).
@@ -384,24 +370,18 @@ package final class AgentComposerStore: ComposerDraftOperations {
         target: String,
         initialStatus: AgentStatus = .idle,
         statusUpdates: AsyncStream<ConsoleStore.AgentStatusUpdate>? = nil,
-        agentNotReadyRetryDelay: Duration = AgentComposerStore.defaultAgentNotReadyRetryDelay,
-        agentNotReadyRetryBudget: Duration = AgentComposerStore.defaultAgentNotReadyRetryBudget,
         stop: AgentComposerStopStore = AgentComposerStopStore(),
         checkedSend: (any CheckedComposerSend)? = nil,
         voice: ComposerVoiceInput = ComposerVoiceInput(),
         unsent: UnsentText? = nil,
-        now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now },
         prompt: @escaping @Sendable (AgentPromptParams) async throws -> Agent
     ) {
         self.target = target
-        self.now = now
         agentStatus = initialStatus
         self.statusUpdates = statusUpdates
         self.stop = stop
         self.checkedSend = checkedSend
         self.voice = voice
-        self.agentNotReadyRetryDelay = agentNotReadyRetryDelay
-        self.agentNotReadyRetryBudget = agentNotReadyRetryBudget
         self.prompt = prompt
         voice.onTranscript = { [weak self] in self?.insertVoiceTextIfReady() }
         restoreUnsentDrafts(from: unsent)
@@ -493,10 +473,6 @@ package final class AgentComposerStore: ComposerDraftOperations {
 
     package var hasPendingAttachments: Bool {
         hasPendingImages || staging?.activeBusyMedium != nil || !queuedFileSelections.isEmpty
-    }
-
-    package var hasPendingDroppedImages: Bool {
-        hasPendingImages
     }
 
     package var hasUnsentDraft: Bool {
@@ -658,7 +634,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
 
     package var isSendHeld: Bool {
         guard let sendHeldUntil else { return false }
-        return now() < sendHeldUntil
+        return ContinuousClock.now < sendHeldUntil
     }
 
     package func prefill(_ text: String, member: String?) {
@@ -775,7 +751,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
         imageAttachments = stashed.attachments
         recipient = stashed.recipient
         stashedDraft = nil
-        sendHeldUntil = now().advanced(by: Self.sendHoldAfterRestore)
+        sendHeldUntil = ContinuousClock.now.advanced(by: Self.sendHoldAfterRestore)
     }
 
     private func leavePrefill() {
@@ -836,12 +812,6 @@ package final class AgentComposerStore: ComposerDraftOperations {
     private static func pathInsertion(_ path: String, after text: String) -> String {
         guard let last = text.last, !last.isWhitespace else { return "\(path) " }
         return " \(path) "
-    }
-
-    package func setDraftSelection(_ range: NSRange) {
-        let clamped = Self.clamped(range, to: draft)
-        guard draftSelection != clamped else { return }
-        draftSelection = clamped
     }
 
     /// Typing and selection changes from the Composer text view. Unlike
@@ -1626,15 +1596,15 @@ package final class AgentComposerStore: ComposerDraftOperations {
     private func promptWaitingOutLaunch(
         _ params: AgentPromptParams
     ) async throws -> Agent {
-        let deadline = ContinuousClock.now + agentNotReadyRetryBudget
+        let deadline = ContinuousClock.now + Self.defaultAgentNotReadyRetryBudget
         while true {
             do {
                 return try await prompt(params)
             } catch let error where Self.isAgentNotReady(error) {
-                guard ContinuousClock.now + agentNotReadyRetryDelay < deadline else {
+                guard ContinuousClock.now + Self.defaultAgentNotReadyRetryDelay < deadline else {
                     throw error
                 }
-                try await Task.sleep(for: agentNotReadyRetryDelay)
+                try await Task.sleep(for: Self.defaultAgentNotReadyRetryDelay)
             }
         }
     }
@@ -1711,7 +1681,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
             // working-to-done pair can therefore arrive as Done alone.
             return .done
         }
-        return message.agentWasWorkingAtSend ? .agentBusy : .acknowledged
+        return .acknowledged
     }
 
     private static let missingAttachMessage =

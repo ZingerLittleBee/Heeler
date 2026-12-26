@@ -21,16 +21,6 @@ package final class FakeRexTicketBook: @unchecked Sendable {
         package let block: String
         /// The control client that asked: each client has its own stream of a block.
         package let client: String?
-
-        package init(
-            session: String,
-            block: String,
-            client: String?
-        ) {
-            self.session = session
-            self.block = block
-            self.client = client
-        }
     }
 
     private struct Issued {
@@ -479,13 +469,11 @@ package final class FakeRexTerminalReads: @unchecked Sendable {
     private let lock = NSLock()
     private var redraw: Data
     private var title: String
-    private var wraparound: Bool
     private var calls: [String] = []
 
-    package init(redraw: String, title: String = "shell", wraparound: Bool = true) {
+    package init(redraw: String, title: String = "shell") {
         self.redraw = Data(redraw.utf8)
         self.title = title
-        self.wraparound = wraparound
     }
 
     /// The short names of the reads made, in order.
@@ -511,7 +499,7 @@ package final class FakeRexTerminalReads: @unchecked Sendable {
             case "modes":
                 return .result([
                     "screen": "primary",
-                    "modes": [["name": "wraparound", "number": 7, "ansi": false, "set": .bool(wraparound)]],
+                    "modes": [["name": "wraparound", "number": 7, "ansi": false, "set": true]],
                 ])
             case "title":
                 return .result(["title": .string(title)])

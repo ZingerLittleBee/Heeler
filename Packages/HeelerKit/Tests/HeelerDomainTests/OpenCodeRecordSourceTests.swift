@@ -116,7 +116,7 @@ struct OpenCodeRecordSourceTests {
     ) -> OpenCodeQueryResponse {
         .records(
             OpenCodeRecords(
-                sqliteVersion: "3.51.0", eventSeq: eventSeq, sessionLine: sessionLine,
+                eventSeq: eventSeq, sessionLine: sessionLine,
                 inboxLine: sessionLine == nil ? nil : inboxLine, rows: rows, firstSeq: firstSeq,
                 windowCount: windowCount, overflow: overflow, ignoredLines: 0))
     }

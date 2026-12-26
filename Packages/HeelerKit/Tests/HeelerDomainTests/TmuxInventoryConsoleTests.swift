@@ -120,7 +120,6 @@ struct TmuxInventoryConsoleTests {
         #expect(store.agents.count == 1)
         #expect(agent.agent.paneID == "%11")
         #expect(agent.agent.kind == "claude")
-        // Its status is read by a later change.
         #expect(agent.agent.status == .unknown)
         #expect(agent.workspaceLabel == "api")
         #expect(agent.tabLabel == "server")
@@ -165,7 +164,7 @@ struct TmuxInventoryConsoleTests {
         let store = try await launch(on: InMemoryUserDefaults(), over: tmux, awaitingInventory: false)
 
         try await waitUntil("the server's answer") {
-            store.tmuxServer(on: host.id) != nil && store.hostStatuses[host.id] == .connected
+            store.tmuxProjection(on: host.id)?.server != nil && store.hostStatuses[host.id] == .connected
         }
         #expect(store.hostStatuses[host.id] == .connected)
         // The loop that could not start is tried again with the next ask.
@@ -455,7 +454,7 @@ struct TmuxInventoryConsoleTests {
         await tmux.startServer(instance: next, panes: [.make(command: "zsh", arguments: ["-zsh"])])
         try await waitUntil("the new server's panes") { panes(store) == ["%0"] }
         #expect(store.agents.isEmpty)
-        #expect(store.tmuxServer(on: host.id)?.instance == next)
+        #expect(store.tmuxProjection(on: host.id)?.server?.instance == next)
         store.setHosts([])
     }
 

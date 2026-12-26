@@ -636,11 +636,6 @@ package struct HostHelperHealth: Sendable, Equatable {
         package var pid: Int?
         /// Whether two reads over ten seconds apart found one run. Nil until asked.
         package var staysRunning: Bool?
-
-        package init(pid: Int? = nil, staysRunning: Bool? = nil) {
-            self.pid = pid
-            self.staysRunning = staysRunning
-        }
     }
 
     package static let launchdNotFound = "not-found"
@@ -751,11 +746,6 @@ package struct HostHelperProbe: Sendable, Equatable {
         package var path: String
         /// Whether Heeler's extension is in it.
         package var installed: Bool
-
-        package init(path: String, installed: Bool) {
-            self.path = path
-            self.installed = installed
-        }
     }
 
     package struct Unreadable: Error, Equatable {}
@@ -1000,15 +990,13 @@ package enum HostHelperUnit {
 package struct HostHelperFastInstallHeader: Codable, Sendable, Equatable {
     package var nonce: String
     package var bundledVersion: String
-    package var hintNodePath: String?
     package var tmuxSocketName: String?
     package var tmuxPathsJSON: String?
     package var rexSocketJSON: String?
 
-    package init(nonce: String, bundledVersion: String, hintNodePath: String? = nil, tmuxSocketName: String? = nil, tmuxPathsJSON: String? = nil, rexSocketJSON: String? = nil) {
+    package init(nonce: String, bundledVersion: String, tmuxSocketName: String? = nil, tmuxPathsJSON: String? = nil, rexSocketJSON: String? = nil) {
         self.nonce = nonce
         self.bundledVersion = bundledVersion
-        self.hintNodePath = hintNodePath
         self.tmuxSocketName = tmuxSocketName
         self.tmuxPathsJSON = tmuxPathsJSON
         self.rexSocketJSON = rexSocketJSON
@@ -1016,11 +1004,6 @@ package struct HostHelperFastInstallHeader: Codable, Sendable, Equatable {
 }
 
 package struct HostHelperBinaryScript: Sendable, Equatable {
-    package enum Step: Sendable, Equatable {
-        case fastInstall
-    }
-
-    package let step: Step
     package let nonce: String
     package let command: String
 
@@ -1053,7 +1036,7 @@ package struct HostHelperBinaryScript: Sendable, Equatable {
             "printf '%s end\\n' \(qNonce)",
             "exit \"$__h_status\"",
         ]
-        return HostHelperBinaryScript(step: .fastInstall, nonce: nonce, command: lines.joined(separator: "\n"))
+        return HostHelperBinaryScript(nonce: nonce, command: lines.joined(separator: "\n"))
     }
 
     package static func fastInstallInput(header: HostHelperFastInstallHeader, compressedArchive: Data) throws -> Data {
@@ -1593,10 +1576,4 @@ const rawIn = fs.readFileSync(0);
   process.exit(1);
 });
 """###
-
-    package init(step: Step, nonce: String, command: String) {
-        self.step = step
-        self.nonce = nonce
-        self.command = command
-    }
 }

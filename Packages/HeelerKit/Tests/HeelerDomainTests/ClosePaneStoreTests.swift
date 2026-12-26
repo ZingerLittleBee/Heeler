@@ -27,16 +27,6 @@ struct ClosePaneStoreTests {
         #expect(store.state == .idle)
     }
 
-    @Test func confirmClosesAndReportsSuccess() async {
-        let recorder = CloseRecorder()
-        let store = ClosePaneStore(paneTitle: "Fix the bug") { try recorder.record() }
-
-        await store.confirmClose()
-
-        #expect(store.state == .closed)
-        #expect(recorder.calls == 1)
-    }
-
     @Test func rapidDoubleTapClosesOnce() async throws {
         // Two confirms landing before the first RPC returns must fire
         // pane.close once: the in-flight guard flips synchronously, so the

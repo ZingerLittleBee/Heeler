@@ -200,14 +200,13 @@ package actor HostRouteLeases {
         _ connection: Connection,
         route: Int,
         for host: HostMachine.Connection,
-        lifetime: Duration = HostRouteLeases.moveGrace,
         close: @escaping @Sendable (Connection) async -> Void
     ) {
         discardStashedConnection(for: host)
         let id = UUID()
         let closeErased: @Sendable () async -> Void = { await close(connection) }
         let expiration = Task { [weak self] in
-            do { try await Task.sleep(for: lifetime) } catch { return }
+            do { try await Task.sleep(for: Self.moveGrace) } catch { return }
             await self?.expireStashedConnection(id: id, for: host)
         }
         stashedConnections[host] = StashedConnection(

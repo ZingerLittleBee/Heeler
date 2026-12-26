@@ -131,7 +131,6 @@ struct TmuxOrganizationTests {
         #expect(snapshot.panes.map(\.agent) == ["codex", nil, nil, nil, "claude"])
         #expect(snapshot.agents.map(\.paneID) == ["%0", "%4"])
         #expect(snapshot.agents.map(\.agent) == ["codex", "claude"])
-        // A status is read by a later change; until then every Agent reads Unknown.
         #expect(snapshot.agents.map(\.agentStatus) == [.unknown, .unknown])
         #expect(snapshot.agents.first?.foregroundCwd == "/srv/app")
         #expect(snapshot.agents.first?.terminalTitleStripped == AgentNotificationIdentity.kindLabel("codex"))

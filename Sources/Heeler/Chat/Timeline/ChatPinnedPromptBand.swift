@@ -11,7 +11,6 @@ struct ChatPinnedPrompt: Equatable {
         case slash(String)
     }
 
-    let rowID: ChatRowID
     let line: Content
     let full: Content
     let accessibilityLabel: String
@@ -25,7 +24,7 @@ struct ChatPinnedPrompt: Equatable {
         case .user(let message):
             if let command = message.queuedShellCommand {
                 self.init(
-                    rowID: row.id, shellPrefix: "!", command: command,
+                    shellPrefix: "!", command: command,
                     accessibilityLabel: String(localized: "You: \("! \(command)")"),
                     copyText: row.copyText)
                 return
@@ -46,14 +45,14 @@ struct ChatPinnedPrompt: Equatable {
                 return nil
             }
             self.init(
-                rowID: row.id, line: line, full: full,
+                line: line, full: full,
                 accessibilityLabel: message.accessibilityLabel(marked: marked),
                 copyText: row.copyText)
         case .pending(let echo):
             if ChatRow.isShellCommand(echo.text) {
                 let command = String(echo.text.dropFirst()).trimmingCharacters(in: .whitespaces)
                 self.init(
-                    rowID: row.id, shellPrefix: "!", command: command,
+                    shellPrefix: "!", command: command,
                     accessibilityLabel: String(localized: "You: \("! \(command)")"),
                     copyText: row.copyText)
                 return
@@ -61,7 +60,6 @@ struct ChatPinnedPrompt: Equatable {
             let collapsed = marked.singleLine(limit: Self.lineCharacterLimit)
             guard !collapsed.characters.isEmpty else { return nil }
             self.init(
-                rowID: row.id,
                 line: .message(command: nil, sender: nil, text: collapsed),
                 full: .message(command: nil, sender: nil, text: marked),
                 accessibilityLabel: String(localized: "You: \(String(marked.characters))"),
@@ -72,11 +70,11 @@ struct ChatPinnedPrompt: Equatable {
             switch notice.kind {
             case .shellCommand, .pythonCommand:
                 self.init(
-                    rowID: row.id, shellPrefix: notice.kind == .pythonCommand ? "$" : "!", command: notice.title,
+                    shellPrefix: notice.kind == .pythonCommand ? "$" : "!", command: notice.title,
                     accessibilityLabel: label, copyText: command)
             default:
                 self.init(
-                    rowID: row.id, line: .slash(command.singleLine(limit: Self.lineCharacterLimit)),
+                    line: .slash(command.singleLine(limit: Self.lineCharacterLimit)),
                     full: .slash(command), accessibilityLabel: label, copyText: command)
             }
         default:
@@ -84,16 +82,14 @@ struct ChatPinnedPrompt: Equatable {
         }
     }
 
-    private init(rowID: ChatRowID, shellPrefix: String, command: String, accessibilityLabel: String, copyText: String?) {
+    private init(shellPrefix: String, command: String, accessibilityLabel: String, copyText: String?) {
         self.init(
-            rowID: rowID,
             line: .shell(prefix: shellPrefix, command: command.singleLine(limit: Self.lineCharacterLimit)),
             full: .shell(prefix: shellPrefix, command: command),
             accessibilityLabel: accessibilityLabel, copyText: copyText)
     }
 
-    private init(rowID: ChatRowID, line: Content, full: Content, accessibilityLabel: String, copyText: String?) {
-        self.rowID = rowID
+    private init(line: Content, full: Content, accessibilityLabel: String, copyText: String?) {
         self.line = line
         self.full = full
         self.accessibilityLabel = accessibilityLabel

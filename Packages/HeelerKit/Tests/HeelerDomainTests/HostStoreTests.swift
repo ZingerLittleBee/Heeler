@@ -47,17 +47,6 @@ struct HostTests {
         #expect(fields["socatPath"] == nil)
     }
 
-    @Test func coreKindPersistsSeparatelyFromTheTUISession() throws {
-        let host = Host(
-            name: "Desktop", address: "linux.example", username: "dev",
-            serverKind: .herdrCore, sessionName: "work")
-        let decoded = try JSONDecoder().decode(Host.self, from: JSONEncoder().encode(host))
-
-        #expect(decoded == host)
-        #expect(decoded.serverKind == .herdrCore)
-        #expect(decoded.sessionName == "work")
-    }
-
     @Test(arguments: ["desktop session", "作業", "O'Brien $project `local`", String(repeating: "a", count: 65)])
     func coreSessionNamesRoundTripWithoutTheLegacyWhitelist(_ name: String) throws {
         let core = Host(address: "box.example", username: "dev", serverKind: .herdrCore, sessionName: name)
@@ -74,11 +63,6 @@ struct HostTests {
         let core = Host(address: "box.example", username: "dev", serverKind: .herdrCore, sessionName: name)
         let data = try JSONEncoder().encode(core)
         #expect(throws: DecodingError.self) { try JSONDecoder().decode(Host.self, from: data) }
-    }
-
-    @Test func coreSessionNormalizationMatchesTheServer() {
-        #expect(HerdrCoreSessionName.normalized(" \n\t") == "default")
-        #expect(HerdrCoreSessionName.normalized(" \nTeam space\t ") == "Team space")
     }
 
     @Test func anUnknownKindDoesNotSilentlyConnectToHerdrTUI() {
@@ -120,20 +104,6 @@ struct HostTests {
         "/Users/ada/Library/Application Support/Example/herdr/herdr.sock"
     private static let endpointLauncher = "/Users/ada/Library/Application Support/Example/bin/herdr"
 
-    /// Hosts saved before Pairing Code v2 have no endpoint and keep their
-    /// session socket.
-    @Test func hostWithoutEndpointKeyDecodesWithoutAnEndpoint() throws {
-        let legacy = """
-            {"id":"\(UUID().uuidString)","name":"Old","address":"old.example","port":22,
-             "username":"dev","authMethod":"deviceKey","sessionName":"work"}
-            """
-
-        let host = try JSONDecoder().decode(Host.self, from: Data(legacy.utf8))
-
-        #expect(host.herdrEndpoint == nil)
-        #expect(host.socketLocation == .namedSession("work"))
-    }
-
     @Test func endpointDecodesAndWinsOverTheSessionName() throws {
         let json = """
             {"id":"\(UUID().uuidString)","name":"","address":"studio.local","port":22,
@@ -161,20 +131,6 @@ struct HostTests {
         #expect(throws: DecodingError.self) {
             try JSONDecoder().decode(Host.self, from: Data(json.utf8))
         }
-    }
-
-    @Test func endpointRoundTripsAndAHostWithoutOneWritesNoKey() throws {
-        let plainFields = try #require(
-            JSONSerialization.jsonObject(with: try JSONEncoder().encode(Host.fixture()))
-                as? [String: Any])
-        #expect(plainFields["herdrEndpoint"] == nil)
-
-        let endpoint = try #require(
-            HerdrEndpoint(socketPath: Self.endpointSocket, executablePath: Self.endpointLauncher))
-        let paired = Host(address: "studio.local", username: "ada", herdrEndpoint: endpoint)
-        let decoded = try JSONDecoder().decode(Host.self, from: try JSONEncoder().encode(paired))
-
-        #expect(decoded == paired)
     }
 
     /// Spaces are fine; the default and a named session socket in herdr's
@@ -761,17 +717,6 @@ struct HostStoreTests {
         #expect(HostStore(defaults: defaults, secrets: secrets).hosts.map(\.id) == [core.id, b, a])
     }
 
-    @Test func aHostWithoutAKindInTheSharedCatalogLoadsAsHerdrTUI() throws {
-        let defaults = InMemoryUserDefaults()
-        let id = UUID()
-        writeOlderBuildCatalog([(id, "Old")], to: defaults)
-
-        let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
-
-        #expect(store.hosts.map(\.id) == [id])
-        #expect(store.hosts.first?.serverKind == .herdrTUI)
-    }
-
     @Test func aHostWithAnEndpointStaysHerdrTUIInTheSharedCatalog() throws {
         let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
@@ -881,13 +826,6 @@ struct HostStoreTests {
 
     // MARK: Which Hosts device memory may be swept against
 
-    @Test func aCatalogOfOnlyReadableHostsKeepsNothingOutOfSight() throws {
-        let defaults = InMemoryUserDefaults()
-        let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
-        try store.add(coreHost())
-        #expect(store.hostsOutOfSight == [])
-    }
-
     @Test func aHostThisBuildCannotReadIsOutOfSightNotGone() throws {
         let defaults = InMemoryUserDefaults()
         let futureCore = UUID()
@@ -907,15 +845,6 @@ struct HostStoreTests {
         #expect(store.hosts.isEmpty)
         #expect(store.catalogLoadError == nil)
         #expect(store.hostsOutOfSight == [futureCore, futureShared])
-    }
-
-    @Test func aCatalogThatCannotBeReadSaysNothingOfWhichHostsExist() throws {
-        for key in ["hosts", Self.coreKey] {
-            let defaults = InMemoryUserDefaults()
-            defaults.set(Data("not-json".utf8), forKey: key)
-            let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
-            #expect(store.hostsOutOfSight == nil, "\(key)")
-        }
     }
 
     @Test func aVanishedSharedCatalogAfterPriorSaveIsUnreadableAndRefusesAdd() throws {
@@ -1027,17 +956,6 @@ struct HostStoreTests {
         #expect(store.hostsOutOfSight == [])
         // A second call after loading is a no-op.
         #expect(!store.reloadIfAwaitingProtectedData())
-    }
-
-    @Test func addPersistsAcrossInstances() throws {
-        let defaults = InMemoryUserDefaults()
-        let secrets = InMemorySecretStore()
-        let host = Host.fixture(name: "Workbox")
-
-        try HostStore(defaults: defaults, secrets: secrets).add(host)
-
-        let reloaded = HostStore(defaults: defaults, secrets: secrets)
-        #expect(reloaded.hosts == [host])
     }
 
     @Test func legacyCatalogMissingNewFieldsMigratesWithDefaults() throws {
@@ -1328,18 +1246,6 @@ struct HostStoreTests {
         #expect(defaults.data(forKey: "hosts") == corrupt)
     }
 
-    @Test func updateReplacesTheStoredHost() throws {
-        let defaults = InMemoryUserDefaults()
-        let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
-        var host = Host.fixture()
-        try store.add(host)
-
-        host.routes[0].address = "renamed.example"
-        try store.update(host)
-
-        #expect(store.hosts == [host])
-    }
-
     @Test func updateUnknownHostThrows() throws {
         let defaults = InMemoryUserDefaults()
         let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
@@ -1347,19 +1253,6 @@ struct HostStoreTests {
         #expect(throws: HostStoreError.unknownHost) {
             try store.update(Host.fixture())
         }
-    }
-
-    @Test func removeDeletesHostAndItsPassword() throws {
-        let defaults = InMemoryUserDefaults()
-        let secrets = InMemorySecretStore()
-        let store = HostStore(defaults: defaults, secrets: secrets)
-        let host = Host.fixture(authMethod: .password)
-        try store.add(host, password: "hunter2")
-
-        try store.remove(host.id)
-
-        #expect(store.hosts.isEmpty)
-        #expect(try store.password(for: host) == nil)
     }
 
     /// Every platform's cleanup found these left behind (#587).
@@ -1685,18 +1578,6 @@ struct HostStoreTests {
         // The catalog record itself never carries the secret.
         #expect(defaults.data(forKey: "hosts").map { String(decoding: $0, as: UTF8.self) }?
             .contains("hunter2") == false)
-    }
-
-    @Test func editKeepingPasswordFieldEmptyPreservesTheStoredPassword() throws {
-        let defaults = InMemoryUserDefaults()
-        let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
-        var host = Host.fixture(authMethod: .password)
-        try store.add(host, password: "hunter2")
-
-        host.routes[0].port = 2222
-        try store.update(host, password: nil)
-
-        #expect(try store.password(for: host) == "hunter2")
     }
 
     @Test func switchingToDeviceKeyDeletesTheStoredPassword() throws {

@@ -31,8 +31,9 @@ struct AgentActivityContentBuilderTests {
             [.init(.workspace, bold: true), .init(.custom("branch"), fg: HexColor("#abc"))],
             [.init(.host, dim: true), .init(.backend)], [.init(.directory), .init(.path)],
         ])
-        let content = try #require(AgentActivityContentBuilder.make(
-            agents: [row], hostName: "Studio Mac", key: key, layout: layout))
+        let desire = try #require(AgentActivityContentBuilder.desire(
+            from: [row], hostName: "Studio Mac", layout: layout))
+        let content = try #require(AgentActivityContentBuilder.content(for: desire, key: key))
         let details = try opened(content)
         #expect(details.agents.first?.rows == [
             [.init(text: "Heeler", bold: true), .init(text: " · "), .init(text: "**literal**", fg: "#abc")],
@@ -179,9 +180,6 @@ struct AgentActivityContentBuilderTests {
         ]
 
         #expect(AgentActivityContentBuilder.desire(from: agents, hostName: "mbp") == nil)
-        #expect(
-            AgentActivityContentBuilder.make(agents: agents, hostName: "mbp", key: key) == nil)
-        #expect(AgentActivityContentBuilder.make(agents: [], hostName: "mbp", key: key) == nil)
     }
 
     @Test func carriesTheHerdrAgentNameAndOmitsItWhenUnnamed() throws {
@@ -205,7 +203,6 @@ struct AgentActivityContentBuilderTests {
                 from: [agent("w:p1", .working, workspace: workspace)], hostName: "mbp"))
 
         #expect(desire.agents.first?.workspace == String(repeating: "锁", count: 80))
-        #expect(desire.agents.first?.displayIdentity.hasSuffix(" · Claude") == true)
     }
 
     @Test func omitsEmptyTitlesAndFallsBackToUnknownKind() throws {
@@ -234,11 +231,11 @@ struct AgentActivityContentBuilderTests {
         let huge = String(repeating: cluster, count: 80)
         #expect(huge.count == 80)
 
-        let state = try #require(
-            AgentActivityContentBuilder.make(
-                agents: [agent("w:p1", .working, title: huge, name: "reviewer")],
-                hostName: "mbp",
-                key: key))
+        let desire = try #require(
+            AgentActivityContentBuilder.desire(
+                from: [agent("w:p1", .working, title: huge, name: "reviewer")],
+                hostName: "mbp"))
+        let state = try #require(AgentActivityContentBuilder.content(for: desire, key: key))
 
         #expect(state.counts == .init(working: 1, blocked: 0, done: 0))
         let envelope = try #require(state.envelope)
@@ -349,8 +346,9 @@ struct AgentActivityContentBuilderTests {
 
     @Test func sealedContentOpensToTheDesiredDetails() throws {
         let agents = [agent("wV:p1", .working, title: "task")]
-        let state = try #require(
-            AgentActivityContentBuilder.make(agents: agents, hostName: "mbp", key: key))
+        let desire = try #require(
+            AgentActivityContentBuilder.desire(from: agents, hostName: "mbp"))
+        let state = try #require(AgentActivityContentBuilder.content(for: desire, key: key))
 
         let details = try opened(state)
         #expect(details.hostName == "mbp")

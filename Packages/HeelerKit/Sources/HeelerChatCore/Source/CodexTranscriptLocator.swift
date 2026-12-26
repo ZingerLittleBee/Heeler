@@ -169,11 +169,6 @@ package struct CodexTranscriptLocator: Sendable {
 package struct CodexListedRollout: Hashable, Sendable {
     package let segment: CodexRolloutSegment
     package let modified: UInt32?
-
-    package init(segment: CodexRolloutSegment, modified: UInt32?) {
-        self.segment = segment
-        self.modified = modified
-    }
 }
 
 package extension CodexTranscriptLocator {
@@ -267,15 +262,5 @@ package struct CodexRolloutHead: Equatable, Sendable {
 
         let type: String
         let payload: Payload
-    }
-
-    package init(
-        threadID: String,
-        isRoot: Bool,
-        cwd: String?
-    ) {
-        self.threadID = threadID
-        self.isRoot = isRoot
-        self.cwd = cwd
     }
 }

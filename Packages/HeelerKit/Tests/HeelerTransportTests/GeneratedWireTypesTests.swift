@@ -44,15 +44,6 @@ import HeelerExtensionCore
         _ = try roundTrip(PongResponse.self, #"{"type":"pong","version":"0.7.5","protocol":17,"capabilities":{"live_handoff":true,"detached_server_daemon":true}}"#)
     }
 
-    @Test func pongResponseRoundTripsProtocolTwentyShape() throws {
-        let pong = try roundTrip(
-            PongResponse.self,
-            #"{"type":"pong","version":"0.8.2","protocol":20,"capabilities":{"live_handoff":true,"detached_server_daemon":true}}"#)
-
-        #expect(pong.version == "0.8.2")
-        #expect(pong.protocolVersion == 20)
-    }
-
     // Synthetic schema fixtures, not live 0.9.0 captures. Keep admission
     // coverage ungated so it runs without disposable SSH credentials.
     @Test func protocolFloorRejectsOlderHosts() throws {
@@ -211,15 +202,6 @@ import HeelerExtensionCore
         _ = try roundTrip(
             PaneProcessInfoResponse.self,
             #"{"type":"pane_process_info","process_info":{"foreground_processes":[{"name":"zsh","pid":1}],"pane_id":"w1:p1"}}"#)
-    }
-
-    @Test func agentExplainResponseCarriesFreeFormJSON() throws {
-        // The schema leaves `explain` untyped (`true`); trimmed live capture.
-        let json = #"{"type":"agent_explain","explain":{"agent":"codex","evaluated_rules":[{"id":"osc_title_blocked","matched":false,"priority":1100}]}}"#
-
-        let response = try roundTrip(AgentExplainResponse.self, json)
-
-        #expect(response.explain["agent"]?.stringValue == "codex")
     }
 
     @Test func subscriptionStartedAckDecodes() throws {

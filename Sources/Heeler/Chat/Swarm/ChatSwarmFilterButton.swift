@@ -3,7 +3,6 @@ import HeelerDomain
 import SwiftUI
 
 struct ChatSwarmFilterButton: View {
-    let swarm: ChatSwarmModel
     let panel: ChatSwarmPanelState
     @State private var isOpen = false
 

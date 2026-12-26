@@ -2,13 +2,9 @@ import Foundation
 import Testing
 
 import HeelerCore
-import HeelerChatCore
-import HeelerTransport
 import HeelerDomain
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
-import HeelerTransportTestSupport
-import HeelerDomainTestSupport
 
 @MainActor
 @Suite("Lazy terminal connection pool")
@@ -338,14 +334,14 @@ struct TerminalConnectionPoolTests {
         let probe = PoolSessionProbe()
         let host = UUID()
         let owner = UUID()
-        let presentation = PoolPresentationProbe()
+        var isPresented = true
         if withAgentSlot {
             try await budget.admit(key: .init(hostID: host, terminalID: "agent"), ownerID: UUID(),
                                    isVisible: { true }, onEvict: {})
         }
         let first = try await pool.select(
             hostID: host, identity: identity("one"), ownerID: owner, generation: 1,
-            isPresented: { presentation.isPresented }, runTerminal: runner(probe))
+            isPresented: { isPresented }, runTerminal: runner(probe))
         first.store.viewDidResize(cols: 80, rows: 24)
         try #require(await eventually { await probe.requests.count == 1 })
         for id in withAgentSlot ? ["two"] : ["two", "three"] {
@@ -354,7 +350,7 @@ struct TerminalConnectionPoolTests {
         }
         // SwiftUI has selected the next destination, but has not delivered
         // the previous view's onDisappear/release callback yet.
-        presentation.isPresented = false
+        isPresented = false
         let next = try await pool.select(hostID: host, identity: identity("next"), ownerID: owner,
                                          generation: 1, runTerminal: runner(probe))
         #expect(pool.entries[.init(hostID: host, identity: identity("one"))] == nil)
@@ -493,9 +489,4 @@ private actor PoolSessionProbe {
         guard !ended.contains(terminalID) else { return }
         ended.append(terminalID)
     }
-}
-
-@MainActor
-private final class PoolPresentationProbe {
-    var isPresented = true
 }

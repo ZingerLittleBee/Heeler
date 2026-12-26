@@ -360,25 +360,6 @@ struct HerdrCorePiSessionBinderTests {
         #expect(evidence == .unavailable(.extensionNotLoaded(.pi, turnedOff: false)))
     }
 
-    @Test(arguments: [ChatProgram.pi, .omp])
-    func herdrVariablesAreNeitherAskedForNorBelieved(_ program: ChatProgram) async throws {
-        let run = try PiRun(version: "1.4.0")
-        let rig = Rig()
-        await rig.table.add(
-            .init(
-                pid: run.process.pid, name: program.rawValue, start: run.process.start,
-                environment: run.process.environment.merging([
-                    "HOME": "/home/agent", "HERDR_ENV": "1", "HERDR_PANE_ID": "w1:1",
-                    "HERDR_AGENT_SESSION": Self.otherSession,
-                ]) { $1 }))
-
-        let evidence = try await rig.binder(program).check(try run.record())
-
-        #expect(evidence == .unavailable(.cannotTellSession(program)))
-        let request = try #require(await rig.table.requests.first)
-        #expect(!(request.valuesOf + request.namesOf + request.namesWithPrefix).contains { $0.hasPrefix("HERDR") })
-    }
-
     @Test func itAsksForTheVariablesItNamesAndNoOthers() async throws {
         let run = try PiRun(version: "1.4.0")
         let rig = Rig()

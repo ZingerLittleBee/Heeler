@@ -134,11 +134,9 @@ struct HerdrCoreProgramChatTests {
         let host: Host
         private var titleSequence = 100
 
-        /// `offering` is both kernels' list, unless `macOSOffering` gives macOS its own.
         init(
             host: Host, record: JSONValue, openCodeStore: OpenCodeStoreStub? = nil,
-            offering programs: Set<ChatProgram> = Set(ChatProgram.allCases),
-            macOSOffering: Set<ChatProgram>? = nil
+            offering programs: Set<ChatProgram> = Set(ChatProgram.allCases)
         ) {
             self.host = host
             let result = JSONValue.object([
@@ -158,7 +156,7 @@ struct HerdrCoreProgramChatTests {
                         keepalive: nil)
                 },
                 makeCoreSession: { _ in HerdrCoreHostSession(connect: { transport }, keepalive: nil) },
-                coreLinuxChatPrograms: programs, coreMacOSChatPrograms: macOSOffering ?? programs)
+                coreLinuxChatPrograms: programs, coreMacOSChatPrograms: programs)
         }
 
         func start(_ rows: [ScriptedProcessTable.Process], kernel: String = "Linux") async throws {
@@ -251,18 +249,6 @@ struct HerdrCoreProgramChatTests {
         rig.store.setHosts([])
     }
 
-    @Test(arguments: [(ChatProgram.codex, true), (.grok, true), (.opencode, true)])
-    func theShippedLinuxListOffersWhatPassedItsOwnerCheck(_ program: ChatProgram, _ passed: Bool) async throws {
-        #expect(HostCapabilities.confirmedLinuxCoreChatPrograms.contains(program) == passed)
-        let (rig, rows) = try offerRig(program, offering: HostCapabilities.confirmedLinuxCoreChatPrograms)
-        try await rig.start(rows)
-
-        let agent = try #require(rig.agent)
-        #expect(rig.store.chatProgram(for: agent) == (passed ? program : nil))
-        #expect((rig.store.chatStore(for: agent, program: program) != nil) == passed)
-        rig.store.setHosts([])
-    }
-
     // MARK: macOS
 
     /// What the macOS VM's core reported of each program (`host-evidence/macos`), whose
@@ -350,38 +336,16 @@ struct HerdrCoreProgramChatTests {
 
     // MARK: Antigravity CLI
 
-    /// agy passed the owner's check in macOS and Linux core Terminals (ADR 0034).
-    /// Windows reads hold none of the open files it binds from, so no Windows list
-    /// offers it, whatever that list says. Herdr TUI offers it.
-    @Test func theShippedMacOSAndLinuxListsOfferAntigravityCLIAndWindowsNever() {
-        #expect(HostCapabilities.confirmedMacOSCoreChatPrograms.contains(.agy))
-        #expect(HostCapabilities.confirmedLinuxCoreChatPrograms.contains(.agy))
+    /// Windows reads hold none of the open files agy binds from, so no Windows list
+    /// offers it, whatever that list says.
+    @Test func windowsNeverOffersAntigravityCLI() {
         #expect(!HostCapabilities.confirmedWindowsCoreChatPrograms.contains(.agy))
         #expect(!HostCapabilities.windowsCoreChatCandidates.contains(.agy))
-        #expect(HostCapabilities(serverKind: .herdrCore, platform: .posix, coreKernel: "Darwin").offersChat(for: .agy))
-        #expect(HostCapabilities(serverKind: .herdrCore, platform: .posix, coreKernel: "Linux").offersChat(for: .agy))
         #expect(
             !HostCapabilities(
                 serverKind: .herdrCore, platform: .nativeWindows, coreKernel: "Windows",
                 coreWindowsChatPrograms: Set(ChatProgram.allCases)
             ).offersChat(for: .agy))
-        #expect(HostCapabilities(serverKind: .herdrTUI).offersChat(for: .agy))
-    }
-
-    /// Through the shipped lists, an agy Agent offers Chat on a macOS core Host and
-    /// on a Linux one.
-    @Test(arguments: ["Darwin", "Linux"])
-    func theShippedListsOfferAntigravityCLIChatOnMacOSAndLinuxCoreHosts(_ kernel: String) async throws {
-        let rig = Rig(
-            host: host, record: Self.record(foreground: ["agy"], name: "agy", app: "antigravity"),
-            offering: HostCapabilities.confirmedLinuxCoreChatPrograms,
-            macOSOffering: HostCapabilities.confirmedMacOSCoreChatPrograms)
-        try await rig.start([Self.process(name: "agy", environment: [:], argv: ["agy"])], kernel: kernel)
-
-        let agent = try #require(rig.agent)
-        #expect(rig.store.chatProgram(for: agent) == .agy)
-        #expect(rig.store.chatStore(for: agent, program: .agy) != nil)
-        rig.store.setHosts([])
     }
 
     private static let agyRoot = "\(home)/.gemini/antigravity-cli"

@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 /// Which window holds a Host's one terminal channel when several windows
 /// show that Host's Agents (ADR 0011, ADR 0015).

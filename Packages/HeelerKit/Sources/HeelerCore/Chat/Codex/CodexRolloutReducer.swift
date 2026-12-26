@@ -57,19 +57,15 @@ package struct CodexSegment: Equatable, Sendable {
     }
 }
 
-/// A projection plus what tests and pending-echo matching need beyond the
-/// shared transcript.
+/// A projection plus what tests need beyond the shared transcript.
 package struct CodexProjection: Equatable, Sendable {
     package var transcript: ChatTranscript
     package var turns: [CodexTurnSummary]
-    /// The live rollout's prompts and compactions, in transcript order.
-    package var echoCandidates: [CodexEchoCandidate]
     package var ordinals: CodexOrdinalDiagnostics
 
-    package init(transcript: ChatTranscript, turns: [CodexTurnSummary], echoCandidates: [CodexEchoCandidate], ordinals: CodexOrdinalDiagnostics) {
+    package init(transcript: ChatTranscript, turns: [CodexTurnSummary], ordinals: CodexOrdinalDiagnostics) {
         self.transcript = transcript
         self.turns = turns
-        self.echoCandidates = echoCandidates
         self.ordinals = ordinals
     }
 }
@@ -139,10 +135,6 @@ package struct CodexRolloutReducer: ChatTranscriptReducer {
         }
         return nil
     }
-
-    /// The live rollout's `history_base`, set when it continues a reverted
-    /// history.
-    package var historyBase: CodexHistoryBase? { meta?.historyBase }
 
     /// The base the lineage needs next: the oldest loaded segment's base,
     /// until the chain ends or a base cannot be read.
@@ -229,7 +221,7 @@ package struct CodexRolloutReducer: ChatTranscriptReducer {
         transcript.effort = timeline.effort
         transcript.artifacts = ChatArtifactMerger.merge(transcript: output.artifacts, earlier: [], directory: [])
         return CodexProjection(
-            transcript: transcript, turns: output.turns, echoCandidates: output.echoCandidates, ordinals: built.ordinals)
+            transcript: transcript, turns: output.turns, ordinals: built.ordinals)
     }
 
     // MARK: Lines

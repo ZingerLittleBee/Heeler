@@ -17,7 +17,6 @@ import HeelerExtensionCore
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct HerdrCoreOpenCodeEditTests {
-    private static let directory = "/home/dev/.config/opencode"
     private static let folder = "/home/dev/.config/opencode/heeler-opencode"
     private static let tuiConfig = "/home/dev/.config/opencode/tui.json"
     private static let tuiConfigC = "/home/dev/.config/opencode/tui.jsonc"

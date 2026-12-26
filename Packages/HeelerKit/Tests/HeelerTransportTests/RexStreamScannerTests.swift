@@ -137,13 +137,6 @@ struct RexStreamScannerTests {
         #expect(scanner.skippedSnapshotBytes == fed)
     }
 
-    @Test func aForeignNoncePassesThroughAsProgramBytes() {
-        let (items, _) = Self.scan([
-            FakeRexStream.resize(columns: 80, rows: 24, nonce: Self.nonce), Self.foreign,
-        ])
-        #expect(items.last == .program(Self.foreign))
-    }
-
     /// A chunk that ends partway into what may be an own message holds those
     /// bytes back; the next chunk decides what they were.
     @Test func aPartialSequenceIsHeldBack() {
@@ -186,16 +179,6 @@ struct RexStreamScannerTests {
         #expect(scanner.droppedMessageCount == 1)
         #expect(scanner.scan(filler + Data([Self.esc])) == [])
         #expect(scanner.scan(Data("\\after".utf8)) == [.program(Data("after".utf8))])
-    }
-
-    @Test func theFirstMessageMayEndTheSameChunkAsTheSnapshot() {
-        var scanner = RexStreamScanner(nonce: Self.nonce)
-        let items = scanner.scan(
-            FakeRexStream.snapshot(byteCount: 64) + FakeRexStream.resize(columns: 80, rows: 24, nonce: Self.nonce)
-                + Data("x".utf8))
-        #expect(items.count == 2)
-        #expect(items.last == .program(Data("x".utf8)))
-        #expect(scanner.skippedSnapshotBytes == 64)
     }
 
     @Test func messagesReadTheirFields() {

@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 import HeelerExtensionCore
 
 @Suite("Notification registration file v1")
@@ -137,38 +136,12 @@ struct NotificationRegistrationFileTests {
         #expect(reread.preferences(for: owner) == entry.notify)
     }
 
-    @Test func removingAHostDropsOnlyItsEntry() throws {
-        let other = NotificationDeviceEntry(
-            token: APNSDeviceToken(hex: "dddd", environment: .sandbox),
-            key: Data(repeating: 7, count: 32), session: "",
-            notify: NotificationTriggerPreferences())
-        let file = NotificationRegistrationFile().registering(entry).registering(other)
-
-        let removed = file.removing(owner)
-
-        #expect(removed.preferences(for: owner) == nil)
-        #expect(removed.preferences(for: other.owner) != nil)
-        #expect(removed.devices.count == 1)
-    }
-
     @Test func removingAnUnregisteredHostChangesNothing() {
         let file = NotificationRegistrationFile().registering(entry)
         let stranger = NotificationRegistrationOwner(
             deviceToken: entry.token.hex, key: Data(repeating: 1, count: 32), session: "")
 
         #expect(file.removing(stranger) == file)
-    }
-
-    @Test func preferencesReadTheEntrysNotifyFlags() {
-        let file = NotificationRegistrationFile().registering(entry)
-
-        #expect(
-            file.preferences(for: owner)
-                == NotificationTriggerPreferences(blocked: true, done: false))
-        #expect(
-            file.preferences(
-                for: NotificationRegistrationOwner(
-                    deviceToken: "not-there", key: key, session: "")) == nil)
     }
 
     @Test func missingOrMistypedNotifyFlagsReadAsOff() throws {

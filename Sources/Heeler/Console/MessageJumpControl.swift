@@ -104,8 +104,6 @@ struct MessageJumpControlAvailability: Equatable, Sendable {
     /// runs out its step budget.
     var isVisible: Bool { showsOlder || showsNewer }
 
-    static let hidden = Self(showsOlder: false, showsNewer: false, isEnabled: false)
-
     static func evaluate(
         isAlternateScreen: Bool,
         canScrollRemoteContent: Bool,
@@ -138,25 +136,6 @@ enum MessageJumpPlacement {
         return terminalHeight * TerminalKeyboardTapTarget.alternateScreenBottomFraction
     }
 
-    /// Height left above the protected bottom band.
-    static func availableHeight(terminalHeight: CGFloat) -> CGFloat {
-        max(0, terminalHeight - bottomInset(terminalHeight: terminalHeight))
-    }
-
-    /// Whether a control of `controlHeight` whose bottom sits `bottomInset`
-    /// above the terminal bottom stays entirely above the keyboard band.
-    static func sitsAboveBottomBand(
-        terminalHeight: CGFloat,
-        controlHeight: CGFloat,
-        bottomInset: CGFloat
-    ) -> Bool {
-        guard terminalHeight > 0, controlHeight >= 0 else { return false }
-        let bandTop = terminalHeight - Self.bottomInset(terminalHeight: terminalHeight)
-        let controlBottom = terminalHeight - bottomInset
-        let controlTop = controlBottom - controlHeight
-        return controlBottom <= bandTop + .ulpOfOne && controlTop >= 0
-    }
-
     /// How far the chrome can slide along the edge: from the terminal's top
     /// down to the lowest position that still clears the keyboard band.
     static func edgeTravel(
@@ -167,15 +146,14 @@ enum MessageJumpPlacement {
     }
 
     /// Frame for the chrome inside `terminalSize`, or `nil` when it cannot
-    /// fit entirely above the keyboard band or within the trailing edge.
+    /// fit entirely above the keyboard band.
     /// Callers hide the chrome on `nil` rather than letting it overlap.
     /// `edgeFraction` slides it along the edge: 0 at the top, 1 as low as the
-    /// band allows (``EdgeDockSettings``). `trailingPadding` defaults to
-    /// zero: the chrome is a tab docked flush against the trailing edge.
+    /// band allows (``EdgeDockSettings``). The chrome is a tab docked flush
+    /// against the trailing edge.
     static func frame(
         terminalSize: CGSize,
         chromeSize: CGSize,
-        trailingPadding: CGFloat = 0,
         minimumBottomInset: CGFloat = 0,
         edgeFraction: CGFloat = 1
     ) -> CGRect? {
@@ -183,19 +161,8 @@ enum MessageJumpPlacement {
         guard chromeSize.width > 0, chromeSize.height > 0 else { return nil }
 
         let inset = max(bottomInset(terminalHeight: terminalSize.height), minimumBottomInset)
-        guard sitsAboveBottomBand(
-            terminalHeight: terminalSize.height,
-            controlHeight: chromeSize.height,
-            bottomInset: inset)
-        else {
-            return nil
-        }
-
-        let maxWidth = max(0, terminalSize.width - trailingPadding)
-        let width = min(chromeSize.width, maxWidth)
-        guard width > 0 else { return nil }
-        let x = terminalSize.width - width - trailingPadding
-        guard x >= 0 else { return nil }
+        let width = min(chromeSize.width, terminalSize.width)
+        let x = terminalSize.width - width
         let lowest = terminalSize.height - inset - chromeSize.height
         guard lowest >= 0 else { return nil }
         let y = lowest * EdgeDockSettings.clamped(edgeFraction)
@@ -238,12 +205,9 @@ final class AgentMessageJumpWiring {
     let messageIndex: AttachUserMessageIndex
     let controller: TerminalMessageJumpController
 
-    @ObservationIgnored private(set) var lastViewportFrame: String?
     private(set) var liveGeneration = SessionGeneration(value: 0)
-    private(set) var isJumpRunning = false
     private(set) var runningDirection: TerminalMessageJumpController.Direction?
     private(set) var reach = MessageJumpReach()
-    @ObservationIgnored private(set) var jumpInvocationCount = 0
 
     @ObservationIgnored private var nextGeneration: UInt64 = 0
     @ObservationIgnored private var jumpEpoch: UInt64 = 0
@@ -285,7 +249,6 @@ final class AgentMessageJumpWiring {
 
     /// Feeds the jump controller from `TerminalScreenView.onViewportTextChanged`.
     func deliverViewportText(_ text: String) {
-        lastViewportFrame = text
         controller.frameDidChange(text)
     }
 
@@ -312,7 +275,6 @@ final class AgentMessageJumpWiring {
             defer {
                 if epoch == self.jumpEpoch {
                     self.jumpTask = nil
-                    self.isJumpRunning = false
                     self.runningDirection = nil
                     self.scrollControl.setJumpActive(false)
                 }
@@ -320,8 +282,6 @@ final class AgentMessageJumpWiring {
             guard !Task.isCancelled, self.isLive(session), epoch == self.jumpEpoch else {
                 return
             }
-            self.jumpInvocationCount &+= 1
-            self.isJumpRunning = true
             self.runningDirection = direction
             self.scrollControl.setJumpActive(true)
             await body(session)
@@ -399,13 +359,11 @@ final class AgentMessageJumpWiring {
         jumpEpoch &+= 1
         nextGeneration &+= 1
         liveGeneration = SessionGeneration(value: nextGeneration)
-        isJumpRunning = false
         runningDirection = nil
         scrollControl.setJumpActive(false)
         reach = MessageJumpReach()
         controller.cancel()
         messageIndex.reset()
-        lastViewportFrame = nil
     }
 }
 

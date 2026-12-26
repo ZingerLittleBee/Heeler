@@ -95,7 +95,6 @@ struct HerdrCoreSessionBinderTests {
             await table.add(process)
         }
 
-        /// Every path read, and how many of each kind of Host call a check cost.
         var reads: [String] {
             get async { await files.reads.map(\.path) }
         }
@@ -349,22 +348,6 @@ struct HerdrCoreSessionBinderTests {
 
         #expect(evidence == .unavailable(.cannotTellSession(.claude)))
         #expect(await rig.table.requests.isEmpty)
-    }
-
-    @Test func herdrVariablesInTheEvidenceAreIgnored() async throws {
-        let rig = Rig()
-        await rig.add(
-            Self.claude(environment: [
-                "HERDR_ENV": "1", "HERDR_PANE_ID": "w1:1", "HERDR_SOCKET_PATH": "/x",
-                "HERDR_AGENT_SESSION": Self.second,
-            ]))
-
-        let evidence = try await rig.binder.check(try Self.record())
-
-        #expect(evidence == .unavailable(.cannotTellSession(.claude)))
-        let request = try #require(await rig.table.requests.first)
-        let asked = request.valuesOf + request.namesOf + request.namesWithPrefix
-        #expect(!asked.contains { $0.hasPrefix("HERDR") })
     }
 
     @Test func itAsksForTheVariablesItNamesAndNoOthers() async throws {

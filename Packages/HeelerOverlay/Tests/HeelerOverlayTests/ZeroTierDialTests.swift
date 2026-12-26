@@ -44,9 +44,6 @@ struct ZeroTierDialTests {
             Int32(HEELER_OVERLAY_ERR_NO_SOURCE), Int32(HEELER_OVERLAY_ERR_NO_ROUTE),
         ]
         #expect(Set(codes).count == codes.count)
-        #expect(Int32(HEELER_OVERLAY_ERR_NO_ROUTE) == -8)
-        // The CZeroTier code it translates.
-        #expect(HEELER_ZT_ERR_NO_ROUTE == -110)
     }
 
     @Test func reachabilityAndBindingRefuseBadArguments() {

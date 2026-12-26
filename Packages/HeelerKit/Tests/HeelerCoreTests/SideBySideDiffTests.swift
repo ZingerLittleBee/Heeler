@@ -1,4 +1,3 @@
-import Foundation
 import Testing
 
 @testable import HeelerCore
@@ -102,20 +101,6 @@ struct SideBySideDiffTests {
         }
     }
 
-    @Test func wrappingKeepsEachSidesFullText() {
-        let long = String(repeating: "m", count: 300)
-        let rows = SideBySideDiff.rows(for: hunk([
-            line(0, .removed, old: 4, new: nil, long, missingNewline: true),
-            line(1, .added, old: nil, new: 4, "short"),
-        ]))
-
-        #expect(rows.count == 1)
-        #expect(rows[0].left?.text.count == 300)
-        #expect(rows[0].left?.text == long)
-        #expect(rows[0].left?.missingNewline == true)
-        #expect(rows[0].right?.text == "short")
-    }
-
     @Test func accessibilityReadsRemovedThenAdded() {
         let removed = line(0, .removed, old: 8, new: nil, "old value")
         let added = line(1, .added, old: nil, new: 8, "new value")
@@ -135,30 +120,6 @@ struct SideBySideDiffTests {
             joined[0].accessibilityLabel
                 == "Removed, line 8: old value. No newline at end of file. Added, line 8: new value")
         #expect(!joined[0].accessibilityLabel.contains(".."))
-    }
-
-    @Test func demoPatchPairsWithBlankCells() throws {
-        #if DEBUG && targetEnvironment(simulator)
-        let request = FilePatchRequest(
-            topLevel: Data("/workspace/storefront".utf8),
-            path: Data("Sources/Checkout/PaymentCoordinator.swift".utf8),
-            isUntracked: false)
-        let patch = try DemoChangesSample.patch(request)
-        var sawBlankSide = false
-        var sawLongSide = false
-        for file in patch.files {
-            for hunk in file.hunks {
-                for row in SideBySideDiff.rows(for: hunk) {
-                    if row.left == nil || row.right == nil { sawBlankSide = true }
-                    if (row.left?.text.count ?? 0) > 120 || (row.right?.text.count ?? 0) > 120 {
-                        sawLongSide = true
-                    }
-                }
-            }
-        }
-        #expect(sawBlankSide)
-        #expect(sawLongSide)
-        #endif
     }
 
     private func line(

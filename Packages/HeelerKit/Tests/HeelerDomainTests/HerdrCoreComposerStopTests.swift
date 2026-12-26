@@ -74,12 +74,6 @@ struct HerdrCoreComposerStopTests {
         let clock = ManualClock()
         let store = ConsoleStore(
             pins: PinnedAgentsStore(defaults: defaults),
-            makeSession: { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions,
-                    connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                    keepalive: nil)
-            },
             makeCoreSession: { _ in HerdrCoreHostSession(connect: { transport }, keepalive: nil) },
             coreStopClock: BlockedCardClock(
                 now: { ContinuousClock.now }, sleep: { try await clock.parkedSleep(for: $0) }),
@@ -499,12 +493,6 @@ struct HerdrCoreComposerStopLinkTests {
         let clock = ManualClock()
         let store = ConsoleStore(
             pins: PinnedAgentsStore(defaults: defaults),
-            makeSession: { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions,
-                    connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                    keepalive: nil)
-            },
             makeCoreSession: { _ in
                 HerdrCoreHostSession(
                     connect: {

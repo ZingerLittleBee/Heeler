@@ -3,7 +3,6 @@ import Synchronization
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 @MainActor
 @Suite("Terminal input controller")
@@ -213,21 +212,6 @@ struct TerminalInputControllerTests {
         #expect(controller.insertSnippet("first\nsecond", bracketedPaste: false))
 
         #expect(writes == [Data("first\nsecond".utf8)])
-    }
-
-    @Test func reviewedMultilinePasteIsFramedWithTheModeCapturedAtRequestTime() {
-        var writes: [Data] = []
-        let controller = TerminalInputController()
-        _ = controller.beginSession { writes.append($0) }
-        let text = "one\ntwo\nthree"
-
-        #expect(controller.requestPaste(text, bracketedPaste: true).requiresReview)
-        #expect(controller.confirmPaste())
-
-        #expect(
-            writes == [
-                TerminalBracketedPaste.start + Data(text.utf8) + TerminalBracketedPaste.end
-            ])
     }
 
     @Test func aPasswordGoesOutWholeWithoutReturn() {

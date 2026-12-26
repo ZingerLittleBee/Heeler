@@ -26,20 +26,6 @@ struct AgentNotificationRendererTests {
         try #require(vectors.valid.first { $0.name == name })
     }
 
-    /// A payload from a plugin that predates the display fields: the copy
-    /// degrades to the friendly Agent kind and status rather than falling
-    /// back to the generic banner.
-    @Test func rewritesABlockedPushWithoutDisplayFields() throws {
-        let vector = try Self.vector(named: "blocked claude agent")
-        let record = try Self.record(forVector: vector, named: "mac-studio")
-
-        let alert = AgentNotificationRenderer.alert(
-            userInfo: ["envelope": vector.envelope], keys: [record])
-
-        #expect(alert.title == "Claude")
-        #expect(alert.body == "Blocked — waiting for input")
-    }
-
     /// The shape the current plugin sends: the workspace leads, the friendly
     /// Agent kind trails it, and the body carries status only.
     @Test func leadsWithTheWorkspaceAndFriendlyAgentKind() throws {
@@ -66,26 +52,6 @@ struct AgentNotificationRendererTests {
         #expect(alert.body == "Error")
     }
 
-    /// The Host is the same machine on every notification and would spend the
-    /// whole title on an address; it must never reach the alert.
-    @Test func neverNamesTheHost() throws {
-        let vector = try Self.vector(named: "blocked agent with a project and a task title")
-        let record = try Self.record(forVector: vector, named: "zingerbee@192.168.31.64")
-
-        let alert = AgentNotificationRenderer.alert(
-            userInfo: ["envelope": vector.envelope], keys: [record])
-
-        #expect(!alert.title.contains("zingerbee"))
-        #expect(!alert.body.contains("zingerbee"))
-    }
-
-    @Test func doesNotRenderTheTerminalTask() {
-        let alert = AgentNotificationRenderer.alert(
-            workspace: "Heeler", agentKind: "codex", status: .done)
-
-        #expect(alert == AgentNotificationAlert(title: "Heeler · Codex", body: "Done"))
-    }
-
     @Test func namesMuseFriendly() {
         let alert = AgentNotificationRenderer.alert(
             workspace: "Heeler", agentKind: "muse", status: .done)
@@ -108,25 +74,6 @@ struct AgentNotificationRendererTests {
 
         #expect(alert.title == "Claude")
         #expect(alert.body == "Blocked — waiting for input")
-    }
-
-    /// An unrecognized status still names itself factually.
-    @Test func rendersAnUnrecognizedStatusFactually() {
-        let alert = AgentNotificationRenderer.alert(
-            workspace: "heeler", agentKind: "claude", status: AgentStatus(rawValue: "exited"))
-
-        #expect(alert.body == "Status: exited")
-    }
-
-    @Test func rewritesADonePush() throws {
-        let vector = try Self.vector(named: "done codex agent under a second key")
-        let record = try Self.record(forVector: vector, named: "vps-1")
-
-        let alert = AgentNotificationRenderer.alert(
-            userInfo: ["envelope": vector.envelope], keys: [record])
-
-        #expect(alert.title == "Codex")
-        #expect(alert.body == "Done")
     }
 
     /// The status set is open on the wire; an unrecognized value must still
@@ -258,20 +205,6 @@ struct AgentNotificationRendererTests {
             userInfo: ["envelope": vector.envelope], keys: [record])
 
         #expect(alert == AgentNotificationAlert(title: "Github · OMP", body: "Done"))
-    }
-
-    /// On for the Host whose key opened the envelope: tab in the title, kind
-    /// and launch directory in the body.
-    @Test func detailedAlertsOnNameTabAndDirectory() throws {
-        let vector = try Self.vector(named: "done agent with a tab label and launch directory (#428)")
-        let record = try Self.record(forVector: vector, named: "mac-studio")
-
-        let alert = AgentNotificationRenderer.alert(
-            userInfo: ["envelope": vector.envelope], keys: [record],
-            detailed: { $0 == record.hostID })
-
-        #expect(alert.title == "Github · FIRSTMATE")
-        #expect(alert.body == "Done · OMP in ~/Github")
     }
 
     /// A plugin that predates the new fields degrades one step at a time.

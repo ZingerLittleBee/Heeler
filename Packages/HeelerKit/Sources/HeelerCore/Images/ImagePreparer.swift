@@ -31,9 +31,9 @@ package struct PreparedImage: Sendable, Equatable {
     package let pixelHeight: Int
     package let byteCount: Int64
 
-    package func remove(fileManager: FileManager = .default) throws {
-        guard fileManager.fileExists(atPath: fileURL.path) else { return }
-        try fileManager.removeItem(at: fileURL)
+    package func remove() throws {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
+        try FileManager.default.removeItem(at: fileURL)
     }
 
     package init(fileURL: URL, format: PreparedImageFormat, pixelWidth: Int, pixelHeight: Int, byteCount: Int64) {
@@ -100,20 +100,10 @@ package struct PreparedImageResult: @unchecked Sendable {
 }
 
 package protocol ImagePreparing: Sendable {
-    func prepare(_ selection: any ImageSelection) async throws -> PreparedImage
     func prepareWithThumbnail(
         _ selection: any ImageSelection,
         maximumThumbnailPixelSize: Int
     ) async throws -> PreparedImageResult
-}
-
-package extension ImagePreparing {
-    func prepareWithThumbnail(
-        _ selection: any ImageSelection,
-        maximumThumbnailPixelSize: Int
-    ) async throws -> PreparedImageResult {
-        PreparedImageResult(image: try await prepare(selection), thumbnail: nil)
-    }
 }
 
 package enum ImagePreparationError: Error, Sendable, Equatable {
@@ -167,16 +157,13 @@ package actor ImagePreparer: ImagePreparing {
 
     private let configuration: Configuration
     private let directory: URL
-    private let fileManager: FileManager
 
     package init(
         configuration: Configuration = ImagePreparer.defaultConfiguration,
-        directory: URL = ImagePreparer.defaultDirectory,
-        fileManager: FileManager = .default
+        directory: URL = ImagePreparer.defaultDirectory
     ) {
         self.configuration = configuration
         self.directory = directory
-        self.fileManager = fileManager
     }
 
     package func prepare(_ selection: any ImageSelection) async throws -> PreparedImage {
@@ -202,7 +189,7 @@ package actor ImagePreparer: ImagePreparing {
             guard !sourceData.isEmpty else { throw ImagePreparationError.selectionUnavailable }
             try Task.checkCancellation()
             do {
-                try Self.ensureDirectory(directory, fileManager: fileManager)
+                try Self.ensureDirectory(directory)
             } catch {
                 throw ImagePreparationError.localStorageFailed
             }
@@ -221,7 +208,7 @@ package actor ImagePreparer: ImagePreparing {
         let outputURL = directory.appendingPathComponent(
             "\(UUID().uuidString.lowercased()).\(processed.format.fileExtension)")
         do {
-            try Self.writeProtected(processed.data, to: outputURL, fileManager: fileManager)
+            try Self.writeProtected(processed.data, to: outputURL)
         } catch {
             throw ImagePreparationError.localStorageFailed
         }
@@ -332,36 +319,34 @@ package actor ImagePreparer: ImagePreparing {
         }
     }
 
-    package static func cleanupRemnants(fileManager: FileManager = .default) throws {
+    package static func cleanupRemnants() throws {
         try cleanupRemnants(
             in: rootDirectory,
-            preserving: launchDirectoryName,
-            fileManager: fileManager)
+            preserving: launchDirectoryName)
     }
 
     package static func storeCapture(
         _ data: Data,
-        in directory: URL = defaultDirectory,
-        fileManager: FileManager = .default
+        in directory: URL = defaultDirectory
     ) throws -> CapturedImageFile {
         guard !data.isEmpty else { throw ImagePreparationError.invalidImage }
         let url = directory.appendingPathComponent("\(UUID().uuidString.lowercased()).capture")
         do {
-            try ensureDirectory(directory, fileManager: fileManager)
-            try writeProtected(data, to: url, fileManager: fileManager)
+            try ensureDirectory(directory)
+            try writeProtected(data, to: url)
         } catch {
             throw ImagePreparationError.localStorageFailed
         }
         return CapturedImageFile(url: url)
     }
 
-    private static func ensureDirectory(_ directory: URL, fileManager: FileManager) throws {
+    private static func ensureDirectory(_ directory: URL) throws {
         #if os(iOS)
         let attributes: [FileAttributeKey: Any]? = [.protectionKey: FileProtectionType.complete]
         #else
         let attributes: [FileAttributeKey: Any]? = nil
         #endif
-        try fileManager.createDirectory(
+        try FileManager.default.createDirectory(
             at: directory,
             withIntermediateDirectories: true,
             attributes: attributes)
@@ -373,13 +358,12 @@ package actor ImagePreparer: ImagePreparing {
 
     private static func writeProtected(
         _ data: Data,
-        to url: URL,
-        fileManager: FileManager
+        to url: URL
     ) throws {
         do {
             try data.write(to: url, options: .atomic)
             #if os(iOS)
-            try fileManager.setAttributes(
+            try FileManager.default.setAttributes(
                 [.protectionKey: FileProtectionType.complete],
                 ofItemAtPath: url.path)
             #endif
@@ -388,7 +372,7 @@ package actor ImagePreparer: ImagePreparing {
             var mutableURL = url
             try mutableURL.setResourceValues(values)
         } catch {
-            try? fileManager.removeItem(at: url)
+            try? FileManager.default.removeItem(at: url)
             throw error
         }
     }

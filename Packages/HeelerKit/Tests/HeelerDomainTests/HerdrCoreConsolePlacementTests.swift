@@ -107,12 +107,6 @@ struct HerdrCoreConsolePlacementTests {
         _ transport: ScriptedCoreTransport, memory: HerdrCoreHostMemory = HerdrCoreHostMemory()
     ) -> ConsoleStore {
         ConsoleStore(
-            makeSession: { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions,
-                    connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                    keepalive: nil)
-            },
             makeCoreSession: { _ in
                 HerdrCoreHostSession(connect: { transport }, keepalive: nil)
             },
@@ -151,10 +145,10 @@ struct HerdrCoreConsolePlacementTests {
 
     #if DEBUG
     private static func statusEvent(
-        _ state: String?, terminal: String = "t0", app: String = "claude-code"
+        _ state: String?, app: String = "claude-code"
     ) -> HerdrCoreEvent {
         .status(
-            terminal: terminal,
+            terminal: "t0",
             state.map {
                 HerdrCoreTerminalStatus(state: $0, kind: nil, progress: nil, app: app, title: "", message: "")
             },
@@ -403,7 +397,6 @@ struct HerdrCoreConsolePlacementTests {
         #expect(cards(store) == ["Zeta: t2", "Alpha: t1", "headless: t3"])
         #expect(row(store, "t1")?.displayTabTitle == "Tab \u{201C}main\u{201D}")
         #expect(await transport.documentReads == ["herdr-app"])
-        #expect(await transport.documentWrites.isEmpty)
     }
 
     @Test func nothingShowsUntilTheFirstDocumentReadSettles() async throws {
@@ -437,12 +430,6 @@ struct HerdrCoreConsolePlacementTests {
                     terminals: [Self.record("t1", cwd: "/work/one", labels: Self.desktop("s1", "tb1"))],
                     answersDocumentReads: false)))
         let store = ConsoleStore(
-            makeSession: { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions,
-                    connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                    keepalive: nil)
-            },
             makeCoreSession: { _ in
                 HerdrCoreHostSession(
                     connect: {
@@ -544,7 +531,6 @@ struct HerdrCoreConsolePlacementTests {
         try await waitUntil("the new order") { cards(store) == ["Alpha Two: t1", "Zeta: t2"] }
         #expect(row(store, "t1")?.displayTabTitle == "Tab \u{201C}renamed\u{201D}")
         #expect(await transport.subscribeCount == 1)
-        #expect(await transport.documentWrites.isEmpty)
     }
 
     @Test func aDeletedDocumentLeavesItsSpacesUnnamed() async throws {

@@ -35,31 +35,16 @@ struct ChatDeliveryPolicyTests {
     }
 
     private static func policy(
-        activity: ChatAgentActivity = .idle, reads: Reads = Reads(),
+        reads: Reads = Reads(),
         screen: @escaping @MainActor () throws -> ANSIScreen
     ) -> ComposerDeliveryPolicy {
         .chat(
-            rules: rules, activity: { activity },
+            rules: rules, activity: { .idle },
             readScreen: {
                 reads.count += 1
                 return try screen()
             },
             pause: { duration in await MainActor.run { reads.pauses.append(duration) } })
-    }
-
-    @Test func anEmptyInputBoxLetsTheMessageGo() async throws {
-        let ready = try ScreenFixture.screen("codex-00-ready")
-        let preflight = try #require(Self.policy { ready }.preflight)
-
-        #expect(await preflight("hello") == nil)
-    }
-
-    @Test func aBlockedAgentIsRefusedWithoutReadingTheScreen() async throws {
-        let reads = Reads()
-        let preflight = try #require(Self.policy(activity: .blocked, reads: reads) { Self.draft("") }.preflight)
-
-        #expect(await preflight("hello") == .agentBlocked)
-        #expect(reads.count == 0)
     }
 
     /// Each program's idle capture with an empty input box.
@@ -258,23 +243,6 @@ struct ChatDeliveryPolicyTests {
                 ))
     }
 
-    @Test(arguments: [ChatAgentActivity.idle, .unknown])
-    func openCodeWorkingHoldsWithItsOwnReason(activity: ChatAgentActivity) async throws {
-        let working = try ScreenFixture.screen("opencode-08-working-180")
-        let reads = Reads()
-        let preflight = try #require(
-            ComposerDeliveryPolicy.chat(
-                rules: Self.openCodeRules, activity: { activity },
-                readScreen: {
-                    reads.count += 1
-                    return working
-                }
-            ).preflight)
-
-        #expect(await preflight("hello") == nil)
-        #expect(reads.count == 1)
-    }
-
     /// Antigravity CLI queues a message sent into an empty box while a turn
     /// runs, even when one is already queued, while a draft or dialog on
     /// screen still holds.
@@ -363,8 +331,6 @@ struct ChatDeliveryPolicyTests {
             program: program, commands: ChatCommandMenu.commands(skills: [], agentIsIdle: false, program: program))
         let blocked = try #require(
             ComposerDeliveryPolicy.chat(rules: busy, activity: { .blocked }, readScreen: { Self.draft("") }).preflight)
-        // Unknown, not Working, which would hold Oh My Pi, OpenCode and
-        // Antigravity CLI before the read.
         let unreadable = try #require(
             ComposerDeliveryPolicy.chat(
                 rules: busy, activity: { .unknown }, readScreen: { throw TransportError.timedOut }

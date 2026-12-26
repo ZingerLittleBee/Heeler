@@ -334,18 +334,18 @@ private final class FakeTailscaleNative: TailscaleNative, @unchecked Sendable {
     private var logouts = 0
     private var shouldFailLogout = false
 
-    var openCount: Int { locked { open.count } }
-    var maximumOpen: Int { locked { maximum } }
-    var closeCount: Int { locked { closes } }
-    var logoutCount: Int { locked { logouts } }
+    var openCount: Int { lock.withLock { open.count } }
+    var maximumOpen: Int { lock.withLock { maximum } }
+    var closeCount: Int { lock.withLock { closes } }
+    var logoutCount: Int { lock.withLock { logouts } }
     var failLogout: Bool {
-        get { locked { shouldFailLogout } }
-        set { locked { shouldFailLogout = newValue } }
+        get { lock.withLock { shouldFailLogout } }
+        set { lock.withLock { shouldFailLogout = newValue } }
     }
 
     func createAndStart(_ configuration: TailscaleConfiguration) -> Result<Int32, OverlayError> {
         usleep(UInt32(createDelay.milliseconds * 1000))
-        return .success(locked {
+        return .success(lock.withLock {
             let handle = next
             next += 1
             open.insert(handle)
@@ -356,7 +356,7 @@ private final class FakeTailscaleNative: TailscaleNative, @unchecked Sendable {
 
     func close(_ handle: Int32) {
         usleep(UInt32(closeDelay.milliseconds * 1000))
-        locked {
+        lock.withLock {
             if open.remove(handle) != nil { closes += 1 }
         }
     }
@@ -364,13 +364,13 @@ private final class FakeTailscaleNative: TailscaleNative, @unchecked Sendable {
     /// While set, the server never comes online (no coordination server).
     private var isStuck = false
     var stuck: Bool {
-        get { locked { isStuck } }
-        set { locked { isStuck = newValue } }
+        get { lock.withLock { isStuck } }
+        set { lock.withLock { isStuck = newValue } }
     }
 
-    func status(_ handle: Int32) -> TailscaleStatus? {
+    func status(_ handle: Int32, includePeers: Bool) -> TailscaleStatus? {
         TailscaleStatus(
-            backendState: stuck ? .starting : .running, authURL: nil, addresses: ["100.64.0.1"], health: [],
+            backendState: stuck ? .starting : .running, authURL: nil, addresses: ["100.64.0.1"],
             details: OverlayNodeDetails(nodeID: "nFake", addresses: ["100.64.0.1"], peers: []))
     }
 
@@ -379,21 +379,15 @@ private final class FakeTailscaleNative: TailscaleNative, @unchecked Sendable {
         guard case .success(let handle) = createAndStart(configuration) else { return .failure(.startFailed("fake")) }
         close(handle)
         // `close` counted the logout's server; only the node's own count.
-        return locked {
+        return lock.withLock {
             closes -= 1
             logouts += 1
             return shouldFailLogout ? .failure(.startFailed("offline")) : .success(())
         }
     }
 
-    func dial(_ handle: Int32, address: String) -> Result<Int32, OverlayError> {
+    func dial(_ handle: Int32, address: String, timeoutMilliseconds: UInt32) -> Result<Int32, OverlayError> {
         .failure(.dialFailed("fake"))
-    }
-
-    private func locked<T>(_ body: () -> T) -> T {
-        lock.lock()
-        defer { lock.unlock() }
-        return body()
     }
 }
 
@@ -402,7 +396,6 @@ private actor FakeZeroTierRuntime: ZeroTierNetworkRuntime {
     static let identity = Data("abcdef0123:0:fake".utf8)
     private var joined: [UInt64: Int] = [:]
     private var moons = ZeroTierMoonOrbits()
-    private var planets = ZeroTierLocalMoons()
     private let joinDelay: Duration
     /// Whether a joined network has its address; when not, waits poll.
     private var ready: Bool
@@ -424,10 +417,6 @@ private actor FakeZeroTierRuntime: ZeroTierNetworkRuntime {
         moons.references[moon, default: 0]
     }
 
-    func planetReferences() -> Int {
-        planets.references.values.reduce(0, +)
-    }
-
     func startNode(identity: Data?, deadline: OverlayDeadline) async throws -> Data {
         Self.identity
     }
@@ -435,7 +424,6 @@ private actor FakeZeroTierRuntime: ZeroTierNetworkRuntime {
     func join(_ networkID: UInt64, moons: [ZeroTierMoon], planet: ZeroTierPlanet?) async throws {
         joined[networkID, default: 0] += 1
         self.moons.retain(moons)
-        planets.retain(planet)
         try? await Task.sleep(for: joinDelay)
     }
 
@@ -455,7 +443,6 @@ private actor FakeZeroTierRuntime: ZeroTierNetworkRuntime {
         guard let count = joined[networkID] else { return }
         joined[networkID] = count > 1 ? count - 1 : nil
         self.moons.release(moons)
-        planets.release(planet)
     }
 
     func details(joinedNetwork: UInt64?) async -> OverlayNodeDetails {

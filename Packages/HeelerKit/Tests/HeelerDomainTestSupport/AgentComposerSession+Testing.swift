@@ -1,18 +1,7 @@
 import Foundation
 
 import HeelerCore
-import HeelerChatCore
-import HeelerTransport
 import HeelerDomain
-#if canImport(HeelerCoreTestSupport)
-import HeelerCoreTestSupport
-#endif
-#if canImport(HeelerChatCoreTestSupport)
-import HeelerChatCoreTestSupport
-#endif
-#if canImport(HeelerTransportTestSupport)
-import HeelerTransportTestSupport
-#endif
 
 extension AgentComposerSession {
     /// A session for tests that never stage: every upload fails.

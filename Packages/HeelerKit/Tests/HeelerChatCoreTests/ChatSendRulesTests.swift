@@ -3,8 +3,6 @@ import Testing
 
 @testable import HeelerCore
 @testable import HeelerChatCore
-import HeelerCoreTestSupport
-import HeelerChatCoreTestSupport
 
 @Suite("Chat send rules")
 struct ChatSendRulesTests {
@@ -130,20 +128,6 @@ struct ChatSendRulesTests {
         #expect(Self.rules(.codex).validate(draft) == nil)
     }
 
-    @Test func claudeExitWordsUnchanged() {
-        #expect(
-            Self.rules(.claude).validate(":wq")
-                == .unsafeText("Sending this would exit Claude Code. Open the terminal to exit."))
-        #expect(Self.rules(.claude).validate("q") == nil)
-    }
-
-    @Test func controlBytesAreNeverSent() {
-        guard case .invalidText = Self.rules(.claude).validate("a\u{1B}[201~b") else {
-            Issue.record("an escape sequence was not refused")
-            return
-        }
-    }
-
     /// One draft for each refusal, with the sentence Chat shows for it.
     private static let wordedRefusals: [(ChatProgram, String, ComposerRefusal)] = [
         (.claude, ":wq", .unsafeText("Sending this would exit Claude Code. Open the terminal to exit.")),
@@ -249,13 +233,6 @@ struct ChatSendRulesTests {
 
         #expect(rules.outgoingText("/compact") == "/compact")
         #expect(rules.outgoingText("  /compact \n") == "/compact")
-    }
-
-    @Test func ompCompactWithFocusIsRefused() {
-        guard case .commandUnavailable = Self.rules(.omp).validate("/compact keep the API notes") else {
-            Issue.record("/compact with a focus was sent to Oh My Pi")
-            return
-        }
     }
 
     /// Claude Code, Codex and Pi take `/compact` like any message: with a

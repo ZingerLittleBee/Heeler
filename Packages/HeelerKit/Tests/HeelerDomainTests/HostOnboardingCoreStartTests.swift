@@ -155,17 +155,6 @@ struct HostOnboardingCoreStartTests {
         #expect(await core.log == before)
     }
 
-    @Test func aConfirmationWithoutARequestRunsNothing() async {
-        let core = ScriptedCoreHost(channel: .refused)
-        let store = makeStore(core)
-        await store.runChecks()
-        let before = await core.log
-
-        await store.confirmCoreStart()
-
-        #expect(await core.log == before)
-    }
-
     /// Retries and reconnects are preflight runs. Only the locator goes out.
     @Test func repeatedRetriesOfANotRunningHostOnlyEverRunTheLocator() async {
         let detail = ScriptedCoreHost(channel: .refused)

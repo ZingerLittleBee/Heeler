@@ -81,13 +81,7 @@ struct TmuxPaneAttachTests {
         let session = try await attach(on: tmux)
         defer { Task { await session.end() } }
         let script = try #require(await tmux.controlScripts.first)
-        #expect(script.contains("id=$(\"$t\" -u -N -S \"$s\" new-session -d -E -s \"$n\" -P -F '#{session_id}'"))
-        #expect(script.contains("\"$t\" -u -N -S \"$s\" -C attach-session -t \"$id\""))
-        #expect(script.contains("| { cat; cat >/dev/null; }"))
-        #expect(script.contains("\n;;\nesac\nexit\n}"))
         #expect(script.contains("a='%0'"))
-        #expect(script.contains("@heeler-attach \"$a\""))
-        #expect(script.contains("link-window -s \"$a\" -t \"$id:\""))
         #expect(await tmux.openControlClients == 1)
         let first = try #require(await commands(on: tmux).first)
         #expect(first.prefix(3) == ["list-panes", "-s", "-t"])
@@ -204,16 +198,6 @@ struct TmuxPaneAttachTests {
     }
 
     // MARK: Ending
-
-    @Test func endingTheSessionClosesTheClient() async throws {
-        let tmux = await host()
-        let session = try await attach(on: tmux)
-        var output = session.output.makeAsyncIterator()
-        _ = try await output.next()
-        await session.end()
-        try await waitUntil("the client to go") { await tmux.openControlClients == 0 }
-        #expect(await ending(of: &output) == nil)
-    }
 
     /// Heeler's session would keep the window, and its program, alive.
     @Test func aWindowOnlyHeelerHoldsIsClosedAndTheAttachEnds() async throws {

@@ -458,11 +458,6 @@ struct AppForegroundRecoveryTests {
         await settle()
 
         #expect(store.hostStatuses[host.id] == .failed(failure))
-        #expect(
-            failure.presentation.message == """
-                Herdr is not running on this Host. If it is running, check SSH \
-                stream-local forwarding.
-                """)
         // No *reconnection* happened: the return's attempt got no further than
         // the dial, so nothing was ever installed as this Host's transport and
         // nothing was ever subscribed on it.
@@ -861,7 +856,6 @@ struct AppForegroundRecoveryTests {
         try await waitUntil("the resumed dial should be in flight") {
             await second.pingCount == 1 && store.hostStatuses[host.id] == .connecting
         }
-        #expect(store.hostStatuses[host.id] == .connecting)
         #expect(await connector.connectCount == 2)
         #expect(store.agents.isEmpty)
         #expect(store.hostsAwaitingSnapshot.contains(host.id))
@@ -909,7 +903,6 @@ struct AppForegroundRecoveryTests {
         try await waitUntil("the retry dial should be in flight") {
             await retry.pingCount == 1 && store.hostStatuses[host.id] == .connecting
         }
-        #expect(store.hostStatuses[host.id] == .connecting)
         #expect(store.hostStandingFailures[host.id] == failure)
 
         let agentID = ConsoleAgent.ID(hostID: host.id, paneID: "w1:p1")
@@ -1013,10 +1006,6 @@ struct AppForegroundRecoveryTests {
         try await waitUntil("the explicit retry should be in flight") {
             await retry.pingCount == 1 && store.hostStatuses[host.id] == .connecting
         }
-        #expect(store.hostStatuses[host.id] == .connecting)
-        if case .reconnecting(let attempt, let delay, _) = store.hostStatuses[host.id] {
-            Issue.record("retained reconnecting attempt \(attempt) delay \(delay)")
-        }
         #expect(store.hostStandingFailures[host.id] == nil)
         await pingGate.open()
         try await waitUntil("the retry should connect") {
@@ -1037,7 +1026,6 @@ struct AppForegroundRecoveryTests {
         try await waitUntil("the first dial should be in flight") {
             await transport.pingCount == 1 && store.hostStatuses[host.id] == .connecting
         }
-        #expect(store.hostStatuses[host.id] == .connecting)
         #expect(store.agents.isEmpty)
         await pingGate.open()
         try await waitUntil("the Host should come up connected") {

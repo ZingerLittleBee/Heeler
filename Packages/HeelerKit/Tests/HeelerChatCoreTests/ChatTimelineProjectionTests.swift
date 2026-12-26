@@ -3,7 +3,6 @@ import Testing
 
 @testable import HeelerCore
 @testable import HeelerChatCore
-import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 
 @Suite("Chat timeline projection")
@@ -270,11 +269,6 @@ struct ChatTimelineProjectionTests {
         }
         #expect(revision(saved, "c1") == 1)
         #expect(revision(saved, "c2") != 1)
-    }
-
-    @Test func aClosedTurnStaysFinishedWhileTheNextOneIsNotRecordedYet() {
-        let rows = [Self.user("u1"), Self.tool("c1"), Self.text("a1")]
-        #expect(Self.ids(Self.project(rows, turns: [Self.turn("u1")], signals: Self.working)) == ["u1", "[turn a1]", "a1"])
     }
 
     @Test func runningBackgroundWorkKeepsTheNewestTurnOpen() {
@@ -1026,27 +1020,6 @@ struct ChatTimelineProjectionTests {
         #expect(cache.lastPartitionedRowCount == 3)
     }
 #endif
-
-    @Test func measureStreamingTailProjection() {
-        let cache = ChatTimelineProjection.Cache()
-        let (initialRows, turns) = Self.largeStreamingTimeline()
-        var rows = initialRows
-        _ = ChatTimelineProjection.project(rows, turns: turns, signals: Self.working, open: [], cache: cache)
-        let clock = ContinuousClock()
-        let runs = 31
-        var samples: [Int64] = []
-        var answer = "live-answer"
-        for run in 1...runs {
-            answer.append(".")
-            rows[rows.count - 1] = Self.row("live-answer", .assistant(source: answer, blocks: []), revision: run + 1)
-            let start = clock.now
-            let output = ChatTimelineProjection.project(rows, turns: turns, signals: Self.working, open: [], cache: cache)
-            let elapsed = start.duration(to: clock.now).components
-            samples.append(elapsed.seconds * 1_000_000 + elapsed.attoseconds / 1_000_000_000_000)
-            #expect(output.rows.last?.copyText == answer)
-        }
-        print("PERF chat_timeline_tail median_us=\(samples.sorted()[runs / 2]) runs=\(runs)")
-    }
 
     @Test func settlingTurnAndLiveGroupPreserveReaderOpenStateWhenNotFollowing() {
         let runningRows = [

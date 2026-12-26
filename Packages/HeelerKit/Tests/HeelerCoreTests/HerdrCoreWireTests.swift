@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 import HeelerExtensionCore
 
 @Suite struct HerdrCoreWireTests {
@@ -69,30 +68,5 @@ import HeelerExtensionCore
 
     private func json(_ string: String) throws -> JSONValue {
         try JSONDecoder().decode(JSONValue.self, from: Data(string.utf8))
-    }
-}
-
-@Suite struct CoreMutationDispatchTests {
-    @Test func aDeadlineSealsDispatchBeforeALateChannelCanWrite() async throws {
-        let dispatch = CoreMutationDispatch()
-        #expect(await dispatch.seal() == false)
-        await #expect(throws: TransportError.cancelled) { try await dispatch.begin() }
-        #expect(await dispatch.seal() == false)
-        let written = CoreMutationDispatch()
-        try await written.begin()
-        #expect(await written.seal())
-        await #expect(throws: TransportError.cancelled) { try await written.begin() }
-    }
-
-    @Test func aCancelledContinuationCannotBeginAMutation() async {
-        let dispatch = CoreMutationDispatch()
-        let operation = Task {
-            // Simulate an underlying channel open that ignores cancellation.
-            try? await Task.sleep(for: .seconds(1))
-            try await dispatch.begin()
-        }
-        operation.cancel()
-        await #expect(throws: CancellationError.self) { try await operation.value }
-        #expect(await dispatch.seal() == false)
     }
 }

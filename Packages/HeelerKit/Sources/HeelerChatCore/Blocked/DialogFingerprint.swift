@@ -19,7 +19,7 @@ import HeelerCore
 /// carries one set or the other. Equal fingerprints show the same lines;
 /// `matches(_:)` asks only that the lines both reads show agree, for the
 /// checks between keys and after them.
-package struct DialogFingerprint: Hashable, Sendable, CustomStringConvertible {
+package struct DialogFingerprint: Hashable, Sendable {
     /// The SHA-256 digest as lowercase hex.
     package let value: String
     /// The digest of the lines about the request, when the read shows them.
@@ -74,11 +74,6 @@ package struct DialogFingerprint: Hashable, Sendable, CustomStringConvertible {
     package func merging(_ other: DialogFingerprint) -> DialogFingerprint {
         DialogFingerprint(
             value: value, requestLines: requestLines ?? other.requestLines, ruleLines: ruleLines ?? other.ruleLines)
-    }
-
-    package var description: String {
-        String(value.prefix(12)) + (requestLines.map { "+r" + $0.prefix(6) } ?? "")
-            + (ruleLines.map { "+a" + $0.prefix(6) } ?? "")
     }
 
     private static func agree(_ lines: String?, _ other: String?) -> Bool {
