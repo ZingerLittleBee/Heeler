@@ -64,4 +64,4 @@ Choose a **Layout** under **iPad** in **Settings > Appearance**:
 - **Sidebar**, the default, keeps the list beside the Agent or Terminal you open. Tap the list's name at the top to switch between **Agents** and **Terminals**. **Hosts**, **Settings**, the filter, the grouping button, and **Overview** are along the bottom.
 - **Full Screen** keeps the tab bar, lays each list out as cards in several columns, and opens an Agent or Terminal over the whole screen. Cards do not swipe, so pin and close from the touch-and-hold menu.
 
-Touch and hold an Agent for **Open in New Window** (not on a Rex Host). A narrow window works as on iPhone.
+Touch and hold an Agent for **Open in New Window** (not on a Rex Host). A narrow window works as on iPhone. See [Heeler on iPad](https://heelerapp.com/ipad) for iPad screenshots and workflow highlights.
