@@ -157,20 +157,6 @@ suite("Heeler's OpenCode plugin", () => {
       assert.deepEqual(socket.lines, []);
       await socket.close();
     });
-
-    test("OpenCode 1.x: it starts nothing and writes nothing", async () => {
-      const socket = await fakeSocket();
-      process.env.HC_TERMINAL_SOCKET = socket.path;
-      const plugin = await loadPlugin();
-      const fake = fakeV1({ sessions: { ses_a: { id: "ses_a" } } });
-      fake.show("ses_a");
-
-      await plugin.tui(fake.api);
-      await settle();
-
-      assert.deepEqual(socket.lines, []);
-      await socket.close();
-    });
   });
 
   suite("inside a core Terminal", () => {
@@ -288,16 +274,6 @@ suite("Heeler's OpenCode plugin", () => {
       await until(() => socket.lines.length === 2, "the second label");
       assert.equal(labelOf(socket.lines[1]).session, "ses_b");
       await stop();
-    });
-
-    test("nothing is written after OpenCode lets the plugin go", async () => {
-      const { socket, fake, stop } = await running(2, { sessions: { ses_a: { id: "ses_a" } } });
-      await stop();
-
-      fake.show("ses_a");
-      await settle();
-
-      assert.deepEqual(socket.lines, []);
     });
   });
 

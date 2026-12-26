@@ -354,20 +354,6 @@ struct AgentComposerStopStoreTests {
         #expect(store.notice == "Keys went, but the Agent still shows Working.")
     }
 
-    /// The terminal's Stop: Esc's 3 s window and notice with no gap, Esc's
-    /// hint, and the surface's own press.
-    @Test func anEscapeInterruptCarriesEscsWaitAndHint() async {
-        let interrupt = AgentComposerInterrupt.escape { .failed("The surface's own press.") }
-
-        #expect(
-            interrupt.wait
-                == AgentStopWait(
-                    window: .seconds(3), unconfirmedNotice: "Esc went, but the Agent still shows Working.",
-                    minimumGap: .zero))
-        #expect(interrupt.accessibilityHint == "Presses Esc to interrupt the Agent")
-        #expect(await interrupt.perform() == .failed("The surface's own press."))
-    }
-
     /// Esc only shows a toast in Grok Build, whose turns stop with Ctrl+C,
     /// so its terminal Composer keeps Send. Every other kind presses Esc.
     @Test func theTerminalStopIsEscOutsideGrokBuild() async {

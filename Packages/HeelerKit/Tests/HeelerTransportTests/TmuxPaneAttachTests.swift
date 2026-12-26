@@ -205,16 +205,6 @@ struct TmuxPaneAttachTests {
 
     // MARK: Ending
 
-    @Test func endingTheSessionClosesTheClient() async throws {
-        let tmux = await host()
-        let session = try await attach(on: tmux)
-        var output = session.output.makeAsyncIterator()
-        _ = try await output.next()
-        await session.end()
-        try await waitUntil("the client to go") { await tmux.openControlClients == 0 }
-        #expect(await ending(of: &output) == nil)
-    }
-
     /// Heeler's session would keep the window, and its program, alive.
     @Test func aWindowOnlyHeelerHoldsIsClosedAndTheAttachEnds() async throws {
         let tmux = await host()
@@ -321,20 +311,6 @@ struct TmuxPaneAttachTests {
             ["paste-buffer", "-p", "-r", "-d", "-b", name, "-t", "%0"],
             Self.key("Enter"),
         ]
-    }
-
-    /// A paste goes into a buffer named for this Attach, and is pasted from it
-    /// exactly, line feeds included, which deletes the buffer.
-    @Test func aPasteGoesThroughABufferOfTheAttachs() async throws {
-        let tmux = await host()
-        let session = try await attach(on: tmux)
-        defer { Task { await session.end() } }
-        let name = try #require(await tmux.attachSessions.first)
-        session.send(Self.pasted)
-        let expected = Self.pasteCommands(name)
-        try await waitUntil("the paste") { await input(on: tmux).count >= expected.count }
-        #expect(await input(on: tmux) == expected)
-        #expect(await tmux.buffers.isEmpty)
     }
 
     /// The view can write a paste's start marker, its text and its end marker

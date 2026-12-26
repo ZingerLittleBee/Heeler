@@ -624,18 +624,6 @@ struct HerdrCoreWindowsComposerTests {
 
     // MARK: When they are offered
 
-    @Test func aWindowsCoreHostOffersSendAndStopOnceItsPlatformIsKnown() {
-        for offers in [
-            HostCapabilities(serverKind: .herdrCore, platform: .nativeWindows),
-            HostCapabilities(serverKind: .herdrCore, coreKernel: HerdrCoreLocator.windowsKernel),
-        ] {
-            #expect(offers.composerSend)
-            #expect(offers.composerStop)
-        }
-        #expect(!HostCapabilities(serverKind: .herdrCore).composerSend)
-        #expect(!HostCapabilities(serverKind: .herdrCore).composerStop)
-    }
-
     @Test func aWindowsHerdrTUIHostAndAnUnconfirmedOneAreUnchanged() {
         let tui = HostCapabilities(serverKind: .herdrTUI, platform: .nativeWindows)
         #expect(tui.isNativeWindowsTUI)

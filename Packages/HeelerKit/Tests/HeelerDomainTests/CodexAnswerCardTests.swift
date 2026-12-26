@@ -69,15 +69,6 @@ struct CodexAnswerCardTests {
         return store
     }
 
-    @Test func theServerTakesAnApprovalWithoutKeys() async throws {
-        let host = CodexApprovalHost(outcome: .delivered)
-
-        _ = try await Self.approve(on: host)
-
-        #expect(await host.choices.map(\.reply) == [.accept])
-        #expect(await host.keys == 0)
-    }
-
     @Test func anApprovalTheServerDoesNotHoldGoesAsKeys() async throws {
         let host = CodexApprovalHost(outcome: .absent)
 

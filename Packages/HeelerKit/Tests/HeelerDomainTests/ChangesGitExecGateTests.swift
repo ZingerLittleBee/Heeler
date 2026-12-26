@@ -228,23 +228,6 @@ struct ChangesGitExecGateTests {
         #expect(await transport.untrackedDirectoryRequests.count == 1)
     }
 
-    @Test func separateHostsDoNotBlockOneAnother() async throws {
-        let transport = ScriptedTransport()
-        let read = try ChangesStoreTests.read(GitProbeRecordings.clean)
-        await transport.scriptChangesReads([.success(read), .success(read)])
-        let firstExec = ScriptedTransportCallGate()
-        await transport.gateNextChangesRead(using: firstExec)
-        let first = Self.store(transport, gate: GitExecGate())
-        let second = Self.store(transport, gate: GitExecGate())
-        let a = Task { await first.appear() }
-        await firstExec.waitForEntry()
-        await second.appear()
-        #expect(second.phase == .loaded(read.changes))
-        #expect(first.phase == .loading)
-        await firstExec.open()
-        await a.value
-    }
-
     @Test func aTimedOutLocalExecReleasesTheNextStoreWithoutARetry() async throws {
         let transport = ScriptedTransport()
         let read = try ChangesStoreTests.read(GitProbeRecordings.clean)

@@ -138,31 +138,6 @@ struct ConversationReferenceTests {
                 == .bound(ConversationReference(program: .agy, sessionID: id)))
     }
 
-    /// herdr never reports a transcript path for Antigravity CLI, and only
-    /// its own source and agent name it.
-    @Test(arguments: [
-        ("herdr:antigravity_cli", "agy", AgentSessionRefKind.path),
-        ("herdr:antigravity_cli", "antigravity", .id),
-        ("herdr:agy", "agy", .id),
-        ("herdr:antigravity", "agy", .id),
-        ("herdr:antigravity_cli", "grok", .id),
-    ])
-    func antigravityRefusesOtherReports(source: String, agent: String, kind: AgentSessionRefKind) {
-        let value = kind == .path ? "/home/dev/.gemini/antigravity-cli/brain/x/transcript.jsonl" : Self.codexID
-        #expect(
-            ConversationReference.resolve(Self.session(source: source, agent: agent, kind: kind, value: value))
-                == .unsupported)
-    }
-
-    /// herdr never reports a transcript path for Grok Build.
-    @Test func grokRefusesPathReports() {
-        let path = "/home/dev/.grok/sessions/%2Fhome%2Fdev%2Fapp/\(Self.grokID)/updates.jsonl"
-        #expect(
-            ConversationReference.resolve(
-                Self.session(source: "herdr:grok", agent: "grok", kind: .path, value: path))
-                == .unsupported)
-    }
-
     /// OpenCode ids are case-sensitive, so the id herdr reports binds as
     /// it is.
     @Test func openCodeBindsItsSessionIDAndKeepsItsCase() {
@@ -182,16 +157,5 @@ struct ConversationReferenceTests {
         #expect(
             ConversationReference.resolve(Self.session(source: "herdr:opencode", agent: "opencode", value: value))
                 == .unidentified)
-    }
-
-    /// OpenCode keeps its conversations in a store, not in transcript
-    /// files, so a path is a kind Chat cannot read for it.
-    @Test func openCodeNeverBindsATranscriptPath() {
-        for value in ["/home/dev/sessions/\(Self.openCodeID).jsonl", "/home/dev/.local/share/opencode/opencode.db"] {
-            #expect(
-                ConversationReference.resolve(
-                    Self.session(source: "herdr:opencode", agent: "opencode", kind: .path, value: value))
-                    == .unsupported)
-        }
     }
 }

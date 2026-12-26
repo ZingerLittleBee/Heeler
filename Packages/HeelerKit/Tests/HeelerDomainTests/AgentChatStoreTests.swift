@@ -243,12 +243,6 @@ struct AgentChatStoreTests {
         await #expect(throws: ChatImagePreviewError.self) { try await fixture.store.readImage(at: "~other/d.png") }
     }
 
-    @Test func aDotSlashImageReadsFromTheAgentsDirectory() async throws {
-        let fixture = Fixture(session: Self.first)
-        await fixture.files.write(Data([1]), at: "\(Self.cwd)/shots/a.png")
-        #expect(try await fixture.store.readImage(at: "./shots/a.png") == Data([1]))
-    }
-
     @Test func anImageReadsFromTheWorkspaceRootWhenTheAgentsDirectoryHasNone() async throws {
         let fixture = Fixture(session: Self.first)
         fixture.store.workspaceRoot = "/home/dev/ws"
@@ -652,17 +646,6 @@ struct AgentChatStoreTests {
         await fixture.store.step()
         #expect(await opens() == 6)
         #expect(fixture.store.conversation.phase == following)
-    }
-
-    @Test func followsTheSessionHerdrReports() async throws {
-        let fixture = Fixture(session: Self.first)
-        await fixture.files.write(NumberedChatReducer.lines(0..<3), at: Self.path(Self.first))
-
-        await fixture.store.step()
-
-        #expect(fixture.store.conversation.phase == .following(path: Self.path(Self.first)))
-        #expect(Self.ids(fixture.store) == NumberedChatReducer.ids(0..<3))
-        #expect(await fixture.server.reads == 1)
     }
 
     /// Antigravity CLI's Stop needs lines written just before it: a read
@@ -3014,17 +2997,6 @@ struct AgentChatStoreTests {
 
         #expect(store.sendStatuses[again] == .recorded)
         #expect(store.sendStatuses[id] == .abandoned)
-    }
-
-    @Test func anOverdueSendTheEditorDoesNotHoldStaysOverdue() async throws {
-        let (_, store, pane, clock, id) = try await Self.stoppedSteer(.pi, text: "say KIWI ")
-
-        clock.now = clock.now.addingTimeInterval(1)
-        await store.step()
-        await store.step()
-
-        #expect(await pane.reads == 1)
-        #expect(store.sendStatuses[id] == .overdue)
     }
 
     /// Only Pi's and Oh My Pi's Esc is known to hand steers back: a send

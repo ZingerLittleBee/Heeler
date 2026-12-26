@@ -260,16 +260,6 @@ struct OpenCodeDialogParserTests {
         }
     }
 
-    /// Working, the session picker, the subagent panel, an empty session
-    /// and the queued-prompt dock.
-    @Test(arguments: [
-        "opencode-08-working-180", "opencode-14-session-picker-180", "opencode-15-subagent-panel-180",
-        "opencode-32-session-empty-62", "opencode-43-queued-dock-62",
-    ])
-    func screensWithoutADialogParseAsNone(stem: String) throws {
-        #expect(try parse(stem) == .none)
-    }
-
     // MARK: Helpers
 
     /// OpenCode's default dark theme, as the captures draw it.

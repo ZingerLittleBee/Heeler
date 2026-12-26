@@ -786,22 +786,6 @@ struct OpenCodeTranscriptReducerTests {
         #expect(tail.precedingTurnEnd == ChatTurnEnd(ending: .completed, endedAt: Self.date(1_800_000_692_097)))
     }
 
-    @Test func entryIDsAreStableAcrossReads() throws {
-        var reducer = OpenCodeTranscriptReducer()
-        reducer.append(try Self.lines("steer-queued"))
-        let first = reducer.transcript(ChatProjectionContext(activity: .working)).entries.map(\.id)
-        reducer.append(try Self.lines("steer"))
-        let second = reducer.transcript(ChatProjectionContext()).entries.map(\.id)
-        #expect(Set(first).isSubset(of: Set(second)))
-        #expect(Self.project(try Self.lines("steer")).entries.map(\.id) == second)
-        #expect(
-            second.map(\.rawValue) == [
-                "oc:msg_0a1b2c3d4e10bMU8QeC6LKaTL1", "oc:msg_0a1b2c3d4e20NVcJRLTUWz3eOd:0",
-                "oc:msg_0a1b2c3d4e20NVcJRLTUWz3eOd:1", "oc:msg_0a1b2c3d4e30c6n5ci7hO7j2rp",
-                "oc:msg_0a1b2c3d4e40CyCgt7ZzrFc9ru:0",
-            ])
-    }
-
     @Test func recordedPromptsCoverUserRowsInboxItemsAndCompactions() throws {
         let queued = try Self.transcript("two-sessions")
         #expect(

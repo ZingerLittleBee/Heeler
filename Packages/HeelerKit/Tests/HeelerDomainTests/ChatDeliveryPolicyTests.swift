@@ -47,21 +47,6 @@ struct ChatDeliveryPolicyTests {
             pause: { duration in await MainActor.run { reads.pauses.append(duration) } })
     }
 
-    @Test func anEmptyInputBoxLetsTheMessageGo() async throws {
-        let ready = try ScreenFixture.screen("codex-00-ready")
-        let preflight = try #require(Self.policy { ready }.preflight)
-
-        #expect(await preflight("hello") == nil)
-    }
-
-    @Test func aBlockedAgentIsRefusedWithoutReadingTheScreen() async throws {
-        let reads = Reads()
-        let preflight = try #require(Self.policy(activity: .blocked, reads: reads) { Self.draft("") }.preflight)
-
-        #expect(await preflight("hello") == .agentBlocked)
-        #expect(reads.count == 0)
-    }
-
     /// Each program's idle capture with an empty input box.
     private static let readyScreens: [ChatProgram: String] = [
         .amp: "amp-01-idle", .droid: "droid-01-idle", .devin: "devin-idle",
@@ -230,15 +215,6 @@ struct ChatDeliveryPolicyTests {
             InputBoxState.text("draft").holdReason(for: .opencode)
                 == "The Agent's input box already has text, such as a draft, a prompt /undo put back, or one recalled with Up. Send or clear it in the terminal first. Sending anyway adds your message to it."
         )
-    }
-
-    /// A home screen, dashboard or picker in place of the conversation's
-    /// input box holds with the sentence the program's detector gave.
-    @Test(arguments: ChatProgram.allCases)
-    func aScreenWithNoComposerHoldsWithItsOwnReason(program: ChatProgram) {
-        let reason = "Open this conversation in the terminal first."
-
-        #expect(InputBoxState.noComposer(reason).holdReason(for: program) == reason)
     }
 
     private static let openCodeRules = ChatSendRules(

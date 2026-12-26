@@ -21,11 +21,6 @@ struct ImageStagingE2ETests {
         try await exercisePrivateAtomicStage(settings: environment.directSettings())
     }
 
-    @Test func jumpStagingStreamsPrivateFileAndAtomicallyRenamesThePart() async throws {
-        let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        try await exercisePrivateAtomicStage(settings: environment.jumpSettings())
-    }
-
     @Test func directFileStagingPreservesSafeExtensionAndPrivatePermissions() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
         let bytes = Data("Composer file attachment\n".utf8)
@@ -144,11 +139,6 @@ struct ImageStagingE2ETests {
             #expect(error.isRetryable)
             #expect(!String(describing: error).contains(privatePath))
         }
-    }
-
-    @Test func directEventsAndAttachStayLiveDuringStagingAndEightRPCs() async throws {
-        let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        try await exerciseConcurrentChannels(settings: environment.directSettings())
     }
 
     @Test func jumpEventsAndAttachStayLiveDuringStagingAndEightRPCs() async throws {

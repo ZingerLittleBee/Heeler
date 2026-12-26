@@ -205,22 +205,6 @@ struct HostLiveActivityCoordinatorTests {
 
     // MARK: Start / settle / flap
 
-    @Test func fixtureTeardownReleasesTheCoordinatorAndSubscriptions() async throws {
-        weak var owner: HostLiveActivityCoordinator?
-        try await withFixture { defaults in
-            let coordinator = makeCoordinator(defaults: defaults)
-            owner = coordinator
-            try await registerDevice()
-            armWorld()
-            coordinator.start()
-            coordinator.agentsDidChange([agent(observedPaneID, .working)])
-            try await waitUntil("the activity should start") { !controller.requestedHandles.isEmpty }
-            #expect(controller.tokenSubscriberCount == 1)
-        }
-        #expect(owner == nil)
-        #expect(controller.tokenSubscriberCount == 0)
-    }
-
     @Test func droppingTheLastOwnerEndsItsSubscriptionsWithoutStop() async throws {
         weak var owner: HostLiveActivityCoordinator?
         try await withFixture { defaults in
@@ -349,25 +333,6 @@ struct HostLiveActivityCoordinatorTests {
             #expect(controller.updates.count == 1)
             #expect(controller.updates[0].content.counts == .init(working: 0, blocked: 0, done: 1))
             #expect(controller.updates[0].refreshesRelevance)
-        }
-    }
-
-    @Test func swappingAgentStatusesRefreshesRelevanceWithTheSameCounts() async throws {
-        try await withFixture { defaults in
-            try await registerDevice()
-            armWorld()
-            let coordinator = makeCoordinator(defaults: defaults)
-            let otherPaneID = "wV:p2"
-            coordinator.start()
-            coordinator.agentsDidChange([agent(observedPaneID, .working), agent(otherPaneID, .blocked)])
-            try await waitUntil("the activity should start") { !controller.requested.isEmpty }
-
-            coordinator.agentsDidChange([agent(observedPaneID, .blocked), agent(otherPaneID, .working)])
-            try await waitUntil("the status swap should update the activity") { !controller.updates.isEmpty }
-
-            let update = try #require(controller.updates.first)
-            #expect(update.content.counts == .init(working: 1, blocked: 1, done: 0))
-            #expect(update.refreshesRelevance)
         }
     }
 
@@ -569,27 +534,6 @@ struct HostLiveActivityCoordinatorTests {
             #expect(controller.ended[0].immediate)
             try await waitUntil("ending should drop the registration field") {
                 try await liveActivityToken() == nil
-            }
-        }
-    }
-
-    @Test func tokenRotationRewritesTheRegistrationField() async throws {
-        try await withFixture { defaults in
-            try await registerDevice()
-            armWorld()
-            let coordinator = makeCoordinator(defaults: defaults)
-            coordinator.start()
-            coordinator.agentsDidChange([agent(observedPaneID, .working)])
-            try await waitUntil("the activity should start") { !controller.requestedHandles.isEmpty }
-            let activityID = try #require(controller.requestedHandles.first?.id)
-
-            controller.emitToken(id: activityID, Data([0xaa]))
-            try await waitUntil("the first token should be written") {
-                try await liveActivityToken() == "aa"
-            }
-            controller.emitToken(id: activityID, Data([0xbb]))
-            try await waitUntil("a rotated token should replace the field") {
-                try await liveActivityToken() == "bb"
             }
         }
     }

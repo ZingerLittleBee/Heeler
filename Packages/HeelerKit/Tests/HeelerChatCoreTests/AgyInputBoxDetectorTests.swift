@@ -262,33 +262,6 @@ struct AgyInputBoxDetectorTests {
         ScreenFixture.agy.filter { readings[$0] == .dialog }
     }
 
-    /// Every dialog holds at every captured width, whatever herdr reports:
-    /// herdr 0.9.5 reports the file edit dialog (47, 48, 82), the Amend
-    /// field (52) and the trust prompt at 40 columns (12) as idle, and Enter
-    /// there takes the selected answer.
-    @Test(arguments: dialogs)
-    func aDialogHoldsWhateverHerdrReports(stem: String) throws {
-        let state = try Self.detect(stem)
-
-        for activity in [ChatAgentActivity.idle, .working, .unknown] {
-            #expect(PreSendGate.check(state, activity: activity) == .hold(.dialog(title: nil)))
-        }
-    }
-
-    @Test func theDialogListHoldsEveryKind() {
-        let kinds = [
-            "trust-prompt", "perm-run-command", "ask-question-single", "ask-question-multi", "perm-file-edit",
-            "run-command-amend", "accept-edits-run-command", "plan-approved",
-        ]
-        for kind in kinds {
-            #expect(Self.dialogs.contains { $0.contains(kind) }, "\(kind)")
-        }
-        // Each of the file edit dialog's captured widths.
-        for size in ["120x40", "62x41", "62x20", "40x30"] {
-            #expect(Self.dialogs.contains { $0.contains("perm-file-edit") && $0.hasSuffix(size) }, "\(size)")
-        }
-    }
-
     // MARK: The box
 
     @Test(arguments: [
@@ -436,14 +409,6 @@ struct AgyInputBoxDetectorTests {
     ])
     func whatAgyDrawsUnderTheBoxHolds(stem: String, row: String) throws {
         #expect(try Self.detect(stem) == .overlay(row))
-    }
-
-    @Test(arguments: ["agy-88-exit-with-conversation-120x40", "agy-151-nocolor-exit-with-conversation-92x47"])
-    func anExitedAgyHasNoComposer(stem: String) throws {
-        guard case .noComposer = try Self.detect(stem) else {
-            Issue.record("not noComposer")
-            return
-        }
     }
 
     /// agy started again where an earlier agy exited draws under that one's

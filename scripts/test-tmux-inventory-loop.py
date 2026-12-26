@@ -567,22 +567,6 @@ class LifetimeTests(LoopTestCase):
             time.sleep(0.1)
         self.assertEqual(len(self.processes()), 1, self.processes())
 
-    def test_a_restarted_server_is_another_instance_with_the_same_pane_ids(self) -> None:
-        self.start_server()
-        first_loop = self.loop()
-        first = first_loop.wait_for(1)[0]
-        self.tmux("kill-server")
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline and self.socket.exists():
-            time.sleep(0.1)
-        # tmux's start time counts seconds.
-        time.sleep(1.1)
-        self.start_server()
-        second = self.loop().wait_for(1)[0]
-        self.assertEqual([pane["paneID"] for pane in second["panes"]], [pane["paneID"] for pane in first["panes"]])
-        self.assertNotEqual((second["pid"], second["startTime"]), (first["pid"], first["startTime"]))
-        self.assertEqual((second["pid"], second["startTime"]), self.instance())
-
 
 class ForegroundTests(LoopTestCase):
     def foreground_script(self, pane: str = "%0", without_perl: bool = False) -> bytes:

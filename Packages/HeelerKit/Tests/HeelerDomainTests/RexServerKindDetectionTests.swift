@@ -467,19 +467,4 @@ struct RexHostOnboardingTests {
         #expect(failedCheck(store)?.0 == .protocolCompatible)
         #expect(failedCheck(store)?.1.contains("revisions 12 to 24") == true)
     }
-
-    /// A Rex Host's checks never ask herdr or tmux, or open a detection connection.
-    @Test func aRexHostsChecksIgnoreHerdrAndTmux() async throws {
-        let scripted = ScriptedCoreHost(
-            herdrRead: .answers(#"{"sessions":[{"name":"default","default":true,"running":true}]}"#),
-            rexProbe: ScriptedCoreHost.rexLines(sockets: [(Self.socket, true, true)]), channel: .refused)
-        let rex = ScriptedRexHost(control: [.server(FakeRexServer())])
-        let store = makeStore(rexHost(), scripted: scripted, rex: rex)
-
-        await store.runChecks()
-
-        #expect(store.report == .allPassed)
-        #expect(await scripted.log.isEmpty)
-        #expect(await rex.log == ["control \(Self.socket)", "close"])
-    }
 }

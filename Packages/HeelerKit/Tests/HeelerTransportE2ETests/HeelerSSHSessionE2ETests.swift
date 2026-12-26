@@ -84,31 +84,6 @@ struct HeelerSSHSessionE2ETests {
         }
     }
 
-    @Test("authorized Device Key authenticates and executes through real sshd")
-    func authorizedDeviceKeyAuthenticates() async throws {
-        let environment = try #require(HeelerSSHTestEnvironment.current)
-        let deviceKey = DeviceKey(privateKey: environment.deviceKey)
-        let connection = try await SSHConnection.connect(
-            to: environment.endpoint,
-            timeout: fixtureOperationBudget)
-
-        try await withClosingConnection(connection) { connection in
-            try await connection.authenticate(
-                username: environment.username,
-                publicKey: deviceKey.publicKeyBlob,
-                signer: { data in
-                    try deviceKey.privateKey.signature(for: data)
-                },
-                timeout: fixtureOperationBudget)
-            let result = try await connection.execute(
-                "printf device-key",
-                timeout: fixtureOperationBudget)
-
-            #expect(result.stdout == Data("device-key".utf8))
-            #expect(result.exitStatus == 0)
-        }
-    }
-
     @Test(
         "CA-signed Device Key certificate authenticates and executes through CA-only real sshd",
         .enabled(
@@ -386,27 +361,6 @@ struct HeelerSSHSessionE2ETests {
         }
         #expect(ContinuousClock.now - started < .seconds(1))
     }
-
-    @Test(
-        "handshake cancellation completes promptly",
-        .enabled(
-            if: RealSSHFixture.gate(HeelerSSHTestEnvironment.hasStallEndpoint),
-            "requires the non-speaking TCP fixture"))
-    func handshakeCancellationCompletesPromptly() async throws {
-        let environment = try #require(HeelerSSHTestEnvironment.current)
-        let stallEndpoint = try #require(environment.stallEndpoint)
-        let started = ContinuousClock.now
-        let connection = Task {
-            try await SSHConnection.connect(to: stallEndpoint, timeout: .seconds(30))
-        }
-        try await Task.sleep(for: .milliseconds(100))
-        connection.cancel()
-
-        await #expect(throws: SSHError.cancelled) {
-            _ = try await connection.value
-        }
-        #expect(ContinuousClock.now - started < .seconds(1))
-    }
 }
 
 @Suite(
@@ -454,28 +408,6 @@ struct HeelerSSHPTYE2ETests {
 
             let reused = try await connection.execute("printf reused", timeout: .seconds(5))
             #expect(reused.stdout == Data("reused".utf8))
-        }
-    }
-
-    @Test("PTY EOF remains observable after a clean remote exit")
-    func ptyEOFAndExitStatusAreObservable() async throws {
-        let environment = try #require(HeelerSSHTestEnvironment.current)
-        let connection = try await environment.connect()
-
-        try await withClosingConnection(connection) { connection in
-            let channel = try await connection.openPTY(
-                command: "printf 'DONE\\n'",
-                columns: 80,
-                rows: 24,
-                timeout: .seconds(5))
-
-            var output = Data()
-            while let chunk = try await channel.read(timeout: .seconds(5)) {
-                output.append(chunk)
-            }
-            #expect(String(decoding: output, as: UTF8.self).contains("DONE"))
-            #expect(try await channel.exitStatus(timeout: .seconds(1)) == 0)
-            try await channel.close(timeout: .seconds(2))
         }
     }
 

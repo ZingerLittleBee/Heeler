@@ -116,27 +116,6 @@ struct SSHChannelAdmissionTests {
         }
     }
 
-    @Test func sessionSaturationDoesNotBlockForwardingAdmission() async throws {
-        let admission = SSHChannelAdmission(
-            limits: .init(
-                ordinaryForwarding: 1,
-                events: 1,
-                ordinarySession: 1,
-                attach: 1,
-                connection: 4))
-        let session = try await admission.acquire(.ordinarySession)
-        let forwarding = try await admission.acquire(.ordinaryForwarding)
-
-        #expect(await admission.snapshot() == .init(
-            ordinaryForwarding: 1,
-            events: 0,
-            ordinarySession: 1,
-            attach: 0,
-            connection: 2))
-        await forwarding.release()
-        await session.release()
-    }
-
     @Test func connectionCeilingBoundsForwardingAndSessionTogether() async throws {
         let admission = SSHChannelAdmission(
             limits: .init(

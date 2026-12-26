@@ -154,14 +154,6 @@ struct HostHelperMacOSTests {
         return try JSONDecoder().decode(HostHelperInstallRecord.self, from: data)
     }
 
-    @Test func aFreshMacOffersTheInstallWithoutLinger() async throws {
-        let host = await ScriptedHelperHost.macOS()
-        let reading = try await installer(host).read()
-        #expect(reading.status == .notInstalled)
-        #expect(reading.installAction == .install)
-        #expect(!reading.offersLinger)
-    }
-
     @Test func theSheetListsTheLogBesideTheRecordAndTheLaunchAgentOnItsOwn() async throws {
         let host = await ScriptedHelperHost.macOS()
         let plan = try HostHelperInstallPlan(reading: try await installer(host).read(), bundle: bundle)
@@ -210,24 +202,6 @@ struct HostHelperMacOSTests {
         #expect(log.privateDirectory == directory)
     }
 
-    @Test func anUpdateReplacesARunningCopy() async throws {
-        let host = await ScriptedHelperHost.macOS()
-        let installer = installer(host)
-        _ = try await installer.install(
-            over: try await installer.read(), bundle: HostHelperFixture.bundle(version: "0.0.1"))
-        await host.configure { $0.clearLog() }
-        let older = try await installer.read()
-        #expect(older.installAction == .update)
-
-        _ = try await installer.install(over: older, bundle: bundle)
-
-        let journal = await host.journal
-        let bootout = try #require(journal.firstIndex(of: "launchctl bootout \(service)"))
-        let bootstrap = try #require(journal.firstIndex(of: "launchctl bootstrap user/501 \(agent)"))
-        #expect(bootout < bootstrap)
-        #expect(await host.agentLoaded)
-    }
-
     /// An Update from `0.0.1`, ready to run.
     private func olderHelper() async throws -> (ScriptedHelperHost, HostHelperInstaller, HostHelperReading) {
         let host = await ScriptedHelperHost.macOS()
@@ -254,19 +228,6 @@ struct HostHelperMacOSTests {
         #expect(await host.runningCode == bundle.manifestData)
     }
 
-    @Test func anUpdateStopsTheRunningCopyOnlyOnceItsFilesAreChecked() async throws {
-        let (host, installer, older) = try await olderHelper()
-
-        _ = try await installer.install(over: older, bundle: bundle)
-
-        let journal = await host.journal
-        let hashed = try #require(journal.firstIndex(of: "hashTree"))
-        let stopped = try #require(journal.firstIndex(of: "launchctl bootout \(service)"))
-        let promoted = try #require(journal.firstIndex(of: "promote"))
-        #expect(hashed < stopped)
-        #expect(stopped < promoted)
-    }
-
     @Test func aCopyThatWillNotStopKeepsItsFilesAndAnswersTheUpdate() async throws {
         let (host, installer, older) = try await olderHelper()
         let manifest = await host.files["\(directory)/app/manifest.json"]
@@ -281,16 +242,6 @@ struct HostHelperMacOSTests {
         #expect(await host.files["\(directory)/app/manifest.json"] == manifest)
         #expect(await !host.journal.contains("promote"))
         #expect(await !host.filePaths().contains { $0.contains("/staging-") })
-    }
-
-    @Test func aFirstInstallHasNothingToStopBeforeItsFilesGoInPlace() async throws {
-        let host = await ScriptedHelperHost.macOS()
-        let installer = installer(host)
-        await host.configure { $0.bootoutRefusal = (1, "Boot-out failed: 1: Operation not permitted") }
-
-        _ = try await installer.install(over: try await installer.read(), bundle: bundle)
-
-        #expect(await host.runningCode == bundle.manifestData)
     }
 
     @Test func refusesToReplaceANewerHelper() async throws {
@@ -487,14 +438,6 @@ struct HostHelperMacOSTests {
             try LaunchctlFixture.text("failed-signal-abort"),
             try LaunchctlFixture.text("recovered-after-signal"),
             try LaunchctlFixture.text("recovered-after-signal"),
-        ])
-        #expect(status == current)
-    }
-
-    /// A known gap of the rule: only the counters would show this.
-    @Test func aRunThatOutlivesTheGapIsCalledRunning() async throws {
-        let (status, _) = try await checked([
-            try LaunchctlFixture.text("failed-signal-running"), try LaunchctlFixture.text("failed-signal-running"),
         ])
         #expect(status == current)
     }

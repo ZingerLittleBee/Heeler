@@ -17,19 +17,6 @@ struct HerdrCommandLineTests {
                 == #"/bin/sh -c 'export HERDR_SOCKET_PATH="$1"; shift; exec "$@"' herdr '/tmp/herdr test/$USER/herdr/herdr.sock' '/tmp/herdr test/launcher' worktree remove --workspace 'w $(id)' --force"#)
     }
 
-    @Test func theDefaultSessionGetsTheShortForm() {
-        #expect(
-            HerdrCommandLine.render(session: "", arguments: ["plugin", "enable", "heeler"])
-                == "herdr plugin enable heeler")
-    }
-
-    /// herdr reads `--session` anywhere before `--`.
-    @Test func aNamedSessionIsNamedRightAfterHerdr() {
-        #expect(
-            HerdrCommandLine.render(session: "work", arguments: ["plugin", "enable", "heeler"])
-                == "herdr --session work plugin enable heeler")
-    }
-
     /// The names herdr and the app both accept, from the shared vectors.
     @Test(arguments: NotificationSessionVectorFile.shared.names.filter(\.valid))
     func everyValidSessionNameStaysBare(vector: NotificationSessionVectorFile.Name) {

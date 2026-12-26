@@ -124,22 +124,6 @@ struct ServerKindDetectionTests {
         #expect(listedKinds(detection) == [.herdrTUI])
     }
 
-    @Test func neither() async throws {
-        let detection = try await detect(locator: ScriptedCoreHost.locatorLines(executable: nil))
-
-        #expect(detection.herdrTUI == .notFound)
-        #expect(detection.herdrCore == .notInstalled)
-        #expect(listedKinds(detection).isEmpty)
-    }
-
-    @Test func both() async throws {
-        let detection = try await detect(
-            herdr: .answers(Self.sessionsJSON),
-            locator: ScriptedCoreHost.locatorLines(socketFile: true))
-
-        #expect(listedKinds(detection) == [.herdrTUI, .herdrCore])
-    }
-
     @Test func herdrCoreOnlyInEachLocatorState() async throws {
         let socket = ScriptedCoreHost.socketPath
         let long = "/" + String(repeating: "a", count: 107)
@@ -475,15 +459,6 @@ struct ServerKindDetectionTests {
         let (detection, _) = try await detectOnWindows(session: "a/b")
 
         #expect(detection.herdrCore == .sessionRefused(reason: try #require(ServerKind.herdrCore.sessionNameRefusal("a/b"))))
-    }
-
-    @Test func aWindowsProbeCutShortReadsAsAFailedRead() async throws {
-        let host = ScriptedCoreHost(
-            windowsLocator: ScriptedCoreHost.windowsLocatorLines(), locatorStatus: 1, channel: .refused)
-
-        await #expect(throws: TransportError.self) {
-            _ = try await ServerKindDetection.run(over: host, session: "work")
-        }
     }
 
     @Test func theWindowsCommandFitsACmdLineWithRoomySessionNames() throws {

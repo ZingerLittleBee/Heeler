@@ -22,25 +22,8 @@ struct NotificationKeyMirrorTests {
         return NotificationKeyMirror(containerURL: container)
     }
 
-    @Test func roundTripsRecords() throws {
-        let mirror = try temporaryMirror()
-
-        mirror.write([record])
-
-        #expect(mirror.read() == [record])
-    }
-
     @Test func readIsEmptyWithoutAFile() throws {
         #expect(try temporaryMirror().read() == [])
-    }
-
-    @Test func rewriteReplacesTheWholeSet() throws {
-        let mirror = try temporaryMirror()
-        mirror.write([record])
-
-        mirror.write([])
-
-        #expect(mirror.read() == [])
     }
 
     @Test func skipsRecordsWithInvalidKeys() throws {

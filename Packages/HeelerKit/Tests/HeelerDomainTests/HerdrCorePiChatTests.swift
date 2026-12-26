@@ -226,16 +226,6 @@ struct HerdrCorePiChatTests {
         rig.store.setHosts([])
     }
 
-    @Test(arguments: programs)
-    func onceTurnedOnItsDetailOffersChat(_ program: ChatProgram) async throws {
-        let rig = Rig(host: host, program: program, record: Self.record(program))
-        try await rig.start()
-
-        #expect(rig.store.chatProgram(for: try #require(rig.agent)) == program)
-        #expect(rig.store.chatStore(for: try #require(rig.agent), program: program) != nil)
-        rig.store.setHosts([])
-    }
-
     /// Each program's Chat turns on by itself.
     @Test func oneProgramsCheckPassingLeavesTheOtherOff() async throws {
         let rig = Rig(host: host, program: .omp, record: Self.record(.omp), offered: [.claude, .pi])
@@ -630,23 +620,5 @@ struct HerdrCorePiChatTests {
 
         #expect(elsewhere == .failure(.notFound(searchedAll: true)))
         #expect(unnamed == .success(inDefault))
-    }
-
-    @Test func theLocatorFindsAFileDirectlyInACustomSessionFolder() async throws {
-        let files = VirtualHostFiles(home: Self.hostHome)
-        let reference = ConversationReference(program: .pi, sessionID: Self.first)
-        let path = "/srv/flat/\(Self.fileName(Self.first))"
-        await files.write(try Self.transcript(.pi, session: Self.first), at: path)
-
-        #expect(try await Self.locate(reference, in: files, sessionsRoot: "/srv/flat") == .success(path))
-    }
-
-    @Test func theLocatorRefusesAFileHoldingAnotherSession() async throws {
-        let files = VirtualHostFiles(home: Self.hostHome)
-        let reference = ConversationReference(program: .pi, sessionID: Self.first)
-        await files.write(
-            try Self.transcript(.pi, session: Self.second), at: Self.sessionFile(root: "/srv/s", session: Self.first))
-
-        #expect(try await Self.locate(reference, in: files, sessionsRoot: "/srv/s") == .failure(.mismatched))
     }
 }

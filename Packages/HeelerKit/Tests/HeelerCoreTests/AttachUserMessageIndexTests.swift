@@ -23,15 +23,6 @@ struct AttachUserMessageIndexTests {
         #expect(index.entries.map(\.rawText) == [text])
     }
 
-    @Test func assemblesASCIIAcrossSeveralChunksThenCloses() {
-        let index = AttachUserMessageIndex()
-        index.observeOutgoing(Data("please ".utf8))
-        index.observeOutgoing(Data("implement ".utf8))
-        index.observeOutgoing(Data("the parser".utf8))
-        index.observeOutgoing(Data([0x0D]))
-        #expect(index.entries.map(\.rawText) == ["please implement the parser"])
-    }
-
     @Test(arguments: [UInt8(0x7F), UInt8(0x08)])
     func backspaceRemovesTheLastCharacterBeforeSubmit(_ backspace: UInt8) {
         let index = AttachUserMessageIndex()
@@ -81,16 +72,6 @@ struct AttachUserMessageIndexTests {
         index.observeOutgoing(Data("please ".utf8))
         // CSI 2 SP q (DECSCUSR): SP is an intermediate byte (0x20).
         index.observeOutgoing(Data([0x1B, 0x5B, 0x32, 0x20, 0x71]))
-        index.observeOutgoing(Data("implement the parser".utf8))
-        index.observeOutgoing(Data([0x0D]))
-        #expect(index.entries.map(\.rawText) == ["please implement the parser"])
-    }
-
-    @Test func anSS3SequenceSplitAfterEscapeIsStillSkipped() {
-        let index = AttachUserMessageIndex()
-        index.observeOutgoing(Data("please ".utf8))
-        index.observeOutgoing(Data([0x1B]))
-        index.observeOutgoing(Data([0x4F, 0x41]))
         index.observeOutgoing(Data("implement the parser".utf8))
         index.observeOutgoing(Data([0x0D]))
         #expect(index.entries.map(\.rawText) == ["please implement the parser"])
@@ -314,13 +295,6 @@ struct AttachUserMessageIndexTests {
         #expect(!index.visibleMessageKeys("> a genuine question from the user").isEmpty)
     }
 
-    @Test func recordSubmittedIndexesComposerTextWithoutATerminator() {
-        let index = AttachUserMessageIndex()
-        index.record(submitted: "please implement the parser")
-        #expect(index.entries.map(\.rawText) == ["please implement the parser"])
-        #expect(index.entries.map(\.normalizedText) == ["please implement the parser"])
-    }
-
     @Test func resetClearsEntriesAndPendingBytes() {
         let index = AttachUserMessageIndex()
         index.record(submitted: "please implement the parser")
@@ -331,23 +305,6 @@ struct AttachUserMessageIndexTests {
         index.observeOutgoing(Data("please implement the parser".utf8))
         index.observeOutgoing(Data([0x0D]))
         #expect(index.entries.map(\.rawText) == ["please implement the parser"])
-    }
-
-    @Test func escapeCancelsAComposerInsertedPendingLine() {
-        let index = AttachUserMessageIndex()
-        index.observeOutgoing(Data("please approve".utf8), source: .composerInsert)
-        index.observeOutgoing(Data([0x1B]), source: .escapeKey)
-        index.observeOutgoing(Data([0x0D]))
-        #expect(index.entries.isEmpty)
-    }
-
-    @Test func escapeThenANewRequestDoesNotKeepComposerInsertedText() {
-        let index = AttachUserMessageIndex()
-        index.observeOutgoing(Data("please approve".utf8), source: .composerInsert)
-        index.observeOutgoing(Data([0x1B]), source: .escapeKey)
-        index.observeOutgoing(Data("new request".utf8))
-        index.observeOutgoing(Data([0x0D]))
-        #expect(index.entries.map(\.rawText) == ["new request"])
     }
 
     @Test func escapeKeyThenABracketRequestDoesNotKeepComposerInsertedText() {

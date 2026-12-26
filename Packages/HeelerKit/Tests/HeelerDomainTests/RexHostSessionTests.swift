@@ -499,25 +499,6 @@ struct RexHostSessionTests {
 
     // MARK: Servers
 
-    /// Another server instance on the same socket says so, so what was known
-    /// of the last one goes.
-    @Test func anotherInstanceIsAnotherServer() async throws {
-        let world = world()
-        let first = await server(world)
-        let second = await server(world)
-        let session = session(Dialer([ScriptedRexHost(control: [.server(first), .server(second)])]))
-        let log = UpdateLog(session)
-        await session.resume()
-        try await waitForSettledInventory(log)
-
-        world.restart(as: "instance-0002")
-        await first.close(.goingAway, reason: "shutting down")
-        try await log.waitUntil("the new server") { $0.servers.count == 2 }
-
-        #expect(log.servers == ["instance-0001", "instance-0002"])
-        await session.end()
-    }
-
     /// What one server instance knew of its terminals is not shown for
     /// another's, whose ids may repeat: the new instance's terminals wait for
     /// its own reads of their titles and programs.

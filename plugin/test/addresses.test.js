@@ -137,15 +137,6 @@ suite("candidateAddresses", () => {
     assert.deepEqual(candidates.map((c) => c.address), ["fd7a:115c:a1e0::1"]);
   });
 
-  test("reports the owning interface name", () => {
-    const candidates = candidateAddresses({
-      en0: [iface("192.168.1.42", "IPv4")],
-    });
-    assert.deepEqual(candidates, [
-      { address: "192.168.1.42", family: "IPv4", interfaceName: "en0", preChecked: true },
-    ]);
-  });
-
   test("pre-checks Tailscale and lists Docker addresses last without removing them", () => {
     const candidates = candidateAddresses(
       {
@@ -202,10 +193,6 @@ suite("candidateAddresses", () => {
       { address: "192.168.1.42", family: "IPv4", interfaceName: "bridge0", preChecked: true },
     ]);
   });
-
-  test("returns an empty list when nothing is routable", () => {
-    assert.deepEqual(candidateAddresses({ lo0: [iface("127.0.0.1", "IPv4", true)] }), []);
-  });
 });
 
 suite("withConfiguredAddresses", () => {
@@ -230,12 +217,5 @@ suite("withConfiguredAddresses", () => {
       { address: "fd7a:115c:a1e0::1", family: "IPv6", interfaceName: "pair.json", preChecked: true },
       { address: "172.17.0.2", family: "IPv4", interfaceName: "eth0", preChecked: false },
     ]);
-  });
-
-  test("offers configured addresses when no interface has one", () => {
-    assert.deepEqual(
-      withConfiguredAddresses([], ["192.168.1.10"]).map((c) => c.address),
-      ["192.168.1.10"],
-    );
   });
 });

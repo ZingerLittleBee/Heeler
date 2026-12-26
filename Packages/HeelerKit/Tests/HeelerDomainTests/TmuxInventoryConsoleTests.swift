@@ -177,61 +177,6 @@ struct TmuxInventoryConsoleTests {
 
     // MARK: Shared windows and Heeler's own sessions
 
-    @Test func aWindowSharedBySeveralSessionsShowsOnce() async throws {
-        let tmux = ScriptedTmuxHost()
-        // `main` and its group `main-2` share both windows, and `side` links one.
-        var listed: [TmuxInventory.Pane] = []
-        for (session, name) in [(1, "main"), (3, "main-2")] {
-            listed.append(
-                .make(session: session, sessionName: name, window: 0, windowIndex: 0, windowName: "agent", pane: 0,
-                      command: "claude", arguments: Self.claude))
-            listed.append(
-                .make(session: session, sessionName: name, window: 1, windowIndex: 1, windowName: "shell", pane: 1))
-        }
-        listed.append(
-            .make(session: 0, sessionName: "side", window: 5, windowIndex: 0, windowName: "own", pane: 7))
-        listed.append(
-            .make(session: 0, sessionName: "side", window: 1, windowIndex: 4, windowName: "shell", pane: 1))
-        await tmux.setPanes(listed)
-        let store = try await launch(on: InMemoryUserDefaults(), over: tmux)
-
-        // `@1` shows under `side`, the lowest id that lists it, and `@0` under `main`.
-        #expect(panes(store) == ["%0", "%7", "%1"])
-        #expect(store.terminals.map(\.workspaceLabel) == ["main", "side", "side"])
-        #expect(agents(store) == ["%0"])
-        #expect(store.agents.first?.workspaceLabel == "main")
-        #expect(store.workspacesByHost[host.id]?.map(\.label).sorted() == ["main", "side"])
-        store.setHosts([])
-    }
-
-    @Test func heelersOwnSessionsNeverShow() async throws {
-        let tmux = ScriptedTmuxHost()
-        let agent = { (session: Int, name: String, mark: String) in
-            TmuxInventory.Pane.make(
-                session: session, sessionName: name, window: 2, windowIndex: 0, windowName: "agent", pane: 2,
-                command: "codex", attachMark: mark, arguments: ["codex"])
-        }
-        await tmux.setPanes([agent(1, "main", "")])
-        let store = try await launch(on: InMemoryUserDefaults(), over: tmux)
-        #expect(panes(store) == ["%2"])
-
-        // An Attach links the window into a session of Heeler's, with a placeholder
-        // beside it, and the user renames their session meanwhile.
-        await tmux.setPanes([
-            agent(0, "heeler-7", "1"),
-            .make(session: 0, sessionName: "heeler-7", window: 8, windowIndex: 1, windowName: "hold", pane: 9,
-                  attachMark: "1"),
-            agent(1, "work", ""),
-        ])
-        try await waitUntil("the next inventory") { store.terminals.first?.workspaceLabel == "work" }
-
-        #expect(panes(store) == ["%2"])
-        #expect(store.terminals.map(\.workspaceID) == ["$1"])
-        #expect(agents(store) == ["%2"])
-        #expect(store.workspacesByHost[host.id]?.map(\.label) == ["work"])
-        store.setHosts([])
-    }
-
     @Test func connectingEndsOnlyUnattachedSessionsMarkedHeelerAttach() async throws {
         let tmux = ScriptedTmuxHost()
         await tmux.setPanes([

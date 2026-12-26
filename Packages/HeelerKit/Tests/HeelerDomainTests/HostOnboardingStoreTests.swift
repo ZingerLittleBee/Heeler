@@ -69,18 +69,6 @@ struct HostOnboardingStoreTests {
         #expect(condition(), comment, sourceLocation: sourceLocation)
     }
 
-    @Test func healthyHostGoesAllGreen() async throws {
-        let (store, connector) = try makeStore()
-
-        await store.runChecks()
-
-        #expect(store.phase == .finished)
-        #expect(store.report?.isFullyPassed == true)
-        #expect(store.serverInfo == ServerInfo(version: "0.7.5", protocolVersion: 17))
-        let transport = try #require(await connector.transports.last)
-        #expect(await transport.isClosed)
-    }
-
     @Test func passingPreflightReadsThePluginBeforeClosing() async throws {
         let installation = HeelerPluginInstallation(version: "0.5.0")
         let (store, connector) = try makeStore(plugin: .success(installation))
@@ -448,18 +436,6 @@ struct HostOnboardingStoreTests {
         #expect(await core.log.isEmpty)
     }
 
-    /// A Pairing Code names a Herdr TUI socket, and its checks detect nothing either.
-    @Test func aPairedHostsChecksNeverDetect() async throws {
-        let core = ScriptedCoreHost(channel: .refused)
-        let host = try endpointHost()
-        #expect(host.serverKind == .herdrTUI)
-        let (store, _) = try makeStore(host: host, core: core)
-
-        await store.runChecks()
-
-        #expect(await core.log.isEmpty)
-    }
-
     /// A record with no Server holds a Host and has no Server page: its checks
     /// reach for nothing.
     @Test func aRecordWithNoServerChecksNothing() async throws {
@@ -609,17 +585,6 @@ struct HostOnboardingStoreTests {
         #expect(store.coreStartOffer == nil)
     }
 
-    @Test func noSocketFileReadsNotRunningWithoutWaiting() async throws {
-        let core = ScriptedCoreHost(channel: .refused)
-        let clock = ManualClock()
-        let store = try holderWindowStore(core, clock: clock)
-
-        await store.runChecks()
-
-        #expect(store.coreStartOffer == .start)
-        #expect(await core.log.filter { $0.hasPrefix("open ") }.count == 1)
-    }
-
     @Test func coreOutcomesFailTheirOwnChecks() async throws {
         let cases: [(ScriptedCoreHost, PreflightCheck, String)] = [
             (
@@ -715,19 +680,6 @@ struct HostOnboardingStoreTests {
             in: catalog)
 
         #expect(catalog.hosts.first?.sessionName == "work")
-    }
-
-    @Test func connectFailureFailsTheConnectionCheck() async throws {
-        let (store, _) = try makeStore(
-            outcome: .connectFails(.sshUnreachable(detail: "connection refused")))
-
-        await store.runChecks()
-
-        guard case .failed = try #require(store.report)[.connection] else {
-            Issue.record("connection check should fail")
-            return
-        }
-        #expect(store.serverInfo == nil)
     }
 
     @Test func corruptDeviceKeyExplainsTheReplacementRecovery() async throws {

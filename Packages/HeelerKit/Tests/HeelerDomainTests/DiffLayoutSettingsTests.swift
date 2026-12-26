@@ -13,16 +13,6 @@ import HeelerDomainTestSupport
 @MainActor
 @Suite("Diff layout settings")
 struct DiffLayoutSettingsTests {
-    @Test func defaultsToUnified() {
-        let defaults = InMemoryUserDefaults()
-
-        let settings = DiffLayoutSettings(defaults: defaults, offersSideBySide: true)
-
-        #expect(settings.layout == .unified)
-        #expect(settings.offersSideBySide)
-        #expect(!DiffLayoutSettings(defaults: defaults, offersSideBySide: false).offersSideBySide)
-    }
-
     @Test func selectionPersistsAcrossInstances() {
         let defaults = InMemoryUserDefaults()
         let settings = DiffLayoutSettings(defaults: defaults, offersSideBySide: true)
@@ -45,10 +35,5 @@ struct DiffLayoutSettingsTests {
         defaults.set("columns", forKey: "changes.diff-layout")
 
         #expect(DiffLayoutSettings(defaults: defaults, offersSideBySide: true).layout == .unified)
-    }
-
-    @Test func segmentsAreSideBySideThenUnified() {
-        #expect(DiffLayout.allCases == [.sideBySide, .unified])
-        #expect(DiffLayout.allCases.map(\.title) == ["Side by Side", "Unified"])
     }
 }

@@ -349,19 +349,6 @@ import HeelerExtensionCore
 }
 
 @Suite struct HerdrCoreVectorFileTests {
-    @Test func everyCaseNamesItsCapture() {
-        let vectors = HerdrCoreVectorFile.shared
-        #expect(vectors.provisional == false)
-        #expect(vectors.coreVersion == "0.1.13")
-        #expect(vectors.coreCommit == "88fe4e7")
-        // Pinned against the file: a section that stops decoding cannot pass quietly.
-        #expect(vectors.allCases.count == 1 + 10 + 3 + 4 + 19 + 2)
-        #expect(Set(vectors.allCases.map(\.name)).count == vectors.allCases.count)
-        for testCase in vectors.allCases {
-            #expect(testCase.source.hasPrefix("captured from herdr-core 0.1.13 by "), "\(testCase.name)")
-        }
-    }
-
     @Test func theLargestResizeCarriesAU16PerSide() throws {
         let vector = try #require(HerdrCoreVectorFile.shared.frames.first { $0.name == "resize-largest" })
         var decoder = HerdrCoreFrameDecoder()

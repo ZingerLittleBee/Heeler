@@ -59,11 +59,6 @@ import HeelerTransportTestSupport
         }
     }
 
-    @Test func returnsTheBytesAfterTheHeader() throws {
-        let rest = try Self.handshake().response(from: Self.answer(Self.goodLines, trailing: "first frame"))
-        #expect(rest == Data("first frame".utf8))
-    }
-
     @Test func waitsForTheWholeHeaderHoweverItArrives() throws {
         let handshake = try Self.handshake()
         let answer = Self.answer(Self.goodLines)

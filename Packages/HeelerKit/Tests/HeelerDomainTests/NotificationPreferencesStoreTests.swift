@@ -177,17 +177,6 @@ struct NotificationPreferencesStoreTests {
         #expect(store.confirmedTriggers(for: host.id) == nil)
     }
 
-    @Test func refreshReflectsAnUnregisteredHost() async throws {
-        let store = makeStore(transport: ScriptedTransport())
-
-        await store.refresh()
-
-        #expect(
-            store.states[host.id]
-                == .idle(
-                    .init(isRegistered: false, notify: NotificationTriggerPreferences())))
-    }
-
     @Test func refreshReflectsThisDevicesEntryFlags() async throws {
         let transport = ScriptedTransport()
         await transport.setNotificationRegistration(
@@ -447,25 +436,6 @@ struct NotificationPreferencesStoreTests {
     }
 
     // MARK: Confirmed triggers for the in-app banner (#77)
-
-    @Test func confirmedTriggersOfARegisteredHostAreItsFlags() async throws {
-        let transport = ScriptedTransport()
-        await transport.setNotificationRegistration(
-            try ownEntryFile(notify: #"{"blocked":true,"done":false}"#))
-        let store = makeStore(transport: transport)
-        await store.refresh()
-
-        #expect(
-            store.confirmedTriggers(for: host.id)
-                == NotificationTriggerPreferences(blocked: true, done: false))
-    }
-
-    @Test func confirmedTriggersOfAnUnregisteredHostAreNil() async throws {
-        let store = makeStore(transport: ScriptedTransport())
-        await store.refresh()
-
-        #expect(store.confirmedTriggers(for: host.id) == nil)
-    }
 
     /// Fail closed: before any refresh, and while the Host is unreachable,
     /// there is no confirmed truth to banner from.

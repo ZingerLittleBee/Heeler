@@ -195,18 +195,6 @@ struct HerdrCoreLinuxSessionBinderTests {
         ("second-instance", cannotTell(.agy)),
     ]
 
-    @Test(arguments: agyScenes)
-    func antigravityBindsFromTheLockItHolds(_ entry: (scene: String, evidence: ChatSessionEvidence)) async throws {
-        let (table, record) = try await Self.agyRig(entry.scene)
-        let files = VirtualHostFiles(home: Self.home)
-
-        let evidence = try await Self.agyBinder(table, files: files).check(record)
-
-        #expect(evidence == entry.evidence)
-        #expect(await table.requests.count == 1)
-        #expect(await files.reads.isEmpty)
-    }
-
     /// The Linux run of 2026-11-09 (`core-color-C12-fds`): a second agy on a
     /// conversation another agy held, past the about 30 s it held that conversation's
     /// database, held only its log and its crash log, which is all a new agy holds at

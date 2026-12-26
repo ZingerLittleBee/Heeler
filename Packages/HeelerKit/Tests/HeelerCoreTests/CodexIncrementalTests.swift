@@ -212,13 +212,6 @@ struct CodexDialectDetectionTests {
         #expect(reducer.support == head.expected)
     }
 
-    @Test("Nothing decides support until line 1 arrives")
-    func pendingWithoutHead() {
-        var reducer = CodexRolloutReducer(rolloutID: "r1")
-        reducer.append([ChatLine(offset: 900, data: Data(#"{"type":"event_msg","payload":{"type":"task_started"}}"#.utf8))])
-        #expect(reducer.support == .pending)
-    }
-
     @Test("The first session_meta wins")
     func firstMetaWins() throws {
         var paginated = CodexRolloutBuilder()

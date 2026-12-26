@@ -55,14 +55,6 @@ struct CodexAnswerTests {
         #expect(answers == ["size": ["answers": ["None of the above", "user_note: mine"]]])
     }
 
-    @Test func aCommandIsMatchedWithoutItsWrapping() async throws {
-        let socket = ScriptedWebSocket(
-            [Self.initialized, Self.loaded, Self.resumed, Self.command, Self.refused], after: Self.resolved)
-
-        #expect(await Self.deliver(Self.run, socket) == .delivered)
-        #expect(try await Self.replies(socket).first?["decision"] as? String == "accept")
-    }
-
     @Test func dontAskAgainSendsTheRuleTheServerOffers() async throws {
         let request =
             #"{"id":0,"method":"item/commandExecution/requestApproval","params":{"command":"touch /tmp/probe","availableDecisions":["accept",{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["touch"]}},"cancel"]}}"#

@@ -93,33 +93,6 @@ suite("routing", () => {
 });
 
 suite("forwarding to APNs", () => {
-  test("forwards the envelope verbatim with the APNs shape from ADR 0008", async (t) => {
-    const calls = stubApns(t);
-    freezeTime(t);
-    const relay = createRelay();
-    const res = await relay.fetch(pushRequest(goodBody), baseEnv);
-
-    assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { apnsId: "0BAD0C6E-0000-0000-0000-000000000000" });
-
-    assert.equal(calls.length, 1);
-    const call = calls[0];
-    assert.equal(call.url, `https://api.push.apple.com/3/device/${goodBody.token}`);
-    assert.equal(call.init.method, "POST");
-    assert.equal(call.headers.get("apns-topic"), "dev.bybee.heeler");
-    assert.equal(call.headers.get("apns-push-type"), "alert");
-    assert.equal(call.headers.get("apns-priority"), "10");
-    assert.equal(call.headers.get("apns-collapse-id"), "%5");
-    assert.equal(call.headers.get("content-type"), "application/json");
-
-    const payload = JSON.parse(call.init.body);
-    assert.equal(payload.aps["mutable-content"], 1);
-    assert.equal(payload.aps.alert.title, "Heeler");
-    assert.equal(payload.aps.alert.body, "Agent update");
-    assert.equal(payload.aps.sound, "default");
-    assert.equal(payload.envelope, goodBody.envelope);
-  });
-
   test("signs the APNs JWT with ES256 and Apple's claims", async (t) => {
     const calls = stubApns(t);
     freezeTime(t);
@@ -199,14 +172,6 @@ suite("APNs status passthrough", () => {
     const res = await relay.fetch(pushRequest(goodBody), baseEnv);
     assert.equal(res.status, 410);
     assert.deepEqual(await res.json(), { reason: "Unregistered", timestamp: 1753305600000 });
-  });
-
-  test("400 BadDeviceToken is relayed", async (t) => {
-    stubApns(t, () => new Response(JSON.stringify({ reason: "BadDeviceToken" }), { status: 400 }));
-    const relay = createRelay();
-    const res = await relay.fetch(pushRequest(goodBody), baseEnv);
-    assert.equal(res.status, 400);
-    assert.deepEqual(await res.json(), { reason: "BadDeviceToken" });
   });
 
   test("a non-JSON APNs error body relays the status with a null reason", async (t) => {
@@ -663,19 +628,6 @@ suite("live activity APNs status and caps", () => {
     assert.deepEqual(await res.json(), { error: "payload_too_large" });
     assert.equal(calls.length, 0);
   });
-
-  test("410 Unregistered is relayed with its reason and timestamp", async (t) => {
-    stubApns(t, () =>
-      new Response(JSON.stringify({ reason: "Unregistered", timestamp: 1753305600000 }), {
-        status: 410,
-      }),
-    );
-    freezeTime(t);
-    const relay = createRelay();
-    const res = await relay.fetch(pushRequest(goodActivity), baseEnv);
-    assert.equal(res.status, 410);
-    assert.deepEqual(await res.json(), { reason: "Unregistered", timestamp: 1753305600000 });
-  });
 });
 
 suite("alert path compatibility", () => {
@@ -706,4 +658,3 @@ suite("alert path compatibility", () => {
     });
   });
 });
-

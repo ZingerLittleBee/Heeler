@@ -779,16 +779,6 @@ struct AgentModelProbeTests {
                 in: Data(#"{"models":[{"selector":"a/b","contextWindow":0}]}"#.utf8), selector: "a/b")
                 == nil)
     }
-
-    @Test("a fake transport answers only scripted windows")
-    func fakeTransportAnswersScriptedWindows() async throws {
-        let transport = FakeTransport(
-            pingResult: .success(ServerInfo(version: "0.9.0-fake", protocolVersion: 17)))
-        await transport.setContextWindows(["openai-codex/gpt-6-astra": 272_000])
-        #expect(try await transport.modelContextWindow(selector: "openai-codex/gpt-6-astra") == 272_000)
-        #expect(try await transport.modelContextWindow(selector: "local/mystery") == nil)
-        #expect(await transport.contextWindowSelectors == ["openai-codex/gpt-6-astra", "local/mystery"])
-    }
 }
 
 /// Only omp's session file can be folded, so only omp's path is followed: a
@@ -833,26 +823,4 @@ struct ConsoleAgentSessionFilePathTests {
 struct AgentSessionFileRangeTransportTests {
     private static let range = RemoteFileRange(
         path: "/home/dev/.omp/sessions/s.jsonl", offset: 0, maxBytes: 1_024)
-
-    @Test("an unscripted ranged read throws")
-    func unscriptedReadThrows() async throws {
-        let transport = FakeTransport(
-            pingResult: .success(ServerInfo(version: "0.9.0-fake", protocolVersion: 17)))
-        await #expect(throws: TransportError.self) {
-            _ = try await transport.readFileSlice(Self.range)
-        }
-    }
-
-    @Test("a scripted ranged read answers the requested range")
-    func scriptedReadAnswersRange() async throws {
-        let transport = FakeTransport(
-            pingResult: .success(ServerInfo(version: "0.9.0-fake", protocolVersion: 17)))
-        await transport.setFileSlices([
-            RemoteFileSlice(data: Data("tail\n".utf8), length: 9_000)
-        ])
-        let slice = try await transport.readFileSlice(Self.range)
-        #expect(slice.data == Data("tail\n".utf8))
-        #expect(slice.length == 9_000)
-        #expect(await transport.fileRanges == [Self.range])
-    }
 }

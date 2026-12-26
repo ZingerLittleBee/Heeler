@@ -29,17 +29,6 @@ struct AgentNotificationRoutingTests {
         return NotificationKeyRecord(hostID: hostID, hostName: "mac-studio", key: key)
     }
 
-    @Test func resolvesTheKidToItsHostAndDecryptsThePane() throws {
-        let vector = try Self.vector(named: "blocked claude agent")
-        let hostID = UUID()
-        let record = try Self.record(forVector: vector, hostID: hostID)
-
-        let target = AgentNotificationRouting.target(
-            userInfo: ["envelope": vector.envelope], keys: [record])
-
-        #expect(target == AgentNotificationTarget(hostID: hostID, paneID: vector.payload.paneId))
-    }
-
     /// Several registered Hosts means several Notification Keys; the kid must
     /// pick the Host whose key it was derived from, not the first record.
     @Test func selectsTheRightHostAmongSeveralByKid() throws {

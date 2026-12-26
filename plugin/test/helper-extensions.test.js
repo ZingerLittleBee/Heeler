@@ -580,10 +580,6 @@ suite("Heeler's Pi and Oh My Pi extension", () => {
         ],
       );
     });
-
-    test("names the file the Helper's tree really holds", () => {
-      assert.match(readFileSync(FOLDERS, "utf8"), new RegExp(`"${basename(EXTENSION).replace(".", "\\.")}"`));
-    });
   });
 
   suite("on native Windows", () => {

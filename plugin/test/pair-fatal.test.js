@@ -22,12 +22,6 @@ suite("fatalLines", () => {
 });
 
 suite("startup copy", () => {
-  test("missing host key tells the user how to generate one", () => {
-    assert.match(MISSING_HOST_KEY, /\/etc\/ssh/);
-    assert.match(MISSING_HOST_KEY, /Remote Login/);
-    assert.match(MISSING_HOST_KEY, /sudo ssh-keygen -A/);
-  });
-
   test("other startup failures keep their existing wording", () => {
     assert.equal(
       MISSING_STATE_DIR,

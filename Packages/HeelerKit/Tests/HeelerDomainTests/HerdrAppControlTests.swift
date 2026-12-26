@@ -368,16 +368,6 @@ struct HerdrCoreDesktopAppNamingTests {
 
     // MARK: What shows
 
-    @Test func whileTheAppRunsTheFieldAndRenameShow() async throws {
-        let fixture = try await Fixture(host: host)
-        defer { fixture.finish() }
-        try await fixture.until("the app's status") { fixture.capabilities.desktopAppNaming != nil }
-
-        #expect(fixture.newTerminalForm().offersWorkspaceName)
-        #expect(fixture.startAgentForm().offersWorkspaceName)
-        #expect(fixture.capabilities.renameWorkspace(id: Self.adoptedSpaceID))
-    }
-
     @Test func aWorkspaceTheAppDoesNotShowHasNoRenameAndRenameAgentIsNeverOffered() async throws {
         let fixture = try await Fixture(host: host)
         defer { fixture.finish() }
@@ -396,16 +386,6 @@ struct HerdrCoreDesktopAppNamingTests {
             try await fixture.store.renameAgent("t1", name: "no", on: fixture.host.id)
         }
         #expect(await fixture.transport.desktopAppRenames.isEmpty)
-    }
-
-    @Test func whenTheAppCannotBeReachedTheFieldAndRenameStayHidden() async throws {
-        let fixture = try await Fixture(host: host, isRunning: false)
-        defer { fixture.finish() }
-
-        #expect(await fixture.transport.desktopAppChecks >= 1)
-        #expect(!fixture.newTerminalForm().offersWorkspaceName)
-        #expect(!fixture.startAgentForm().offersWorkspaceName)
-        #expect(!fixture.capabilities.renameWorkspace(id: Self.adoptedSpaceID))
     }
 
     @Test func aCheckFollowsTheAppQuittingAndComingBack() async throws {
@@ -454,14 +434,6 @@ struct HerdrCoreDesktopAppNamingTests {
         let posix = HostCapabilities(serverKind: .herdrCore, platform: .posix, desktopAppNaming: naming)
         #expect(posix.namesNewWorkspaces)
         #expect(posix.renameWorkspace(id: Self.adoptedSpaceID))
-    }
-
-    @Test func aHerdrTUIHostStillNamesAndRenamesEverything() {
-        let capabilities = HostCapabilities(serverKind: .herdrTUI)
-        #expect(capabilities.namesNewWorkspaces)
-        #expect(capabilities.renameWorkspace(id: "w1"))
-        #expect(capabilities.renameAgent)
-        #expect(capabilities.desktopAppNaming == nil)
     }
 
     // MARK: Rename

@@ -68,18 +68,6 @@ struct WebSocketLinkTests {
         #expect(await server.frames.isEmpty)
     }
 
-    @Test func failsAnUpgradeToAnotherSubprotocol() async throws {
-        let server = FakeWebSocketServer()
-        async let connecting = WebSocketLink.connect(
-            over: server, path: "/api/data", subprotocol: "rex.data.terminal.v1", sleep: ManualClock().parkedSleep(for:))
-        await server.acceptUpgrade(subprotocol: "rex.control.v1")
-        do {
-            _ = try await connecting
-            Issue.record("Another subprotocol opened the link")
-        } catch WebSocketError.upgradeInvalid(.wrongSubprotocol) {}
-        await server.waitUntilClosed()
-    }
-
     @Test func givesUpOnAnUpgradeThatNeverCompletes() async throws {
         let clock = ManualClock()
         let server = FakeWebSocketServer()

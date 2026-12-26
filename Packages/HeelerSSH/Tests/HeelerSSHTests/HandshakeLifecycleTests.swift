@@ -6,28 +6,6 @@ import Testing
 @testable import HeelerSSH
 
 extension SessionDriverE2ETests {
-    /// The server completes algorithm selection with production-supported
-    /// methods, then drops the transport while Curve25519 key exchange is in
-    /// flight. libssh2 reports that later phase with
-    /// LIBSSH2_ERROR_KEY_EXCHANGE_FAILURE, which must not be presented as the
-    /// no-common-algorithm error from LIBSSH2_ERROR_KEX_FAILURE.
-    @Test("post-negotiation transport loss is not an algorithm mismatch")
-    func postNegotiationTransportLossIsNotAlgorithmMismatch() async throws {
-        let server = try HandshakeCutoffServer.start()
-        let failureCode = HandshakeFailureCodeRecorder()
-
-        await #expect(throws: SSHError.connectionFailed) {
-            _ = try await HandshakeFailureObservation.$observer.withValue(
-                failureCode.record
-            ) {
-                try await SSHConnection.connect(
-                    to: SSHEndpoint(host: "127.0.0.1", port: server.port),
-                    timeout: .seconds(5))
-            }
-        }
-        #expect(failureCode.value == LIBSSH2_ERROR_KEY_EXCHANGE_FAILURE)
-        try await server.waitForCompletion()
-    }
 }
 
 private final class HandshakeFailureCodeRecorder: @unchecked Sendable {

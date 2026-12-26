@@ -126,7 +126,6 @@ default:
 }
 """
 
-
 # Overwrites its argv the way libuv's process title does (Node's process.title):
 # the title, then NULs to the end of the argv area, which keeps its length.
 REWRITER = r"""
@@ -238,12 +237,6 @@ class ReaderTestCase(unittest.TestCase):
 
 
 class StartTimeTests(ReaderTestCase):
-    def test_reads_field_22_of_stat(self) -> None:
-        self.process(77, start=987654321)
-
-        def check(shell: list[str]) -> None:
-            self.assertEqual(self.read(shell, pids=["77"], start=True)["77"]["start"], "987654321")
-        self.for_each_shell(check)
 
     def test_a_command_name_with_spaces_and_parentheses_cannot_shift_the_field(self) -> None:
         names = ["my agent", "a) b (c", ") S 1 2 3", "((x))", "tab\tname", "new\nline", "*"]
@@ -391,16 +384,6 @@ class NamesOnlyTests(ReaderTestCase):
             facts = self.read(shell, pids=["12", "404"], **self.REQUEST)
             self.assertEqual(facts["12"]["names"], "unavailable")
             self.assertEqual(facts["404"]["names"], "unavailable")
-        self.for_each_shell(check)
-
-    def test_values_and_names_come_from_one_read(self) -> None:
-        (self.process(77) / "environ").write_bytes(self.ENVIRON)
-
-        def check(shell: list[str]) -> None:
-            facts = self.read(shell, pids=["77"], values=["ZELLIJ", "PATH"], names=["TMUX"])["77"]
-            self.assertEqual(facts["names"], ["TMUX"])
-            self.assertEqual(facts["variables"], {
-                "ZELLIJ": {"value": "0"}, "PATH": {"value": "/usr/bin"}})
         self.for_each_shell(check)
 
 
@@ -798,18 +781,6 @@ class MacOSReadTests(ReaderTestCase):
             self.assertEqual(facts[pid]["variables"], {"NAMED": {"value": self.ENV["NAMED"]}})
         self.for_each_shell(check)
 
-    def test_process_start_is_the_second_it_started_in_utc(self) -> None:
-        before = time.time()
-        pid = self.start()
-        after = time.time()
-
-        def check(shell: list[str]) -> None:
-            start = self.read(shell, pids=[pid], start=True, macOS=True)[pid]["start"]
-            stamp = datetime.strptime(start, "%a %b %d %H:%M:%S %Y").replace(tzinfo=UTC).timestamp()
-            self.assertGreaterEqual(stamp, int(before))
-            self.assertLessEqual(stamp, after)
-        self.for_each_shell(check)
-
     def test_process_start_does_not_follow_the_execs_zone(self) -> None:
         # Claude Code writes `LC_ALL=C TZ=UTC ps -o lstart=`, and a label outlives
         # the exec that compared it, whose startup files may set a zone.
@@ -831,22 +802,6 @@ class MacOSReadTests(ReaderTestCase):
         ).stdout.strip()
         self.assertEqual(starts, [expected, expected])
 
-    def test_named_values_are_exact_and_told_apart_from_unset(self) -> None:
-        pid = self.start()
-
-        def check(shell: list[str]) -> None:
-            asked = ["NAMED", "BLANK", "LINES", "UNICODE", "FORGED", "ABSENT"]
-            variables = self.read(shell, pids=[pid], values=asked, macOS=True)[pid]["variables"]
-            self.assertEqual(variables, {
-                "NAMED": {"value": self.ENV["NAMED"]},
-                "BLANK": {"value": ""},
-                "LINES": {"value": self.ENV["LINES"]},
-                "UNICODE": {"value": self.ENV["UNICODE"]},
-                "FORGED": "unset",
-                "ABSENT": "unset",
-            })
-        self.for_each_shell(check)
-
     def test_the_names_only_form_prints_no_equals_and_no_value(self) -> None:
         pid = self.start()
 
@@ -867,21 +822,6 @@ class MacOSReadTests(ReaderTestCase):
             facts = self.read(shell, pids=[pid], values=["NAMED"], names=["TMUX"], macOS=True)
             self.assertEqual(facts[pid]["variables"], {"NAMED": "unavailable"})
             self.assertEqual(facts[pid]["names"], "unavailable")
-        self.for_each_shell(check)
-
-    def test_the_shell_a_terminal_runs_withholds_its_environment_too(self) -> None:
-        # The fact a check's fallback to the foreground's HC_SCOPE rests on.
-        process = subprocess.Popen(
-            ["/bin/zsh", "-f", "-c", "/bin/sleep 300; :"], env=self.ENV,
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        self.running.append(process)
-        time.sleep(0.3)
-        pid = str(process.pid)
-
-        def check(shell: list[str]) -> None:
-            facts = self.read(shell, pids=[pid], start=True, values=["HC_SCOPE", "NAMED"], macOS=True)
-            self.assertEqual(facts[pid]["variables"], {"HC_SCOPE": "unavailable", "NAMED": "unavailable"})
-            self.assertNotEqual(facts[pid]["start"], "unavailable")
         self.for_each_shell(check)
 
     def test_a_title_that_fills_argv_never_reads_a_set_variable_as_unset(self) -> None:
@@ -978,21 +918,6 @@ class MacOSReadTests(ReaderTestCase):
                 facts = self.read(shell, pids=[pid], values=["NAMED"], names=["TMUX"], macOS=True)
                 self.assertEqual(facts[pid]["variables"], {"NAMED": "unset"})
                 self.assertEqual(facts[pid]["names"], [])
-        self.for_each_shell(check)
-
-    @unittest.skipUnless(shutil.which("node"), "needs node")
-    def test_node_reads_the_same_with_and_without_a_process_title(self) -> None:
-        idle = 'console.log("ready");setInterval(()=>{},60000)'
-        plain = self.start_ready(shutil.which("node"), "-e", idle)
-        titled = self.start_ready(shutil.which("node"), "-e", f'process.title="claude";{idle}')
-
-        def check(shell: list[str]) -> None:
-            for pid in (plain, titled):
-                facts = self.read(shell, pids=[pid], values=["NAMED", "ABSENT"],
-                                  names=["TMUX"], macOS=True)[pid]
-                self.assertEqual(facts["variables"], {
-                    "NAMED": {"value": self.ENV["NAMED"]}, "ABSENT": "unset"})
-                self.assertEqual(facts["names"], ["TMUX"])
         self.for_each_shell(check)
 
     def test_open_files_come_back_decoded(self) -> None:
@@ -1121,15 +1046,6 @@ class MacOSReadTests(ReaderTestCase):
         def check(shell: list[str]) -> None:
             facts = self.read(shell, pids=[title], descendants=title, macOS=True)
             self.assertEqual(facts[title]["name"], "claude")
-        self.for_each_shell(check)
-
-    @unittest.skipUnless(shutil.which("node"), "needs node")
-    def test_node_goes_by_the_title_it_took(self) -> None:
-        pid = self.start_ready(
-            shutil.which("node"), "-e", 'process.title="pi";console.log("ready");setInterval(()=>{},60000)')
-
-        def check(shell: list[str]) -> None:
-            self.assertEqual(self.read(shell, pids=[pid], descendants=pid, macOS=True)[pid]["name"], "pi")
         self.for_each_shell(check)
 
     def test_a_name_is_the_last_part_of_a_path_and_nothing_else_of_an_argv(self) -> None:

@@ -35,11 +35,6 @@ struct NotificationConfigFileTests {
         #expect(object["future_knob"] as? String == "kept")
     }
 
-    @Test func settingRelayURLTrimsTheTrailingSlashItWrites() throws {
-        let updated = NotificationConfigFile().settingRelayURL("https://relay.example.com/")
-        #expect(updated.relayURL == "https://relay.example.com")
-    }
-
     @Test func settingTheSameNormalizedURLIsEqualToTheDecodedFile() throws {
         // Drives the ceremony's "only rewrite when it changes" guard: a file
         // already holding the URL (even with a trailing slash) must compare

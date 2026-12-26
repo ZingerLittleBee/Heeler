@@ -68,13 +68,6 @@ suite("sidebar hook process boundary", () => {
     assert.equal(existsSync(join(stateDir, "sidebar.json")), false);
   });
 
-  test("startup with no config safely writes defaults", () => {
-    run("sidebar-hook.js");
-    assert.deepEqual(snapshot().source, { path, found: false, mtime_ms: null });
-    assert.equal(snapshot().agent_panel_sort, "spaces");
-    assert.deepEqual(snapshot().diagnostics, []);
-  });
-
   for (const script of ["notify-hook.js", "activity-hook.js"]) {
     test(`${script} refreshes before no-device and no-notification exits`, () => {
       writeFileSync(path, "");

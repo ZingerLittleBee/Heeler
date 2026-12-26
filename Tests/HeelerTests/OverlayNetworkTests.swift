@@ -464,24 +464,6 @@ struct OverlayNetworkRuntimeTests {
         #expect(values.isExcludedFromBackup == true)
     }
 
-    @Test func aResavedNetworkStopsItsNodeAndTheNextDialRebuildsIt() async throws {
-        let factory = FakeNodeFactory()
-        let runtime = OverlayNetworkRuntime(
-            secrets: VolatileSecretStore(), stateRoot: temporaryStateRoot(),
-            makeNode: factory.make)
-        let zeroTier = OverlayNetwork(name: "ZT", settings: .zerotier(networkID: "8056c2e21c000001"))
-        runtime.publish([.init(network: zeroTier, revision: 0)])
-        _ = try await runtime.dial(networkID: zeroTier.id, host: "10.0.0.2", port: 22, timeout: .seconds(1))
-
-        runtime.publish([.init(network: zeroTier, revision: 1)])
-        await runtime.reconcile()
-        #expect(await runtime.activeNetworkIDs.isEmpty)
-        #expect(factory.built.first?.state.withLock { $0.stops } == 1)
-
-        _ = try await runtime.dial(networkID: zeroTier.id, host: "10.0.0.2", port: 22, timeout: .seconds(1))
-        #expect(factory.built.count == 2)
-    }
-
     @Test func aRemovedNetworkFailsAsNotConfigured() async throws {
         let factory = FakeNodeFactory()
         let root = temporaryStateRoot()

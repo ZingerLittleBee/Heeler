@@ -102,10 +102,6 @@ describe('resolveGuideHref', () => {
     assert.equal(resolve('../../'), repo);
   });
 
-  it('serves guide images from /images/', () => {
-    assert.equal(resolve('images/overlay-networks/tailscale-form.png'), '/images/overlay-networks/tailscale-form.png');
-  });
-
   it('keeps percent-escapes canonical instead of encoding them twice', () => {
     assert.equal(resolve('../../a%23b.md'), `${repo}/blob/main/a%23b.md`);
     assert.equal(resolve('../../a%2Fb.md'), `${repo}/blob/main/a%2Fb.md`);

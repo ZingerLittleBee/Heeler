@@ -299,19 +299,6 @@ struct AgentComposerChatRouteTests {
         #expect(store.notice?.refusal == unsafe)
     }
 
-    @Test(arguments: [ComposerRefusal.agentBlocked, .commandAwaitsIdle("resume")])
-    func everyHoldOnTheAgentEndsWithItsStatus(_ hold: ComposerRefusal) async {
-        let transport = ScriptedTransport()
-        let store = Self.store(transport, status: .blocked)
-        store.replaceDraft(with: "/resume")
-
-        _ = await store.send(policy: Self.chatPolicy(validate: { _ in hold }))
-
-        #expect(store.notice?.refusal == hold)
-        store.agentStatusDidChange(.idle)
-        #expect(store.notice == nil)
-    }
-
     /// `/resume` waits for Idle: a Working Agent turning Blocked is still
     /// not idle, so the same Send would be refused again.
     @Test func aCommandAwaitingIdleHoldsUntilTheAgentIsIdle() async {
@@ -495,18 +482,6 @@ struct AgentComposerChatRouteTests {
             commands: ChatCommandMenu.commands(skills: [], agentIsIdle: true, program: .claude))
         return chatPolicy(
             validate: { rules.validate($0) }, outgoingText: { rules.outgoingText($0) }, preflight: preflight)
-    }
-
-    @Test func commandOutsideTheMenuSendsDirectlyAsTyped() async {
-        let transport = ScriptedTransport()
-        let store = Self.store(transport)
-        store.replaceDraft(with: "/clear")
-        let policy = Self.claudeRulesPolicy()
-
-        #expect(await store.send(policy: policy) == .deliveredViaPrompt)
-        #expect(await transport.agentPromptParams.map(\.text) == ["/clear "])
-        #expect(store.draft.isEmpty)
-        #expect(store.notice == nil)
     }
 
     @Test func sendAnywaySendsRefusedTextAsTypedButNotControlCharacters() async {

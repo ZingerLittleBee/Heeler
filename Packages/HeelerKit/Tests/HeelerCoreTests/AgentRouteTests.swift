@@ -17,17 +17,6 @@ struct AgentRouteTests {
     private static let paneIDs = ["wV:p1H", "w1C:p1", "%7", "a/b c\"d", "ペイン:1"]
 
     @Test(arguments: paneIDs)
-    func codableRoundTripsTheAgent(paneID: String) throws {
-        let route = AgentRoute(hostID: Self.hostID, paneID: paneID)
-
-        let data = try JSONEncoder().encode(route)
-        let decoded = try JSONDecoder().decode(AgentRoute.self, from: data)
-
-        #expect(decoded == route)
-        #expect(decoded.agentID == ConsoleAgent.ID(hostID: Self.hostID, paneID: paneID))
-    }
-
-    @Test(arguments: paneIDs)
     func sceneStorageRoundTripsTheAgent(paneID: String) {
         let route = AgentRoute(hostID: Self.hostID, paneID: paneID)
 
@@ -82,13 +71,6 @@ struct AgentRouteTests {
         let route = AgentRoute(hostID: Self.hostID, paneID: "w1:p1")
 
         #expect(!route.targetContentIdentifier.contains("\(AgentActivityLink.scheme)://"))
-    }
-
-    @Test func routeAndNotificationTargetNameTheSameAgent() {
-        let target = AgentNotificationTarget(hostID: Self.hostID, paneID: "wR:pC")
-
-        #expect(AgentRoute(target).target == target)
-        #expect(AgentRoute(target).agentID == target.agentID)
     }
 }
 

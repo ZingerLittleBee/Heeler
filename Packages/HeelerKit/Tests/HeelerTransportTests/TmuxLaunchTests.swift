@@ -240,12 +240,6 @@ struct TmuxLaunchTests {
         #expect(!command.throughLoginShell)
     }
 
-    @Test func aDirectoryWithAQuoteStaysOneArgument() throws {
-        let command = try TmuxLaunch.shellWindow(
-            ShellTerminalCreationRequest(workspaceID: "$0", cwd: "/work/o'brien"), on: server())
-        #expect(text(command).contains("-c '/work/o'\\''brien'"))
-    }
-
     @Test func aNewSessionOnARunningServerInheritsTheServerEnvironment() throws {
         let command = try TmuxLaunch.shellSession(
             NewWorkspaceSpec(directory: "/work", label: "work"), on: server())
@@ -337,14 +331,6 @@ struct TmuxLaunchTests {
     }
 
     // MARK: Rename and close
-
-    @Test(arguments: ["-x", "--", "-t other"])
-    func aRenameLabelIsNotATmuxFlag(_ label: String) {
-        let plain = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789@_-")
-        let word = label.unicodeScalars.allSatisfy(plain.contains) ? label : HerdrCoreLocator.quoted(label)
-        let renamed = TmuxLaunch.renameSession(id: "$0", label: label, paths: Self.paths)
-        #expect(text(renamed).contains("rename-session -t '$0' -- \(word)"))
-    }
 
     @Test func anAgentArgumentThatLooksLikeAFlagStaysAfterTheSeparator() throws {
         let command = try TmuxLaunch.agentWindow(

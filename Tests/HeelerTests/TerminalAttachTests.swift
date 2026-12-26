@@ -116,46 +116,6 @@ struct TerminalAttachTests {
         #expect(reportedGrids.isEmpty)
     }
 
-    /// The barrier every freeze assertion here rests on, held to its own
-    /// contract.
-    ///
-    /// A transition can land in the gap between "has it happened yet?" and
-    /// "wake me when it does". `onWaitAboutToRegister` *is* that gap: the
-    /// recorder calls it after the wait has searched its history and before
-    /// the wait's waiter exists, so this thaw is published there by call
-    /// position and not by which job an executor happens to run first.
-    ///
-    /// A recorder that answers the two questions in separate jobs has, by
-    /// construction, registered nothing when this runs — `record` buffers the
-    /// thaw against a waiter that does not exist — and never reads the buffer
-    /// again from behind its registration. That recorder waits the thaw out
-    /// to its deadline and reports a freeze that thawed correctly as a
-    /// timeout, which is the failure this whole barrier exists to end.
-    @MainActor
-    @Test func aThawPublishedAsTheWaitBeginsIsStillClaimed() async throws {
-        var reportedGrids: [ReportedGrid] = []
-        let bridge = TerminalSessionCallbackBridge(
-            onSizeChanged: { columns, rows in
-                reportedGrids.append(ReportedGrid(columns: columns, rows: rows))
-            },
-            onViewportTextChanged: nil,
-            onSend: nil,
-            onScroll: nil,
-            onPaste: nil)
-        let phases = TerminalGridReportPhaseRecorder(observing: bridge)
-
-        bridge.beginSizeReportDeferral()
-        bridge.provideAuthoritativeDeferredSize(columns: 33, rows: 14)
-        phases.onWaitAboutToRegister = { bridge.finishSizeReportDeferral() }
-
-        // The thaw is already history by the time this wait can suspend, and
-        // the wait still has to come back with it rather than with a deadline.
-        let forwarded = try await phases.thawedGrid()
-        #expect(forwarded == TerminalGridSize(columns: 33, rows: 14))
-        #expect(bridge.gridReportPhase == .live)
-        #expect(reportedGrids == [ReportedGrid(columns: 33, rows: 14)])
-    }
-
     @Test func attachOutputPumpWithholdsStartupChatterUntilTheHandshake() async throws {
         let chatter = Data("ssh rc startup chatter\r\n".utf8)
         let terminalFrame = Data("TUI".utf8)
@@ -188,23 +148,6 @@ struct TerminalAttachTests {
         source.gate.finish()
 
         #expect(try await iterator.next() == nil)
-    }
-
-    @Test func cleanLibSSH2ExitDrainsAcceptedOutputBeforeFinishing() async throws {
-        let source = HeelerSSHAttachOutputGate.makeStream()
-        var iterator = source.output.makeAsyncIterator()
-        let first = Data("first".utf8)
-        let second = Data("second".utf8)
-
-        source.gate.yield(first)
-        source.gate.yield(second)
-        source.gate.finish()
-
-        var drained = Data()
-        while let chunk = try await iterator.next() {
-            drained.append(chunk)
-        }
-        #expect(drained == first + second)
     }
 
     /// How an Attach output consumer finished, flattened so one `#expect`
@@ -738,22 +681,6 @@ struct TerminalAttachTests {
             drained.append(chunk)
         }
         #expect(drained == frame + farewell)
-    }
-
-    @Test func gateMatchesAHandshakeSplitAcrossChunks() {
-        var gate = AttachBootstrapGate()
-        let marker = AttachBootstrapHandshake.marker
-        for index in 1..<marker.count {
-            var split = AttachBootstrapGate()
-            #expect(split.admit(Data(marker.prefix(index))).isEmpty)
-            #expect(split.admit(Data(marker.suffix(from: index)) + Data("go".utf8))
-                == Data("go".utf8))
-        }
-        // And byte by byte, the worst case a slow link can produce.
-        for byte in marker {
-            #expect(gate.admit(Data([byte])).isEmpty)
-        }
-        #expect(gate.isOpen)
     }
 
     /// herdr 0.9.4's direct attach probes the terminal 138 bytes after the

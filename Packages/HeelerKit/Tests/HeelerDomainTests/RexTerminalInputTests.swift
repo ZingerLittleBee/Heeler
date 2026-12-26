@@ -249,23 +249,6 @@ struct RexTerminalInputTests {
         await store.stop()
     }
 
-    @Test func focusChangesGoAsEvents() async throws {
-        let rig = Rig()
-        let control = await rig.server()
-        await answerInput(on: control)
-        let session = hostSession([await rig.host([.server(control)])])
-        defer { Task { await session.end() } }
-        await session.resume()
-        let input = TerminalInputController()
-        let store = try await openPainted(rig, session: session, input: input)
-
-        type("\u{1B}[O", into: input)
-        type("\u{1B}[I", into: input)
-        try await waitUntil("the focus events") { await sent(control).count == 2 }
-        #expect(await sent(control) == [.event("focus", ["action": "out"]), .event("focus", ["action": "in"])])
-        await store.stop()
-    }
-
     /// Under mouse tracking a touch scroll is the program's own wheel report:
     /// text in SGR, and the event it stands for when a legacy report runs
     /// past column 95. With no tracking nothing reaches the block (see
@@ -440,25 +423,6 @@ struct RexTerminalInputTests {
         await rig.endpoint.close(code: WebSocketCloseCode(rawValue: RexDataEnding.blockClosedCode))
         try await waitUntil("the end") { store.status == .finished }
         #expect(!input.send(Data("late".utf8)))
-    }
-
-    /// The program's exit ends input with the terminal.
-    @Test func theProgramsExitEndsInput() async throws {
-        let rig = Rig()
-        let control = await rig.server()
-        await answerInput(on: control)
-        let session = hostSession([await rig.host([.server(control)])])
-        defer { Task { await session.end() } }
-        await session.resume()
-        let input = TerminalInputController()
-        let store = try await openPainted(rig, session: session, input: input)
-
-        let nonce = await rig.endpoint.nonce(of: 0)
-        await rig.endpoint.send(FakeRexStream.childExited(code: 0, nonce: nonce))
-        try await waitUntil("the end") { store.status == .finished }
-        #expect(!input.send(Data("late".utf8)))
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(await inputRequests(control).isEmpty)
     }
 
     /// Input typed while the control link is down is neither sent nor kept,

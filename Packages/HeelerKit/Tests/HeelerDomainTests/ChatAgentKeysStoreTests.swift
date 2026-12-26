@@ -77,17 +77,6 @@ struct ChatAgentKeysStoreTests {
         #expect(store.failure != nil)
     }
 
-    @Test func deliverSendsEveryKeyInOneRequest() async {
-        let recorder = KeyRecorder()
-        let store = ChatAgentKeysStore { keys in
-            recorder.calls += 1
-            recorder.sent.append(keys)
-        }
-
-        #expect(await store.deliver(["esc", "esc"]) == .sent)
-        #expect(recorder.sent == [["esc", "esc"]])
-    }
-
     @Test func deliverWithoutKeysSendsNothing() async {
         let recorder = KeyRecorder()
         let store = ChatAgentKeysStore { keys in

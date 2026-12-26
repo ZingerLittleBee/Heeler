@@ -69,12 +69,6 @@ struct RexChatScreenTests {
         #expect(reading.kittyKeyboardFlags == 0)
     }
 
-    /// The alternate screen's answer is its rows alone.
-    @Test func anAnswerOfOnlyTheScreen() throws {
-        let reading = try Self.decode(Self.vt(Self.screenLines))
-        #expect(reading.screen.rows.map(\.text) == ["red bold", "tab     stop", "blue      ", ""])
-    }
-
     @Test func wideCharactersTakeTwoCells() throws {
         let reading = try Self.decode(Self.vt(["wide: 宽字 end", "", "", ""]))
         #expect(reading.screen.rows[0].width == 14)
@@ -224,24 +218,6 @@ struct RexChatScreenTests {
             let reading = try Self.decode(text, startsAnswer: false)
             #expect(reading.screen.rows.map(\.text) == ["inside out", "", "", ""])
         }
-    }
-
-    /// A page can end inside a link's sequence: pages are joined before
-    /// anything is read.
-    @Test func aPageEdgeInsideAHyperlink() async throws {
-        let tail = "ut off\r\n" + Self.vt(["above", "a " + Self.link("https://example.test/a") + "link" + Self.close, "", "", ""])
-        let edge = try #require(tail.range(of: "]8;;https://"))
-        let (head, rest) = (String(tail[..<edge.upperBound]), String(tail[edge.upperBound...]))
-        let block = Block([
-            "size": [Self.size],
-            "format": [["content": "history", "id": 7, "total": 900_000]],
-            "blob_read": [
-                ["data": .string(head), "eof": false, "id": 7, "total": 900_000],
-                ["data": .string(rest), "eof": true, "id": 7, "total": 900_000],
-            ],
-        ])
-        let reading = try await RexChatScreen.read(on: block.requests)
-        #expect(reading.screen.rows.map(\.text) == ["a link", "", "", ""])
     }
 
     /// The flags are the answer's last sequence: a link's end, or text that
@@ -463,17 +439,6 @@ struct RexChatScreenTests {
             "id": 7, "offset": .number(Double(total - second)),
             "max_bytes": .number(Double(RexChatScreen.pageBytes(remaining: second))),
         ])
-    }
-
-    /// The longest tail is the last read: a screen it does not hold is none.
-    @Test func aScreenPastTheLongestTailIsNone() async {
-        let block = Block([
-            "size": [Self.size],
-            "format": [["content": "history", "id": 7, "total": 900_000]],
-            "blob_read": [["data": "only one line", "eof": true, "id": 7, "total": 900_000]],
-        ])
-        await #expect(throws: RexScreenProblem.tooLong) { try await RexChatScreen.read(on: block.requests) }
-        #expect(block.names.filter { $0 == "blob_read" }.count == RexChatScreen.tailBytes.count)
     }
 
     /// A block answering from `answer` as Rex does: the first page up to

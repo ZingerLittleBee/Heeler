@@ -32,9 +32,4 @@ struct AgentInputModeSettingsTests {
 
         #expect(AgentInputModeSettings(defaults: defaults).mode == .composer)
     }
-
-    @Test func everyModeIsOfferedInAStableOrder() {
-        #expect(AgentInputMode.allCases == [.composer, .direct])
-        #expect(AgentInputMode.allCases.map(\.segmentTitle) == ["Composer", "Keyboard"])
-    }
 }

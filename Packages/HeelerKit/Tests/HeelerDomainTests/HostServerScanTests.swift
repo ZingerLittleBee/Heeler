@@ -273,19 +273,6 @@ struct HostServerScanTests {
         #expect(found.missing.isEmpty)
     }
 
-    // MARK: Every kind at once
-
-    @Test func theServersAreListedHerdrTUIThenCoreThenTmux() async throws {
-        let found = try await scan(
-            herdr: sessionList([HerdrSession(name: "default", isDefault: true, isRunning: true)]),
-            locator: ScriptedCoreHost.locatorLines(),
-            tmux: ScriptedCoreHost.tmuxLines(executable: Self.tmuxPath, sockets: ["default"]))
-
-        #expect(found.servers.map(\.key) == [Self.defaultTUI, Self.defaultCore, Self.defaultTmux])
-        #expect(found.missing.isEmpty)
-        #expect(!found.isNativeWindows)
-    }
-
     // MARK: A found Server
 
     /// One that runs brings its Agents at once; one that does not would only

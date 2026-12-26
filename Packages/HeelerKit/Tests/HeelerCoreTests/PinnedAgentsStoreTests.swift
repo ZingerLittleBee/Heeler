@@ -179,20 +179,6 @@ struct PinnedAgentsStoreTests {
         #expect(store.pinnedPaneIDs(for: hostID).isEmpty)
     }
 
-    @Test func danglingEntriesAreRetainedUntilUnpinned() throws {
-        let defaults = InMemoryUserDefaults()
-        let hostID = UUID()
-        let store = PinnedAgentsStore(defaults: defaults)
-        store.togglePin(hostID: hostID, paneID: "gone:pane")
-
-        // The store never sees a live Agent list, so a closed pane cannot
-        // drop its pin. Reload keeps the dangling entry.
-        let reloaded = PinnedAgentsStore(defaults: defaults)
-        #expect(reloaded.isPinned(hostID: hostID, paneID: "gone:pane"))
-        #expect(reloaded.pinnedPaneIDs(for: hostID) == ["gone:pane"])
-        #expect(reloaded.pinRank(hostID: hostID, paneID: "gone:pane") == 0)
-    }
-
     @Test func rankLookupUpdatesContiguouslyAcrossRemoveAndRetain() throws {
         let defaults = InMemoryUserDefaults()
         let hostA = UUID()

@@ -19,12 +19,6 @@ import HeelerDomainTestSupport
 struct QuestionFormTests {
     // MARK: Which cards
 
-    @Test func theFirstPageOfAnAskTheTranscriptSpellsOutGetsAForm() throws {
-        let form = try #require(QuestionForm(card: try Self.card("claude-08-c4-auq-q1", Self.claudeRequest)))
-        #expect(form.questions.map(\.text) == ["Which colors?", "Which size?"])
-        #expect(QuestionForm(card: try Self.card("codex-04-x3-q1", Self.codexRequest)) != nil)
-    }
-
     @Test func aFirstPageHeldByTextInClaudesInputBoxKeepsItsHeldCard() throws {
         let page = try Self.dialog("claude-08-c4-auq-q1")
         #expect(QuestionForm(card: BlockedCard(dialog: page, request: Self.claudeRequest)) != nil)

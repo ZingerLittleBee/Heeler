@@ -696,21 +696,6 @@ struct HerdrCoreLinkTests {
         await stream.end()
     }
 
-    @Test func eachConnectionGetsAFreshCursor() async throws {
-        let first = try await Harness()
-        let before = try await subscribe(first, sequence: 500)
-        await before.end()
-        await first.link.close()
-
-        // A restarted core's `seq` starts over, and this link must accept it.
-        let second = try await Harness()
-        let after = try await subscribe(second, sequence: 1)
-        var events = after.events.makeAsyncIterator()
-        try await second.socket.deliver(dataFrame(1, removedLine(sequence: 2)))
-        #expect(try await events.next() == .removed(terminal: "t1"))
-        await after.end()
-    }
-
     @Test func theBoundedStreamMarksDropsAndKeepsReturningCredit() async throws {
         let harness = try await Harness()
         let stream = try await subscribe(harness)

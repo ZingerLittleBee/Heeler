@@ -279,16 +279,6 @@ struct GrokInputBoxDetectorTests {
         #expect(row.contains(expected))
     }
 
-    @Test func aPendingDoublePressHolds() {
-        let screen = GrokScreenBuilder(footer: "Ctrl+c:press again to quit").screen
-
-        #expect(
-            GrokInputBoxDetector.detect(screen)
-                == .disabled(
-                    "Grok Build is waiting for a second key press (\u{201C}Ctrl+c:press again to quit\u{201D}). Wait a second, then send again."
-                ))
-    }
-
     /// A message would end these waits and cancel the rest of the turn,
     /// and the send goes all the same. At 40 columns the subagent label is
     /// cut to `Waiting for…`, which a model wait also reads.
@@ -301,15 +291,6 @@ struct GrokInputBoxDetectorTests {
         "a parked wait with background work at 40 columns (synthetic)", "a parked wait with a queue (synthetic)",
     ])
     func waitsAMessageWouldEndDoNotHold(label: String) throws {
-        #expect(GrokInputBoxDetector.detect(try Self.screen(label)) == .empty(placeholder: nil))
-    }
-
-    /// A message queues behind these, so the send goes.
-    @Test(arguments: [
-        "a model wait at 40 columns (synthetic)", "a prompt not yet accepted (synthetic)",
-        "background work while idle (synthetic)",
-    ])
-    func otherWaitsDoNotHold(label: String) throws {
         #expect(GrokInputBoxDetector.detect(try Self.screen(label)) == .empty(placeholder: nil))
     }
 

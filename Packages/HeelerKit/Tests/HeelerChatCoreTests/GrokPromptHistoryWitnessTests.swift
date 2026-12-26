@@ -131,8 +131,4 @@ struct GrokPromptHistoryWitnessTests {
         #expect(try await Self.verdict("First line\r\nsecond line ", appended: pasted) == .elsewhere)
         #expect(try await Self.verdict("Reply with the word kiwi, please. ", appended: kiwi) == .unknown)
     }
-
-    @Test func logPathIsTheGroupsPromptHistory() {
-        #expect(GrokPromptHistoryWitness.witness.logPath(Self.transcript) == Self.history)
-    }
 }

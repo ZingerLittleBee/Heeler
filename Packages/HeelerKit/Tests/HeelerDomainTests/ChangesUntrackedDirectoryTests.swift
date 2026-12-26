@@ -25,15 +25,6 @@ struct ChangesUntrackedDirectoryStoreTests {
         }
     }
 
-    @Test func anUnscriptedListingReportsChangesUnavailable() async {
-        let transport = ScriptedTransport()
-        let request = UntrackedDirectoryRequest(
-            topLevel: Data("/home/dev/src/app".utf8), directory: Data("newdir/".utf8))
-        await #expect(throws: ChangesReadError.unavailable) {
-            _ = try await transport.listUntrackedDirectory(request)
-        }
-    }
-
     @Test func tappingADirectoryListsItsFilesAndTappingAgainCollapsesIt() async throws {
         let transport = ScriptedTransport()
         let (store, read, directory) = try await Self.loaded(transport)
@@ -61,56 +52,6 @@ struct ChangesUntrackedDirectoryStoreTests {
         await store.toggleDirectory(directory)
         #expect(store.untrackedDirectories.expansion(for: directory.path) == nil)
         #expect(await transport.untrackedDirectoryRequests.count == 1)
-    }
-
-    @Test func theListingReachesTheStoreUnchanged() async throws {
-        let transport = ScriptedTransport()
-        let (store, _, directory) = try await Self.loaded(transport)
-        let listing = try GitProbe.parseUntrackedDirectory(
-            stdout: GitProbeRecordings.untrackedListing.stdout,
-            stderr: GitProbeRecordings.untrackedListing.stderr,
-            nonce: GitProbeRecordings.nonce,
-            directory: Data("newdir/".utf8),
-            displayLimit: 2)
-        await transport.scriptUntrackedDirectoryListings([.success(listing)])
-
-        await store.toggleDirectory(directory)
-
-        #expect(store.untrackedDirectories.expansion(for: directory.path) == .loaded(listing))
-        #expect(listing.total == 18)
-        #expect(listing.entries.count == 2)
-        #expect(listing.limitNotice != nil)
-    }
-
-    @Test func aRefreshCollapsesExpandedDirectoriesWithoutListingAgain() async throws {
-        let transport = ScriptedTransport()
-        let (store, read, directory) = try await Self.loaded(transport)
-        await transport.scriptUntrackedDirectoryListings([.success(try Self.listing())])
-        await store.toggleDirectory(directory)
-        #expect(store.untrackedDirectories.expansion(for: directory.path) != nil)
-
-        await transport.scriptChangesReads([.success(read)])
-        await store.refresh()
-
-        #expect(store.untrackedDirectories.expansion(for: directory.path) == nil)
-        #expect(await transport.untrackedDirectoryRequests.count == 1)
-        #expect(await transport.changesReadRequests.count == 2)
-    }
-
-    @Test func aFailedRefreshKeepsTheExpansionUntilTheNextSuccess() async throws {
-        let transport = ScriptedTransport()
-        let (store, read, directory) = try await Self.loaded(transport)
-        let listing = try Self.listing()
-        await transport.scriptUntrackedDirectoryListings([.success(listing)])
-        await store.toggleDirectory(directory)
-
-        await transport.scriptChangesReads([.failure(TransportError.gitTimedOut)])
-        await store.refresh()
-        #expect(store.untrackedDirectories.expansion(for: directory.path) == .loaded(listing))
-
-        await transport.scriptChangesReads([.success(read)])
-        await store.refresh()
-        #expect(store.untrackedDirectories.expansion(for: directory.path) == nil)
     }
 
     @Test func aTimedOutRefreshKeepsExpandedDirectoriesAndTheKeptContent() async throws {

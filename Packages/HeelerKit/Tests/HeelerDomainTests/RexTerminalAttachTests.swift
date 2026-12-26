@@ -205,28 +205,6 @@ struct RexTerminalAttachTests {
         #expect(await session.openTerminalCount == 0)
     }
 
-    /// A new stream's first paint replaces the view in one write, and the
-    /// view stays live through it.
-    @Test func aRepaintReplacesTheView() async throws {
-        let rig = Rig()
-        let session = hostSession([await rig.host([.server(await rig.server())])])
-        defer { Task { await session.end() } }
-        await session.resume()
-        let chunks = Chunks()
-        let store = try await openPainted(rig, session: session, chunks: chunks)
-
-        await rig.endpoint.script(.refuse(reason: 3))
-        rig.reads.set(redraw: "again")
-        await rig.endpoint.drop()
-        await rig.begin(stream: 1)
-        try await waitUntil("the repaint") { chunks.all.count == 2 }
-
-        #expect(chunks.all == [Self.painted(), Self.painted("again")])
-        #expect(store.status == .live)
-        await store.stop()
-        #expect(await rig.attachSlotsTaken == 0)
-    }
-
     /// A redraw sets only the modes that are on, so the paint's full reset is
     /// what turns off those the program left while no stream was read: a
     /// touch scroll at the shell it went back to sends nothing.

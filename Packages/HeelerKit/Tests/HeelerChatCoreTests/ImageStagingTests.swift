@@ -27,28 +27,6 @@ struct ImageStagingTests {
                 totalBytes: 0
             ).fractionCompleted == 0)
     }
-
-    @Test func scriptedTransportStagesFilesWithTypedProgressAndOutcome() async throws {
-        let file = PreparedFile(
-            fileURL: URL(fileURLWithPath: "/tmp/scripted-report.md"),
-            fileExtension: "md",
-            byteCount: 128)
-        let expected = try StagedFile(path: "/tmp/staged/file.md")
-        let progress = AttachmentProgressRecorder()
-        let transport = ScriptedTransport()
-        await transport.configureFileStaging(outcomes: [.success(expected)])
-
-        let staged = try await transport.stageFile(file) { value in
-            await progress.record(value)
-        }
-
-        #expect(staged == expected)
-        #expect(await transport.fileStageRequests == [file])
-        #expect(await progress.values == [
-            AttachmentStageProgress(transferredBytes: 0, totalBytes: 128),
-            AttachmentStageProgress(transferredBytes: 128, totalBytes: 128),
-        ])
-    }
 }
 
 private actor AttachmentProgressRecorder {

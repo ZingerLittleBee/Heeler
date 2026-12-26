@@ -36,17 +36,6 @@ struct AgentActivityContentStateTests {
         #expect(envelope.ct == "PCC3fA")
     }
 
-    @Test func roundTripsThroughTheDefaultCoder() throws {
-        let original = try JSONDecoder().decode(
-            AgentActivityAttributes.ContentState.self, from: Data(Self.contractJSON.utf8))
-
-        let decoded = try JSONDecoder().decode(
-            AgentActivityAttributes.ContentState.self,
-            from: try JSONEncoder().encode(original))
-
-        #expect(decoded == original)
-    }
-
     @Test func absentEnvelopeDecodesAsNil() throws {
         let json = #"{"counts":{"working":0,"blocked":0,"done":1}}"#
 

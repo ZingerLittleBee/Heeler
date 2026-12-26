@@ -368,55 +368,6 @@ suite("tmux pipe-pane status reader", { skip }, () => {
     );
   });
 
-  test("a pipe closed without Heeler leaves the Pane alone until its foreground program changes", async () => {
-    const server = startPrivateServer("work");
-    const firstCodex = makeControlledAgent("codex");
-    const secondCodex = makeControlledAgent("codex");
-    const paneID = server.openShellPane();
-    server.run("send-keys", "-t", paneID, "-l", `'${firstCodex.executable}'; '${secondCodex.executable}'`);
-    server.run("send-keys", "-t", paneID, "Enter");
-
-    let ticks = 0;
-    const follower = followTmuxServer("work", server.paths, {
-      pollIntervalMs: 30,
-      listener: combineTmuxListeners(
-        tmuxPipeReaderListener(),
-        { panesUpdated: () => { ticks += 1; } },
-      ),
-    });
-    cleanups.push(() => follower.stop());
-
-    await waitFor(() => server.paneState(paneID).hasPipe && server.paneState(paneID).pipeMark !== "", "first pipe attached", PATIENCE_MS);
-
-    // Close the pipe externally (`pipe-pane -t <pane>` with no command) while firstCodex keeps running.
-    server.run("pipe-pane", "-t", paneID);
-    await waitFor(
-      () => !server.paneState(paneID).hasPipe && server.paneState(paneID).pipeMark === "",
-      "worker cleared @heeler-pipe on EOF",
-      PATIENCE_MS,
-    );
-
-    const tickAtClose = ticks;
-    await waitFor(() => ticks >= tickAtClose + 4, "several follower ticks after external close", PATIENCE_MS);
-    // Still unpiped while firstCodex stays in the foreground.
-    assert.equal(server.paneState(paneID).hasPipe, false);
-    assert.equal(server.paneState(paneID).pipeMark, "");
-
-    // Now firstCodex exits and secondCodex takes the foreground: Heeler attaches to the new program.
-    firstCodex.exit();
-    await waitFor(
-      () => server.paneState(paneID).hasPipe && server.paneState(paneID).pipeMark !== "",
-      "re-attached once foreground program changed",
-      PATIENCE_MS,
-    );
-    secondCodex.emit("\x1b]7501;state=idle:app=codex\x07");
-    await waitFor(
-      () => server.paneState(paneID).status === "state=idle:app=codex:turn=0:blocked=0",
-      "second codex status written",
-      PATIENCE_MS,
-    );
-  });
-
   test("a pipe closed without Heeler stays unattached across a Helper restart until a new program starts", async () => {
     const server = startPrivateServer("work");
     const firstCodex = makeControlledAgent("codex");

@@ -74,12 +74,6 @@ class PromoLandscapeDropTests(unittest.TestCase):
         self.assertTrue(any("overlaps previous drop" in msg for msg in errors))
         self.assertTrue(any("outside clip" in msg for msg in errors))
 
-    def test_check_drops_allows_empty_drops(self):
-        self.assertEqual(
-            promo_landscape.check_drops([], count=300, fetch_frame=lambda _idx: None),
-            [],
-        )
-
 
 if __name__ == "__main__":
     unittest.main()

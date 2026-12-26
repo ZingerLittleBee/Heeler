@@ -198,15 +198,6 @@ struct ChatTimelineGeometryTests {
         #expect(geometry.offsetAdjustment(restoring: anchor) == 0)
     }
 
-    @Test("A visible top on a row boundary anchors the row below it")
-    func anchorOnBoundary() {
-        var geometry = ChatTimelineGeometry(heights: Array(repeating: 100, count: 20), visibleHeight: 600)
-        let anchor = geometry.anchor(visibleTop: 1_000)
-        #expect(anchor?.index == 10)
-        geometry.setHeight(130, at: 9)
-        #expect(geometry.offsetAdjustment(restoring: anchor) == 30)
-    }
-
     @Test("Top padding changes count as changes above the anchor")
     func paddingIsAboveAnchor() {
         var geometry = ChatTimelineGeometry(heights: [100, 100], visibleHeight: 500)

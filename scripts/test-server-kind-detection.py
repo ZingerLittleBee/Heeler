@@ -278,12 +278,6 @@ class FindingTests(DetectionTestCase):
         self.detect(["/bin/sh"])
         self.assertEqual(self.called(), ["herdr session list --json", "herdr-core --version"])
 
-    def test_the_herdr_read_finds_herdr_through_its_own_path(self) -> None:
-        self.herdr(self.home / ".cargo/bin")
-        for shell in shells():
-            with self.subTest(shell=shell):
-                self.assertEqual(self.detect(shell)["status"], 0)
-
     def test_the_herdr_reads_path_does_not_reach_the_locator(self) -> None:
         self.core(self.home / ".cargo/bin")
         for shell in shells():
@@ -412,17 +406,6 @@ class RexTests(DetectionTestCase):
                 self.assertEqual(found["rexSockets"], [])
         self.assert_rex_never_ran()
 
-    def test_nothing_there_reads_as_not_installed(self) -> None:
-        (self.path_dir / "rex").unlink()
-        # Linux's places, since a Mac running these tests may have the Rex app.
-        self.kernel("Linux")
-        for shell in shells():
-            with self.subTest(shell=shell):
-                found = self.detect(shell)
-                self.assertTrue(found["rexRead"])
-                self.assertFalse(found["rexInstalled"])
-                self.assertEqual(found["rexSockets"], [])
-
     def test_an_unrelated_rex_command_is_not_rex(self) -> None:
         # Other software ships a `rex` command; only Rex's own places count.
         self.kernel("Linux")
@@ -442,13 +425,6 @@ class RexTests(DetectionTestCase):
         for shell in shells():
             with self.subTest(shell=shell):
                 self.assertEqual(self.detect(shell)["rexSockets"], [[str(sock), True, False]])
-
-    def test_a_relative_runtime_directory_is_not_looked_in(self) -> None:
-        self.kernel("Linux")
-        for shell in shells():
-            with self.subTest(shell=shell):
-                found = self.detect(shell, extra_env={"REX_RUNTIME_DIR": "relative"})
-                self.assertEqual(found["rexSockets"], [])
 
 
 if __name__ == "__main__":

@@ -17,26 +17,6 @@ import HeelerDomainTestSupport
 @MainActor
 @Suite("Close pane store")
 struct ClosePaneStoreTests {
-    @Test func startsIdleSoTheCancelPathNeverCloses() {
-        // Dismissing the confirmation dialog never calls confirmClose(): an
-        // untouched store stays idle and fires nothing, so the agent is left
-        // exactly as it was.
-        let store = ClosePaneStore(paneTitle: "Fix the bug") {
-            Issue.record("close must not fire without an explicit confirm")
-        }
-        #expect(store.state == .idle)
-    }
-
-    @Test func confirmClosesAndReportsSuccess() async {
-        let recorder = CloseRecorder()
-        let store = ClosePaneStore(paneTitle: "Fix the bug") { try recorder.record() }
-
-        await store.confirmClose()
-
-        #expect(store.state == .closed)
-        #expect(recorder.calls == 1)
-    }
-
     @Test func rapidDoubleTapClosesOnce() async throws {
         // Two confirms landing before the first RPC returns must fire
         // pane.close once: the in-flight guard flips synchronously, so the

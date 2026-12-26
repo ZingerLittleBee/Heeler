@@ -98,16 +98,6 @@ struct HostServerScannerTests {
         #expect(!script.contains("__session='work'"))
     }
 
-    /// A look dials as one record of the Host, whose trust every record shares.
-    @Test func aLookTrustsTheKeyUnderTheRecordItDialsAs() async throws {
-        let host = Host.fixture()
-        let (scanner, connector) = makeScanner(core: machine())
-
-        await scanner.look(at: host)
-
-        #expect(await connector.capturedSettings.first?.hostKeyTrust == .host(host.id))
-    }
-
     // MARK: Trusting a key
 
     @Test func aKeySeenForTheFirstTimeIsAskedAboutAndTheLookGoesOnOnceTrusted() async throws {

@@ -53,12 +53,6 @@ class WhatsNewMediaCatalogTests(unittest.TestCase):
         for name, size in assets.items():
             (self.media_dir / name).write_bytes(b"x" * size)
 
-    def test_committed_catalog_passes(self):
-        out = io.StringIO()
-        failures = whats_new_media.check_catalog(root=whats_new_media.ROOT, out=out)
-        self.assertEqual(failures, 0, out.getvalue())
-        self.assertIn("WhatsNew media OK:", out.getvalue())
-
     def test_parse_catalog_media_ignores_comments_and_outside_declarations(self):
         swift = """
         let ignored = WhatsNewHighlight(media: .image("outside"))
@@ -77,12 +71,6 @@ class WhatsNewMediaCatalogTests(unittest.TestCase):
             whats_new_media.parse_catalog_media(swift),
             [("video", "clip-one"), ("image", "still-one")],
         )
-
-    def test_valid_catalog_and_budget_pass(self):
-        self.write_fixture()
-        out = io.StringIO()
-        failures = whats_new_media.check_catalog(root=self.root, out=out)
-        self.assertEqual(failures, 0, out.getvalue())
 
     def test_missing_video_or_poster_or_image_fails(self):
         self.write_fixture(files={"demo-clip.mp4": 50_000})

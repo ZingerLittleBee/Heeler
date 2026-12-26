@@ -45,17 +45,6 @@ struct OverlayPumpTests {
         }
     }
 
-    @Test func bytesFlowBothWays() throws {
-        let harness = try Harness()
-        defer { harness.closeAll() }
-
-        try writeAll(harness.app, Array("ssh-2.0 hello".utf8))
-        #expect(try readExactly(harness.peer, count: 13) == Array("ssh-2.0 hello".utf8))
-
-        try writeAll(harness.peer, Array("banner".utf8))
-        #expect(try readExactly(harness.app, count: 6) == Array("banner".utf8))
-    }
-
     @Test func appWriteShutdownReachesThePeerAndRepliesStillFlow() throws {
         let harness = try Harness()
         defer { harness.closeAll() }

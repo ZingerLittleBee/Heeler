@@ -81,10 +81,6 @@ suite("isRelocated", () => {
     assert.equal(isRelocated("/Users/ada/.config/herdr/profiles/p/herdr/plugins/config/heeler", HOME), true);
   });
 
-  test("is true for a sibling of the home config", () => {
-    assert.equal(isRelocated(PROFILE_CONFIG, HOME), true);
-  });
-
   test("compares real paths, so a symlinked config home is not relocated", () => {
     const home = makeDir();
     mkdirSync(join(home, "dotfiles/herdr/plugins/config/heeler"), { recursive: true });

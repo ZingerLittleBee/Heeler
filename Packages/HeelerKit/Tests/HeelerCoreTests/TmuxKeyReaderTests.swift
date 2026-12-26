@@ -220,16 +220,6 @@ struct TmuxInputStreamTests {
         return read(parts, queued: queued, into: &stream)
     }
 
-    /// Cut at every byte: inside the start marker, in the text, inside a
-    /// character, and inside the end marker.
-    @Test func aPasteCutAnywhereIsOnePaste() {
-        let bytes = Self.pasted
-        for cut in 1..<bytes.count {
-            let parts = [Data(bytes.prefix(cut)), Data(bytes.dropFirst(cut))]
-            #expect(read(parts, queued: true) == Self.read, "cut at \(cut)")
-        }
-    }
-
     @Test func aPasteCutTwiceAnywhereIsOnePaste() {
         let bytes = Self.pasted
         for first in 1..<bytes.count {

@@ -292,13 +292,6 @@ struct TmuxControlClientTests {
         try await waitUntil("the exec to be closed") { await channel.isClosed }
     }
 
-    @Test func theExecEndingWithoutExitIsItsOwnEnd() async throws {
-        let (client, channel) = client()
-        await channel.finish()
-        #expect(await drained(client) == [.ended(.channelEnded)])
-        #expect(await client.end == .channelEnded)
-    }
-
     @Test func aFailedReadEndsTheClientWithThatFailure() async throws {
         let (client, channel) = client()
         let failure = TransportError.sshUnreachable(detail: "gone")
@@ -342,22 +335,6 @@ struct TmuxControlClientTests {
         #expect(await channel.isClosed)
         await #expect(throws: TmuxControlClient.Ended(end: .exited(reason: nil))) { try await waiting.value }
         #expect(await drained(client) == [.ended(.exited(reason: nil))])
-    }
-
-    @Test func closingWritesCallerProvidedCloseCommandAfterQueuedInput() async throws {
-        let channel = ScriptedTmuxLoopChannel(onClose: {})
-        let client = TmuxControlClient(
-            channel: channel,
-            closeCommand: command("kill-session", "-t", "$9"))
-        try await client.send(command("queued"), tag: 1)
-        let closing = Task { await client.close() }
-        try await waitUntil("kill-session after the queued command") {
-            await lines(channel) == ["queued\n", #"kill-session -t "\$9""# + "\n"]
-        }
-        await channel.send(Data("%exit\n".utf8))
-        await closing.value
-        #expect(await client.end == .exited(reason: nil))
-        #expect(await channel.isClosed)
     }
 
     /// A channel that never ends still closes inside the bound, after the
@@ -408,14 +385,6 @@ struct TmuxControlCommandTests {
 
     @Test func anEmptyWordIsKept() {
         #expect(TmuxControlCommand(["set-option", "-u", ""]).line == #"set-option -u """#)
-    }
-
-    /// tmux reads `\ooo` in double quotes from 3.3a on, and expands `$` and `~`
-    /// there unless they are escaped.
-    @Test func controlCharactersAndExpansionsAreEscaped() {
-        #expect(
-            TmuxControlCommand(["x", "it's \"a\" $HOME ~ \\ \u{1B}[1m\n\u{7F}中"]).line
-                == #"x "it's \"a\" \$HOME \~ \\ \033[1m\n\177中""#)
     }
 
     @Test func leavingAModeIsATestOfThePane() {

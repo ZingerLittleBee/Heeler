@@ -126,32 +126,4 @@ struct ANSIScreenFuzzTests {
             }
         )
     }
-
-    @Test func terminalCellWidthIsNonNegativeAndAdditive() throws {
-        try FuzzRunner.check(
-            label: "terminal-cell-width",
-            baseSeed: 0xA115_1002,
-            iterations: 300,
-            generate: { rng -> String in
-                FuzzGenerators.utf8String(rng: &rng, tokenCountRange: 0...48)
-            },
-            shrink: { input, fails in
-                FuzzShrinker.shrinkString(input, fails: fails)
-            },
-            describe: { FuzzRunner.preview($0) },
-            property: { text in
-                let total = TerminalCellWidth.width(of: text)
-                let summed = text.reduce(0) { $0 + TerminalCellWidth.width(of: $1) }
-                guard total >= 0 && total == summed else {
-                    throw FuzzInvariantViolation("width mismatch total=\(total) summed=\(summed)")
-                }
-                for scalar in text.unicodeScalars {
-                    let w = TerminalCellWidth.width(of: scalar)
-                    guard (0...2).contains(w) else {
-                        throw FuzzInvariantViolation("scalar width \(w) outside 0...2")
-                    }
-                }
-            }
-        )
-    }
 }

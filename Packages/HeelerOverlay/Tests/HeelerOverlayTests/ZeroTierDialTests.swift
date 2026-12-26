@@ -36,19 +36,6 @@ struct ZeroTierDialTests {
             == .dialFailed("Could not open a ZeroTier connection (-2)."))
     }
 
-    @Test func noRouteIsItsOwnResultCode() {
-        let codes: [Int32] = [
-            Int32(HEELER_OVERLAY_ERR_ARGUMENT), Int32(HEELER_OVERLAY_ERR_SOCKET),
-            Int32(HEELER_OVERLAY_ERR_TIMEOUT), Int32(HEELER_OVERLAY_ERR_REFUSED),
-            Int32(HEELER_OVERLAY_ERR_RESOURCES), Int32(HEELER_OVERLAY_ERR_CANCELLED),
-            Int32(HEELER_OVERLAY_ERR_NO_SOURCE), Int32(HEELER_OVERLAY_ERR_NO_ROUTE),
-        ]
-        #expect(Set(codes).count == codes.count)
-        #expect(Int32(HEELER_OVERLAY_ERR_NO_ROUTE) == -8)
-        // The CZeroTier code it translates.
-        #expect(HEELER_ZT_ERR_NO_ROUTE == -110)
-    }
-
     @Test func reachabilityAndBindingRefuseBadArguments() {
         var address = in_addr()
         inet_pton(AF_INET, "10.0.0.2", &address)

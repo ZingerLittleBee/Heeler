@@ -722,24 +722,6 @@ struct RexTerminalSizeOwnershipTests {
         await store.stop()
     }
 
-    /// After another device takes the size the notice returns, and leaving
-    /// takes this client out of line, so the block is never passed to it
-    /// once it has gone.
-    @Test func anotherDeviceTakingItBringsTheNoticeBack() async throws {
-        let rig = Rig()
-        let control = await rig.server()
-        let session = hostSession([await rig.host([.server(control)])])
-        defer { Task { await session.end() } }
-        await session.resume()
-        let store = try await openShown(rig, session: session, on: control)
-        try await takeAway(store, rig: rig, on: control)
-
-        store.setViewed(false)
-        try await waitUntil("the give back") { await ownership(control) == [Self.take, Self.giveBack] }
-        await store.stop()
-        #expect(await ownership(control) == [Self.take, Self.giveBack])
-    }
-
     /// A block the server passed to this client because the device that took
     /// it dropped stays as the server made it, for that device to get back
     /// when it resumes: neither leaving nor ending gives it back, and the

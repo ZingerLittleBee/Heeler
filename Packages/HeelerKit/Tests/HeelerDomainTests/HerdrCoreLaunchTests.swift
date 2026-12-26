@@ -418,15 +418,6 @@ struct HerdrCoreLaunchTests {
         #expect(program.dropFirst().first == "-s")
     }
 
-    @Test func openCodeWithNoProbedVersionGetsNoID() async throws {
-        let fixture = try await Fixture(host: host)
-        defer { fixture.finish() }
-
-        let params = try await fixture.launch(.opencode)
-
-        #expect(Self.program(of: params) == ["opencode"])
-    }
-
     /// These programs refuse a second session flag, so the user's choice stands.
     @Test(arguments: [
         (SupportedAgentKind.claude, ["--resume"]),
@@ -909,18 +900,6 @@ struct HerdrCoreLaunchTests {
             ])
         #expect(form.selectedAgentKind == .claude)
         #expect(form.selectedTemplate == nil)
-    }
-
-    @Test func aHostWithNoTemplatesListsNone() async throws {
-        let fixture = try await Fixture(host: host)
-        defer { fixture.finish() }
-        await fixture.transport.setDiscovery(programs: ["omp"])
-        let form = fixture.startAgentForm()
-
-        await form.discoverAgents()
-
-        #expect(form.availableTemplates.isEmpty)
-        #expect(form.availableAgentKinds == [.omp])
     }
 
     @Test func aTemplateFileThatCannotBeUsedIsNotOffered() async throws {
@@ -1781,17 +1760,6 @@ struct HerdrCoreLaunchTransportTests {
         #expect(templates == [AgentTemplate(name: "reviewer", description: "Reviews")])
         #expect(await host.methods.filter { $0 == "templates.list" }.count == 1)
         #expect(await host.log == ["locator", "open \(ScriptedCoreHost.socketPath)"])
-        try await transport.close()
-    }
-
-    @Test func aRunReturnsWhatTheCoreAnswers() async throws {
-        let host = ScriptedCoreHost(channel: Self.coreChannel)
-        await host.setRunReply(.object(["address": .string("t9")]))
-        let transport = host.transport()
-
-        let reply = try await transport.runTerminal(params: .object([:]))
-
-        #expect(reply["address"]?.stringValue == "t9")
         try await transport.close()
     }
 

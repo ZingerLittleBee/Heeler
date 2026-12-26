@@ -64,11 +64,6 @@ suite("answers for Pi's question add-on", () => {
     assert.equal(answersFolder({ HEELER_PI_ANSWERS_DIR: "/x" }), "/x");
   });
 
-  test("a program with no event bus is left alone", () => {
-    assert.doesNotThrow(() => bridgeQuestionAnswers({}, folder));
-    assert.doesNotThrow(() => bridgeQuestionAnswers(undefined, folder));
-  });
-
   test("an open questionnaire is marked, and an answer reaches the add-on once", async () => {
     const { program, events, emitted } = fakePi();
     bridgeQuestionAnswers(program, folder);

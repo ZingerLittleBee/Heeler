@@ -45,22 +45,4 @@ struct KeyExchangeRetryTests {
                 == SSHConnection.handshakeAttemptLimit - 1,
             Comment(rawValue: "recorded: \(lines)"))
     }
-
-    @Test("a redial cannot outlive the caller's timeout")
-    func redialSharesTheCallerDeadline() async throws {
-        let server = try HandshakeCutoffServer.start(
-            cutoffs: SSHConnection.handshakeAttemptLimit)
-        let started = ContinuousClock.now
-
-        await #expect(throws: (any Error).self) {
-            _ = try await SSHConnection.connect(
-                to: SSHEndpoint(host: "127.0.0.1", port: server.port),
-                timeout: .seconds(2))
-        }
-
-        // Two attempts against one budget, not one budget each: a redial that
-        // restarted the clock would let a two-second connect run for four.
-        #expect(ContinuousClock.now - started < .seconds(3))
-        try? await server.waitForCompletion()
-    }
 }

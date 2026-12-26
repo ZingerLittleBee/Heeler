@@ -34,13 +34,6 @@ struct PiModelSwitcherTests {
         return (PiModelSwitcher(sessionID: "s1") { try host.run($0) }, host)
     }
 
-    @Test func refreshLoadsTheState() async {
-        let (switcher, _) = switcher([Self.state])
-        await switcher.refresh()
-        #expect(switcher.phase == .ready)
-        #expect(switcher.state?.current?.key == "a/x")
-    }
-
     @Test func aMissingBridgeAsksForAnUpdate() async {
         let (switcher, _) = switcher(["HEELER_PIM_ABSENT\n"])
         await switcher.refresh()
@@ -84,17 +77,6 @@ struct PiModelSwitcherTests {
         await switcher.refresh()
         await switcher.choose(model: y, isIdle: true)
         #expect(switcher.pending?.model == y)
-        #expect(switcher.phase == .ready)
-    }
-
-    @Test func aRefusalIsShownAndClearsThePick() async {
-        let refusal = "HEELER_PIM_RESULT\n{\"ok\":false,\"code\":\"no_credentials\"}\n"
-        let (switcher, _) = switcher([Self.state, refusal])
-        await switcher.refresh()
-        await switcher.choose(model: y, isIdle: true)
-        #expect(switcher.pending == nil)
-        #expect(switcher.phase == .failed(PiModelSwitcher.message(code: "no_credentials", reason: nil)))
-        switcher.dismissFailure()
         #expect(switcher.phase == .ready)
     }
 

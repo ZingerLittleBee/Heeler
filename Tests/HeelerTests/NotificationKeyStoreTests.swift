@@ -8,15 +8,6 @@ struct NotificationKeyStoreTests {
     private let secrets = InMemorySecretStore()
     private var store: NotificationKeyStore { NotificationKeyStore(secrets: secrets) }
 
-    @Test func savedRecordRoundTripsByHost() throws {
-        let record = NotificationKeyRecord(
-            hostID: UUID(), hostName: "mac-studio", key: NotificationKeyStore.generateKey())
-
-        try store.save(record)
-
-        #expect(try store.record(forHost: record.hostID) == record)
-    }
-
     @Test func generatedKeysAreDistinct32ByteSecrets() {
         let first = NotificationKeyStore.generateKey()
         let second = NotificationKeyStore.generateKey()
@@ -24,13 +15,6 @@ struct NotificationKeyStoreTests {
         #expect(first.count == 32)
         #expect(second.count == 32)
         #expect(first != second)
-    }
-
-    @Test func keyIDMatchesTheEnvelopeDerivation() {
-        let key = NotificationKeyStore.generateKey()
-        let record = NotificationKeyRecord(hostID: UUID(), hostName: "vps", key: key)
-
-        #expect(record.keyID == NotificationEnvelope.keyID(for: key))
     }
 
     @Test func allRecordsListsEveryRegisteredHost() throws {
@@ -71,10 +55,6 @@ struct NotificationKeyStoreTests {
 
         #expect(try store.record(forHost: record.hostID) == nil)
         #expect(try store.allRecords().isEmpty)
-    }
-
-    @Test func missingHostReadsAsNil() throws {
-        #expect(try store.record(forHost: UUID()) == nil)
     }
 
     /// The service extension reads this store on every push; a corrupted

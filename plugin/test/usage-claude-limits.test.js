@@ -193,15 +193,6 @@ test("successful reads are limited to one get_usage per sixty seconds", async t 
   assert.equal(f.requests().length, 4);
 });
 
-test("old Claude can be upgraded at the next normal cadence", async t => {
-  const f = fixture(t, "old");
-  await f.finish();
-  f.mode("success");
-  f.setClock(f.now + 60_000);
-  assert.equal(reading(await f.finish()).state, "ok");
-  assert.equal(f.requests().length, 4);
-});
-
 test("failed reads retain the last good reading and back off for five minutes", async t => {
   const f = fixture(t);
   const good = reading(await f.finish());

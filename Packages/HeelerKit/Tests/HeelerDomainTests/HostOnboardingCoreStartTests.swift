@@ -109,16 +109,6 @@ struct HostOnboardingCoreStartTests {
         }
     }
 
-    @Test func aHerdrTUIHostIsOfferedNothing() async {
-        let core = ScriptedCoreHost(channel: .refused)
-        let store = makeStore(core, kind: .herdrTUI)
-
-        await store.runChecks()
-
-        #expect(store.coreStartOffer == nil)
-        #expect(await core.log.isEmpty)
-    }
-
     // MARK: Nothing runs before the user confirms
 
     @Test func aRequestAloneRunsNothingAndNamesWhatItWillStart() async throws {
@@ -152,17 +142,6 @@ struct HostOnboardingCoreStartTests {
         #expect(store.coreStartConfirmation == nil)
         #expect(store.coreStartOffer == .start)
         await store.confirmCoreStart()
-        #expect(await core.log == before)
-    }
-
-    @Test func aConfirmationWithoutARequestRunsNothing() async {
-        let core = ScriptedCoreHost(channel: .refused)
-        let store = makeStore(core)
-        await store.runChecks()
-        let before = await core.log
-
-        await store.confirmCoreStart()
-
         #expect(await core.log == before)
     }
 

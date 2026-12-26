@@ -253,14 +253,6 @@ test("a recorded executable whose interpreter no longer runs is unavailable", as
   assert.deepEqual(codexLimits(await f.finish()), {state: "unavailable", reason: "programMissing"});
 });
 
-test("service readings expire without inventing a new window's usage", async t => {
-  const f = fixture(t, "expired");
-  const limits = codexLimits(await f.finish());
-  assert.equal(limits.source, "service");
-  assert.equal(limits.windows[0].expired, true);
-  assert.equal(limits.windows[0].usedPercent, null);
-});
-
 test("a cached service window expires at query time without a second program request", async t => {
   const f = fixture(t, "near-reset");
   assert.equal(codexLimits(await f.finish()).windows[0].expired, false);

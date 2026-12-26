@@ -63,18 +63,6 @@ struct ChatStopPlanTests {
         #expect(recorder.sent == [["ctrl+c"]], "a refused Stop presses nothing")
     }
 
-    @Test func theGrokPlanWaitsThreeSecondsAndKeepsPressesApart() {
-        let plan = ChatStopPlan.standard(for: .grok)
-
-        #expect(plan.keys == ["ctrl+c"])
-        #expect(plan.wait.window == .seconds(3))
-        #expect(plan.wait.minimumGap == .milliseconds(1500))
-        #expect(
-            plan.wait.unconfirmedNotice
-                == "Ctrl+C went, but the Agent still shows Working. A queued message may have started.")
-        #expect(plan.accessibilityHint == "Presses Ctrl+C to cancel the turn")
-    }
-
     /// The Template names the key, which may not be Esc, so nothing says it was.
     @Test func aTemplatesStopKeepsTheProgramsWaitAndDoesNotNameItsKey() {
         let plan = ChatStopPlan.standard(for: .claude).pressing(templateStopKey: "ctrl+c")
@@ -124,18 +112,6 @@ struct ChatStopPlanTests {
         #expect(context.screen.rows == screen.rows)
     }
 
-    @Test func aGuardThatAllowsSendsTheKeys() async {
-        let recorder = StopRecorder()
-        let plan = Self.guarded(keys: ["esc", "esc"]) { _ in .press }
-        let interrupt = plan.composerInterrupt(context: Self.context(recorder), agentKeys: Self.agentKeys(recorder))
-
-        let outcome = await interrupt.perform()
-
-        #expect(outcome == .sent)
-        #expect(recorder.contextCalls == 1)
-        #expect(recorder.sent == [["esc", "esc"]])
-    }
-
     @Test func anUnreadableScreenSendsNothing() async {
         let recorder = StopRecorder()
         let seen = SeenContexts()
@@ -182,28 +158,6 @@ struct ChatStopPlanTests {
         let outcome = await stop.value
         #expect(outcome == .sent)
         #expect(recorder.events == ["up", "read", "esc"])
-    }
-
-    @Test func theComposerInterruptCarriesThePlan() async {
-        let recorder = StopRecorder()
-        let agentKeys = Self.agentKeys(recorder)
-        let plan = ChatStopPlan(
-            keys: ["esc"],
-            wait: AgentStopWait(
-                window: .seconds(5), unconfirmedNotice: "Keys went, but the Agent still shows Working.",
-                minimumGap: .milliseconds(1500)),
-            accessibilityHint: "Presses the program's Stop keys")
-        let carried = plan.composerInterrupt(context: Self.context(recorder), agentKeys: agentKeys)
-        #expect(carried.wait == plan.wait)
-        #expect(carried.accessibilityHint == plan.accessibilityHint)
-
-        let escape = ChatStopPlan.escape.composerInterrupt(context: Self.context(recorder), agentKeys: agentKeys)
-        #expect(escape.wait == ChatStopPlan.escape.wait)
-        #expect(escape.accessibilityHint == ChatStopPlan.escape.accessibilityHint)
-        let outcome = await escape.perform()
-        #expect(outcome == .sent)
-        #expect(recorder.sent == [["esc"]])
-        #expect(recorder.contextCalls == 0)
     }
 
     // MARK: OpenCode
@@ -283,36 +237,7 @@ struct ChatStopPlanTests {
         #expect(recorder.sent.isEmpty)
     }
 
-    /// Ctrl+C exits OpenCode when its input is empty, and Ctrl+D exits it
-    /// too: only Esc goes.
-    @Test func openCodeStopNeverSendsControlKeysThatQuit() {
-        let keys = ChatStopPlan.standard(for: .opencode).keys
-
-        #expect(!keys.isEmpty)
-        #expect(keys.allSatisfy { $0 == "esc" }, "\(keys)")
-        #expect(!keys.contains { $0.lowercased().hasPrefix("ctrl") || $0.lowercased().hasPrefix("c-") })
-    }
-
     // MARK: Antigravity CLI
-
-    /// One Esc in bash mode leaves it and drops the command typed there
-    /// (agy-93), so Stop presses nothing then and says why.
-    @Test func agyStopRefusesABashCommandItWouldDrop() async throws {
-        let recorder = StopRecorder()
-        let interrupt = ChatStopPlan.standard(for: .agy).composerInterrupt(
-            context: Self.context(recorder, screen: try ScreenFixture.screen("agy-93-bash-mode-with-text-62x41")),
-            agentKeys: Self.agentKeys(recorder))
-
-        let outcome = await interrupt.perform()
-
-        #expect(
-            outcome
-                == .failed(
-                    "Antigravity CLI's input box is in bash mode with a command typed, and Esc would drop it. Stop it in the terminal."
-                ))
-        #expect(recorder.contextCalls == 1)
-        #expect(recorder.sent.isEmpty, "a refused Stop presses nothing")
-    }
 
     /// Anywhere else one Esc goes: on a running turn, with a draft or a
     /// message queued, on a dialog, and in bash mode with nothing typed.

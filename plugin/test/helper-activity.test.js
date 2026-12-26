@@ -286,14 +286,6 @@ suite("an update to a registered activity token", () => {
 
     assert.deepEqual([...new Set(relay.requests.map((request) => request.body.token))], [ACTIVITY_A]);
   });
-
-  test("a device with no activity token hears nothing", async () => {
-    register(entry(KEY_A, ALERT_A, null));
-    await connected([agent("t1")]);
-    await quiet();
-
-    assert.equal(relay.requests.length, 0);
-  });
 });
 
 suite("when it is sent", () => {

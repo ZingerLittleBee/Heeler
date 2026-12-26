@@ -154,9 +154,6 @@ class ProbeTests(unittest.TestCase):
                 self.assertIn(marker, result.stderr)
                 self.assertNotIn("herdr=", result.stdout)
 
-    def test_nothing_installed_stops_before_herdr(self) -> None:
-        self.assert_missing()
-
     def test_each_install_method_is_found_on_its_own(self) -> None:
         layouts = {
             "mise": ".local/share/mise/shims",

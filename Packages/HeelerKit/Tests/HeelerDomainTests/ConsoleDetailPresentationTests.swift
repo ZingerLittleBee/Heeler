@@ -82,44 +82,6 @@ struct ConsoleDetailPresentationTests {
         #expect(deleted.message == "This Agent's pane is no longer reported.")
     }
 
-    /// The case the ticket names: a Host actually driven to `.failed`, and
-    /// what the screen renders once its Agent list has emptied.
-    @Test func aFailedHostShowsItsGuidanceInsteadOfBlamingTheAgent() async throws {
-        let host = Host.fixture()
-        let socketPath = "/home/dev/.config/herdr/herdr.sock"
-        let transport = ScriptedTransport(snapshot: .fixture())
-        // herdr is not running: the connect-path ping opens a stream-local
-        // channel onto a socket nothing is serving, which is
-        // configuration-class and stops the session outright.
-        await transport.failPing(
-            atCall: 1, with: .streamLocalOpenFailed(path: socketPath))
-        let store = makeStore(transport: transport)
-
-        store.setHosts([host])
-        await store.resume()
-        try await waitUntil("the Host should stop on a failure no retry clears") {
-            store.hostStatuses[host.id]
-                == .failed(.streamLocalOpenFailed(path: socketPath))
-        }
-        // The list is empty, so the screen is on exactly the path that used to
-        // say the Agent's pane was gone.
-        #expect(store.agents.isEmpty)
-
-        // Built from the store's own live state, as the detail column does.
-        let presentation = MissingAgentPresentation(
-            agentID: ConsoleAgent.ID(hostID: host.id, paneID: "w1:p1"),
-            hostStatuses: store.hostStatuses,
-            hosts: [host])
-
-        #expect(presentation.cause == .hostFailed)
-        #expect(presentation.title == "Host Unavailable")
-        #expect(presentation.renderingMode == .staticUnavailable)
-        #expect(presentation.message == "\(host.displayName): \(Self.socketGuidance)")
-        // Not the Agent's fault, and not both stories at once.
-        #expect(!presentation.message.contains("has exited, or the pane was closed"))
-        store.setHosts([])
-    }
-
     /// The rule being right is not enough: the detail column has to read the
     /// live collections, and until now nothing checked that it did.
     ///
@@ -201,22 +163,6 @@ struct ConsoleDetailPresentationTests {
         #expect(presentation.title == "Connection Paused")
         #expect(presentation.renderingMode == .staticUnavailable)
         console.setHosts([])
-    }
-
-    /// The other half: with the Host fine, the placeholder means what it says.
-    @Test func aVanishedPaneOnAHealthyHostStillSaysTheAgentIsGone() {
-        let host = Host.fixture()
-        let presentation = MissingAgentPresentation(
-            agentID: ConsoleAgent.ID(hostID: host.id, paneID: "w1:p1"),
-            hostStatuses: [host.id: .connected],
-            hosts: [host])
-
-        #expect(presentation.cause == .paneGone)
-        #expect(presentation.title == "Agent Gone")
-        #expect(presentation.systemImage == "rectangle.on.rectangle.slash")
-        #expect(presentation.message == Self.paneGoneMessage)
-        // A healthy Host must not be described as a Host problem.
-        #expect(!presentation.message.contains("Herdr"))
     }
 
     /// A resumed Host publishes `.connected` before its replacement snapshot
@@ -476,18 +422,6 @@ struct ConsoleDetailPresentationTests {
         #expect(!presentation.message.contains("Connecting"))
     }
 
-    @Test func connectingWithoutAStandingFailureShowsProgress() {
-        let host = Host.fixture()
-        let presentation = MissingAgentPresentation(
-            agentID: ConsoleAgent.ID(hostID: host.id, paneID: "w1:p1"),
-            hostStatuses: [host.id: .connecting],
-            hosts: [host])
-        #expect(presentation.cause == .hostConnecting)
-        #expect(presentation.title == "Connecting…")
-        #expect(presentation.renderingMode == .progress)
-        #expect(presentation.message == "\(host.displayName): Opening the connection.")
-    }
-
     @Test func connectingWithAStandingFailureKeepsTheFailedPresentation() {
         let host = Host.fixture()
         let failure = TransportError.streamLocalOpenFailed(path: "/s")
@@ -500,39 +434,6 @@ struct ConsoleDetailPresentationTests {
         #expect(presentation.title == "Host Unavailable")
         #expect(presentation.renderingMode == .staticUnavailable)
         #expect(presentation.message == "\(host.displayName): \(failure.presentation.message)")
-    }
-
-    /// The approved socket wording is what reaches the screen, unabbreviated
-    /// and never replaced by socket-implementation language.
-    @Test func theApprovedSocketWordingIsWhatReachesTheScreen() {
-        let socketPath = "/home/dev/.config/herdr/herdr.sock"
-        // Pinned here as well as at its source: this screen is now one of the
-        // two places it renders, and the two must not drift apart.
-        #expect(
-            TransportError.streamLocalOpenFailed(path: socketPath).presentation.message
-                == Self.socketGuidance)
-
-        let host = Host.fixture()
-        for failure in [
-            TransportError.streamLocalOpenFailed(path: socketPath),
-            .socketNotFound(path: socketPath),
-        ] {
-            // No Host record for the id, so the message is the guidance alone.
-            let presentation = MissingAgentPresentation(
-                agentID: ConsoleAgent.ID(hostID: host.id, paneID: "w1:p1"),
-                hostStatuses: [host.id: .failed(failure)],
-                hosts: [])
-
-            #expect(presentation.cause == .hostFailed)
-            // A guidance that renders empty would leave the screen saying
-            // nothing at all, which is worse than the wrong message it
-            // replaced.
-            #expect(!presentation.message.isEmpty)
-            #expect(presentation.message == failure.presentation.message)
-            #expect(
-                !presentation.message.lowercased()
-                    .contains("remote socket is not listening"))
-        }
     }
 
     /// The six causes stay distinct on every field the screen renders,

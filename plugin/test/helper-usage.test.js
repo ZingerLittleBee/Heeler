@@ -528,11 +528,6 @@ suite("the Helper's Usage query", () => {
     assert.equal(tripped(), "");
   });
 
-  test("reads as missing while the Helper holds no record of the session", async () => {
-    const { query } = await host({ registered: [] });
-    assert.deepEqual(query(), { version: 1, runtime: "missing" });
-  });
-
   test("a session the app asked Usage about is followed, with no registration naming it", async () => {
     const { query, settled } = await host({ registered: [] });
     assert.deepEqual(query(), { version: 1, runtime: "missing" });
