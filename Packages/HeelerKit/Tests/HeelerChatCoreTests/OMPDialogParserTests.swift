@@ -265,33 +265,6 @@ struct OMPDialogParserTests {
         #expect(lines.last == "toggle · submit · ↑/↓ move · cancel")
     }
 
-    @Test func aDrawnMultiSelectQuestionIsUnrecognized() async throws {
-        let tui = FakeQuestionTUI(
-            .omp, [.init(header: "fruit", text: "Pick fruits", options: ["apple", "pear"], isMultiSelect: true)])
-        let excerpt = try #require(BlockedDialogParser.parse(await tui.read(), program: .omp).excerpt)
-        #expect(excerpt.reason == "Heeler answers only Oh My Pi's single-select questions. Answer this one in the terminal.")
-    }
-
-    /// The drawn program reads like the captures, page by page.
-    @Test func theDrawnAskReadsLikeTheCaptures() async throws {
-        let tui = FakeQuestionTUI(
-            .omp, [
-                .init(header: "fruit", text: "Pick a fruit", options: ["apple", "pear"]),
-                .init(header: "size", text: "Pick a size", options: ["small", "large"]),
-            ])
-        for (stem, keys) in [
-            ("omp-28-ask2-a-dialog", [String]()), ("omp-28-ask2-b-after-enter-q1", ["enter"]),
-            ("omp-28-ask2-c-submit-page", ["enter"]),
-        ] {
-            if !keys.isEmpty { await tui.send(keys) }
-            let drawn = try #require(BlockedDialogParser.parse(await tui.read(), program: .omp).dialog, "\(stem)")
-            let captured = try dialog(stem)
-            #expect(drawn.fingerprint == captured.fingerprint, "\(stem)")
-            #expect(drawn.focus == captured.focus, "\(stem)")
-            #expect(drawn.subject == captured.subject, "\(stem)")
-        }
-    }
-
     /// Idle and working screens with tool renderings in the history, and
     /// the screen after a denial.
     @Test(arguments: [

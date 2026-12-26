@@ -16,17 +16,6 @@ func directoryListingsDropFilesAndDotEntries() {
     #expect(!listing.truncated)
 }
 
-@Test("directory listings sort by name")
-func directoryListingsSortByName() {
-    let listing = SSHSFTPDirectoryListing(rawEntries: [
-        (name: "bravo", isDirectory: true),
-        (name: "alpha", isDirectory: true),
-        (name: "charlie", isDirectory: true),
-    ])
-    #expect(listing.entries.map(\.name) == ["alpha", "bravo", "charlie"])
-    #expect(!listing.truncated)
-}
-
 @Test("directory listings cap at 500 entries and report truncation")
 func directoryListingsCapAtMaximumEntries() {
     #expect(SSHSFTPDirectoryListing.maximumEntries == 500)

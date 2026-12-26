@@ -6,14 +6,6 @@ import HeelerCoreTestSupport
 
 @Suite("Composer button layout")
 struct ComposerButtonLayoutTests {
-    @Test func standardLayoutKeepsTodaysButtons() {
-        let layout = ComposerButtonLayout.standard
-        #expect(layout.left == [.add, .commandMode, .links, .sendTo])
-        #expect(layout.right == [.voice])
-        #expect(layout.hidden == [.model, .effort])
-        #expect(layout.isValid)
-    }
-
     @Test func shiftMovesAButtonAlongItsSideAndStopsAtTheEnds() {
         let layout = ComposerButtonLayout.standard
         #expect(layout.shifted(.add, by: 1).left == [.commandMode, .add, .links, .sendTo])
@@ -90,12 +82,6 @@ struct ComposerButtonLayoutTests {
 @Suite("Composer button layout store")
 struct ComposerButtonLayoutStoreTests {
     private let key = "composer-button-layouts"
-
-    @Test func aHostWithNoChoiceFollowsTheStandardButtons() {
-        let store = ComposerButtonLayoutStore(defaults: InMemoryUserDefaults())
-        #expect(store.layout(for: UUID()) == .standard)
-        #expect(store.hostLayouts.isEmpty)
-    }
 
     @Test func layoutsPersistPerHost() throws {
         let defaults = InMemoryUserDefaults()

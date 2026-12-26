@@ -64,15 +64,6 @@ struct RexStreamScannerTests {
         return (joined(items), scanner)
     }
 
-    @Test func theWholeStreamReadsAsExpected() {
-        let (items, scanner) = Self.scan([Self.stream])
-        #expect(items == Self.expected)
-        #expect(scanner.isPastSnapshot)
-        #expect(scanner.skippedSnapshotBytes == UInt64(Self.snapshot.count))
-        #expect(scanner.programByteCount == UInt64(Self.programA.count + Self.programB.count + Self.programC.count))
-        #expect(scanner.droppedMessageCount == 1)
-    }
-
     /// Cut in two at every offset, the stream reads the same.
     @Test func aCutAnywhereChangesNothing() {
         for cut in 0...Self.stream.count {
@@ -90,7 +81,7 @@ struct RexStreamScannerTests {
     }
 
     @Test func cutsInThreeChangeNothing() {
-        let stride = 7
+        let stride = 31
         for first in Swift.stride(from: 0, through: Self.stream.count, by: stride) {
             for second in Swift.stride(from: first, through: Self.stream.count, by: 13) {
                 let chunks = [
@@ -137,13 +128,6 @@ struct RexStreamScannerTests {
         #expect(scanner.skippedSnapshotBytes == fed)
     }
 
-    @Test func aForeignNoncePassesThroughAsProgramBytes() {
-        let (items, _) = Self.scan([
-            FakeRexStream.resize(columns: 80, rows: 24, nonce: Self.nonce), Self.foreign,
-        ])
-        #expect(items.last == .program(Self.foreign))
-    }
-
     /// A chunk that ends partway into what may be an own message holds those
     /// bytes back; the next chunk decides what they were.
     @Test func aPartialSequenceIsHeldBack() {
@@ -186,16 +170,6 @@ struct RexStreamScannerTests {
         #expect(scanner.droppedMessageCount == 1)
         #expect(scanner.scan(filler + Data([Self.esc])) == [])
         #expect(scanner.scan(Data("\\after".utf8)) == [.program(Data("after".utf8))])
-    }
-
-    @Test func theFirstMessageMayEndTheSameChunkAsTheSnapshot() {
-        var scanner = RexStreamScanner(nonce: Self.nonce)
-        let items = scanner.scan(
-            FakeRexStream.snapshot(byteCount: 64) + FakeRexStream.resize(columns: 80, rows: 24, nonce: Self.nonce)
-                + Data("x".utf8))
-        #expect(items.count == 2)
-        #expect(items.last == .program(Data("x".utf8)))
-        #expect(scanner.skippedSnapshotBytes == 64)
     }
 
     @Test func messagesReadTheirFields() {

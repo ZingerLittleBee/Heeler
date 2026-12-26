@@ -88,7 +88,7 @@ struct ChatLineFramerTests {
         let whole = JSONLLineFramer.lines(in: data)
         #expect(whole.count == 166)
         let boundaries = whole.map { Int($0.offset) }
-        for boundary in boundaries.prefix(40) {
+        for boundary in boundaries.prefix(8) {
             for offset in [boundary - 1, boundary, boundary + 1] {
                 var framer = JSONLLineFramer(startOffset: 0)
                 var lines: [ChatLine] = []

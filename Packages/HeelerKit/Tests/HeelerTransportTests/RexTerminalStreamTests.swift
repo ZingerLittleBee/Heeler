@@ -123,9 +123,11 @@ struct RexTerminalStreamTests {
         let chunks = (0..<8).map { String(repeating: String($0), count: 80) }
         for chunk in chunks { await fixture.write(chunk) }
         let channel = try #require(await fixture.endpoint.channels.first)
-        try await Task.sleep(for: .milliseconds(200))
         // Two instructions wait for the view, two messages in the link: the
         // last four never left the channel.
+        var budget = PollBudget(.seconds(15))
+        while await channel.unreadByteCount > 4 * (80 + 2), budget.hasTimeLeft { try await budget.nextPoll() }
+        try await Task.sleep(for: .milliseconds(50))
         #expect(await channel.unreadByteCount == 4 * (80 + 2))
 
         var fed = ""

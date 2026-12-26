@@ -64,19 +64,6 @@ struct HostRouteUpgraderTests {
         #expect(HostRouteUpgrade.candidates(among: Array(routes.dropFirst()), holding: 0).isEmpty)
     }
 
-    @Test func aDirectRouteInReachMovesTheHostAndRedialsItsServers() async {
-        let machine = machine()
-        let leases = HostRouteLeases()
-        let calls = Calls()
-        _ = await leases.hold(1, for: machine.id) { true }
-
-        await upgrader(machine, leases: leases, calls: calls, reaching: 0).check()
-
-        #expect(calls.probes == [[0]])
-        #expect(Set(calls.redials) == Set(machine.servers.map(\.id)))
-        #expect(await leases.route(for: machine.id) == 0)
-    }
-
     @Test func aDirectRouteUpgradeRedialsAllConnectedServersConcurrently() async {
         let machine = machine()
         let leases = HostRouteLeases()

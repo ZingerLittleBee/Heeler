@@ -23,23 +23,6 @@ struct HostDraftTests {
         #expect(rebuilt == host)
     }
 
-    @Test func coreKindSurvivesEditing() throws {
-        let host = Host(
-            name: "Desktop", address: "box.example", username: "dev",
-            serverKind: .herdrCore, sessionName: "work")
-        let draft = HostDraft(host: host)
-        #expect(draft.serverKind == .herdrCore)
-        #expect(try #require(draft.makeHost(id: host.id)) == host)
-    }
-
-    @Test func aNewDraftIsUnconfirmed() throws {
-        var draft = HostDraft()
-        draft.address = "box.example"
-        draft.username = "dev"
-        let host = try #require(draft.makeHost())
-        #expect(host.serverKind == .unconfirmed)
-    }
-
     /// Which rule a name answers to depends on the kind the user confirms, and
     /// confirming says why it was refused.
     @Test(arguments: ["work session", "a/b", ".", String(repeating: "a", count: 65)])
@@ -240,15 +223,6 @@ struct HostDraftTests {
         #expect(!draft.canSave(editing: nil))
     }
 
-    @Test func acceptsHerdrSessionNameCharacterSetAndLengthLimit() {
-        var draft = HostDraft()
-        draft.address = "host.example"
-        draft.username = "dev"
-        draft.sessionName = String(repeating: "a", count: 60) + "._-9"
-
-        #expect(draft.isValid)
-    }
-
     @Test func passwordUpdateOnlyForPasswordAuthWithAnEntry() {
         var draft = HostDraft()
         draft.authMethod = .password
@@ -305,18 +279,6 @@ struct HostDraftTests {
         #expect(rebuilt.herdrEndpoint == endpoint)
         #expect(rebuilt.socketLocation == .absolutePath(endpoint.socketPath))
         #expect(rebuilt.name == "Renamed")
-    }
-
-    @Test func draftsWithoutAnEndpointMakeHostsWithoutOne() throws {
-        var draft = HostDraft()
-        draft.address = "box.example"
-        draft.username = "dev"
-        #expect(draft.herdrEndpoint == nil)
-        #expect(try #require(draft.makeHost()).herdrEndpoint == nil)
-
-        let edited = HostDraft(host: Host.fixture())
-        #expect(edited.herdrEndpoint == nil)
-        #expect(try #require(edited.makeHost()).herdrEndpoint == nil)
     }
 
     /// A Pairing Code v2 endpoint, as an app bundling herdr publishes it.

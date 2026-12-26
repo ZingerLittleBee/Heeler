@@ -119,6 +119,7 @@ suite("the frame codec's edges", () => {
     decoder.append(header);
     assert.throws(() => decoder.next(), /16 MiB/);
     decoder.append(bytes(frames.frames[0].bytes));
+    assert.equal(decoder.bufferedByteCount, 0);
     assert.throws(() => decoder.next(), /16 MiB/);
   });
 

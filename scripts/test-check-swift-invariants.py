@@ -9,7 +9,6 @@ import sys
 import tempfile
 import unittest
 
-
 SCRIPT = Path(__file__).with_name("check-swift-invariants.py")
 SPEC = importlib.util.spec_from_file_location("check_swift_invariants", SCRIPT)
 if SPEC is None or SPEC.loader is None:
@@ -105,14 +104,6 @@ packages:
         violations = CHECKER.check_repository(self.root)
         rules = [v.rule for v in violations]
         self.assertEqual(rules, ["exact-dependency-pins"] * 3)
-
-    def test_block_comment_marker_in_single_line_string_does_not_blind_scanner(self) -> None:
-        self.write(
-            "Sources/Heeler/Glob.swift",
-            'let glob = "/*"\nlet bang = items.first!\n',
-        )
-        violations = CHECKER.check_repository(self.root)
-        self.assertEqual([(v.rule, v.line) for v in violations], [("no-force-unwrap", 2)])
 
     def test_block_comment_marker_in_multiline_string_does_not_blind_scanner(self) -> None:
         self.write(

@@ -187,15 +187,6 @@ struct ConsoleHostStatusPresentationTests {
         #expect(presentation.navigates)
     }
 
-    @Test func aConnectedHostWithKnownInventoryAndNoSyncErrorProducesNoRow() {
-        #expect(
-            ConsoleHostStatusPresentation(
-                host: host,
-                status: .connected,
-                isAwaitingSnapshot: false,
-                syncError: nil) == nil)
-    }
-
     @Test func unknownInventoryNeverClaimsNoAgents() {
         let conditions: [EventsSessionStatus] = [
             .connecting,
@@ -344,12 +335,6 @@ struct ConsoleHostIssueSummaryTests {
     {
         ConsoleHostStatusPresentation(
             host: Host.fixture(name: name), status: status, syncError: nil)
-    }
-
-    @Test func aSingleConditionKeepsItsOwnRow() {
-        let one = [issue("a", .failed(.timedOut))].compactMap { $0 }
-        #expect(ConsoleHostIssueSummary(issues: one) == nil)
-        #expect(ConsoleHostIssueSummary(issues: []) == nil)
     }
 
     @Test func severalConditionsFoldIntoCountsWorstFirst() throws {

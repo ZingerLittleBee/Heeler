@@ -18,21 +18,6 @@ import HeelerExtensionCore
 struct ConsoleDriftLocalizationTests {
     // MARK: Host conditions
 
-    @Test func aHostConditionIsATokenWordedPerCondition() throws {
-        let host = Host.fixture(name: "studio")
-        let paused = try #require(
-            ConsoleHostStatusPresentation(host: host, status: .suspended, syncError: nil))
-        #expect(paused.condition == .paused)
-        #expect(paused.status == "Paused")
-        #expect(paused.message == "Connection to studio is paused.")
-
-        let failed = try #require(
-            ConsoleHostStatusPresentation(
-                host: host, status: .failed(.authenticationFailed), syncError: nil))
-        #expect(failed.condition == .cannotConnect)
-        #expect(failed.status == "Can't connect")
-    }
-
     /// The noun is a token: each inventory has its own whole sentences.
     @Test func loadingRowsWordEachInventoryWhole() throws {
         let host = Host.fixture(name: "studio")

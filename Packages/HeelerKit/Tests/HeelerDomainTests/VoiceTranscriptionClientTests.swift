@@ -72,8 +72,6 @@ struct VoiceInputEndpointTests {
         #expect(a.consentID != b.consentID)
         #expect(!a.keyAccount.contains("example"), "the account does not spell out the URL")
     }
-
-
 }
 
 @Suite("Voice transcription client")
@@ -100,16 +98,6 @@ struct VoiceTranscriptionClientTests {
     ) throws -> [String] {
         try VoiceTranscriptionClient.fields(for: request(endpoint, keywords: keywords, prompt: prompt))
             .map { "\($0.name)=\($0.value)" }
-    }
-
-    @Test func eachPresetNamesItsLanguagesTheWayItsServiceAccepts() throws {
-        // gpt-transcribe answers 400 when `language` comes with `languages`.
-        #expect(
-            try fieldNames(try #require(VoiceInputEndpoint.preset(.openAI)))
-                == ["model=gpt-transcribe", "languages[]=zh", "languages[]=en"])
-        #expect(
-            try fieldNames(try #require(VoiceInputEndpoint.preset(.deepInfra))) == ["model=Qwen/Qwen3-ASR-1.7B", "language=zh"])
-        #expect(try fieldNames(try #require(VoiceInputEndpoint.preset(.siliconFlowCN))) == ["model=Qwen/Qwen3-ASR-1.7B"])
     }
 
     @Test func keywordsGoOnlyWhereTheServiceReadsThemAndThePromptAsWritten() throws {

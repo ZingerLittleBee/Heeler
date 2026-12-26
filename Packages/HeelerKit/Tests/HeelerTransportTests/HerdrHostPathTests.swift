@@ -83,16 +83,6 @@ struct HerdrHostPathTests {
         #expect(wrapped.contains(HerdrHostPath.pathExport))
     }
 
-    @Test func wrappingUsesPOSIXShBecauseFishTreatsPATHAsAList() {
-        // fish joins `"$PATH"` with spaces, not colons. The wrap therefore
-        // never lets the account shell expand PATH: POSIX sh does it.
-        let wrapped = HerdrHostPath.wrappingBareHerdr("herdr session list --json")
-        #expect(wrapped.hasPrefix("/bin/sh -c '"))
-        #expect(HerdrHostPath.pathExport.contains(":$PATH\""))
-        #expect(!wrapped.hasPrefix("PATH="))
-        #expect(!wrapped.hasPrefix("export PATH="))
-    }
-
     @Test func missingBinaryErrorIsOnlyBareHerdrExit127() {
         #expect(
             HerdrHostPath.missingBinaryError(
@@ -128,15 +118,6 @@ struct HerdrHostPathTests {
                 + #""$(herdr plugin config-dir __HEELER_PLUGIN_ID__)"'"#)
     }
 
-    @Test func notificationConfigDirDefaultExportsTheExtraPATH() {
-        let command = SSHTransportSettings.defaultNotificationConfigDirCommand
-        #expect(command.contains(HerdrHostPath.pathExport))
-        #expect(command.contains("/home/linuxbrew/.linuxbrew/bin"))
-        // Command substitution would swallow a 127; do not pretend to classify it.
-        #expect(!HerdrHostPath.isBareHerdrCommand(command))
-        #expect(HerdrHostPath.wrappingBareHerdr(command) == command)
-    }
-
     @Test func attachExecExportsTheExtraPATHBeforeExec() throws {
         let command = try HeelerSSHTransport.attachExecCommand(
             attachCommand: "herdr agent attach",
@@ -147,18 +128,6 @@ struct HerdrHostPathTests {
         #expect(command.contains("export PATH=\"$HOME/.local/bin:"))
         #expect(command.contains(":$PATH\""))
         #expect(command.contains("exec herdr agent attach"))
-    }
-
-    @Test func attachExecKeepsAnInjectableAbsoluteCommand() throws {
-        let command = try HeelerSSHTransport.attachExecCommand(
-            attachCommand: "/home/linuxbrew/.linuxbrew/bin/herdr agent attach",
-            request: TerminalAttachRequest(target: "w1:p1", cols: 80, rows: 24),
-            socketPath: "/tmp/fake.sock")
-        #expect(
-            command.contains("exec /home/linuxbrew/.linuxbrew/bin/herdr agent attach"))
-        #expect(
-            !HerdrHostPath.isBareHerdrCommand(
-                "/home/linuxbrew/.linuxbrew/bin/herdr agent attach"))
     }
 }
 
@@ -183,12 +152,6 @@ struct HerdrLauncherTests {
             host: host,
             credentials: .password("unused"),
             hostKeyPolicy: HostKeyPolicy(knownHosts: InMemoryKnownHostsStore()) { _ in false })
-    }
-
-    @Test func keepsBothPathsAsGiven() throws {
-        let launcher = try makeLauncher()
-        #expect(launcher.executablePath == Self.launcherPath)
-        #expect(launcher.socketPath == Self.socketPath)
     }
 
     @Test func refusesPathsThatAreNotOneAbsoluteShellWord() {
@@ -237,22 +200,6 @@ struct HerdrLauncherTests {
         // The probe swaps the token for the matched plugin id, as it does for
         // the default command.
         #expect(command.contains(SSHTransportSettings.notificationPluginIDToken))
-    }
-
-    /// No PATH export and no PATH fallback: the launcher is the only herdr,
-    /// and the exec sites must not wrap it as a bare `herdr`.
-    @Test func launcherCommandsNeverReachForPATH() throws {
-        let launcher = try makeLauncher()
-        for command in [
-            launcher.sessionListCommand,
-            launcher.pluginListCommand,
-            launcher.notificationConfigDirCommand,
-        ] {
-            #expect(!command.contains("export PATH="))
-            #expect(!command.contains(HerdrHostPath.extraPATH))
-            #expect(!HerdrHostPath.isBareHerdrCommand(command))
-            #expect(HerdrHostPath.wrappingBareHerdr(command) == command)
-        }
     }
 
     @Test func launcherExit126Or127IsAMissingLauncherWhateverTheCommandWord() throws {

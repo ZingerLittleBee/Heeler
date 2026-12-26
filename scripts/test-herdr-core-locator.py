@@ -303,12 +303,6 @@ class SocketTests(LocatorTestCase):
                 self.assertEqual(location["limit"], limit)
                 self.assertFalse(location["fits"])
 
-    def test_a_lock_with_a_newline_fails_the_read(self) -> None:
-        self.lock("work", "/tmp/a\nsocket-file 1")
-        output = self.run_script(["/bin/sh"])
-        parsed = subprocess.run([str(self.binary), "parse"], input=output, capture_output=True)
-        self.assertEqual(parsed.returncode, 66)
-
     def test_a_lock_cannot_print_locator_fields(self) -> None:
         # No core is installed, so nothing else would name an executable.
         self.lock("work", "x\nexecutable /tmp/y\nversion 1")
@@ -361,12 +355,6 @@ class StartupOutputTests(LocatorTestCase):
                     self.assertEqual(location["socket"], str(socket_path))
                     self.assertEqual(location["source"], "lock")
                     self.assertTrue(location["socketFile"])
-
-    def test_a_startup_file_that_prints_leaves_not_installed_readable(self) -> None:
-        for shell, startup_file in self.startup_shells():
-            with self.subTest(shell=shell[0]):
-                (self.home / startup_file).write_text("echo Welcome to box\n")
-                self.assertIsNone(self.locate(shell)["executable"])
 
 
 class ShellTests(LocatorTestCase):

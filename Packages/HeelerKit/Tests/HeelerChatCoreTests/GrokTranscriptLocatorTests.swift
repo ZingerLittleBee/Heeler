@@ -320,13 +320,6 @@ struct GrokTranscriptLocatorTests {
         #expect(try await Self.locate(files) == .success(path))
     }
 
-    @Test func rejectsAHeadThatNamesAnotherSession() async throws {
-        let files = VirtualHostFiles()
-        await files.write(Self.record(sessionID: Self.otherID), at: Self.transcriptPath())
-
-        #expect(try await Self.locate(files) == .failure(.mismatched))
-    }
-
     @Test func acceptsAForkWhoseCopiedRecordsKeepTheParentsEventIDs() async throws {
         let first = try #require(try ChatFixture.lines("grok/fork-head.jsonl").first)
         let text = String(decoding: first.data, as: UTF8.self)

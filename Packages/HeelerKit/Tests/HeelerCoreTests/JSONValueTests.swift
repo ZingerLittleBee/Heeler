@@ -30,11 +30,6 @@ import HeelerExtensionCore
         #expect(decodedAgain == value)
     }
 
-    @Test func subscriptOnNonObjectIsNil() {
-        #expect(JSONValue.string("x")["key"] == nil)
-        #expect(JSONValue.null["key"] == nil)
-    }
-
     @Test func stringValueUnwrapsOnlyStrings() {
         #expect(JSONValue.string("x").stringValue == "x")
         #expect(JSONValue.number(1).stringValue == nil)

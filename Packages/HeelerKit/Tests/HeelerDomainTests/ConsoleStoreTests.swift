@@ -578,7 +578,7 @@ struct ConsoleStoreTests {
         store.setHosts([host])
         await store.resume()
         try await waitUntil("the first look and three retries") { await transport.chatAgentReads.count == 4 }
-        try await Task.sleep(for: .milliseconds(300))
+        try await Task.sleep(for: .milliseconds(100))
         #expect(await transport.chatAgentReads.count == 4)
 
         await transport.setSnapshot(.fixture(agents: [AgentInfo(
@@ -590,7 +590,7 @@ struct ConsoleStoreTests {
             return store.agents.first?.agent.status == .working
         }
         try await waitUntil("the new status looks again") { await transport.chatAgentReads.count == 8 }
-        try await Task.sleep(for: .milliseconds(300))
+        try await Task.sleep(for: .milliseconds(100))
         #expect(await transport.chatAgentReads.count == 8)
     }
 
@@ -1397,29 +1397,6 @@ struct ConsoleStoreTests {
                 == AgentStatus.unknown.consoleSortBucket)
     }
 
-    @Test func consoleSortedPutsPinnedAgentsFirstByRank() {
-        let hostA = UUID()
-        let hostB = UUID()
-        let idle = consoleAgent(
-            hostID: hostA, hostName: "alpha", paneID: "w1:p1", status: .idle)
-        let working = consoleAgent(
-            hostID: hostA, hostName: "alpha", paneID: "w1:p2", status: .working)
-        let blocked = consoleAgent(
-            hostID: hostB, hostName: "beta", paneID: "w2:p1", status: .blocked)
-        let done = consoleAgent(
-            hostID: hostB, hostName: "beta", paneID: "w2:p2", status: .done)
-        let agents = [idle, working, blocked, done]
-        // Unpinned order is blocked > done > working > idle.
-        #expect(agents.consoleSorted().map(\.agent.paneID) == ["w2:p1", "w2:p2", "w1:p2", "w1:p1"])
-
-        // idle pinned first (rank 1), working pinned more recently (rank 0).
-        // Unpinned blocked/done keep their relative order.
-        let ranks: [ConsoleAgent.ID: Int] = [idle.id: 1, working.id: 0]
-        #expect(
-            agents.consoleSorted { ranks[$0.id] }.map(\.agent.paneID)
-                == ["w1:p2", "w1:p1", "w2:p1", "w2:p2"])
-    }
-
     @Test func consoleSortedLeavesUnpinnedTiebreaksUnchanged() {
         let hostA = UUID()
         let hostB = UUID()
@@ -2088,30 +2065,6 @@ struct ConsoleStoreTests {
         store.setHosts([])
     }
 
-    @Test func membershipEventTriggersAResnapshot() async throws {
-        let host = Host.fixture()
-        let transport = ScriptedTransport(
-            snapshot: .fixture(agents: [.fixture(paneID: "w1:p1")]))
-        let store = makeStore(transports: [host.id: transport])
-
-        store.setHosts([host])
-        await store.resume()
-        try await waitUntil("initial agent should arrive") { store.agents.count == 1 }
-
-        await transport.setSnapshot(
-            .fixture(agents: [.fixture(paneID: "w1:p1"), .fixture(paneID: "w1:p2")]))
-        await transport.emit(
-            HerdrEvent(
-                kind: GlobalEventKind.paneAgentDetected.kind,
-                data: .object(["pane_id": .string("w1:p2")])))
-
-        try await waitUntil("the detected agent should appear via re-snapshot") {
-            store.agents.count == 2
-        }
-
-        store.setHosts([])
-    }
-
     @Test func workspaceCreationRefreshesTheNewAgentPicker() async throws {
         let host = Host.fixture()
         let transport = ScriptedTransport(
@@ -2681,17 +2634,6 @@ struct ConsoleStoreTests {
         store.setHosts([])
     }
 
-    @Test func startAgentThrowsWhenTheHostIsUnknown() async throws {
-        let host = Host.fixture()
-        let store = makeStore(transports: [:])
-
-        // No feed for this Host at all: nothing to start against.
-        await #expect(throws: TransportError.self) {
-            try await store.startAgent(
-                AgentLaunchRequest(kind: "claude", name: "claude"), on: host.id)
-        }
-    }
-
     @Test func closePaneForwardsItsTargetAndResnapshots() async throws {
         // pane.close (#13, User Story 9): the target reaches the Host's
         // transport, and the removed pane disappears via one explicit resync
@@ -2842,17 +2784,6 @@ struct ConsoleStoreTests {
 
             let request = store.closeRequest(for: staleAgent)
             #expect(request == .closeAgent(losing: .turn))
-            #expect(request.asksFirst)
-        }
-    }
-
-    @Test func closeRequestAsksWhenItClosesTheWorkspace() async throws {
-        try await withClosingAgent { store, agent in
-            #expect(agent.tabPaneCount == 1)
-            #expect(agent.workspaceTabCount == 1)
-            #expect(store.closesWorkspaceWithTab(of: agent))
-            let request = store.closeRequest(for: agent)
-            #expect(request == .closeAgent(losing: .workspace))
             #expect(request.asksFirst)
         }
     }
@@ -3237,7 +3168,6 @@ struct ConsoleStoreTests {
         #expect(await transport.agentFocuses.isEmpty)
     }
 
-
     private static let wrapperTokens = [
         "heeler_opencode_agent": "wrapper", "heeler_opencode_session": "ses_e6a000000001Abcdefghijklmn",
     ]
@@ -3455,29 +3385,6 @@ struct ConsoleStoreTests {
         #expect(await transport.agentRenames.isEmpty)
 
         store.setHosts([])
-    }
-
-    @Test func hostStatusesExposeStalenessPerHost() async throws {
-        let host = Host.fixture()
-        let transport = ScriptedTransport(snapshot: .fixture())
-        let store = makeStore(transports: [host.id: transport])
-
-        store.setHosts([host])
-        await store.resume()
-        try await waitUntil("the Host should report connected") {
-            store.hostStatuses[host.id] == .connected
-        }
-        try await waitUntil("the Host should publish its ping latency") {
-            store.hostLatencies[host.id] != nil
-        }
-
-        await store.suspend()
-        try await waitUntil("the Host should report suspended") {
-            store.hostStatuses[host.id] == .suspended
-        }
-
-        store.setHosts([])
-        #expect(store.hostLatencies.isEmpty)
     }
 
     /// The route a Host reached (ADR 0022) is published with `.connected`

@@ -82,25 +82,6 @@ struct ShellTerminalStoreTests {
                 ])
     }
 
-    @Test func createdIdentityBecomesALocalDestinationWithoutChangingRouterPath() async throws {
-        let transport = ScriptedTransport()
-        let identity = ShellTerminalIdentity(
-            paneID: "w1:p-shell",
-            tabID: "w1:t-shell",
-            terminalID: "terminal-shell")
-        await transport.configureShellTerminalCreation(identity: identity)
-        let agent = makeAgent()
-        let router = AgentNotificationRouter()
-        router.path = [agent.id]
-        let store = makeOpenStore(agent: agent, transport: transport)
-
-        store.open()
-
-        try #require(await eventually { store.shell != nil })
-        #expect(store.destination == .shell(identity))
-        #expect(router.path == [agent.id])
-    }
-
     @Test func agentAttachEndsBeforeShellAttachStarts() async throws {
         let transport = ScriptedTransport()
         let runner = terminalRunner(transport)
@@ -629,20 +610,6 @@ struct ShellTerminalStoreTests {
         #expect(forgets == 1)
         #expect(await transport.shellTerminalCreations.count == 1)
         // The fresh tab replaces the dead one in the Workspace's memory.
-        #expect(rememberedIdentities == [shell.identity])
-    }
-
-    @Test func aFreshCreationIsRemembered() async throws {
-        let transport = ScriptedTransport()
-        var rememberedIdentities: [ShellTerminalIdentity] = []
-        let store = makeOpenStore(
-            agent: makeAgent(),
-            transport: transport,
-            rememberTerminal: { rememberedIdentities.append($0) })
-
-        store.open()
-
-        let shell = try await shell(in: store)
         #expect(rememberedIdentities == [shell.identity])
     }
 

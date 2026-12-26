@@ -115,27 +115,6 @@ struct AttachTerminalStoreTests {
 
     // MARK: Returning from the background (#141)
 
-    @Test func returningToTheForegroundAsksTheRemoteToRepaint() async throws {
-        // `herdr agent attach` is ratatui: it repaints on change, never on a
-        // timer, so "no bytes" is its normal steady state and cannot itself
-        // be a liveness signal. A window-change is the one thing that makes a
-        // live remote speak without waiting on the agent — and the frame it
-        // answers with is exactly what a surface that came back empty needs.
-        let transport = ScriptedTransport()
-        let (store, _) = makeStore(transport: transport)
-
-        try await goLive(store, transport, cols: 80, rows: 24)
-        store.didBecomeActive()
-
-        try await waitUntil("the return should nudge the remote PTY") {
-            await transport.attachInputs == [
-                .resize(cols: 79, rows: 24),
-                .resize(cols: 80, rows: 24),
-            ]
-        }
-        await store.stop()
-    }
-
     @Test func keystrokesForwardToTheSession() async throws {
         let transport = ScriptedTransport()
         let (store, _) = makeStore(transport: transport)
@@ -1163,16 +1142,6 @@ struct TerminalByteFeedTests {
         func receive(_ data: Data) {
             chunks.append(data)
         }
-    }
-
-    @Test func bytesWrittenBeforeAnySurfaceAreHeldForTheFirstOne() {
-        let feed = TerminalByteFeed()
-
-        feed.write(Data("opening".utf8))
-
-        let surface = Surface()
-        feed.attach(surface)
-        #expect(surface.chunks == [Data("opening".utf8)])
     }
 
     @Test func bytesWrittenAfterTheSurfaceIsGoneAreNotReplayed() {

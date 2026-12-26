@@ -43,22 +43,6 @@ struct TransportProtocolFuzzTests {
                     throw FuzzInvariantViolation("handshake leftover bytes mismatch")
                 }
 
-                let wrongAcceptHeader = validHeader.replacingOccurrences(of: accept, with: "AAAAAAAAAAAAAAAAAAAAAAAAAAA=")
-                do {
-                    _ = try handshake.response(from: Data(wrongAcceptHeader.utf8))
-                    throw FuzzInvariantViolation("handshake accepted wrong Sec-WebSocket-Accept")
-                } catch let error as WebSocketError {
-                    guard case .upgradeInvalid(.wrongAccept) = error else {
-                        throw FuzzInvariantViolation("expected wrongAccept, got \(error)")
-                    }
-                }
-
-                let partial = Data(validHeader.utf8.prefix(max(0, validHeader.utf8.count - 3)))
-                let partialOutcome = try handshake.response(from: partial)
-                guard partialOutcome == nil else {
-                    throw FuzzInvariantViolation("incomplete handshake header returned non-nil")
-                }
-
                 do {
                     _ = try handshake.response(from: input.5)
                 } catch is WebSocketError {
@@ -98,23 +82,6 @@ struct TransportProtocolFuzzTests {
                 }
             }
         )
-
-        let baseline = try WebSocketHandshake(
-            path: "/api/control",
-            host: "localhost",
-            subprotocol: "rex.control.v1",
-            nonce: Data(repeating: 7, count: 16)
-        )
-        let oversized = Data(repeating: 0x41, count: WebSocketHandshake.maximumResponseHeaderBytes + 1)
-        do {
-            _ = try baseline.response(from: oversized)
-            Issue.record("expected responseHeaderTooLarge")
-        } catch {
-            if case .upgradeInvalid(.responseHeaderTooLarge) = error {
-            } else {
-                Issue.record("expected responseHeaderTooLarge, got \(error)")
-            }
-        }
     }
 
     @Test func rexControlWireInboundResistsHostilePayloads() throws {

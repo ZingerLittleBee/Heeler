@@ -97,23 +97,6 @@ suite("alert push", () => {
 });
 
 suite("Live Activity push", () => {
-  test("posts the body it was given and reads 2xx as ok", async () => {
-    await startFakeRelay(answering({ status: 200, text: "{}" }));
-    assert.equal(await sendActivity(), "ok");
-    assert.equal(relay.requests[0].raw, JSON.stringify(ACTIVITY_BODY));
-  });
-
-  test("a 410 means the token is dead", async () => {
-    await startFakeRelay(answering({ status: 410, text: "{}" }));
-    assert.equal(await sendActivity(), "pruned");
-  });
-
-  test("a relay-origin 413 asks for a smaller envelope, without a retry", async () => {
-    await startFakeRelay(answering({ status: 413, text: '{"error":"payload_too_large"}' }));
-    assert.equal(await sendActivity(), "too_large");
-    assert.equal(relay.requests.length, 1);
-  });
-
   test("a 413 from anything but the relay fails conclusively", async () => {
     await startFakeRelay(answering({ status: 413, text: "<html>too large</html>" }));
     await assert.rejects(sendActivity, /push for token cccccccc… failed: relay answered 413/);

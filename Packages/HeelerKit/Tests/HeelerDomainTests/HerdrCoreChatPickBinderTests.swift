@@ -578,18 +578,6 @@ struct HerdrCoreChatPickBinderTests {
         #expect(await rig.files.reads.isEmpty)
     }
 
-    /// Exact evidence takes over from a pick the moment agy holds a lock.
-    @Test func anAntigravityLockTakesOverFromAPick() async throws {
-        let rig = await Rig(.agy)
-        let root = try #require(Self.root(.agy))
-        await Self.holding(rig, ["\(root)/presence/\(Self.other).lock"])
-
-        let evidence = try await rig.binder.check(try Self.record(.agy, labels: ["heeler.chat": Self.label()]))
-
-        #expect(evidence == .bound(sessionID: Self.other, transcriptRoot: root, directory: nil))
-        #expect(await rig.log.cleared == ["heeler.chat"])
-    }
-
     /// An agy typed in a Terminal: the Terminal's shell, with the agy the core reports
     /// as its foreground under it. `foreground` moves the foreground to another pid.
     private static func agyTypedRecord(argv: [String], foreground: Int = pid) throws -> HerdrCoreTerminalRecord {

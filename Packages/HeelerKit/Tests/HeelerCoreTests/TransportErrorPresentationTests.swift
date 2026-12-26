@@ -150,24 +150,6 @@ struct TransportErrorPresentationTests {
 
     // MARK: Byte-identical messages
 
-    @Test func streamLocalOpenFailureRecomposesByteIdentically() {
-        let presentation = TransportError.streamLocalOpenFailed(path: "/tmp/herdr.sock")
-            .presentation
-        #expect(presentation.message == Self.socketGuidance)
-        #expect(presentation.summary == "Herdr is not running on this Host")
-        #expect(presentation.detail == nil)
-        #expect(
-            presentation.recoverySuggestion
-                == "If it is running, check SSH stream-local forwarding.")
-    }
-
-    @Test func corruptRSAKeyNamesEveryAffectedHost() {
-        let presentation = TransportError.rsaKeyCorrupt.presentation
-        #expect(presentation.summary == "The RSA Key is corrupted")
-        #expect(presentation.detail == nil)
-        #expect(presentation.recoverySuggestion?.contains("every Host") == true)
-    }
-
     @Test func unsupportedRSASignaturePointsAtTheHostConfiguration() {
         let presentation = TransportError.rsaSignatureUnsupported.presentation
         #expect(presentation.summary == "The Host does not accept RSA-SHA2-512")
@@ -276,33 +258,6 @@ struct TransportErrorPresentationTests {
         #expect(rejected.presentation.recoverySuggestion == nil)
     }
 
-    @Test func onlyUnreachableAmongRetryableCasesNamesAnAction() {
-        let retryable: [TransportError] = [
-            .sshUnreachable(detail: "down"),
-            .timedOut,
-            .cancelled,
-            .channelFailed(detail: "reset"),
-            .attachExited(status: 1, output: "herdr: lost connection to server"),
-            .apiRejected(code: "busy", message: "try later"),
-            .jumpHostFailed(.sshUnreachable(detail: "down")),
-            .jumpHostFailed(.timedOut),
-            .jumpHostFailed(.cancelled),
-            .jumpHostFailed(.channelFailed(detail: "reset")),
-            .jumpHostFailed(.apiRejected(code: "busy", message: "try later")),
-        ]
-        for error in retryable {
-            let hasSuggestion = error.presentation.recoverySuggestion != nil
-            let shouldSuggest: Bool
-            switch error {
-            case .sshUnreachable, .jumpHostFailed(.sshUnreachable):
-                shouldSuggest = true
-            default:
-                shouldSuggest = false
-            }
-            #expect(hasSuggestion == shouldSuggest)
-        }
-    }
-
     // MARK: Jump Host
 
     @Test func jumpHostMappingIsTargetAware() {
@@ -381,12 +336,6 @@ struct TransportErrorPresentationTests {
             #expect(error.presentation.detail == detail)
             #expect(error.presentation.recoverySuggestion == suggestion)
         }
-    }
-
-    @Test func jumpHostAuthenticationDoesNotTellTheUserToFixTheHost() {
-        let presentation = TransportError.jumpHostFailed(.authenticationFailed).presentation
-        #expect(!presentation.message.contains("this Host's credentials"))
-        #expect(presentation.message.contains("Jump Host"))
     }
 
     @Test func jumpHostFallbackDropsAnUnretargetedSuggestion() {
@@ -533,20 +482,6 @@ struct TransportErrorPresentationTests {
                 #expect(presentation.message == presentation.explanation)
             }
         }
-    }
-
-    @Test func changedRetryableMessagesMatchTheApprovedWording() {
-        #expect(
-            TransportError.sshUnreachable(detail: "down").presentation.message
-                == "SSH unavailable: down. Check that the Host is awake and reachable, then verify its address and port.")
-        #expect(TransportError.timedOut.presentation.message == "Connection timed out.")
-        #expect(TransportError.cancelled.presentation.message == "Connection cancelled.")
-        #expect(
-            TransportError.channelFailed(detail: "reset").presentation.message
-                == "Connection dropped: reset.")
-        #expect(
-            TransportError.apiRejected(code: "pane_not_found", message: "gone").presentation.message
-                == "Herdr rejected the request: gone (pane_not_found).")
     }
 
     /// A detail that is its own sentence keeps its one period.

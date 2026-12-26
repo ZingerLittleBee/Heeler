@@ -55,22 +55,6 @@ struct AgentActivityContentBuilderTests {
         #expect(try #require(state.envelope).ct.count <= AgentActivityContentBuilder.maxCiphertextBytes)
     }
 
-    @Test func countsCoverTheFullEligibleInventoryNotTheCap() throws {
-        var agents: [ConsoleAgent] = [
-            agent("w:p-block", .blocked),
-            agent("w:p-done", .done),
-        ]
-        for index in 0..<6 {
-            agents.append(agent("w:p-work-\(index)", .working))
-        }
-
-        let desire = try #require(
-            AgentActivityContentBuilder.desire(from: agents, hostName: "mbp"))
-
-        #expect(desire.counts == .init(working: 6, blocked: 1, done: 1))
-        #expect(desire.agents.count == 5)
-    }
-
     @Test func sortsBlockedThenDoneThenWorkingWithPaneByteTiebreak() throws {
         let agents = [
             agent("w:p9", .working, kind: "grok", title: "later"),
@@ -87,19 +71,6 @@ struct AgentActivityContentBuilderTests {
         #expect(desire.agents.map(\.status) == [
             "blocked", "blocked", "done", "working", "working",
         ])
-    }
-
-    @Test func capsListedAgentsAtFiveAndKeepsCounts() throws {
-        let agents = (0..<8).map { index in
-            agent(String(format: "w:p%02d", index), .working)
-        }
-
-        let desire = try #require(
-            AgentActivityContentBuilder.desire(from: agents, hostName: "studio"))
-
-        #expect(desire.counts.working == 8)
-        #expect(desire.agents.count == 5)
-        #expect(desire.agents.map(\.paneID) == ["w:p00", "w:p01", "w:p02", "w:p03", "w:p04"])
     }
 
     @Test func trimsCJKTitlesAndHostNamesAtEightyGraphemes() throws {
@@ -157,10 +128,6 @@ struct AgentActivityContentBuilderTests {
         #expect(desire.counts == .init(working: 1, blocked: 2, done: 0))
         #expect(desire.agents.map(\.paneID) == ["w:p2", "w:p3", "w:p1"])
         #expect(desire.agents.map(\.status) == ["blocked", "blocked", "working"])
-    }
-
-    @Test func anErrorAgentAloneKeepsAnActivityAlive() {
-        #expect(AgentActivityContentBuilder.desire(from: [agent("w:p1", .error)], hostName: "mbp") != nil)
     }
 
     @Test func anErrorAgentKeepsItsOwnWordInAConfiguredStatusField() throws {

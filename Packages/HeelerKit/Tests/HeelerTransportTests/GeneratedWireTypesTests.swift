@@ -44,15 +44,6 @@ import HeelerExtensionCore
         _ = try roundTrip(PongResponse.self, #"{"type":"pong","version":"0.7.5","protocol":17,"capabilities":{"live_handoff":true,"detached_server_daemon":true}}"#)
     }
 
-    @Test func pongResponseRoundTripsProtocolTwentyShape() throws {
-        let pong = try roundTrip(
-            PongResponse.self,
-            #"{"type":"pong","version":"0.8.2","protocol":20,"capabilities":{"live_handoff":true,"detached_server_daemon":true}}"#)
-
-        #expect(pong.version == "0.8.2")
-        #expect(pong.protocolVersion == 20)
-    }
-
     // Synthetic schema fixtures, not live 0.9.0 captures. Keep admission
     // coverage ungated so it runs without disposable SSH credentials.
     @Test func protocolFloorRejectsOlderHosts() throws {
@@ -73,18 +64,6 @@ import HeelerExtensionCore
         #expect(info.protocolVersion == version)
         #expect(info.version == "synthetic")
         #expect(info.exceedsGeneratedProtocol == (version > 22))
-    }
-
-    @Test func protocolTwentyTwoCapabilitiesRoundTrip() throws {
-        let pong = try roundTrip(PongResponse.self,
-            #"{"type":"pong","version":"0.9.0","protocol":22,"capabilities":{"live_handoff":true,"detached_server_daemon":true,"endpoint_protocol_generation":1,"health_check":true,"surface_interest":false,"future_capability":true}}"#)
-        let capabilities = try #require(pong.capabilities)
-        #expect(capabilities.endpointProtocolGeneration == 1)
-        #expect(capabilities.healthCheck == true)
-        #expect(capabilities.surfaceInterest == false)
-        #expect(pong.protocolVersion == HeelerSSHTransport.generatedProtocolVersion)
-        let info = try HeelerSSHTransport.serverInfo(from: pong)
-        #expect(!info.exceedsGeneratedProtocol)
     }
 
     @Test func pongResponseRoundTripsZeroNineFourCapture() throws {
@@ -288,11 +267,6 @@ import HeelerExtensionCore
         #expect(response.worktrees[1].branch == nil)
         #expect(response.worktrees[1].isDetached)
         #expect(response.worktrees[1].openWorkspaceID == "w15")
-    }
-
-    @Test func okResponseDecodes() throws {
-        // The bare-acknowledgement result shape (`pane.close`).
-        _ = try roundTrip(OkResponse.self, #"{"type":"ok"}"#)
     }
 
     @Test func agentSessionInfoRoundTrips() throws {

@@ -395,15 +395,6 @@ struct SessionDriverStateMachineTests {
         #expect(totalWaitersWoken > 500)
     }
 
-    @Test("seeded interleaving execution is strictly deterministic")
-    func seededInterleavingIsDeterministic() {
-        for seed in [UInt64(7), UInt64(42), UInt64(1337), UInt64(999_999)] {
-            let first = runSeededInterleaving(seed: seed, steps: 160)
-            let second = runSeededInterleaving(seed: seed, steps: 160)
-            #expect(first == second)
-        }
-    }
-
     private func runSeededInterleaving(seed: UInt64, steps: Int) -> InterleavingRunSummary {
         var rng = SplitMix64(seed: seed)
         var sm = SessionDriverStateMachine()

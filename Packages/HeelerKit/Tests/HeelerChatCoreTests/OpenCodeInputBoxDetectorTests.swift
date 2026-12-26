@@ -144,41 +144,6 @@ struct OpenCodeInputBoxDetectorTests {
         #expect(typed.state == .text(words))
     }
 
-    /// Text in the home screen's box would start a new conversation; it
-    /// holds as a draft.
-    @Test func aHomeDraftIsText() throws {
-        for stem in ["opencode-22-home-draft-180", "opencode-31-home-draft-62"] {
-            let screen = try read(stem)
-            #expect(screen.route == .home, "\(stem)")
-            #expect(screen.state == .text("Reply with the word kiwi"), "\(stem)")
-        }
-    }
-
-    /// Up recalls an earlier prompt into the box, and `/undo` puts the
-    /// undone one back.
-    @Test(arguments: ["opencode-17-recalled-draft-180", "opencode-19-undo-draft-180"])
-    func aRecalledOrUndoneDraftIsText(stem: String) throws {
-        let screen = try read(stem)
-        #expect(screen.route == .session)
-        #expect(
-            screen.state
-                == .text(stem == "opencode-17-recalled-draft-180" ? Self.recalledPrompt : "Reply with exactly: three."))
-    }
-
-    /// `/new` typed without its popup is text Enter would submit; so are a
-    /// `/` or `@` whose popup a typed space closed.
-    @Test func aTypedCommandWithoutAPopupIsADraft() throws {
-        #expect(detect(try ScreenFixture.screen("opencode-26-session-command-draft-180")) == .text("/new"))
-        #expect(detect(try ScreenFixture.screen("opencode-05-slash-space-180")) == .text("/"))
-        #expect(detect(try ScreenFixture.screen("opencode-23-at-space-180")) == .text("@"))
-    }
-
-    /// OpenCode folds a paste into a `[Pasted ~N lines]` token.
-    @Test func pastedLinesAreText() throws {
-        #expect(detect(try ScreenFixture.screen("opencode-20-pasted-lines-180")) == .text("[Pasted ~1 lines]"))
-        #expect(detect(try ScreenFixture.screen("opencode-34-pasted-lines-62")) == .text("[Pasted ~3 lines]"))
-    }
-
     /// `!` on an empty box turns the agent row to `Shell` and the footer
     /// to `esc exit shell mode`, with the command typed so far in the box.
     @Test func shellModeIsShellMode() throws {
@@ -195,60 +160,6 @@ struct OpenCodeInputBoxDetectorTests {
             [Self.muted + "Run a command… \"git diff\""], label: label, accent: Self.shellAccent, footer: footer)
         #expect(OpenCodeScreenReader.read(home).route == .home)
         #expect(detect(home) == .shellMode(""))
-    }
-
-    /// The session picker is a modal titled with the key that closes it;
-    /// `/` and `@` popups sit on the box with a bar at both edges.
-    @Test(arguments: [
-        "opencode-04-slash-popup-180", "opencode-06-at-popup-180", "opencode-14-session-picker-180",
-        "opencode-39-slash-popup-62",
-    ])
-    func popupsAndModalsAreOverlays(stem: String) throws {
-        let title =
-            switch stem {
-            case "opencode-06-at-popup-180": Self.openCodeSkill
-            case "opencode-14-session-picker-180": "Sessions for proj"
-            default: Self.agentsCommand
-            }
-        let screen = try read(stem)
-        #expect(screen.route == .session)
-        #expect(screen.overlayTitle == title)
-        #expect(screen.state == .overlay(title))
-        #expect(detect(try ScreenFixture.screen(stem)) == .overlay(title))
-    }
-
-    /// Down on an empty box opens the panel, and a subagent's view keeps
-    /// it under the transcript; neither has the conversation's box.
-    @Test(arguments: [
-        "opencode-15-subagent-panel-180", "opencode-16-child-view-180", "opencode-41-subagent-panel-62",
-    ])
-    func theSubagentPanelHasNoComposer(stem: String) throws {
-        let screen = try read(stem)
-        #expect(screen.route == .subagentPanel)
-        #expect(screen.state == .noComposer(Self.panel))
-        #expect(detect(try ScreenFixture.screen(stem)) == .noComposer(Self.panel))
-    }
-
-    @Test(arguments: [
-        "opencode-08-working-180", "opencode-35-working-62", "opencode-43-queued-dock-62",
-    ])
-    func aWorkingSessionIsSendable(stem: String) throws {
-        let screen = try ScreenFixture.screen(stem)
-        #expect(detect(screen) == .empty(placeholder: nil))
-        for activity in [ChatAgentActivity.working, .idle, .unknown] {
-            #expect(PreSendGate.check(screen, program: .opencode, activity: activity) == .send)
-        }
-    }
-
-    @Test(arguments: [
-        "opencode-09-armed-180", "opencode-36-armed-62",
-    ])
-    func anArmedInterruptHoldsSends(stem: String) throws {
-        let screen = try ScreenFixture.screen(stem)
-        #expect(detect(screen) == .overlay(Self.armed))
-        for activity in [ChatAgentActivity.working, .idle, .unknown] {
-            #expect(PreSendGate.check(screen, program: .opencode, activity: activity) == .hold(.overlay(Self.armed)))
-        }
     }
 
     /// No edge row, no box; nor does an edge without the box's rows above

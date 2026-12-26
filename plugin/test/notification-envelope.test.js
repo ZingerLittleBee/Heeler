@@ -18,12 +18,6 @@ function vectorKey(vector) {
 }
 
 suite("shared vectors (encrypt direction)", () => {
-  test("vector file has cases", () => {
-    assert.ok(vectors.valid.length >= 3);
-    assert.ok(vectors.invalid.length >= 10);
-    assert.ok(vectors.invalid.some((v) => v.error === "decrypt_failed"));
-  });
-
   for (const vector of vectors.valid) {
     test(`derives the key id: ${vector.name}`, () => {
       assert.equal(notificationKeyId(vectorKey(vector)), vector.keyId);

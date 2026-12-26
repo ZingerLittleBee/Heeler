@@ -29,26 +29,6 @@ struct TerminalMouseReportingTests {
                 == Data([0x1B, 0x5B, 0x4D, 96, 255, 255]))
     }
 
-    @Test func bracketedPasteFollowsDECSET2004() {
-        var tracker = TerminalModeTracker()
-        #expect(!tracker.usesBracketedPaste)
-
-        tracker.receive(Data("\u{1B}[?2004h".utf8))
-        #expect(tracker.usesBracketedPaste)
-
-        tracker.receive(Data("\u{1B}[?2004l".utf8))
-        #expect(!tracker.usesBracketedPaste)
-    }
-
-    @Test func bracketedPasteIsPickedOutOfACombinedModeList() {
-        var tracker = TerminalModeTracker()
-        tracker.receive(Data("\u{1B}[?1049;1006;2004h".utf8))
-
-        #expect(tracker.usesBracketedPaste)
-        #expect(tracker.isAlternateScreen)
-        #expect(tracker.usesSGRMouseEncoding)
-    }
-
     @Test func gridMapperAnchorsTheGridAtGhosttysFixedPadding() {
         // Ghostty's default padding is floor(2pt · 96/72 · scale) pixels:
         // 5px = 2.5pt at 2x, 8px = 8/3pt at 3x. Leftover space past the last

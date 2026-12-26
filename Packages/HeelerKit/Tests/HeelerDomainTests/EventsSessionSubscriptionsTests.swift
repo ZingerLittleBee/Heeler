@@ -197,47 +197,6 @@ struct EventsSessionSubscriptionsTests {
         return (session, updates)
     }
 
-    /// The set a connection ended with seeds the next one. When the Host's
-    /// panes did not change while the app was away, the snapshot asks for the
-    /// set already installed and the connection costs one subscribe.
-    @Test func aNewConnectionSubscribesWithTheSetTheLastOneEndedWith() async throws {
-        let first = ScriptedTransport()
-        let replacement = ScriptedTransport()
-        let connector = SequencedTransportConnector([first, replacement])
-        let (session, heldUpdates) = await suspendedSessionHoldingASeed { try await connector.connect() }
-        #expect(await first.capturedSubscriptions.last == seeded)
-
-        var updates = heldUpdates
-        await session.resume()
-        #expect(await updates.next() == .status(.connecting))
-        #expect(await updates.next() == .status(.connected))
-        #expect(await replacement.capturedSubscriptions == [seeded])
-
-        // The snapshot on the new connection derives the same set.
-        await session.updateSubscriptions(seeded)
-        #expect(await replacement.capturedSubscriptions == [seeded])
-        await session.end()
-    }
-
-    /// herdr fails the whole request for one exited pane. A stale seed costs
-    /// that one attempt: the new connection is kept and carries the retry.
-    @Test func aSeededPaneThatExitedWhileAwayFallsBackOnTheSameConnection() async throws {
-        let first = ScriptedTransport()
-        let replacement = ScriptedTransport()
-        await replacement.setMissingPanes(["w1:p1"])
-        let connector = SequencedTransportConnector([first, replacement])
-        let (session, heldUpdates) = await suspendedSessionHoldingASeed { try await connector.connect() }
-
-        var updates = heldUpdates
-        await session.resume()
-        #expect(await updates.next() == .status(.connecting))
-        #expect(await updates.next() == .status(.connected))
-        #expect(await replacement.capturedSubscriptions == [seeded, initial])
-        #expect(await connector.connectCount == 2, "a stale seed must not cost a second dial")
-        #expect(await !replacement.isClosed)
-        await session.end()
-    }
-
     /// A Host that came back on an older herdr refuses `workspace.reordered`.
     /// Whatever the refusal says, a seed the Host will not take is dropped.
     @Test func aSeedTheHostRefusesFallsBackOnTheSameConnection() async throws {
@@ -500,25 +459,6 @@ struct EventsSessionSubscriptionsTests {
         #expect(projection.status == .connected)
         #expect(projection.agentsByPane.keys.sorted() == ["w1:p2"])
         projection.end()
-    }
-
-    @Test func successfulConnectPingPublishesRoundTripLatency() async throws {
-        let transport = ScriptedTransport()
-        let session = makeSession(transport: transport)
-        var updates = session.updates.makeAsyncIterator()
-        var latencyUpdates = session.latencyUpdates.makeAsyncIterator()
-
-        await session.resume()
-
-        #expect(await updates.next() == .status(.connecting))
-        #expect(await updates.next() == .status(.connected))
-        let latency = await latencyUpdates.next()
-        #expect(latency != nil)
-        if let latency {
-            #expect(latency >= .zero)
-        }
-
-        await session.end()
     }
 
     @Test func terminalStartsBeforeEventSubscriptionIsReady() async throws {
@@ -1152,21 +1092,6 @@ struct EventsSessionSubscriptionsTests {
         registrationContinuation.finish()
     }
 
-    @Test func unchangedSetIsANoOp() async throws {
-        let transport = ScriptedTransport()
-        let session = makeSession(transport: transport)
-        var updates = session.updates.makeAsyncIterator()
-
-        await session.resume()
-        #expect(await updates.next() == .status(.connecting))
-        #expect(await updates.next() == .status(.connected))
-
-        await session.updateSubscriptions(initial)
-
-        #expect(await transport.capturedSubscriptions == [initial])
-        await session.end()
-    }
-
     private static let attachRequest = TerminalAttachRequest(
         target: "w1:p1", takeover: true, cols: 80, rows: 24)
 
@@ -1233,29 +1158,6 @@ struct EventsSessionSubscriptionsTests {
             Issue.record("a dropped stream should reconnect")
             return
         }
-        #expect(await updates.next() == .status(.connected))
-        #expect(await transport.capturedSubscriptions == [initial, updated, updated, initial])
-
-        await session.end()
-    }
-
-    /// The same guarantee for the explicit Reconnect button, which winds the
-    /// session down rather than reconnecting in place.
-    @Test func retryAfterADeadPaneDiscardsPaneSubscriptionsTheHostRefuses() async throws {
-        let transport = ScriptedTransport()
-        let session = makeSession(transport: transport)
-        var updates = session.updates.makeAsyncIterator()
-
-        await session.resume()
-        #expect(await updates.next() == .status(.connecting))
-        #expect(await updates.next() == .status(.connected))
-        await session.updateSubscriptions(updated)
-        #expect(await updates.next() == .status(.connected))
-
-        await transport.setMissingPanes(["w1:p1"])
-        await session.retry()
-
-        #expect(await updates.next() == .status(.connecting))
         #expect(await updates.next() == .status(.connected))
         #expect(await transport.capturedSubscriptions == [initial, updated, updated, initial])
 

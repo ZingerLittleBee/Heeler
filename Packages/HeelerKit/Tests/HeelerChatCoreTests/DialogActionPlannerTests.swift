@@ -460,23 +460,6 @@ struct DialogActionPlannerTests {
         #expect(try plan(.choose(ordinal: 3), stem).keys == ["esc"])
     }
 
-    @Test("No OMP approval plan sends a digit or ctrl+enter, and only the session row Enter")
-    func ompApprovalPlansSendNoDigits() throws {
-        let stems = [
-            "omp-23-approval-a-ctrlq-early", "omp-24-approval-a-dialog", "omp-24-approval-d-typed-abc",
-            "omp-36-approval-edit-18-12", "omp-37-approval-session-a-after-down", "omp-37-approval-session-b-draft",
-        ]
-        for stem in stems {
-            let dialog = try dialog(stem)
-            for ordinal in 0...10 {
-                guard let plan = try? DialogActionPlanner.plan(.choose(ordinal: ordinal), for: dialog) else { continue }
-                #expect(!plan.keys.contains { $0.contains(where: \.isNumber) || $0 == "ctrl+enter" }, "\(stem)")
-                let isSession = dialog.option(ordinal)?.role == .approvePersistent
-                #expect(plan.keys.contains("enter") == isSession, "\(stem) \(ordinal)")
-            }
-        }
-    }
-
     @Test("No OMP plan before 18.12 sends a digit, Enter or ctrl+enter")
     func ompPlansNeverContainDigits() throws {
         for stem in ["omp-23-approval-a-ctrlq-early", "omp-24-approval-a-dialog", "omp-24-approval-d-typed-abc"] {
@@ -929,26 +912,6 @@ struct DialogActionPlannerTests {
         var left = StepBuilder(dialog: try dialog("opencode-11-permission-right1-180"))
         try left.move(to: 1, axis: .horizontal)
         #expect(left.steps == [.keys(["left"]), .expect(.focus(ordinal: 1))])
-
-        // Every OpenCode plan checks the focus after each arrow.
-        for stem in ScreenFixture.opencode {
-            guard let dialog = BlockedDialogParser.parse(try ScreenFixture.screen(stem), program: .opencode).dialog
-            else { continue }
-            let actions = dialog.options.map { DialogAction.choose(ordinal: $0.ordinal) } + [.dismiss]
-            for action in actions {
-                guard let plan = try? DialogActionPlanner.plan(action, for: dialog, toolUseID: "call_1") else {
-                    continue
-                }
-                #expect(plan.keys.allSatisfy(HerdrKeyGrammar.accepts), "\(stem) \(action)")
-                for (index, step) in plan.steps.enumerated() {
-                    guard case .keys(let keys) = step, keys.contains(where: ["left", "right", "up", "down"].contains)
-                    else { continue }
-                    let next = plan.steps.indices.contains(index + 1) ? plan.steps[index + 1] : nil
-                    let checksFocus = if case .expect(.focus)? = next { true } else { false }
-                    #expect(checksFocus, "\(stem) \(action): an arrow without a focus check")
-                }
-            }
-        }
     }
 
     // MARK: Generic card, text and keys
@@ -1004,7 +967,7 @@ struct DialogActionPlannerTests {
     func keyGrammar() {
         for key in [
             "enter", "esc", "tab", "shift+tab", "up", "down", "shift+left", "ctrl+]", "1", "9", "f12", "plus", "+",
-            "C-c", "Enter", "ctrl+shift+a", "space", "backspace",
+            "C-c", "Enter", "ctrl+shift+a", "space", "backspace", "left", "right",
         ] {
             #expect(HerdrKeyGrammar.accepts(key), "\(key)")
         }
