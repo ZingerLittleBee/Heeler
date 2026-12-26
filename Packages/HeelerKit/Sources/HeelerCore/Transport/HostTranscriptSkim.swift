@@ -4,11 +4,11 @@ package enum HostTranscriptSkim {
     package struct Profile: Sendable, Equatable {
         package var detailCap: Int
         package var bulkCap: Int
-        package var wholeLines: String
-        package var detailLines: String
-        package var keptLines: String
-        package var bulkLines: String
-        package var stubLines: String
+        package var wholeLines: [String]
+        package var detailLines: [String]
+        package var keptLines: [String]
+        package var bulkLines: [String]
+        package var stubLines: [String]
         package var exemptKeys: [String]
         package var discardKeys: [String]
         package var pageScale: Int
@@ -19,9 +19,9 @@ package enum HostTranscriptSkim {
         package var firstLineLength: Int
 
         package init(
-            detailCap: Int, bulkCap: Int, wholeLines: String, detailLines: String, keptLines: String,
-            bulkLines: String, stubLines: String = "", exemptKeys: [String], discardKeys: [String], pageScale: Int = 8,
-            maximumPage: Int = 16 << 20, search: Int = 64 << 20, outputLimit: Int = 1 << 20,
+            detailCap: Int, bulkCap: Int, wholeLines: [String], detailLines: [String], keptLines: [String],
+            bulkLines: [String], stubLines: [String] = [], exemptKeys: [String], discardKeys: [String],
+            pageScale: Int = 8, maximumPage: Int = 16 << 20, search: Int = 64 << 20, outputLimit: Int = 1 << 20,
             tailOutputLimit: Int = 256 << 10, firstLineLength: Int = 0
         ) {
             self.detailCap = detailCap
@@ -44,22 +44,39 @@ package enum HostTranscriptSkim {
         package static let claude = Profile(
             detailCap: 1 << 10,
             bulkCap: 256,
-            wholeLines: #"[{,]"type":"(?:create|queued_command|queue-operation)"|"file_path":"[^"]*/\.claude/plans/"#,
-            detailLines: #"[{,]"type":"(?:tool_result|tool_use|server_tool_use|thinking|redacted_thinking|task_status)""#,
-            keptLines: #"[{,]"type":"(?:user|assistant|system)""#,
-            bulkLines: #"[{,]"type":"(?:attachment|progress)""#,
-            stubLines: #"\A\{[^{]*"type":"(?:api-request[a-z-]*|file-history-[a-z]+)""#,
+            wholeLines: [
+                #"[{,]"type":"(?:create|queued_command|queue-operation)""#,
+                #""file_path":"[^"]*/\.claude/plans/"#,
+            ],
+            detailLines: [
+                #"[{,]"type":"(?:tool_result|tool_use|server_tool_use|thinking|redacted_thinking|task_status)""#
+            ],
+            keptLines: [#"[{,]"type":"(?:user|assistant|system)""#],
+            bulkLines: [#"[{,]"type":"(?:attachment|progress)""#],
+            stubLines: [#"\A\{[^{]*"type":"(?:api-request[a-z-]*|file-history-[a-z]+)""#],
             exemptKeys: ["thinking", "plan", "command", "question", "preview", "label", "header", "description"],
             discardKeys: ["signature", "data", "base64"])
 
         package static let codex = Profile(
             detailCap: 1 << 10,
             bulkCap: 256,
-            wholeLines: #"\A\{[^{]*"type":"(?:session_meta|turn_context|retained_context)"|\A\{[^{]*"payload":\{"type":"function_call_output"[^{]*"output":"\{\\"answers\\"|\A\{[^{]*"payload":\{"type":"(?:message|function_call|custom_tool_call|local_shell_call|user_message|agent_message|agent_reasoning|agent_reasoning_raw_content|patch_apply_begin|patch_apply_end|task_complete|turn_aborted)""#,
-            detailLines: #"\A\{[^{]*"payload":\{"type":"item_completed"[^{]*"item":\{"type":"(?:CommandExecution|McpToolCall|DynamicToolCall|Extension|WebSearch)""#,
-            keptLines: #"\A\{[^{]*"payload":\{"type":"item_completed""#,
-            bulkLines: #"\A\{[^{]*"type":"compacted"|\A\{[^{]*"payload":\{"type":"(?:additional_tools|custom_tool_call_output)""#,
-            stubLines: #"\A\{[^{]*"type":"(?:world_state|token_usage_record|security_risk_score)","payload":\{|\A\{[^{]*"type":"event_msg","payload":\{"type":"token_count""#,
+            wholeLines: [
+                #"\A\{[^{]*"type":"(?:session_meta|turn_context|retained_context)""#,
+                #"\A\{[^{]*"payload":\{"type":"function_call_output"[^{]*"output":"\{\\"answers\\""#,
+                #"\A\{[^{]*"payload":\{"type":"(?:message|function_call|custom_tool_call|local_shell_call|user_message|agent_message|agent_reasoning|agent_reasoning_raw_content|patch_apply_begin|patch_apply_end|task_complete|turn_aborted)""#,
+            ],
+            detailLines: [
+                #"\A\{[^{]*"payload":\{"type":"item_completed"[^{]*"item":\{"type":"(?:CommandExecution|McpToolCall|DynamicToolCall|Extension|WebSearch)""#
+            ],
+            keptLines: [#"\A\{[^{]*"payload":\{"type":"item_completed""#],
+            bulkLines: [
+                #"\A\{[^{]*"type":"compacted""#,
+                #"\A\{[^{]*"payload":\{"type":"(?:additional_tools|custom_tool_call_output)""#,
+            ],
+            stubLines: [
+                #"\A\{[^{]*"type":"(?:world_state|token_usage_record|security_risk_score)","payload":\{"#,
+                #"\A\{[^{]*"type":"event_msg","payload":\{"type":"token_count""#,
+            ],
             exemptKeys: ["arguments", "command", "cmd", "name", "path", "call_id"],
             discardKeys: ["encrypted_content", "image_url", "signature", "data", "base64"],
             firstLineLength: 1 << 20)
@@ -67,10 +84,10 @@ package enum HostTranscriptSkim {
         package static let agy = Profile(
             detailCap: 1 << 10,
             bulkCap: 256,
-            wholeLines: #"\A\{[^{]*"type":"(?:USER_INPUT|PLANNER_RESPONSE|ERROR_MESSAGE|CHECKPOINT)""#,
-            detailLines: #"\A\{[^{]*"type":"(?:GENERIC|SYSTEM_MESSAGE)""#,
-            keptLines: "",
-            bulkLines: "",
+            wholeLines: [#"\A\{[^{]*"type":"(?:USER_INPUT|PLANNER_RESPONSE|ERROR_MESSAGE|CHECKPOINT)""#],
+            detailLines: [#"\A\{[^{]*"type":"(?:GENERIC|SYSTEM_MESSAGE)""#],
+            keptLines: [],
+            bulkLines: [],
             exemptKeys: ["error", "uri", "mime_type"],
             discardKeys: ["data", "base64"])
     }
@@ -175,14 +192,15 @@ package enum HostTranscriptSkim {
     package static func script(_ request: Request) -> Data {
         let profile = request.profile
         let arguments = [
-            hex(request.path), hex(profile.wholeLines), hex(profile.detailLines), hex(profile.keptLines),
-            hex(profile.bulkLines), hex(profile.exemptKeys.joined(separator: ",")),
+            hex(request.path), hex(profile.wholeLines.joined(separator: "\n")),
+            hex(profile.detailLines.joined(separator: "\n")), hex(profile.keptLines.joined(separator: "\n")),
+            hex(profile.bulkLines.joined(separator: "\n")), hex(profile.exemptKeys.joined(separator: ",")),
             hex(profile.discardKeys.joined(separator: ",")), String(request.start), String(request.end),
             String(max(profile.detailCap, 64)), String(max(profile.bulkCap, 64)), String(max(profile.outputLimit, 1)),
             request.isTail ? "1" : "0", String(max(request.anchorLength, 0)), String(max(request.headLength, 0)),
-            String(request.isTail ? max(profile.firstLineLength, 0) : 0), hex(profile.stubLines),
-            String(request.lookup?.region ?? 0), hex(request.lookup?.probe ?? ""),
-            String(max(request.lookup?.probeLimit ?? 0, 0)),
+            String(request.isTail ? max(profile.firstLineLength, 0) : 0),
+            hex(profile.stubLines.joined(separator: "\n")), String(request.lookup?.region ?? 0),
+            hex(request.lookup?.probe ?? ""), String(max(request.lookup?.probeLimit ?? 0, 0)),
             (request.lookup?.alternatives ?? []).map(hex).joined(separator: ","),
             String(request.lookup?.knownSize ?? 0),
         ].map { "'\($0)'" }.joined(separator: " ")
@@ -341,7 +359,7 @@ package enum HostTranscriptSkim {
         my ($region, $probe, $probeLimit) = ($ARGV[17], pack("H*", $ARGV[18]), $ARGV[19]);
         my @paths = ($path, map { pack("H*", $_) } split(/,/, $ARGV[20]));
         my $known = $ARGV[21] // 0;
-        my @patterns = map { length($_) ? qr/$_/ : undef } ($stub, $whole, $detail, $bulk, $kept);
+        my @patterns = map { [map { qr/$_/ } split /\n/] } ($stub, $whole, $detail, $bulk, $kept);
         my @modes = (3, 0, 1, 2, 0);
         my %exempt = map { $_ => 1 } grep { length } split /,/, $exempt;
         my %discard = map { $_ => 1 } grep { length } split /,/, $discard;
@@ -413,20 +431,26 @@ package enum HostTranscriptSkim {
             }
             return '{' . join(',', @p) . '}';
         }
+        sub matched {
+            for my $pattern (@{$_[1]}) {
+                return $+[0] if $_[0] =~ $pattern;
+            }
+            return 0;
+        }
         sub mode {
             my ($line) = @_;
             for my $i (0 .. $#patterns) {
-                next unless defined($patterns[$i]) && $line =~ $patterns[$i];
-                if ($i == 4 && defined($patterns[2]) && $detail =~ /\A\\A\\\{/) {
+                next unless matched($line, $patterns[$i]);
+                if ($i == 4 && $detail =~ /\A\\A\\\{/) {
                     my $skel = skeleton($line);
-                    return $modes[2] if length($skel) && $skel =~ $patterns[2];
+                    return $modes[2] if length($skel) && matched($skel, $patterns[2]);
                 }
                 return $modes[$i];
             }
             my $skel = skeleton($line);
             if (length($skel)) {
                 for my $i (1 .. $#patterns) {
-                    return $modes[$i] if defined($patterns[$i]) && $skel =~ $patterns[$i];
+                    return $modes[$i] if matched($skel, $patterns[$i]);
                 }
             }
             return 1;
@@ -491,24 +515,25 @@ package enum HostTranscriptSkim {
                 finish("HEELER-SKIM REWRITTEN\n");
             }
             chop $line;
-            my $keys = '=';
-            if (length($line) > $gate) {
-                my $mode = mode($line);
-                if ($mode == 3 && $line =~ $patterns[0]) {
-                    my $prefix = substr($line, 0, $+[0]);
-                    my $open = () = $prefix =~ /\{/g;
-                    ($line, $keys) = ($prefix . ('}' x $open), '?');
-                } else {
-                    ($line, $keys) = shorten($line, $mode);
-                }
-            }
-            push @rows, [$off, $n - 1, $keys, $line];
+            push @rows, [$off, $n - 1, '=', $line];
             $off += $n;
         }
         my $from = scalar(@rows);
         my $budget = $limit;
         while ($from > 0) {
-            my $cost = length($rows[$from - 1][3]) + 64;
+            my $row = $rows[$from - 1];
+            my $line = $row->[3];
+            if (length($line) > $gate) {
+                my $mode = mode($line);
+                if ($mode == 3) {
+                    my $prefix = substr($line, 0, matched($line, $patterns[0]));
+                    my $open = () = $prefix =~ /\{/g;
+                    @$row[3, 2] = ($prefix . ('}' x $open), '?');
+                } else {
+                    @$row[3, 2] = shorten($line, $mode);
+                }
+            }
+            my $cost = length($row->[3]) + 64;
             last if $from < scalar(@rows) && $cost > $budget;
             $budget -= $cost;
             $from--;
