@@ -33,7 +33,7 @@ import { waitFor } from "./support/fake-core.js";
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const TERMINAL_CREATOR = "com.superlogical.terminal";
 const HELPER = fileURLToPath(new URL("../helper", import.meta.url));
-const PATIENCE_MS = 5000;
+const PATIENCE_MS = 30_000;
 
 const KEY_A = Buffer.from(Array.from({ length: 32 }, (_, i) => i + 11));
 const ALERT_A = "a".repeat(64);

@@ -168,28 +168,28 @@ struct SSHChannelAdmissionTests {
             await order.record("normal-1")
             await lease.release()
         }
-        while await admission.waitingRequests() < 1 { await Task.yield() }
+        while await admission.waitingRequests() < 1, !Task.isCancelled { await Task.yield() }
 
         let normalForwarding = Task {
             let lease = try await admission.acquire(.ordinaryForwarding, priority: .normal)
             await order.record("normal-forwarding")
             await lease.release()
         }
-        while await admission.waitingRequests() < 2 { await Task.yield() }
+        while await admission.waitingRequests() < 2, !Task.isCancelled { await Task.yield() }
 
         let interactive1 = Task {
             let lease = try await admission.acquire(.ordinarySession, priority: .interactive)
             await order.record("interactive-1")
             await lease.release()
         }
-        while await admission.waitingRequests() < 3 { await Task.yield() }
+        while await admission.waitingRequests() < 3, !Task.isCancelled { await Task.yield() }
 
         let interactive2 = Task {
             let lease = try await admission.acquire(.ordinarySession, priority: .interactive)
             await order.record("interactive-2")
             await lease.release()
         }
-        while await admission.waitingRequests() < 4 { await Task.yield() }
+        while await admission.waitingRequests() < 4, !Task.isCancelled { await Task.yield() }
 
         // Releasing a forwarding slot wakes the normal forwarding waiter even
         // while interactive session waiters remain blocked on `.ordinarySession`.

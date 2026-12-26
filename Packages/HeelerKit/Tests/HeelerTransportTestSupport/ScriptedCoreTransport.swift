@@ -764,8 +764,18 @@ package actor ScriptedCoreTransport: HerdrCoreTransport {
     }
 
     package func waitForSubscribe(count: Int) async {
-        while subscribeCount < count {
-            await withCheckedContinuation { subscribeWaiters.append($0) }
+        while subscribeCount < count, !Task.isCancelled {
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { subscribeWaiters.append($0) }
+            } onCancel: {
+                Task { await self.resumeSubscribeWaiters() }
+            }
         }
+    }
+
+    private func resumeSubscribeWaiters() {
+        let waiters = subscribeWaiters
+        subscribeWaiters = []
+        for waiter in waiters { waiter.resume() }
     }
 }

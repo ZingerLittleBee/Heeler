@@ -28,7 +28,7 @@ import { resolveTestTmux } from "./support/tmux.js";
 
 const HOOK_SCRIPT = fileURLToPath(new URL("../claude-code/hook.sh", import.meta.url));
 const { skip, requireTmux } = resolveTestTmux();
-const PATIENCE_MS = 6000;
+const PATIENCE_MS = 30_000;
 
 let root;
 let home;

@@ -1178,10 +1178,19 @@ package actor ScriptedTransportCallGate {
     }
 
     package func waitForEntry(count: Int = 1) async {
-        guard entryCount < count else { return }
-        await withCheckedContinuation { continuation in
-            entryWaiters.append((count, continuation))
+        while entryCount < count, !Task.isCancelled {
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { entryWaiters.append((count, $0)) }
+            } onCancel: {
+                Task { await self.releaseEntryWaiters() }
+            }
         }
+    }
+
+    private func releaseEntryWaiters() {
+        let waiting = entryWaiters
+        entryWaiters = []
+        for waiter in waiting { waiter.continuation.resume() }
     }
 
     package func open() {

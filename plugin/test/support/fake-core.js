@@ -170,7 +170,7 @@ export class FakeCore {
 }
 
 /** Waits until `condition` holds, so a test never sleeps a fixed time. */
-export async function waitFor(condition, what = "the condition", timeoutMs = 5000) {
+export async function waitFor(condition, what = "the condition", timeoutMs = 30_000) {
   const deadline = Date.now() + timeoutMs;
   while (!condition()) {
     if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}.`);

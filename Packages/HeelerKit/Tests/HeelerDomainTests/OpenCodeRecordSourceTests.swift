@@ -516,7 +516,7 @@ struct OpenCodeRecordSourceTests {
         #expect(opened.older == .available)
 
         var failed = await engine.loadOlder(context: context)
-        while failed.older == .loading {
+        while failed.older == .loading, !Task.isCancelled {
             failed = await engine.loadOlder(context: context)
         }
 
@@ -524,7 +524,7 @@ struct OpenCodeRecordSourceTests {
         #expect(failed.older == .failed("Reading the conversation timed out"))
 
         var paged = await engine.loadOlder(context: context)
-        while paged.older == .loading {
+        while paged.older == .loading, !Task.isCancelled {
             paged = await engine.loadOlder(context: context)
         }
 

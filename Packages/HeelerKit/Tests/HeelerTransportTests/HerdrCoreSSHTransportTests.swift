@@ -356,7 +356,7 @@ import HeelerExtensionCore
         let socket = try #require(await host.socket)
         await host.setChannel(.core(.init(id: "c2", terminals: [])))
         await socket.deliverEndOfFile()
-        while await !socket.isClosed { await Task.yield() }
+        while await !socket.isClosed, !Task.isCancelled { await Task.yield() }
         return transport
     }
 
@@ -368,7 +368,7 @@ import HeelerExtensionCore
 
         await host.setChannel(.core(.init(id: "c2")))
         await first.deliverEndOfFile()
-        while await !first.isClosed { await Task.yield() }
+        while await !first.isClosed, !Task.isCancelled { await Task.yield() }
 
         #expect(try await transport.subscribeEvents().coreID == "c2")
         #expect(await host.sockets.count == 2)
@@ -408,7 +408,7 @@ import HeelerExtensionCore
         _ = try await transport.subscribeEvents()
         let first = try #require(await host.socket)
         await first.deliverEndOfFile()
-        while await !first.isClosed { await Task.yield() }
+        while await !first.isClosed, !Task.isCancelled { await Task.yield() }
 
         _ = try await transport.readTerminal("t3")
         #expect(await host.methods.contains("terminal.read"))

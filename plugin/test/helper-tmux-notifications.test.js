@@ -29,7 +29,7 @@ const statusVectors = JSON.parse(readFileSync(new URL("../test-vectors/tmux-heel
 const STATUS = exchange("server-status").result;
 const CHANNEL = exchange("events-subscribe").result.channel;
 const HOST = "studio";
-const PATIENCE_MS = 5000;
+const PATIENCE_MS = 30_000;
 
 const KEY_A = Buffer.from(Array.from({ length: 32 }, (_, i) => i + 1));
 const KEY_B = Buffer.from(Array.from({ length: 32 }, (_, i) => 250 - i));

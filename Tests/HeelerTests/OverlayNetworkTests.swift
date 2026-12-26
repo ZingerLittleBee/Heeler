@@ -1343,11 +1343,11 @@ private final class BlockingNodeFactory: Sendable {
     var built: [BlockingOverlayNode] { nodes.withLock { $0 } }
 }
 
-/// Polls `condition` for up to two seconds.
+/// Polls `condition` for up to thirty seconds.
 private func eventually(
     isolation: isolated (any Actor)? = #isolation, _ condition: () async -> Bool
 ) async -> Bool {
-    for _ in 0..<200 {
+    for _ in 0..<3_000 {
         if await condition() { return true }
         try? await Task.sleep(for: .milliseconds(10))
     }

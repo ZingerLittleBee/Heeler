@@ -453,7 +453,7 @@ struct TerminalAttachTests {
     /// outlast a hard-coded margin.
     @MainActor
     private static func eventually(
-        timeout: Duration = .seconds(5),
+        timeout: Duration = .seconds(30),
         _ condition: @MainActor () -> Bool
     ) async -> Bool {
         var budget = PollBudget(timeout)

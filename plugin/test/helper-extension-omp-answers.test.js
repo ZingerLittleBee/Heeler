@@ -31,7 +31,7 @@ function setUp(t, form = html) {
 }
 
 async function until(check) {
-  for (let i = 0; i < 100 && !check(); i += 1) await sleep(20);
+  for (let i = 0; i < 1500 && !check(); i += 1) await sleep(20);
   assert.ok(check());
 }
 

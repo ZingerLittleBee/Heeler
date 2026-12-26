@@ -357,7 +357,7 @@ struct RexHostSessionTests {
         }
 
         var held: FakeRexServer.Request?
-        while held == nil {
+        while held == nil, !Task.isCancelled {
             let request = await server.nextRequest()
             if request.payload?["block_id"]?.stringValue == detached.blockID {
                 held = request

@@ -168,7 +168,7 @@ struct GrokChatTests {
     private static func finishOlderRequest(_ store: AgentChatStore) async {
         repeat {
             await store.step()
-        } while store.conversation.older == .loading
+        } while store.conversation.older == .loading && !Task.isCancelled
     }
 
     /// A send from Chat as the Chat surface makes it: registered as its

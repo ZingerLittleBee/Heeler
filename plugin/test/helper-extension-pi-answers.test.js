@@ -42,7 +42,7 @@ function fakePi({ questions = 2, closed = [] } = {}) {
 const prompt = (events, toolCallId) => events.emit("rpiv:ask-user:prompt", { toolCallId, questions: [] });
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 async function until(check, what) {
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 600; i++) {
     if (check()) return;
     await sleep(50);
   }

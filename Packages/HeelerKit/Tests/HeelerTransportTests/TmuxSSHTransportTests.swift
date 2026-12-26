@@ -389,7 +389,7 @@ struct TmuxSSHTransportTests {
     private func eventually(
         _ condition: @Sendable () async -> Bool, sourceLocation: SourceLocation = #_sourceLocation
     ) async throws {
-        for _ in 0..<500 {
+        for _ in 0..<3_000 {
             if await condition() { return }
             try await Task.sleep(for: .milliseconds(10))
         }

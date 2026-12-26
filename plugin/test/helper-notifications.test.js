@@ -177,11 +177,6 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-suite("the Helper's sealing", () => {
-  const vectors = JSON.parse(readFileSync(new URL("../test-vectors/notification-payload-v1.json", import.meta.url), "utf8"));
-  const errors = vectors.valid.filter((vector) => vector.payload.status === "error");
-});
-
 suite("a Terminal that enters Blocked, Error or Done", () => {
   test("Blocked reaches each registered device, sealed with that device's key", async () => {
     register(entry(KEY_A, TOKEN_A), entry(KEY_B, TOKEN_B));

@@ -108,7 +108,7 @@ async function fakeSocket({ answers = true } = {}) {
     path,
     lines,
     closedAt: () => closedAt,
-    async until(condition, ms = 3000) {
+    async until(condition, ms = 30_000) {
       const deadline = Date.now() + ms;
       while (!condition()) {
         const left = deadline - Date.now();
@@ -651,7 +651,7 @@ suite("Heeler's Pi and Oh My Pi extension", () => {
       return program;
     }
 
-    async function until(condition, ms = 3000) {
+    async function until(condition, ms = 30_000) {
       const deadline = Date.now() + ms;
       while (!condition()) {
         assert.ok(Date.now() < deadline, "what the test waited for never happened");

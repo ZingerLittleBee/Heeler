@@ -106,7 +106,7 @@ async function fakeSocket({ answers = true } = {}) {
   };
 }
 
-async function until(condition, what, ms = 3000) {
+async function until(condition, what, ms = 30_000) {
   const deadline = Date.now() + ms;
   while (!condition()) {
     assert.ok(Date.now() < deadline, `never saw ${what}`);

@@ -904,8 +904,22 @@ package actor ScriptedCoreHost: HerdrCoreHostConnection, ServerKindDetectionConn
 
     /// Returns once the core has answered this many channels in all.
     package func waitForSockets(count: Int) async {
-        if sockets.count >= count { return }
-        await withCheckedContinuation { socketWaiters.append((count, $0)) }
+        while sockets.count < count, !Task.isCancelled {
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { socketWaiters.append((count, $0)) }
+            } onCancel: {
+                Task { await self.releaseWaiters() }
+            }
+        }
+    }
+
+    private func releaseWaiters() {
+        let waiting = socketWaiters.map(\.continuation) + processReadWaiters.map(\.continuation)
+            + methodWaiters.map(\.continuation)
+        socketWaiters = []
+        processReadWaiters = []
+        methodWaiters = []
+        for waiter in waiting { waiter.resume() }
     }
 
     private func resumeSocketWaiters() {
@@ -1096,17 +1110,23 @@ package actor ScriptedCoreHost: HerdrCoreHostConnection, ServerKindDetectionConn
 
     /// Returns once this many process reads have started in all.
     package func waitForProcessRead(count: Int = 1) async {
-        if processReadCount >= count { return }
-        await withCheckedContinuation { continuation in
-            processReadWaiters.append((count, continuation))
+        while processReadCount < count, !Task.isCancelled {
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { processReadWaiters.append((count, $0)) }
+            } onCancel: {
+                Task { await self.releaseWaiters() }
+            }
         }
     }
 
     /// Returns once the core has received `method` this many times in all.
     package func waitForMethod(_ method: String, count: Int = 1) async {
-        if methods.filter({ $0 == method }).count >= count { return }
-        await withCheckedContinuation { continuation in
-            methodWaiters.append((method, count, continuation))
+        while methods.filter({ $0 == method }).count < count, !Task.isCancelled {
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { methodWaiters.append((method, count, $0)) }
+            } onCancel: {
+                Task { await self.releaseWaiters() }
+            }
         }
     }
 

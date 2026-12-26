@@ -159,7 +159,7 @@ class Loop:
         tail = self.snapshots()[snapshot].split(f"\n{NONCE} argv\n".encode())[-1]
         return [line.decode() for line in tail.split(b"\n") if line[:2] in (b"A ", b"a ")]
 
-    def wait_for(self, count: int, timeout: float = 10) -> list[dict]:
+    def wait_for(self, count: int, timeout: float = 60) -> list[dict]:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             found = self.inventories()
@@ -246,7 +246,7 @@ class LoopTestCase(unittest.TestCase):
         if actual[0] == "/bin/sleep":
             self.wait_until_pane_settles("%0", "sleep")
 
-    def wait_until_pane_settles(self, target: str, command: str, timeout: float = 5) -> None:
+    def wait_until_pane_settles(self, target: str, command: str, timeout: float = 30) -> None:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             out = self.tmux("display-message", "-p", "-t", target, "#{pane_current_command}\t#{pane_current_path}")

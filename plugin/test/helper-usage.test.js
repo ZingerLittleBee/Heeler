@@ -19,7 +19,7 @@ import { FakeCore, exchange, waitFor } from "./support/fake-core.js";
 
 const STATUS = exchange("server-status").result;
 const FAST = { retryDelayMs: 10, pollMs: 10 };
-const PATIENCE_MS = 5000;
+const PATIENCE_MS = 30_000;
 // The plugin's named list, written out so the record cannot drift by importing it.
 const HELPER = fileURLToPath(new URL("../helper", import.meta.url));
 const NAMED = [

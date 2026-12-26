@@ -323,7 +323,7 @@ struct HerdrCoreEnvironmentCheckTests {
         await host.setProcessRead(.names([]))
         let firstSocket = try #require(await host.socket)
         await firstSocket.deliverEndOfFile()
-        while await host.sockets.count < 2 {
+        while await host.sockets.count < 2, !Task.isCancelled {
             _ = try await transport.hello()
             await Task.yield()
         }
