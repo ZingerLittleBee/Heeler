@@ -1781,6 +1781,7 @@ package actor HeelerSSHTransport: Transport {
                 at: path,
                 offset: range.offset,
                 maxBytes: range.maxBytes,
+                bytesInFlight: range.bytesInFlight,
                 skipFileSize: range.skipFileSize,
                 timeout: timeout)
             return RemoteFileSlice(data: slice.data, length: slice.length)

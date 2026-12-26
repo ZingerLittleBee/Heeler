@@ -2159,6 +2159,7 @@ actor SessionDriver {
         path: String,
         offset: UInt64,
         maxBytes: Int,
+        bytesInFlight: Int? = nil,
         skipFileSize: Bool = false,
         timeout: Duration
     ) async throws -> SSHSFTPFileSlice {
@@ -2193,18 +2194,35 @@ actor SessionDriver {
                 }
                 var contents = Data()
                 var reachedEOF = false
-                while contents.count < maxBytes {
+                var limit = maxBytes
+                var bytesInFlight = bytesInFlight
+                if bytesInFlight != nil, isSFTPWaitedFor(id) {
+                    limit = min(limit, Self.pacedSFTPReadLeastBytes)
+                    bytesInFlight = nil
+                }
+                let cutoff = ContinuousClock.now.advanced(by: Self.pacedSFTPReadTime)
+                while contents.count < limit {
+                    var wanted = limit - contents.count
+                    if let bytesInFlight {
+                        let window = min(
+                            bytesInFlight,
+                            contents.count + max(bytesInFlight / 4, Self.pacedSFTPReadFirstBytes))
+                        if isSFTPWaitedFor(id) || ContinuousClock.now >= cutoff {
+                            limit = min(limit, max(contents.count + window, Self.pacedSFTPReadLeastBytes))
+                        }
+                        wanted = min(limit - contents.count, window)
+                    }
                     guard
                         let chunk = try await readSFTPFileChunk(
                             sftpID: id,
                             fileID: fileID,
-                            wanted: maxBytes - contents.count,
+                            wanted: wanted,
                             deadline: deadline)
                     else {
                         reachedEOF = true
                         break
                     }
-                    contents.append(chunk.prefix(maxBytes - contents.count))
+                    contents.append(chunk.prefix(limit - contents.count))
                 }
                 let reportedSize: UInt64?
                 if reachedEOF, !contents.isEmpty || offset == 0 {
@@ -2711,6 +2729,14 @@ actor SessionDriver {
     static func sftpReadBufferBytes(wanted: Int?) -> Int {
         guard let wanted else { return maximumSFTPReadBufferBytes }
         return min(maximumSFTPReadBufferBytes, max(minimumSFTPReadBufferBytes, wanted / 4))
+    }
+
+    static let pacedSFTPReadTime: Duration = .seconds(2)
+    static let pacedSFTPReadFirstBytes = 64 * 1_024
+    static let pacedSFTPReadLeastBytes = 256 * 1_024
+
+    private func isSFTPWaitedFor(_ id: UInt64) -> Bool {
+        stateMachine.sftpIdleWaiters.contains { $0.sftpID == id }
     }
 
     private func readSFTPFileChunk(

@@ -616,12 +616,16 @@ package struct RemoteFileRange: Sendable, Equatable {
     package let path: String
     package let offset: UInt64
     package let maxBytes: Int
+    package let bytesInFlight: Int?
     package let skipFileSize: Bool
 
-    package init(path: String, offset: UInt64, maxBytes: Int, skipFileSize: Bool = false) {
+    package init(
+        path: String, offset: UInt64, maxBytes: Int, bytesInFlight: Int? = nil, skipFileSize: Bool = false
+    ) {
         self.path = path
         self.offset = offset
         self.maxBytes = maxBytes
+        self.bytesInFlight = bytesInFlight
         self.skipFileSize = skipFileSize
     }
 }
