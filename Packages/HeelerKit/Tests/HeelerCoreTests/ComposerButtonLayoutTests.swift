@@ -77,6 +77,153 @@ struct ComposerButtonLayoutTests {
         #expect(decoded.layout.isValid)
     }
 
+    private func key(_ keys: String..., label: String? = nil, id: UUID = UUID()) -> ComposerKeyButton {
+        ComposerKeyButton(id: id, label: label, keys: keys)
+    }
+
+    @Test func noKeyButtonsByDefault() {
+        #expect(ComposerButtonLayout.standard.keys.isEmpty)
+        #expect(ComposerButtonLayout(left: [], right: []).keys.isEmpty)
+    }
+
+    @Test func aLayoutWithoutKeyButtonsSavesTheSameBytesAsBefore() throws {
+        let data = try JSONEncoder().encode(ComposerButtonLayout.standard)
+        let text = String(decoding: data, as: UTF8.self)
+        #expect(!text.contains("keys"))
+        let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(Set(object.keys) == ["left", "right"])
+    }
+
+    @Test func aLayoutSavedBeforeKeyButtonsExistedLoadsAsItWas() throws {
+        let json = #"{"left":["add","links"],"right":["voice"]}"#
+        let expected = ComposerButtonLayout(left: [.add, .links], right: [.voice])
+        let lenient = try JSONDecoder().decode(ComposerButtonLayout.Lenient.self, from: Data(json.utf8))
+        #expect(lenient.layout == expected)
+        #expect(lenient.layout.keys.isEmpty)
+        #expect(try JSONDecoder().decode(ComposerButtonLayout.self, from: Data(json.utf8)) == expected)
+    }
+
+    @Test func keyButtonsRoundTripInOrder() throws {
+        let layout = ComposerButtonLayout.standard.addingKey(key("ctrl+enter", label: "Go"))
+            .addingKey(key("esc", "esc")).addingKey(key("shift+tab"))
+        let data = try JSONEncoder().encode(layout)
+        #expect(try JSONDecoder().decode(ComposerButtonLayout.self, from: data) == layout)
+        #expect(try JSONDecoder().decode(ComposerButtonLayout.Lenient.self, from: data).layout == layout)
+        #expect(layout.keys.map(\.names) == [["ctrl+enter"], ["esc", "esc"], ["shift+tab"]])
+    }
+
+    @Test func lenientDecodingDropsBadKeyButtonsAndKeepsTheLayout() throws {
+        let good = UUID(), duplicate = UUID(), unique = UUID()
+        let json = """
+            {"left":["add"],"right":["voice"],"keys":[
+              {"id":"\(good)","action":{"keys":["ctrl+enter"]}},
+              {"id":"\(UUID())","action":{"keys":["hyper+nope"]}},
+              {"id":"\(UUID())","action":{"keys":[]}},
+              {"id":"\(UUID())","action":{"text":"hello"}},
+              {"id":"\(UUID())","label":7,"action":{"keys":["tab"]}},
+              {"id":"not-a-uuid","action":{"keys":["tab"]}},
+              {"label":"x"},
+              12,
+              "oops",
+              {"id":"\(good)","action":{"keys":["tab"]}},
+              {"id":"\(duplicate)","label":"  Spacey label that is far too long  ","action":{"keys":["shift+tab"]}},
+              {"id":"\(unique)","action":{"keys":["f5"]}}
+            ]}
+            """
+        let layout = try JSONDecoder().decode(ComposerButtonLayout.Lenient.self, from: Data(json.utf8)).layout
+        #expect(layout.left == [.add] && layout.right == [.voice])
+        #expect(layout.keys.map(\.id) == [good, duplicate, unique])
+        #expect(layout.keys.map(\.names) == [["ctrl+enter"], ["shift+tab"], ["f5"]])
+        #expect(layout.keys[1].label == "Spacey label that is far")
+        #expect(layout.isValid)
+    }
+
+    @Test func aKeysFieldThatIsNotAListIsNoKeyButtons() throws {
+        for field in [#""oops""#, "7", "null", #"{"a":1}"#] {
+            let json = #"{"left":["add"],"right":["voice"],"keys":\#(field)}"#
+            let layout = try JSONDecoder().decode(ComposerButtonLayout.Lenient.self, from: Data(json.utf8)).layout
+            #expect(layout == ComposerButtonLayout(left: [.add], right: [.voice]), "\(field)")
+        }
+    }
+
+    @Test func lenientDecodingStopsAtTheHostsLimit() throws {
+        let entries = (0..<(ComposerKeyButton.maxCount + 6))
+            .map { _ in #"{"id":"\#(UUID())","action":{"keys":["tab"]}}"# }
+        let json = #"{"left":[],"right":[],"keys":[\#(entries.joined(separator: ","))]}"#
+        let layout = try JSONDecoder().decode(ComposerButtonLayout.Lenient.self, from: Data(json.utf8)).layout
+        #expect(layout.keys.count == ComposerKeyButton.maxCount)
+        #expect(layout.isValid)
+    }
+
+    @Test func movingAndHidingButtonsKeepsTheKeyButtons() {
+        let keyed = ComposerButtonLayout.standard.addingKey(key("tab"))
+        #expect(keyed.hiding(.links).keys == keyed.keys)
+        #expect(keyed.movedAcross(.commandMode).keys == keyed.keys)
+        #expect(keyed.shifted(.add, by: 1).keys == keyed.keys)
+        #expect(keyed.hiding(.links).showing(.links, on: .right).keys == keyed.keys)
+    }
+
+    @Test func keyButtonsAreAddedReplacedRemovedAndMoved() {
+        let first = key("enter"), second = key("esc"), third = key("tab")
+        var layout = ComposerButtonLayout.standard.addingKey(first).addingKey(second).addingKey(third)
+        #expect(layout.keys == [first, second, third])
+        #expect(layout.addingKey(first) == layout)
+
+        layout = layout.shiftedKey(id: third.id, by: -1)
+        #expect(layout.keys == [first, third, second])
+        #expect(layout.shiftedKey(id: first.id, by: -1) == layout)
+        #expect(layout.shiftedKey(id: second.id, by: 1) == layout)
+        #expect(layout.shiftedKey(id: UUID(), by: 1) == layout)
+
+        var edited = second
+        edited.action = .keys(["ctrl+c"])
+        edited.label = "Stop"
+        layout = layout.replacingKey(edited)
+        #expect(layout.keys == [first, third, edited])
+        #expect(layout.replacingKey(key("up")) == layout)
+
+        layout = layout.removingKey(id: third.id)
+        #expect(layout.keys == [first, edited])
+        #expect(layout.removingKey(id: UUID()) == layout)
+    }
+
+    @Test func addingKeysStopsAtTheLimit() {
+        var layout = ComposerButtonLayout.standard
+        for _ in 0..<ComposerKeyButton.maxCount { layout = layout.addingKey(key("tab")) }
+        #expect(layout.keys.count == ComposerKeyButton.maxCount)
+        #expect(!layout.canAddKey)
+        #expect(layout.addingKey(key("esc")) == layout)
+        #expect(layout.isValid)
+    }
+
+    @Test func theStarterSetSkipsKeysAlreadyThere() {
+        let layout = ComposerButtonLayout.standard.addingKey(key("esc"))
+            .addingKeys(from: ComposerKeyPreset.common)
+        #expect(layout.keys.map(\.names) == [["esc"], ["enter"], ["tab"], ["shift+tab"], ["ctrl+c"], ["up"], ["down"]])
+        #expect(layout.addingKeys(from: ComposerKeyPreset.common) == layout)
+        #expect(Set(layout.keys.map(\.id)).count == layout.keys.count)
+        #expect(layout.isValid)
+    }
+
+    @Test func theStarterSetHonoursTheLimit() {
+        var layout = ComposerButtonLayout.standard
+        for _ in 0..<(ComposerKeyButton.maxCount - 2) { layout = layout.addingKey(key("tab", "tab")) }
+        layout = layout.addingKeys(from: ComposerKeyPreset.common)
+        #expect(layout.keys.count == ComposerKeyButton.maxCount)
+    }
+
+    @Test func aLayoutWithBadKeyButtonsIsInvalid() {
+        let id = UUID()
+        #expect(!ComposerButtonLayout(left: [], right: [], keys: [key("tab", id: id), key("esc", id: id)]).isValid)
+        #expect(!ComposerButtonLayout(left: [], right: [], keys: [key("nope")]).isValid)
+        #expect(!ComposerButtonLayout(left: [], right: [], keys: [ComposerKeyButton(keys: [])]).isValid)
+        let longLabel = ComposerKeyButton(label: String(repeating: "x", count: 25), keys: ["tab"])
+        #expect(!ComposerButtonLayout(left: [], right: [], keys: [longLabel]).isValid)
+        let tooMany = (0...ComposerKeyButton.maxCount).map { _ in key("tab") }
+        #expect(!ComposerButtonLayout(left: [], right: [], keys: tooMany).isValid)
+        #expect(ComposerButtonLayout(left: [], right: [], keys: [key("tab"), key("esc")]).isValid)
+    }
+
     @Test func lenientDecodingStillRejectsAWrongStructure() {
         for json in [#"{"left":["add"]}"#, #"{"left":"add","right":[]}"#, #"[]"#] {
             #expect(throws: DecodingError.self) {
@@ -174,6 +321,109 @@ struct ComposerButtonLayoutStoreTests {
         isUnlocked = true
         #expect(store.reloadIfAwaitingProtectedData())
         #expect(store.layout(for: host) == custom)
+    }
+
+    @Test func aCatalogSavedBeforeKeyButtonsExistedLoadsAsItWas() throws {
+        let defaults = InMemoryUserDefaults()
+        let host = UUID(), other = UUID()
+        let json =
+            #"{"version":1,"hostLayouts":["\#(host)",{"left":["add","links"],"right":["voice"]},"\#(other)",{"left":[],"right":["voice"]}]}"#
+        defaults.set(Data(json.utf8), forKey: key)
+
+        let store = ComposerButtonLayoutStore(defaults: defaults)
+        #expect(store.catalogLoadError == nil)
+        #expect(store.layout(for: host) == ComposerButtonLayout(left: [.add, .links], right: [.voice]))
+        #expect(store.layout(for: other) == ComposerButtonLayout(left: [], right: [.voice]))
+        #expect(store.layout(for: host).keys.isEmpty)
+        #expect(store.layout(for: UUID()) == .standard)
+    }
+
+    @Test func keyButtonsPersistPerHost() throws {
+        let defaults = InMemoryUserDefaults()
+        let first = UUID(), second = UUID()
+        let keyed = ComposerButtonLayout.standard
+            .addingKey(ComposerKeyButton(label: "Go", keys: ["ctrl+enter"]))
+            .addingKey(ComposerKeyButton(keys: ["esc", "esc"]))
+        try ComposerButtonLayoutStore(defaults: defaults).setLayout(keyed, for: first)
+
+        let reloaded = ComposerButtonLayoutStore(defaults: defaults)
+        #expect(reloaded.catalogLoadError == nil)
+        #expect(reloaded.layout(for: first) == keyed)
+        #expect(reloaded.layout(for: second) == .standard)
+        #expect(reloaded.layout(for: second).keys.isEmpty)
+    }
+
+    @Test func aCorruptKeyButtonInTheSavedBytesIsDroppedAndNothingElseIsLost() throws {
+        let defaults = InMemoryUserDefaults()
+        let host = UUID(), other = UUID()
+        let keep = ComposerKeyButton(keys: ["shift+tab"])
+        let custom = ComposerButtonLayout.standard.hiding(.links).addingKey(keep).addingKey(ComposerKeyButton(keys: ["f5"]))
+        let store = ComposerButtonLayoutStore(defaults: defaults)
+        try store.setLayout(custom, for: host)
+        try store.setLayout(.standard.hiding(.add), for: other)
+        let saved = try #require(defaults.data(forKey: key))
+        let text = try #require(String(data: saved, encoding: .utf8))
+        #expect(text.contains(#""f5""#))
+        defaults.set(Data(text.replacingOccurrences(of: #""f5""#, with: #""not a key""#).utf8), forKey: key)
+
+        let reloaded = ComposerButtonLayoutStore(defaults: defaults)
+        #expect(reloaded.catalogLoadError == nil)
+        #expect(reloaded.layout(for: host) == ComposerButtonLayout.standard.hiding(.links).addingKey(keep))
+        #expect(reloaded.layout(for: other) == .standard.hiding(.add))
+    }
+
+    @Test func aWrongTypedKeysFieldInTheSavedBytesLeavesTheCatalogReadable() throws {
+        let defaults = InMemoryUserDefaults()
+        let host = UUID()
+        let json = #"{"version":1,"hostLayouts":["\#(host)",{"left":["add"],"right":["voice"],"keys":"oops"}]}"#
+        defaults.set(Data(json.utf8), forKey: key)
+        let store = ComposerButtonLayoutStore(defaults: defaults)
+        #expect(store.catalogLoadError == nil)
+        #expect(store.layout(for: host) == ComposerButtonLayout(left: [.add], right: [.voice]))
+    }
+
+    @Test func anInvalidKeyButtonIsRefusedAndSavesNothing() throws {
+        let defaults = InMemoryUserDefaults()
+        let store = ComposerButtonLayoutStore(defaults: defaults)
+        let bad = ComposerButtonLayout.standard.addingKey(ComposerKeyButton(keys: ["hyper+nope"]))
+        #expect(!bad.keys.isEmpty)
+        #expect(throws: ComposerButtonLayoutStoreError.invalidLayout) {
+            try store.setLayout(bad, for: UUID())
+        }
+        #expect(store.hostLayouts.isEmpty)
+        #expect(defaults.data(forKey: key) == nil)
+    }
+
+    @Test func applyCopiesKeyButtonsToo() throws {
+        let defaults = InMemoryUserDefaults()
+        let source = UUID(), same = UUID(), keyless = UUID()
+        let keyed = ComposerButtonLayout.standard.addingKeys(from: ComposerKeyPreset.common)
+        let store = ComposerButtonLayoutStore(defaults: defaults)
+        try store.setLayout(keyed, for: source)
+        try store.setLayout(keyed, for: same)
+        try store.setLayout(.standard.hiding(.links), for: keyless)
+
+        #expect(try store.apply(from: source, to: [source, same, keyless]) == 1)
+        #expect(store.layout(for: keyless) == keyed)
+        #expect(store.layout(for: keyless).keys.count == ComposerKeyPreset.common.count)
+        #expect(ComposerButtonLayoutStore(defaults: defaults).layout(for: keyless) == keyed)
+    }
+
+    @Test func aKeyOnlyDifferenceCountsAsAChangeWhenApplying() throws {
+        let store = ComposerButtonLayoutStore(defaults: InMemoryUserDefaults())
+        let source = UUID(), other = UUID()
+        try store.setLayout(.standard.addingKey(ComposerKeyButton(keys: ["tab"])), for: source)
+        #expect(try store.apply(from: source, to: [source, other]) == 1)
+        #expect(store.layout(for: other).keys.count == 1)
+        #expect(try store.apply(from: source, to: [source, other]) == 0)
+    }
+
+    @Test func applyingFromAHostWithoutKeysClearsTheOthers() throws {
+        let store = ComposerButtonLayoutStore(defaults: InMemoryUserDefaults())
+        let source = UUID(), other = UUID()
+        try store.setLayout(.standard.addingKey(ComposerKeyButton(keys: ["tab"])), for: other)
+        #expect(try store.apply(from: source, to: [source, other]) == 1)
+        #expect(store.layout(for: other).keys.isEmpty)
     }
 
     @Test func applyCopiesOneHostsButtonsToTheOthersInOneWrite() throws {

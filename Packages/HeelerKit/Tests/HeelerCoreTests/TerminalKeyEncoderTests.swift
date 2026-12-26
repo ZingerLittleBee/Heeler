@@ -66,6 +66,19 @@ struct TerminalKeyEncoderTests {
         }
     }
 
+    @Test func validityIsTheGrammarNotTheBytes() {
+        for name in ["enter", "ctrl+enter", "shift+tab", "esc", "up", "f1", "f12", "ctrl+c", "alt+x", "space", "a", "7"] {
+            #expect(TerminalKeyEncoder.isValidChord(name), "\(name)")
+            #expect(encoded(name) != nil, "\(name)")
+        }
+        for name in ["hello", "hyper+x", "f13", "f0", "ctrl+", "", "+", "é", "ctrl+é", "enter enter", " enter"] {
+            #expect(!TerminalKeyEncoder.isValidChord(name), "\(name)")
+            #expect(encoded(name) == nil, "\(name)")
+        }
+        #expect(TerminalKeyEncoder.isValidChord("super+a"))
+        #expect(encoded("super+a") == nil)
+    }
+
     @Test func aKeyNoTerminalSendsEncodesToNothing() {
         #expect(encoded("super+a") == nil)
     }

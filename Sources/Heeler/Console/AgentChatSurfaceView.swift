@@ -2360,11 +2360,18 @@ struct AgentChatSurfaceView: View {
             supportsCommandMode: supportsCommandMode,
             sideChatAvailability: sideChatAvailability,
             composerButtons: console.composerButtons.layout(for: agent.hostID),
+            keyRoute: composerKeyRoute,
+            isSwitchingSetting: isSwitchingSetting,
             sendToTargets: console.capabilities(for: agent.hostID).composerSend
                 ? console.sendToTargets(for: agent)
                 : [],
             offersMentions: chat?.swarm.isPresent != true,
             suggestionCeiling: topInset + headerObstruction)
+    }
+
+    private var composerKeyRoute: AgentComposerKeyPath.Route {
+        if isCheckedAntigravity { return .unavailable }
+        return console.sendsAgentKeysAsHerdrNames(on: agent.hostID) ? .herdrNames : .encoded
     }
 
     private var composerStatus: AgentStatus {
@@ -2426,6 +2433,8 @@ struct AgentChatSurfaceView: View {
             suggestionCeiling: topInset + headerObstruction,
             suggestionsCoverCeiling: { suggestionsCoverHeader = $0 },
             modelButtons: composerModelButtons,
+            keyPath: AgentComposerKeyPath(
+                route: composerKeyRoute, keys: session.agentKeys, isChangingSetting: isSwitchingSetting),
             addressee: swarmAddressee,
             statusOverride: isMemberWaiting && isHostConnected && composerStatus != .blocked ? .blocked : nil,
             onEscape: swarmIsShown ? { stepBackSwarm() } : nil)
@@ -4370,6 +4379,8 @@ private struct ComposerChromeKey: Equatable, Sendable {
     var supportsCommandMode: Bool
     var sideChatAvailability: ChatSideQuestionRules.Availability
     var composerButtons: ComposerButtonLayout
+    var keyRoute: AgentComposerKeyPath.Route
+    var isSwitchingSetting: Bool
     var sendToTargets: [SendToTarget]
     var offersMentions: Bool
     var suggestionCeiling: CGFloat

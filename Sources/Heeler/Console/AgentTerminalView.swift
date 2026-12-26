@@ -1462,7 +1462,10 @@ struct AgentTerminalView: View {
             sendTo: AgentComposerSendTo(from: agent, console: console, open: { id in onSwitch(id) }),
             keyboardInset: keyboardInset,
             suggestionCeiling: max(terminalTopInset, backHeaderTop + AgentDetailHeader.controlSize + 4),
-            suggestionsCoverCeiling: { suggestionsCoverHeader = $0 })
+            suggestionsCoverCeiling: { suggestionsCoverHeader = $0 },
+            keyPath: AgentComposerKeyPath(
+                route: console.sendsAgentKeysAsHerdrNames(on: agent.hostID) ? .herdrNames : .encoded,
+                keys: session.agentKeys))
     }
 
     /// The Composer's Stop: one Esc over the Attach PTY, or on a core Host the

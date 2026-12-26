@@ -1992,6 +1992,10 @@ package final class ConsoleStore {
         return agents.first { $0.id == id }?.agent.status
     }
 
+    package func sendsAgentKeysAsHerdrNames(on hostID: Host.ID) -> Bool {
+        hostStates[hostID]?.projection.usesProcessBoundChat != true
+    }
+
     /// Presses keys in the Agent's program (`agent.send_keys`): a Blocked
     /// card's answers and the Agent controls, never through the Attach PTY.
     package func sendAgentKeys(

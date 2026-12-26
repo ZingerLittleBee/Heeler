@@ -18,6 +18,10 @@ package enum TerminalKeyEncoder {
         return bytes.isEmpty ? nil : Data(bytes.utf8)
     }
 
+    package static func isValidChord(_ spec: String) -> Bool {
+        parse(spec) != nil
+    }
+
     private struct Modifiers: OptionSet {
         let rawValue: Int
         static let shift = Modifiers(rawValue: 1)
