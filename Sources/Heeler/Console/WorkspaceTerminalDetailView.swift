@@ -211,8 +211,8 @@ struct WorkspaceTerminalDetailView: View {
                             localScreen: { [console, hostID = terminal.hostID] paneID in
                                 console.localTerminalScreen(paneID, on: hostID)
                             },
-                            readScreenBatch: { [console, hostID = terminal.hostID] paneIDs in
-                                await console.readTerminalScreens(paneIDs, on: hostID)
+                            readScreenBatch: { [console, hostID = terminal.hostID] paneIDs, leading, onLead in
+                                await console.readTerminalScreens(paneIDs, on: hostID, leading: leading, onLead: onLead)
                             },
                             hostLatency: { [console, hostID = terminal.hostID] in
                                 console.hostLatencies[hostID]

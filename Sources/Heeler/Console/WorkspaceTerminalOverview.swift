@@ -3,6 +3,10 @@ import HeelerExtensionCore
 import HeelerCore
 import HeelerDomain
 
+typealias TerminalScreenBatch = @MainActor @Sendable (
+    [String], _ leading: Int, _ onLead: @escaping @MainActor @Sendable (String, ANSIScreen?) -> Void
+) async -> [String: ANSIScreen]?
+
 enum TerminalOverviewPick {
     case terminal(ConsoleTerminal)
     case newTerminal
@@ -102,7 +106,7 @@ final class TerminalPreviewStore {
         _ paneIDs: [String],
         read: @escaping @MainActor @Sendable (String) async throws -> ANSIScreen,
         localScreen: (@MainActor (String) -> ANSIScreen?)? = nil,
-        readBatch: (@MainActor @Sendable ([String]) async -> [String: ANSIScreen]?)? = nil,
+        readBatch: TerminalScreenBatch? = nil,
         hostLatency: (@MainActor () -> Duration?)? = nil
     ) async {
         while !Task.isCancelled {
@@ -149,7 +153,7 @@ final class TerminalPreviewStore {
         _ paneIDs: [String],
         read: @escaping @MainActor @Sendable (String) async throws -> ANSIScreen,
         localScreen: (@MainActor (String) -> ANSIScreen?)?,
-        readBatch: (@MainActor @Sendable ([String]) async -> [String: ANSIScreen]?)?,
+        readBatch: TerminalScreenBatch?,
         concurrentReads: Int
     ) async {
         var remotePaneIDs: [String] = []
@@ -162,7 +166,10 @@ final class TerminalPreviewStore {
             }
         }
         guard !remotePaneIDs.isEmpty, !Task.isCancelled else { return }
-        if remotePaneIDs.count > 1, let readBatch, let batched = await readBatch(remotePaneIDs) {
+        if remotePaneIDs.count > 1, let readBatch,
+            let batched = await readBatch(
+                remotePaneIDs, concurrentReads, { if !Task.isCancelled { self.record($1, for: $0) } })
+        {
             guard !Task.isCancelled else { return }
             for paneID in remotePaneIDs {
                 record(batched[paneID], for: paneID)
@@ -210,7 +217,7 @@ struct WorkspaceTerminalOverview: View {
     var isCreatingTerminal = false
     let readScreen: @MainActor @Sendable (String) async throws -> ANSIScreen
     var localScreen: (@MainActor (String) -> ANSIScreen?)? = nil
-    var readBatch: (@MainActor @Sendable ([String]) async -> [String: ANSIScreen]?)? = nil
+    var readBatch: TerminalScreenBatch? = nil
     var hostLatency: (@MainActor () -> Duration?)? = nil
     var detailCrossfade: DetailCrossfade? = nil
     var zoomFillsWindow = false
@@ -612,7 +619,7 @@ struct WorkspaceTerminalOverviewCover: ViewModifier {
     let drawer: WorkspaceTerminalDrawer?
     let screenColors: () -> TerminalScreenColors
     var localScreen: (@MainActor (String) -> ANSIScreen?)? = nil
-    var readBatch: (@MainActor @Sendable ([String]) async -> [String: ANSIScreen]?)? = nil
+    var readBatch: TerminalScreenBatch? = nil
     var hostLatency: (@MainActor () -> Duration?)? = nil
     let onPick: (TerminalOverviewPick) -> Void
 
@@ -677,7 +684,7 @@ extension View {
         drawer: WorkspaceTerminalDrawer?,
         screenColors: @escaping () -> TerminalScreenColors,
         localScreen: (@MainActor (String) -> ANSIScreen?)? = nil,
-        readBatch: (@MainActor @Sendable ([String]) async -> [String: ANSIScreen]?)? = nil,
+        readBatch: TerminalScreenBatch? = nil,
         hostLatency: (@MainActor () -> Duration?)? = nil,
         onPick: @escaping (TerminalOverviewPick) -> Void
     ) -> some View {
@@ -695,11 +702,12 @@ extension View {
     func workspaceTerminalOverview(
         isPresented: Binding<Bool>, scope: TerminalOverviewScope, drawer: WorkspaceTerminalDrawer?,
         screenColors: TerminalScreenColors,
+        readBatch: TerminalScreenBatch?,
         onPick: @escaping (TerminalOverviewPick) -> Void
     ) -> some View {
         modifier(WorkspaceTerminalOverviewCover(
             isPresented: isPresented, scope: scope, drawer: drawer, screenColors: { screenColors },
-            onPick: onPick))
+            readBatch: readBatch, onPick: onPick))
     }
 }
 

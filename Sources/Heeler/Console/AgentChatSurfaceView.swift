@@ -300,6 +300,9 @@ struct AgentChatSurfaceView: View {
         .workspaceTerminalOverview(
             isPresented: $presentationModel.isShowingTerminalOverview, scope: .agents, drawer: workspaceDrawer,
             screenColors: terminal.themes.selection(for: themeAppearance).screenColors(for: themeAppearance),
+            readBatch: { [console, hostID = agent.hostID] paneIDs, leading, onLead in
+                await console.readTerminalScreens(paneIDs, on: hostID, leading: leading, onLead: onLead)
+            },
             onPick: pickFromTerminalOverview)
         .alert("Couldn't Change Setting", isPresented: Binding(
             get: { presentationModel.permissionErrorMessage != nil },
