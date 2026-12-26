@@ -382,7 +382,7 @@ struct AgentComposerView: View {
             hasDraft: { offersSend && store.canSend },
             send: {
                 guard offersSend, !isPickerShown else { return }
-                if let sendTo, let target = store.recipient?.agent {
+                if let sendTo, let target = store.agentRecipient {
                     await sendToAgent(sendTo, target)
                     return
                 }
@@ -526,7 +526,7 @@ struct AgentComposerView: View {
         guard sendTo != nil, inputReplacement == nil else { return nil }
         if let sendingTo { return (.sending, sendingTo) }
         if case .failed(let target, _) = sendToNotice { return (.failed, target) }
-        if let target = store.recipient?.agent { return (.chosen, target) }
+        if let target = store.agentRecipient { return (.chosen, target) }
         guard let sendToNotice else { return nil }
         return (sendToNotice.kind == .held ? .held : .sent, sendToNotice.target)
     }
@@ -1079,7 +1079,7 @@ struct AgentComposerView: View {
     }
 
     private var sendToButton: some View {
-        let isActive = store.recipient?.agent != nil
+        let isActive = store.agentRecipient != nil
         return Button(action: openPicker) {
             Image(systemName: "arrowshape.turn.up.right")
                 .font(.system(size: 15, weight: .semibold))
@@ -1093,10 +1093,10 @@ struct AgentComposerView: View {
         .popover(isPresented: pickerShown(asPopover: true), arrowEdge: .bottom) {
             picker.onDisappear(perform: pickerDidClose)
         }
-        .opacity(sendTo == nil ? 0.38 : 1)
-        .disabled(sendTo == nil)
+        .opacity(sendTo == nil || store.isCommandMode ? 0.38 : 1)
+        .disabled(sendTo == nil || store.isCommandMode)
         .accessibilityLabel("Send To")
-        .accessibilityValue(store.recipient?.agent.map { Text(verbatim: $0.name) } ?? Text(verbatim: ""))
+        .accessibilityValue(store.agentRecipient.map { Text(verbatim: $0.name) } ?? Text(verbatim: ""))
         .accessibilityIdentifier("composer.sendTo")
     }
 
@@ -1134,14 +1134,13 @@ struct AgentComposerView: View {
     }
 
     private func sendToAgent(_ sendTo: AgentComposerSendTo, _ target: SendToTarget) async {
-        let text = store.deliveredDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, sendingTo == nil, !store.isSendHeld else { return }
+        guard sendingTo == nil, let draft = store.draftForRecipient() else { return }
         sendingTo = target
         defer { sendingTo = nil }
         retireSendToNotice(on: .sentMessage)
         do {
-            let delivery = try await sendTo.send(text, target)
-            store.didSendToRecipient()
+            let delivery = try await sendTo.send(draft.text, target)
+            store.didSend(draft, to: target)
             showSendToNotice(delivery == .held ? .held(target) : .sent(target))
         } catch {
             showSendToNotice(.failed(
@@ -1293,7 +1292,7 @@ struct AgentComposerView: View {
 
     private func sendDraft() {
         guard offersSend else { return }
-        if let sendTo, let target = store.recipient?.agent {
+        if let sendTo, let target = store.agentRecipient {
             Task { await sendToAgent(sendTo, target) }
             return
         }

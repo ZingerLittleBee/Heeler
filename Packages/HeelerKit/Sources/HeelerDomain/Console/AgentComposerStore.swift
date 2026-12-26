@@ -518,11 +518,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
     /// The text Send delivers: typed prose plus any ready staged image paths.
     package var composedDraft: String {
         if isCommandMode { return draft }
-        return Self.composePrompt(draft: deliveredDraft, imagePaths: readyImagePaths)
-    }
-
-    package var deliveredDraft: String {
-        isCommandMode ? draft : mentions.expanded(in: draft)
+        return Self.composePrompt(draft: mentions.expanded(in: draft), imagePaths: readyImagePaths)
     }
 
     package static func composePrompt(draft: String, imagePaths: [String]) -> String {
@@ -720,10 +716,56 @@ package final class AgentComposerStore: ComposerDraftOperations {
         }
     }
 
-    package func didSendToRecipient() {
-        replaceDraft(with: "")
-        recipient = nil
-        settleRecipient()
+    package var agentRecipient: SendToTarget? {
+        isCommandMode ? nil : recipient?.agent
+    }
+
+    package struct RecipientDraft {
+        package let text: String
+        fileprivate let typed: String
+        fileprivate let attachments: [ComposerImageAttachment]
+        fileprivate let owner: String?
+    }
+
+    package func draftForRecipient() -> RecipientDraft? {
+        guard !isCommandMode, canSend, !isSendHeld else { return nil }
+        return RecipientDraft(
+            text: composedDraft.trimmingCharacters(in: .whitespacesAndNewlines),
+            typed: draft, attachments: imageAttachments, owner: draftOwner)
+    }
+
+    package func didSend(_ sent: RecipientDraft, to target: SendToTarget) {
+        if recipient?.agent?.id == target.id { recipient = nil }
+        let sentIDs = Set(sent.attachments.map(\.id))
+        if let owner = sent.owner, owner != draftOwner {
+            if var kept = parkedDrafts[owner] {
+                kept.text = Self.remainder(of: kept.text, after: sent.typed)
+                kept.selection = NSRange(location: (kept.text as NSString).length, length: 0)
+                kept.attachments.removeAll { sentIDs.contains($0.id) }
+                parkedDrafts[owner] = kept.text.isEmpty && kept.attachments.isEmpty ? nil : kept
+            }
+        } else {
+            imageAttachments.removeAll { sentIDs.contains($0.id) }
+            if isCommandMode {
+                if let saved = savedChatDraft {
+                    let left = Self.remainder(of: saved.text, after: sent.typed)
+                    savedChatDraft = (left, NSRange(location: (left as NSString).length, length: 0))
+                    keepUnsentDrafts()
+                }
+            } else {
+                let left = Self.remainder(of: draft, after: sent.typed)
+                if left != draft { replaceDraft(with: left) }
+            }
+            settleRecipient()
+        }
+        for attachment in sent.attachments {
+            releaseLocalPreviewIfUnreferenced(attachment.preview)
+        }
+    }
+
+    private static func remainder(of draft: String, after sent: String) -> String {
+        guard draft.hasPrefix(sent) else { return draft }
+        return String(draft.dropFirst(sent.count).drop(while: \.isWhitespace))
     }
 
     private func restoreStashedDraft() {
