@@ -5,9 +5,43 @@ import HeelerChatCore
 
 package struct SendToTarget: Equatable, Identifiable, Sendable {
     package let id: ConsoleAgent.ID
-    package let paneID: String
+    package let address: String
     package let name: String
+    package let workspace: String?
+    package let detail: String
+    package let mentionLabel: String
     package let receivesNatively: Bool
+
+    package init(
+        id: ConsoleAgent.ID, address: String, name: String, workspace: String? = nil, detail: String = "",
+        mentionLabel: String? = nil, receivesNatively: Bool
+    ) {
+        self.id = id
+        self.address = address
+        self.name = name
+        self.workspace = workspace
+        self.detail = detail
+        self.mentionLabel = mentionLabel ?? name
+        self.receivesNatively = receivesNatively
+    }
+
+    package var mention: ComposerMention { ComposerMention(label: mentionLabel, name: name, address: address) }
+
+    package func matches(_ query: String) -> Bool {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if query.isEmpty || name.localizedStandardContains(query) { return true }
+        if workspace?.localizedStandardContains(query) == true { return true }
+        return query.contains(where: \.isNumber) && address.hasPrefix(query)
+    }
+}
+
+package struct SendToRow: Equatable, Identifiable, Sendable {
+    package let target: SendToTarget
+    package let kind: String
+    package let status: AgentStatus
+    package let refusal: SendToError?
+
+    package var id: ConsoleAgent.ID { target.id }
 }
 
 package enum SendToDelivery: Equatable, Sendable {
@@ -16,13 +50,60 @@ package enum SendToDelivery: Equatable, Sendable {
     case typed
 }
 
+package enum SendToNoticeKind: Equatable, Sendable {
+    case sent
+    case held
+    case failed
+}
+
+package enum SendToNoticeEvent: Equatable, Sendable {
+    case sentMessage
+    case pickedTarget
+    case draftEdited
+    case incomingActivity
+}
+
+package enum SendToNoticeLifetime {
+    package enum Clearing: Equatable, Sendable {
+        case now
+        case afterDwell
+    }
+
+    package static let sentLifetime: Duration = .seconds(4)
+    package static let heldLifetime: Duration = .seconds(300)
+    package static let minimumDwell: Duration = .milliseconds(1500)
+
+    package static func lifetime(of kind: SendToNoticeKind) -> Duration? {
+        switch kind {
+        case .sent: sentLifetime
+        case .held: heldLifetime
+        case .failed: nil
+        }
+    }
+
+    package static func clearing(_ kind: SendToNoticeKind, on event: SendToNoticeEvent) -> Clearing? {
+        switch event {
+        case .sentMessage, .pickedTarget:
+            return .now
+        case .draftEdited, .incomingActivity:
+            return kind == .sent ? .afterDwell : nil
+        }
+    }
+
+    package static func remainingDwell(shownFor elapsed: Duration) -> Duration {
+        max(.zero, minimumDwell - elapsed)
+    }
+}
+
 package enum SendToError: LocalizedError, Equatable {
     case notAccepting
+    case needsAnswer
     case targetGone
 
     package var errorDescription: String? {
         switch self {
-        case .notAccepting: String(localized: "That Agent is not taking messages. Open it and try again.")
+        case .notAccepting: String(localized: "That Agent is not taking messages.")
+        case .needsAnswer: String(localized: "Answer its question first")
         case .targetGone: String(localized: "That Agent is no longer on this Host.")
         }
     }
@@ -30,11 +111,55 @@ package enum SendToError: LocalizedError, Equatable {
 
 extension ConsoleStore {
     package func sendToTargets(for sender: ConsoleAgent) -> [SendToTarget] {
-        handOffTargets(for: sender).map { agent in
-            SendToTarget(
-                id: agent.id, paneID: agent.agent.paneID, name: AgentTerminalDisplayTitle.title(for: agent),
+        let agents = Self.groupedByWorkspace(handOffTargets(for: sender), startingWith: sender)
+        let addresses = agents.map(paneAddress)
+        let names = agents.map { AgentTerminalDisplayTitle.title(for: $0).replacingOccurrences(of: "\n", with: " ") }
+        return agents.indices.map { index in
+            let agent = agents[index]
+            let namesakes = agents.indices.filter { $0 != index && names[$0] == names[index] }
+            let neighbours = namesakes.filter { agents[$0].workspaceLabel == agent.workspaceLabel }
+            let distinction = neighbours.isEmpty
+                ? nil
+                : Self.distinction(
+                    of: agent, address: addresses[index], among: neighbours.map { agents[$0] })
+            return SendToTarget(
+                id: agent.id, address: addresses[index], name: names[index], workspace: agent.workspaceLabel,
+                detail: [agent.workspaceLabel, distinction].compactMap { $0 }.joined(separator: " · "),
+                mentionLabel: namesakes.isEmpty
+                    ? names[index]
+                    : "\(names[index]) (\(distinction ?? agent.workspaceLabel ?? addresses[index]))",
                 receivesNatively: claudeSessionID(of: agent) != nil)
         }
+    }
+
+    package func sendToRows(for sender: ConsoleAgent) -> [SendToRow] {
+        let live = Dictionary(agents.map { ($0.id, $0.agent) }, uniquingKeysWith: { first, _ in first })
+        let rows = sendToTargets(for: sender).compactMap { target -> SendToRow? in
+            guard let agent = live[target.id] else { return nil }
+            return SendToRow(
+                target: target, kind: agent.kind, status: agent.status,
+                refusal: agent.status == .blocked && !target.receivesNatively ? .needsAnswer : nil)
+        }
+        return rows.filter { $0.refusal == nil } + rows.filter { $0.refusal != nil }
+    }
+
+    package func paneAddress(of agent: ConsoleAgent) -> String {
+        capabilities(for: agent.hostID).copyablePaneID(agent.agent.paneID) ?? agent.agent.paneID
+    }
+
+    private static func groupedByWorkspace(
+        _ agents: [ConsoleAgent], startingWith sender: ConsoleAgent
+    ) -> [ConsoleAgent] {
+        var order = [sender.agent.workspaceID]
+        for agent in agents where !order.contains(agent.agent.workspaceID) { order.append(agent.agent.workspaceID) }
+        return order.flatMap { workspace in agents.filter { $0.agent.workspaceID == workspace } }
+    }
+
+    private static func distinction(
+        of agent: ConsoleAgent, address: String, among others: [ConsoleAgent]
+    ) -> String {
+        if let tab = agent.tabLabel, !tab.isEmpty, !others.contains(where: { $0.tabLabel == tab }) { return tab }
+        return address.count <= 12 ? address : "…\(address.suffix(4))"
     }
 
     package func claudeSessionID(of agent: ConsoleAgent) -> String? {
@@ -71,7 +196,8 @@ extension ConsoleStore {
             default: break
             }
         }
-        let typed = AgentMessage.typedText(text, from: sender.agent.paneID, to: target.agent.paneID)
+        guard target.agent.status != .blocked else { throw SendToError.needsAnswer }
+        let typed = AgentMessage.typedText(text, from: paneAddress(of: sender), to: paneAddress(of: target))
         do {
             _ = try await promptAgent(AgentPromptParams(target: target.agent.paneID, text: typed), on: hostID)
         } catch TransportError.hostFeatureUnavailable {
@@ -92,12 +218,6 @@ package struct AgentMentionTrigger: Equatable, Sendable {
     }
 
     package func matches(in targets: [SendToTarget]) -> [SendToTarget] {
-        let matched = query.isEmpty
-            ? targets
-            : targets.filter { $0.paneID.localizedStandardContains(query) || $0.name.localizedStandardContains(query) }
-        return matched.sorted { lhs, rhs in
-            let order = lhs.paneID.localizedStandardCompare(rhs.paneID)
-            return order == .orderedSame ? lhs.id.hostID.uuidString < rhs.id.hostID.uuidString : order == .orderedAscending
-        }
+        targets.filter { $0.matches(query) }
     }
 }

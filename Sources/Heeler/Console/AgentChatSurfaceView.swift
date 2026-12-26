@@ -47,6 +47,7 @@ struct AgentChatSurfaceView: View {
     @State private var bottomEdge = ChatTimelineBottomEdge()
     @State private var surfaceHeight: CGFloat = 0
     @State private var conversationRoom = ConversationRoom.ample
+    @State private var suggestionsCoverHeader = false
     @FocusState private var isRevisionFocused: Bool
     @State private var sideChatFullWidth: CGFloat = 0
     @State private var collapseControlHeight: CGFloat = 0
@@ -1424,7 +1425,7 @@ struct AgentChatSurfaceView: View {
                 hidesFromAccessibility: presentation != .timeline,
                 actions: timelineActions)
             .padding(.top, -topInset)
-            .ignoresSafeArea(.container, edges: .bottom)
+            .ignoresSafeArea(edges: .bottom)
             // Check Again's answer may fill the timeline under the held
             // placeholder; it shows when the hold eases to the answer.
             .modifier(HiddenConversation(isHidden: hidesConversation || presentationModel.checkAgain != nil))
@@ -1498,7 +1499,8 @@ struct AgentChatSurfaceView: View {
     }
 
     private var composerCoversHeader: Bool {
-        conversationRoom == .none && keyboardTakesRoom && !presentationModel.keyboardServesSideChat
+        suggestionsCoverHeader
+            || conversationRoom == .none && keyboardTakesRoom && !presentationModel.keyboardServesSideChat
     }
 
     /// Hides the timeline and keeps touches off it, without rebuilding it,
@@ -2361,7 +2363,8 @@ struct AgentChatSurfaceView: View {
             sendToTargets: console.capabilities(for: agent.hostID).composerSend
                 ? console.sendToTargets(for: agent)
                 : [],
-            offersMentions: chat?.swarm.isPresent != true)
+            offersMentions: chat?.swarm.isPresent != true,
+            suggestionCeiling: topInset + headerObstruction)
     }
 
     private var composerStatus: AgentStatus {
@@ -2416,7 +2419,12 @@ struct AgentChatSurfaceView: View {
             interrupt: isMemberWaiting ? nil : stopInterrupt,
             supportsCommandMode: supportsCommandMode,
             buttonLayout: console.composerButtons.layout(for: hostID),
-            sendTo: composerSendTo,
+            sendTo: AgentComposerSendTo(
+                from: agent, console: console, offersMentions: chat?.swarm.isPresent != true,
+                open: { id in onSwitch(id) }),
+            keyboardInset: keyboardInset,
+            suggestionCeiling: topInset + headerObstruction,
+            suggestionsCoverCeiling: { suggestionsCoverHeader = $0 },
             modelButtons: composerModelButtons,
             addressee: swarmAddressee,
             statusOverride: isMemberWaiting && isHostConnected && composerStatus != .blocked ? .blocked : nil,
@@ -3802,18 +3810,6 @@ struct AgentChatSurfaceView: View {
         console.hostStatuses[agent.hostID] == .connected
     }
 
-    private var composerSendTo: AgentComposerSendTo? {
-        guard console.capabilities(for: agent.hostID).composerSend else { return nil }
-        let sender = agent
-        return AgentComposerSendTo(
-            targets: console.sendToTargets(for: sender),
-            send: { [console] text, target in
-                try await console.sendToAgent(text, from: sender, to: target.id)
-            },
-            open: { id in onSwitch(id) },
-            offersMentions: chat?.swarm.isPresent != true)
-    }
-
     private var composerModelButtons: AgentComposerModelButtons? {
         switch program {
         case .pi, .omp: piModelButtons
@@ -4376,6 +4372,7 @@ private struct ComposerChromeKey: Equatable, Sendable {
     var composerButtons: ComposerButtonLayout
     var sendToTargets: [SendToTarget]
     var offersMentions: Bool
+    var suggestionCeiling: CGFloat
 }
 
 private struct ChatFloatingTimelineControlsOverlay: View {
