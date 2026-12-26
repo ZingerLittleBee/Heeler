@@ -300,8 +300,8 @@ package struct ChatToolActivity: Equatable, Codable, Sendable {
         case awaitingApproval
         case succeeded
         case failed
-        /// The user (or a permission rule) declined it.
         case declined
+        case blockedByClaude
         /// The user interrupted it.
         case interrupted
         /// It ended without completing (an expired approval, an aborted turn).
@@ -424,7 +424,7 @@ package struct ChatToolActivity: Equatable, Codable, Sendable {
     package var ran: Bool {
         guard cardAnswer != .stopped else { return false }
         switch status {
-        case .declined, .interrupted, .chatInstead: return false
+        case .declined, .blockedByClaude, .interrupted, .chatInstead: return false
         default: return true
         }
     }

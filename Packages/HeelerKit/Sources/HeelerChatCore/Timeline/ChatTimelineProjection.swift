@@ -855,7 +855,9 @@ package enum ChatTimelineProjection {
 
     // MARK: Rows
 
-    private static let failedStatuses: Set<ChatToolActivity.Status> = [.failed, .declined, .interrupted, .notCompleted]
+    private static let failedStatuses: Set<ChatToolActivity.Status> = [
+        .failed, .declined, .blockedByClaude, .interrupted, .notCompleted,
+    ]
 
     /// Rows that open a turn and show above its fold.
     private static func holdsHead(_ row: ChatRow) -> Bool {
