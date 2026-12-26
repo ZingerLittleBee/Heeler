@@ -102945,52 +102945,6 @@
         }
       }
     },
-    "active — started" : {
-      "comment" : "Settings Live Activity status line",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "実行中 — 開始しました"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "活动中 — 已启动"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用中 — 已啟動"
-          }
-        }
-      }
-    },
-    "active — updated" : {
-      "comment" : "Settings Live Activity status line",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "実行中 — 更新しました"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "活动中 — 已更新"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用中 — 已更新"
-          }
-        }
-      }
-    },
     "agy restarted" : {
       "comment" : "agy is a program's name",
       "localizations" : {
@@ -104205,144 +104159,6 @@
         }
       }
     },
-    "idle — iOS has Live Activities disabled for Heeler" : {
-      "comment" : "Settings Live Activity status line",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "待機中 — iOS で Heeler のライブアクティビティが無効になっています"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "空闲 — iOS 已为 Heeler 禁用实时活动"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "閒置 — iOS 已為 Heeler 停用即時動態"
-          }
-        }
-      }
-    },
-    "idle — no Notification Key for this Host" : {
-      "comment" : "Settings Live Activity status line",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "待機中 — このホストの通知鍵がありません"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "空闲 — 此主机没有通知密钥"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "閒置 — 此主機沒有通知金鑰"
-          }
-        }
-      }
-    },
-    "idle — no push device token yet" : {
-      "comment" : "Settings Live Activity status line",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "待機中 — プッシュ通知用のデバイストークンがまだありません"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "空闲 — 尚无推送设备 Token"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "閒置 — 尚無推播裝置 Token"
-          }
-        }
-      }
-    },
-    "idle — no working, blocked, or done agents" : {
-      "comment" : "Settings Live Activity status line",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "待機中 — 作業中、対応待ち、完了のエージェントはありません"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "空闲 — 没有工作中、待处理或已完成的 Agent"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "閒置 — 沒有工作中、待處理或已完成的 Agent"
-          }
-        }
-      }
-    },
-    "idle — the per-Host toggle is off" : {
-      "comment" : "Settings Live Activity status line",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "待機中 — このホストの設定がオフです"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "空闲 — 此主机的开关已关闭"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "閒置 — 該主機的個別開關已關閉"
-          }
-        }
-      }
-    },
-    "idle — this device is not registered with the Host Helper" : {
-      "comment" : "Settings Live Activity status line",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "待機中 — このデバイスは Host Helper に登録されていません"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "空闲 — 此设备尚未向 Host Helper 注册"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "閒置 — 此裝置尚未向 Host Helper 註冊"
-          }
-        }
-      }
-    },
     "in %@" : {
       "comment" : "Time left until a Usage Limits window resets: in 2h 15m",
       "localizations" : {
@@ -105117,29 +104933,6 @@
         }
       }
     },
-    "sealing the update failed" : {
-      "comment" : "Settings Live Activity status line",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "更新の暗号化に失敗しました"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "加密更新失败"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "密封更新失敗"
-          }
-        }
-      }
-    },
     "session %@" : {
       "comment" : "Part of a Hosts list row, after a middle dot. Argument: the herdr session name.",
       "localizations" : {
@@ -105226,29 +105019,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "socket %@"
-          }
-        }
-      }
-    },
-    "start failed — %@" : {
-      "comment" : "Settings Live Activity status line; the placeholder is ActivityKit's reason",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "開始に失敗 — %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "启动失败 — %@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "啟動失敗 — %@"
           }
         }
       }

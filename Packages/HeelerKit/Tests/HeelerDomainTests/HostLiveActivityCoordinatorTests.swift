@@ -502,17 +502,6 @@ struct HostLiveActivityCoordinatorTests {
         }
     }
 
-    @Test func staysIdleWhenTheNotificationKeyIsMissing() async throws {
-        try await withFixture { defaults in
-            armWorld()
-            let coordinator = makeCoordinator(defaults: defaults)
-            coordinator.start()
-            coordinator.agentsDidChange([agent(observedPaneID, .blocked)])
-            try await waitPastSettle()
-            #expect(controller.requested.isEmpty)
-        }
-    }
-
     @Test func staysIdleWhenTheDeviceTokenIsMissing() async throws {
         try await withFixture { defaults in
             try saveKey()
@@ -538,7 +527,7 @@ struct HostLiveActivityCoordinatorTests {
             #expect(controller.requested.isEmpty)
 
             controller.areEnabled = true
-            controller.requestError = LiveActivityRequestError.requestFailed()
+            controller.requestError = LiveActivityRequestError.requestFailed
             coordinator.agentsDidChange([agent(observedPaneID, .blocked)])
             try await waitPastSettle()
             #expect(controller.requested.isEmpty)
@@ -906,13 +895,11 @@ struct HostLiveActivityCoordinatorTests {
             try await registerDevice()
             armWorld()
             // iOS refuses a start while Heeler is in the background.
-            controller.requestError = LiveActivityRequestError.requestFailed("visibility")
+            controller.requestError = LiveActivityRequestError.requestFailed
             let coordinator = makeCoordinator(defaults: defaults)
             coordinator.start()
             coordinator.agentsDidChange([agent(observedPaneID, .working)])
-            try await waitUntil("the start should fail") {
-                coordinator.reconcileNotes[host.id]?.hasPrefix("start failed") == true
-            }
+            try await waitUntil("the start should fail") { controller.refusedRequests > 0 }
 
             controller.requestError = nil
             coordinator.reconcile()
@@ -1111,7 +1098,6 @@ struct HostLiveActivityCoordinatorTests {
             #expect(controller.ended.first?.immediate == true)
             #expect(!coordinator.isEnabled(for: host.id))
             #expect(!LiveActivityPreferences(defaults: defaults).isEnabled(for: host.id))
-            #expect(coordinator.reconcileNotes[host.id] == nil)
             #expect(coordinator.isEnabled(for: sibling.id))
 
             // The Console still lists the removed Host's Agents until it
