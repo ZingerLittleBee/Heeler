@@ -2082,6 +2082,7 @@ package final class BlockedCardStore {
     /// screen reads as no dialog: its start screen and lists are no prompt
     /// to answer.
     @ObservationIgnored private var expectedStepFocus: Int?
+    @ObservationIgnored private var cutScreen: ANSIScreen?
     @ObservationIgnored private var expectedStepText: String?
     @ObservationIgnored private var observedDroidTarget: DroidDialogTarget?
     @ObservationIgnored private var actingDroidCard: BlockedCard?
@@ -2096,10 +2097,11 @@ package final class BlockedCardStore {
                 screen: ANSIScreen(rows: []), result: .dialog(dialog), activity: activity,
                 resolvedToolUseIDs: resolvedToolUseIDs)
         }
-        guard let screen = try? await io.readScreen() else {
+        guard var screen = try? await io.readScreen() else {
             if program == .droid, awaitingSession { droidStartupStep = nil; droidHooksDisabled = false }
             return nil
         }
+        if program == .claude { screen = await completed(screen) }
         if program == .droid, awaitingSession {
             droidStartupStep = DroidInputBox.startupGuidance(screen.rows.map(\.trimmedText))
             if DroidInputBox.read(screen).isSendable, let target = try? await io.droidTarget?() {
@@ -2137,6 +2139,17 @@ package final class BlockedCardStore {
             return observation
         default: return observation.withoutDialog
         }
+    }
+
+    private func completed(_ screen: ANSIScreen) async -> ANSIScreen {
+        guard let readHistory = io.readHistory, ClaudeCutDialog.needsRows(above: screen) else { return screen }
+        if progress != .acting, let cutScreen, ClaudeCutDialog.showsSame(cutScreen.rows, screen.rows) {
+            return screen.with(rowsAbove: cutScreen.rowsAbove)
+        }
+        guard let history = try? await readHistory() else { return screen }
+        let completed = screen.with(rowsAbove: ClaudeCutDialog.rows(above: screen, in: history))
+        cutScreen = completed
+        return completed
     }
 
     // MARK: Presenting

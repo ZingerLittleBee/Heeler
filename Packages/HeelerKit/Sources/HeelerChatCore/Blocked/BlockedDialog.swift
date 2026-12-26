@@ -471,6 +471,14 @@ package struct BlockedDialog: Sendable, Hashable {
             subject: subject, note: DialogPlanError.inputBoxTextNotice)
     }
 
+    package func scrolledUp(by count: Int) -> BlockedDialog {
+        BlockedDialog(
+            kind: kind, title: title, sourceSuffix: sourceSuffix, positionLabel: positionLabel, body: body,
+            progress: progress, options: options,
+            rows: max(rows.lowerBound - count, 0)..<max(rows.upperBound - count, 0), fingerprint: fingerprint,
+            focus: focus, subject: subject, note: note)
+    }
+
     /// Whether the card should disable answer controls while keeping Stop
     /// enabled (a draft guard, or an Oh My Pi HTML form whose keyboard focus
     /// moved to the composer).
