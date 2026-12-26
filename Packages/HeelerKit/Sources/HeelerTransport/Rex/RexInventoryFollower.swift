@@ -372,11 +372,13 @@ package actor RexInventoryFollower {
         guard ending == nil, book.isStructureSettled else { return }
         let inventory = book.inventory
         guard inventory != published else { return }
-        let structureChanged = published.map { $0.withoutDetails != inventory.withoutDetails } ?? true
-        // A status does not wait for the other terminals' reads: on a new
-        // link each Agent reads Unknown only until its own read answers.
-        let statusChanged = published.map { $0.programStatuses != inventory.programStatuses } ?? true
-        guard structureChanged || statusChanged || book.isDetailSettled else { return }
+        if !book.isDetailSettled {
+            let structureChanged = published.map { $0.withoutDetails != inventory.withoutDetails } ?? true
+            // A status does not wait for the other terminals' reads: on a new
+            // link each Agent reads Unknown only until its own read answers.
+            let statusChanged = published.map { $0.programStatuses != inventory.programStatuses } ?? true
+            guard structureChanged || statusChanged else { return }
+        }
         published = inventory
         publish(inventory)
     }
