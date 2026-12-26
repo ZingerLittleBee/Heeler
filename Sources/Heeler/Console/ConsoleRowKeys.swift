@@ -381,7 +381,7 @@ struct ConsoleWorkspaceRowKey: Equatable, Sendable {
         var result: [ConsoleAgent.ID: Self] = [:]
         for placed in card.rows {
             guard case .agent(let agent, let section, let standsAlone) = placed.row else { continue }
-            let showsHost = standsAlone && !card.isRepository
+            let showsHost = standsAlone && !card.isRepository && !section.isHelper
             let hiddenTokens = ConsoleWorkspaceCard.hiddenTokens(
                 for: agent, checkoutPath: section.checkout?.checkoutPath, showsHost: showsHost)
             let presentation = AgentCardPresentation(
@@ -403,7 +403,7 @@ struct ConsoleWorkspaceRowKey: Equatable, Sendable {
                 renamesExistingTabs: false,
                 copyablePaneID: nil,
                 closeActionTitle: TerminalCloseScope.tab.actionTitle)
-            let headingTitle = standsAlone ? ConsoleCheckoutTitle(title: section.title) : nil
+            let headingTitle = standsAlone ? ConsoleCheckoutTitle(title: section.displayTitle) : nil
             let offers = ConsoleAgentRowOffers(opensInNewWindow: false, closes: true)
             result[agent.id] = Self(
                 pass: pass,
@@ -419,7 +419,7 @@ struct ConsoleWorkspaceRowKey: Equatable, Sendable {
                 slice: .agent(
                     display: display,
                     standsAlone: standsAlone,
-                    isRepository: card.isRepository,
+                    isRepository: card.isRepository || section.isHelper,
                     headingTitle: headingTitle,
                     sectionCheckout: section.checkout,
                     qualifier: nil,

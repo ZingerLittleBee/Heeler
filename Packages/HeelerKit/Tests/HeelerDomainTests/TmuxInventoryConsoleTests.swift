@@ -130,6 +130,69 @@ struct TmuxInventoryConsoleTests {
         store.setHosts([])
     }
 
+    @Test func helperSessionsFollowTheLeadTheyDeclareNotTheOneListedBeforeThem() async throws {
+        let names = ["alpha", "mike", "zulu", "└ a-helper", "└ m-helper", "└ z-helper", "└ unlinked"]
+        let leads = ["", "", "", "$0", "$1", "$2", ""]
+        let listed = names.indices.map { index in
+            var pane = TmuxInventory.Pane.make(
+                session: index, sessionName: names[index], window: index, pane: index,
+                command: "claude", arguments: Self.claude)
+            pane.helperLead = leads[index]
+            return pane
+        }
+        let tmux = ScriptedTmuxHost()
+        await tmux.setPanes(listed)
+        let store = try await launch(on: InMemoryUserDefaults(), over: tmux)
+        let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
+
+        func order() -> [[String]] {
+            ConsoleWorkspaceCard.cards(
+                presentation.workspaceSections(
+                    hosts: [host], agents: store.agents, workspaces: store.workspacesByHost)
+            ).map { [$0.primary.id.workspaceID] + $0.helpers.map(\.primary.id.workspaceID) }
+        }
+
+        #expect(order() == [["$0", "$3"], ["$1", "$4"], ["$2", "$5"], ["$6"]])
+
+        await tmux.changePanes { $0[6].helperLead = "$0" }
+        try await waitUntil("the new lead link") {
+            order() == [["$0", "$3", "$6"], ["$1", "$4"], ["$2", "$5"]]
+        }
+        store.setHosts([])
+    }
+
+    @Test func helperSessionsStayGroupedWhileTheHostIsInItsGraceWindow() async throws {
+        let names = ["alpha", "mike", "zulu", "└ a-helper", "└ m-helper", "└ z-helper"]
+        let leads = ["", "", "", "$0", "$1", "$2"]
+        let listed = names.indices.map { index in
+            var pane = TmuxInventory.Pane.make(
+                session: index, sessionName: names[index], window: index, pane: index,
+                command: "claude", arguments: Self.claude)
+            pane.helperLead = leads[index]
+            return pane
+        }
+        let tmux = ScriptedTmuxHost()
+        await tmux.setPanes(listed)
+        let store = try await launch(on: InMemoryUserDefaults(), over: tmux)
+        let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
+
+        func order() -> [[String]] {
+            ConsoleWorkspaceCard.cards(presentation.workspaceSections(hosts: [host], console: store))
+                .map { [$0.primary.id.workspaceID] + $0.helpers.map(\.primary.id.workspaceID) }
+        }
+
+        let grouped = [["$0", "$3"], ["$1", "$4"], ["$2", "$5"]]
+        #expect(order() == grouped)
+
+        await tmux.stopServer()
+        try await waitUntil("the stopped server") {
+            if case .reconnecting(_, _, .tmuxServerNotRunning) = store.hostStatuses[host.id] { true } else { false }
+        }
+        #expect(store.recoveryGraceHostIDs.contains(host.id))
+        #expect(order() == grouped)
+        store.setHosts([])
+    }
+
     @Test func aChangeOnTheServerReachesTheConsole() async throws {
         let tmux = ScriptedTmuxHost()
         await tmux.setPanes([.make(windowName: "first")])

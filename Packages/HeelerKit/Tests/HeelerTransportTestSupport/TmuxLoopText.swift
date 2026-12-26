@@ -85,7 +85,7 @@ package enum TmuxLoopText {
     ) -> Data {
         let texts = [
             pane.sessionName, pane.windowName, pane.command, pane.path, pane.status, pane.agentSession,
-            pane.pipeMark, pane.attachMark, pane.worktree, pane.chatPick, "", pane.title,
+            pane.pipeMark, pane.attachMark, pane.worktree, pane.chatPick, "", pane.helperLead, pane.title,
         ]
         let fixed: [String] = [
             String(instance.pid), String(instance.startTime), pane.sessionID, pane.windowID,

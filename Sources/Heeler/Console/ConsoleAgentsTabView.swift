@@ -270,7 +270,7 @@ extension ConsoleView {
         var capabilitiesByHost: [Host.ID: HostCapabilities] = [:]
         var pinnedByHost: [Host.ID: Set<String>] = [:]
         let summariesForCollapsed: [ConsoleCheckoutSummary]? =
-            card.isRepository && card.isCollapsed ? checkoutSummaries(card) : nil
+            (card.isRepository || card.hasHelpers) && card.isCollapsed ? checkoutSummaries(card) : nil
         let summarySlicesForCollapsed: [ConsoleWorkspaceRowKey.CheckoutSummarySlice] =
             (summariesForCollapsed ?? []).map { summary in
                 .init(
@@ -376,7 +376,7 @@ extension ConsoleView {
                 let renamesTitle =
                     capabilities.renamesConversationTitles
                     && ChatProgram(rawValue: agent.agent.kind).map(AgentTitleNaming.supportsRename) == true
-                let showsHost = standsAlone && !card.isRepository
+                let showsHost = standsAlone && !card.isRepository && !section.isHelper
                 let hiddenTokens = ConsoleWorkspaceCard.hiddenTokens(
                     for: agent, checkoutPath: section.checkout?.checkoutPath, showsHost: showsHost)
                 let presentation = passTracker.presentation(
@@ -384,7 +384,8 @@ extension ConsoleView {
                 let display = makeAgentRowDisplay(
                     agent, presentation: presentation, capabilities: capabilities, isSaved: savedEntry != nil)
                 let headingTitle = standsAlone
-                    ? (card.isRepository ? checkoutTitle(section) : ConsoleCheckoutTitle(title: section.title))
+                    ? (card.isRepository || section.isHelper
+                        ? checkoutTitle(section) : ConsoleCheckoutTitle(title: section.title))
                     : nil
                 let pinnedPaneIDs = pinnedByHost[agent.hostID] ?? {
                     let resolved = Set(console.pins.pinnedPaneIDs(for: agent.hostID))
@@ -404,7 +405,7 @@ extension ConsoleView {
                     slice: .agent(
                         display: display,
                         standsAlone: standsAlone,
-                        isRepository: card.isRepository,
+                        isRepository: card.isRepository || section.isHelper,
                         headingTitle: headingTitle,
                         sectionCheckout: section.checkout,
                         qualifier: standsAlone ? nil : qualifiers[agent.id],
@@ -538,12 +539,13 @@ extension ConsoleView {
         precomputedPresentation: AgentCardPresentation? = nil,
         readsChanges: Bool
     ) -> some View {
-        let showsHost = standsAlone && !card.isRepository
+        let showsHost = standsAlone && !card.isRepository && !section.isHelper
         let heading = standsAlone
             ? AgentCardHeading(
                 title: headingTitle
-                    ?? (card.isRepository ? checkoutTitle(section) : ConsoleCheckoutTitle(title: section.title)),
-                isProminent: !card.isRepository,
+                    ?? (card.isRepository || section.isHelper
+                        ? checkoutTitle(section) : ConsoleCheckoutTitle(title: section.title)),
+                isProminent: !card.isRepository && !section.isHelper,
                 systemImage: ConsoleWorkspaceCardIcon.systemName(for: section.checkout))
             : nil
         return AgentCardView(
@@ -562,6 +564,8 @@ extension ConsoleView {
     }
 
     func checkoutTitle(_ section: ConsoleWorkspaceSection) -> ConsoleCheckoutTitle {
+        if section.isHelperGroup { return ConsoleCheckoutTitle(title: section.title) }
+        if section.isHelperRoot { return ConsoleCheckoutTitle(title: section.displayTitle) }
         let path = section.checkout?.checkoutPath
         return ConsoleCheckoutTitle(
             label: section.title,
@@ -571,11 +575,18 @@ extension ConsoleView {
     }
 
     func checkoutSummaries(_ card: ConsoleWorkspaceCard) -> [ConsoleCheckoutSummary] {
-        card.checkouts.map { section in
+        var summaries = (card.isRepository ? card.checkouts : []).map { section in
             ConsoleCheckoutSummary(
                 id: section.id, title: checkoutTitle(section), checkout: section.checkout,
                 agents: section.agents)
         }
+        if card.hasHelpers {
+            summaries.append(
+                ConsoleCheckoutSummary(
+                    id: card.helpersID, title: checkoutTitle(card.helperGroup), checkout: nil,
+                    agents: card.helperAgents, isHelpers: true))
+        }
+        return summaries
     }
 
     func toggleWorkspaceSection(_ id: ConsoleWorkspaceSection.ID) {
@@ -585,8 +596,11 @@ extension ConsoleView {
             return
         }
         guard leavingSection == nil else { return }
-        let opensWorktree = workspaceCards.lazy.flatMap(\.nested).first { $0.id == id }?.isCollapsed == true
-        guard !opensWorktree else {
+        let opensWorktree = workspaceCards.lazy
+            .flatMap { $0.nested + $0.helpers.flatMap(\.nested) }
+            .first { $0.id == id }?.isCollapsed == true
+        let opensHelpers = workspaceCards.first { $0.helpersID == id }?.areHelpersCollapsed == true
+        guard !opensWorktree, !opensHelpers else {
             fold(id)
             return
         }
@@ -618,8 +632,11 @@ extension ConsoleView {
         guard let section else { return false }
         return switch placed.row {
         case .header: false
-        case .summary, .checkout: section == card.id
-        case .agent(_, let agentSection, _): section == card.id || section == agentSection.id
+        case .summary: section == card.id
+        case .checkout(let checkout): section == card.id || (section == card.helpersID && checkout.isHelper)
+        case .agent(_, let agentSection, _):
+            section == card.id || section == agentSection.id
+                || (section == card.helpersID && agentSection.isHelper)
         }
     }
 

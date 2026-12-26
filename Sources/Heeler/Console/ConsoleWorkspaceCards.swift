@@ -164,6 +164,7 @@ struct ConsoleWorkspaceCardIcon: View {
     private var width = CardIconWidth()
 
     static let folder = "folder"
+    static let helpers = "arrow.turn.down.right"
 
     init(systemName: String) {
         self.systemName = systemName
@@ -224,6 +225,7 @@ struct ConsoleCheckoutSummary: Identifiable, Sendable {
     let title: ConsoleCheckoutTitle
     let checkout: RepositoryCheckout?
     let agents: [ConsoleAgent]
+    var isHelpers = false
 
     /// "iOS App, worktree, branch attach-polish, 2 Agents, 1 working, 1 done".
     var accessibilityText: String {
@@ -369,9 +371,15 @@ private struct ConsoleCheckoutSummaryLine: View {
     let summary: ConsoleCheckoutSummary
     @ScaledMetric(relativeTo: .caption2) private var iconWidth: CGFloat = 14
 
+    private var systemName: String {
+        summary.isHelpers
+            ? ConsoleWorkspaceCardIcon.helpers
+            : ConsoleWorkspaceCardIcon.systemName(for: summary.checkout)
+    }
+
     var body: some View {
         HStack(spacing: 7) {
-            Image(systemName: ConsoleWorkspaceCardIcon.systemName(for: summary.checkout))
+            Image(systemName: systemName)
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
                 .frame(width: iconWidth)
@@ -423,8 +431,7 @@ struct ConsoleCheckoutHeader: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text(verbatim: title.accessibilityLabel))
                 .accessibilityValue(section.accessibilityValue)
-                .accessibilityHint(
-                    section.isCollapsed ? "Expands this worktree." : "Collapses this worktree.")
+                .accessibilityHint(toggleHint)
                 .accessibilityAddTraits(.isHeader)
         } else {
             label
@@ -436,9 +443,22 @@ struct ConsoleCheckoutHeader: View {
         }
     }
 
+    private var toggleHint: String {
+        switch (section.isHelperGroup, section.isCollapsed) {
+        case (true, true): String(localized: "Expands the helpers.")
+        case (true, false): String(localized: "Collapses the helpers.")
+        case (false, true): String(localized: "Expands this worktree.")
+        case (false, false): String(localized: "Collapses this worktree.")
+        }
+    }
+
     private var label: some View {
         HStack(alignment: .firstTextBaseline, spacing: iconColumn.spacing) {
-            ConsoleWorkspaceCardIcon(checkout: section.checkout)
+            if section.isHelperGroup {
+                ConsoleWorkspaceCardIcon(systemName: ConsoleWorkspaceCardIcon.helpers)
+            } else {
+                ConsoleWorkspaceCardIcon(checkout: section.checkout)
+            }
             ConsoleCheckoutTitleText(title: title, font: .subheadline.weight(.semibold), isQuiet: true)
             Spacer(minLength: 8)
             if section.isCollapsed {

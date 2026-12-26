@@ -54,7 +54,7 @@ package struct ConsoleWorkspaceSection: Identifiable, Equatable, Sendable {
     package let title: String
     package let hostName: String
     package let agents: [ConsoleAgent]
-    package let isCollapsed: Bool
+    package var isCollapsed: Bool
     /// The main-checkout section this linked-worktree section nests under;
     /// nil for a top-level section.
     package var parentID: ID?
@@ -64,8 +64,20 @@ package struct ConsoleWorkspaceSection: Identifiable, Equatable, Sendable {
     package var pathText: String?
     package var isPinned: Bool
     package var usesRepositoryPinKey: Bool
+    package var leadID: ID?
+    package var helpersCollapsed = false
 
     package var isNested: Bool { parentID != nil }
+    package var isHelper: Bool { leadID != nil }
+    package var isHelperRoot: Bool { leadID != nil && parentID == nil }
+    package var isHelperGroup: Bool {
+        guard let parentID else { return false }
+        return id.hostID == parentID.hostID
+            && id.workspaceID == parentID.workspaceID + ConsoleWorkspaceCard.helpersSuffix
+    }
+    package var displayTitle: String {
+        isHelperRoot ? WorkspaceHelperGrouping.displayTitle(of: title) : title
+    }
     package var statusCounts: ConsoleHostAgentStatusCounts { .init(agents: agents) }
     package var accessibilityValue: String {
         let count = agents.count == 1 ? String(localized: "1 Agent") : String(localized: "\(agents.count) Agents")
@@ -160,10 +172,24 @@ package struct ConsoleWorkspaceCard: Identifiable, Equatable, Sendable {
         }
     }
 
+    package static let helpersSuffix = "#helpers"
+
     package let primary: ConsoleWorkspaceSection
     package let nested: [ConsoleWorkspaceSection]
+    package let helpers: [ConsoleWorkspaceCard]
 
     package var id: ConsoleWorkspaceSection.ID { primary.id }
+    package var hasHelpers: Bool { !helpers.isEmpty }
+    package var helpersID: ConsoleWorkspaceSection.ID {
+        .init(hostID: primary.id.hostID, workspaceID: primary.id.workspaceID + Self.helpersSuffix)
+    }
+    package var areHelpersCollapsed: Bool { primary.helpersCollapsed }
+    package var helperAgents: [ConsoleAgent] { helpers.flatMap(\.agents) }
+    package var helperGroup: ConsoleWorkspaceSection {
+        ConsoleWorkspaceSection(
+            id: helpersID, title: String(localized: "Helpers"), hostName: primary.hostName,
+            agents: helperAgents, isCollapsed: areHelpersCollapsed, parentID: primary.id)
+    }
     package var isRepository: Bool { !nested.isEmpty }
     package var isCollapsed: Bool { primary.isCollapsed }
     package var isPinned: Bool { primary.isPinned }
@@ -206,11 +232,12 @@ package struct ConsoleWorkspaceCard: Identifiable, Equatable, Sendable {
     /// The checkouts that have Agents to list, the main checkout first. A
     /// search can keep a main checkout none of whose Agents match.
     package var checkouts: [ConsoleWorkspaceSection] { ([primary] + nested).filter { !$0.agents.isEmpty } }
-    package var agents: [ConsoleAgent] { primary.agents + nested.flatMap(\.agents) }
+    package var agents: [ConsoleAgent] { primary.agents + nested.flatMap(\.agents) + helperAgents }
     /// Whether a collapsed card has anything to say under its header: who
     /// needs the user and, for a repository, its checkouts.
     package var hasSummary: Bool {
         !ConsoleHostAgentStatusCounts(agents: agents).items.isEmpty || (isRepository && !checkouts.isEmpty)
+            || hasHelpers
     }
 
     package var rows: [Placed] {
@@ -218,6 +245,24 @@ package struct ConsoleWorkspaceCard: Identifiable, Equatable, Sendable {
         func list(_ section: ConsoleWorkspaceSection) {
             for agent in section.agents {
                 items.append((.agent(agent, of: section, standsAlone: false), .none))
+            }
+        }
+        func listHelpers() {
+            guard hasHelpers else { return }
+            items.append((.checkout(helperGroup), .full))
+            guard !areHelpersCollapsed else { return }
+            var isFirst = true
+            for helper in helpers {
+                for checkout in helper.checkouts {
+                    let rule: Rule = isFirst ? .none : .full
+                    isFirst = false
+                    if checkout.agents.count == 1 {
+                        items.append((.agent(checkout.agents[0], of: checkout, standsAlone: true), rule))
+                    } else {
+                        items.append((.checkout(checkout), rule))
+                        if !(checkout.isNested && checkout.isCollapsed) { list(checkout) }
+                    }
+                }
             }
         }
         if isRepository {
@@ -235,13 +280,15 @@ package struct ConsoleWorkspaceCard: Identifiable, Equatable, Sendable {
                         if !(checkout.isNested && checkout.isCollapsed) { list(checkout) }
                     }
                 }
+                listHelpers()
             }
-        } else if primary.agents.count == 1 && !primary.isPinned {
+        } else if primary.agents.count == 1 && !primary.isPinned && !hasHelpers {
             items.append((.agent(primary.agents[0], of: primary, standsAlone: true), .none))
         } else {
             items.append((.header, .none))
             if !isCollapsed {
                 list(primary)
+                listHelpers()
             } else if hasSummary {
                 items.append((.summary, .none))
             }
@@ -282,13 +329,34 @@ package struct ConsoleWorkspaceCard: Identifiable, Equatable, Sendable {
     package static func cards(_ sections: [ConsoleWorkspaceSection]) -> [Self] {
         var cards: [Self] = []
         for section in sections {
-            if let parentID = section.parentID,
-                let index = cards.lastIndex(where: { $0.id == parentID })
+            if let parentID = section.parentID {
+                if let index = cards.lastIndex(where: { $0.id == parentID }) {
+                    let card = cards[index]
+                    cards[index] = Self(
+                        primary: card.primary, nested: card.nested + [section], helpers: card.helpers)
+                    continue
+                }
+                if let index = cards.lastIndex(where: { card in card.helpers.contains { $0.id == parentID } }),
+                    let helperIndex = cards[index].helpers.firstIndex(where: { $0.id == parentID })
+                {
+                    let card = cards[index]
+                    var helpers = card.helpers
+                    helpers[helperIndex] = Self(
+                        primary: helpers[helperIndex].primary,
+                        nested: helpers[helperIndex].nested + [section])
+                    cards[index] = Self(primary: card.primary, nested: card.nested, helpers: helpers)
+                    continue
+                }
+            } else if let leadID = section.leadID,
+                let index = cards.lastIndex(where: { $0.id == leadID })
             {
-                cards[index] = Self(primary: cards[index].primary, nested: cards[index].nested + [section])
-            } else {
-                cards.append(Self(primary: section, nested: []))
+                let card = cards[index]
+                cards[index] = Self(
+                    primary: card.primary, nested: card.nested,
+                    helpers: card.helpers + [Self(primary: section, nested: [])])
+                continue
             }
+            cards.append(Self(primary: section, nested: []))
         }
         return cards
     }
@@ -310,10 +378,12 @@ package struct ConsoleWorkspaceCard: Identifiable, Equatable, Sendable {
 
     package init(
         primary: ConsoleWorkspaceSection,
-        nested: [ConsoleWorkspaceSection]
+        nested: [ConsoleWorkspaceSection],
+        helpers: [ConsoleWorkspaceCard] = []
     ) {
         self.primary = primary
         self.nested = nested
+        self.helpers = helpers
     }
 }
 
@@ -1198,9 +1268,83 @@ package final class ConsoleListPresentationStore {
                         trees[index][0].usesRepositoryPinKey = true
                     }
                 }
+                var helperLeads = WorkspaceHelperGrouping.leads(in: openSorted)
+                var helperOrder = Dictionary(
+                    openSorted.map { ($0.id, $0.order) }, uniquingKeysWith: { first, _ in first })
+                if openSorted.isEmpty {
+                    for agent in everyAgent {
+                        helperLeads[agent.agent.workspaceID] = agent.savedHelperLead
+                        helperOrder[agent.agent.workspaceID] = agent.savedWorkspaceOrder
+                    }
+                }
+                var leadOfTop: [String: String] = [:]
+                for tree in trees {
+                    guard let primary = tree.first, parentOf[primary.id.workspaceID] == nil,
+                        let lead = helperLeads[primary.id.workspaceID]
+                    else { continue }
+                    let top = primary.id.workspaceID
+                    if let workspacePins,
+                        workspacePins.pinRank(
+                            hostID: primary.id.hostID,
+                            workspaceKeys: ConsoleWorkspaceCard.pinKeys(
+                                primary: primary, nested: tree.dropFirst())) != nil
+                    {
+                        continue
+                    }
+                    let leadTop = parentOf[lead] ?? lead
+                    if leadTop != top { leadOfTop[top] = leadTop }
+                }
+                var groupOfTop: [String: String] = [:]
+                if !leadOfTop.isEmpty {
+                    let arranged = WorkspaceHelperGrouping.arrange(
+                        trees.compactMap { $0.first?.id.workspaceID }, leadOf: leadOfTop,
+                        herdrOrder: helperOrder)
+                    let treeByTop = Dictionary(
+                        trees.compactMap { tree in tree.first.map { ($0.id.workspaceID, tree) } },
+                        uniquingKeysWith: { first, _ in first })
+                    trees = arranged.compactMap { treeByTop[$0.id] }
+                    groupOfTop = Dictionary(arranged.map { ($0.id, $0.group) }, uniquingKeysWith: { first, _ in first })
+                    var merged: [[ConsoleWorkspaceSection]] = []
+                    var indexOfTop: [String: Int] = [:]
+                    for tree in trees {
+                        guard let top = tree.first?.id.workspaceID else {
+                            merged.append(tree)
+                            continue
+                        }
+                        if let lead = leadOfTop[top], leadOfTop[lead] == nil, let index = indexOfTop[lead] {
+                            let leadID = merged[index][0].id
+                            merged[index].append(
+                                contentsOf: tree.map { section -> ConsoleWorkspaceSection in
+                                    var helper = section
+                                    helper.leadID = leadID
+                                    if helper.parentID == nil { helper.isCollapsed = false }
+                                    return helper
+                                })
+                        } else {
+                            indexOfTop[top] = merged.count
+                            merged.append(tree)
+                        }
+                    }
+                    for index in merged.indices where merged[index].contains(where: \.isHelper) {
+                        let groupID = ConsoleWorkspaceSection.ID(
+                            hostID: host.id,
+                            workspaceID: merged[index][0].id.workspaceID + ConsoleWorkspaceCard.helpersSuffix)
+                        merged[index][0].helpersCollapsed = !isSearching && collapsedIDs.contains(groupID)
+                    }
+                    trees = merged
+                }
+                func rank(of tree: [ConsoleWorkspaceSection]) -> Int {
+                    tree.lazy.flatMap(\.agents).compactMap { agentPositions[$0.id] }.min() ?? Int.max
+                }
+                var groupRank: [String: Int] = [:]
+                for tree in trees {
+                    guard let top = tree.first?.id.workspaceID, let group = groupOfTop[top] else { continue }
+                    groupRank[group] = min(groupRank[group] ?? Int.max, rank(of: tree))
+                }
                 return trees.enumerated().map { treeOffset, tree in
-                    let rank = tree.lazy.flatMap(\.agents).compactMap { agentPositions[$0.id] }.min() ?? Int.max
-                    return (rank, serverOffset, treeOffset, tree)
+                    let top = tree.first?.id.workspaceID
+                    let treeRank = top.flatMap { groupOfTop[$0] }.flatMap { groupRank[$0] } ?? rank(of: tree)
+                    return (treeRank, serverOffset, treeOffset, tree)
                 }
             }
             if group.servers.count <= 1 {
@@ -1226,7 +1370,7 @@ package final class ConsoleListPresentationStore {
                         workspacePins.pinRank(
                             hostID: primary.id.hostID,
                             workspaceKeys: ConsoleWorkspaceCard.pinKeys(
-                                primary: primary, nested: updatedTree.dropFirst()))
+                                primary: primary, nested: updatedTree.dropFirst().filter { !$0.isHelper }))
                     } else {
                         nil
                     }
