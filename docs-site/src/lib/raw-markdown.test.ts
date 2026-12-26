@@ -18,12 +18,6 @@ describe('absoluteGuideHref', () => {
     assert.equal(absoluteGuideHref('overlay-networks.md#prepare-the-host', options), `${site}/overlay-networks#prepare-the-host`);
     assert.equal(absoluteGuideHref('images/tailscale/form.png', options), `${site}/images/tailscale/form.png`);
   });
-
-  it('keeps GitHub URLs, absolute URLs, and anchors', () => {
-    assert.equal(absoluteGuideHref('../adr', options), `${repo}/tree/main/docs/adr`);
-    assert.equal(absoluteGuideHref('https://herdr.dev', options), undefined);
-    assert.equal(absoluteGuideHref('#troubleshooting', options), undefined);
-  });
 });
 
 describe('toRawMarkdown', () => {

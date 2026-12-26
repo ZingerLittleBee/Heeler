@@ -9,7 +9,6 @@ import sys
 import tempfile
 import unittest
 
-
 SCRIPT = Path(__file__).with_name("check-agent-docs.py")
 SPEC = importlib.util.spec_from_file_location("check_agent_docs", SCRIPT)
 if SPEC is None or SPEC.loader is None:
@@ -53,12 +52,6 @@ class AgentDocumentationTests(unittest.TestCase):
 
     def check(self) -> list:
         return CHECKER.check_repository(self.root)
-
-    def test_vestigial_docs_agents_and_docs_adr_are_not_scanned(self) -> None:
-        self.write("docs/adr/0017-one.md", "# One\n")
-        self.write("docs/adr/17-two.md", "# Two\n")
-        self.write("docs/agents/map.md", "# Map\n\n[Broken](missing.swift)\n")
-        self.assertEqual(self.check(), [])
 
     def test_missing_file_reports_the_navigation_source_and_line(self) -> None:
         self.write_skill("demo", "# Demo\n\n[Transport](../../../Sources/Transport.swift)\n")

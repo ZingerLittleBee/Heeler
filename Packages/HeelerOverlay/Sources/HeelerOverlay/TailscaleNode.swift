@@ -28,7 +28,7 @@ actor TailscaleNode: OverlayNode {
     private var lifecycleEpoch: UInt64 = 0
     /// Starts in progress; a cancelled one closes the server only when it
     /// was the last.
-    private var startWaiters = 0
+    private(set) var startWaiters = 0
     /// Whether the current server has been online, so it may carry streams.
     private var cameOnline = false
     private var isSuspended = false

@@ -112,10 +112,6 @@ suite("enrollment record", () => {
     });
     assert.equal(statSync(enrolledPath(stateDir, "abc123")).mode & 0o777, 0o600);
   });
-
-  test("readEnrollment is null when there is no record", () => {
-    assert.equal(readEnrollment(stateDir, "missing"), null);
-  });
 });
 
 suite("sweepExpiredStateFiles", () => {

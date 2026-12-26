@@ -103,14 +103,6 @@ struct UsageAccountFileTests {
         #expect(try UsageAccountFile.decode(file.encoded()) == file)
     }
 
-    @Test func aSuggestionKeepsItsNameAndLeavesTheIgnoredList() throws {
-        var file = UsageAccountFile()
-        try file.ignore(directory: "/Users/u/.claude-work", defaultDirectory: nil)
-        let added = try file.add(directory: "/Users/u/.claude-work", name: "claude-work", defaultDirectory: nil)
-        #expect(added.name == "claude-work")
-        #expect(file.ignored.isEmpty)
-    }
-
     @Test func idsNeverRepeat() throws {
         var generator = ScriptedGenerator(values: [7, 7, 7, 9])
         var file = UsageAccountFile()

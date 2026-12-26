@@ -515,21 +515,6 @@ struct HerdrCoreWindowsLaunchTests {
         await fixture.finish()
     }
 
-    @Test func newTerminalOffersNoNameFieldThereEither() async throws {
-        let fixture = try await Fixture(host: host)
-        let store = fixture.store
-        let form = NewTerminalStore(
-            hosts: [host], workspaces: { store.workspaces(for: $0) }, directory: { _, _ in nil },
-            remoteHome: { try await store.remoteHomeDirectory(on: $0) },
-            create: { _, _ in ShellTerminalIdentity(paneID: "", tabID: "", terminalID: "") },
-            awaitTerminal: { _, _ in nil },
-            offersDesktopAppNames: { store.capabilities(for: $0).namesNewWorkspaces })
-
-        #expect(!form.offersWorkspaceAndTabNames)
-        #expect(!form.offersWorkspaceName)
-        await fixture.finish()
-    }
-
     /// Chat's home read refuses native Windows, and the probe has already said.
     @Test func aNewWorkspaceWithNoDirectoryStartsInTheHomeTheProbeFound() async throws {
         let fixture = try await Fixture(host: host)

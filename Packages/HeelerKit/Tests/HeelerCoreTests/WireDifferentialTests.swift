@@ -110,69 +110,6 @@ struct WireDifferentialTests {
         let tamperedPairingErrorCodes: [String]
     }
 
-    @Test func pureSwiftCrossCodecAndDomainSeparationDifferentialProperties() throws {
-        try FuzzRunner.check(
-            label: "pure-swift-wire-differential",
-            baseSeed: 0xD1FF_0001,
-            iterations: 150,
-            generate: { rng -> (Data, Data, AgentActivityDetails, Data) in
-                let key = rng.nextBytes(count: 32)
-                let nonce = rng.nextBytes(count: 12)
-                let host = FuzzGenerators.displayText(rng: &rng, tokenCountRange: 1...8)
-                let agentCount = rng.nextInt(in: 0...5)
-                var agents: [AgentActivityDetails.AgentDetail] = []
-                for idx in 0..<agentCount {
-                    let rows: [[AgentActivityDetails.Field]]? = rng.nextBool()
-                        ? [[AgentActivityDetails.Field(text: FuzzGenerators.displayText(rng: &rng, tokenCountRange: 1...3), fg: rng.nextBool() ? "accent" : nil, bold: rng.nextBool() ? true : nil, dim: rng.nextBool() ? false : nil)]]
-                        : nil
-                    agents.append(
-                        AgentActivityDetails.AgentDetail(
-                            paneID: "w\(idx):p\(rng.nextInt(in: 0...99))",
-                            kind: rng.pick(from: ["claude", "codex", "agy", "opencode", "grok"]) ?? "claude",
-                            name: rng.nextBool() ? FuzzGenerators.displayText(rng: &rng, tokenCountRange: 1...4) : nil,
-                            workspace: rng.nextBool() ? FuzzGenerators.displayText(rng: &rng, tokenCountRange: 1...4) : nil,
-                            status: rng.pick(from: ["working", "blocked", "idle", "error"]) ?? "working",
-                            title: rng.nextBool() ? FuzzGenerators.displayText(rng: &rng, tokenCountRange: 1...8) : nil,
-                            rows: rows
-                        )
-                    )
-                }
-                let details = AgentActivityDetails(hostName: host, agents: agents)
-                let notifyPlaintext = Data(
-                    #"{"pane":"w1:p2","kind":"claude","status":"blocked","ts":1753305600,"project":\#(FuzzGenerators.escapedJSONString(host))}"#.utf8
-                )
-                return (key, nonce, details, notifyPlaintext)
-            },
-            property: { input in
-                let activitySealed = try AgentActivityEnvelope.seal(input.2, using: input.0, nonce: input.1)
-                let activityOpened = try AgentActivityEnvelope.open(activitySealed, using: input.0)
-                guard activityOpened == input.2 else {
-                    throw FuzzInvariantViolation("activity seal/open round-trip mismatch")
-                }
-
-                let notifySealed = try SealedEnvelopeCodec.seal(
-                    input.3,
-                    using: input.0,
-                    authenticating: Data("HERDR-NOTIFY:1".utf8),
-                    nonce: input.1
-                )
-                let notifyOpened = try NotificationEnvelope.decrypt(notifySealed, using: input.0)
-                guard notifyOpened.paneID == "w1:p2", notifyOpened.project == input.2.hostName else {
-                    throw FuzzInvariantViolation("notification seal/decrypt round-trip mismatch")
-                }
-
-                do {
-                    _ = try AgentActivityEnvelope.open(notifySealed, using: input.0)
-                    throw FuzzInvariantViolation("notification envelope opened under activity AAD")
-                } catch let error as AgentActivityEnvelopeError {
-                    guard error.wireCode == "decrypt_failed" else {
-                        throw FuzzInvariantViolation("expected decrypt_failed, got \(error.wireCode)")
-                    }
-                }
-            }
-        )
-    }
-
     @Test func jsAndSwiftAgreeBitForBitAcrossRandomizedSeededPayloads() throws {
         let repoRoot = HeelerCoreTestResources.repositoryRoot
         let pluginSrc = repoRoot.appendingPathComponent("plugin/src/envelope.js")

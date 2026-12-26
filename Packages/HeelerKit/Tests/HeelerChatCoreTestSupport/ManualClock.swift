@@ -101,7 +101,7 @@ package final class ManualClock: @unchecked Sendable {
     /// Returns once a sleep of exactly `duration` from now is parked, when others
     /// may be parked beside it.
     package func untilParked(for duration: Duration) async {
-        while !isParked(for: duration) {
+        while !isParked(for: duration), !Task.isCancelled {
             await Task.yield()
         }
     }
@@ -131,9 +131,21 @@ package final class ManualClock: @unchecked Sendable {
     /// Returns once at least `count` sleeps are parked, so a test can advance
     /// time knowing the deadline it means to pass is armed.
     package func untilParked(_ count: Int) async {
+        await withTaskCancellationHandler {
+            await reach(count)
+        } onCancel: {
+            let watchers = lock.withLock {
+                defer { parkWatchers = [] }
+                return parkWatchers
+            }
+            for watcher in watchers { watcher.continuation.resume() }
+        }
+    }
+
+    private func reach(_ count: Int) async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             let met = lock.withLock { () -> Bool in
-                if parked.count >= count { return true }
+                if parked.count >= count || Task.isCancelled { return true }
                 parkWatchers.append(ParkWatcher(count: count, continuation: continuation))
                 return false
             }

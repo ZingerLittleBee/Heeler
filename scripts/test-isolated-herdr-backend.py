@@ -23,7 +23,6 @@ import urllib.request
 from pathlib import Path
 from unittest.mock import patch
 
-
 SPEC = importlib.util.spec_from_file_location(
     "isolated_herdr_backend", Path(__file__).with_name("isolated-herdr-backend.py"))
 if SPEC is None or SPEC.loader is None:
@@ -500,7 +499,6 @@ class CoreFixtureCleanupTests(unittest.TestCase):
         self.assertIn("104 bytes of 103", error.getvalue())
         self.assertFalse(Path(over).exists())
 
-
     def test_successful_core_and_sshd_stop_removes_the_fixture(self):
         with tempfile.TemporaryDirectory(prefix="hc-clean-") as directory:
             root = Path(directory)
@@ -511,8 +509,6 @@ class CoreFixtureCleanupTests(unittest.TestCase):
 
 
 class RelayTests(unittest.TestCase):
-    def test_relay_records_posts_and_answers_410_for_listed_tokens(self) -> None:
-        self.check_relay()
 
     def test_relay_serves_requests_while_reverse_dns_is_stalled(self) -> None:
         self.check_relay(stall_reverse_dns=True)

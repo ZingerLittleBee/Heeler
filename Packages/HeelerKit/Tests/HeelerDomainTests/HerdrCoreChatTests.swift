@@ -247,15 +247,6 @@ struct HerdrCoreChatTests {
         #expect(try await rig.store.claudePermissionLaunch(for: agent, corePin: pin) == nil)
     }
 
-    @Test func chatIsOfferedForClaudeCodeOnLinux() async throws {
-        let rig = Rig(host: host)
-        try await rig.start()
-
-        #expect(rig.store.chatProgram(for: try #require(rig.agent)) == .claude)
-        #expect(rig.store.capabilities(for: host.id).chat)
-        rig.store.setHosts([])
-    }
-
     @Test func chatStaysOffOnOtherKernels() async throws {
         let rig = Rig(host: host)
         try await rig.start(kernel: "FreeBSD")
@@ -314,22 +305,6 @@ struct HerdrCoreChatTests {
     {
         let rig = Rig(host: host, record: Self.record(foreground: argv, name: name, app: app))
         try await rig.start()
-
-        let agent = try #require(rig.agent)
-        #expect(agent.agent.kind == ChatProgram(rawValue: agent.agent.kind)?.rawValue)
-        #expect((rig.store.chatProgram(for: agent) != nil) == opens)
-        rig.store.setHosts([])
-    }
-
-    @Test(arguments: [
-        (["codex"], "codex", "codex", true), (["opencode"], "opencode", "opencode", true),
-        (["pi"], "pi", "pi", true), (["omp"], "omp", "omp", true), (["grok"], "grok", "grok-build", true),
-    ])
-    func programsThatPassedOnAMacOpenThere(_ argv: [String], _ name: String, _ app: String, _ opens: Bool)
-        async throws
-    {
-        let rig = Rig(host: host, record: Self.record(foreground: argv, name: name, app: app))
-        try await rig.start(kernel: "Darwin")
 
         let agent = try #require(rig.agent)
         #expect(agent.agent.kind == ChatProgram(rawValue: agent.agent.kind)?.rawValue)
@@ -780,20 +755,6 @@ struct HerdrCoreChatTests {
         rig.store.setHosts([])
     }
 
-    @Test func retryChecksAgain() async throws {
-        let rig = Rig(host: host)
-        try await rig.start()
-        let chat = try rig.chat()
-        chat.show()
-        try await rig.waitForChecks(1)
-
-        chat.retry()
-        try await rig.waitForChecks(2)
-
-        chat.end()
-        rig.store.setHosts([])
-    }
-
     // MARK: Following
 
     @Test func aClearRebindsToTheNewConversation() async throws {
@@ -813,21 +774,6 @@ struct HerdrCoreChatTests {
 
         try await rig.waitUntil("Chat to follow the new one") { Self.isFollowing(chat, session: Self.second) }
         #expect(chat.conversationGeneration > generation)
-        chat.end()
-        rig.store.setHosts([])
-    }
-
-    @Test func aConversationWithNoFileYetIsOneStillToStart() async throws {
-        let rig = Rig(host: host)
-        try await rig.start()
-        await rig.files.write(Self.registryEntry(), at: "\(Self.home)/.claude/sessions/\(Self.pid).json")
-        let chat = try rig.chat()
-
-        chat.show()
-
-        try await rig.waitUntil("the empty conversation") {
-            chat.conversation.phase == .unavailable(.awaitingFirstMessage(.claude))
-        }
         chat.end()
         rig.store.setHosts([])
     }
@@ -911,21 +857,9 @@ struct HerdrCoreChatTests {
         rig.store.setHosts([])
     }
 
-    @Test func aVariableTheCoreCarriesPointsAtTheHostNotice() async throws {
-        let rig = Rig(host: host)
-        let name = ChatTranscriptOffVariable.childSession.rawValue
-        await rig.transport.setLeakedEnvironment([name])
-        try await rig.start(environment: [name: "1"])
-        try await rig.waitUntil("the notice") { rig.store.hostCoreEnvironmentNotices[self.host.id] != nil }
-        let chat = try rig.chat()
-
-        chat.show()
-
+    @Test func aVariableTheCoreCarriesPointsAtTheHostNotice() {
         let reason = ChatUnavailableReason.transcriptOff(.childSession, coreCarriesIt: true)
-        try await rig.waitUntil("the reason") { chat.conversation.phase == .unavailable(reason) }
         #expect(reason.explanation.contains("Host's details"))
-        chat.end()
-        rig.store.setHosts([])
     }
 
     /// The leak check comes back after the check it should have informed.

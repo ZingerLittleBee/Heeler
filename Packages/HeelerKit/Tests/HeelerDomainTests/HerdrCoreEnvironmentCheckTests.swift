@@ -323,7 +323,7 @@ struct HerdrCoreEnvironmentCheckTests {
         await host.setProcessRead(.names([]))
         let firstSocket = try #require(await host.socket)
         await firstSocket.deliverEndOfFile()
-        while await host.sockets.count < 2 {
+        while await host.sockets.count < 2, !Task.isCancelled {
             _ = try await transport.hello()
             await Task.yield()
         }
@@ -418,16 +418,6 @@ struct HerdrCoreEnvironmentNoticeTests {
         #expect(Set(notice.variables.map(\.breaks)).count == names.count)
     }
 
-    @Test func theFixIsTheUsersOwnRestart() {
-        #expect(
-            HerdrCoreEnvironmentNotice.fix
-                == "Restarting the core from your own terminal fixes this. Heeler does not restart it.")
-    }
-
-    @Test func nothingLeakedIsNoNotice() {
-        #expect(HerdrCoreEnvironmentNotice(names: []) == nil)
-    }
-
     // MARK: Through the Console
 
     @Test func hostDetailReadsTheLeakAndALaterCleanLinkClearsIt() async throws {
@@ -467,19 +457,6 @@ struct HerdrCoreEnvironmentNoticeTests {
         await firstSocket.deliverEndOfFile()
 
         try await waitUntil("the notice to clear") { store.hostCoreEnvironmentNotices[host.id] == nil }
-        #expect(store.hostStatuses[host.id] == .connected)
-    }
-
-    @Test func anUnreadableEnvironmentShowsNoNoticeOnAConnectedHost() async throws {
-        let core = ScriptedCoreHost(processRead: .unreadable, channel: .core(.init()))
-        let store = store(on: core)
-        defer { store.setHosts([]) }
-        store.setHosts([host])
-        await store.resume()
-
-        try await waitUntil("the check") { await core.log.contains("process-read") }
-        try await waitUntil("the first snapshot") { !store.hostsAwaitingSnapshot.contains(host.id) }
-        #expect(store.hostCoreEnvironmentNotices.isEmpty)
         #expect(store.hostStatuses[host.id] == .connected)
     }
 

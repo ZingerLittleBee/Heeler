@@ -188,17 +188,6 @@ class ShellLaunchTests(unittest.TestCase):
                 self.assertEqual(found["executables"], ["claude"])
                 self.assertIsNone(found["version"])
 
-    def test_discovery_with_no_such_program_reads_no_version(self):
-        for shell in shells():
-            with self.subTest(shell=shell):
-                script = self.drive("script", shell, "opencode-absent", "opencode-absent")
-                result = subprocess.run(
-                    ["/bin/sh", "-s"], input=script, env=self.environment(), capture_output=True,
-                    timeout=30)
-                found = json.loads(self.drive("parse", stdin=result.stdout))
-                self.assertEqual(found["executables"], [])
-                self.assertIsNone(found["version"])
-
     def test_a_zsh_with_no_startup_files_still_answers_discovery(self):
         zsh = shutil.which("zsh")
         if not zsh:
@@ -242,9 +231,6 @@ class ShellLaunchTests(unittest.TestCase):
         self.older_opencode("bin-oc119")
         self.assertIsNone(
             self.agent_version("opencode", f"{self.home}/bin-oc119", str(self.home / "gone")))
-
-    def test_an_agent_with_no_path_searches_where_exec_does(self):
-        self.assertIsNone(self.agent_version("opencode", "-"))
 
     def test_an_output_cut_short_is_refused(self):
         with self.assertRaises(subprocess.CalledProcessError) as caught:

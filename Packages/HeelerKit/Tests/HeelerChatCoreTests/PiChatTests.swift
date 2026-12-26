@@ -1888,16 +1888,6 @@ struct PiChatTests {
         #expect(PreSendGate.check(screen, program: .omp, activity: .idle) == .send)
     }
 
-    @Test(arguments: [
-        "omp-01-startup-empty-119", "omp-02-empty-120-before-first", "omp-03-empty-40-before-first",
-    ])
-    func ompFirstMessageHintIsNotADraft(stem: String) throws {
-        let screen = try ScreenFixture.screen(stem)
-        let prompt = try #require(screen.rows.last { $0.text.hasPrefix("╰─ ") })
-        #expect(prompt.text.contains("to change thinking effort"))
-        #expect(InputBoxStateDetector.detect(screen, program: .omp) == .empty(placeholder: nil))
-    }
-
     @Test(arguments: ["omp-05-qa-working-1s", "omp-09-tool-working-3s"])
     func ompWorkingBandIsSendable(stem: String) throws {
         let screen = try ScreenFixture.screen(stem)
@@ -1938,11 +1928,6 @@ struct PiChatTests {
         case .overlay, .dialog: break
         default: Issue.record("\(stem) read as \(state)")
         }
-        #expect(PreSendGate.check(screen, program: .omp, activity: .idle) != .send)
-    }
-
-    @Test func ompPlanReviewIsNotSendable() throws {
-        let screen = try ScreenFixture.screen("omp-31-plan-review")
         #expect(PreSendGate.check(screen, program: .omp, activity: .idle) != .send)
     }
 

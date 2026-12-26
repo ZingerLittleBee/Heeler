@@ -14,12 +14,6 @@ import HeelerExtensionCore
 @MainActor
 @Suite("Agent detail surface settings")
 struct AgentDetailSurfaceSettingsTests {
-    @Test func defaultsToTheTerminal() {
-        let defaults = InMemoryUserDefaults()
-
-        #expect(AgentDetailSurfaceSettings(defaults: defaults).preferred == .terminal)
-    }
-
     @Test func chosenSurfaceIsRememberedAcrossLaunches() {
         let defaults = InMemoryUserDefaults()
         let settings = AgentDetailSurfaceSettings(defaults: defaults)

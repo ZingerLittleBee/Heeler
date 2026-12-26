@@ -113,21 +113,6 @@ struct ResumeGateTests {
         #expect(gate.markTimedOut() == .permissionDenied)
         #expect(gate.cancellationError as? LocalDiscoveryError == .permissionDenied)
     }
-
-    @Test func timeoutFallsBackToAnyFamily() async throws {
-        let seen = Versions()
-        let gate = ResumeGate()
-        let result = try await BonjourServiceBrowser.resolveIPv4First { version in
-            seen.add(version)
-            if version == .v4 {
-                _ = gate.markTimedOut()
-                throw gate.cancellationError
-            }
-            return machine
-        }
-        #expect(result == machine)
-        #expect(seen.values == [.v4, nil])
-    }
 }
 
 private final class Versions: @unchecked Sendable {

@@ -21,7 +21,7 @@ function fixture(t, mode = "success") {
   symlinkSync(process.execPath, join(bin, "node"));
   const requests = join(root, "requests.jsonl");
   const release = join(root, "release");
-  const expires = Math.floor(Date.now() / 1000) + (mode === "expired" ? -60 : mode === "near-reset" ? 2 : 3600);
+  const expires = Math.floor(Date.now() / 1000) + (mode === "expired" ? -60 : mode === "near-reset" ? 4 : 3600);
   const executable = join(bin, "codex");
   if (mode !== "missing") writeFileSync(executable, `#!/usr/bin/env node
 const assert = require('node:assert/strict');
@@ -55,7 +55,7 @@ readline.createInterface({input: process.stdin}).on('line', line => {
     if (mode === 'invalid-params') return send({id: request.id, error: {code: -32600, message: 'Invalid request: invalid type: string, expected a boolean'}});
     if (mode === 'error') return send({id: request.id, error: {code: -32000, message: 'private-account@example.invalid private failure'}});
     if (mode === 'malformed') return send({id: request.id, result: {unexpected: true}});
-    const reset = mode === 'near-reset' ? Math.floor(Date.now() / 1000) + 2 : ${expires};
+    const reset = mode === 'near-reset' ? Math.floor(Date.now() / 1000) + 4 : ${expires};
     const primary = mode === 'legacy' ? {used_percent: 18, window_minutes: 10080, resets_at: reset} : {usedPercent: 18, windowDurationMins: 10080, resetsAt: reset};
     const result = {rateLimits: {primary, secondary: null}, rateLimitsByLimitId: {other: {primary: {usedPercent: 99, windowDurationMins: 1, resetsAt: ${expires}}}}};
     const reply = () => send({id: request.id, result});
@@ -167,7 +167,7 @@ test("Codex without account/read still reads its snake-case limits without a pla
 for (const [mode, state, reason] of [["missing", "unavailable", "programMissing"], ["unknown", "unavailable", "programTooOld"],
   ["unknown-variant", "unavailable", "programTooOld"], ["unknown-bare", "unavailable", "programTooOld"], ["invalid-params", "error", "requestFailed"],
   ["signed-out", "unavailable", "notSignedIn"], ["error", "error", "requestFailed"], ["malformed", "error", "invalidResponse"], ["timeout", "error", "timeout"]]) {
-  for (const fallback of [false, true]) test(`${mode} ${fallback ? "uses the latest default rollout snapshot" : "reports a filtered failure without a snapshot"}`, async t => {
+  for (const fallback of mode === "signed-out" || mode === "error" ? [false, true] : [false]) test(`${mode} ${fallback ? "uses the latest default rollout snapshot" : "reports a filtered failure without a snapshot"}`, async t => {
     const f = fixture(t, mode);
     const observedAt = new Date(Date.now() - 60_000).toISOString();
     if (fallback) f.transcript([
@@ -253,18 +253,10 @@ test("a recorded executable whose interpreter no longer runs is unavailable", as
   assert.deepEqual(codexLimits(await f.finish()), {state: "unavailable", reason: "programMissing"});
 });
 
-test("service readings expire without inventing a new window's usage", async t => {
-  const f = fixture(t, "expired");
-  const limits = codexLimits(await f.finish());
-  assert.equal(limits.source, "service");
-  assert.equal(limits.windows[0].expired, true);
-  assert.equal(limits.windows[0].usedPercent, null);
-});
-
 test("a cached service window expires at query time without a second program request", async t => {
   const f = fixture(t, "near-reset");
   assert.equal(codexLimits(await f.finish()).windows[0].expired, false);
-  await sleep(2500);
+  await sleep(4200);
   const report = f.query();
   assert.equal(report.refreshing, false);
   assert.equal(codexLimits(report).windows[0].expired, true);

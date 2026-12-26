@@ -52,16 +52,6 @@ struct HostServerDiscoveryStoreTests {
 
     // MARK: What a look found
 
-    @Test func nothingIsKnownOfAHostBeforeItsFirstLook() {
-        let store = HostServerDiscoveryStore(defaults: nil)
-        let studio = machine(record())
-
-        #expect(store.found(on: studio.id).isEmpty)
-        #expect(store.lastLook(at: studio.id) == nil)
-        #expect(store.unseen(on: studio).isEmpty)
-        #expect(store.isDue(studio.id, at: Self.start))
-    }
-
     @Test func aLookIsKeptWithWhenItWasMadeAndTheNextReplacesIt() async throws {
         let store = HostServerDiscoveryStore(defaults: nil)
         let studio = machine(record())

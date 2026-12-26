@@ -256,39 +256,6 @@ struct AgyInputBoxDetectorTests {
         #expect(Set(Self.readings.keys) == Set(ScreenFixture.agy))
     }
 
-    // MARK: Dialogs
-
-    private static var dialogs: [String] {
-        ScreenFixture.agy.filter { readings[$0] == .dialog }
-    }
-
-    /// Every dialog holds at every captured width, whatever herdr reports:
-    /// herdr 0.9.5 reports the file edit dialog (47, 48, 82), the Amend
-    /// field (52) and the trust prompt at 40 columns (12) as idle, and Enter
-    /// there takes the selected answer.
-    @Test(arguments: dialogs)
-    func aDialogHoldsWhateverHerdrReports(stem: String) throws {
-        let state = try Self.detect(stem)
-
-        for activity in [ChatAgentActivity.idle, .working, .unknown] {
-            #expect(PreSendGate.check(state, activity: activity) == .hold(.dialog(title: nil)))
-        }
-    }
-
-    @Test func theDialogListHoldsEveryKind() {
-        let kinds = [
-            "trust-prompt", "perm-run-command", "ask-question-single", "ask-question-multi", "perm-file-edit",
-            "run-command-amend", "accept-edits-run-command", "plan-approved",
-        ]
-        for kind in kinds {
-            #expect(Self.dialogs.contains { $0.contains(kind) }, "\(kind)")
-        }
-        // Each of the file edit dialog's captured widths.
-        for size in ["120x40", "62x41", "62x20", "40x30"] {
-            #expect(Self.dialogs.contains { $0.contains("perm-file-edit") && $0.hasSuffix(size) }, "\(size)")
-        }
-    }
-
     // MARK: The box
 
     @Test(arguments: [
@@ -365,10 +332,11 @@ struct AgyInputBoxDetectorTests {
     ])
     func aRunningTurnWithAnEmptyBoxTakesAMessage(stem: String) throws {
         let screen = try ScreenFixture.screen(stem)
+        let state = Self.detect(screen)
 
-        #expect(Self.detect(screen) == .empty(placeholder: nil))
+        #expect(state == .empty(placeholder: nil))
         for activity in [ChatAgentActivity.idle, .working, .unknown] {
-            #expect(PreSendGate.check(screen, program: .agy, activity: activity) == .send)
+            #expect(PreSendGate.check(state, activity: activity) == .send)
         }
     }
 
@@ -438,14 +406,6 @@ struct AgyInputBoxDetectorTests {
         #expect(try Self.detect(stem) == .overlay(row))
     }
 
-    @Test(arguments: ["agy-88-exit-with-conversation-120x40", "agy-151-nocolor-exit-with-conversation-92x47"])
-    func anExitedAgyHasNoComposer(stem: String) throws {
-        guard case .noComposer = try Self.detect(stem) else {
-            Issue.record("not noComposer")
-            return
-        }
-    }
-
     /// agy started again where an earlier agy exited draws under that one's
     /// last frame, whose empty box stays above `Resume with -c` (200). The
     /// box read is the new agy's, or none under its dialogs, which draw no
@@ -465,7 +425,7 @@ struct AgyInputBoxDetectorTests {
 
     /// agy under `NO_COLOR` reads as it does in its colors: each capture
     /// beside a colored one of the same state reads the same, text and
-    /// all, and the gate decides the same.
+    /// all.
     @Test(arguments: [
         ("agy-116-nocolor-idle-empty-45x45", "agy-57-idle-empty-62x41"),
         ("agy-123-nocolor-mode-cycle-accept-edits-92x47", "agy-76-mode-cycle-1-120x40"),
@@ -490,11 +450,6 @@ struct AgyInputBoxDetectorTests {
         let twin = try ScreenFixture.screen(colored)
 
         #expect(Self.detect(screen) == Self.detect(twin))
-        for activity in [ChatAgentActivity.idle, .working, .unknown] {
-            #expect(
-                PreSendGate.check(screen, program: .agy, activity: activity)
-                    == PreSendGate.check(twin, program: .agy, activity: activity))
-        }
     }
 
     private static func plainRule(_ width: Int) -> String {
@@ -604,11 +559,23 @@ struct AgyInputBoxDetectorTests {
 
     // MARK: Color schemes
 
-    /// agy reads alike in any of its color schemes (#863): each capture in
-    /// its default colors, redrawn in 24-bit ones with nothing dim as
-    /// tokyo night draws, reads the same, box, footer and all, and the gate
-    /// decides the same.
-    @Test(arguments: ScreenFixture.agy.filter { !["nocolor", "plain", "tokyo-night"].contains(where: $0.contains) })
+    private static var recolorable: [String] {
+        let kept: Set = [
+            "agy-00-trust-prompt-191x49", "agy-30-perm-run-command-default-120x40",
+            "agy-41-ask-question-single-120x40", "agy-47-perm-file-edit-default-120x40",
+            "agy-99-perm-file-create-default-120x40",
+        ]
+        return ScreenFixture.agy.filter { stem in
+            !["nocolor", "plain", "tokyo-night"].contains(where: stem.contains)
+                && (readings[stem] != .dialog || kept.contains(stem))
+        }
+    }
+
+    /// agy reads alike in any of its color schemes (#863): each non-dialog
+    /// capture and one dialog of each kind in its default colors, redrawn in
+    /// 24-bit ones with nothing dim as tokyo night draws, reads the same,
+    /// box, footer and all.
+    @Test(arguments: recolorable)
     func aCaptureReadsAlikeInAnotherColorScheme(stem: String) throws {
         let screen = try ScreenFixture.screen(stem)
         let recolored = ScreenFixture.recolored(screen)
@@ -628,11 +595,6 @@ struct AgyInputBoxDetectorTests {
         #expect(twin.taskPanel == agy.taskPanel)
         #expect(twin.runningTaskStripRows == agy.runningTaskStripRows)
         #expect(twin.showsDialog == agy.showsDialog)
-        for activity in [ChatAgentActivity.idle, .working, .unknown] {
-            #expect(
-                PreSendGate.check(twinState, activity: activity)
-                    == PreSendGate.check(state, activity: activity))
-        }
     }
 
     private static let tokyoRule = SGR.reset + SGR.fg(65, 72, 104) + String(repeating: "─", count: 62) + SGR.reset

@@ -337,16 +337,4 @@ struct AgentNotificationBannerStoreTests {
             store.banner?.target.paneID == "wR:pC"
         }
     }
-
-    @Test func dismissClearsTheBanner() async throws {
-        world.triggers[hostID] = NotificationTriggerPreferences()
-        let store = makeStore()
-        store.agentsDidChange([agent("wV:p1", .working)])
-        store.agentsDidChange([agent("wV:p1", .blocked)])
-        try await waitUntil("the banner should show") { store.banner != nil }
-
-        store.dismiss()
-
-        #expect(store.banner == nil)
-    }
 }

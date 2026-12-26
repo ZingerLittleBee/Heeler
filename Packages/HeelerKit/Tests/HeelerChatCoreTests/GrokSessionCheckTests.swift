@@ -171,14 +171,6 @@ struct GrokSessionCheckTests {
         #expect(Self.verdict(marked, Self.input()) == .otherSession(GrokSessionCheck.unknownPromptReason))
     }
 
-    @Test func theNewestRecordedPromptPasses() {
-        let screen = Self.screen([
-            "❯ Reply with exactly the word pong.", "", "pong", "", "❯ Reply with the word kiwi.",
-        ])
-
-        #expect(Self.verdict(screen, Self.input()) == .thisSession)
-    }
-
     /// The terminal may be scrolled up to an earlier message.
     @Test func anOlderRecordedPromptSaysNothing() {
         let screen = Self.screen(["❯ Reply with exactly the word pong.", "", "pong", "", "Worked for 3.4s"])

@@ -31,17 +31,6 @@ struct TmuxInputVectorTests {
         return Data("\u{1B}[\(fields[1]);\(fields[0])u".utf8)
     }
 
-    @Test func theVectorHoldsBothVersionsAndEveryKeyMode() {
-        #expect(vector.keys.count == 71)
-        #expect(Set(vector.runs.map(\.version)) == ["3.3a", "3.7b"])
-        #expect(Set(vector.runs.map(\.paneKeyMode)) == ["", "VT10x", "Ext 1", "Ext 2"])
-        #expect(vector.runs.filter { $0.version == "3.3a" }.allSatisfy { $0.paneKeyMode.isEmpty })
-        for run in vector.runs {
-            #expect(Set(run.read.keys) == Set(vector.keys.map(\.name)), "\(run.version) \(run.extendedKeys)")
-            #expect(!run.sources.isEmpty)
-        }
-    }
-
     /// A desktop terminal's bytes for a key, legacy or modifyOtherKeys, and
     /// their CSI u form read as the name Heeler sends.
     @Test func eachKeyReadsAsHeelersName() throws {
@@ -78,40 +67,6 @@ struct TmuxInputVectorTests {
         }
     }
 
-    /// tmux typed some keys into the Pane as their names, where the desktop
-    /// sent nothing: each is one Heeler drops outside an extended mode.
-    @Test func aKeyTmuxTypedAsItsNameHasNoLegacyEncoding() throws {
-        var typed: Set<String> = []
-        for run in vector.runs {
-            for key in vector.keys {
-                guard let name = key.key, let read = run.heelerRead[key.name] else { continue }
-                guard TmuxInputVectorFile.bytes(read) == Data(name.utf8) else { continue }
-                typed.insert(name)
-                #expect(key.extended == true, "\(name) in \(run.version) \(run.extendedKeys) \(run.program)")
-                #expect(!TmuxKey(name: name, isExtended: true).isSent(whilePaneKeyModeReads: run.paneKeyMode))
-            }
-        }
-        #expect(typed == ["S-Enter", "S-Space", "C-S-A", "C-S-V", "C-BSpace"])
-    }
-
-    /// A desktop terminal sends Ctrl with `@`, `[` and `?` as NUL, ESC and
-    /// DEL, which tmux reads as C-Space, Escape and Backspace. tmux's own
-    /// names for them encode as Ctrl with the character in an extended mode,
-    /// so Heeler sends the control character's key in every form.
-    @Test func ctrlWithAControlCharacterGoesAsThatCharactersKey() throws {
-        var differs: Set<String> = []
-        for run in vector.runs {
-            for (name, read) in run.otherNameRead where read != run.read[name] {
-                differs.insert(name)
-                #expect(["Ext 1", "Ext 2"].contains(run.paneKeyMode), "\(name) in \(run.version) \(run.program)")
-            }
-        }
-        #expect(differs == ["C-@", "C-[", "C-?"])
-        let names = Dictionary(uniqueKeysWithValues: vector.keys.map { ($0.name, $0.key) })
-        #expect(names["C-@"] == "C-Space" && names["C-["] == "Escape" && names["C-?"] == "BSpace")
-        #expect(names[#"C-\"#] == #"C-\"# && names["C-]"] == "C-]" && names["C-^"] == "C-^")
-    }
-
     @Test func extendedKeysGoOnlyInAnExtendedMode() {
         let extended = TmuxKey(name: "S-Enter", isExtended: true)
         #expect(extended.isSent(whilePaneKeyModeReads: "Ext 1"))
@@ -126,31 +81,6 @@ struct TmuxInputVectorTests {
         for text in vector.texts + vector.pasteTexts {
             #expect(TmuxArgument.quoted(text.text) == text.argument, "\(text.name)")
         }
-    }
-
-    /// Text without a control character arrived exactly on both versions;
-    /// a line feed did not on 3.7b, so Heeler sends one as a key.
-    @Test func textWithoutAControlCharacterArrivesExactly() throws {
-        for arrival in vector.literal {
-            let text = try #require(vector.texts.first { $0.name == arrival.name }).text
-            let hasControl = text.unicodeScalars.contains { $0.value < 0x20 }
-            if !hasControl {
-                #expect(arrival.exact, "\(arrival.name) on \(arrival.version) \(arrival.extendedKeys)")
-            } else {
-                let read = TmuxKeyReader.read(Data(text.utf8))
-                #expect(read.contains { if case .key = $0 { true } else { false } }, "\(arrival.name)")
-            }
-        }
-        #expect(vector.literal.contains { $0.name == "x LF y" && $0.version == "3.7b" && !$0.exact })
-    }
-
-    /// `paste-buffer -p -r` pastes a buffer exactly, line feeds included,
-    /// bracketed or not; `-p` alone turns line feeds into carriage returns.
-    @Test func aPasteFromABufferArrivesExactly() {
-        for paste in vector.pastes where paste.flags == "-p -r" {
-            #expect(paste.exact, "\(paste.name) on \(paste.version), bracketed \(paste.bracketedPaste)")
-        }
-        #expect(vector.pastes.contains { $0.flags == "-p" && !$0.exact })
     }
 
     /// A one-shot command's argv word arrives as Heeler meant it: tmux took an

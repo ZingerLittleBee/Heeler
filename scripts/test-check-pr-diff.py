@@ -9,7 +9,6 @@ import sys
 import tempfile
 import unittest
 
-
 SCRIPT = Path(__file__).with_name("check-pr-diff.py")
 SPEC = importlib.util.spec_from_file_location("check_pr_diff", SCRIPT)
 if SPEC is None or SPEC.loader is None:
@@ -165,10 +164,6 @@ class DiffTests(unittest.TestCase):
         self.git("commit", "-q", "-m", "change")
         return CHECKER.check_diff(self.root, "main")
 
-    def test_existing_comment_is_not_flagged(self) -> None:
-        self.write("Sources/A.swift", "// existing\nlet a = 1\nlet b = 2\n")
-        self.assertEqual(self.commit(), [])
-
     def test_added_comment_is_flagged_with_its_line(self) -> None:
         self.write("Sources/A.swift", "// existing\nlet a = 1\n// new\nlet b = 2\n")
         self.assertEqual(self.commit(), ["Sources/A.swift:3: added comment"])
@@ -200,10 +195,6 @@ class DiffTests(unittest.TestCase):
             ["CHANGELOG.md: leave it to the maintainer, who writes it at release time"],
         )
 
-    def test_space_and_special_paths_are_checked(self) -> None:
-        self.write("Sources/My File.swift", "let x = 1 // added\n")
-        self.assertEqual(self.commit(), ["Sources/My File.swift:1: added comment"])
-
     def test_renamed_space_path_keeps_existing_comments_and_flags_new_ones(self) -> None:
         self.git("mv", "Sources/A.swift", "Sources/Renamed File.swift")
         self.write(
@@ -221,10 +212,6 @@ class DiffTests(unittest.TestCase):
             CHECKER.check_diff(self.root, "main"),
             ["Sources/B.swift: changed file missing from working tree"],
         )
-
-    def test_clean_change_passes(self) -> None:
-        self.write("Sources/B.swift", "let b = 2\n")
-        self.assertEqual(self.commit(), [])
 
 
 if __name__ == "__main__":

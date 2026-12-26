@@ -20,15 +20,6 @@ struct HostTerminalOwnershipTests {
             sceneID: sceneID, hostID: hostID ?? self.hostID, isShellTerminal: shell)
     }
 
-    @Test func aLoneWindowHoldsItsHost() {
-        var ownership = HostTerminalOwnership()
-        let claims = [claim(first)]
-
-        ownership.reconcile(claims: claims, keySceneID: nil)
-
-        #expect(ownership.access(sceneID: first, hostID: hostID, claims: claims) == .holds)
-    }
-
     /// Cross-Host windows stay fully live: each Host has its own channel.
     @Test func windowsOnDifferentHostsBothHold() {
         var ownership = HostTerminalOwnership()

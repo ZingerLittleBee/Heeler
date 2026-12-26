@@ -866,18 +866,31 @@ struct SessionDriverE2ETests {
         // never closed on the server fails a later open here.
         for round in 1...3 {
             for site in sites {
-                let answer = SessionWaitHold()
-                await connection.holdNextSessionWaitForTesting { await answer.waitUntilReleased() }
-                let open = Task { try await site.open() }
-                try await waitUntilTrue("\(site.name) should wait for the server's answer") {
-                    await answer.hasEntered
+                var opensAnsweredBeforeAWait = 0
+                var outcome: SSHError?
+                while outcome == nil, opensAnsweredBeforeAWait < 5 {
+                    let answer = SessionWaitHold()
+                    let opened = SSHErrorCompletionProbe()
+                    await connection.holdNextSessionWaitForTesting { await answer.waitUntilReleased() }
+                    let open = Task {
+                        try await site.open()
+                        await opened.finish(error: nil)
+                    }
+                    try await waitUntilTrue("\(site.name) should wait for the server's answer") {
+                        if await answer.hasEntered { return true }
+                        return await opened.completed
+                    }
+                    open.cancel()
+                    await answer.release()
+                    do {
+                        try await open.value
+                        opensAnsweredBeforeAWait += 1
+                    } catch let error as SSHError {
+                        outcome = error
+                    }
                 }
-                open.cancel()
-                await answer.release()
 
-                await #expect(throws: SSHError.cancelled, "\(site.name), round \(round)") {
-                    try await open.value
-                }
+                #expect(outcome == .cancelled, "\(site.name), round \(round)")
                 try #require(await connection.isConnected, "\(site.name) retired the session")
                 #expect(await connection.ptyChannelCountForTesting() == 0, "\(site.name)")
                 #expect(await connection.oneShotRegistryCountForTesting() == 0, "\(site.name)")

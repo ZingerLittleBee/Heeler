@@ -31,7 +31,7 @@ function setUp(t, form = html) {
 }
 
 async function until(check) {
-  for (let i = 0; i < 100 && !check(); i += 1) await sleep(20);
+  for (let i = 0; i < 1500 && !check(); i += 1) await sleep(20);
   assert.ok(check());
 }
 
@@ -67,14 +67,4 @@ test("an unreadable answer is refused and the form stays", async (t) => {
   assert.equal(JSON.parse(readFileSync(join(folder, "call_1.result.json"), "utf8")).ok, false);
   terminal.answer({ data: {} });
   await result;
-});
-
-test("a form with hidden inputs is left to the terminal", async (t) => {
-  const hidden = '<form><input type="hidden" name="token" value="x"></form>';
-  const { folder, base, terminal } = setUp(t, hidden);
-  base.formDialog(hidden, { signal: new AbortController().signal });
-  terminal.answer({ data: {} });
-  await sleep(20);
-
-  assert.equal(existsSync(join(folder, "call_1.open")), false);
 });

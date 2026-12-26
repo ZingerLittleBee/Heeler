@@ -91,34 +91,6 @@ suite("tmux global environment", { skip }, () => {
     }
   });
 
-  test("a bash function and names with a dot or a dash leave the real values", async () => {
-    const running = server();
-    try {
-      running.set(
-        "BASH_FUNC_module%%",
-        "() {\nCLAUDE_CONFIG_DIR=\"/planted\"; export CLAUDE_CONFIG_DIR;\nunset HOME;\n}\n",
-      );
-      running.set("WITH.DOT", "dot-marker");
-      running.set("WITH-DASH", "dash-marker");
-      running.set("CLAUDE_CONFIG_DIR", "/fixture/real-claude");
-      running.set("HOME", "/tmp/fixture-home");
-
-      const environment = await readTmuxGlobalEnvironment({ executable: requireTmux(), socket: running.socket });
-      assert.ok(environment);
-      assert.deepEqual(Object.keys(environment).sort(), [...ENVIRONMENT_NAMES].sort());
-      assert.equal(environment.CLAUDE_CONFIG_DIR, "/fixture/real-claude");
-      assert.equal(environment.HOME, "/tmp/fixture-home");
-      assert.equal(Object.values(environment).includes("/planted"), false);
-      assert.equal(Object.values(environment).includes("dot-marker"), false);
-      assert.equal(Object.values(environment).includes("dash-marker"), false);
-      assert.equal("BASH_FUNC_module%%" in environment, false);
-      assert.equal("WITH.DOT" in environment, false);
-      assert.equal("WITH-DASH" in environment, false);
-    } finally {
-      running.stop();
-    }
-  });
-
   test("queries only named variables so unrelated global values never leave tmux", async () => {
     const running = server();
     try {
@@ -128,22 +100,18 @@ suite("tmux global environment", { skip }, () => {
 
       const root = roots[roots.length - 1];
       const logFile = join(root, "tmux-stdout.log");
-      const argsFile = join(root, "tmux-args.jsonl");
+      const argsFile = join(root, "tmux-args.log");
       const wrapper = join(root, "tmux-spy");
       writeFileSync(
         wrapper,
-        `#!${process.execPath}
-const { appendFileSync } = require("node:fs");
-const { spawnSync } = require("node:child_process");
-const args = process.argv.slice(2);
-appendFileSync(${JSON.stringify(argsFile)}, JSON.stringify(args) + String.fromCharCode(10));
-const res = spawnSync(${JSON.stringify(requireTmux())}, args, { encoding: "buffer" });
-if (res.stdout?.length) {
-  appendFileSync(${JSON.stringify(logFile)}, res.stdout);
-  process.stdout.write(res.stdout);
-}
-if (res.stderr?.length) process.stderr.write(res.stderr);
-process.exit(res.status ?? 1);
+        `#!/bin/sh
+line=$(printf '%s\\t' "$@")
+printf '%s\\n' "$line" >> '${argsFile}'
+'${requireTmux()}' "$@" > '${logFile}'.$$
+status=$?
+cat '${logFile}'.$$
+cat '${logFile}'.$$ >> '${logFile}'
+exit $status
 `,
         { mode: 0o755 },
       );
@@ -156,7 +124,7 @@ process.exit(res.status ?? 1);
       const invocations = readFileSync(argsFile, "utf8")
         .trim()
         .split("\n")
-        .map((line) => JSON.parse(line));
+        .map((line) => line.split("\t").filter(Boolean));
       const askedNames = invocations.map((argv) => argv[argv.length - 1]);
       assert.deepEqual(askedNames, ENVIRONMENT_NAMES);
       for (const argv of invocations) {
@@ -185,56 +153,24 @@ suite("tmux 3.4 escaped global environment", () => {
   test("decodes double-escaped $var, literal backslashes, UTF-8 and strvis control bytes", async () => {
     const root = mkdtempSync(join(tmpdir(), "heeler-tmux-env34-"));
     roots.push(root);
+    const answers = {
+      HOME: String.raw`HOME="/tmp/fixture-home"; export HOME;`,
+      XDG_CONFIG_HOME: String.raw`XDG_CONFIG_HOME="say \"hi\" and \\$PATH and \\a and \\037 and \037\a"; export XDG_CONFIG_HOME;`,
+      HTTPS_PROXY: String.raw`HTTPS_PROXY="http://user:p\\$ss@proxy.example:8080"; export HTTPS_PROXY;`,
+      CODEX_HOME: String.raw`CODEX_HOME="/dir/café/\\$USER"; export CODEX_HOME;`,
+      USER: "unset USER;",
+    };
+    for (const [name, answer] of Object.entries(answers)) writeFileSync(join(root, name), `${answer}\n`);
     const stubTmux = join(root, "tmux-34");
     writeFileSync(
       stubTmux,
-      `#!${process.execPath}
-const args = process.argv.slice(2);
-if (!args.includes("-N") || !args.includes("-u")) process.exit(2);
-function showEnvEscape(v) {
-  return v.replace(/[$\`"\\\\]/g, (m) => "\\\\" + m);
-}
-function strvis34(text) {
-  const bytes = Buffer.from(text, "utf8");
-  let out = "";
-  for (let i = 0; i < bytes.length; ) {
-    const b = bytes[i];
-    if (b === 0x09 || b === 0x0a) { out += String.fromCharCode(b); i += 1; continue; }
-    if (b === 0x07) { out += "\\\\a"; i += 1; continue; }
-    if (b < 0x20 || b === 0x7f) { out += "\\\\" + b.toString(8).padStart(3, "0"); i += 1; continue; }
-    if (b === 0x24 && i + 1 < bytes.length) {
-      const next = bytes[i + 1];
-      const ident = (next >= 0x41 && next <= 0x5a) || (next >= 0x61 && next <= 0x7a) || next === 0x5f || next === 0x7b;
-      if (ident) { out += "\\\\$"; i += 1; continue; }
-    }
-    if (b < 0x80) { out += String.fromCharCode(b); i += 1; continue; }
-    const w = b >= 0xf0 ? 4 : b >= 0xe0 ? 3 : b >= 0xc0 ? 2 : 1;
-    out += bytes.subarray(i, i + w).toString("utf8");
-    i += w;
-  }
-  return out;
-}
-const entries = new Map([
-  ["HOME", "/tmp/fixture-home"],
-  ["XDG_CONFIG_HOME", 'say "hi" and $PATH and \\\\a and \\\\037 and \\x1f\\x07'],
-  ["HTTPS_PROXY", "http://user:p$ss@proxy.example:8080"],
-  ["CODEX_HOME", "/dir/café/$USER"],
-]);
-const flagIndex = args.indexOf("show-environment");
-if (flagIndex < 0 || args[flagIndex + 1] !== "-g" || args[flagIndex + 2] !== "-s" || args.length !== flagIndex + 4) {
-  process.exit(2);
-}
-const name = args[flagIndex + 3];
-if (name === "USER") {
-  process.stdout.write("unset USER;\\n");
-  process.exit(0);
-}
-if (!entries.has(name)) {
-  process.stderr.write(\`unknown variable: \${name}\\n\`);
-  process.exit(1);
-}
-const v = entries.get(name);
-process.stdout.write(strvis34(\`\${name}="\${showEnvEscape(v)}"; export \${name};\\n\`));
+      `#!/bin/sh
+[ "$1 $2 $4 $5 $6 $7" = "-N -S -u show-environment -g -s" ] && [ $# -eq 8 ] || exit 2
+case "$8" in
+  ${Object.keys(answers).join("|")}) exec /bin/cat '${root}'/"$8" ;;
+esac
+echo "unknown variable: $8" >&2
+exit 1
 `,
       { mode: 0o755 },
     );

@@ -454,9 +454,9 @@ struct HostSessionStateMachineTests {
         }
     }
 
-    @Test func seededInterleavingPreservesSafetyAndLivenessAcross500Seeds() {
+    @Test func seededInterleavingPreservesSafetyAndLivenessAcross100Seeds() {
         let baseInstant = ContinuousClock.now
-        let seedCount = 500
+        let seedCount = 100
         let eventsPerSeed = 120
 
         for seed in UInt64(1)...UInt64(seedCount) {

@@ -1,24 +1,38 @@
 name: Delete closed pull request caches
 
 on:
-  pull_request_target:
-    types: [closed]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 19 * * *"
 
 permissions:
   actions: write
+  pull-requests: read
+
+concurrency:
+  group: cache-cleanup
+  cancel-in-progress: true
 
 jobs:
   delete:
-    name: Delete the caches of the closed pull request
+    name: Delete the caches of closed pull requests
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Delete every cache scoped to the pull request
+      - name: Delete every cache scoped to a closed pull request
         env:
           GH_TOKEN: ${{ github.token }}
-          REF: refs/pull/${{ github.event.pull_request.number }}/merge
+          GH_REPO: ${{ github.repository }}
         run: |
-          gh cache list --repo "$GITHUB_REPOSITORY" --ref "$REF" --limit 100 --json id --jq '.[].id' |
-            while read -r id; do
-              gh cache delete "$id" --repo "$GITHUB_REPOSITORY"
+          caches=$(gh cache list --limit 1000 --json id,ref --jq '.[] | "\(.id) \(.ref)"')
+          sed -nE 's#^[0-9]+ refs/pull/([0-9]+)/merge$#\1#p' <<< "$caches" | sort -u |
+            while read -r number; do
+              state=$(gh pr view "$number" --json state --jq .state)
+              if [[ "$state" == "OPEN" ]]; then continue; fi
+              echo "#$number is $state"
+              awk -v ref="refs/pull/$number/merge" '$2 == ref { print $1 }' <<< "$caches" |
+                while read -r id; do
+                  gh cache delete "$id" || echo "cache $id is already gone"
+                done
             done

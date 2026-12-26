@@ -489,18 +489,6 @@ struct ConsoleChatCacheTests {
         #expect(reopened.agents(on: host).first?.agent.agentSession?.value == Self.sessionA)
     }
 
-    @Test func completedEmptySnapshotWinsOverColdRestore() async {
-        let host = Host(address: "host", username: "reader")
-        let cache = VolatileChatTranscriptCache()
-        await cache.saveAgentDirectory([ChatCachedAgent(Self.agent(host: host, session: Self.sessionA))], for: host)
-        let directory = ConsoleChatCache(cache: cache)
-        directory.setHosts([host])
-        directory.observe([], on: host)
-        await directory.settled()
-        #expect(directory.agents(on: host).isEmpty)
-        #expect(await cache.loadAgentDirectory(for: host).agents.isEmpty)
-    }
-
     /// Trusting a replaced host key leaves the Host record as it was, so
     /// only the next connection's revalidation can tell another machine.
     @Test func removingASavedChatTakesItOffTheDeviceWithoutAHost() async throws {

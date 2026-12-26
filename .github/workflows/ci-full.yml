@@ -31,46 +31,16 @@ jobs:
           fetch-depth: 0
 
       - name: Normalize SwiftPM source mtimes
-        run: |
-          python3 - <<'PY'
-          import os, subprocess
-          paths = ["Packages/HeelerKit", "Packages/HeelerSSH"]
-          tracked = set(
-              subprocess.check_output(["git", "ls-files", "-z", "--", *paths])
-              .decode("utf-8", "surrogateescape")
-              .split("\0")
-          )
-          tracked.discard("")
-          raw = subprocess.check_output(
-              ["git", "log", "--first-parent", "--diff-merges=first-parent", "--no-renames", "--format=%x01%ct", "--name-only", "-z", "--", *paths]
-          )
-          mtimes = {}
-          cur_ts = None
-          for token in raw.split(b"\0"):
-              part = token.lstrip(b"\n")
-              if not part:
-                  continue
-              if part.startswith(b"\x01"):
-                  cur_ts = int(part[1:].strip())
-                  continue
-              name = part.decode("utf-8", "surrogateescape")
-              if name in tracked and name not in mtimes and cur_ts is not None:
-                  mtimes[name] = cur_ts
-                  if len(mtimes) == len(tracked):
-                      break
-          for path, ts in mtimes.items():
-              if os.path.lexists(path):
-                  os.utime(path, (ts, ts), follow_symlinks=False)
-          PY
+        run: python3 scripts/normalize-source-mtimes.py Packages/HeelerKit Packages/HeelerSSH
 
       - name: Restore HeelerKit build cache
         id: heelerkit-cache
         uses: actions/cache/restore@v4
         with:
           path: Packages/HeelerKit/.build
-          key: macos-heelerkit-build-v2-${{ runner.arch }}-branch-${{ hashFiles('Packages/HeelerKit/**', 'Packages/HeelerSSH/Package.swift', 'Packages/HeelerSSH/Sources/**', 'Packages/HeelerSSH/Artifacts/SHA256SUMS') }}
+          key: macos-heelerkit-build-v3-${{ runner.arch }}-branch-${{ hashFiles('Packages/HeelerKit/**', 'Packages/HeelerSSH/Package.swift', 'Packages/HeelerSSH/Sources/**', 'Packages/HeelerSSH/Artifacts/SHA256SUMS') }}
           restore-keys: |
-            macos-heelerkit-build-v2-${{ runner.arch }}-branch-
+            macos-heelerkit-build-v3-${{ runner.arch }}-branch-
 
       - name: Run HeelerKit unit tests
         timeout-minutes: 20
@@ -109,54 +79,24 @@ jobs:
           python-version: '3.12'
 
       - name: Normalize SwiftPM source mtimes
-        run: |
-          python3 - <<'PY'
-          import os, subprocess
-          paths = ["Packages/HeelerKit", "Packages/HeelerSSH"]
-          tracked = set(
-              subprocess.check_output(["git", "ls-files", "-z", "--", *paths])
-              .decode("utf-8", "surrogateescape")
-              .split("\0")
-          )
-          tracked.discard("")
-          raw = subprocess.check_output(
-              ["git", "log", "--first-parent", "--diff-merges=first-parent", "--no-renames", "--format=%x01%ct", "--name-only", "-z", "--", *paths]
-          )
-          mtimes = {}
-          cur_ts = None
-          for token in raw.split(b"\0"):
-              part = token.lstrip(b"\n")
-              if not part:
-                  continue
-              if part.startswith(b"\x01"):
-                  cur_ts = int(part[1:].strip())
-                  continue
-              name = part.decode("utf-8", "surrogateescape")
-              if name in tracked and name not in mtimes and cur_ts is not None:
-                  mtimes[name] = cur_ts
-                  if len(mtimes) == len(tracked):
-                      break
-          for path, ts in mtimes.items():
-              if os.path.lexists(path):
-                  os.utime(path, (ts, ts), follow_symlinks=False)
-          PY
+        run: python3 scripts/normalize-source-mtimes.py Packages/HeelerKit Packages/HeelerSSH
 
       - name: Restore HeelerKit build cache
         uses: actions/cache/restore@v4
         with:
           path: Packages/HeelerKit/.build
-          key: macos-heelerkit-build-v2-${{ runner.arch }}-branch-${{ hashFiles('Packages/HeelerKit/**', 'Packages/HeelerSSH/Package.swift', 'Packages/HeelerSSH/Sources/**', 'Packages/HeelerSSH/Artifacts/SHA256SUMS') }}
+          key: macos-heelerkit-build-v3-${{ runner.arch }}-branch-${{ hashFiles('Packages/HeelerKit/**', 'Packages/HeelerSSH/Package.swift', 'Packages/HeelerSSH/Sources/**', 'Packages/HeelerSSH/Artifacts/SHA256SUMS') }}
           restore-keys: |
-            macos-heelerkit-build-v2-${{ runner.arch }}-branch-
+            macos-heelerkit-build-v3-${{ runner.arch }}-branch-
 
       - name: Restore HeelerSSH build cache
         id: heelerssh-cache
         uses: actions/cache/restore@v4
         with:
           path: Packages/HeelerSSH/.build
-          key: macos-heelerssh-build-v2-${{ runner.arch }}-${{ hashFiles('Packages/HeelerSSH/**') }}
+          key: macos-heelerssh-build-v3-${{ runner.arch }}-${{ hashFiles('Packages/HeelerSSH/**') }}
           restore-keys: |
-            macos-heelerssh-build-v2-${{ runner.arch }}-
+            macos-heelerssh-build-v3-${{ runner.arch }}-
 
       - name: Cache pinned herdr-core archive
         uses: actions/cache@v4
@@ -202,45 +142,15 @@ jobs:
           node-version: 24
 
       - name: Normalize SwiftPM source mtimes
-        run: |
-          python3 - <<'PY'
-          import os, subprocess
-          paths = ["Packages/HeelerKit", "Packages/HeelerSSH"]
-          tracked = set(
-              subprocess.check_output(["git", "ls-files", "-z", "--", *paths])
-              .decode("utf-8", "surrogateescape")
-              .split("\0")
-          )
-          tracked.discard("")
-          raw = subprocess.check_output(
-              ["git", "log", "--first-parent", "--diff-merges=first-parent", "--no-renames", "--format=%x01%ct", "--name-only", "-z", "--", *paths]
-          )
-          mtimes = {}
-          cur_ts = None
-          for token in raw.split(b"\0"):
-              part = token.lstrip(b"\n")
-              if not part:
-                  continue
-              if part.startswith(b"\x01"):
-                  cur_ts = int(part[1:].strip())
-                  continue
-              name = part.decode("utf-8", "surrogateescape")
-              if name in tracked and name not in mtimes and cur_ts is not None:
-                  mtimes[name] = cur_ts
-                  if len(mtimes) == len(tracked):
-                      break
-          for path, ts in mtimes.items():
-              if os.path.lexists(path):
-                  os.utime(path, (ts, ts), follow_symlinks=False)
-          PY
+        run: python3 scripts/normalize-source-mtimes.py Packages/HeelerKit Packages/HeelerSSH
 
       - name: Restore HeelerKit build cache
         uses: actions/cache/restore@v4
         with:
           path: Packages/HeelerKit/.build
-          key: macos-heelerkit-build-v2-${{ runner.arch }}-branch-${{ hashFiles('Packages/HeelerKit/**', 'Packages/HeelerSSH/Package.swift', 'Packages/HeelerSSH/Sources/**', 'Packages/HeelerSSH/Artifacts/SHA256SUMS') }}
+          key: macos-heelerkit-build-v3-${{ runner.arch }}-branch-${{ hashFiles('Packages/HeelerKit/**', 'Packages/HeelerSSH/Package.swift', 'Packages/HeelerSSH/Sources/**', 'Packages/HeelerSSH/Artifacts/SHA256SUMS') }}
           restore-keys: |
-            macos-heelerkit-build-v2-${{ runner.arch }}-branch-
+            macos-heelerkit-build-v3-${{ runner.arch }}-branch-
 
       - name: Install tmux for the tmux Host suite
         env:
@@ -317,10 +227,10 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .ci/app-compilation-cache
-          key: ios-full-cas-v4-${{ runner.arch }}-${{ steps.cas-key.outputs.hash }}
+          key: ios-full-cas-v5-${{ runner.arch }}-${{ steps.cas-key.outputs.hash }}
           restore-keys: |
-            ios-full-cas-v4-${{ runner.arch }}-
-            ios-deps-cas-v4-${{ runner.arch }}-
+            ios-full-cas-v5-${{ runner.arch }}-
+            ios-deps-cas-v5-${{ runner.arch }}-
 
       - name: Install tmux for tmux attach E2E
         env:

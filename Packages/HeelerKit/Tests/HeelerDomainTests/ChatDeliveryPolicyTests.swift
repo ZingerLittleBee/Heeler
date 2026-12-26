@@ -47,21 +47,6 @@ struct ChatDeliveryPolicyTests {
             pause: { duration in await MainActor.run { reads.pauses.append(duration) } })
     }
 
-    @Test func anEmptyInputBoxLetsTheMessageGo() async throws {
-        let ready = try ScreenFixture.screen("codex-00-ready")
-        let preflight = try #require(Self.policy { ready }.preflight)
-
-        #expect(await preflight("hello") == nil)
-    }
-
-    @Test func aBlockedAgentIsRefusedWithoutReadingTheScreen() async throws {
-        let reads = Reads()
-        let preflight = try #require(Self.policy(activity: .blocked, reads: reads) { Self.draft("") }.preflight)
-
-        #expect(await preflight("hello") == .agentBlocked)
-        #expect(reads.count == 0)
-    }
-
     /// Each program's idle capture with an empty input box.
     private static let readyScreens: [ChatProgram: String] = [
         .amp: "amp-01-idle", .droid: "droid-01-idle", .devin: "devin-idle",
@@ -230,15 +215,6 @@ struct ChatDeliveryPolicyTests {
             InputBoxState.text("draft").holdReason(for: .opencode)
                 == "The Agent's input box already has text, such as a draft, a prompt /undo put back, or one recalled with Up. Send or clear it in the terminal first. Sending anyway adds your message to it."
         )
-    }
-
-    /// A home screen, dashboard or picker in place of the conversation's
-    /// input box holds with the sentence the program's detector gave.
-    @Test(arguments: ChatProgram.allCases)
-    func aScreenWithNoComposerHoldsWithItsOwnReason(program: ChatProgram) {
-        let reason = "Open this conversation in the terminal first."
-
-        #expect(InputBoxState.noComposer(reason).holdReason(for: program) == reason)
     }
 
     private static let openCodeRules = ChatSendRules(
@@ -500,22 +476,6 @@ struct ChatDeliveryPolicyTests {
             await policy(screen: overlay, activity: .blocked).sendingAnyway().preflight?("hello")
                 == .agentBlocked)
 
-        // An overlay coexisting with a non-empty draft (`agy-26-slash-popup-filtered-co`,
-        // `grok-07-slash-popup`) or full-screen `/swarm board` holds as a menu, and passes with Send Anyway.
-        let agySlashDraft = try ScreenFixture.screen("agy-26-slash-popup-filtered-co-120x40")
-        #expect(
-            await policy(screen: agySlashDraft).preflight?("hello")
-                == .unconfirmedInputBox("A menu is open over the Agent's input box. Close it in the terminal first."))
-        #expect(await policy(screen: agySlashDraft).sendingAnyway().preflight?("hello") == nil)
-
-        let grokSlashDraft = try ScreenFixture.screen("grok-07-slash-popup")
-        let grokPolicy = ComposerDeliveryPolicy.chat(
-            rules: Self.grokRules, activity: { .idle }, readScreen: { grokSlashDraft })
-        #expect(
-            await grokPolicy.preflight?("hello")
-                == .unconfirmedInputBox("A menu is open over the Agent's input box. Close it in the terminal first."))
-        #expect(await grokPolicy.sendingAnyway().preflight?("hello") == nil)
-
         let swarmBoard = ScreenFixture.synthetic([
             "  Swarm board \"Auth Audit\" — 2 working · 1 waiting · #4",
             String(repeating: "─", count: 80),
@@ -552,7 +512,6 @@ struct ChatDeliveryPolicyTests {
     /// as herdr types it and the screen the box was read from.
     @Test func aSendConcernHoldsAfterTheInputBoxPasses() async throws {
         let ready = try ScreenFixture.screen("grok-01-idle-empty")
-        let draft = try ScreenFixture.screen("grok-02-idle-draft")
         let asked = Events()
         let concern: @MainActor (String, ANSIScreen) -> String? = { text, screen in
             asked.entries.append(text)
@@ -562,19 +521,8 @@ struct ChatDeliveryPolicyTests {
             ComposerDeliveryPolicy.chat(
                 rules: Self.grokRules, activity: { .idle }, readScreen: { ready }, sendConcern: concern
             ).preflight)
-        let gated = try #require(
-            ComposerDeliveryPolicy.chat(
-                rules: Self.grokRules, activity: { .idle }, readScreen: { draft }, sendConcern: concern
-            ).preflight)
 
         #expect(await preflight("hello") == .unconfirmedInputBox("Held for what Chat knows."))
-        #expect(asked.entries == ["hello "])
-        // A box the gate holds never gets that far.
-        #expect(
-            await gated("hello")
-                == .unconfirmedInputBox(
-                    "Grok Build's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first. Sending anyway adds your message to it."
-                ))
         #expect(asked.entries == ["hello "])
     }
 

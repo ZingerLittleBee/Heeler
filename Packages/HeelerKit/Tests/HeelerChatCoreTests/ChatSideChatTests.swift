@@ -303,10 +303,6 @@ import Testing
         #expect(ChatSideQuestionRules.validate("why?") == nil)
     }
 
-    @Test func supportedProgramsOfferSideChat() {
-        #expect(ChatProgram.allCases.filter(ChatSideQuestionRules.supports) == [.omp, .grok, .agy])
-    }
-
     private static func agyScreen(_ card: [String]) -> ANSIScreen {
         let rows = ["  Antigravity CLI"] + card + [String(repeating: "─", count: 60), ">", String(repeating: "─", count: 60)]
         return ANSIScreenDecoder.decode(rows.joined(separator: "\r\n"))

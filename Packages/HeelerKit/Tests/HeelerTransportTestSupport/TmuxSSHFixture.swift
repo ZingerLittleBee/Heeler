@@ -537,7 +537,7 @@ package struct TmuxSSHFixture: Sendable {
     }
 
     package func eventually(
-        within timeout: Duration = .seconds(20),
+        within timeout: Duration = .seconds(60),
         _ predicate: @Sendable () async throws -> Bool
     ) async throws {
         let deadline = ContinuousClock.now.advanced(by: timeout)

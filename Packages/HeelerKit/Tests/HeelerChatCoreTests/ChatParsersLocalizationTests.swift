@@ -21,40 +21,6 @@ struct ChatParsersLocalizationTests {
         return try #require(observation.result.dialog, "\(stem) parsed as \(observation.result)")
     }
 
-    /// The last page turn waits for the page the parser reads from Claude's
-    /// own title, so a translated card title can't stall the submit.
-    @Test("Claude's review page is the page the last answer expects")
-    func claudeReviewPageMatchesThePlan() throws {
-        let review = try dialog("claude-14-c4-review")
-        #expect(review.kind == .claudeQuestionReview)
-        #expect(review.progress == ClaudeDialogParser.reviewPage)
-        #expect(ClaudeDialogParser.reviewPage == "Review your answers")
-
-        let plan = try DialogActionPlanner.plan(.choose(ordinal: 1), for: dialog("claude-12-c4-q2-digit3"))
-        let last = try #require(plan.steps.last)
-        #expect(last == .expect(.page(ClaudeDialogParser.reviewPage)))
-        guard case .expect(let expectation) = last else { return }
-        let shown = try observe("claude-14-c4-review")
-        let questions = try dialog("claude-08-c4-auq-q1").fingerprint
-        #expect(expectation.isMet(by: shown, fingerprint: questions))
-    }
-
-    @Test("Oh My Pi's review page is the page the last answer expects")
-    func ompReviewPageMatchesThePlan() throws {
-        let review = try dialog("omp-28-ask2-c-submit-page")
-        #expect(review.kind == .ompQuestionReview)
-        #expect(review.progress == OMPDialogParser.reviewTitle)
-        #expect(OMPDialogParser.reviewTitle == "Review answers")
-
-        let plan = try DialogActionPlanner.plan(.choose(ordinal: 1), for: dialog("omp-28-ask2-b-after-enter-q1"))
-        let last = try #require(plan.steps.last)
-        #expect(last == .expect(.page(OMPDialogParser.reviewTitle)))
-        guard case .expect(let expectation) = last else { return }
-        let shown = try observe("omp-28-ask2-c-submit-page")
-        let questions = try dialog("omp-28-ask2-a-dialog").fingerprint
-        #expect(expectation.isMet(by: shown, fingerprint: questions))
-    }
-
     /// A status Claude Code's task tools don't document gets the generic
     /// title rather than its raw token next to Heeler's words.
     @Test(

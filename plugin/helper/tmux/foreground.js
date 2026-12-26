@@ -118,7 +118,7 @@ export function createForegroundReader() {
         const leader = leaderByPanePid.get(pane.panePid);
         if (leader === undefined) continue;
         const cached = cache.get(leader);
-        if (!cached || cached.command !== pane.command) neededLeaders.add(leader);
+        if (!cached || cached.argv === null || cached.command !== pane.command) neededLeaders.add(leader);
       }
 
       if (neededLeaders.size > 0) {
@@ -140,7 +140,9 @@ export function createForegroundReader() {
           const argsLines = parsePidLines(argsOut);
           for (const leader of neededLeaders) {
             const pane = live.find((item) => leaderByPanePid.get(item.panePid) === leader);
-            const argv = splitMacArguments(comms.get(leader), argsLines.get(leader));
+            const argv = comms.has(leader) && argsLines.has(leader)
+              ? splitMacArguments(comms.get(leader), argsLines.get(leader))
+              : null;
             cache.set(leader, { command: pane?.command ?? "", argv });
           }
         }

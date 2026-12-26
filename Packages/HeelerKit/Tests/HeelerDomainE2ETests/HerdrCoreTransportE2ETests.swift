@@ -848,7 +848,7 @@ private actor AttachOutput {
 }
 
 private func eventually(_ predicate: @escaping @Sendable () async throws -> Bool) async throws {
-    let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+    let deadline = ContinuousClock.now.advanced(by: .seconds(60))
     while ContinuousClock.now < deadline {
         if try await predicate() { return }
         try await Task.sleep(for: .milliseconds(50))

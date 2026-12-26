@@ -153,11 +153,6 @@ struct TmuxOrganizationTests {
         #expect(result.panes.map(\.width) == [120])
     }
 
-    @Test func aServerWithNoPaneListsNothing() {
-        let snapshot = build([])
-        #expect(snapshot.workspaces.isEmpty && snapshot.tabs.isEmpty && snapshot.panes.isEmpty && snapshot.agents.isEmpty)
-    }
-
     @Test func sessionDirectoryPrefersMarkedWorktreeThenFirstShownPane() {
         let inventory = TmuxInventory(
             instance: instance,

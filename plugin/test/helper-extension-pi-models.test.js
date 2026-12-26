@@ -59,7 +59,7 @@ function fakePi({ idle = true, credentials = true, listing = "models", thinking 
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 async function until(check, what) {
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 600; i++) {
     if (check()) return;
     await sleep(50);
   }

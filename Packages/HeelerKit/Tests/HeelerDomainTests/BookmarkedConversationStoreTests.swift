@@ -92,15 +92,23 @@ import HeelerDomain
         #expect(defaults.data(forKey: BookmarkedConversationStore.defaultsKey) == future)
     }
 
-    @Test func theListKeepsAtMostTheNewestThousand() {
-        let store = BookmarkedConversationStore()
-        for index in 0..<(BookmarkedConversationStore.maxEntries + 5) {
+    @Test func theListKeepsAtMostTheNewestThousand() throws {
+        let connection = try Self.connectionJSON(machine)
+        let maximum = BookmarkedConversationStore.maxEntries
+        let saved = (0..<maximum).reversed().map { index in
+            #"{"hostConnection":\#(connection),"program":"claude","sessionID":"s\#(index)","bookmarkedAt":0}"#
+        }.joined(separator: ",")
+        let defaults = InMemoryUserDefaults()
+        defaults.set(Data(#"{"version":1,"entries":[\#(saved)]}"#.utf8), forKey: BookmarkedConversationStore.defaultsKey)
+        let store = BookmarkedConversationStore(defaults: defaults)
+
+        for index in maximum..<(maximum + 5) {
             store.add(ResumableConversation(program: .claude, sessionID: "s\(index)"), on: machine)
         }
 
         let kept = store.bookmarks(on: machine)
-        #expect(kept.count == BookmarkedConversationStore.maxEntries)
-        #expect(kept.first?.sessionID == "s\(BookmarkedConversationStore.maxEntries + 4)")
+        #expect(kept.count == maximum)
+        #expect(kept.first?.sessionID == "s\(maximum + 4)")
     }
 
     @Test func aBookmarkOfAProgramThisVersionLacksHasNoConversation() throws {

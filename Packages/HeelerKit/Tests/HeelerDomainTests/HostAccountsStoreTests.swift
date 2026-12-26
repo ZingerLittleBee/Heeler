@@ -310,7 +310,7 @@ struct HostAccountsStoreTests {
         let first = Task { await store.add(work, for: .claude) }
         await gate.waitForEntry()
         let second = Task { await store.add(personal, for: .claude) }
-        while !store.isChanging(.directory(.claude, personal.directory)) { await Task.yield() }
+        while !store.isChanging(.directory(.claude, personal.directory)), !Task.isCancelled { await Task.yield() }
         await gate.open()
         #expect(await first.value)
         #expect(await second.value)

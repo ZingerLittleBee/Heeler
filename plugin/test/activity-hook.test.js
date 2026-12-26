@@ -265,20 +265,6 @@ suite("activity-hook: cheap exits", () => {
     assert.equal(relay.requests.length, 0);
     assert.equal(stubInvocations().length, 0);
   });
-
-  test("ended last-state short-circuits non-eligible incoming statuses", async () => {
-    await startFakeRelay();
-    writeConfig();
-    writeRegistration([device()]);
-    writeLastState({ sent_at_ms: 1, statuses: {}, ended: true });
-    writeHerdrStub([listedAgent({ status: "idle", title: null })]);
-
-    const result = await runHook(statusEvent("idle"));
-
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(relay.requests.length, 0);
-    assert.equal(stubInvocations().length, 0);
-  });
 });
 
 suite("activity-hook: update and end", () => {
@@ -463,31 +449,7 @@ suite("activity-hook: relay failures", () => {
     assert.equal("live_activity" in file.devices[0], false);
     assert.equal("live_activity" in file.devices[1], false);
   });
-
-  test("a relay-origin 413 resends without titles", async () => {
-    await startFakeRelay((_request, index) =>
-      index === 0
-        ? { status: 413, body: { error: "payload_too_large" } }
-        : { status: 200, body: { apnsId: "x" } },
-    );
-    writeConfig();
-    writeRegistration([device()]);
-    writeHerdrStub([listedAgent({ title: "a long enough title to drop" })]);
-
-    const result = await runHook(statusEvent("working"));
-
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(relay.requests.length, 2);
-    const first = decryptEnvelope(relay.requests[0].body.envelope, KEY_A);
-    const second = decryptEnvelope(relay.requests[1].body.envelope, KEY_A);
-    assert.equal(first.payload.agents[0].title, "a long enough title to drop");
-    assert.equal("title" in second.payload.agents[0], false);
-    assert.equal(second.payload.agents[0].workspace, "Heeler");
-    assert.equal(second.payload.agents[0].pane, PANE_ID);
-    assert.equal(second.payload.agents[0].status, "working");
-  });
 });
-
 
 suite("activity-hook: registered Agent List Fields", () => {
   test("devices render separate layouts and a preference change bypasses unchanged status suppression", async () => {

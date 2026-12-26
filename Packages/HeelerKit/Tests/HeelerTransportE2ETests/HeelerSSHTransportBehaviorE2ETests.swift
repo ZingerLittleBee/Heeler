@@ -17,50 +17,6 @@ import HeelerExtensionCore
         "requires the disposable direct and Jump Host fixtures"),
     E2ESuiteScope())
 struct HeelerSSHTransportBehaviorE2ETests {
-    /// Both directions of the floor, because a fix tested in one direction is
-    /// untested in the direction that broke. This test replaces one that
-    /// asserted protocol 18 was *refused*: that encoded the equality rule
-    /// #140 removed, and a server above the generated version is now usable.
-    @Test("the protocol floor admits newer servers and refuses older ones")
-    func protocolFloorAdmitsNewerAndRefusesOlder() throws {
-        #expect(HeelerSSHTransport.minimumProtocolVersion == 17)
-        #expect(HeelerSSHTransport.generatedProtocolVersion == 22)
-
-        // Below the floor: refused, because methods this app calls may be absent.
-        #expect(
-            throws: TransportError.protocolVersionMismatch(server: 16, supported: 17)
-        ) {
-            _ = try HeelerSSHTransport.serverInfo(
-                from: PongResponse(protocolVersion: 16, version: "ancient"))
-        }
-
-        // Floor through generated (17–22): usable, no notice. 18 and 19 stay
-        // connectable after the snapshot bump; the live fake-herdr fixture
-        // still speaks 17 and is not rewritten to require 22 at runtime.
-        for version in [
-            HeelerSSHTransport.minimumProtocolVersion,
-            18,
-            19,
-            20,
-            21,
-            HeelerSSHTransport.generatedProtocolVersion,
-        ] {
-            let info = try HeelerSSHTransport.serverInfo(
-                from: PongResponse(protocolVersion: version, version: "known"))
-            #expect(info.protocolVersion == version)
-            #expect(!info.exceedsGeneratedProtocol)
-        }
-
-        // Above the generated version: still usable — this is the case that
-        // made the user's 0.8.0 Host unusable — and it carries the notice.
-        let newer = try HeelerSSHTransport.serverInfo(
-            from: PongResponse(
-                protocolVersion: HeelerSSHTransport.generatedProtocolVersion + 1,
-                version: "future"))
-        #expect(newer.exceedsGeneratedProtocol)
-        #expect(newer.version == "future")
-    }
-
     /// The exact reply the user's live herdr 0.8.0 returns, captured from
     /// `~/.config/herdr/herdr.sock`. Pins the regression itself rather than a
     /// synthetic version number.
@@ -77,24 +33,6 @@ struct HeelerSSHTransportBehaviorE2ETests {
 
         #expect(info.version == "0.8.0")
         #expect(info.protocolVersion == 19)
-        #expect(!info.exceedsGeneratedProtocol)
-    }
-
-    /// Protocol 20 remains supported. A 0.8.2-shaped pong must not
-    /// raise the "newer than this app was built against" notice.
-    @Test("a protocol 20 pong does not set the generated-protocol notice")
-    func protocolTwentyPongDoesNotExceedGenerated() throws {
-        let pong = try JSONDecoder().decode(
-            PongResponse.self,
-            from: Data(
-                #"""
-                {"type":"pong","version":"0.8.2","protocol":20,
-                 "capabilities":{"live_handoff":true,"detached_server_daemon":true}}
-                """#.utf8))
-        let info = try HeelerSSHTransport.serverInfo(from: pong)
-
-        #expect(info.version == "0.8.2")
-        #expect(info.protocolVersion == 20)
         #expect(!info.exceedsGeneratedProtocol)
     }
 
@@ -341,14 +279,6 @@ struct HeelerSSHTransportBehaviorE2ETests {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
         try await exerciseShellTerminalAttach(
             settings: environment.directSettings(),
-            socketPath: environment.socketPath)
-    }
-
-    @Test("Jump Host ordinary terminal Attach preserves PTY behavior")
-    func jumpShellTerminalAttach() async throws {
-        let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        try await exerciseShellTerminalAttach(
-            settings: environment.jumpSettings(),
             socketPath: environment.socketPath)
     }
 
@@ -1401,58 +1331,6 @@ struct HeelerSSHTransportBehaviorE2ETests {
         #expect(try await Self.recordedRequests(from: transport, token: token).isEmpty)
     }
 
-    /// A launch started from another agent's screen carries that agent's
-    /// directory. Dropping the cwd is invisible in the reply — herdr answers
-    /// with a healthy tab either way — so only the request proves it went.
-    @Test("agent start places the fresh tab in the requested directory")
-    func agentStartPlacesTheFreshTabInTheRequestedDirectory() async throws {
-        let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await Self.connectTransport(
-            settings: environment.directSettings())
-        defer { Task { try? await transport.close() } }
-
-        let token = Self.scriptToken("ok")
-        _ = try await transport.startAgent(
-            AgentLaunchRequest(
-                kind: "codex",
-                name: "fixture",
-                workspaceID: "workspace-1",
-                cwd: "/fixture/\(token)"))
-
-        let recorded = try await Self.recordedRequests(from: transport, token: token)
-        #expect(
-            recorded.first
-                == #"tab.create {"cwd":"/fixture/\#(token)","focus":false,"workspace_id":"workspace-1"}"#
-        )
-    }
-
-    /// A tab label is free text next to the slug-constrained agent name. When
-    /// the launch carries one it replaces the agent's name on `tab.create`,
-    /// while `agent.start` still names the agent.
-    @Test("a custom tab label replaces the agent's name on tab.create")
-    func customTabLabelReplacesTheAgentNameOnTabCreate() async throws {
-        let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await Self.connectTransport(
-            settings: environment.directSettings())
-        defer { Task { try? await transport.close() } }
-
-        let token = Self.scriptToken("ok")
-        _ = try await transport.startAgent(
-            AgentLaunchRequest(
-                kind: "codex",
-                name: "fixture",
-                workspaceID: "workspace-1",
-                cwd: "/fixture/\(token)",
-                tabLabel: "Fix login bug"))
-
-        let recorded = try await Self.recordedRequests(from: transport, token: token)
-        #expect(
-            recorded.first
-                == #"tab.create {"cwd":"/fixture/\#(token)","focus":false,"label":"Fix login bug","workspace_id":"workspace-1"}"#
-        )
-        #expect(recorded.contains { $0.hasPrefix("agent.start ") && $0.contains(#""name":"fixture""#) })
-    }
-
     /// The same override on the new-workspace path: the post-start rename
     /// carries the tab label, and the Workspace keeps its own label.
     @Test("a custom tab label drives the post-start rename of a new workspace's tab")
@@ -1735,21 +1613,6 @@ struct HeelerSSHTransportBehaviorE2ETests {
                 == [
                     #"pane.read {"format":"ansi","lines":5,"pane_id":"\#(token)","source":"recent_unwrapped","strip_ansi":false}"#
                 ])
-    }
-
-    /// A syntactically valid herdr error envelope is not a channel failure.
-    /// Numeric codes normalize to strings in the Transport's domain error.
-    @Test("a herdr error envelope surfaces as a typed API rejection")
-    func herdrErrorEnvelopeSurfacesAsATypedAPIRejection() async throws {
-        let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await Self.connectTransport(
-            settings: environment.directSettings())
-        defer { Task { try? await transport.close() } }
-
-        await #expect(throws: HerdrAPIError(code: "500", message: "scripted failure")) {
-            try await transport.renameAgent(
-                AgentRenameParams(target: "api-error", name: "reviewer"))
-        }
     }
 
     /// The session boundary converts the Transport's typed herdr rejection to

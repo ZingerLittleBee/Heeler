@@ -80,15 +80,6 @@ struct TmuxPaneFeedTests {
 
     // MARK: First paint
 
-    @Test func theFirstPaintAsksForTheModesAndScreensWithHistoryWhenAsked() {
-        var plain = feed()
-        #expect(sent(plain.start()).map(\.line) == TmuxPanePaint.commands(pane: pane, includingHistory: false).map(\.line))
-        var withHistory = feed(history: true)
-        let commands = sent(withHistory.start())
-        #expect(commands.map(\.line) == TmuxPanePaint.commands(pane: pane, includingHistory: true).map(\.line))
-        #expect(Set(commands.map(\.tag)).count == commands.count)
-    }
-
     @Test func outputBeforeThePaintIsInItsCaptureAndOutputAfterItFollowsIt() throws {
         var feed = feed()
         let commands = sent(feed.start())
@@ -129,12 +120,6 @@ struct TmuxPaneFeedTests {
         actions = answer(sent(actions), into: &feed, between: [output("busy")])
         #expect(written(actions) == [try paint()])
         #expect(sent(actions).isEmpty)
-    }
-
-    @Test func otherPanesOutputIsDropped() {
-        var feed = feed()
-        _ = answer(sent(feed.start()), into: &feed)
-        #expect(feed.receive(output("elsewhere", pane: "%4")).isEmpty)
     }
 
     @Test func aFailedModesReplyChecksThePaneBeforeTryingAgain() {

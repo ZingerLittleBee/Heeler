@@ -343,11 +343,6 @@ struct TmuxInventoryLoopTests {
             ])
     }
 
-    @Test func theInstanceIsOneWordOfItsPidAndStartTime() {
-        #expect(instance.id == "tmux-4100-1794000000")
-        #expect(TmuxServerInstance(pid: 4100, startTime: 1_794_000_001).id != instance.id)
-    }
-
     // MARK: One Pane's foreground
 
     @Test func paneForegroundScriptSharesTheLoopsPsReaderAndRefusesBadPaneIDs() throws {

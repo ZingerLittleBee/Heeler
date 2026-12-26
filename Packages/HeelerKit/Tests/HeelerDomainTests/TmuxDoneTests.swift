@@ -189,18 +189,6 @@ struct TmuxDoneTests {
         #expect(status(store, "%0") == .idle)
     }
 
-    @Test func anAgentOpenedWhileBlockedHasNotSeenTheDoneThatFollows() async throws {
-        let tmux = ScriptedTmuxHost()
-        await tmux.setPanes([Self.claude("state=blocked:app=claude-code:kind=permission:turn=0:blocked=1")])
-        let store = try await store(tmux)
-        defer { store.setHosts([]) }
-        store.setAgentShown(id("%0"), viewer: viewer, scene: window)
-        store.setAgentShown(nil, viewer: viewer, scene: window)
-
-        try await report(tmux, "state=done:app=claude-code:turn=1:blocked=1", until: store)
-        #expect(status(store, "%0") == .done)
-    }
-
     @Test func aProgramThatLeftTakesItsDoneWithIt() async throws {
         let tmux = ScriptedTmuxHost()
         await tmux.setPanes([

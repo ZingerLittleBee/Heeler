@@ -60,8 +60,10 @@ struct DeviceKeyTests {
 
 @Suite("RSA key")
 struct RSAKeyTests {
+    private static let sharedKey = Result { try RSAKey.generate() }
+
     @Test func generatedKeyUsesRSA3072OpenSSHWireFormat() throws {
-        let key = try RSAKey.generate()
+        let key = try Self.sharedKey.get()
         let fields = try decodeSSHStrings(key.publicKeyBlob)
 
         #expect(key.keySizeInBits == 3_072)
@@ -74,7 +76,7 @@ struct RSAKeyTests {
     }
 
     @Test func signsWithRSASHA512UsingTheGeneratedPrivateKey() throws {
-        let key = try RSAKey.generate()
+        let key = try Self.sharedKey.get()
         let message = Data("rsa-sha2 authentication challenge".utf8)
         let signature = try key.signature(for: message)
         let publicKey = try #require(SecKeyCreateWithData(
@@ -110,7 +112,7 @@ struct RSAKeyTests {
     }
 
     @Test func authorizedKeysLineAppendsAComment() throws {
-        let key = try RSAKey.generate()
+        let key = try Self.sharedKey.get()
         #expect(
             key.authorizedKeysLine(comment: "heeler rsa")
                 == key.openSSHPublicKey + " heeler rsa")

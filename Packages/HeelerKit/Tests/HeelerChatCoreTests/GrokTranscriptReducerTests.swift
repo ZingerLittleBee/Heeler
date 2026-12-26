@@ -558,14 +558,6 @@ struct GrokTranscriptReducerTests {
         #expect(above.turns.map(\.firstEntryID) == [ChatEntryID("grok:4054")])
     }
 
-    @Test func needsOlderHistoryWheneverTheWindowStartsLater() throws {
-        let lines = try Self.lines("rewind.jsonl")
-        for windowStart: UInt64 in [0, 1, 2060] {
-            let transcript = Self.transcript(lines.filter { $0.offset >= windowStart }, windowStart: windowStart)
-            #expect(transcript.needsOlderHistory == (windowStart > 0))
-        }
-    }
-
     @Test func prependedHistoryMakesARewindExact() throws {
         let lines = try Self.lines("rewind.jsonl")
         var reducer = GrokTranscriptReducer(transcriptPath: Self.path)

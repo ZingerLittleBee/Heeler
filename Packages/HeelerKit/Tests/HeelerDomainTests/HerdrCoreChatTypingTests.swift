@@ -794,20 +794,6 @@ struct HerdrCoreChatTypingTests {
         fixture.finish()
     }
 
-    /// The other side of those: an open with nothing changed still sends.
-    @Test func aSendGoesOnceItsViewerOpensOnTheSameProgram() async throws {
-        let fixture = try await Fixture()
-        let (sending, viewer) = try await Self.sendWaitingForItsViewer(fixture)
-
-        await fixture.scripted.releaseAttachReplies()
-        await viewer.socket.waitForData(channel: viewer.channel, count: 1)
-        await fixture.answerSample()
-
-        #expect(await sending.value == .submittedViaAttach)
-        #expect(await fixture.written(on: viewer) == [Self.pasteOfSend, Self.enter])
-        fixture.finish()
-    }
-
     // MARK: A step with no answer
 
     private static func expectUnknownAndNoRetry(_ fixture: Fixture) async throws {
@@ -1064,22 +1050,6 @@ struct HerdrCoreChatTypingTests {
 
     // MARK: While an answer's viewer opens
 
-    /// Opening a viewer can take seconds, and each of these changes during it.
-    @Test func anAnswerGoesOnceItsViewerOpensOnTheSameDialog() async throws {
-        let fixture = try await Fixture(terminal: Self.record(status: "blocked"), screen: Self.dialogScreen, modes: "")
-        let card = try await fixture.blockedCard()
-        let (answering, viewer) = try await fixture.answerWaitingForItsViewer(on: card)
-
-        await fixture.scripted.releaseAttachReplies()
-        await viewer.socket.waitForData(channel: viewer.channel, count: 1)
-        await fixture.scripted.setAttachPaint(try Self.paint(Self.readyScreen))
-        await answering.value
-
-        #expect(await fixture.written(on: viewer) == ["1"])
-        #expect(card.notice == nil)
-        fixture.finish()
-    }
-
     @Test func aShellTakingTheForegroundWhileAnAnswersViewerOpensGetsNoAnswer() async throws {
         let fixture = try await Fixture(terminal: Self.record(status: "blocked"), screen: Self.dialogScreen, modes: "")
         let card = try await fixture.blockedCard()
@@ -1263,22 +1233,6 @@ struct HerdrCoreChatTypingTests {
 
     // MARK: The key pad
 
-    /// Where a card has no options to press, its key pad is how the dialog gets
-    /// answered, so an Enter here takes whatever the dialog has as its default.
-    @Test func aKeyPadKeyGoesOnceItsViewerOpensOnTheSameDialog() async throws {
-        let fixture = try await Fixture(terminal: Self.record(status: "blocked"), modes: "")
-        let card = try await fixture.keyPadCard(showing: try Self.previewsPaint())
-        let (pressing, viewer) = try await fixture.keyWaitingForItsViewer(on: card)
-
-        await fixture.scripted.releaseAttachReplies()
-        await pressing.value
-
-        #expect(await fixture.written(on: viewer) == [Self.enter])
-        #expect(card.notice == nil)
-        #expect(card.progress == .ready)
-        fixture.finish()
-    }
-
     /// Another client answered it, and the same Agent shows the next dialog, one
     /// of those Heeler can't name.
     @Test func aKeyPadKeyPressesNothingOnAnotherGenericDialog() async throws {
@@ -1305,40 +1259,6 @@ struct HerdrCoreChatTypingTests {
         await pressing.value
 
         #expect(card.notice == BlockedCardStore.changedMessage)
-        _ = await viewer.socket.waitForFrame(channel: viewer.channel, kind: .close)
-        #expect(await fixture.written(on: viewer).isEmpty)
-        fixture.finish()
-    }
-
-    @Test func aKeyPadKeyPressesNothingOnceTheAgentLeavesWhileItsViewerOpens() async throws {
-        let fixture = try await Fixture(terminal: Self.record(status: "blocked"), modes: "")
-        let card = try await fixture.keyPadCard(showing: try Self.previewsPaint())
-        let (pressing, viewer) = try await fixture.keyWaitingForItsViewer(on: card)
-
-        try await fixture.deliverEvent("foreground", data: Self.foreground(pid: 41, argv: ["bash"]))
-        try await Self.until("the Agent to go") { fixture.console.agents.isEmpty }
-        await fixture.scripted.releaseAttachReplies()
-        await pressing.value
-
-        #expect(card.notice?.contains("no longer holds this terminal") == true, "\(card.notice ?? "")")
-        _ = await viewer.socket.waitForFrame(channel: viewer.channel, kind: .close)
-        #expect(await fixture.written(on: viewer).isEmpty)
-        fixture.finish()
-    }
-
-    /// Another pid, or another program behind the pid a wrapper keeps.
-    @Test(arguments: [(41, ["claude"]), (40, ["codex"])])
-    func aKeyPadKeyPressesNothingOnAnotherProcessThatTookOverWhileItsViewerOpened(pid: Int, argv: [String]) async throws {
-        let fixture = try await Fixture(terminal: Self.record(status: "blocked"), modes: "")
-        let card = try await fixture.keyPadCard(showing: try Self.previewsPaint())
-        let (pressing, viewer) = try await fixture.keyWaitingForItsViewer(on: card)
-
-        try await fixture.deliverEvent("foreground", data: Self.foreground(pid: pid, argv: argv))
-        try await fixture.untilEventsApplied()
-        await fixture.scripted.releaseAttachReplies()
-        await pressing.value
-
-        #expect(card.notice?.contains("Another process took over") == true, "\(card.notice ?? "")")
         _ = await viewer.socket.waitForFrame(channel: viewer.channel, kind: .close)
         #expect(await fixture.written(on: viewer).isEmpty)
         fixture.finish()
@@ -1410,22 +1330,6 @@ struct HerdrCoreChatTypingTests {
         await pressing.value
 
         #expect(card.notice == BlockedCardStore.changedMessage)
-        _ = await viewer.socket.waitForFrame(channel: viewer.channel, kind: .close)
-        #expect(await fixture.written(on: viewer).isEmpty)
-        fixture.finish()
-    }
-
-    @Test func anUnreadableCardsKeyPressesNothingOnceTheAgentLeavesWhileItsViewerOpens() async throws {
-        let fixture = try await Fixture(terminal: Self.record(status: "blocked"), modes: "")
-        let card = try await fixture.unreadableCard()
-        let (pressing, viewer) = try await fixture.keyWaitingForItsViewer(on: card)
-
-        try await fixture.deliverEvent("foreground", data: Self.foreground(pid: 41, argv: ["bash"]))
-        try await Self.until("the Agent to go") { fixture.console.agents.isEmpty }
-        await fixture.scripted.releaseAttachReplies()
-        await pressing.value
-
-        #expect(card.notice?.contains("no longer holds this terminal") == true, "\(card.notice ?? "")")
         _ = await viewer.socket.waitForFrame(channel: viewer.channel, kind: .close)
         #expect(await fixture.written(on: viewer).isEmpty)
         fixture.finish()

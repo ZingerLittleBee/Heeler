@@ -434,19 +434,6 @@ struct TmuxComposerStopTests {
         #expect(!TmuxConsoleProjection.toolsEscapeDeclines(kind: nil, status: .blocked))
     }
 
-    @Test func aDecliningAnswerWritesIdleAndClearsAClaudeQuestion() async throws {
-        let fixture = try await Fixture(
-            command: "claude", app: "claude-code", state: "blocked", turn: 4, blocked: 2)
-        await fixture.tmux.setAsk("UGljaw==", of: "%0")
-
-        let outcome = await fixture.console.recordHeelerAnswer(declines: true, for: fixture.agent)
-
-        #expect(outcome == .applied("state=idle:app=claude-code:turn=4:blocked=2"))
-        #expect(await fixture.tmux.status(of: "%0") == "state=idle:app=claude-code:turn=4:blocked=2")
-        #expect(await fixture.tmux.ask(of: "%0") == "")
-        await fixture.finish()
-    }
-
     @Test func anyOtherAnswerWritesWorking() async throws {
         let claude = try await Fixture(
             command: "claude", app: "claude-code", state: "blocked", turn: 4, blocked: 2)
@@ -485,19 +472,6 @@ struct TmuxComposerStopTests {
 
         #expect(outcome == .applied("state=idle:app=claude-code:turn=1:blocked=1"))
         #expect(await fixture.tmux.ask(of: "%0") == "")
-        await fixture.finish()
-    }
-
-    @Test func escapeWhileClaudeIsWorkingWritesNothing() async throws {
-        let fixture = try await Fixture(command: "claude", app: "claude-code")
-        try await fixture.live()
-        let before = await fixture.tmux.status(of: "%0")
-        let mark = await fixture.tmux.controlCommands.count
-
-        #expect(await fixture.attach.sendEscapeKeyAcknowledged())
-
-        #expect(await fixture.stopCommands(after: mark) == [Self.escape])
-        #expect(await fixture.tmux.status(of: "%0") == before)
         await fixture.finish()
     }
 

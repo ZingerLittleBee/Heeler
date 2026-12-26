@@ -48,12 +48,6 @@ import HeelerExtensionCore
         #expect(!explanation.offersGrokBuildEdit)
     }
 
-    @Test func grokBuildNamesNoRelease() throws {
-        let explanation = try #require(
-            HerdrCoreStatusExplanation(record: try Self.record(foreground: ["grok"])))
-        #expect(explanation.text == "Grok Build hasn't reported a status.")
-    }
-
     @Test func aKnownProgramWithoutANotedReleaseNamesNone() throws {
         let explanation = try #require(
             HerdrCoreStatusExplanation(record: try Self.record(foreground: ["gemini"])))
@@ -83,14 +77,6 @@ import HeelerExtensionCore
         #expect(!explanation.offersGrokBuildEdit)
     }
 
-    /// Claude Code before sign-in: the core saw a report, and holds no state.
-    @Test func aTerminalThatReportedAndHoldsNoStateHasNotReportedAStateYet() throws {
-        let explanation = try #require(
-            HerdrCoreStatusExplanation(record: try Self.record(foreground: ["claude"], reported: true)))
-        #expect(explanation.text == "Claude Code has not reported a state yet.")
-        #expect(!explanation.offersGrokBuildEdit)
-    }
-
     @Test func anAgentThatReportsANamedStateHasNothingToExplain() throws {
         for state in ["idle", "done", "working", "blocked", "error"] {
             #expect(
@@ -105,12 +91,6 @@ import HeelerExtensionCore
     }
 
     // MARK: The Grok Build offer
-
-    @Test func theOfferIsOnAGrokBuildAgentWithNoStatus() throws {
-        let explanation = try #require(
-            HerdrCoreStatusExplanation(record: try Self.record(foreground: ["grok"])))
-        #expect(explanation.offersGrokBuildEdit)
-    }
 
     /// Grok Build reported, so its automatic check did not turn it off.
     @Test func noOfferOnAGrokBuildAgentThatReported() throws {

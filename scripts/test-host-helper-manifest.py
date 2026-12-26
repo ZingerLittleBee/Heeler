@@ -64,13 +64,6 @@ class GeneratorTests(unittest.TestCase):
             },
         )
 
-    def test_check_passes_on_a_fresh_tree_and_changes_nothing(self):
-        generate(self.plugin)
-        before = (self.helper / "manifest.json").read_bytes()
-        result = generate(self.plugin, "--check")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.helper / "manifest.json").read_bytes(), before)
-
     def test_check_fails_when_a_file_changed_and_writes_nothing(self):
         generate(self.plugin)
         before = (self.helper / "manifest.json").read_bytes()

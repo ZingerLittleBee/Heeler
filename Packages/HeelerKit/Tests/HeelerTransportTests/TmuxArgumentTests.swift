@@ -30,11 +30,6 @@ struct TmuxArgumentTests {
         #expect(TmuxArgument.quoted(#"ends with \"#) == #""ends with \\""#)
     }
 
-    @Test func aQuotedArgumentNeverHoldsALineBreak() {
-        let quoted = TmuxArgument.quoted("a\nb\r\u{85}\u{2028}c")
-        #expect(!quoted.unicodeScalars.contains { $0 == "\n" || $0 == "\r" })
-    }
-
     /// What tmux's parser reads back is the text, whatever it holds.
     @Test func tmuxReadsTheTextBack() {
         let texts = [

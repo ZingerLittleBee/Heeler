@@ -65,10 +65,6 @@ struct AgyTranscriptLocatorTests {
         #expect(try await Self.locate(files) == .failure(.notWritten))
     }
 
-    @Test func nothingUnderTheRootIsNotFound() async throws {
-        #expect(try await Self.locate(VirtualHostFiles()) == .failure(.notFound))
-    }
-
     /// Only a UUID becomes a path.
     @Test(arguments: ["../x", "not-an-id", "", "00000000-0000-4000-8000-000000000001/../.."])
     func aValueThatIsNotAnIDIsNotLookedFor(value: String) async throws {

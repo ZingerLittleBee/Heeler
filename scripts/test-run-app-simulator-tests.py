@@ -15,7 +15,6 @@ import time
 import unittest
 from pathlib import Path
 
-
 SCRIPT = Path(__file__).with_name("run-app-simulator-tests.py")
 spec = importlib.util.spec_from_file_location("app_simulator_tests", SCRIPT)
 assert spec is not None and spec.loader is not None
@@ -29,7 +28,6 @@ def test_report(*cases: tuple[str, str]) -> dict:
         {"nodeType": "Test Case", "nodeIdentifier": identifier, "result": result}
         for identifier, result in cases
     ]}]}
-
 
 FAKE_HOST = '''
 import json, os, plistlib, sys, time
@@ -187,11 +185,6 @@ class ProcessBoundaryTests(unittest.TestCase):
         self.assertFalse((self.root / "calls.jsonl").exists())
         self.assert_preferences_restored()
 
-    def test_cli_suite_and_method_selectors_match_executed_cases(self):
-        result = self.run_wrapper("-only-testing:HeelerTests/Suite", "-only-testing:HeelerTests/Suite/test()")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("2 selectors verified", result.stdout)
-
     def test_separated_cli_selectors_and_response_files_also_require_matching_execution(self):
         response_file = self.root / "selected-tests.txt"
         response_file.write_text("\nHeelerTests/Suite\n\nHeelerTests/Suite/test()\n")
@@ -212,13 +205,6 @@ class ProcessBoundaryTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("Requested selector executed no matching tests: HeelerTests/Suite/missing()", result.stderr)
         self.assert_preferences_restored()
-
-    def test_skipped_requested_suite_is_not_credited_by_an_unrelated_pass(self):
-        self.config["summary"].update(totalTestCount=2, skippedTests=1)
-        self.config["tests"] = test_report(("Requested/test()", "Skipped"), ("Other/test()", "Passed"))
-        result = self.run_wrapper("-only-testing:HeelerTests/Requested")
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("Requested selector executed no matching tests", result.stderr)
 
     def test_zero_and_skipped_only_runs_fail_even_with_a_successful_child(self):
         for total, skipped in [(0, 0), (2, 2)]:

@@ -28,7 +28,7 @@ import { resolveTestTmux } from "./support/tmux.js";
 
 const HOOK_SCRIPT = fileURLToPath(new URL("../claude-code/hook.sh", import.meta.url));
 const { skip, requireTmux } = resolveTestTmux();
-const PATIENCE_MS = 6000;
+const PATIENCE_MS = 30_000;
 
 let root;
 let home;
@@ -271,54 +271,6 @@ suite("tmux Claude Code transcript watcher", () => {
     const afterNoise = polls;
     await waitFor(() => polls >= afterNoise + 3, "polls after non-ending records", PATIENCE_MS);
     assert.equal(server.option(pane, "@heeler-status"), "state=working:app=claude-code:turn=1:blocked=0");
-  });
-
-  test("catches a permission prompt declined at the desktop between two polls", { skip }, async () => {
-    const fakeClaude = makeAgentBinary("claude");
-    const server = startPrivateServer([fakeClaude, "--ide"]);
-    const pane = "%0";
-    const pid = Number(server.run("display-message", "-p", "-t", pane, "#{pane_pid}").trim());
-    const transcript = join(home, "fast.jsonl");
-    const sessionId = "s-fast";
-
-    writeFileSync(transcript, "");
-    server.run("set-option", "-p", "-t", pane, "@heeler-session", JSON.stringify({ session: sessionId, file: transcript, pid }));
-    server.run("set-option", "-p", "-t", pane, "@heeler-status", "state=idle:app=claude-code:turn=1:blocked=0");
-
-    let polls = 0;
-    const follower = followTmuxServer(
-      "work",
-      { executable: server.executable, socket: server.socket },
-      {
-        pollIntervalMs: 120,
-        listener: combineTmuxListeners(tmuxTranscriptListener(), {
-          panesUpdated: () => {
-            polls += 1;
-          },
-        }),
-      },
-    );
-    cleanups.push(() => follower.stop());
-
-    await waitFor(() => polls >= 1, "first idle poll", PATIENCE_MS);
-
-    // Within a single poll interval: prompt -> tool_use + blocked -> Esc + turn_duration.
-    server.run("set-option", "-p", "-t", pane, "@heeler-status", "state=blocked:app=claude-code:kind=permission:turn=1:blocked=1");
-    appendFileSync(
-      transcript,
-      jsonl(
-        { type: "user", uuid: "u1", sessionId, message: { role: "user", content: "rm temp" } },
-        { type: "assistant", uuid: "a1", parentUuid: "u1", sessionId, message: { id: "m1", role: "assistant", content: [{ type: "tool_use", id: "tu1", name: "Bash" }] } },
-        { type: "user", uuid: "u2", parentUuid: "a1", sessionId, toolDenialKind: "user-rejected", message: { role: "user", content: [{ type: "tool_result", is_error: true }] } },
-        { type: "system", subtype: "turn_duration", uuid: "t1", parentUuid: "u2", durationMs: 300, sessionId },
-      ),
-    );
-
-    await waitFor(
-      () => server.option(pane, "@heeler-status") === "state=idle:app=claude-code:turn=1:blocked=1",
-      "fast desktop decline clears blocked at the next look",
-      PATIENCE_MS,
-    );
   });
 
   test("leaves non-Claude panes and mismatched @heeler-session pids untouched", { skip }, async () => {

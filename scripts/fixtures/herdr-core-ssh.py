@@ -156,6 +156,7 @@ fi
 """
     return {
         ".rc-stub/bin/heeler-rc-stub": stub,
+        ".bash_profile": '. "$HOME/.bashrc"\n',
         ".bashrc": posix,
         ".zshrc": posix,
         ".config/fish/config.fish": f'set -gx PATH "$HOME/.rc-stub/bin" $PATH\nset -gx {RC_MARKER} rc-sourced\n',

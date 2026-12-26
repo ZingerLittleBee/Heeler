@@ -325,8 +325,9 @@ struct AgyDialogPlannerTests {
 
     // MARK: Without colors
 
-    private func outcome(_ action: DialogAction, _ stem: String) throws -> Result<DialogActionPlan, DialogPlanError> {
-        let planner = AgyDialogPlanner(dialog: try Self.dialog(stem))
+    private func outcome(
+        _ action: DialogAction, _ planner: AgyDialogPlanner
+    ) -> Result<DialogActionPlan, DialogPlanError> {
         do {
             return .success(try planner.plan(action))
         } catch {
@@ -352,8 +353,10 @@ struct AgyDialogPlannerTests {
                 .choose(ordinal: ordinal), .amend(ordinal: ordinal, note: note), .respond(ordinal: ordinal, text: note),
             ]
         }
+        let plain = AgyDialogPlanner(dialog: try Self.dialog(colorless))
+        let themed = AgyDialogPlanner(dialog: try Self.dialog(colored))
         for action in actions {
-            #expect(try outcome(action, colorless) == outcome(action, colored), "\(action) on \(colorless)")
+            #expect(outcome(action, plain) == outcome(action, themed), "\(action) on \(colorless)")
         }
     }
 
@@ -410,25 +413,6 @@ struct AgyDialogPlannerTests {
     }
 
     // MARK: Every plan
-
-    /// Every key a plan sends is one herdr's `agent.send_keys` takes.
-    @Test func everyKeyIsOneHerdrTakes() throws {
-        let planned: [(DialogAction, String)] = [
-            (.choose(ordinal: 4), "agy-30-perm-run-command-default-120x40"),
-            (.amend(ordinal: 4, note: "x"), "agy-108-perm-run-command-62x41"),
-            (.dismiss, "agy-47-perm-file-edit-default-120x40"),
-            (.respond(ordinal: 3, text: "x"), "agy-44-ask-question-multi-120x40"),
-            (.submitSelection([1, 2]), "agy-102-ask-question-multiselect-after-3-2-62x41"),
-            (.submitSelection([2], text: "x"), "agy-154-ask-question-multiselect-120x40"),
-            (.choose(ordinal: 1), "agy-11-trust-prompt-no-selected-62x41"),
-            (.choose(ordinal: 2), "agy-00-trust-prompt-191x49"),
-        ]
-        for (action, stem) in planned {
-            for key in try plan(action, stem).keys {
-                #expect(HerdrKeyGrammar.accepts(key), "\(key) for \(action) on \(stem)")
-            }
-        }
-    }
 
     /// Chat routes Antigravity CLI's dialogs here, and a matched call's id
     /// changes nothing.

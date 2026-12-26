@@ -402,6 +402,12 @@ run_xcodebuild() {
     return "$status"
 }
 
+swift_build_options=(
+    --disable-index-store
+    -debug-info-format none
+    -Xswiftc -driver-batch-count -Xswiftc "$((2 * $(sysctl -n hw.ncpu)))"
+)
+
 run_swift_test() {
     local label=$1
     local package_path=$2
@@ -411,7 +417,7 @@ run_swift_test() {
     shift 5
     local started=$SECONDS status=0
     echo "::group::$label"
-    if (cd "$repo_root" && swift test --package-path "$package_path" "$@") 2>&1 | tee "$log"; then
+    if (cd "$repo_root" && swift test --package-path "$package_path" "${swift_build_options[@]}" "$@") 2>&1 | tee "$log"; then
         status=0
     else
         status=$?
@@ -662,7 +668,6 @@ legacy_port=$((base_port + 1))
 restricted_port=$((base_port + 2))
 stall_port=$((base_port + 3))
 streamlocal_global_policy_port=$((base_port + 4))
-streamlocal_key_policy_port=$((base_port + 5))
 jump_target_port=$((base_port + 6))
 jump_forwarding_denied_port=$((base_port + 7))
 pairing_port=$((base_port + 8))
@@ -858,9 +863,6 @@ if [[ "$need_rsa_client_key" -eq 1 ]]; then
     printf '%s heeler-ci-rsa-key\n' "$(ssh-keygen -y -f "$fixture_dir/rsa_key.pem")" >> "$fixture_dir/authorized_keys"
     rsa_key_der="$(base64 < "$fixture_dir/rsa_key.der" | tr -d '\n')"
 fi
-if [[ "$need_streamlocal_policy" -eq 1 ]]; then
-    printf 'no-port-forwarding %s\n' "$(<"$fixture_dir/device_key.pub")" > "$fixture_dir/authorized_keys-no-forwarding"
-fi
 if [[ "$need_jump" -eq 1 ]]; then
     cp "$fixture_dir/authorized_keys" "$fixture_dir/authorized_keys-jump-target"
 fi
@@ -979,9 +981,8 @@ if [[ "$need_restricted" -eq 1 ]]; then
 fi
 if [[ "$need_streamlocal_policy" -eq 1 ]]; then
     { write_common_config "$streamlocal_global_policy_port" "$fixture_dir/host_ed25519" "$fixture_dir/sshd-sl-global.pid"; printf '%s\n' "AllowTcpForwarding yes" "AllowStreamLocalForwarding no"; } > "$fixture_dir/sshd-sl-global.conf"
-    { write_common_config "$streamlocal_key_policy_port" "$fixture_dir/host_ed25519" "$fixture_dir/sshd-sl-key.pid" "$fixture_dir/authorized_keys-no-forwarding"; printf '%s\n' "AllowTcpForwarding yes" "AllowStreamLocalForwarding yes"; } > "$fixture_dir/sshd-sl-key.conf"
-    started_sshds+=(sl-global sl-key)
-    wait_v4_ports+=("$streamlocal_global_policy_port" "$streamlocal_key_policy_port")
+    started_sshds+=(sl-global)
+    wait_v4_ports+=("$streamlocal_global_policy_port")
 fi
 if [[ "$need_jump" -eq 1 ]]; then
     { write_common_config "$jump_target_port" "$fixture_dir/host_jump_target_ed25519" "$fixture_dir/sshd-jump.pid" "$fixture_dir/authorized_keys-jump-target"; printf '%s\n' "AllowTcpForwarding yes" "AllowStreamLocalForwarding yes"; } > "$fixture_dir/sshd-jump.conf"
@@ -1152,10 +1153,10 @@ if [[ "$need_weak_network" -eq 1 ]]; then
 fi
 
 fixture_configuration_base64=$(printf \
-    '{"host":"127.0.0.1","port":%s,"legacyPort":%s,"restrictedPort":%s,"stallPort":%s,"certPort":%s,"userCertificate":%s,"globalPolicyPort":%s,"keyPolicyPort":%s,"weakNetworkPort":%s,"weakNetworkControlPort":%s,"username":"%s","deviceKeySeed":"%s","rsaKeyDER":"%s","passwordFixture":null,"streamLocalSocketPath":"%s","socketPath":"%s","staleSocketPath":"%s","wakeFailureStaleSocketPath":"%s","missingSocketPath":"%s","countFilePath":"%s","homePath":"%s"}' \
+    '{"host":"127.0.0.1","port":%s,"legacyPort":%s,"restrictedPort":%s,"stallPort":%s,"certPort":%s,"userCertificate":%s,"globalPolicyPort":%s,"weakNetworkPort":%s,"weakNetworkControlPort":%s,"username":"%s","deviceKeySeed":"%s","rsaKeyDER":"%s","passwordFixture":null,"streamLocalSocketPath":"%s","socketPath":"%s","staleSocketPath":"%s","wakeFailureStaleSocketPath":"%s","missingSocketPath":"%s","countFilePath":"%s","homePath":"%s"}' \
     "$modern_port" "$json_legacy_port" "$json_restricted_port" "$json_stall_port" \
     "$json_cert_port" "$json_user_certificate" \
-    "$streamlocal_global_policy_port" "$streamlocal_key_policy_port" \
+    "$streamlocal_global_policy_port" \
     "$json_weak_port" "$json_weak_control_port" \
     "$fixture_username" "$device_key_seed" "$rsa_key_der" \
     "$streamlocal_socket" "$streamlocal_socket" "$streamlocal_stale_socket" \

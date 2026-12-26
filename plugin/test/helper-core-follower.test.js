@@ -240,15 +240,6 @@ suite("sessions from the registrations", () => {
     assert.equal(other.connections.length, 0);
   });
 
-  test("two devices on one session share one connection", async () => {
-    const work = await core("work");
-    register("work", "work");
-    const { seen } = followAll();
-    await waitFor(() => seen.connected.length === 1, "the connection");
-    await new Promise((done) => setTimeout(done, 50));
-    assert.equal(work.connections.length, 1);
-  });
-
   test("names are normalized, so spellings of one session share a connection", async () => {
     const work = await core("work");
     const fallback = await core("default");

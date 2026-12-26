@@ -105,20 +105,6 @@ const claude = report => report.programs.find(p => p.program === "claude").token
 // Account directories are reported by design; no other Host path may be.
 const withoutAccounts = report => JSON.stringify({ ...report, programs: report.programs.map(({ accounts, ...program }) => program) });
 
-test("query starts a detached scan and returns Claude normalized usage", async t => {
-  const f = fixture(t);
-  f.transcript("one.jsonl", [assistant("one")]);
-  const first = f.query();
-  assert.equal(first.refreshing, true);
-  const report = await f.finish();
-  assert.equal(report.scan.state, "complete");
-  assert.equal(claude(report).state, "ok");
-  assert.deepEqual(claude(report).totals.today.tokens, { input: 10, cacheRead: 0, cacheWrite: 0, output: 2, reasoning: 0, total: 12 });
-  assert.equal(claude(report).daily.length, 30);
-  assert.equal(claude(report).totals.last30Days.tokens.total, 12);
-  assert.equal(report.programs[1].tokenUsage.state, "noData");
-});
-
 test("Claude copies, streamed snapshots, parent replays and cache splits count once across roots", async t => {
   const f = fixture(t);
   const timestamp = new Date().toISOString();

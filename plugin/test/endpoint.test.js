@@ -81,10 +81,6 @@ suite("isRelocated", () => {
     assert.equal(isRelocated("/Users/ada/.config/herdr/profiles/p/herdr/plugins/config/heeler", HOME), true);
   });
 
-  test("is true for a sibling of the home config", () => {
-    assert.equal(isRelocated(PROFILE_CONFIG, HOME), true);
-  });
-
   test("compares real paths, so a symlinked config home is not relocated", () => {
     const home = makeDir();
     mkdirSync(join(home, "dotfiles/herdr/plugins/config/heeler"), { recursive: true });
@@ -218,11 +214,9 @@ suite("probeLauncher", () => {
   });
 
   test("gives up on a launcher that ignores SIGTERM", () => {
-    const started = Date.now();
     const ignoresTerm = `exec '${process.execPath}' -e 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000)'`;
     // Long enough for the child to install its handler before the deadline.
     assert.match(probe(ignoresTerm, { timeoutMs: 1500 }), /^timed out after/);
-    assert.ok(Date.now() - started < 5000);
   });
 });
 

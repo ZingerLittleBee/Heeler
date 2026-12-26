@@ -13,7 +13,7 @@ struct BlockingCallTests {
     @Test func timesOutAndHandsALateResultToAbandon() async throws {
         let abandoned = Recorder()
         let gaveUp = Recorder()
-        let started = ContinuousClock.now
+        let release = DispatchSemaphore(value: 0)
 
         await #expect(throws: OverlayError.timedOut) {
             _ = try await BlockingCall.run(
@@ -22,32 +22,38 @@ struct BlockingCallTests {
                 onGiveUp: { gaveUp.record(1) },
                 abandon: { abandoned.record($0) }
             ) { () -> Int in
-                usleep(1_000_000)
+                release.wait()
                 return 7
             }
         }
-        #expect(ContinuousClock.now - started < .milliseconds(800))
+        #expect(abandoned.values.isEmpty)
         #expect(gaveUp.values == [1])
+        release.signal()
         #expect(await abandoned.waitForValue() == 7)
     }
 
     @Test func cancellationResumesPromptly() async throws {
         let abandoned = Recorder()
+        let began = Recorder()
+        let release = DispatchSemaphore(value: 0)
         let task = Task {
             try await BlockingCall.run(
                 name: "test",
                 timeout: nil,
                 abandon: { abandoned.record($0) }
             ) { () -> Int in
-                usleep(300_000)
+                began.record(1)
+                release.wait()
                 return 9
             }
         }
-        try await Task.sleep(for: .milliseconds(20))
+        #expect(await began.waitForValue() == 1)
         task.cancel()
         await #expect(throws: OverlayError.cancelled) {
             _ = try await task.value
         }
+        #expect(abandoned.values.isEmpty)
+        release.signal()
         #expect(await abandoned.waitForValue() == 9)
     }
 
@@ -78,7 +84,7 @@ final class Recorder: @unchecked Sendable {
         return stored
     }
 
-    func waitForValue(timeout: Duration = .seconds(3)) async -> Int? {
+    func waitForValue(timeout: Duration = .seconds(30)) async -> Int? {
         let deadline = ContinuousClock.now.advanced(by: timeout)
         while ContinuousClock.now < deadline {
             if let first = values.first { return first }

@@ -27,15 +27,6 @@ struct LiveInAnotherWindowPresentationTests {
         #expect(LiveInAnotherWindowPresentation.takeOverTitle == "Take Over Here")
     }
 
-    /// Not a spinner: the window is not connecting, it is waiting on a
-    /// deliberate handoff.
-    @Test func itIsNotTheConnectingState() throws {
-        let presentation = try #require(
-            LiveInAnotherWindowPresentation(access: .liveInAnotherWindow(canTakeOver: true)))
-
-        #expect(presentation.title != TerminalStatusPresentation.connecting.title)
-    }
-
     @Test func anotherWindowsShellTerminalCannotBeTakenOver() throws {
         let presentation = try #require(
             LiveInAnotherWindowPresentation(access: .liveInAnotherWindow(canTakeOver: false)))

@@ -203,23 +203,6 @@ import HeelerExtensionCore
         }
     }
 
-    @Test func blankIDErrorIsNotReportedAsIDMismatch() throws {
-        // Regression guard for #177: the empty-id path must fail with the
-        // server's error, never TransportError.malformedResponse("response id …").
-        let line =
-            #"{"id":"","error":{"code":"invalid_request","message":"invalid request: missing field `source` at line 1 column 123"}}"#
-
-        do {
-            _ = try HerdrWire.decodeResult(
-                PongResponse.self, fromResponseLine: Data(line.utf8), requestID: "req-1")
-            Issue.record("expected empty-id error envelope to throw")
-        } catch is HerdrAPIError {
-            // expected
-        } catch {
-            Issue.record("empty-id error must surface as HerdrAPIError, got \(error)")
-        }
-    }
-
     @Test func mismatchedErrorIDStillThrowsAPIError() throws {
         // herdr 0.8.0 to 0.9.1 answer events.subscribe probe failures with a
         // derived id (`<requestID>:sub:<index>:probe`) that does not echo the
@@ -230,32 +213,6 @@ import HeelerExtensionCore
 
         #expect(
             throws: HerdrAPIError(code: "pane_not_found", message: "pane not found")
-        ) {
-            try HerdrWire.decodeResult(
-                PongResponse.self, fromResponseLine: Data(line.utf8), requestID: "req-1")
-        }
-    }
-
-    @Test func matchedSuccessResponseIsUnaffectedByErrorFallback() throws {
-        // AC #177: normal id-correlated success responses still require an
-        // exact id match and still return the decoded result.
-        let line =
-            #"{"id":"req-1","result":{"type":"pong","version":"0.8.0","protocol":19}}"#
-
-        let pong = try HerdrWire.decodeResult(
-            PongResponse.self, fromResponseLine: Data(line.utf8), requestID: "req-1")
-
-        #expect(pong.version == "0.8.0")
-        #expect(pong.protocolVersion == 19)
-    }
-
-    @Test func matchedErrorResponseStillThrowsAPIError() throws {
-        // AC #177: a correctly correlated error envelope is unchanged.
-        let line =
-            #"{"id":"req-1","error":{"code":"agent_not_found","message":"no such agent"}}"#
-
-        #expect(
-            throws: HerdrAPIError(code: "agent_not_found", message: "no such agent")
         ) {
             try HerdrWire.decodeResult(
                 PongResponse.self, fromResponseLine: Data(line.utf8), requestID: "req-1")

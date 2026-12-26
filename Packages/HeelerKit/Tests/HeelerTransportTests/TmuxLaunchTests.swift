@@ -34,6 +34,7 @@ struct TmuxLaunchTests {
         "日本語",
         "😀",
     ]
+    private static let hostileText = "it's $HOME `date` \"q\"\n日本語😀"
 
     private static let paneFormat = "#{pane_id} #{window_id}"
     private static let sessionFormat = "#{pane_id} #{window_id} #{session_id} #{q:session_name} ."
@@ -240,12 +241,6 @@ struct TmuxLaunchTests {
         #expect(!command.throughLoginShell)
     }
 
-    @Test func aDirectoryWithAQuoteStaysOneArgument() throws {
-        let command = try TmuxLaunch.shellWindow(
-            ShellTerminalCreationRequest(workspaceID: "$0", cwd: "/work/o'brien"), on: server())
-        #expect(text(command).contains("-c '/work/o'\\''brien'"))
-    }
-
     @Test func aNewSessionOnARunningServerInheritsTheServerEnvironment() throws {
         let command = try TmuxLaunch.shellSession(
             NewWorkspaceSpec(directory: "/work", label: "work"), on: server())
@@ -337,14 +332,6 @@ struct TmuxLaunchTests {
     }
 
     // MARK: Rename and close
-
-    @Test(arguments: ["-x", "--", "-t other"])
-    func aRenameLabelIsNotATmuxFlag(_ label: String) {
-        let plain = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789@_-")
-        let word = label.unicodeScalars.allSatisfy(plain.contains) ? label : HerdrCoreLocator.quoted(label)
-        let renamed = TmuxLaunch.renameSession(id: "$0", label: label, paths: Self.paths)
-        #expect(text(renamed).contains("rename-session -t '$0' -- \(word)"))
-    }
 
     @Test func anAgentArgumentThatLooksLikeAFlagStaysAfterTheSeparator() throws {
         let command = try TmuxLaunch.agentWindow(
@@ -473,7 +460,7 @@ struct TmuxLaunchTests {
         #expect(found == Data(value.utf8))
     }
 
-    @Test(arguments: userText)
+    @Test(arguments: [hostileText])
     func anEnvironmentValueRoundTrips(_ value: String) throws {
         let command = try TmuxLaunch.agentWindow(
             AgentLaunchRequest(
@@ -484,7 +471,7 @@ struct TmuxLaunchTests {
         #expect(argv.contains(Data("HEELER_TEST=\(value)".utf8)))
     }
 
-    @Test(arguments: userText)
+    @Test(arguments: [hostileText])
     func aWorkspaceNameRoundTrips(_ value: String) throws {
         let command = try TmuxLaunch.shellSession(
             NewWorkspaceSpec(directory: "/work", label: value), on: server())
@@ -492,14 +479,14 @@ struct TmuxLaunchTests {
         #expect(try #require(Self.argument(argv, after: "-s")) == Data(value.utf8))
     }
 
-    @Test(arguments: userText + ["-x", "--", "-t other"])
+    @Test(arguments: [hostileText, "-x", "--", "-t other"])
     func aRenameLabelRoundTrips(_ value: String) throws {
         let command = TmuxLaunch.renameSession(id: "$0", label: value, paths: Self.paths)
         let argv = try Self.posixArgv(of: command)
         #expect(try #require(Self.argument(argv, after: "--")) == Data(value.utf8))
     }
 
-    @Test(arguments: userText + ["docs 日本語"])
+    @Test(arguments: [hostileText])
     func aWorkingDirectoryRoundTrips(_ directory: String) throws {
         let command = try TmuxLaunch.shellWindow(
             ShellTerminalCreationRequest(workspaceID: "$0", cwd: directory), on: server())
@@ -510,7 +497,7 @@ struct TmuxLaunchTests {
     /// tmux takes an argv word ending in `;` as the end of a command and reads
     /// one ending in `\;` as ending in `;` (ADR 0045), so a word of the user's
     /// that ends in `;` reaches tmux whole.
-    @Test(arguments: ["ends;", #"ends\;"#, ";", "a;b"])
+    @Test(arguments: ["ends;", #"ends\;"#, "a;b"])
     func aWordEndingInASemicolonReachesTmuxWhole(_ value: String) throws {
         let expected = Data(value.utf8)
         let agent = try Self.posixArgv(

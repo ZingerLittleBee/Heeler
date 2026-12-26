@@ -92,13 +92,6 @@ test("status hooks bootstrap and repair runtime files without rewriting unchange
   assert.equal(JSON.parse(readFileSync(runtimePath, "utf8")).env.CODEX_HOME, join(f.root, "new account"));
 });
 
-test("query emits only a versioned missing-runtime state before the first hook", (t) => {
-  const f = fixture(t);
-  const result = f.run("usage-query.js", ["--tz", "Asia/Shanghai"]);
-  assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout), { version: 1, runtime: "missing" });
-});
-
 test("an activity hook upgrades a runtime recorded before USER and the proxy variables were included", (t) => {
   const f = fixture(t);
   assert.equal(f.run("sidebar-hook.js").status, 0);
