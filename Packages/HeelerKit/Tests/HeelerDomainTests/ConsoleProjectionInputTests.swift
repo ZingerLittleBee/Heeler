@@ -812,6 +812,50 @@ struct KeptReplyDraftTests {
         #expect(drafts["current"]?.text == "older draft\n\n你你")
         #expect(drafts[nil] == nil)
     }
+
+    @Test func aColdLaunchReplyPreservesMentionsInTheExistingDraft() {
+        let unsent = UnsentTextStore(file: nil)
+        let rig = makeRig(offersSend: true, unsent: unsent)
+        defer { rig.store.setHosts([]) }
+        let mention = ComposerMention(label: "droid", name: "droid", address: "w1:p1")
+        let kept = unsent.text(of: rig.agent.id)
+        kept.keepDrafts([
+            nil: UnsentTextStore.Kept(text: "ask @droid to check", mentions: [mention])
+        ])
+
+        rig.store.keepReplyDraft("Ship it", for: rig.agent.id)
+
+        let stored = kept.drafts()[nil]
+        #expect(stored?.text == "ask @droid to check\n\nShip it")
+        #expect(stored?.mentions == [mention])
+
+        let composer = rig.store.composerSession(for: rig.agent).composer
+        #expect(composer.draft == "ask @droid to check\n\nShip it")
+        #expect(composer.mentions == [mention])
+        #expect(composer.deliveredDraft == "ask droid (w1:p1) to check\n\nShip it")
+    }
+
+    @Test func aColdLaunchReplyDoesNotPromotePlainTextToAStaleMention() {
+        let unsent = UnsentTextStore(file: nil)
+        let rig = makeRig(offersSend: true, unsent: unsent)
+        defer { rig.store.setHosts([]) }
+        let mention = ComposerMention(label: "droid", name: "droid", address: "w1:p1")
+        let kept = unsent.text(of: rig.agent.id)
+        kept.keepDrafts([
+            nil: UnsentTextStore.Kept(text: "   ", mentions: [mention])
+        ])
+
+        rig.store.keepReplyDraft("ask @droid", for: rig.agent.id)
+
+        let stored = kept.drafts()[nil]
+        #expect(stored?.text == "ask @droid")
+        #expect(stored?.mentions == nil)
+
+        let composer = rig.store.composerSession(for: rig.agent).composer
+        #expect(composer.draft == "ask @droid")
+        #expect(composer.mentions.isEmpty)
+        #expect(composer.deliveredDraft == "ask @droid")
+    }
 }
 
 // MARK: - Rig
