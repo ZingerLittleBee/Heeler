@@ -80,7 +80,7 @@ final class Driver: XCTestCase {
                     : app.descendants(matching: .any).matching(
                         NSPredicate(format: "label == %@ OR identifier == %@", argument, argument)
                     ).firstMatch
-                guard element.waitForExistence(timeout: 5) else { return "no element" }
+                guard element.exists || element.waitForExistence(timeout: 5) else { return "no element" }
                 let frame = element.frame
                 touch("tap", Double(frame.midX), Double(frame.midY), lastingAtMost: 0.45) { element.tap() }
             case "waittap":
