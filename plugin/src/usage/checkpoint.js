@@ -140,11 +140,8 @@ export function loadSelectiveCheckpointLog(directory, meta, snapshot, targetKeys
               try { line = JSON.parse(slice.toString("utf8")); } catch { return null; }
               if (!line) return null;
               if (line.alias && watchedGroupSet.has(line.alias.group)) {
+                if (!watchedKeySet.has(line.alias.key)) return null;
                 alias(line.alias.group, line.alias.key);
-                if (!watchedKeySet.has(line.alias.key)) {
-                  watchedKeySet.add(line.alias.key);
-                  addNeedle(line.alias.key);
-                }
               }
               if (line.replaces) {
                 for (let i = 0; i < line.replaces.length; i++) keys.delete(line.replaces[i]);

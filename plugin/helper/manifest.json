@@ -171,7 +171,7 @@
     },
     {
       "path": "shared/usage/checkpoint.js",
-      "sha256": "4353080061c71aab0721bd349f453ef1458de3b75e08f0acb5c7cf24679c93e3"
+      "sha256": "f4153816ec875d30a7074f218e34781facdaa3c83ca0ad8c28ac64dff01072ca"
     },
     {
       "path": "shared/usage/claude-limits.js",
