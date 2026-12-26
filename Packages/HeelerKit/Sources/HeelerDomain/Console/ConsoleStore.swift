@@ -190,9 +190,30 @@ package final class ConsoleStore {
         var result: [Host.ID: [ConsoleWorkspace]] = [:]
         result.reserveCapacity(hostStates.count)
         for (id, state) in hostStates {
-            if let workspaces = state.workspaces { result[id] = workspaces }
+            if let workspaces = state.workspaces { result[id] = applyingLeadPicks(workspaces, hostID: id) }
         }
         return result
+    }
+
+    private func applyingLeadPicks(_ workspaces: [ConsoleWorkspace], hostID: Host.ID) -> [ConsoleWorkspace] {
+        let picks = leadLinks.picks(hostID: hostID)
+        guard !picks.isEmpty else { return workspaces }
+        return workspaces.map { $0.applyingPick(picks[$0.id]) }
+    }
+
+    package func setWorkspaceLead(hostID: Host.ID, workspaceID: String, leadID: String) {
+        leadLinks.setLead(hostID: hostID, workspaceID: workspaceID, leadID: leadID)
+        leadLinksChanged()
+    }
+
+    package func clearWorkspaceLead(hostID: Host.ID, workspaceID: String) {
+        leadLinks.clearPick(hostID: hostID, workspaceID: workspaceID)
+        leadLinksChanged()
+    }
+
+    private func leadLinksChanged() {
+        withMutation(keyPath: \.workspacesByHost) { workspacesRevision &+= 1 }
+        rebuild()
     }
     @ObservationIgnored package private(set) var workspacesRevision: UInt64 = 0
 
@@ -590,6 +611,7 @@ package final class ConsoleStore {
     /// the same turn, so the store lives here rather than only on the view.
     package let pins: PinnedAgentsStore
     package let workspacePins: PinnedWorkspacesStore
+    package let leadLinks: WorkspaceLeadLinksStore
     package let bookmarks: BookmarkedConversationStore
     package let rowLayouts: AgentRowLayoutStore
     package let composerButtons: ComposerButtonLayoutStore
@@ -755,6 +777,7 @@ package final class ConsoleStore {
         prefetchesProcessBoundChats: Bool = true,
         pins: PinnedAgentsStore = PinnedAgentsStore(),
         workspacePins: PinnedWorkspacesStore = PinnedWorkspacesStore(),
+        leadLinks: WorkspaceLeadLinksStore = WorkspaceLeadLinksStore(),
         bookmarks: BookmarkedConversationStore = BookmarkedConversationStore(),
         rowLayouts: AgentRowLayoutStore = AgentRowLayoutStore(),
         composerButtons: ComposerButtonLayoutStore = ComposerButtonLayoutStore(),
@@ -841,6 +864,7 @@ package final class ConsoleStore {
         self.prefetchesProcessBoundChats = prefetchesProcessBoundChats
         self.pins = pins
         self.workspacePins = workspacePins
+        self.leadLinks = leadLinks
         self.bookmarks = bookmarks
         self.rowLayouts = rowLayouts
         self.composerButtons = composerButtons
@@ -1007,6 +1031,7 @@ package final class ConsoleStore {
     package func forgetRemovedHost(_ hostID: Host.ID) async {
         followRecords.removeHost(hostID)
         workspacePins.removePins(hostID: hostID)
+        leadLinks.removeLinks(hostID: hostID)
         let previous = chatCacheRetention
         let task = Task { [chatCache, hostFileCache] in
             await previous?.value
@@ -1618,7 +1643,7 @@ package final class ConsoleStore {
 
     package func workspaces(for hostID: Host.ID) -> [ConsoleWorkspace] {
         access(keyPath: \.workspacesByHost)
-        return hostStates[hostID]?.workspaces ?? []
+        return applyingLeadPicks(hostStates[hostID]?.workspaces ?? [], hostID: hostID)
     }
 
     package func movableWorkspaces(for hostID: Host.ID) -> [ConsoleWorkspace] {
@@ -5650,7 +5675,17 @@ package final class ConsoleStore {
             {
                 recoveryGraceTasks.removeValue(forKey: hostID)?.cancel()
                 recoveryGraceExpiredHosts.remove(hostID)
-                if let rows = liveByHost[hostID], !rows.isEmpty {
+                if var rows = liveByHost[hostID], !rows.isEmpty {
+                    let workspaces = (workspacesByHost[hostID] ?? []).sorted { $0.order < $1.order }
+                    let leads = WorkspaceHelperGrouping.leads(in: workspaces)
+                    let orders = Dictionary(
+                        workspaces.map { ($0.id, $0.order) }, uniquingKeysWith: { first, _ in first })
+                    if !workspaces.isEmpty {
+                        for index in rows.indices {
+                            rows[index].savedHelperLead = leads[rows[index].agent.workspaceID]
+                            rows[index].savedWorkspaceOrder = orders[rows[index].agent.workspaceID]
+                        }
+                    }
                     retainedLiveAgentsByHost[hostID] = rows
                 } else {
                     retainedLiveAgentsByHost.removeValue(forKey: hostID)
@@ -6539,7 +6574,7 @@ package final class ConsoleStore {
                 return row
             }
             cachedChats.observe(
-                observed, workspaces: projection.workspaces, conversationTitles: conversationTitles,
+                observed, workspaces: applyingLeadPicks(projection.workspaces, hostID: host.id), conversationTitles: conversationTitles,
                 coreScope: projection.chatCacheScope,
                 awaitingPaneIDs: projection.panesAwaitingForeground,
                 preservingWorkspaceStructure: projection.isAwaitingCheckouts,

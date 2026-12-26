@@ -53,6 +53,8 @@ package struct ConsoleAgent: Identifiable, Sendable, Equatable {
     /// A Herdr TUI Host's on Windows have no such offer.
     package var startsTerminalsInWindowsDirectories = false
     package var tabLabelIsAutomatic = false
+    package var savedHelperLead: String?
+    package var savedWorkspaceOrder: Int?
     /// Only the resolved directory from the latest PaneInfo.
     private var paneDirectory: String?
 
@@ -277,6 +279,14 @@ package struct ConsoleWorkspace: Identifiable, Hashable, Sendable {
     package let order: Int
     package let checkout: RepositoryCheckout?
     package let launchDirectory: String?
+    package var helperLead = HelperLead.listedBefore
+    package var isLeadPicked = false
+    package static let leadTokenName = "heeler_lead"
+
+    package enum HelperLead: Hashable, Sendable {
+        case listedBefore
+        case declared(String)
+    }
 
     /// The snapshot's checkout path, when the workspace reported git
     /// metadata: the one directory the Workspace itself vouches for.

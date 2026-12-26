@@ -122,6 +122,9 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     private var latencyTask: Task<Void, Never>?
     private var kernelTask: Task<Void, Never>?
     private var checkoutTask: Task<Void, Never>?
+    private var leadEnvironment = RexLeadEnvironment()
+    private var leadTask: Task<Void, Never>?
+    private var leadRefresh = 0
     private var hasEnded = false
     private var inventoryRefreshes: [UUID: CheckedContinuation<Void, Never>] = [:]
     private var knownCheckouts: [String: HostCheckout] = [:]
@@ -279,11 +282,13 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         latencyTask?.cancel()
         kernelTask?.cancel()
         checkoutTask?.cancel()
+        leadTask?.cancel()
         commandSchemaTask?.cancel()
         consumeTask = nil
         latencyTask = nil
         kernelTask = nil
         checkoutTask = nil
+        leadTask = nil
         Task { [session] in await session.end() }
     }
 
@@ -356,8 +361,10 @@ package final class RexConsoleProjection: ConsoleHostProjection {
                     droppedPicks = [:]
                     chatTypings = [:]
                     titleRenameTokens = [:]
+                    forgetLeads()
                 }
             } else if inventoryInstance != server.instanceID {
+                forgetLeads()
                 pendingAntigravityLaunches = [:]
                 confirmedAgyTranscripts = []
                 droppedPicks = [:]
@@ -401,6 +408,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             reportSeenMarks(ifChangedFrom: marksBefore)
             notePicks(in: inventory)
             let changed = rebuildRows()
+            refreshLeadReads(in: inventory)
             if cachedCommandSchema?.instanceID != server.instanceID, commandSchemaTask == nil {
                 checkCommandSchema(on: server, deferInitialRead: true)
             }
@@ -475,7 +483,10 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             kernel = found
             memory.noteKernel(found, for: host.id)
             inventoryReplacements &+= 1
-            if let inventory { refreshMissingCheckouts(in: inventory) }
+            if let inventory {
+                refreshMissingCheckouts(in: inventory)
+                refreshLeadReads(in: inventory)
+            }
             onChange()
         }
     }
@@ -605,7 +616,15 @@ package final class RexConsoleProjection: ConsoleHostProjection {
                 session.launchDirectory.map { (session.id, RemoteHostPath.abbreviatingHome($0, home: session.home)) }
             }
         ) { first, _ in first }
-        workspaces = builder.workspaceRows(launchDirectory: { directories[$0] })
+        let leadCandidates = RexLeadEnvironment.candidates(in: inventory, agentPaneIDs: Set(agents.keys))
+        leadEnvironment.retain(leadCandidates)
+        let declaredLeads = leadEnvironment.leads(among: leadCandidates)
+        workspaces = builder.workspaceRows(launchDirectory: { directories[$0] }).map { workspace in
+            guard let lead = declaredLeads[workspace.id] else { return workspace }
+            var declared = workspace
+            declared.helperLead = .declared(lead)
+            return declared
+        }
         let signature = TerminalReconcileSignature(
             core: inventoryCore,
             shells: Set(terminalsByPane.values.lazy.filter { !$0.isAgent }.map {
@@ -1637,6 +1656,54 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         checkoutTask?.cancel()
         checkoutTask = Task { [weak self] in
             await self?.fetchCheckouts(missing, generation: generation)
+        }
+    }
+
+    private func forgetLeads() {
+        leadTask?.cancel()
+        leadTask = nil
+        leadRefresh &+= 1
+        leadEnvironment.forgetAll()
+    }
+
+    private func refreshLeadReads(in inventory: RexInventory) {
+        guard supportsProjectOperations, leadTask == nil else { return }
+        let candidates = RexLeadEnvironment.candidates(in: inventory, agentPaneIDs: Set(agentsByPane.keys))
+        guard !leadEnvironment.pending(candidates, now: sendClock.now()).isEmpty else { return }
+        leadRefresh &+= 1
+        let generation = leadRefresh
+        let session = session
+        leadTask = Task { [weak self] in
+            await self?.readLeads(generation: generation) { request in
+                try await Self.reads(session).readProcesses(request)
+            }
+        }
+    }
+
+    private func readLeads(
+        generation: Int,
+        read: @Sendable (HostProcessReader.Request) async throws -> [String: HostProcessReader.Facts]
+    ) async {
+        defer {
+            if generation == leadRefresh { leadTask = nil }
+        }
+        var noted = false
+        while !Task.isCancelled, !hasEnded, generation == leadRefresh, let inventory {
+            let candidates = RexLeadEnvironment.candidates(in: inventory, agentPaneIDs: Set(agentsByPane.keys))
+            let asked = leadEnvironment.pending(candidates, now: sendClock.now())
+            guard !asked.isEmpty else { break }
+            let request = HostProcessReader.Request(
+                pids: asked.map { String($0.processID) }, valuesOf: [RexLeadEnvironment.variableName])
+            let facts = try? await read(request)
+            guard !Task.isCancelled, !hasEnded, generation == leadRefresh else { return }
+            let failed = leadEnvironment.record(asked, facts: facts, now: sendClock.now())
+            noted = true
+            if failed { break }
+        }
+        guard !hasEnded, generation == leadRefresh else { return }
+        leadTask = nil
+        if noted, rebuildRows() {
+            onChange()
         }
     }
 

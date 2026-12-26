@@ -354,7 +354,7 @@ struct RexChatTests {
         #expect(
             try await rig.projection.checkChatSession(paneID: Self.paneID, program: .claude)
                 == .bound(sessionID: Self.first, transcriptRoot: "/home/dev/.claude", directory: "/home/dev/app"))
-        let request = try #require(await table.requests.first)
+        let request = try #require(await table.requests.first { $0.valuesOf != ["HEELER_LEAD"] })
         #expect(request.pids == ["4242"])
         #expect(request.valuesOf.starts(with: ["REX_SESSION", "REX_BLOCK"]))
 
@@ -476,7 +476,7 @@ struct RexChatTests {
             try await rig.projection.checkChatSession(paneID: Self.paneID, program: .claude)
                 == .picked(sessionID: Self.first, transcriptRoot: "/home/dev/.claude"))
 
-        let reads = ["control ", "home", "status ", "list ", "read ", "session read ", "processes "]
+        let reads = ["control ", "home", "status ", "list ", "read ", "session read ", "processes ", "lead processes "]
         let logged = await connection.log
         #expect(logged.allSatisfy { entry in reads.contains { entry.hasPrefix($0) } })
         #expect(Set(await server.requests.map(\.method)).isSubset(of: Self.serverReads))

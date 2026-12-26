@@ -264,7 +264,7 @@ package final actor ScriptedRexHost: RexHostConnection {
     }
 
     package func readProcesses(_ request: HostProcessReader.Request) async throws -> [String: HostProcessReader.Facts] {
-        log.append("processes \(request.pids.joined(separator: ","))")
+        log.append("\(request.valuesOf == ["HEELER_LEAD"] ? "lead processes" : "processes") \(request.pids.joined(separator: ","))")
         guard let processes else { throw TransportError.hostFeatureUnavailable(feature: "unscripted processes") }
         // One exec, under an ordinary session slot as `HeelerSSHTransport`'s are.
         guard let admission else { return try await processes(request) }
