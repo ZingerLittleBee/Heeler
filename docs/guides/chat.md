@@ -135,12 +135,12 @@ Tap **Full Screen** in the panel's title row for more room, and pull the panel d
 
 Send a message to another Agent on the same Host without leaving this Chat.
 
-1. Tap the message field, then **Send To** (the curved arrow), and pick an Agent. Chat shows **Next message goes to …**.
+1. Tap the message field, then **Send To** (the curved arrow), and pick an Agent. **To …** appears above the message field.
 2. Type the message and tap **Send**. Chat shows **Sent to …**, and your next message goes to this Agent again.
 
 A Claude Code Agent (2.1.224 or later, with `python3` on the Host) receives it as **Message from @…**. Any other Agent gets your text typed in, with a line naming the sending and receiving Panes. If Claude Code holds the message for approval, tap **Open terminal** and approve it there within 5 minutes.
 
-Typing `@` lists the Host's Agents and adds the Pane ID of the one you pick to your message. It sends that Agent nothing.
+Typing `@` lists the Host's Agents and adds the one you pick by name. The sent message carries its Pane ID too. It sends that Agent nothing.
 
 ## Hand work to another Agent
 
