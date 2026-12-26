@@ -452,6 +452,117 @@ struct AgentChatStoreTests {
     /// pace: each second while the Agent works or is Blocked and for 15 s
     /// after a change, every 4 s otherwise. A read that failed changes
     /// neither.
+    @Test func aPollThatAppendedLinesRepollsSoonerThanOneThatFoundNothing() async throws {
+        let fixture = Fixture(
+            session: Self.first,
+            timing: AgentChatStore.Timing(activeInterval: .seconds(1), idleInterval: .seconds(4)))
+        fixture.store.agentDidChange(Self.agent(session: Self.first, status: .working))
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: Self.path(Self.first))
+        await fixture.store.step()
+        #expect(fixture.store.interval == .seconds(1), "the open is not a poll")
+
+        await fixture.files.append(NumberedChatReducer.lines(2..<3), to: Self.path(Self.first))
+        await fixture.store.step()
+        #expect(Self.ids(fixture.store) == NumberedChatReducer.ids(0..<3))
+        #expect(fixture.store.interval == .milliseconds(250))
+
+        await fixture.store.step()
+        #expect(fixture.store.interval == .seconds(1), "a poll that found nothing waits the full pause")
+
+        await fixture.files.append(NumberedChatReducer.lines(3..<4), to: Self.path(Self.first))
+        await fixture.store.step()
+        #expect(fixture.store.interval == .milliseconds(250))
+    }
+
+    @Test func shortRepollsStopAtTheBurstCapUntilTheFullPauseHasPassed() async throws {
+        let fixture = Fixture(
+            session: Self.first,
+            timing: AgentChatStore.Timing(activeInterval: .seconds(1), idleInterval: .seconds(4)))
+        fixture.store.agentDidChange(Self.agent(session: Self.first, status: .working))
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: Self.path(Self.first))
+        await fixture.store.step()
+        var next = 2
+        func appendOneAndPoll() async {
+            await fixture.files.append(NumberedChatReducer.lines(next..<next + 1), to: Self.path(Self.first))
+            next += 1
+            await fixture.store.step()
+        }
+
+        for _ in 0..<4 {
+            await appendOneAndPoll()
+            #expect(fixture.store.interval == .milliseconds(250))
+        }
+        await appendOneAndPoll()
+        #expect(fixture.store.interval == .seconds(1), "the fifth poll in a row waits the full pause")
+
+        fixture.store.endAppendedRepollBurstIfSpent()
+        await appendOneAndPoll()
+        #expect(fixture.store.interval == .milliseconds(250), "a new burst starts after the full pause")
+
+        await fixture.store.step()
+        #expect(fixture.store.interval == .seconds(1))
+        fixture.store.endAppendedRepollBurstIfSpent()
+        await appendOneAndPoll()
+        #expect(fixture.store.interval == .milliseconds(250), "a poll that found nothing ended the burst")
+    }
+
+    @Test func theShortRepollNeverExceedsTheActivePace() async throws {
+        let fixture = Fixture(
+            session: Self.first,
+            timing: AgentChatStore.Timing(activeInterval: .milliseconds(100), idleInterval: .seconds(4)))
+        fixture.store.agentDidChange(Self.agent(session: Self.first, status: .working))
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: Self.path(Self.first))
+        await fixture.store.step()
+        await fixture.files.append(NumberedChatReducer.lines(2..<3), to: Self.path(Self.first))
+        await fixture.store.step()
+        #expect(fixture.store.interval == .milliseconds(100))
+    }
+
+    @Test func aSlowPollStretchesTheShortRepoll() async throws {
+        let held = HeldStatus()
+        let fixture = Fixture(
+            session: Self.first,
+            timing: AgentChatStore.Timing(activeInterval: .seconds(1), idleInterval: .seconds(4)),
+            heldStatus: held)
+        fixture.store.agentDidChange(Self.agent(session: Self.first, status: .working))
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: Self.path(Self.first))
+        await fixture.store.step()
+
+        func slowPoll(seconds: TimeInterval, appending line: Int) async {
+            await fixture.files.append(NumberedChatReducer.lines(line..<line + 1), to: Self.path(Self.first))
+            let gate = ScriptedTransportCallGate()
+            held.arm(gate)
+            let poll = Task { await fixture.store.step() }
+            await gate.waitForEntry()
+            fixture.advance(seconds)
+            await gate.open()
+            await poll.value
+        }
+
+        await slowPoll(seconds: 0.8, appending: 2)
+        #expect(fixture.store.interval > .milliseconds(390) && fixture.store.interval < .milliseconds(410))
+
+        await slowPoll(seconds: 3, appending: 3)
+        #expect(fixture.store.interval == .seconds(1), "never longer than the active pause")
+    }
+
+    @Test func aFailedPollIsNotAnAppendedOne() async throws {
+        let fixture = Fixture(
+            session: Self.first,
+            timing: AgentChatStore.Timing(activeInterval: .seconds(1), idleInterval: .seconds(4)))
+        fixture.store.agentDidChange(Self.agent(session: Self.first, status: .working))
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: Self.path(Self.first))
+        await fixture.store.step()
+        await fixture.files.append(NumberedChatReducer.lines(2..<3), to: Self.path(Self.first))
+        await fixture.store.step()
+        #expect(fixture.store.interval == .milliseconds(250))
+
+        await fixture.files.failNext(.home, with: TransportError.channelFailed(detail: "read"))
+        fixture.advance(31)
+        await fixture.store.step()
+        #expect(fixture.store.interval == .seconds(1))
+    }
+
     @Test(arguments: [ChatProgram.claude, .codex, .pi, .omp])
     func fileTranscriptsKeepTheirPace(program: ChatProgram) async throws {
         let adapter = try #require(ChatTranscriptAdapter.standard(for: program))

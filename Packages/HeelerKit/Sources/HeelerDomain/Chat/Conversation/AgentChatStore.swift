@@ -250,6 +250,8 @@ package final class AgentChatStore {
         /// The active pace of a conversation read by query, each read an
         /// exec on the Host (ADR 0025).
         package var queryActiveInterval: Duration = .seconds(2)
+        package var appendedRepollInterval: Duration = .milliseconds(250)
+        package var appendedRepollBurst = 4
         package var timeoutBackoff: [TimeInterval] = [5, 10, 20, 30]
         /// How long after a change, a send or a status change polling stays
         /// at the active interval.
@@ -939,6 +941,8 @@ package final class AgentChatStore {
     @ObservationIgnored private var failedOpens = 0
     @ObservationIgnored private var stepReadTheHost = false
     @ObservationIgnored private var lastActivity: Date?
+    @ObservationIgnored private var appendingPollStreak = 0
+    @ObservationIgnored private var lastPollSeconds: TimeInterval = 0
     @ObservationIgnored private var isSuspended = false
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var loopID: UUID?
@@ -2690,7 +2694,13 @@ package final class AgentChatStore {
             pollsBeforeNextOlderPage = false
             appliedRevision = nil
         }
+        let versionBeforeApply = conversation.entriesVersion
         apply(snapshot, from: engine)
+        if polled {
+            notePoll(
+                appended: conversation.entriesVersion != versionBeforeApply,
+                seconds: now().timeIntervalSince(readStart))
+        }
         if polled || opened, case .following = snapshot.phase, snapshot.readFailure == nil {
             lastReadStartedAt = readStart
             lastAppliedRead = read
@@ -3066,6 +3076,7 @@ package final class AgentChatStore {
                     continue
                 }
                 await self.pause(self.isVisible ? self.interval : self.timing.idleInterval)
+                self.endAppendedRepollBurstIfSpent()
             }
             guard let self, !Task.isCancelled else { return }
             if let pendingSave = self.postOpenSaveTask {
@@ -3144,7 +3155,27 @@ package final class AgentChatStore {
         if engine == nil {
             return .seconds(isLaunchingEvidence ? min(timing.sessionRecheck, 0.5) : timing.sessionRecheck)
         }
-        return pace(active: source.adapter.readsByQuery ? timing.queryActiveInterval : timing.activeInterval)
+        if source.adapter.readsByQuery { return pace(active: timing.queryActiveInterval) }
+        let active = timing.activeInterval
+        let paced = pace(active: active)
+        return paced == active ? appendedRepollPace(active: active) : paced
+    }
+
+    private func appendedRepollPace(active: Duration) -> Duration {
+        guard (1...max(1, timing.appendedRepollBurst)).contains(appendingPollStreak) else {
+            return active
+        }
+        let scaled = Duration.seconds(lastPollSeconds / 2)
+        return min(active, max(timing.appendedRepollInterval, scaled))
+    }
+
+    package func endAppendedRepollBurstIfSpent() {
+        if appendingPollStreak > timing.appendedRepollBurst { appendingPollStreak = 0 }
+    }
+
+    private func notePoll(appended: Bool, seconds: TimeInterval) {
+        lastPollSeconds = seconds
+        appendingPollStreak = appended ? appendingPollStreak + 1 : 0
     }
 
     private var isBackingOffTimeout: Bool {
@@ -4738,7 +4769,10 @@ package final class AgentChatStore {
         next.readFailure = transcriptReadFailure ?? agentRefreshFailure
         if isAwaitingSession { next.phase = awaitingPhase }
         if olderRequest != nil, next.older == .available { next.older = .loading }
-        if next.entriesVersion != conversation.entriesVersion { lastActivity = now() }
+        if next.entriesVersion != conversation.entriesVersion {
+            lastActivity = now()
+            PerfTrace.event("chat.append", "entries=\(next.transcript.entries.count) offset=\(next.readOffset)")
+        }
         if conversation.isFromCache, !next.isFromCache, artifactSideScan.directoryItems.isEmpty,
             case .following = next.phase, snapshot.readFailure == nil
         {

@@ -587,6 +587,12 @@ public final class SSHConnection: Sendable {
         await driver.holdNextChannelTeardownForTesting(hold)
     }
 
+    func holdNextSFTPReadCloseForTesting(
+        _ hold: @escaping @Sendable () async -> Void
+    ) async {
+        await driver.holdNextSFTPReadCloseForTesting(hold)
+    }
+
     func holdNextChannelCloseSentForTesting(
         _ hold: @escaping @Sendable () async -> Void
     ) async {
