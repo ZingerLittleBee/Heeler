@@ -1135,7 +1135,7 @@ private struct Builder {
             }
         case "Write" where use.input.planContent != nil:
             if let path = use.input.filePath, let content = use.input.planContent,
-                status != .failed, status != .declined
+                status != .failed, status != .declined, status != .blockedByClaude
             {
                 planWrites[path] = content
             }
