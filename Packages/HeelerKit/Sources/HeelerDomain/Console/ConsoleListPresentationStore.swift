@@ -1186,6 +1186,34 @@ package final class ConsoleListPresentationStore {
                     tree.append(contentsOf: children)
                     trees.append(tree)
                 }
+                var helperLeads = WorkspaceHelperGrouping.leads(in: openSorted)
+                var helperOrder = Dictionary(
+                    openSorted.map { ($0.id, $0.order) }, uniquingKeysWith: { first, _ in first })
+                if openSorted.isEmpty {
+                    for agent in everyAgent {
+                        helperLeads[agent.agent.workspaceID] = agent.savedHelperLead
+                        helperOrder[agent.agent.workspaceID] = agent.savedWorkspaceOrder
+                    }
+                }
+                var leadOfTop: [String: String] = [:]
+                for tree in trees {
+                    guard let top = tree.first?.id.workspaceID, parentOf[top] == nil,
+                        let lead = helperLeads[top]
+                    else { continue }
+                    let leadTop = parentOf[lead] ?? lead
+                    if leadTop != top { leadOfTop[top] = leadTop }
+                }
+                var groupOfTop: [String: String] = [:]
+                if !leadOfTop.isEmpty {
+                    let arranged = WorkspaceHelperGrouping.arrange(
+                        trees.compactMap { $0.first?.id.workspaceID }, leadOf: leadOfTop,
+                        herdrOrder: helperOrder)
+                    let treeByTop = Dictionary(
+                        trees.compactMap { tree in tree.first.map { ($0.id.workspaceID, tree) } },
+                        uniquingKeysWith: { first, _ in first })
+                    trees = arranged.compactMap { treeByTop[$0.id] }
+                    groupOfTop = Dictionary(arranged.map { ($0.id, $0.group) }, uniquingKeysWith: { first, _ in first })
+                }
                 for index in trees.indices {
                     if let primary = trees[index].first,
                         let checkout = primary.checkout,
@@ -1198,9 +1226,18 @@ package final class ConsoleListPresentationStore {
                         trees[index][0].usesRepositoryPinKey = true
                     }
                 }
+                func rank(of tree: [ConsoleWorkspaceSection]) -> Int {
+                    tree.lazy.flatMap(\.agents).compactMap { agentPositions[$0.id] }.min() ?? Int.max
+                }
+                var groupRank: [String: Int] = [:]
+                for tree in trees {
+                    guard let top = tree.first?.id.workspaceID, let group = groupOfTop[top] else { continue }
+                    groupRank[group] = min(groupRank[group] ?? Int.max, rank(of: tree))
+                }
                 return trees.enumerated().map { treeOffset, tree in
-                    let rank = tree.lazy.flatMap(\.agents).compactMap { agentPositions[$0.id] }.min() ?? Int.max
-                    return (rank, serverOffset, treeOffset, tree)
+                    let top = tree.first?.id.workspaceID
+                    let treeRank = top.flatMap { groupOfTop[$0] }.flatMap { groupRank[$0] } ?? rank(of: tree)
+                    return (treeRank, serverOffset, treeOffset, tree)
                 }
             }
             if group.servers.count <= 1 {

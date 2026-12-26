@@ -267,7 +267,9 @@ package struct RexChatRig {
         ]
         let methods = await server.requests.map(\.method)
         #expect(!methods.contains(where: taking.contains), sourceLocation: sourceLocation)
-        #expect(await connection.log.allSatisfy { $0.hasPrefix("control ") }, sourceLocation: sourceLocation)
+        #expect(
+            await connection.log.allSatisfy { $0.hasPrefix("control ") || $0.hasPrefix("lead processes ") },
+            sourceLocation: sourceLocation)
     }
 
     package init(
