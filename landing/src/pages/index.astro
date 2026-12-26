@@ -59,6 +59,9 @@ const structuredData = {
 ---
 
 <Layout title="Heeler: Herdr, Tmux & Rex on iPhone for Claude Code & Codex" description={description}>
+  <script is:inline slot="head">
+    if (!matchMedia('(min-height: 2400px)').matches) document.documentElement.classList.add('stage-ready');
+  </script>
   <script is:inline slot="head" type="application/ld+json" set:html={JSON.stringify(structuredData).replace(/</g, '\\u003c')} />
   <Stage />
   <Backends />

@@ -1,6 +1,6 @@
 // Behaviours of the sections below the stage. Each demo runs only while it is
 // on screen; under reduced motion each one shows its finished state instead.
-import { EXPO, all, animate, beats, clamp, esc, q, scrub, span, still, type, visible, wait } from '../motion';
+import { EXPO, all, animate, beats, clamp, esc, q, scrub, span, still, tall, type, visible, wait } from '../motion';
 
 const spring = (el: Element) => getComputedStyle(el).getPropertyValue('--spring').trim() || EXPO;
 
@@ -168,6 +168,7 @@ function reach() {
 function priv() {
   const fig = q('.pv-d');
   visible(fig, () => fig.classList.add('is-run'), () => fig.classList.remove('is-run'), '0px');
+  if (tall) return;
   const list = q('.pv-l');
   const entries = all(':scope > li', list);
   let lines: HTMLElement[] = [];
@@ -338,6 +339,7 @@ function faq() {
 
 // ---- closing: iPad and iPhone rise at different rates
 function closing() {
+  if (tall) return;
   const scene = q('.cl-s');
   const pad = q('.cl-pad', scene);
   const phone = q('.cl-ph', scene);

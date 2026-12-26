@@ -2,7 +2,7 @@
 // viewports, 0.8 for the hero handing the phone over, five steps of 0.9, and
 // 0.3 of hold before release. All state is derived from progress, so nothing
 // can be skipped or fall out of sync.
-import { EXPO, all, animate, beats, clamp, count, lerp, q, scrollToY, scrub, span, still, tilt, visible, wait } from '../motion';
+import { EXPO, all, animate, beats, clamp, count, lerp, q, scrollToY, scrub, span, still, tall, tilt, visible, wait } from '../motion';
 
 type Glow = 'n' | 'r' | 'y' | 'g';
 /** Called each time a step becomes current; loops until `alive()` turns false. */
@@ -78,6 +78,10 @@ const players: Player[] = [
 ];
 
 export function wireStage() {
+  if (tall) {
+    document.documentElement.classList.remove('stage-ready');
+    return;
+  }
   const stage = q('.stage');
   const hero = q('.hero', stage);
   const heroNote = q('.hero-n', stage);
