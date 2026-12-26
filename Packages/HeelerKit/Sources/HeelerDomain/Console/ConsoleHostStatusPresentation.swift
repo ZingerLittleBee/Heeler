@@ -378,7 +378,7 @@ package enum ConsoleAgentsSurface: Equatable {
         let isSearching = !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || isStatusFiltered
         let isEmpty =
-            presentationMode == .grouped
+            presentationMode.usesHostSections
             ? projectedSectionCount == 0 : filteredAgentCount == 0 && visibleIssueCount == 0
         if hostCount == 0 {
             self = .noHosts

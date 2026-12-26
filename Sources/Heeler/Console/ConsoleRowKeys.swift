@@ -353,6 +353,11 @@ struct ConsoleWorkspaceRowKey: Equatable, Sendable {
     let geometry: PlacedGeometry
     let foldState: FoldState
     let slice: Slice
+    var drawsOwnCard = false
+    var showsHost = true
+    var hostIDs: [Host.ID] = []
+    var workspaceGroupMembershipRevision: UInt64 = 0
+    var workspaceGroupMemberIDs: [ConsoleWorkspaceSection.ID] = []
     var collapsedSummaries: [ConsoleCheckoutSummary] = []
     var resolvedCheckoutTitle: ConsoleCheckoutTitle?
     var agentPresentation: AgentCardPresentation?
@@ -371,6 +376,11 @@ struct ConsoleWorkspaceRowKey: Equatable, Sendable {
             && lhs.geometry == rhs.geometry
             && lhs.foldState == rhs.foldState
             && lhs.slice == rhs.slice
+            && lhs.drawsOwnCard == rhs.drawsOwnCard
+            && lhs.showsHost == rhs.showsHost
+            && lhs.hostIDs == rhs.hostIDs
+            && lhs.workspaceGroupMembershipRevision == rhs.workspaceGroupMembershipRevision
+            && lhs.workspaceGroupMemberIDs == rhs.workspaceGroupMemberIDs
     }
 
     static func makeAgentKeysForTesting(

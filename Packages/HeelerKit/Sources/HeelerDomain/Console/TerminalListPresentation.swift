@@ -93,10 +93,32 @@ package struct TerminalWorkspaceGroup: Identifiable, Equatable {
     package let isPinned: Bool
     package let pinKeys: [String]
     package let pinnedPaneIDs: Set<String>
+    package let repoKey: String?
+    package let repoMemberWorkspaceIDs: [String]
 
     package var id: ID { ID(hostID: hostID, workspaceID: workspaceID) }
     package var primaryPinKey: String { pinKeys.first ?? workspaceID }
     package var aliasPinKeys: [String] { Array(pinKeys.dropFirst()) }
+
+    package var groupMemberIDs: [ConsoleWorkspaceSection.ID] {
+        let primary = ConsoleWorkspaceSection.ID(hostID: hostID, workspaceID: workspaceID)
+        guard let repoKey else { return [primary] }
+        let repo = ConsoleWorkspaceSection.ID(
+            hostID: hostID,
+            workspaceID: ConsoleListPresentationStore.repositoryWorkspaceID(repoKey))
+        var result: [ConsoleWorkspaceSection.ID] = [repo]
+        var seen: Set<ConsoleWorkspaceSection.ID> = [repo]
+        if seen.insert(primary).inserted {
+            result.append(primary)
+        }
+        for siblingID in repoMemberWorkspaceIDs {
+            let member = ConsoleWorkspaceSection.ID(hostID: hostID, workspaceID: siblingID)
+            if seen.insert(member).inserted {
+                result.append(member)
+            }
+        }
+        return result
+    }
 
     /// What VoiceOver hears for the card's header.
     package var headerAccessibilityValue: String {
@@ -122,7 +144,9 @@ package struct TerminalWorkspaceGroup: Identifiable, Equatable {
         isCollapsed: Bool,
         isPinned: Bool = false,
         pinKeys: [String] = [],
-        pinnedPaneIDs: Set<String> = []
+        pinnedPaneIDs: Set<String> = [],
+        repoKey: String? = nil,
+        repoMemberWorkspaceIDs: [String] = []
     ) {
         self.hostID = hostID
         self.hostName = hostName
@@ -134,6 +158,8 @@ package struct TerminalWorkspaceGroup: Identifiable, Equatable {
         self.isPinned = isPinned
         self.pinKeys = pinKeys
         self.pinnedPaneIDs = pinnedPaneIDs
+        self.repoKey = repoKey
+        self.repoMemberWorkspaceIDs = repoMemberWorkspaceIDs
     }
 }
 
@@ -171,6 +197,37 @@ package enum TerminalCount {
     }
 }
 
+package struct TerminalWorkspaceCustomGroup: Identifiable, Equatable {
+    package let id: ConsoleWorkspaceGroup.ID
+    package let name: String
+    package let hostIDs: [Host.ID]
+    package let workspaces: [TerminalWorkspaceGroup]
+    package let isCollapsed: Bool
+
+    package var terminalCount: Int { workspaces.reduce(0) { $0 + $1.terminals.count } }
+    package var runningCount: Int { workspaces.reduce(0) { $0 + $1.runningCount } }
+
+    package var accessibilityValue: String {
+        let state = isCollapsed ? String(localized: "Collapsed") : String(localized: "Expanded")
+        let running = runningCount > 0 ? TerminalRunningCount.text(runningCount) : nil
+        return [TerminalCount.text(terminalCount), running, state].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    package init(
+        id: ConsoleWorkspaceGroup.ID,
+        name: String,
+        hostIDs: [Host.ID],
+        workspaces: [TerminalWorkspaceGroup],
+        isCollapsed: Bool
+    ) {
+        self.id = id
+        self.name = name
+        self.hostIDs = hostIDs
+        self.workspaces = workspaces
+        self.isCollapsed = isCollapsed
+    }
+}
+
 /// One Host section of the By Host presentation: a Host as the Hosts tab
 /// shows it, holding the Workspaces of every Server it has on (ADR 0047).
 package struct TerminalHostGroup: Identifiable, Equatable {
@@ -188,6 +245,8 @@ package struct TerminalHostGroup: Identifiable, Equatable {
     /// problem opens its own sheet from its row.
     package let opensConnectionDetail: Bool
     package let workspaces: [TerminalWorkspaceGroup]
+    package let workspaceGroups: [TerminalWorkspaceCustomGroup]
+    package let ungroupedWorkspaces: [TerminalWorkspaceGroup]
     package let isCollapsed: Bool
 
     package var id: Host.ID { hostID }
@@ -205,6 +264,8 @@ package struct TerminalHostGroup: Identifiable, Equatable {
         readiness: HostReadiness,
         opensConnectionDetail: Bool,
         workspaces: [TerminalWorkspaceGroup],
+        workspaceGroups: [TerminalWorkspaceCustomGroup] = [],
+        ungroupedWorkspaces: [TerminalWorkspaceGroup]? = nil,
         isCollapsed: Bool
     ) {
         self.hostID = hostID
@@ -214,6 +275,8 @@ package struct TerminalHostGroup: Identifiable, Equatable {
         self.readiness = readiness
         self.opensConnectionDetail = opensConnectionDetail
         self.workspaces = workspaces
+        self.workspaceGroups = workspaceGroups
+        self.ungroupedWorkspaces = ungroupedWorkspaces ?? workspaces
         self.isCollapsed = isCollapsed
     }
 }
@@ -308,6 +371,8 @@ package struct TerminalListProjection {
     package let hostSyncErrors: [Host.ID: String]
     package var collapsedWorkspaces: Set<TerminalWorkspaceGroup.ID> = []
     package var collapsedHosts: Set<Host.ID> = []
+    package var workspaceGroups: [ConsoleWorkspaceGroup] = []
+    package var collapsedWorkspaceGroups: Set<ConsoleWorkspaceGroup.ID> = []
     package var workspaceFallbackDirectories: [Host.ID: [String: String]]? = nil
     package var pinnedWorkspaceRanks: [Host.ID: [String: Int]] = [:]
     package var pinnedPaneRanks: [ConsoleAgent.ID: Int] = [:]
@@ -348,6 +413,20 @@ package struct TerminalListProjection {
             {
                 return nil
             }
+            let hostIDs = group.servers.map(\.id)
+            let partitioned = ConsoleWorkspaceGroup.partition(
+                cards,
+                hostIDs: hostIDs,
+                groups: workspaceGroups,
+                memberIDs: \.groupMemberIDs)
+            let customGroups = partitioned.grouped.map { item in
+                TerminalWorkspaceCustomGroup(
+                    id: item.group.id,
+                    name: item.group.name,
+                    hostIDs: hostIDs,
+                    workspaces: item.items,
+                    isCollapsed: !isSearching && collapsedWorkspaceGroups.contains(item.group.id))
+            }
             return TerminalHostGroup(
                 hostID: first.id,
                 hostName: group.name,
@@ -360,6 +439,8 @@ package struct TerminalListProjection {
                         host: first, status: hostStatuses[first.id],
                         standingFailure: hostStandingFailures[first.id]) != nil,
                 workspaces: cards,
+                workspaceGroups: customGroups,
+                ungroupedWorkspaces: partitioned.ungrouped,
                 isCollapsed: !isSearching && group.servers.contains { collapsedHosts.contains($0.id) })
         }
     }
@@ -426,6 +507,24 @@ package struct TerminalListProjection {
             }
         let shellsByWorkspace = Dictionary(grouping: shells, by: \.workspaceID)
         let known = (workspacesByHost[host.id] ?? []).sorted { $0.order < $1.order }
+        var repoMembersByKey: [String: [String]] = [:]
+        var seenRepoMembers: [String: Set<String>] = [:]
+        func recordRepoMember(repoKey: String, workspaceID: String) {
+            guard !repoKey.isEmpty else { return }
+            if seenRepoMembers[repoKey, default: []].insert(workspaceID).inserted {
+                repoMembersByKey[repoKey, default: []].append(workspaceID)
+            }
+        }
+        for workspace in known {
+            if let repoKey = workspace.checkout?.repoKey {
+                recordRepoMember(repoKey: repoKey, workspaceID: workspace.id)
+            }
+        }
+        for agent in agents where agent.hostID == host.id {
+            if let repoKey = agent.repositoryCheckout?.repoKey {
+                recordRepoMember(repoKey: repoKey, workspaceID: agent.agent.workspaceID)
+            }
+        }
         var ordered: [(id: String, workspace: ConsoleWorkspace?)] = known.map { ($0.id, $0) }
         var seenWorkspaceIDs = Set(known.map(\.id))
         for shell in shells where seenWorkspaceIDs.insert(shell.workspaceID).inserted {
@@ -454,7 +553,7 @@ package struct TerminalListProjection {
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             let groupID = TerminalWorkspaceGroup.ID(hostID: host.id, workspaceID: id)
             let checkout = workspace?.checkout ?? agentCheckoutByWorkspace[id]
-            let repoKey: String? = if let checkout,
+            let pinRepoKey: String? = if let checkout,
                 pinScope.usesRepositoryKey(workspaceID: id, checkout: checkout)
             {
                 PinnedWorkspacesStore.repositoryKey(checkout.repoKey)
@@ -462,11 +561,12 @@ package struct TerminalListProjection {
                 nil
             }
             let pinKeys: [String]
-            if let repoKey {
-                pinKeys = !id.isEmpty && id != repoKey ? [repoKey, id] : [repoKey]
+            if let pinRepoKey {
+                pinKeys = !id.isEmpty && id != pinRepoKey ? [pinRepoKey, id] : [pinRepoKey]
             } else {
                 pinKeys = id.isEmpty ? [] : [id]
             }
+            let repoKey = checkout.flatMap { $0.repoKey.isEmpty ? nil : $0.repoKey }
             return TerminalWorkspaceGroup(
                 hostID: host.id,
                 hostName: host.hostName,
@@ -479,7 +579,9 @@ package struct TerminalListProjection {
                 pinKeys: pinKeys,
                 pinnedPaneIDs: Set(matching.map(\.paneID).filter {
                     pinnedPaneRanks[ConsoleAgent.ID(hostID: host.id, paneID: $0)] != nil
-                }))
+                }),
+                repoKey: repoKey,
+                repoMemberWorkspaceIDs: repoKey.flatMap { repoMembersByKey[$0] } ?? [])
         }
     }
 
@@ -557,6 +659,8 @@ package struct TerminalListProjection {
         hostSyncErrors: [Host.ID: String],
         collapsedWorkspaces: Set<TerminalWorkspaceGroup.ID> = [],
         collapsedHosts: Set<Host.ID> = [],
+        workspaceGroups: [ConsoleWorkspaceGroup] = [],
+        collapsedWorkspaceGroups: Set<ConsoleWorkspaceGroup.ID> = [],
         workspaceFallbackDirectories: [Host.ID: [String: String]]? = nil,
         pinnedWorkspaceRanks: [Host.ID: [String: Int]] = [:],
         pinnedPaneRanks: [ConsoleAgent.ID: Int] = [:]
@@ -571,6 +675,8 @@ package struct TerminalListProjection {
         self.hostSyncErrors = hostSyncErrors
         self.collapsedWorkspaces = collapsedWorkspaces
         self.collapsedHosts = collapsedHosts
+        self.workspaceGroups = workspaceGroups
+        self.collapsedWorkspaceGroups = collapsedWorkspaceGroups
         self.workspaceFallbackDirectories = workspaceFallbackDirectories
         self.pinnedWorkspaceRanks = pinnedWorkspaceRanks
         self.pinnedPaneRanks = pinnedPaneRanks
@@ -584,7 +690,8 @@ extension TerminalListProjection {
     package init(
         hosts: [Host], console: ConsoleStore,
         collapsedWorkspaces: Set<TerminalWorkspaceGroup.ID> = [],
-        collapsedHosts: Set<Host.ID> = []
+        collapsedHosts: Set<Host.ID> = [],
+        workspaceGroups: ConsoleWorkspaceGroupStore? = nil
     ) {
         var statuses = console.hostStatuses
         var awaiting = console.hostsAwaitingSnapshot
@@ -603,6 +710,8 @@ extension TerminalListProjection {
             hostSyncErrors: console.hostSyncErrors,
             collapsedWorkspaces: collapsedWorkspaces,
             collapsedHosts: collapsedHosts,
+            workspaceGroups: workspaceGroups?.groups ?? [],
+            collapsedWorkspaceGroups: workspaceGroups?.collapsedGroupIDs ?? [],
             workspaceFallbackDirectories: console.workspaceFallbackDirectories,
             pinnedWorkspaceRanks: console.workspacePins.ranksSnapshot(),
             pinnedPaneRanks: console.pins.ranksSnapshot())
@@ -689,10 +798,15 @@ package final class TerminalListPresentationStore {
             forKey: Self.collapsedHostsDefaultsKey)
     }
 
-    package func projection(hosts: [Host], console: ConsoleStore) -> TerminalListProjection {
+    package func projection(
+        hosts: [Host],
+        console: ConsoleStore,
+        workspaceGroups: ConsoleWorkspaceGroupStore? = nil
+    ) -> TerminalListProjection {
         TerminalListProjection(
             hosts: hosts, console: console,
-            collapsedWorkspaces: collapsedWorkspaces, collapsedHosts: collapsedHosts)
+            collapsedWorkspaces: collapsedWorkspaces, collapsedHosts: collapsedHosts,
+            workspaceGroups: workspaceGroups)
     }
 
     /// Host UUID first: it never contains the separator, so everything after

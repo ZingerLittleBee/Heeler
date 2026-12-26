@@ -312,6 +312,7 @@ struct ConsoleListPresentationRoutingTests {
         #expect(ConsoleHostIssuePlacement(mode: ConsoleListPresentationMode.flat) == .floatingCorner)
         #expect(ConsoleHostIssuePlacement(mode: ConsoleListPresentationMode.grouped) == .floatingCorner)
         #expect(ConsoleHostIssuePlacement(mode: ConsoleListPresentationMode.byWorkspace) == .floatingCorner)
+        #expect(ConsoleHostIssuePlacement(mode: ConsoleListPresentationMode.byHostAndWorkspace) == .floatingCorner)
         #expect(ConsoleHostIssuePlacement(mode: TerminalListPresentationMode.byWorkspace) == .floatingCorner)
         #expect(ConsoleHostIssuePlacement(mode: TerminalListPresentationMode.byHost) == .floatingCorner)
         #expect(ConsoleHostIssuePlacement(mode: TerminalListPresentationMode.flat) == .floatingCorner)
@@ -321,6 +322,7 @@ struct ConsoleListPresentationRoutingTests {
         #expect(ConsoleListPresentationMode.flat.title == "All Agents")
         #expect(ConsoleListPresentationMode.grouped.title == "By Host")
         #expect(ConsoleListPresentationMode.byWorkspace.title == "By Workspace")
+        #expect(ConsoleListPresentationMode.byHostAndWorkspace.title == "Host & Workspace")
     }
 
     @Test func readinessNamesTheInventoryItDescribes() {

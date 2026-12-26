@@ -8,13 +8,15 @@ extension ConsoleView {
         let _ = PerfTrace.count("ConsoleView.content")
         let mode = listPresentation.mode
         let groupedSections = mode == .grouped ? hostSections : []
-        let filtered = mode == .grouped ? [] : filteredAgents
-        let visibleIssues = mode != .grouped && filtered.isEmpty ? visibleHostIssues : []
+        let hostWorkspace = mode == .byHostAndWorkspace ? hostWorkspaceSections : []
+        let projectedSectionCount = mode == .grouped ? groupedSections.count : hostWorkspace.count
+        let filtered = mode.usesHostSections ? [] : filteredAgents
+        let visibleIssues = !mode.usesHostSections && filtered.isEmpty ? visibleHostIssues : []
         switch agentsSurface(
             mode: mode,
             filteredCount: filtered.count,
             visibleIssueCount: visibleIssues.count,
-            projectedSectionCount: groupedSections.count
+            projectedSectionCount: projectedSectionCount
         ) {
         case .noHosts:
             noHostsView
@@ -67,7 +69,7 @@ extension ConsoleView {
                 ContentUnavailableView.search(text: agentSearchText)
             }
         case .rows:
-            if mode != .grouped && filtered.isEmpty && !visibleIssues.isEmpty {
+            if !mode.usesHostSections && filtered.isEmpty && !visibleIssues.isEmpty {
                 ConsoleOfflineHostsEmptyView(
                     issues: visibleIssues,
                     onShowIssues: { isShowingHostIssues = true },
@@ -75,16 +77,21 @@ extension ConsoleView {
                     onRetry: { retryVisibleHostIssues(visibleIssues) },
                     isRetrying: isRetryingAnyHost(in: visibleIssues))
             } else if usesFullScreenPush {
-                agentsGrid(mode: mode, filtered: filtered, groupedSections: groupedSections)
+                agentsGrid(
+                    mode: mode,
+                    filtered: filtered,
+                    groupedSections: groupedSections,
+                    hostWorkspaceSections: hostWorkspace)
             } else {
                 List(selection: selectedItem) {
                     switch mode {
                     case .flat: flatAgentListRows(filtered: filtered)
                     case .grouped: groupedAgentListRows(sections: groupedSections)
                     case .byWorkspace: workspaceAgentListRows
+                    case .byHostAndWorkspace: hostWorkspaceAgentListRows(sections: hostWorkspace)
                     }
                 }
-                .modifier(ConsoleAgentListStyle(showsCards: mode == .byWorkspace))
+                .modifier(ConsoleAgentListStyle(mode: mode))
                 .modifier(ConsoleSidebarListTint())
                 .modifier(
                     ConsoleAgentListScrollFreeze(
@@ -248,9 +255,11 @@ extension ConsoleView {
         let selectedAgentID = notificationRouter.path.last
         ForEach(workspaceCards) { @Sendable card in
             MainActorContent {
+                let hostIDs = serverIDs(ofHostContaining: card.primary.id.hostID)
                 let keys = makeWorkspaceRowKeys(
                     for: card, pass: pass, selectedAgentID: selectedAgentID,
-                    qualifiers: qualifiers, saved: saved)
+                    qualifiers: qualifiers, saved: saved,
+                    drawsOwnCard: false, showsHost: true, hostIDs: hostIDs)
                 Section {
                     ForEach(keys, id: \.placed.id) { @Sendable key in
                         KeyedContent(key: key) {
@@ -262,10 +271,102 @@ extension ConsoleView {
         }
     }
 
+    @ViewBuilder
+    func hostWorkspaceAgentListRows(sections: [ConsoleHostWorkspaceSection]) -> some View {
+        let hasExpandedAgents = sections.contains { !$0.isCollapsed && !$0.host.agents.isEmpty }
+        let qualifiers = hasExpandedAgents ? agentTitleQualifiers : [:]
+        let saved = console.savedChatEntries
+        let pass = rowBuilderPass
+        let selectedAgentID = notificationRouter.path.last
+        ForEach(sections) { @Sendable section in
+            MainActorContent {
+                let opensDetail = section.host.servers.count == 1 && connectionDetail(for: section.hostID) != nil
+                Section {
+                    if !section.isCollapsed && !opensDetail {
+                        ForEach(section.workspaceGroups) { @Sendable group in
+                            MainActorContent {
+                                ConsoleWorkspaceGroupHeaderView(
+                                    name: group.name,
+                                    isCollapsed: group.isCollapsed,
+                                    countText: String(group.agents.count),
+                                    statusItems: group.statusCounts.items,
+                                    accessibilityValue: group.accessibilityValue
+                                ) {
+                                    toggleWorkspaceGroup(group.id)
+                                }
+                                .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 2, trailing: 20))
+                                .listRowSeparator(.hidden)
+                                .listRowBackground(Color.clear)
+                                .selectionDisabled()
+                                .contextMenu {
+                                    ConsoleWorkspaceGroupHeaderContextMenu(
+                                        groupID: group.id,
+                                        hostIDs: group.hostIDs,
+                                        store: listPresentation.workspaceGroups,
+                                        onOpenSheet: { workspaceGroupsSheet = $0 })
+                                }
+                                if !group.isCollapsed {
+                                    ForEach(group.cards) { @Sendable card in
+                                        MainActorContent {
+                                            let keys = makeWorkspaceRowKeys(
+                                                for: card, pass: pass, selectedAgentID: selectedAgentID,
+                                                qualifiers: qualifiers, saved: saved,
+                                                drawsOwnCard: true, showsHost: false, hostIDs: section.hostIDs)
+                                            ForEach(keys, id: \.placed.id) { @Sendable key in
+                                                KeyedContent(key: key) {
+                                                    workspaceCardRow(key)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if !section.workspaceGroups.isEmpty && !section.ungroupedCards.isEmpty {
+                            ConsoleWorkspaceUngroupedHeaderView()
+                                .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 2, trailing: 20))
+                                .listRowSeparator(.hidden)
+                                .listRowBackground(Color.clear)
+                                .selectionDisabled()
+                        }
+                        ForEach(section.ungroupedCards) { @Sendable card in
+                            MainActorContent {
+                                let keys = makeWorkspaceRowKeys(
+                                    for: card, pass: pass, selectedAgentID: selectedAgentID,
+                                    qualifiers: qualifiers, saved: saved,
+                                    drawsOwnCard: true, showsHost: false, hostIDs: section.hostIDs)
+                                ForEach(keys, id: \.placed.id) { @Sendable key in
+                                    KeyedContent(key: key) {
+                                        workspaceCardRow(key)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } header: {
+                    ConsoleHostSectionHeaderView(
+                        presentation: ConsoleHostSectionHeaderPresentation(
+                            section: section.host, opensConnectionDetail: opensDetail)
+                    ) {
+                        if opensDetail {
+                            openHostIssue(section.hostID)
+                        } else {
+                            toggleHostSection(section.hostIDs)
+                        }
+                    }
+                    .textCase(nil)
+                }
+            }
+        }
+    }
+
     func makeWorkspaceRowKeys(
         for card: ConsoleWorkspaceCard, pass: Int, selectedAgentID: ConsoleAgent.ID?,
-        qualifiers: [ConsoleAgent.ID: String], saved: [ConsoleAgent.ID: HostReadiness]
+        qualifiers: [ConsoleAgent.ID: String], saved: [ConsoleAgent.ID: HostReadiness],
+        drawsOwnCard: Bool = false, showsHost: Bool = true, hostIDs: [Host.ID] = []
     ) -> [ConsoleWorkspaceRowKey] {
+        let groupMembershipRevision = listPresentation.workspaceGroups.membershipRevision
+        let groupMemberIDs = card.groupMemberIDs
         var layouts: [Host.ID: AgentRowLayout] = [:]
         var capabilitiesByHost: [Host.ID: HostCapabilities] = [:]
         var pinnedByHost: [Host.ID: Set<String>] = [:]
@@ -298,7 +399,9 @@ extension ConsoleView {
             case .header:
                 let primary = card.primary
                 let title = card.isRepository ? primary.checkout?.repoName ?? primary.title : primary.title
-                let subtitle = [primary.hostName, primary.pathText].compactMap { $0 }.joined(separator: " · ")
+                let subtitle = showsHost
+                    ? [primary.hostName, primary.pathText].compactMap { $0 }.joined(separator: " · ")
+                    : (primary.pathText ?? "")
                 let isPinned = console.workspacePins.isPinned(
                     hostID: primary.id.hostID, workspaceKeys: card.pinKeys)
                 return ConsoleWorkspaceRowKey(
@@ -315,6 +418,11 @@ extension ConsoleView {
                         isPinned: isPinned,
                         accessibilityValue: card.accessibilityValue,
                         checkouts: summarySlicesForCollapsed),
+                    drawsOwnCard: drawsOwnCard,
+                    showsHost: showsHost,
+                    hostIDs: hostIDs,
+                    workspaceGroupMembershipRevision: groupMembershipRevision,
+                    workspaceGroupMemberIDs: groupMemberIDs,
                     collapsedSummaries: summariesForCollapsed ?? [],
                     isPinned: isPinned)
             case .summary:
@@ -338,6 +446,9 @@ extension ConsoleView {
                     slice: .summary(
                         statusItems: ConsoleHostAgentStatusCounts(agents: card.agents).items,
                         checkouts: slices),
+                    drawsOwnCard: drawsOwnCard,
+                    showsHost: showsHost,
+                    hostIDs: hostIDs,
                     collapsedSummaries: summaries)
             case .checkout(let section):
                 let title = checkoutTitle(section)
@@ -358,6 +469,9 @@ extension ConsoleView {
                         accessibilityValue: section.isNested
                             ? section.accessibilityValue
                             : (section.agents.count == 1 ? "1 Agent" : "\(section.agents.count) Agents")),
+                    drawsOwnCard: drawsOwnCard,
+                    showsHost: showsHost,
+                    hostIDs: hostIDs,
                     resolvedCheckoutTitle: title)
             case .agent(let agent, let section, let standsAlone):
                 let layout = layouts[agent.hostID] ?? {
@@ -376,9 +490,9 @@ extension ConsoleView {
                 let renamesTitle =
                     capabilities.renamesConversationTitles
                     && ChatProgram(rawValue: agent.agent.kind).map(AgentTitleNaming.supportsRename) == true
-                let showsHost = standsAlone && !card.isRepository
+                let agentShowsHost = showsHost && standsAlone && !card.isRepository
                 let hiddenTokens = ConsoleWorkspaceCard.hiddenTokens(
-                    for: agent, checkoutPath: section.checkout?.checkoutPath, showsHost: showsHost)
+                    for: agent, checkoutPath: section.checkout?.checkoutPath, showsHost: agentShowsHost)
                 let presentation = passTracker.presentation(
                     for: agent, layout: layout, hiding: hiddenTokens)
                 let display = makeAgentRowDisplay(
@@ -416,6 +530,11 @@ extension ConsoleView {
                         renamesTitle: renamesTitle,
                         offers: offers,
                         newAgentOrigin: origin),
+                    drawsOwnCard: drawsOwnCard,
+                    showsHost: showsHost,
+                    hostIDs: hostIDs,
+                    workspaceGroupMembershipRevision: groupMembershipRevision,
+                    workspaceGroupMemberIDs: groupMemberIDs,
                     resolvedCheckoutTitle: headingTitle,
                     agentPresentation: presentation,
                     qualifier: qualifiers[agent.id],
@@ -444,17 +563,22 @@ extension ConsoleView {
         case .header:
             let primary = card.primary
             let title = card.isRepository ? primary.checkout?.repoName ?? primary.title : primary.title
+            let subtitle = key.showsHost
+                ? [primary.hostName, primary.pathText].compactMap { $0 }.joined(separator: " · ")
+                : (primary.pathText ?? "")
             ConsoleWorkspaceCardHeader(
                 card: card, title: title,
-                subtitle: [primary.hostName, primary.pathText].compactMap { $0 }.joined(separator: " · "),
+                subtitle: subtitle,
                 checkouts: key.collapsedSummaries,
                 isPinned: key.isPinned,
                 onToggle: { toggleWorkspaceSection(primary.id) }
             )
-            .modifier(ConsoleWorkspaceCardRow(placed: placed, indent: .icon, top: 8, bottom: 4))
+            .modifier(ConsoleWorkspaceCardRow(
+                placed: placed, indent: .icon, top: 8, bottom: 4, drawsOwnCard: key.drawsOwnCard))
             .selectionDisabled()
             .contextMenu {
                 workspacePinMenuButton(card, isPinned: key.isPinned)
+                workspaceGroupMenu(for: card, hostIDs: key.hostIDs)
             }
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                 Button {
@@ -475,7 +599,8 @@ extension ConsoleView {
             .modifier(reveal)
             .modifier(
                 ConsoleWorkspaceCardRow(
-                    placed: placed, indent: .text, top: 0, bottom: 6, fillsShortestRow: false))
+                    placed: placed, indent: .text, top: 0, bottom: 6,
+                    fillsShortestRow: false, drawsOwnCard: key.drawsOwnCard))
             .selectionDisabled()
         case .checkout(let section):
             ConsoleCheckoutHeader(
@@ -483,7 +608,8 @@ extension ConsoleView {
                 onToggle: section.isNested ? { toggleWorkspaceSection(section.id) } : nil
             )
             .modifier(reveal)
-            .modifier(ConsoleWorkspaceCardRow(placed: placed, indent: .icon, top: 0, bottom: 0))
+            .modifier(ConsoleWorkspaceCardRow(
+                placed: placed, indent: .icon, top: 0, bottom: 0, drawsOwnCard: key.drawsOwnCard))
             .selectionDisabled()
         case .agent(let agent, let section, let standsAlone):
             let layout = key.layout ?? .consoleDefault
@@ -503,10 +629,13 @@ extension ConsoleView {
                 copyablePaneID: display?.copyablePaneID,
                 closeActionTitle: display?.closeActionTitle ?? "",
                 newAgentOrigin: key.newAgentOrigin,
+                liftsCard: key.drawsOwnCard,
+                workspaceGroupTarget: (card, key.hostIDs),
                 background: ConsoleWorkspaceCardRow(
                     placed: placed, indent: .icon,
                     top: 0, bottom: 0,
-                    isSelected: key.isSelected)
+                    isSelected: key.isSelected,
+                    drawsOwnCard: key.drawsOwnCard)
             ) {
                 cardAgentLabel(
                     agent, of: section, standsAlone: standsAlone, in: card,
@@ -514,7 +643,8 @@ extension ConsoleView {
                     qualifier: key.qualifier, saved: key.saved,
                     headingTitle: key.resolvedCheckoutTitle,
                     precomputedPresentation: key.agentPresentation,
-                    readsChanges: true)
+                    readsChanges: true,
+                    showsHostInCard: key.showsHost)
                 .padding(.top, topPadding)
                 .padding(.bottom, bottomPadding)
                 .modifier(reveal)
@@ -525,7 +655,8 @@ extension ConsoleView {
                     qualifier: key.qualifier, saved: key.saved,
                     headingTitle: key.resolvedCheckoutTitle,
                     precomputedPresentation: key.agentPresentation,
-                    readsChanges: false)
+                    readsChanges: false,
+                    showsHostInCard: key.showsHost)
             }
         }
     }
@@ -536,9 +667,10 @@ extension ConsoleView {
         qualifier: String?, saved: HostReadiness?,
         headingTitle: ConsoleCheckoutTitle? = nil,
         precomputedPresentation: AgentCardPresentation? = nil,
-        readsChanges: Bool
+        readsChanges: Bool,
+        showsHostInCard: Bool = true
     ) -> some View {
-        let showsHost = standsAlone && !card.isRepository
+        let showsHost = showsHostInCard && standsAlone && !card.isRepository
         let heading = standsAlone
             ? AgentCardHeading(
                 title: headingTitle
@@ -585,7 +717,10 @@ extension ConsoleView {
             return
         }
         guard leavingSection == nil else { return }
-        let opensWorktree = workspaceCards.lazy.flatMap(\.nested).first { $0.id == id }?.isCollapsed == true
+        let cards = listPresentation.mode == .byHostAndWorkspace
+            ? hostWorkspaceSections.flatMap(\.allCards)
+            : workspaceCards
+        let opensWorktree = cards.lazy.flatMap(\.nested).first { $0.id == id }?.isCollapsed == true
         guard !opensWorktree else {
             fold(id)
             return
@@ -716,6 +851,8 @@ extension ConsoleView {
         offersHandOff: Bool, renamesExistingTabs: Bool,
         copyablePaneID: String?, closeActionTitle: String,
         newAgentOrigin: StartAgentStore.LaunchOrigin? = nil,
+        liftsCard: Bool = false,
+        workspaceGroupTarget: (card: ConsoleWorkspaceCard, hostIDs: [Host.ID])? = nil,
         background: Background,
         @ViewBuilder label: () -> RowContent, @ViewBuilder preview: @escaping () -> Preview
     ) -> some View {
@@ -731,7 +868,7 @@ extension ConsoleView {
         .modifier(background)
         .hoverEffect(.highlight)
         .modifier(
-            ConsoleRowContextMenu {
+            ConsoleRowContextMenu(liftsCard: liftsCard) {
                 agentContextMenuItems(
                     agent,
                     isSaved: isSaved,
@@ -743,7 +880,8 @@ extension ConsoleView {
                     renamesExistingTabs: renamesExistingTabs,
                     copyablePaneID: copyablePaneID,
                     closeActionTitle: closeActionTitle,
-                    newAgentOrigin: newAgentOrigin)
+                    newAgentOrigin: newAgentOrigin,
+                    workspaceGroupTarget: workspaceGroupTarget)
             } preview: {
                 preview()
             })
@@ -848,6 +986,15 @@ extension ConsoleView {
         ).cards
     }
 
+    var hostWorkspaceSections: [ConsoleHostWorkspaceSection] {
+        listPresentation.hostWorkspaceSectionsWithVisibleIDs(
+            hosts: hosts.consoleHosts,
+            console: console,
+            filteredHostIDs: hostFilter,
+            searchQuery: agentSearchText
+        ).sections
+    }
+
     var visibleAgentIDs: [ConsoleAgent.ID] {
         switch listPresentation.mode {
         case .flat:
@@ -870,7 +1017,42 @@ extension ConsoleView {
                 filteredHostIDs: hostFilter,
                 searchQuery: agentSearchText
             ).visibleAgentIDs
+        case .byHostAndWorkspace:
+            listPresentation.hostWorkspaceSectionsWithVisibleIDs(
+                hosts: hosts.consoleHosts,
+                console: console,
+                filteredHostIDs: hostFilter,
+                searchQuery: agentSearchText
+            ).visibleAgentIDs
         }
+    }
+
+    func toggleWorkspaceGroup(_ id: ConsoleWorkspaceGroup.ID) {
+        guard agentSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return
+        }
+        if reduceMotion {
+            listPresentation.workspaceGroups.toggleCollapsed(id)
+        } else {
+            withAnimation(.snappy) {
+                listPresentation.workspaceGroups.toggleCollapsed(id)
+            }
+        }
+    }
+
+    @ViewBuilder
+    func workspaceGroupMenu(for card: ConsoleWorkspaceCard, hostIDs: [Host.ID]) -> some View {
+        let resolvedHostIDs = hostIDs.isEmpty ? serverIDs(ofHostContaining: card.primary.id.hostID) : hostIDs
+        let title = card.isRepository
+            ? (card.primary.checkout?.repoName ?? card.primary.title)
+            : card.primary.title
+        ConsoleWorkspaceGroupAssignmentMenu(
+            hostIDs: resolvedHostIDs,
+            memberIDs: card.groupMemberIDs,
+            workspaceTitle: title,
+            workspaceSubtitle: card.primary.pathText,
+            store: listPresentation.workspaceGroups,
+            onOpenSheet: { workspaceGroupsSheet = $0 })
     }
 
     var presentationModeBinding: Binding<ConsoleListPresentationMode> {
@@ -924,7 +1106,7 @@ extension ConsoleView {
     var agentTitleQualifiers: [ConsoleAgent.ID: String] {
         let span = PerfTrace.begin("console.list.title-qualifiers")
         defer { PerfTrace.end(span) }
-        let isByWorkspace = listPresentation.mode == .byWorkspace
+        let isByWorkspace = listPresentation.mode.usesWorkspaceCards
         let savedStructures = isByWorkspace ? console.savedWorkspaceStructures : [:]
         return listPresentation.titleQualifiers(
             for: hostFilteredAgents,
@@ -1000,7 +1182,8 @@ extension ConsoleView {
     private func agentsGrid(
         mode: ConsoleListPresentationMode,
         filtered: [ConsoleAgent],
-        groupedSections: [ConsoleHostSection]
+        groupedSections: [ConsoleHostSection],
+        hostWorkspaceSections: [ConsoleHostWorkspaceSection]
     ) -> some View {
         ScrollView {
             Group {
@@ -1059,19 +1242,86 @@ extension ConsoleView {
                         }
                     }
                 case .byWorkspace:
-                    let qualifiers = agentTitleQualifiers
+                    workspaceCardGrid(
+                        workspaceCards,
+                        pass: rowBuilderPass,
+                        selectedAgentID: notificationRouter.path.last,
+                        qualifiers: agentTitleQualifiers,
+                        saved: console.savedChatEntries,
+                        showsHost: true,
+                        hostIDs: [])
+                case .byHostAndWorkspace:
+                    let hasExpandedAgents = hostWorkspaceSections.contains {
+                        !$0.isCollapsed && !$0.host.agents.isEmpty
+                    }
+                    let qualifiers = hasExpandedAgents ? agentTitleQualifiers : [:]
                     let saved = console.savedChatEntries
                     let pass = rowBuilderPass
                     let selectedAgentID = notificationRouter.path.last
-                    LazyVGrid(
-                        columns: agentGridColumns,
-                        spacing: CGFloat(ConsoleIPadLayoutPolicy.gridRowSpacing)
-                    ) {
-                        ForEach(workspaceCards) { @Sendable card in
+                    LazyVStack(alignment: .leading, spacing: 20) {
+                        ForEach(hostWorkspaceSections) { @Sendable section in
                             MainActorContent {
-                                workspaceGridCard(
-                                    card, pass: pass, selectedAgentID: selectedAgentID,
-                                    qualifiers: qualifiers, saved: saved)
+                                let opensDetail = section.host.servers.count == 1
+                                    && connectionDetail(for: section.hostID) != nil
+                                VStack(alignment: .leading, spacing: 10) {
+                                    ConsoleHostSectionHeaderView(
+                                        presentation: ConsoleHostSectionHeaderPresentation(
+                                            section: section.host, opensConnectionDetail: opensDetail)
+                                    ) {
+                                        if opensDetail {
+                                            openHostIssue(section.hostID)
+                                        } else {
+                                            toggleHostSection(section.hostIDs)
+                                        }
+                                    }
+                                    if !section.isCollapsed && !opensDetail {
+                                        ForEach(section.workspaceGroups) { @Sendable group in
+                                            MainActorContent {
+                                                VStack(alignment: .leading, spacing: 8) {
+                                                    ConsoleWorkspaceGroupHeaderView(
+                                                        name: group.name,
+                                                        isCollapsed: group.isCollapsed,
+                                                        countText: String(group.agents.count),
+                                                        statusItems: group.statusCounts.items,
+                                                        accessibilityValue: group.accessibilityValue
+                                                    ) {
+                                                        toggleWorkspaceGroup(group.id)
+                                                    }
+                                                    .contextMenu {
+                                                        ConsoleWorkspaceGroupHeaderContextMenu(
+                                                            groupID: group.id,
+                                                            hostIDs: group.hostIDs,
+                                                            store: listPresentation.workspaceGroups,
+                                                            onOpenSheet: { workspaceGroupsSheet = $0 })
+                                                    }
+                                                    if !group.isCollapsed {
+                                                        workspaceCardGrid(
+                                                            group.cards,
+                                                            pass: pass,
+                                                            selectedAgentID: selectedAgentID,
+                                                            qualifiers: qualifiers,
+                                                            saved: saved,
+                                                            showsHost: false,
+                                                            hostIDs: section.hostIDs)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if !section.workspaceGroups.isEmpty && !section.ungroupedCards.isEmpty {
+                                            ConsoleWorkspaceUngroupedHeaderView()
+                                        }
+                                        if !section.ungroupedCards.isEmpty {
+                                            workspaceCardGrid(
+                                                section.ungroupedCards,
+                                                pass: pass,
+                                                selectedAgentID: selectedAgentID,
+                                                qualifiers: qualifiers,
+                                                saved: saved,
+                                                showsHost: false,
+                                                hostIDs: section.hostIDs)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1141,16 +1391,44 @@ extension ConsoleView {
                 isEnabled: key.offers.opensInNewWindow))
     }
 
+    private func workspaceCardGrid(
+        _ cards: [ConsoleWorkspaceCard],
+        pass: Int,
+        selectedAgentID: ConsoleAgent.ID?,
+        qualifiers: [ConsoleAgent.ID: String],
+        saved: [ConsoleAgent.ID: HostReadiness],
+        showsHost: Bool,
+        hostIDs: [Host.ID]
+    ) -> some View {
+        LazyVGrid(
+            columns: agentGridColumns,
+            spacing: CGFloat(ConsoleIPadLayoutPolicy.gridRowSpacing)
+        ) {
+            ForEach(cards) { @Sendable card in
+                MainActorContent {
+                    workspaceGridCard(
+                        card, pass: pass, selectedAgentID: selectedAgentID,
+                        qualifiers: qualifiers, saved: saved,
+                        showsHost: showsHost, hostIDs: hostIDs)
+                }
+            }
+        }
+    }
+
     private func workspaceGridCard(
         _ card: ConsoleWorkspaceCard,
         pass: Int,
         selectedAgentID: ConsoleAgent.ID?,
         qualifiers: [ConsoleAgent.ID: String],
-        saved: [ConsoleAgent.ID: HostReadiness]
+        saved: [ConsoleAgent.ID: HostReadiness],
+        showsHost: Bool = true,
+        hostIDs: [Host.ID] = []
     ) -> some View {
+        let resolvedHostIDs = hostIDs.isEmpty ? serverIDs(ofHostContaining: card.primary.id.hostID) : hostIDs
         let keys = makeWorkspaceRowKeys(
             for: card, pass: pass, selectedAgentID: selectedAgentID,
-            qualifiers: qualifiers, saved: saved)
+            qualifiers: qualifiers, saved: saved,
+            showsHost: showsHost, hostIDs: resolvedHostIDs)
         let cardShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         return VStack(alignment: .leading, spacing: 0) {
             ForEach(keys, id: \.placed.id) { @Sendable key in
@@ -1177,16 +1455,21 @@ extension ConsoleView {
         case .header:
             let primary = card.primary
             let title = card.isRepository ? primary.checkout?.repoName ?? primary.title : primary.title
+            let subtitle = key.showsHost
+                ? [primary.hostName, primary.pathText].compactMap { $0 }.joined(separator: " · ")
+                : (primary.pathText ?? "")
             ConsoleWorkspaceCardHeader(
                 card: card, title: title,
-                subtitle: [primary.hostName, primary.pathText].compactMap { $0 }.joined(separator: " · "),
+                subtitle: subtitle,
                 checkouts: key.collapsedSummaries,
                 isPinned: key.isPinned,
                 onToggle: { toggleWorkspaceSection(primary.id) }
             )
             .modifier(ConsoleWorkspaceGridRow(placed: placed, indent: .icon, top: 8, bottom: 4))
+            .contentShape(Rectangle())
             .contextMenu {
                 workspacePinMenuButton(card, isPinned: key.isPinned)
+                workspaceGroupMenu(for: card, hostIDs: key.hostIDs)
             }
         case .summary:
             ConsoleWorkspaceCardSummary(
@@ -1220,7 +1503,8 @@ extension ConsoleView {
                     qualifier: key.qualifier, saved: key.saved,
                     headingTitle: key.resolvedCheckoutTitle,
                     precomputedPresentation: key.agentPresentation,
-                    readsChanges: true)
+                    readsChanges: true,
+                    showsHostInCard: key.showsHost)
                     .padding(.top, topPadding)
                     .padding(.bottom, bottomPadding)
                     .modifier(reveal)
@@ -1246,7 +1530,8 @@ extension ConsoleView {
                     renamesExistingTabs: display?.renamesExistingTabs ?? false,
                     copyablePaneID: display?.copyablePaneID,
                     closeActionTitle: display?.closeActionTitle ?? "",
-                    newAgentOrigin: key.newAgentOrigin)
+                    newAgentOrigin: key.newAgentOrigin,
+                    workspaceGroupTarget: (card, key.hostIDs))
             }
             .modifier(
                 AgentWindowDrag(
@@ -1268,7 +1553,8 @@ extension ConsoleView {
         renamesExistingTabs: Bool,
         copyablePaneID: String?,
         closeActionTitle: String,
-        newAgentOrigin: StartAgentStore.LaunchOrigin?
+        newAgentOrigin: StartAgentStore.LaunchOrigin?,
+        workspaceGroupTarget: (card: ConsoleWorkspaceCard, hostIDs: [Host.ID])? = nil
     ) -> some View {
         Button(
             PinMenuCopy.agent(isPinned: isPinned),
@@ -1317,6 +1603,9 @@ extension ConsoleView {
                 movePaneRequest = MovePaneRequest(
                     agent: currentAgent(agent), instance: console.hostCores[agent.hostID])
             }
+        }
+        if let target = workspaceGroupTarget {
+            workspaceGroupMenu(for: target.card, hostIDs: target.hostIDs)
         }
         if let paneID = copyablePaneID {
             CopyPaneIDButton(paneID: paneID)

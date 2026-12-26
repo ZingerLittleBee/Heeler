@@ -12,6 +12,7 @@ struct TerminalListView: View {
     let hosts: [Host]
     let console: ConsoleStore
     let presentation: TerminalListPresentationStore
+    var workspaceGroups: ConsoleWorkspaceGroupStore? = nil
     let filteredHostIDs: Set<Host.ID>
     /// Keeps matching shells only, in either presentation.
     var searchQuery = ""
@@ -24,6 +25,7 @@ struct TerminalListView: View {
     let onNewTerminal: () -> Void
     var onRetryHostIssues: (() -> Void)? = nil
     var isRetryingHostIssues = false
+    var onOpenWorkspaceGroups: ((ConsoleWorkspaceGroupsSheetRequest) -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isSidebarColumn) private var isSidebarColumn
@@ -42,7 +44,7 @@ struct TerminalListView: View {
     }
 
     private var projection: TerminalListProjection {
-        presentation.projection(hosts: hosts, console: console)
+        presentation.projection(hosts: hosts, console: console, workspaceGroups: workspaceGroups)
     }
 
     var body: some View {
@@ -206,8 +208,47 @@ struct TerminalListView: View {
                     MainActorContent {
                         Section {
                             if !isFolded(group) {
-                                ForEach(group.workspaces) { @Sendable workspace in
-                                    MainActorContent { workspaceRows(workspace) }
+                                ForEach(group.workspaceGroups) { @Sendable customGroup in
+                                    MainActorContent {
+                                        ConsoleWorkspaceGroupHeaderView(
+                                            name: customGroup.name,
+                                            isCollapsed: customGroup.isCollapsed,
+                                            countText: String(customGroup.terminalCount),
+                                            runningBadgeText: customGroup.isCollapsed && customGroup.runningCount > 0
+                                                ? TerminalRunningCount.text(customGroup.runningCount) : nil,
+                                            accessibilityValue: customGroup.accessibilityValue
+                                        ) {
+                                            toggleWorkspaceGroup(customGroup.id)
+                                        }
+                                        .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 2, trailing: 20))
+                                        .listRowSeparator(.hidden)
+                                        .listRowBackground(Color.clear)
+                                        .selectionDisabled()
+                                        .contextMenu {
+                                            if let workspaceGroups, let onOpenWorkspaceGroups {
+                                                ConsoleWorkspaceGroupHeaderContextMenu(
+                                                    groupID: customGroup.id,
+                                                    hostIDs: customGroup.hostIDs,
+                                                    store: workspaceGroups,
+                                                    onOpenSheet: onOpenWorkspaceGroups)
+                                            }
+                                        }
+                                        if !customGroup.isCollapsed {
+                                            ForEach(customGroup.workspaces) { @Sendable workspace in
+                                                MainActorContent { workspaceRows(workspace, hostIDs: group.hostIDs) }
+                                            }
+                                        }
+                                    }
+                                }
+                                if !group.workspaceGroups.isEmpty && !group.ungroupedWorkspaces.isEmpty {
+                                    ConsoleWorkspaceUngroupedHeaderView()
+                                        .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 2, trailing: 20))
+                                        .listRowSeparator(.hidden)
+                                        .listRowBackground(Color.clear)
+                                        .selectionDisabled()
+                                }
+                                ForEach(group.ungroupedWorkspaces) { @Sendable workspace in
+                                    MainActorContent { workspaceRows(workspace, hostIDs: group.hostIDs) }
                                 }
                             }
                         } header: {
@@ -280,15 +321,15 @@ struct TerminalListView: View {
     }
 
     private func workspaceHeader(
-        _ workspace: TerminalWorkspaceGroup, showsHost: Bool, nested: Bool = false
+        _ workspace: TerminalWorkspaceGroup,
+        showsHost: Bool,
+        nested: Bool = false,
+        hostIDs: [Host.ID]? = nil
     ) -> some View {
         HStack(spacing: 4) {
             TerminalWorkspaceHeader(
                 workspace: workspace, showsHost: showsHost, isNested: nested, onToggle: { toggle(workspace.id) }
             )
-            .contextMenu {
-                workspacePinMenuButton(workspace)
-            }
             if hosts.first(where: { $0.id == workspace.hostID })?.serverKind == .rex,
                 console.capabilities(for: workspace.hostID).renameWorkspace(id: workspace.workspaceID) {
                 Button {
@@ -308,15 +349,35 @@ struct TerminalListView: View {
                 .accessibilityIdentifier("terminals.renameWorkspace.\(workspace.workspaceID)")
             }
         }
+        .contextMenu {
+            workspacePinMenuButton(workspace)
+            if let workspaceGroups, let onOpenWorkspaceGroups {
+                let resolvedHostIDs = hostIDs ?? serverIDs(containing: workspace.hostID)
+                ConsoleWorkspaceGroupAssignmentMenu(
+                    hostIDs: resolvedHostIDs,
+                    memberIDs: workspace.groupMemberIDs,
+                    workspaceTitle: workspace.title,
+                    workspaceSubtitle: workspace.directory,
+                    store: workspaceGroups,
+                    onOpenSheet: onOpenWorkspaceGroups)
+            }
+        }
+    }
+
+    private func serverIDs(containing hostID: Host.ID) -> [Host.ID] {
+        ConsoleHostSectionGroup.grouping(hosts)
+            .first { group in group.servers.contains { $0.id == hostID } }?
+            .servers.map(\.id) ?? [hostID]
     }
 
     @ViewBuilder
     private func workspaceRows(
         _ workspace: TerminalWorkspaceGroup,
         showsHost: Bool = false,
-        nested: Bool = true
+        nested: Bool = true,
+        hostIDs: [Host.ID]? = nil
     ) -> some View {
-        workspaceHeader(workspace, showsHost: showsHost, nested: nested)
+        workspaceHeader(workspace, showsHost: showsHost, nested: nested, hostIDs: hostIDs)
         .listRowInsets(
             EdgeInsets(
                 top: nested ? 4 : 3,
@@ -485,19 +546,10 @@ struct TerminalListView: View {
 
     private func byWorkspaceGrid(workspaces: [TerminalWorkspaceGroup]) -> some View {
         ScrollView {
-            LazyVGrid(
-                columns: gridColumns,
-                spacing: CGFloat(ConsoleIPadLayoutPolicy.gridRowSpacing)
-            ) {
-                ForEach(workspaces) { @Sendable workspace in
-                    MainActorContent {
-                        terminalWorkspaceGridCard(workspace, showsHost: true)
-                    }
-                }
-            }
-            .padding(.horizontal, CGFloat(ConsoleIPadLayoutPolicy.gridHorizontalPadding))
-            .padding(.top, 8)
-            .padding(.bottom, 24)
+            terminalCardGrid(workspaces, showsHost: true, hostIDs: nil)
+                .padding(.horizontal, CGFloat(ConsoleIPadLayoutPolicy.gridHorizontalPadding))
+                .padding(.top, 8)
+                .padding(.bottom, 24)
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .searchDrawerStartsTucked()
@@ -517,15 +569,45 @@ struct TerminalListView: View {
                                 }
                             }
                             if !isFolded(group) {
-                                LazyVGrid(
-                                    columns: gridColumns,
-                                    spacing: CGFloat(ConsoleIPadLayoutPolicy.gridRowSpacing)
-                                ) {
-                                    ForEach(group.workspaces) { @Sendable workspace in
-                                        MainActorContent {
-                                            terminalWorkspaceGridCard(workspace, showsHost: false)
+                                ForEach(group.workspaceGroups) { @Sendable customGroup in
+                                    MainActorContent {
+                                        VStack(alignment: .leading, spacing: 8) {
+                                            ConsoleWorkspaceGroupHeaderView(
+                                                name: customGroup.name,
+                                                isCollapsed: customGroup.isCollapsed,
+                                                countText: String(customGroup.terminalCount),
+                                                runningBadgeText: customGroup.isCollapsed && customGroup.runningCount > 0
+                                                    ? TerminalRunningCount.text(customGroup.runningCount) : nil,
+                                                accessibilityValue: customGroup.accessibilityValue
+                                            ) {
+                                                toggleWorkspaceGroup(customGroup.id)
+                                            }
+                                            .contextMenu {
+                                                if let workspaceGroups, let onOpenWorkspaceGroups {
+                                                    ConsoleWorkspaceGroupHeaderContextMenu(
+                                                        groupID: customGroup.id,
+                                                        hostIDs: customGroup.hostIDs,
+                                                        store: workspaceGroups,
+                                                        onOpenSheet: onOpenWorkspaceGroups)
+                                                }
+                                            }
+                                            if !customGroup.isCollapsed {
+                                                terminalCardGrid(
+                                                    customGroup.workspaces,
+                                                    showsHost: false,
+                                                    hostIDs: group.hostIDs)
+                                            }
                                         }
                                     }
+                                }
+                                if !group.workspaceGroups.isEmpty && !group.ungroupedWorkspaces.isEmpty {
+                                    ConsoleWorkspaceUngroupedHeaderView()
+                                }
+                                if !group.ungroupedWorkspaces.isEmpty {
+                                    terminalCardGrid(
+                                        group.ungroupedWorkspaces,
+                                        showsHost: false,
+                                        hostIDs: group.hostIDs)
                                 }
                             }
                         }
@@ -540,9 +622,27 @@ struct TerminalListView: View {
         .searchDrawerStartsTucked()
     }
 
+    private func terminalCardGrid(
+        _ workspaces: [TerminalWorkspaceGroup],
+        showsHost: Bool,
+        hostIDs: [Host.ID]?
+    ) -> some View {
+        LazyVGrid(
+            columns: gridColumns,
+            spacing: CGFloat(ConsoleIPadLayoutPolicy.gridRowSpacing)
+        ) {
+            ForEach(workspaces) { @Sendable workspace in
+                MainActorContent {
+                    terminalWorkspaceGridCard(workspace, showsHost: showsHost, hostIDs: hostIDs)
+                }
+            }
+        }
+    }
+
     private func terminalWorkspaceGridCard(
         _ workspace: TerminalWorkspaceGroup,
-        showsHost: Bool
+        showsHost: Bool,
+        hostIDs: [Host.ID]? = nil
     ) -> some View {
         let terminals = workspace.terminals
         let endsInNewTerminal = console.capabilities(for: workspace.id.hostID).startsTerminals
@@ -551,7 +651,7 @@ struct TerminalListView: View {
             liftsCard: false, endsInNewTerminal: endsInNewTerminal)
         let cardShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         return VStack(alignment: .leading, spacing: 0) {
-            workspaceHeader(workspace, showsHost: showsHost, nested: false)
+            workspaceHeader(workspace, showsHost: showsHost, nested: false, hostIDs: hostIDs)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 6)
             if !workspace.isCollapsed {
@@ -759,6 +859,11 @@ struct TerminalListView: View {
             try? await Task.sleep(for: .milliseconds(1000))
             toggleWorkspacePin(workspace)
         }
+    }
+
+    private func toggleWorkspaceGroup(_ id: ConsoleWorkspaceGroup.ID) {
+        guard !isSearching, let workspaceGroups else { return }
+        withAnimation(reduceMotion ? nil : .snappy) { workspaceGroups.toggleCollapsed(id) }
     }
 
     // MARK: Creating
