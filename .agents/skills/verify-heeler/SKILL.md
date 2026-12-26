@@ -90,7 +90,16 @@ Read `<run-dir>/driver/dump.txt` and drive controls via accessibility identifier
 - `tapt <id-or-label>` taps any element by accessibility identifier or label.
 - `tap X Y` / `press X Y 0.15` taps or holds coordinates (Host Server switches require a 0.15s hold).
 - `type <text>` types into the focused field (send one key per command with `sleep 0.15` when testing live typing).
+- `wait 15 <id-or-label>` and `gone 15 <id-or-label>` go on the moment an element appears or disappears, and fail after 15 seconds.
 - `waittap <label> X Y`, `home`, `lock`, `land`, `port`, `sleep <seconds>`.
+
+After a step that changes the screen, name what should appear with `wait` instead of guessing a `sleep`, and put the whole sequence in one `send`:
+
+```sh
+python3 scripts/sim-driver.py send <run-dir>/driver "tapb console.list-filters" "wait 15 agents.status-filter.all" dump
+```
+
+Keep `sleep` for behavior that is itself timed, such as a hold, a debounce or a poll interval under test.
 
 Consult [references/feature-map.md](references/feature-map.md) for each feature's real entry path, Swift source files, accessibility identifiers, and pass criteria.
 
