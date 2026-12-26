@@ -77,9 +77,13 @@ extension ConsoleStore {
     package func sendToTargets(for sender: ConsoleAgent) -> [SendToTarget] {
         handOffTargets(for: sender).map { agent in
             SendToTarget(
-                id: agent.id, paneID: agent.agent.paneID, name: AgentTerminalDisplayTitle.title(for: agent),
+                id: agent.id, paneID: paneAddress(of: agent), name: AgentTerminalDisplayTitle.title(for: agent),
                 receivesNatively: claudeSessionID(of: agent) != nil)
         }
+    }
+
+    package func paneAddress(of agent: ConsoleAgent) -> String {
+        capabilities(for: agent.hostID).copyablePaneID(agent.agent.paneID) ?? agent.agent.paneID
     }
 
     package func claudeSessionID(of agent: ConsoleAgent) -> String? {
@@ -116,7 +120,7 @@ extension ConsoleStore {
             default: break
             }
         }
-        let typed = AgentMessage.typedText(text, from: sender.agent.paneID, to: target.agent.paneID)
+        let typed = AgentMessage.typedText(text, from: paneAddress(of: sender), to: paneAddress(of: target))
         do {
             _ = try await promptAgent(AgentPromptParams(target: target.agent.paneID, text: typed), on: hostID)
         } catch TransportError.hostFeatureUnavailable {
