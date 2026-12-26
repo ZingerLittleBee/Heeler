@@ -97,6 +97,8 @@ package struct ClaudeRecord: Sendable, Equatable {
     /// loaded. They read like user text but nobody typed them.
     package var sourceToolUseID: String?
     package var isCompactSummary = false
+    package var userText: ChatParsedText<ClaudeUserText>?
+    package var compactionSummary: ChatParsedText<ChatDivider>?
     /// On an interrupt marker: the assistant `message.id` it cut short.
     package var interruptedMessageID: String?
     /// On a tool-result record: the denial fields and the reduced
@@ -417,7 +419,8 @@ package struct ClaudeTaskStatus: Sendable, Equatable {
 /// A `queued_command` attachment: a prompt or notification delivered while
 /// a turn was running.
 package struct ClaudeQueuedCommand: Sendable, Equatable {
-    package var text: String
+    package let userText: ChatParsedText<ClaudeUserText>
+    package var text: String { userText.text }
     package var imageCount: Int
     package var imagePaths: [String] = []
     package var sourceUUID: String?
@@ -427,7 +430,7 @@ package struct ClaudeQueuedCommand: Sendable, Equatable {
     package var isMeta: Bool
 
     package init(text: String, imageCount: Int, imagePaths: [String] = [], sourceUUID: String? = nil, commandMode: String? = nil, originKind: String? = nil, isMeta: Bool) {
-        self.text = text
+        userText = ChatParsedText(text)
         self.imageCount = imageCount
         self.imagePaths = imagePaths
         self.sourceUUID = sourceUUID
@@ -546,6 +549,10 @@ package extension ClaudeRecord {
                     denialKind: raw.toolDenialKind, userFeedback: raw.userFeedback,
                     isDenialUnanswered: raw.toolDenialUnanswered,
                     result: raw.toolUseResult.map { ClaudeToolUseResult($0, directory: raw.cwd) })
+            } else if kind == .user {
+                let text = texts.joined(separator: "\n")
+                userText = ChatParsedText(text)
+                if isCompactSummary { compactionSummary = ChatParsedText(text) }
             }
             if let shortened = line.shortenedKeys {
                 markShortened(shortened)
@@ -568,6 +575,7 @@ package extension ClaudeRecord {
                 hasTurnMessageCount: raw.hasTurnMessageCount,
                 pendingWorkflowCount: raw.pendingWorkflowCount,
                 pendingBackgroundAgentCount: raw.pendingBackgroundAgentCount)
+            if raw.subtype == "local_command" { userText = ChatParsedText(system?.content ?? "") }
         case .attachment(let attachmentType):
             guard let rawAttachment = raw.attachment else { break }
             var details = ClaudeAttachmentDetails(planFilePath: rawAttachment.planFilePath)

@@ -197,9 +197,9 @@ package enum ClaudeUserText: Sendable, Equatable {
     /// this way behind a flag that is off by default; the paste is what the
     /// user sent. The markers are ASCII, so the work happens on UTF-8 bytes.
     package static func unwrappingPastedContent(_ text: String) -> String {
-        guard text.contains(#"<pasted_content id=""#) else { return text }
+        guard holdsPasteOpener(text), text.contains(pasteOpener) else { return text }
         let bytes = Array(text.utf8)
-        let opener = Array(#"<pasted_content id=""#.utf8)
+        let opener = Array(pasteOpener.utf8)
         let newline = UInt8(ascii: "\n")
         var parts: [ArraySlice<UInt8>] = []
         var textStart = 0
@@ -239,9 +239,23 @@ package enum ClaudeUserText: Sendable, Equatable {
         return String(decoding: parts.joined(), as: UTF8.self)
     }
 
+    private static let pasteOpener = #"<pasted_content id=""#
+
+    private static func holdsPasteOpener(_ text: String) -> Bool {
+        var text = text
+        return text.withUTF8 { bytes in
+            guard let start = bytes.baseAddress else { return false }
+            return memmem(start, bytes.count, pasteOpener, pasteOpener.utf8.count) != nil
+        }
+    }
+
     private static func isLowercaseHexDigit(_ byte: UInt8) -> Bool {
         (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte) || (UInt8(ascii: "a")...UInt8(ascii: "f")).contains(byte)
     }
+}
+
+package extension ChatParsedText<ClaudeUserText> {
+    var classified: ClaudeUserText { value(ClaudeUserText.classify) }
 }
 
 /// One `<teammate-message>` block a teammate sent the lead, reduced to what
