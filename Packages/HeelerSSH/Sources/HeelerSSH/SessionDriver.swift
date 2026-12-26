@@ -201,6 +201,7 @@ actor SessionDriver {
     private var nextStreamLocalTimeoutHookForTesting: (@Sendable () async throws -> Void)?
     private var nextExecChannelAllocatedHoldForTesting: (@Sendable () async throws -> Void)?
     private var nextExecCleanupHoldForTesting: (@Sendable () async throws -> Void)?
+    private var nextSFTPReadCloseHoldForTesting: (@Sendable () async -> Void)?
     private var nextCompensationUnlinkPhaseHookForTesting: (@Sendable () async throws -> Void)?
     private var nextCompensationStatPhaseHookForTesting: (@Sendable () async throws -> Void)?
     private var nextCompensationShutdownHoldForTesting: (@Sendable () async throws -> Void)?
@@ -2184,62 +2185,108 @@ actor SessionDriver {
         }
 
         let deadline = ContinuousClock.now.advanced(by: timeout)
-        let result: (data: Data, length: UInt64?)? = try await withSFTPUse(id: id, deadline: deadline) {
-            guard
-                let fileID = try await openSFTPHandleIfPresent(
-                    sftpID: id,
-                    path: path,
-                    kind: .fileForReading,
-                    deadline: deadline)
-            else { return nil }
-
-            do {
-                if offset > 0 {
-                    try await seekSFTPFileToStart(sftpID: id, fileID: fileID, offset: offset)
-                }
-                var contents = Data()
-                var reachedEOF = false
-                while contents.count < maxBytes {
-                    guard
-                        let chunk = try await readSFTPFileChunk(
-                            sftpID: id,
-                            fileID: fileID,
-                            wanted: maxBytes - contents.count,
-                            deadline: deadline)
-                    else {
-                        reachedEOF = true
-                        break
-                    }
-                    contents.append(chunk.prefix(maxBytes - contents.count))
-                }
-                let reportedSize: UInt64?
-                if reachedEOF, !contents.isEmpty || offset == 0 {
-                    reportedSize = offset + UInt64(contents.count)
-                } else if skipFileSize {
-                    reportedSize = nil
-                } else {
-                    reportedSize = try await sftpFileSizeWithinUse(
-                        sftpID: id,
-                        fileID: fileID,
-                        deadline: deadline)
-                }
-                try await closeSFTPFileWithinUse(
-                    sftpID: id,
-                    fileID: fileID,
-                    timeout: timeout)
-                return (contents, reportedSize)
-            } catch {
-                try? await closeSFTPFileWithinUse(
-                    sftpID: id,
-                    fileID: fileID,
-                    timeout: .seconds(2))
-                throw normalize(error)
-            }
+        try await enterSFTPUse(id: id, deadline: deadline)
+        let result: (data: Data, length: UInt64?)?
+        do {
+            result = try await readSFTPFileRangeWithinUse(
+                id: id,
+                path: path,
+                offset: offset,
+                maxBytes: maxBytes,
+                skipFileSize: skipFileSize,
+                timeout: timeout,
+                deadline: deadline)
+        } catch {
+            await leaveSFTPUse(id: id)
+            throw error
         }
-        guard let result else { return SSHSFTPFileSlice(data: Data(), length: nil) }
+        guard let result else {
+            await leaveSFTPUse(id: id)
+            return SSHSFTPFileSlice(data: Data(), length: nil)
+        }
         return SSHSFTPFileSlice(
             data: result.data,
             length: result.length ?? offset + UInt64(result.data.count))
+    }
+
+    private func readSFTPFileRangeWithinUse(
+        id: UInt64,
+        path: String,
+        offset: UInt64,
+        maxBytes: Int,
+        skipFileSize: Bool,
+        timeout: Duration,
+        deadline: ContinuousClock.Instant
+    ) async throws -> (data: Data, length: UInt64?)? {
+        guard
+            let fileID = try await openSFTPHandleIfPresent(
+                sftpID: id,
+                path: path,
+                kind: .fileForReading,
+                deadline: deadline)
+        else { return nil }
+
+        do {
+            if offset > 0 {
+                try await seekSFTPFileToStart(sftpID: id, fileID: fileID, offset: offset)
+            }
+            var contents = Data()
+            var reachedEOF = false
+            while contents.count < maxBytes {
+                guard
+                    let chunk = try await readSFTPFileChunk(
+                        sftpID: id,
+                        fileID: fileID,
+                        wanted: maxBytes - contents.count,
+                        deadline: deadline)
+                else {
+                    reachedEOF = true
+                    break
+                }
+                contents.append(chunk.prefix(maxBytes - contents.count))
+            }
+            let reportedSize: UInt64?
+            if reachedEOF, !contents.isEmpty || offset == 0 {
+                reportedSize = offset + UInt64(contents.count)
+            } else if skipFileSize {
+                reportedSize = nil
+            } else {
+                reportedSize = try await sftpFileSizeWithinUse(
+                    sftpID: id,
+                    fileID: fileID,
+                    deadline: deadline)
+            }
+            Task.detached { [self] in
+                await self.closeReadHandleAfterReturn(
+                    sftpID: id,
+                    fileID: fileID,
+                    timeout: timeout)
+            }
+            return (contents, reportedSize)
+        } catch {
+            try? await closeSFTPFileWithinUse(
+                sftpID: id,
+                fileID: fileID,
+                timeout: .seconds(2))
+            throw normalize(error)
+        }
+    }
+
+    private func closeReadHandleAfterReturn(
+        sftpID: UInt64,
+        fileID: UInt64,
+        timeout: Duration
+    ) async {
+        await withDiagnosticPhase("SFTP close file \(fileID) after read") {
+#if DEBUG
+            await holdSFTPReadCloseForTestingIfNeeded()
+#endif
+            try? await closeSFTPFileWithinUse(
+                sftpID: sftpID,
+                fileID: fileID,
+                timeout: timeout)
+            await leaveSFTPUse(id: sftpID)
+        }
     }
 
     func readSFTPFileHeadAndTail(
@@ -4769,6 +4816,12 @@ actor SessionDriver {
         _ hold: @escaping @Sendable () async throws -> Void
     ) {
         nextExecCleanupHoldForTesting = hold
+    }
+
+    func holdNextSFTPReadCloseForTesting(
+        _ hold: @escaping @Sendable () async -> Void
+    ) {
+        nextSFTPReadCloseHoldForTesting = hold
     }
 
     func holdNextOutboundWriteParkForTesting(
@@ -7488,6 +7541,18 @@ actor SessionDriver {
         deadline: ContinuousClock.Instant,
         _ body: () async throws -> T
     ) async throws -> T {
+        try await enterSFTPUse(id: id, deadline: deadline)
+        do {
+            let result = try await body()
+            await leaveSFTPUse(id: id)
+            return result
+        } catch {
+            await leaveSFTPUse(id: id)
+            throw error
+        }
+    }
+
+    private func enterSFTPUse(id: UInt64, deadline: ContinuousClock.Instant) async throws {
         let priority = sftpPriority(for: id)
         await acquireOperation(priority: priority)
         do {
@@ -7501,18 +7566,12 @@ actor SessionDriver {
             throw error
         }
         releaseOperation()
-        do {
-            let result = try await body()
-            await acquireOperation(priority: priority)
-            endSFTPUse(id)
-            releaseOperation()
-            return result
-        } catch {
-            await acquireOperation(priority: priority)
-            endSFTPUse(id)
-            releaseOperation()
-            throw error
-        }
+    }
+
+    private func leaveSFTPUse(id: UInt64) async {
+        await acquireOperation(priority: sftpPriority(for: id))
+        endSFTPUse(id)
+        releaseOperation()
     }
 
     private func holdOwnedLoopTopForTestingIfNeeded(owner: UInt64) async throws {
@@ -7882,6 +7941,12 @@ actor SessionDriver {
         guard let hold = nextExecChannelAllocatedHoldForTesting else { return }
         nextExecChannelAllocatedHoldForTesting = nil
         try await hold()
+    }
+
+    private func holdSFTPReadCloseForTestingIfNeeded() async {
+        guard let hold = nextSFTPReadCloseHoldForTesting else { return }
+        nextSFTPReadCloseHoldForTesting = nil
+        await hold()
     }
 
     private func holdExecCleanupForTestingIfNeeded() async throws {

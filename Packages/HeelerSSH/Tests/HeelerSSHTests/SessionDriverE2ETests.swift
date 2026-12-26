@@ -1684,6 +1684,55 @@ struct SessionDriverE2ETests {
         try await connection.close(timeout: .seconds(2))
     }
 
+    @Test("SFTP ranged read returns its bytes before the handle is closed")
+    func rangedReadReturnsBeforeTheCloseFinishes() async throws {
+        let environment = try #require(SessionDriverTestEnvironment.current)
+        let connection = try await environment.connect()
+        let rootResult = try await connection.execute(
+            "mktemp -d /tmp/heeler-sftp.XXXXXXXX",
+            timeout: .seconds(5))
+        let root = String(decoding: rootResult.stdout, as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let path = "\(root)/session.jsonl"
+        let contents = Data("first\nsecond\n".utf8)
+        let sftp = try await connection.openSFTP(timeout: .seconds(5))
+        let file = try await sftp.openFileForWriting(
+            at: path,
+            permissions: 0o600,
+            timeout: .seconds(5))
+        try await file.write(contents, timeout: .seconds(5))
+        try await file.close(timeout: .seconds(5))
+
+        let hold = SessionWaitHold()
+        await connection.holdNextSFTPReadCloseForTesting { await hold.waitUntilReleased() }
+        let slice = try await sftp.readFileRange(
+            at: path, offset: 0, maxBytes: 64, timeout: .seconds(5))
+        #expect(slice.data == contents, "the bytes arrive while the close is still held")
+        #expect(slice.length == UInt64(contents.count))
+        try await waitUntilTrue("the detached close should be waiting") { await hold.hasEntered }
+
+        let finished = FinishedFlag()
+        let next = Task {
+            let slice = try await sftp.readFileRange(
+                at: path, offset: 6, maxBytes: 64, timeout: .seconds(5))
+            await finished.set()
+            return slice
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(await !finished.isSet, "the next read waits for the close")
+
+        await hold.release()
+        let second = try await next.value
+        #expect(second.data == Data("second\n".utf8))
+
+        let listing = try await connection.execute("printf done", timeout: .seconds(5))
+        #expect(String(decoding: listing.stdout, as: UTF8.self) == "done")
+
+        try await sftp.close(timeout: .seconds(5))
+        _ = try await connection.execute("rm -rf -- '\(root)'", timeout: .seconds(5))
+        try await connection.close(timeout: .seconds(2))
+    }
+
     @Test("asymmetric inbound zlib@openssh.com compression transfers data cleanly and can be disabled")
     func asymmetricInboundCompressionWorksAndCanBeDisabled() async throws {
         let environment = try #require(SessionDriverTestEnvironment.current)
@@ -3630,6 +3679,12 @@ private actor SessionWaitHold {
         waiters.removeAll()
         for waiter in resumed { waiter.resume() }
     }
+}
+
+private actor FinishedFlag {
+    private(set) var isSet = false
+
+    func set() { isSet = true }
 }
 
 private actor SSHErrorCompletionProbe {
