@@ -73,4 +73,29 @@ struct StartAgentLaunchPresetRecordTests {
 
         #expect(records.entries.isEmpty)
     }
+
+    @Test func hostScopedPresetsAreOfferedOnlyOnTheirHost() async {
+        let hostA = Host.fixture(name: "alpha", address: "a.example")
+        let hostB = Host.fixture(name: "beta", address: "b.example")
+        let onA = LaunchPreset(name: "A work", hostID: hostA.id, kind: .claude)
+        let onB = LaunchPreset(name: "B work", hostID: hostB.id, kind: .claude)
+        let everywhere = LaunchPreset(name: "Everywhere", kind: .claude)
+        let form = StartAgentStore(
+            hosts: [hostA, hostB],
+            workspaces: { _ in [] },
+            existingAgentNames: { _ in [] },
+            discoverAgentKinds: { _ in [.claude] },
+            remoteHome: { _ in "/home/dev" },
+            start: { _, _, _ in Agent(.fixture(paneID: "w1:pnew")) },
+            awaitAgentVisible: { _ in },
+            recents: RecentLaunchStore(defaults: InMemoryUserDefaults()),
+            presets: { [onA, onB, everywhere] })
+        form.selectedHostID = hostA.id
+        await form.discoverAgents()
+        #expect(Set(form.availablePresets.map(\.id)) == Set([onA.id, everywhere.id]))
+
+        form.selectedHostID = hostB.id
+        await form.discoverAgents()
+        #expect(Set(form.availablePresets.map(\.id)) == Set([onB.id, everywhere.id]))
+    }
 }
