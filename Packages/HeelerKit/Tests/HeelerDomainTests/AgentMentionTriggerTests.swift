@@ -8,9 +8,10 @@ import Testing
 struct AgentMentionTriggerTests {
     private let host = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
 
-    private func target(_ pane: String, _ name: String) -> SendToTarget {
+    private func target(_ pane: String, _ name: String, workspace: String = "herdr") -> SendToTarget {
         SendToTarget(
-            id: ConsoleAgent.ID(hostID: host, paneID: pane), paneID: pane, name: name, receivesNatively: false)
+            id: ConsoleAgent.ID(hostID: host, paneID: pane), address: pane, name: name, workspace: workspace,
+            detail: workspace, mentionLabel: name, receivesNatively: false)
     }
 
     @Test func triggersOnAnAtTokenAtTheEndOfTheDraft() {
@@ -25,12 +26,17 @@ struct AgentMentionTriggerTests {
         #expect(AgentMentionTrigger.detect(draft: "") == nil)
     }
 
-    @Test func matchesByPaneIDOrNameAndOrdersByPaneID() {
-        let targets = [target("w5:p2", "Builder"), target("w2:p10", "Reviewer"), target("w2:p9", "Planner")]
-        let all = AgentMentionTrigger.detect(draft: "@")!.matches(in: targets)
-        #expect(all.map(\.paneID) == ["w2:p9", "w2:p10", "w5:p2"])
-        #expect(AgentMentionTrigger.detect(draft: "@build")!.matches(in: targets).map(\.paneID) == ["w5:p2"])
-        #expect(AgentMentionTrigger.detect(draft: "@w2")!.matches(in: targets).map(\.paneID) == ["w2:p9", "w2:p10"])
-        #expect(AgentMentionTrigger.detect(draft: "@zzz")!.matches(in: targets).isEmpty)
+    @Test func matchesByNameWorkspaceOrPaneIDInTheOrderGiven() {
+        let targets = [
+            target("w5:p2", "Builder", workspace: "relay"), target("w2:p10", "Reviewer"), target("w2:p9", "Planner"),
+        ]
+        func matches(_ draft: String) -> [String] {
+            AgentMentionTrigger.detect(draft: draft)!.matches(in: targets).map(\.address)
+        }
+        #expect(matches("@") == ["w5:p2", "w2:p10", "w2:p9"])
+        #expect(matches("@build") == ["w5:p2"])
+        #expect(matches("@relay") == ["w5:p2"])
+        #expect(matches("@w2") == ["w2:p10", "w2:p9"])
+        #expect(matches("@zzz").isEmpty)
     }
 }

@@ -148,7 +148,7 @@ package struct ClaudeToolSummary: Sendable, Equatable {
         outcome: ClaudeToolOutcome
     ) -> ChatToolPreview? {
         switch outcome {
-        case .declined, .clarify: return nil
+        case .declined, .blockedByClaude, .clarify: return nil
         default: break
         }
         // A call stopped while it ran can carry the decline text.
@@ -578,6 +578,7 @@ private enum ShellWords {
 package enum ClaudeToolOutcome: Sendable, Equatable {
     case succeeded(note: String?)
     case declined(feedback: String?)
+    case blockedByClaude
     /// A question's `Chat about this`, which Claude Code records as a
     /// decline whose feedback is its own clarify text.
     case clarify
@@ -589,11 +590,18 @@ package enum ClaudeToolOutcome: Sendable, Equatable {
     /// Code's own English transcript, so they must stay untranslated.
     package static let userDeclinePrefix = "The user doesn't want to proceed with this tool use."
     package static let permissionDeniedPrefix = "Permission for this tool use was denied"
+    private static let blockedDenialKinds: Set<String> = [
+        "permission-rule", "automode-blocked", "automode-parsing-error", "automode-unavailable",
+    ]
 
     package init(result: ClaudeToolResult, details: ClaudeToolResultDetails?, trailingTexts: [String]) {
         let text = result.content.text
         if details?.isDenialUnanswered == true {
             self = .notCompleted
+        } else if let kind = details?.denialKind, Self.blockedDenialKinds.contains(kind),
+            !text.hasPrefix(Self.userDeclinePrefix)
+        {
+            self = .blockedByClaude
         } else if details?.denialKind != nil || text.hasPrefix(Self.userDeclinePrefix)
             || text.hasPrefix(Self.permissionDeniedPrefix)
         {
@@ -640,6 +648,7 @@ package enum ClaudeToolOutcome: Sendable, Equatable {
         switch self {
         case .succeeded: .succeeded
         case .declined: .declined
+        case .blockedByClaude: .blockedByClaude
         case .clarify: .chatInstead
         case .interrupted: .interrupted
         case .notCompleted: .notCompleted

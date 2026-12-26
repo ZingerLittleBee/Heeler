@@ -1,5 +1,6 @@
 import Foundation
 import os
+import HeelerChatCore
 import HeelerExtensionCore
 import HeelerCore
 import HeelerTransport
@@ -74,13 +75,16 @@ package enum RexChatScreen {
         package let screen: ANSIScreen
         /// The kitty keyboard flags of the screen showing.
         package let kittyKeyboardFlags: UInt8
+        package let answerBytes: Int?
 
         package init(
             screen: ANSIScreen,
-            kittyKeyboardFlags: UInt8
+            kittyKeyboardFlags: UInt8,
+            answerBytes: Int? = nil
         ) {
             self.screen = screen
             self.kittyKeyboardFlags = kittyKeyboardFlags
+            self.answerBytes = answerBytes
         }
     }
 
@@ -99,6 +103,7 @@ package enum RexChatScreen {
     /// The longest hyperlink Rex keeps: its parameters and URI together, in
     /// UTF-8 bytes. Rex drops a longer one whole.
     package static let hyperlinkBytes = 2046
+    private static let rowsAboveLimit = 600
 
     private static let log = Logger(subsystem: "dev.bybee.heeler", category: "RexChatScreen")
 
@@ -114,7 +119,7 @@ package enum RexChatScreen {
     /// The screen now and its kitty keyboard flags. Throws `RexScreenProblem`
     /// for an answer that does not show them with certainty, and what the
     /// requests throw.
-    package static func read(on requests: RexBlockRequests) async throws -> Reading {
+    package static func read(on requests: RexBlockRequests, reusing earlier: Reading? = nil) async throws -> Reading {
         try await logging("screen") {
             async let sizeAnswer = requests.read(.size)
             async let formatAnswer = requests.read(.format(maxBytes: firstPageBytes, kittyKeyboard: true))
@@ -127,7 +132,7 @@ package enum RexChatScreen {
             } else {
                 guard let id = first["id"]?.screenWholeNumber, let total = first["total"]?.screenWholeNumber, total > 0
                 else { throw RexScreenProblem.unreadableAnswer }
-                reading = try await tail(of: id, total: total, grid: grid, on: requests)
+                reading = try await tail(of: id, total: total, grid: grid, on: requests, reusing: earlier)
             }
             guard try Self.grid(from: await requests.read(.size)) == grid else { throw RexScreenProblem.resized }
             return reading
@@ -199,18 +204,33 @@ package enum RexChatScreen {
     }
 
     private static func tail(
-        of id: Int, total: Int, grid: Grid, on requests: RexBlockRequests
+        of id: Int, total: Int, grid: Grid, on requests: RexBlockRequests, reusing earlier: Reading?
     ) async throws -> Reading {
+        var cut: Reading?
         for bytes in tailBytes {
             let offset = max(0, total - bytes)
-            let text = try await page(of: id, offset: offset, total: total, on: requests)
+            let screen: ANSIScreen
+            let flags: UInt8
             do {
-                return try decoded(text, startsAnswer: offset == 0, grid: grid)
+                let text = try await page(of: id, offset: offset, total: total, on: requests)
+                let reading = try decoded(text, startsAnswer: offset == 0, grid: grid)
+                (screen, flags) = (reading.screen, reading.kittyKeyboardFlags)
             } catch RexScreenProblem.tooFewLines where offset > 0 {
                 continue
+            } catch {
+                guard let cut else { throw error }
+                return cut
             }
+            let reading = Reading(screen: screen, kittyKeyboardFlags: flags, answerBytes: total)
+            guard offset > 0, ClaudeCutDialog.needsRows(above: screen) else { return reading }
+            if let earlier, earlier.answerBytes == total, ClaudeCutDialog.showsSame(earlier.screen.rows, screen.rows) {
+                return Reading(
+                    screen: screen.with(rowsAbove: earlier.screen.rowsAbove), kittyKeyboardFlags: flags, answerBytes: total)
+            }
+            cut = reading
         }
-        throw RexScreenProblem.tooLong
+        guard let cut else { throw RexScreenProblem.tooLong }
+        return cut
     }
 
     /// The answer from `offset` to its end, page by page, each from where the
@@ -286,7 +306,14 @@ package enum RexChatScreen {
             if hasLineAbove, position == 0 { continue }
             rows.append(ScreenRow(index: rows.count, runs: runs))
         }
-        return Reading(screen: ANSIScreen(rows: rows, reportedColumns: grid.columns), kittyKeyboardFlags: flags)
+        let screen = ANSIScreen(rows: rows, reportedColumns: grid.columns)
+        guard ClaudeCutDialog.needsRows(above: screen) else { return Reading(screen: screen, kittyKeyboardFlags: flags) }
+        var above: [ScreenRow] = []
+        for line in lines.dropLast(grid.rows).reversed().prefix(rowsAboveLimit) {
+            guard let runs = try? LineReader.runs(of: line, columns: grid.columns) else { break }
+            above.append(ScreenRow(index: above.count, runs: runs))
+        }
+        return Reading(screen: screen.with(rowsAbove: above.reversed()), kittyKeyboardFlags: flags)
     }
 
     /// Removes the kitty keyboard flags Rex appends after the last row, and

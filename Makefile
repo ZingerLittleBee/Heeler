@@ -44,8 +44,8 @@ LOCAL_BUILD_ARGS = -clonedSourcePackagesDirPath .ci/source-packages \
 
 # First physical iPhone / iPad paired with devicectl; override with
 # `make install DEVICE=<udid>` or `make install-ipad DEVICE_IPAD=<udid>`.
-DEVICE ?= $(shell python3 scripts/find-ios-device.py iPhone)
-DEVICE_IPAD ?= $(shell python3 scripts/find-ios-device.py iPad)
+DEVICE ?= $(eval DEVICE := $(shell python3 scripts/find-ios-device.py iPhone))$(DEVICE)
+DEVICE_IPAD ?= $(eval DEVICE_IPAD := $(shell python3 scripts/find-ios-device.py iPad))$(DEVICE_IPAD)
 RUFF ?= $(if $(shell command -v ruff 2>/dev/null),ruff,$(if $(shell command -v uvx 2>/dev/null),uvx ruff,ruff))
 
 .PHONY: help generate source-packages resolve build test test-app test-overlay-unit test-ipad test-ci-app test-ci-package test-ci-macos-unit test-ci-macos-session-weak test-ci-macos-transport test-ci-ios-simulator test-ci-overlay-unit test-tools test-weak-network-proxy verify-core-linux-host check-agent-docs check-test-membership check-invariants check-pr-diff check-lint simulator-ui build-device install install-ipad watch-ios-device sim sim-ipad build-sim sim-id archive upload testflight testflight-retry release-status release-check bump publish plugin pair-cli clean check-device check-device-ipad ssh-artifacts verify-ssh-artifacts testflight-changelog testflight-notes testflight-beta
