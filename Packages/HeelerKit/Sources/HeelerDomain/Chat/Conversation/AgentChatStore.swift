@@ -1397,7 +1397,9 @@ package final class AgentChatStore {
     }
 
     @discardableResult
-    package func prefetch(refreshingAgent: Bool = true, warmTimeline: Bool = false) async -> Bool {
+    package func prefetch(
+        refreshingAgent: Bool = true, warmTimeline: Bool = false, reader: HostReadBatch? = nil
+    ) async -> Bool {
         guard !hasEnded, !isSuspended, !Task.isCancelled else { return false }
         if isVisible { return loop.map { !$0.isCancelled } ?? false }
         if isWatchingWhileHidden {
@@ -1417,7 +1419,7 @@ package final class AgentChatStore {
             if !Task.isCancelled {
                 self.pollsBeforeNextOlderPage = true
                 self.isRunningUnviewedPrefetch = !self.isVisible
-                await self.step()
+                await HostReadBatch.lend(reader) { await self.step() }
                 self.isRunningUnviewedPrefetch = false
                 await self.engine?.save(force: true)
                 if warmTimeline, !Task.isCancelled {
