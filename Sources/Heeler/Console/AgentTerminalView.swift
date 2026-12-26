@@ -666,8 +666,8 @@ struct AgentTerminalView: View {
             localScreen: { [console, hostID = agent.hostID] paneID in
                 console.localTerminalScreen(paneID, on: hostID)
             },
-            readBatch: { [console, hostID = agent.hostID] paneIDs in
-                await console.readTerminalScreens(paneIDs, on: hostID)
+            readBatch: { [console, hostID = agent.hostID] paneIDs, leading, onLead in
+                await console.readTerminalScreens(paneIDs, on: hostID, leading: leading, onLead: onLead)
             },
             hostLatency: { [console, hostID = agent.hostID] in
                 console.hostLatencies[hostID]

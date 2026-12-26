@@ -2036,6 +2036,50 @@ package actor HeelerSSHTransport: Transport {
             .read
     }
 
+    package func readPanes(_ params: [PaneReadParams]) async throws -> [PaneReadResult?]? {
+        guard await channelAdmission.snapshot().ordinarySession
+            < SSHChannelAdmission.Limits.production.ordinarySession - 1
+        else { return nil }
+        let unavailable = TransportError.hostFeatureUnavailable(feature: String(localized: "Overview"))
+        guard let socket = RemoteShellPath.quotedAbsolute(try await resolvedSocketPath()) else { throw unavailable }
+        let ids = params.map { _ in UUID().uuidString }
+        let requests = try zip(ids, params).map { try HerdrWire.requestLine(id: $0, method: "pane.read", params: $1) }
+        let result = try await runBoundedScript(
+            Self.paneBatchScript(requests, socket: socket), feature: String(localized: "Overview"),
+            deadline: .seconds(8), remoteSeconds: 5,
+            timeoutMarkerPrefix: "__HEELER_PANES_TIMEOUT_", timedOut: .hostFileTimedOut, priority: .background)
+        let replies = result.stdout.split(separator: 0x0A, omittingEmptySubsequences: false).dropLast()
+        guard result.exitStatus == 0, replies.count >= ids.count else { throw unavailable }
+        return zip(ids, replies.suffix(ids.count)).map { id, reply in
+            try? HerdrWire.decodeResult(PaneReadResponse.self, fromResponseLine: Data(reply), requestID: id).read
+        }
+    }
+
+    package static func paneBatchScript(_ requests: [String], socket: String) -> Data {
+        Data(
+            #"""
+            LC_ALL=C
+            export LC_ALL
+            PATH=/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin:$PATH
+            export PATH
+            exec perl - \#(socket) <<'__HEELER_PANES_PERL__'
+            use strict;
+            use Socket;
+            my @peers;
+            while (my $request = <DATA>) {
+                my $peer;
+                socket($peer, AF_UNIX, SOCK_STREAM, 0) && connect($peer, sockaddr_un($ARGV[0])) or exit 1;
+                syswrite($peer, $request);
+                push @peers, $peer;
+            }
+            my @replies = map { scalar readline $_ } @peers;
+            print map { defined && /\n\z/ ? $_ : "\n" } @replies;
+            __DATA__
+            \#(requests.joined())__HEELER_PANES_PERL__
+
+            """#.utf8)
+    }
+
     package func readAgent(_ params: AgentReadParams) async throws -> PaneReadResult {
         try await request(
             method: "agent.read", params: params, decoding: PaneReadResponse.self, priority: .background)

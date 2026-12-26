@@ -35,6 +35,7 @@ package final class HostConsoleProjection: ConsoleHostProjection {
     package private(set) var syncError: String?
     package let leakedEnvironmentNames: Set<String> = []
     package private(set) var transportGeneration: UInt64 = 0
+    private var batchlessTransportGeneration: UInt64?
     package private(set) var sidebarRevision: UInt64 = 0
     package private(set) var sidebarLayoutRevision: UInt64 = 0
     /// Labels are herdr-core's; a Herdr TUI Pane has none.
@@ -714,6 +715,43 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         return await Task.detached(priority: .userInitiated) {
             ANSIScreenDecoder.decode(text)
         }.value
+    }
+
+    package func readTerminalScreens(
+        _ paneIDs: [String], leading: Int, onLead: @escaping @MainActor @Sendable (String, ANSIScreen?) -> Void
+    ) async -> [String: ANSIScreen]? {
+        guard paneIDs.count > leading, batchlessTransportGeneration != transportGeneration else { return nil }
+        return await withTaskGroup(of: [String: ANSIScreen]?.self) { group in
+            for paneID in paneIDs.prefix(leading) {
+                group.addTask {
+                    await onLead(paneID, try? await self.readTerminalScreen(paneID))
+                    return [:]
+                }
+            }
+            group.addTask { await self.readTerminalScreensTogether(Array(paneIDs.dropFirst(leading))) }
+            var screens: [String: ANSIScreen]? = [:]
+            for await part in group where part?.isEmpty != true { screens = part }
+            return screens
+        }
+    }
+
+    private func readTerminalScreensTogether(_ paneIDs: [String]) async -> [String: ANSIScreen]? {
+        let generation = transportGeneration
+        do {
+            let reads = try await session.withTransport { transport in
+                try await transport.readPanes(
+                    paneIDs.map { PaneReadParams(paneID: $0, source: .visible, format: .ansi, stripANSI: false) })
+            }
+            guard let reads else { return nil }
+            return await Task.detached(priority: .userInitiated) {
+                zip(paneIDs, reads).reduce(into: [:]) { screens, pane in
+                    screens[pane.0] = pane.1.map { ANSIScreenDecoder.decode($0.text) }
+                }
+            }.value
+        } catch {
+            if !Task.isCancelled { batchlessTransportGeneration = generation }
+            return nil
+        }
     }
 
     /// Presses keys in the Agent's program (`agent.send_keys`).
