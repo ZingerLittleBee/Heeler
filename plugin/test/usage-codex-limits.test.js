@@ -21,7 +21,7 @@ function fixture(t, mode = "success") {
   symlinkSync(process.execPath, join(bin, "node"));
   const requests = join(root, "requests.jsonl");
   const release = join(root, "release");
-  const expires = Math.floor(Date.now() / 1000) + (mode === "expired" ? -60 : mode === "near-reset" ? 2 : 3600);
+  const expires = Math.floor(Date.now() / 1000) + (mode === "expired" ? -60 : mode === "near-reset" ? 4 : 3600);
   const executable = join(bin, "codex");
   if (mode !== "missing") writeFileSync(executable, `#!/usr/bin/env node
 const assert = require('node:assert/strict');
@@ -55,7 +55,7 @@ readline.createInterface({input: process.stdin}).on('line', line => {
     if (mode === 'invalid-params') return send({id: request.id, error: {code: -32600, message: 'Invalid request: invalid type: string, expected a boolean'}});
     if (mode === 'error') return send({id: request.id, error: {code: -32000, message: 'private-account@example.invalid private failure'}});
     if (mode === 'malformed') return send({id: request.id, result: {unexpected: true}});
-    const reset = mode === 'near-reset' ? Math.floor(Date.now() / 1000) + 2 : ${expires};
+    const reset = mode === 'near-reset' ? Math.floor(Date.now() / 1000) + 4 : ${expires};
     const primary = mode === 'legacy' ? {used_percent: 18, window_minutes: 10080, resets_at: reset} : {usedPercent: 18, windowDurationMins: 10080, resetsAt: reset};
     const result = {rateLimits: {primary, secondary: null}, rateLimitsByLimitId: {other: {primary: {usedPercent: 99, windowDurationMins: 1, resetsAt: ${expires}}}}};
     const reply = () => send({id: request.id, result});
@@ -256,7 +256,7 @@ test("a recorded executable whose interpreter no longer runs is unavailable", as
 test("a cached service window expires at query time without a second program request", async t => {
   const f = fixture(t, "near-reset");
   assert.equal(codexLimits(await f.finish()).windows[0].expired, false);
-  await sleep(2500);
+  await sleep(4200);
   const report = f.query();
   assert.equal(report.refreshing, false);
   assert.equal(codexLimits(report).windows[0].expired, true);
