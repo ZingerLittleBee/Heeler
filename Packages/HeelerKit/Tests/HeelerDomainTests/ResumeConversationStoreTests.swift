@@ -712,6 +712,207 @@ import HeelerDomainTestSupport
         return rows
     }
 
+    @Test func markingEveryLoadedRowDoneFetchesEarlierUndonePages() async throws {
+        let rig = try await Rig()
+        defer { rig.end() }
+        let sessions = (1...25).map { String(format: "%08x-0000-4000-8000-000000000000", $0) }
+        await rig.scan(rig.host).setRows(sessions.enumerated().map { index, session in
+            .init(session: session, title: "Chat \(index + 1)", age: UInt32(index * 60))
+        })
+        let store = rig.open()
+        await store.load()
+        let firstPage = store.groups.flatMap(\.conversations)
+        #expect(firstPage.count == HostConversationReader.limit)
+        #expect(store.canLoadMoreFolders)
+
+        for row in firstPage {
+            store.toggleDone(row)
+        }
+        try await Self.waitUntil { !store.isLoadingMore && !store.groups.isEmpty }
+
+        let visible = store.groups.flatMap(\.conversations).map(\.conversation.sessionID)
+        #expect(visible == Array(sessions.dropFirst(HostConversationReader.limit)))
+        #expect(store.hiddenDoneCount == HostConversationReader.limit)
+        #expect(!store.canLoadMoreFolders)
+    }
+
+    @Test func loadingWhenFirstPageIsAllDoneAutomaticallyFetchesEarlierPage() async throws {
+        let rig = try await Rig()
+        defer { rig.end() }
+        let sessions = (1...25).map { String(format: "%08x-0000-4000-8000-000000000000", $0) }
+        await rig.scan(rig.host).setRows(sessions.enumerated().map { index, session in
+            .init(session: session, title: String(format: "Chat %02d", index + 1), age: UInt32(index * 60))
+        })
+        let hostConnection = try #require(connection(rig.host))
+        let firstPageIDs = sessions.prefix(HostConversationReader.limit).map {
+            ResumableConversation(program: .claude, sessionID: $0).id
+        }
+        rig.console.doneConversations.markDone(firstPageIDs, on: hostConnection)
+
+        let store = rig.open()
+        await store.load()
+        let expected = Array(sessions.dropFirst(HostConversationReader.limit))
+        #expect(store.groups.flatMap(\.conversations).map(\.conversation.sessionID) == expected)
+        #expect(store.hiddenDoneCount == HostConversationReader.limit)
+
+        let titleSorted = rig.open()
+        titleSorted.sortOrder = .titleAscending
+        await titleSorted.load()
+        #expect(titleSorted.groups.flatMap(\.conversations).map(\.conversation.sessionID) == expected)
+    }
+
+    @Test func allDoneBeyondAutoBackfillCapStillOffersEarlierPages() async throws {
+        let rig = try await Rig()
+        defer { rig.end() }
+        let total = HostConversationReader.limit * 4 + 5
+        let sessions = (1...total).map { String(format: "%08x-0000-4000-8000-000000000000", $0) }
+        await rig.scan(rig.host).setRows(sessions.enumerated().map { index, session in
+            .init(session: session, title: "Chat \(index + 1)", age: UInt32(index * 60))
+        })
+        let hostConnection = try #require(connection(rig.host))
+        let doneIDs = sessions.prefix(HostConversationReader.limit * 4).map {
+            ResumableConversation(program: .claude, sessionID: $0).id
+        }
+        rig.console.doneConversations.markDone(doneIDs, on: hostConnection)
+
+        let store = rig.open()
+        await store.load()
+        #expect(store.groups.isEmpty)
+        #expect(store.canLoadMoreFolders)
+        #expect(store.canLoadMore)
+
+        store.loadMoreFolders()
+        try await Self.waitUntil { !store.isLoadingMore && !store.groups.isEmpty }
+
+        let visible = store.groups.flatMap(\.conversations).map(\.conversation.sessionID)
+        #expect(visible == Array(sessions.suffix(5)))
+        #expect(!store.canLoadMoreFolders)
+    }
+
+    @Test func restoreAllPlacesAntigravityInMatchingWorkspaceOrSavedDirectory() async throws {
+        let rig = try await Rig()
+        defer { rig.end() }
+        let projection = try #require(rig.projection(rig.host))
+        projection.launchSucceeds = true
+        projection.workspaces = [
+            ConsoleWorkspace(id: "w-proj", label: "Proj", launchDirectory: "/home/dev/proj")
+        ]
+        rig.console.setHosts([rig.host, rig.otherHost, rig.sibling])
+        await rig.console.resolveHostPlatform(rig.host.id)
+        let agyLine = #"{"type":"user_input","timestamp":"2026-11-01T00:00:00.000Z","content":"hi"}"# + "\n"
+        for session in [Self.first, Self.second] {
+            let folder = AgyTranscriptLocator.folder(
+                in: "/home/dev/\(AgyTranscriptLocator.defaultRoot)", id: session)
+            let path = AgyTranscriptLocator.transcriptPath(inFolder: folder)
+            await rig.files.write(agyLine, at: path)
+        }
+        let hostConnection = try #require(connection(rig.host))
+        let stash = Stash(
+            hostConnection: hostConnection, serverID: rig.host.id, title: "Agy", directory: "/home/dev/proj",
+            createdAt: Date(timeIntervalSince1970: 1),
+            agents: [
+                StashedAgent(
+                    ResumableConversation(program: .agy, sessionID: Self.first, directory: "~/proj"), name: "in-ws"),
+                StashedAgent(
+                    ResumableConversation(program: .agy, sessionID: Self.second, directory: "/home/dev/other"),
+                    name: "new-ws"),
+            ])
+        let model = StashRestoreModel(hosts: [rig.host], console: rig.console)
+        await model.restoreAll(stash)
+
+        #expect(projection.startedInWorkspace.map(\.workspaceID) == ["w-proj"])
+        #expect(projection.startedNewWorkspaces.map(\.directory) == ["/home/dev/other"])
+        #expect(model.restoredCount(in: stash) == 2)
+    }
+
+    @Test func restoreAllTargetsOriginServerAndChecksEveryServerForOpenConversations() async throws {
+        let rig = try await Rig()
+        defer { rig.end() }
+        let hostProjection = try #require(rig.projection(rig.host))
+        let siblingProjection = try #require(rig.projection(rig.sibling))
+        hostProjection.launchSucceeds = true
+        siblingProjection.launchSucceeds = true
+        await rig.files.write(Self.userLine("One", session: Self.first), at: Self.transcript(Self.first))
+        await rig.files.write(Self.userLine("Two", session: Self.second), at: Self.transcript(Self.second))
+        await rig.files.write("ok", at: "/home/dev/app/README.md")
+        await rig.scan(rig.host).setRows([
+            .init(session: Self.first, title: "One"),
+            .init(session: Self.second, title: "Two"),
+        ])
+        await rig.scan(rig.sibling).setRows([
+            .init(session: Self.first, title: "One"),
+            .init(session: Self.second, title: "Two"),
+        ])
+        hostProjection.agentsByPane["w1:p2"] = ConsoleAgent(
+            hostID: rig.host.id, hostName: rig.host.displayName,
+            agent: Agent(
+                terminalID: "term-2", kind: "claude", title: "Two", status: .idle,
+                workspaceID: "w1", tabID: "w1:t2", paneID: "w1:p2", cwd: "/home/dev/app", revision: 1,
+                agentSession: AgentSessionInfo(
+                    agent: "claude", kind: .id, source: "herdr:claude", value: Self.second)),
+            workspaceLabel: "App", repositoryCheckout: nil)
+
+        let hostConnection = try #require(connection(rig.host))
+        let stash = Stash(
+            hostConnection: hostConnection, serverID: rig.sibling.id, title: "App", directory: "/home/dev/app",
+            createdAt: Date(timeIntervalSince1970: 1),
+            agents: [
+                StashedAgent(
+                    ResumableConversation(program: .claude, sessionID: Self.first, directory: "/home/dev/app"),
+                    name: "One"),
+                StashedAgent(
+                    ResumableConversation(program: .claude, sessionID: Self.second, directory: "/home/dev/app"),
+                    name: "Two"),
+            ])
+        let model = StashRestoreModel(hosts: [rig.host, rig.sibling], console: rig.console)
+        await model.restoreAll(stash)
+
+        #expect(hostProjection.launches == 0)
+        #expect(siblingProjection.launches == 1)
+        #expect(model.outcomes[stash.id]?[stash.agents[1].id] == .alreadyOpen)
+        #expect(model.restoredCount(in: stash) == 2)
+    }
+
+    @Test func restoreAllUsesSecondAccountDirectoryFromListingOrUnlistedRoot() async throws {
+        let rig = try await Rig()
+        defer { rig.end() }
+        let projection = try #require(rig.projection(rig.host))
+        projection.launchSucceeds = true
+        let secondAccount = "/home/dev/.claude-work"
+        await rig.files.write("ok", at: "/home/dev/app/README.md")
+        await rig.files.write(
+            Self.userLine("Listed work", session: Self.first),
+            at: "\(secondAccount)/projects/-home-dev-app/\(Self.first).jsonl")
+        await rig.files.write(
+            Self.userLine("Unlisted work", session: Self.second),
+            at: "\(secondAccount)/projects/-home-dev-app/\(Self.second).jsonl")
+        projection.extraConfigRoots[.claude] = [secondAccount]
+        await rig.scan(rig.host).setSecondAccountRows(
+            [.init(session: Self.first, title: "Listed work")], atRootIndex: 1)
+
+        let hostConnection = try #require(connection(rig.host))
+        let stash = Stash(
+            hostConnection: hostConnection, serverID: rig.host.id, title: "Work", directory: "/home/dev/app",
+            createdAt: Date(timeIntervalSince1970: 1),
+            agents: [
+                StashedAgent(
+                    ResumableConversation(program: .claude, sessionID: Self.first, directory: "/home/dev/app"),
+                    name: "One"),
+                StashedAgent(
+                    ResumableConversation(
+                        program: .claude, sessionID: Self.second, directory: "/home/dev/app",
+                        accountDirectory: secondAccount),
+                    name: "Two"),
+            ])
+        let model = StashRestoreModel(hosts: [rig.host], console: rig.console)
+        await model.restoreAll(stash)
+
+        #expect(model.restoredCount(in: stash) == 2)
+        #expect(
+            projection.startedRequests.map { $0.environment["CLAUDE_CONFIG_DIR"] }
+                == [secondAccount, secondAccount])
+    }
+
     // MARK: Rig
 
     @MainActor
@@ -822,6 +1023,7 @@ private actor ScriptedScan {
     }
 
     private var rows: [Row] = []
+    private var secondAccountRows: [Int: [Row]] = [:]
     private var isDown = false
     private var held: Set<Step> = []
     private var waiters: [Step: [CheckedContinuation<Void, Never>]] = [:]
@@ -834,6 +1036,10 @@ private actor ScriptedScan {
 
     func setRows(_ rows: [Row]) {
         self.rows = rows
+    }
+
+    func setSecondAccountRows(_ rows: [Row], atRootIndex index: Int) {
+        secondAccountRows[index] = rows
     }
 
     func setDown(_ isDown: Bool) {
@@ -869,6 +1075,7 @@ private actor ScriptedScan {
     func listing(for request: HostConversationScan.Request) async throws -> HostConversationScan.Listing {
         // What the Host holds when the scan starts is what it answers with.
         let rows = rows
+        let extraRows = secondAccountRows
         await pass(.scan)
         if isDown { throw Down() }
         let now: UInt32 = 1_800_000_000
@@ -876,14 +1083,13 @@ private actor ScriptedScan {
         for program in HostConversationScan.Program.allCases {
             for index in (request.roots[program] ?? []).indices {
                 lines.append("P \(program.rawValue) \(index)")
-                if program == .claude, index == 0 {
-                    for (age, row) in rows.enumerated() {
-                        lines.append("F \(now - (row.age ?? UInt32(age) * 60)) \(row.session).jsonl")
-                        lines.append(
-                            #"L {"type":"user","uuid":"\#(UUID().uuidString.lowercased())","parentUuid":null,"cwd":"/home/dev/app","sessionId":"\#(row.session)","message":{"role":"user","content":"hi"}}"#)
-                        if let title = row.title {
-                            lines.append(#"L {"type":"custom-title","customTitle":"\#(title)","sessionId":"\#(row.session)"}"#)
-                        }
+                let sectionRows = program == .claude ? (index == 0 ? rows : (extraRows[index] ?? [])) : []
+                for (age, row) in sectionRows.enumerated() {
+                    lines.append("F \(now - (row.age ?? UInt32(age) * 60)) \(row.session).jsonl")
+                    lines.append(
+                        #"L {"type":"user","uuid":"\#(UUID().uuidString.lowercased())","parentUuid":null,"cwd":"/home/dev/app","sessionId":"\#(row.session)","message":{"role":"user","content":"hi"}}"#)
+                    if let title = row.title {
+                        lines.append(#"L {"type":"custom-title","customTitle":"\#(title)","sessionId":"\#(row.session)"}"#)
                     }
                 }
                 lines.append("E \(program.rawValue) \(index)")
@@ -907,6 +1113,10 @@ private final class ResumeProjection: ConsoleHostProjection {
     var host: Host
     var launches = 0
     var launchSucceeds = false
+    var startedRequests: [AgentLaunchRequest] = []
+    var startedInWorkspace: [AgentLaunchRequest] = []
+    var startedNewWorkspaces: [NewWorkspaceSpec] = []
+    var extraConfigRoots: [SupportedAgentKind: [String]] = [:]
     private let accounts = ScriptedTransport()
     let scan: ScriptedScan
     let files: VirtualHostFiles
@@ -948,20 +1158,32 @@ private final class ResumeProjection: ConsoleHostProjection {
     func setShownAgents(_: Set<String>) {}
     func promptAgent(_: AgentPromptParams) async throws -> Agent { throw TransportError.cancelled }
     func availableAgentKinds() async throws -> [SupportedAgentKind] { throw TransportError.cancelled }
-    func startAgent(_: AgentLaunchRequest) async throws -> Agent {
+    func startAgent(_ request: AgentLaunchRequest) async throws -> Agent {
         launches += 1
+        startedRequests.append(request)
+        startedInWorkspace.append(request)
+        await scan.pass(.launch)
+        if launchSucceeds {
+            let pane = "w\(launches):p\(launches)"
+            return Agent(
+                terminalID: "t\(launches)", kind: request.kind, title: "", status: .unknown,
+                workspaceID: request.workspaceID ?? "w9", tabID: "tab\(launches)",
+                paneID: pane, cwd: request.cwd ?? "/home/dev/app", revision: 0)
+        }
         throw TransportError.cancelled
     }
     func startAgentInNewWorktree(_: AgentLaunchRequest, worktree _: WorktreeSpec) async throws -> Agent {
         throw TransportError.cancelled
     }
-    func startAgentInNewWorkspace(_ request: AgentLaunchRequest, workspace _: NewWorkspaceSpec) async throws -> Agent {
+    func startAgentInNewWorkspace(_ request: AgentLaunchRequest, workspace: NewWorkspaceSpec) async throws -> Agent {
         launches += 1
+        startedRequests.append(request)
+        startedNewWorkspaces.append(workspace)
         await scan.pass(.launch)
         if launchSucceeds {
             return Agent(
                 terminalID: "t9", kind: request.kind, title: "", status: .unknown, workspaceID: "w9", tabID: "tab9",
-                paneID: Self.launchedPane, cwd: "/home/dev/app", revision: 0)
+                paneID: Self.launchedPane, cwd: workspace.directory, revision: 0)
         }
         throw TransportError.cancelled
     }
@@ -1004,6 +1226,7 @@ private final class ResumeProjection: ConsoleHostProjection {
     func chatHostFiles() -> ChatHostFiles {
         let scan = scan
         let served = files.hostFiles()
+        let extraRoots = extraConfigRoots
         var files = ChatHostFiles(
             status: { path in
                 await scan.pass(.status)
@@ -1014,7 +1237,8 @@ private final class ResumeProjection: ConsoleHostProjection {
                 await scan.pass(.read)
                 return try await served.read(range)
             },
-            home: { try await scan.home() })
+            home: { try await scan.home() },
+            accountDirectories: { kind in extraRoots[kind] ?? [] })
         files.scanConversations = { try await scan.listing(for: $0) }
         return files
     }

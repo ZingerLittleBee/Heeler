@@ -702,7 +702,9 @@ struct RexTerminalAttachTests {
         let rig = Rig()
         let control = await rig.server()
         let host = await rig.host([.server(control)], closingClosesChannels: true)
-        let session = hostSession([host], terminalEndingGrace: .seconds(15))
+        let session = hostSession([host], terminalEndingGrace: .seconds(30)) {
+            $0.stream.link.closeDeadline = .seconds(30)
+        }
         await session.resume()
         let store = try await openPainted(rig, session: session)
         let data = try #require(await rig.endpoint.channels.first)

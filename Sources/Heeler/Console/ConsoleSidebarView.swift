@@ -818,6 +818,9 @@ extension ConsoleView {
                 .overlay(alignment: .bottomTrailing) {
                     MainActorContent { agentHostIssueCornerOverlay }
                 }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    AgentCloseUndoOverlay(console: console)
+                }
                 .modifier(ConsoleListSearch(
                     text: Bindable(ui).agentSearchText, isPresented: Bindable(ui).isAgentSearchPresented,
                     focus: $focusedSearch, tab: .agents,
@@ -1077,6 +1080,9 @@ extension ConsoleView {
                         Button("New Agent", systemImage: "plus") { startAgentRequest = StartAgentRequest() }
                         Button("Resume", systemImage: "clock.arrow.circlepath") {
                             isResumingConversation = true
+                        }
+                        Button("Stashes", systemImage: "tray.full") {
+                            isShowingStashes = true
                         }
                         if offersNewItem(on: .terminals) {
                             Button("New Terminal", systemImage: "terminal") { isStartingTerminal = true }

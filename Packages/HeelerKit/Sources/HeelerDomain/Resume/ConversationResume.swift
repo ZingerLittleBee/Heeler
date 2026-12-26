@@ -147,9 +147,8 @@ package enum ResumePlacement: Hashable, Sendable {
 
 extension ConsoleStore {
     package func resumePlacement(
-        for conversation: ResumableConversation, on hostID: Host.ID, home: String?
-    ) -> ResumePlacement? {
-        guard conversation.program.keepsDirectory, let directory = conversation.directory else { return nil }
+        forDirectory directory: String, on hostID: Host.ID, home: String?
+    ) -> ResumePlacement {
         let comparable = { (path: String) in RemoteHostPath.abbreviatingHome(Self.trimmedDirectory(path), home: home) }
         let wanted = comparable(directory)
         let candidates = workspaces(for: hostID)
@@ -162,6 +161,13 @@ extension ConsoleStore {
             }
         if let matching { return .workspace(id: matching.id, directory: directory) }
         return .newWorkspace(directory: directory)
+    }
+
+    package func resumePlacement(
+        for conversation: ResumableConversation, on hostID: Host.ID, home: String?
+    ) -> ResumePlacement? {
+        guard conversation.program.keepsDirectory, let directory = conversation.directory else { return nil }
+        return resumePlacement(forDirectory: directory, on: hostID, home: home)
     }
 
     @discardableResult

@@ -1027,7 +1027,8 @@ struct AgentTerminalView: View {
                 ? {
                     let request = console.closeRequest(for: agent)
                     guard request.asksFirst else {
-                        Task { await performClose() }
+                        console.scheduleDeferredClose(agent, title: title)
+                        onClosed()
                         return
                     }
                     closeRequest = request

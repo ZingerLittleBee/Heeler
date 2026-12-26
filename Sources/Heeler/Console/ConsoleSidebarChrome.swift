@@ -627,19 +627,40 @@ struct ConsoleDetailCoresRetention: ViewModifier {
 
 struct ConsoleOutcomeNoticeAlert: ViewModifier {
     let console: ConsoleStore
+    @State private var presentedNotice: ConsoleOutcomeNotice?
+    @State private var lastDismissedAt: ContinuousClock.Instant?
 
     func body(content: Content) -> some View {
-        let notice = console.outcomeNotices.first
-        content.alert(
-            notice?.title ?? "",
-            isPresented: Binding(
-                get: { notice != nil },
-                set: { if !$0, let notice { console.dismissOutcomeNotice(notice) } })
-        ) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(notice?.message ?? "")
-        }
+        let nextID = presentedNotice == nil ? console.outcomeNotices.first?.id : nil
+        content
+            .task(id: nextID) {
+                guard presentedNotice == nil, console.outcomeNotices.first != nil else { return }
+                if let lastDismissedAt {
+                    let remaining = Duration.milliseconds(350) - lastDismissedAt.duration(to: .now)
+                    if remaining > .zero {
+                        try? await Task.sleep(for: remaining)
+                        guard !Task.isCancelled else { return }
+                    }
+                }
+                guard presentedNotice == nil else { return }
+                presentedNotice = console.outcomeNotices.first
+            }
+            .alert(
+                presentedNotice?.title ?? "",
+                isPresented: Binding(
+                    get: { presentedNotice != nil },
+                    set: { isPresented in
+                        guard !isPresented, let dismissed = presentedNotice else { return }
+                        presentedNotice = nil
+                        lastDismissedAt = .now
+                        console.dismissOutcomeNotice(dismissed)
+                    }),
+                presenting: presentedNotice
+            ) { _ in
+                Button("OK", role: .cancel) {}
+            } message: { notice in
+                Text(notice.message)
+            }
     }
 }
 

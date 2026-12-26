@@ -245,56 +245,103 @@ struct ConsoleWorkspaceCardHeader: View {
     let checkouts: [ConsoleCheckoutSummary]
     var isPinned = false
     let onToggle: () -> Void
+    var stashCount = 0
+    var onStash: (() -> Void)?
     var iconColumn = CardIconWidth()
 
     var body: some View {
-        let compactSubtitle = Self.abbreviatedSubtitle(subtitle)
-        Button(action: onToggle) {
-            HStack(alignment: .firstTextBaseline, spacing: iconColumn.spacing) {
-                ConsoleWorkspaceCardIcon(systemName: ConsoleWorkspaceCardIcon.folder)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 4) {
-                        Text(verbatim: title)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.primary)
-                        if isPinned {
-                            Image(systemName: "pin.fill")
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
-                                .layoutPriority(1)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    if compactSubtitle != subtitle {
-                        ViewThatFits(in: .horizontal) {
-                            Text(verbatim: subtitle)
-                                .fixedSize()
-                            Text(verbatim: compactSubtitle)
-                                .truncationMode(.middle)
-                        }
-                        .font(.caption)
-                        .foregroundStyle(Color.secondary)
-                    } else {
-                        Text(verbatim: subtitle)
-                            .font(.caption)
-                            .foregroundStyle(Color.secondary)
-                            .truncationMode(.middle)
-                    }
+        if stashCount > 0, let onStash {
+            ViewThatFits(in: .horizontal) {
+                headerRow(showsInlineStash: true, subtitleSetsWidth: false)
+                headerRow(showsInlineStash: false, stashBelowFold: onStash, subtitleSetsWidth: false)
+                VStack(alignment: .leading, spacing: 0) {
+                    headerRow(showsInlineStash: false)
+                    StashPill(count: stashCount, action: onStash)
+                        .padding(.leading, iconColumn.value + iconColumn.spacing)
+                        .padding(.bottom, 4)
                 }
-                Spacer(minLength: 0)
-                ConsoleCardFoldButton(count: card.agents.count, isCollapsed: card.isCollapsed)
             }
-            .lineLimit(1)
-            .frame(minHeight: 44, alignment: .top)
-            .contentShape(Rectangle())
+        } else {
+            headerRow(showsInlineStash: false)
         }
-        .buttonStyle(.plain)
-        .hoverEffect(.highlight)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: "\(title), \(subtitle)"))
-        .accessibilityValue(accessibilityValue)
-        .accessibilityHint(card.isCollapsed ? String(localized: "Expands this Workspace.") : String(localized: "Collapses this Workspace."))
-        .accessibilityAddTraits(.isHeader)
+    }
+
+    private func headerRow(
+        showsInlineStash: Bool,
+        stashBelowFold: (() -> Void)? = nil,
+        subtitleSetsWidth: Bool = true
+    ) -> some View {
+        let compactSubtitle = Self.abbreviatedSubtitle(subtitle)
+        return HStack(alignment: .top, spacing: 8) {
+            Button(action: onToggle) {
+                HStack(alignment: .firstTextBaseline, spacing: iconColumn.spacing) {
+                    ConsoleWorkspaceCardIcon(systemName: ConsoleWorkspaceCardIcon.folder)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 4) {
+                            Text(verbatim: title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Color.primary)
+                            if isPinned {
+                                Image(systemName: "pin.fill")
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                                    .layoutPriority(1)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        Group {
+                            if compactSubtitle != subtitle {
+                                ViewThatFits(in: .horizontal) {
+                                    Text(verbatim: subtitle)
+                                        .fixedSize()
+                                    Text(verbatim: compactSubtitle)
+                                        .truncationMode(.middle)
+                                }
+                                .font(.caption)
+                                .foregroundStyle(Color.secondary)
+                            } else {
+                                Text(verbatim: subtitle)
+                                    .font(.caption)
+                                    .foregroundStyle(Color.secondary)
+                                    .truncationMode(.middle)
+                            }
+                        }
+                        .frame(
+                            minWidth: subtitleSetsWidth ? nil : 0,
+                            idealWidth: subtitleSetsWidth ? nil : 0,
+                            maxWidth: subtitleSetsWidth ? nil : .infinity,
+                            alignment: .leading)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .lineLimit(1)
+                .frame(minHeight: 44, alignment: .top)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .hoverEffect(.highlight)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: "\(title), \(subtitle)"))
+            .accessibilityValue(accessibilityValue)
+            .accessibilityHint(
+                card.isCollapsed
+                    ? String(localized: "Expands this Workspace.")
+                    : String(localized: "Collapses this Workspace."))
+            .accessibilityAddTraits(.isHeader)
+            if showsInlineStash, let onStash {
+                StashPill(count: stashCount, action: onStash)
+            }
+            VStack(alignment: .trailing, spacing: 6) {
+                Button(action: onToggle) {
+                    ConsoleCardFoldButton(count: card.agents.count, isCollapsed: card.isCollapsed)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHidden(true)
+                if let stashBelowFold {
+                    StashPill(count: stashCount, action: stashBelowFold)
+                }
+            }
+        }
         .textCase(nil)
     }
 

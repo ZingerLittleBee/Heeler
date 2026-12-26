@@ -173,6 +173,7 @@ final class AgentSceneDirectory {
     @ObservationIgnored private var disconnectObserver: NSObjectProtocol?
     /// A link that arrived before any window connected. The inner optional
     /// is the link itself: nil means "the Console".
+    @ObservationIgnored var onOpenAgent: ((ConsoleAgent.ID) -> Void)?
     @ObservationIgnored private var pendingOpen: AgentNotificationTarget??
     /// Observed: each window's Agent detail re-reads its access when either
     /// changes.
@@ -367,6 +368,9 @@ final class AgentSceneDirectory {
     /// is the window the link arrived through, when there is one — a banner
     /// tap, a URL opened into that window.
     func open(_ target: AgentNotificationTarget?, preferredSceneID: UUID? = nil, requiresKnownAgent: Bool = false) {
+        if let agentID = target?.agentID {
+            onOpenAgent?(agentID)
+        }
         let decision = AgentDeepLinkPolicy.decide(
             target: target?.agentID, scenes: scenes, preferredSceneID: preferredSceneID)
         switch decision {

@@ -75,6 +75,7 @@ final class HeelerAppModel {
         hostStore: HostStore = HostStore(),
         console: ConsoleStore = ConsoleStore(
             bookmarks: BookmarkedConversationStore(defaults: .standard),
+            stashes: StashStore(defaults: .standard),
             followRecords: ChatFollowRecordStore(defaults: .standard),
             chatCache: FileChatTranscriptCache(), hostFileCache: HostFileCache(),
             usageWidgets: AgentUsageWidgetPublisher(),
@@ -83,6 +84,7 @@ final class HeelerAppModel {
                 defaults: .standard,
                 saveDebounce: HerdrCoreHostMemory.defaultSaveDebounce),
             harnessEdits: HarnessConfigEditStore(defaults: .standard),
+            doneConversations: ResumeDoneStore(defaults: .standard),
             pendingTitleRenames: PendingAgentTitleRenameStore(defaults: .standard),
             unsentText: UnsentTextStore(file: UnsentTextStore.defaultFile)),
         overlayNetworks: OverlayNetworkStore = OverlayNetworkStore(),
@@ -94,6 +96,9 @@ final class HeelerAppModel {
         self.sceneDirectory = sceneDirectory
         self.hostStore = hostStore
         self.console = console
+        sceneDirectory.onOpenAgent = { [console] in
+            console.cancelDeferredClose(ifMatching: $0)
+        }
         self.overlayNetworks = overlayNetworks
         self.activity = activity
         self.liveActivityHosts = liveActivityHosts
@@ -457,6 +462,7 @@ final class HeelerAppModel {
         case .background:
             HostLatencySampleStore.shared.didEnterBackground()
             console.saveUnsentText()
+            console.flushPendingAgentCloseForBackground()
             console.flushCoreHostMemory()
             console.cancelForegroundActivationPreparation()
             activity.didEnterBackground()

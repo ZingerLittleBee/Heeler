@@ -68,6 +68,8 @@ final class ConsoleViewState {
     var settingsTabGeneration = 0
     var startAgentRequest: StartAgentRequest? = nil
     var isResumingConversation = false
+    var isShowingStashes = false
+    var stashRequest: StashRequest? = nil
     var tabRename: TabRenameRequest? = nil
     var movePaneRequest: MovePaneRequest? = nil
     var handOffRequest: HandOffRequest? = nil
@@ -353,6 +355,14 @@ struct ConsoleView: View {
         get { ui.isResumingConversation }
         nonmutating set { ui.isResumingConversation = newValue }
     }
+    var isShowingStashes: Bool {
+        get { ui.isShowingStashes }
+        nonmutating set { ui.isShowingStashes = newValue }
+    }
+    var stashRequest: StashRequest? {
+        get { ui.stashRequest }
+        nonmutating set { ui.stashRequest = newValue }
+    }
     var tabRename: TabRenameRequest? {
         get { ui.tabRename }
         nonmutating set { ui.tabRename = newValue }
@@ -504,6 +514,7 @@ struct ConsoleView: View {
                         onSelectTab: { selectedTab.wrappedValue = $0 },
                         onSelectAgent: { selectAgent($0) },
                         onOpenStartedAgent: { id in
+                            console.cancelDeferredClose(ifMatching: id)
                             if currentTab != .agents { selectedTab.wrappedValue = .agents }
                             openAnew(.agent(id))
                             notificationRouter.path = [id]
@@ -807,6 +818,7 @@ struct ConsoleView: View {
 
     func bringAgentForward(parking parked: ParkedSelection?) {
         let ownsPresentation = startAgentRequest != nil || isResumingConversation || isStartingTerminal
+            || isShowingStashes || stashRequest != nil
             || connectionDetailRequest != nil || isShowingHostIssues
             || isShowingHostsSheet || isShowingSettingsSheet || ui.homeOverview != nil
         if isPresentingOverConsole, !ownsPresentation {
@@ -824,6 +836,8 @@ struct ConsoleView: View {
         isGitHubTabSelected = false
         startAgentRequest = nil
         isResumingConversation = false
+        isShowingStashes = false
+        stashRequest = nil
         isStartingTerminal = false
         connectionDetailRequest = nil
         isShowingHostIssues = false
@@ -1045,6 +1059,7 @@ struct ConsoleView: View {
                     agents: visibleAgentIDs,
                     isSearchFocused: focusedSearch != nil,
                     isCovered: startAgentRequest != nil || isResumingConversation || isStartingTerminal
+                        || isShowingStashes || stashRequest != nil
                         || connectionDetailRequest != nil || isShowingHostIssues
                         || isShowingHostsSheet || isShowingSettingsSheet
                         || ui.homeOverview != nil || isPresentingOverConsole,
@@ -1183,6 +1198,7 @@ struct ConsoleView: View {
     }
 
     func selectAgent(_ id: ConsoleAgent.ID) {
+        console.cancelDeferredClose(ifMatching: id)
         changeSelection {
             openAnew(.agent(id))
             showAgentsList(parking: parkedSelection)
@@ -1274,6 +1290,8 @@ struct ConsoleView: View {
     }
 
     func openNotificationTarget(_ target: AgentNotificationTarget, requiresKnownAgent: Bool) {
+        console.cancelDeferredClose(
+            ifMatching: ConsoleAgent.ID(hostID: target.hostID, paneID: target.paneID))
         if let sceneRouting {
             sceneRouting.open(target, requiresKnownAgent: requiresKnownAgent)
         } else {
