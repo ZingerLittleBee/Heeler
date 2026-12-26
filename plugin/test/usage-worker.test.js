@@ -415,8 +415,6 @@ test("the shared v1 vector comes from the worker's Claude and Codex aggregation"
   assert.deepEqual(report, JSON.parse(readFileSync(path, "utf8")));
 });
 
-// One unreadable Transcript used to put the whole program in error and hide
-// every readable one; it now skips only itself, is counted, and is retried.
 test("an unreadable Transcript is skipped, counted and retried without hiding its program", async t => {
   const f = fixture(t);
   f.transcript("readable.jsonl", [assistant("readable")]);

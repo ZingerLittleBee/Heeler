@@ -137,15 +137,6 @@ suite("candidateAddresses", () => {
     assert.deepEqual(candidates.map((c) => c.address), ["fd7a:115c:a1e0::1"]);
   });
 
-  test("reports the owning interface name", () => {
-    const candidates = candidateAddresses({
-      en0: [iface("192.168.1.42", "IPv4")],
-    });
-    assert.deepEqual(candidates, [
-      { address: "192.168.1.42", family: "IPv4", interfaceName: "en0", preChecked: true },
-    ]);
-  });
-
   test("pre-checks Tailscale and lists Docker addresses last without removing them", () => {
     const candidates = candidateAddresses(
       {

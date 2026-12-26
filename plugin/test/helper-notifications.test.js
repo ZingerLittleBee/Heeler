@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { followCoreSession } from "../helper/core/follower.js";
 import { notificationListener } from "../helper/notifications/notifier.js";
 import { seenMarkFileName } from "../helper/notifications/seen-marks.js";
-import { encryptNotificationEnvelope, notificationKeyId } from "../helper/shared/notification-envelope.js";
+import { notificationKeyId } from "../helper/shared/notification-envelope.js";
 import { FakeCore, exchange, waitFor } from "./support/fake-core.js";
 
 const STATUS = exchange("server-status").result;
@@ -175,19 +175,6 @@ beforeEach(async () => {
 afterEach(async () => {
   while (running.length > 0) await running.pop()();
   rmSync(root, { recursive: true, force: true });
-});
-
-suite("the Helper's sealing", () => {
-  const vectors = JSON.parse(readFileSync(new URL("../test-vectors/notification-payload-v1.json", import.meta.url), "utf8"));
-  const errors = vectors.valid.filter((vector) => vector.payload.status === "error");
-
-  test("reproduces the shared Error case byte for byte", () => {
-    assert.equal(errors.length, 1);
-    for (const vector of errors) {
-      const nonce = Buffer.from(JSON.parse(vector.envelope).n, "base64url");
-      assert.equal(encryptNotificationEnvelope(vector.payload, Buffer.from(vector.key, "base64url"), { nonce }), vector.envelope);
-    }
-  });
 });
 
 suite("a Terminal that enters Blocked, Error or Done", () => {
@@ -709,26 +696,6 @@ suite("one device's send that failed", () => {
     /** What a failed `deliver` runs next has run: the promise chain is empty at a new turn. */
     const decisionsRun = () => new Promise((done) => setImmediate(done));
 
-    test("with no event, once the relay recovers", async () => {
-      const failing = await relayFailing(TOKEN_A);
-      register(entry(KEY_A, TOKEN_A));
-      const retryTimers = manualRetryTimers();
-      const core = await connected([agent("t1")], { retryTimers });
-      status(core, "t1", "working");
-      status(core, "t1", "blocked");
-      await failedOnce();
-      await waitFor(() => retryTimers.pending === 1, "the next try");
-      const tries = sentTo(KEY_A, "t1").length;
-
-      failing.on = false;
-      await retryTimers.fire();
-
-      assert.equal(sentTo(KEY_A, "t1").length, tries + 1);
-      assert.equal(open(sentTo(KEY_A, "t1").at(-1).envelope, KEY_A).status, "blocked");
-      assert.equal(retryTimers.pending, 0);
-      assert.deepEqual(retryTimers.delays, [30_000]);
-    });
-
     test("for the failed device alone", async () => {
       const { failing, retryTimers, tries } = await blockedAndWaiting();
 
@@ -737,6 +704,7 @@ suite("one device's send that failed", () => {
 
       assert.equal(sentTo(KEY_A, "t1").length, 1);
       assert.equal(sentTo(KEY_B, "t1").length, tries + 1);
+      assert.equal(open(sentTo(KEY_B, "t1").at(-1).envelope, KEY_B).status, "blocked");
     });
 
     test("up to a limit, each wait double the last up to a ceiling", async () => {

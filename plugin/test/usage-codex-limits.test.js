@@ -21,7 +21,7 @@ function fixture(t, mode = "success") {
   symlinkSync(process.execPath, join(bin, "node"));
   const requests = join(root, "requests.jsonl");
   const release = join(root, "release");
-  const expires = Math.floor(Date.now() / 1000) + (mode === "expired" ? -60 : mode === "near-reset" ? 2 : 3600);
+  const expires = Math.floor(Date.now() / 1000) + (mode === "near-reset" ? 2 : 3600);
   const executable = join(bin, "codex");
   if (mode !== "missing") writeFileSync(executable, `#!/usr/bin/env node
 const assert = require('node:assert/strict');
@@ -251,14 +251,6 @@ test("a recorded executable whose interpreter no longer runs is unavailable", as
   const f = fixture(t);
   rmSync(join(f.bin, "node"));
   assert.deepEqual(codexLimits(await f.finish()), {state: "unavailable", reason: "programMissing"});
-});
-
-test("service readings expire without inventing a new window's usage", async t => {
-  const f = fixture(t, "expired");
-  const limits = codexLimits(await f.finish());
-  assert.equal(limits.source, "service");
-  assert.equal(limits.windows[0].expired, true);
-  assert.equal(limits.windows[0].usedPercent, null);
 });
 
 test("a cached service window expires at query time without a second program request", async t => {

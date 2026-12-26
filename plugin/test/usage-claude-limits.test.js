@@ -51,7 +51,6 @@ assert.equal(process.env.USER,${JSON.stringify(env.USER)}, 'Claude must receive 
 assert.equal(process.env.HTTPS_PROXY,${JSON.stringify(env.HTTPS_PROXY)});
 assert.equal(process.env.NODE_EXTRA_CA_CERTS,${JSON.stringify(env.NODE_EXTRA_CA_CERTS)});
 assert.ok(fs.realpathSync(process.cwd()).startsWith(fs.realpathSync(${JSON.stringify(join(env.HERDR_PLUGIN_STATE_DIR, "usage"))})));
-fs.appendFileSync(root+'/starts',String(process.pid)+'\\n');
 const send=response=>process.stdout.write(JSON.stringify({type:'control_response',response})+'\\n');
 let initialized=false;
 require('node:readline').createInterface({input:process.stdin}).on('line',line=>{

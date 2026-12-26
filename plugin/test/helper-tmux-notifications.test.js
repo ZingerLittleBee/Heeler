@@ -108,10 +108,6 @@ function openAlert(envelope, key) {
   return JSON.parse(Buffer.concat([decipher.update(sealed.subarray(0, sealed.length - 16)), decipher.final()]).toString("utf8"));
 }
 
-function openActivity(body, key) {
-  return decryptActivityEnvelope(body.envelope, key);
-}
-
 function makeAgentBinary(name) {
   const bin = join(root, "bin");
   mkdirSync(bin, { recursive: true });
@@ -294,7 +290,6 @@ suite("tmux registration scoping and per-server Helper records", () => {
     assert.equal(activitiesTo(ACTIVITY_B).length, 0);
     assert.equal(logs.some((line) => line.includes("refuses this name")), false);
 
-    // Separate record files on disk.
     assert.equal(existsSync(join(directory, "tmux", "work", "notify.json")), true);
     assert.equal(existsSync(join(directory, "tmux", "work", "activity.json")), true);
     assert.equal(existsSync(join(directory, "state", "notify", "work.json")), true);
@@ -391,7 +386,6 @@ suite("tmux Agent Notifications", () => {
     // Mark turn 3 seen on the OLD server instance.
     writeMark(KEY_A, first.instance, [{ terminal: "%0", turn: 3, word: "done" }]);
 
-    // Replace the server on the same socket path.
     first.stop();
     const second = startPrivateServer("work", "main", [fakeClaude, "--ide"]);
     second.run("set-option", "-p", "-t", "%0", "@heeler-status", "state=idle:app=claude-code:turn=0:blocked=0");
@@ -435,7 +429,7 @@ suite("tmux Live Activity and desktop declines", () => {
     assert.equal(firstA.event, "update");
     assert.equal(firstA.priority, 5);
     assert.deepEqual(firstA.counts, { working: 1, blocked: 0, done: 0 });
-    const openedFirst = openActivity(firstA, KEY_A);
+    const openedFirst = decryptActivityEnvelope(firstA.envelope, KEY_A);
     assert.equal(openedFirst.host, HOST);
     assert.equal(openedFirst.agents[0].workspace, "payments-service");
     assert.equal(openedFirst.agents[0].pane, "%0");
@@ -445,7 +439,6 @@ suite("tmux Live Activity and desktop declines", () => {
       [{ text: "payments-service" }, { text: " · " }, { text: "claude" }, { text: " · " }, { text: "tmux" }, { text: " · " }, { text: "Working" }],
     ]);
 
-    // Enter blocked=1 -> priority 10.
     server.run("set-option", "-p", "-t", "%0", "@heeler-status", "state=blocked:app=claude-code:kind=permission:turn=0:blocked=1");
     await waitFor(() => activitiesTo(ACTIVITY_A).length === 2, "blocked=1 push", PATIENCE_MS);
     assert.equal(activitiesTo(ACTIVITY_A)[1].priority, 10);

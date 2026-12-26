@@ -2,7 +2,7 @@
 // core record already uses (ADR 0033). The server here is a private `-S`
 // socket, started with `-f /dev/null`, and every ask passes `-N`.
 
-import { afterEach, before, suite, test } from "node:test";
+import { afterEach, suite, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -44,10 +44,6 @@ function server() {
 }
 
 suite("tmux global environment", { skip }, () => {
-  before(() => {
-    requireTmux();
-  });
-
   test("the global environment's named values, and nothing else", async () => {
     const running = server();
     try {

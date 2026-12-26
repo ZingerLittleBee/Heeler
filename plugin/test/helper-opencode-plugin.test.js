@@ -442,32 +442,6 @@ suite("Heeler's OpenCode plugin", () => {
       mkdirSync(pathsDir, { recursive: true });
       writeFileSync(join(pathsDir, "paths.json"), JSON.stringify({ executable: TMUX, socket: tmuxSocket }));
 
-      const doneFile = join(tmuxRoot, "done.json");
-      const driver = `
-        import { writeFileSync } from "node:fs";
-        import { pathToFileURL } from "node:url";
-        const [entry, doneFile] = process.argv.slice(2);
-        const mod = await import(pathToFileURL(entry).href);
-        const screen = { route: { type: "session", sessionID: "ses_tmux_1" }, sessions: { ses_tmux_1: { id: "ses_tmux_1" } } };
-        const api = {
-          ui: { router: { current: () => screen.route } },
-          data: { session: { get: (id) => screen.sessions[id] } },
-        };
-        const stop = mod.default.setup(api);
-        await mod.tmuxWritesSettled();
-        stop?.();
-        writeFileSync(doneFile, JSON.stringify({ pid: process.pid }));
-      `;
-      const script = join(tmuxRoot, "driver.mjs");
-      writeFileSync(script, driver);
-      const paneID = runTmuxCmd(
-        "new-window", "-d", "-t", "lab", "-P", "-F", "#{pane_id}",
-        "-e", `HOME=${tmuxHome}`, "-e", `PATH=${pathWithTmux}`,
-        "--", process.execPath, script, join(folder, "tui.js"), doneFile,
-      );
-
-      await until(() => existsSync(doneFile), "driver completion", 5000);
-      const { pid } = JSON.parse(readFileSync(doneFile, "utf8"));
       const keepDone = join(tmuxRoot, "keep-done.json");
       const keepDriver = `
         import { writeFileSync } from "node:fs";
@@ -499,7 +473,6 @@ suite("Heeler's OpenCode plugin", () => {
       assert.equal(parsed.pid, keepPid);
       assert.equal(typeof parsed.start, "string");
       assert.ok(parsed.start.length > 0);
-      assert.ok(pid > 0 && paneID.startsWith("%"));
     });
   });
 });

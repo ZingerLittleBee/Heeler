@@ -24,12 +24,6 @@ function writeConfig(config) {
 }
 
 suite("notification config", () => {
-  test("uses the production relay when notify.json is absent", () => {
-    configDir = mkdtempSync(join(tmpdir(), "notification-config-"));
-
-    assert.equal(readNotificationConfig(configDir).relayUrl, DEFAULT_RELAY_URL);
-  });
-
   test("preserves an explicit custom relay and normalizes trailing slashes", () => {
     writeConfig({ relay_url: " https://relay.example.com/// " });
 

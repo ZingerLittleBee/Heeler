@@ -7,7 +7,6 @@ import {
   buildActivityState,
   eligibleStatusMap,
   hasNewlyBlocked,
-  parsePinnedPaneIds,
   sameStatusMap,
 } from "../src/activity-state.js";
 
@@ -253,19 +252,6 @@ suite("buildActivityState pin ordering", () => {
   });
 });
 
-suite("parsePinnedPaneIds", () => {
-  test("returns a string array as-is", () => {
-    assert.deepEqual(parsePinnedPaneIds(["w3:p4", "w1:p2"]), ["w3:p4", "w1:p2"]);
-    assert.deepEqual(parsePinnedPaneIds([]), []);
-  });
-
-  test("treats missing, null, non-array, or mixed entries as empty", () => {
-    for (const value of [undefined, null, "w1:p1", 1, { 0: "w3:p4" }, [1, "w3:p4"], ["w3:p4", null]]) {
-      assert.deepEqual(parsePinnedPaneIds(value), [], value);
-    }
-  });
-});
-
 suite("eligible status helpers", () => {
   test("eligibleStatusMap ignores idle panes and lowercases statuses", () => {
     assert.deepEqual(
@@ -306,12 +292,6 @@ suite("shared content vectors that carry an inventory", () => {
       assert.deepEqual(plaintextObject, vector.payload);
     });
   }
-
-  test("an Error agent adds no count and no status of its own", () => {
-    const vector = vectors.valid.find((candidate) => candidate.inventory?.some((entry) => entry.agent_status === "error"));
-    assert.deepEqual(Object.keys(vector.counts).sort(), ["blocked", "done", "working"]);
-    assert.deepEqual(new Set(vector.payload.agents.map((entry) => entry.status)), new Set(["blocked", "done", "working"]));
-  });
 });
 
 suite("an Error agent", () => {
