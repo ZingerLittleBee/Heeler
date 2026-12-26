@@ -221,6 +221,7 @@
 		67486EFA58929515182AD527 /* ChangesBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5100F5DD911C674B737B0C3C /* ChangesBadge.swift */; };
 		67E7C31CC045EBB4B97207A8 /* DroidHookSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11A397185BDB5F9185419611 /* DroidHookSheet.swift */; };
 		693D650A778BAC6F2189F32A /* AcknowledgementsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2782D0CCB8DD0CC97AF6932C /* AcknowledgementsView.swift */; };
+		69683FD2F7F36D5F578EC3C8 /* BlockedAnswerEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B61399075A69FA224D2DCCA /* BlockedAnswerEntry.swift */; };
 		69789BFC12127E6C6DC61755 /* FileDiffListChangeNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10D52510AEF298FEB5C27ED /* FileDiffListChangeNotice.swift */; };
 		69A4486F4DC5A1C103FA3C2F /* ChatSwarmPanelHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 606F720156918134F17BCCF7 /* ChatSwarmPanelHeader.swift */; };
 		6AD416CB3368D0FC31312F27 /* herdr-core-frames-v1.json in Resources */ = {isa = PBXBuildFile; fileRef = 5D6754A072F62FD9FFF3046F /* herdr-core-frames-v1.json */; };
@@ -649,6 +650,7 @@
 		28141EC5F0E9549FE295D83D /* RexInventoryLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RexInventoryLiveTests.swift; sourceTree = "<group>"; };
 		28784BD392C70E331E4B390A /* amp */ = {isa = PBXFileReference; lastKnownFileType = folder; name = amp; path = integrations/amp; sourceTree = SOURCE_ROOT; };
 		294F4A83D4E66B59366F3EFD /* PullDownGesture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PullDownGesture.swift; sourceTree = "<group>"; };
+		2B61399075A69FA224D2DCCA /* BlockedAnswerEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlockedAnswerEntry.swift; sourceTree = "<group>"; };
 		2BCD91B303BD7B0892CB75F4 /* FakeTransportConnector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FakeTransportConnector.swift; sourceTree = "<group>"; };
 		2C6805573EEF14C24FAE65F2 /* OverlayNetworksSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlayNetworksSettingsView.swift; sourceTree = "<group>"; };
 		2C7E98BBFFE1277FE0D33B11 /* RexTerminalLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RexTerminalLiveTests.swift; sourceTree = "<group>"; };
@@ -1682,6 +1684,7 @@
 		704136BE68C2C0528D6B71CD /* Blocked */ = {
 			isa = PBXGroup;
 			children = (
+				2B61399075A69FA224D2DCCA /* BlockedAnswerEntry.swift */,
 				CFB629793CE953F400295B96 /* BlockedCardView.swift */,
 				78E2506FBDCD90544C23E0E2 /* BlockedCountdown.swift */,
 				B850B34406603B1EC21E871A /* GenericDialogCardView.swift */,
@@ -2499,6 +2502,7 @@
 				21A726C4601F9C1476C9934E /* AnimatedImageView.swift in Sources */,
 				8D9ED28E1DB5A72B471CBD45 /* AppAppearanceSettings.swift in Sources */,
 				8852391AB553C278DECC94AB /* AppearanceSettingsView.swift in Sources */,
+				69683FD2F7F36D5F578EC3C8 /* BlockedAnswerEntry.swift in Sources */,
 				4BDD6193FB565DDA336E76D3 /* BlockedCardView.swift in Sources */,
 				5FAF108903DF71EC8ADFDBA1 /* BlockedCountdown.swift in Sources */,
 				67486EFA58929515182AD527 /* ChangesBadge.swift in Sources */,
