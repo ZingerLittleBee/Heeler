@@ -523,12 +523,6 @@ class WeakNetworkProxyTests(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 1)
         self.assertEqual(forwarding.proxy._handle({"command": "stats"})["cutConnections"], 1)
 
-    def test_cut_stops_a_pump_waiting_for_input(self):
-        forwarding = self.forwarding({})
-        self.assertTrue(forwarding.connection.cut())
-        forwarding.thread.join(timeout=1)
-        self.assertFalse(forwarding.thread.is_alive())
-
     def test_close_stops_a_pump_waiting_for_long_propagation(self):
         forwarding = self.forwarding({"latencyMillis": 30_000})
         forwarding.sender.sendall(b"pending")

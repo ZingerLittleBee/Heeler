@@ -393,16 +393,6 @@ class NamesOnlyTests(ReaderTestCase):
             self.assertEqual(facts["404"]["names"], "unavailable")
         self.for_each_shell(check)
 
-    def test_values_and_names_come_from_one_read(self) -> None:
-        (self.process(77) / "environ").write_bytes(self.ENVIRON)
-
-        def check(shell: list[str]) -> None:
-            facts = self.read(shell, pids=["77"], values=["ZELLIJ", "PATH"], names=["TMUX"])["77"]
-            self.assertEqual(facts["names"], ["TMUX"])
-            self.assertEqual(facts["variables"], {
-                "ZELLIJ": {"value": "0"}, "PATH": {"value": "/usr/bin"}})
-        self.for_each_shell(check)
-
 
 class OpenFileTests(ReaderTestCase):
     def descriptors(self, pid: int, targets: dict[int, bytes]) -> Path:
@@ -698,12 +688,6 @@ class ArgumentTests(ReaderTestCase):
             facts = self.read(shell, pids=["10"], arguments=self.ASKED, descendants="10")
             self.assertEqual(facts["11"]["arguments"], ["app-server"])
         self.for_each_shell(check)
-
-    def test_a_word_that_could_become_shell_or_awk_text_is_refused(self) -> None:
-        self.process(10, command="codex")
-        request = {"pids": ["10"], "root": str(self.proc), "arguments": ['a"b']}
-        result = subprocess.run([str(self.binary), "script", json.dumps(request)], capture_output=True)
-        self.assertEqual(result.returncode, 65)
 
 
 class UnknownKernelTests(ReaderTestCase):

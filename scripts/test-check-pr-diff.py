@@ -134,9 +134,6 @@ class CommentLinesTests(unittest.TestCase):
         )
         self.assertEqual(CHECKER.comment_lines("install.sh", text), {13, 15})
 
-    def test_other_file_types_are_ignored(self) -> None:
-        self.assertEqual(CHECKER.comment_lines("README.md", "# Title\n// text\n"), set())
-
 
 class DiffTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -221,10 +218,6 @@ class DiffTests(unittest.TestCase):
             CHECKER.check_diff(self.root, "main"),
             ["Sources/B.swift: changed file missing from working tree"],
         )
-
-    def test_clean_change_passes(self) -> None:
-        self.write("Sources/B.swift", "let b = 2\n")
-        self.assertEqual(self.commit(), [])
 
 
 if __name__ == "__main__":

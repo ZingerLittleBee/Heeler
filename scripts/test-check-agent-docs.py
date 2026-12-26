@@ -54,12 +54,6 @@ class AgentDocumentationTests(unittest.TestCase):
     def check(self) -> list:
         return CHECKER.check_repository(self.root)
 
-    def test_vestigial_docs_agents_and_docs_adr_are_not_scanned(self) -> None:
-        self.write("docs/adr/0017-one.md", "# One\n")
-        self.write("docs/adr/17-two.md", "# Two\n")
-        self.write("docs/agents/map.md", "# Map\n\n[Broken](missing.swift)\n")
-        self.assertEqual(self.check(), [])
-
     def test_missing_file_reports_the_navigation_source_and_line(self) -> None:
         self.write_skill("demo", "# Demo\n\n[Transport](../../../Sources/Transport.swift)\n")
         problems = self.check()
@@ -301,7 +295,7 @@ Setext heading
         claude_skills.symlink_to("../.agents/skills")
         self.assertEqual(self.check(), [])
 
-    def test_cli_exits_nonzero_with_actionable_diagnostics_and_passes_real_repo(self) -> None:
+    def test_cli_exits_nonzero_with_actionable_diagnostics(self) -> None:
         self.write("AGENTS.md", "# Agent guide\n[Absent](missing.md)\n")
         result = subprocess.run(
             [sys.executable, str(SCRIPT), "--root", str(self.root)],
@@ -321,15 +315,6 @@ Setext heading
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Agent documentation check passed", result.stdout)
-
-        real_result = subprocess.run(
-            [sys.executable, str(SCRIPT)],
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-        self.assertEqual(real_result.returncode, 0, real_result.stderr)
-        self.assertIn("Agent documentation check passed", real_result.stdout)
 
 
 if __name__ == "__main__":

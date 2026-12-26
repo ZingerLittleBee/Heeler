@@ -20,18 +20,11 @@ if [[ "$ci_lane" == app ]]; then
     esac
 fi
 
-app_products_archive="${HEELER_CI_APP_PRODUCTS_ARCHIVE:-}"
 ordinary_workers="${HEELER_CI_ORDINARY_WORKERS:-1}"
 ordinary_in_process_parallel="${HEELER_CI_ORDINARY_IN_PROCESS_PARALLEL:-false}"
 
 fixture_dir="$(mktemp -d /tmp/heeler-ci.XXXXXX)"
 app_derived_data_path="${HEELER_CI_APP_DERIVED_DATA_PATH:-$fixture_dir/AppDerivedData}"
-owned_app_build_directory=""
-if [[ ( "$ci_lane" == app || "$ci_lane" == ios-simulator ) && -n "$app_products_archive" && -n "${HEELER_CI_APP_DERIVED_DATA_PATH:-}" && ! -e "$app_derived_data_path" ]]; then
-    mkdir -p "$(dirname "$app_derived_data_path")"
-    mkdir "$app_derived_data_path"
-    owned_app_build_directory="$app_derived_data_path"
-fi
 source_packages_dir="${HEELER_CI_SOURCE_PACKAGES_DIR:-$repo_root/.ci/source-packages}"
 core_archive_cache_dir="${HEELER_CI_CORE_ARCHIVE_DIR:-$repo_root/.ci/herdr-core-archive}"
 diagnostic_root="${RUNNER_TEMP:-/tmp}/heeler-ci-diagnostics-${GITHUB_RUN_ID:-local-$$}-${GITHUB_RUN_ATTEMPT:-1}"
@@ -47,7 +40,6 @@ stall_pid=""
 fake_herdr_pid=""
 weak_network_pid=""
 sim_boot_pid=""
-app_unpack_pid=""
 core_setup_pid=""
 tmux_setup_pid=""
 core_fixture_dir=""
@@ -154,7 +146,7 @@ cleanup() {
     trap - EXIT INT TERM
     set +e
     local pid
-    for pid in "$core_setup_pid" "$tmux_setup_pid" "$app_unpack_pid" "$sim_boot_pid"; do
+    for pid in "$core_setup_pid" "$tmux_setup_pid" "$sim_boot_pid"; do
         if [[ -n "$pid" ]]; then
             kill "$pid" >/dev/null 2>&1 || true
             wait "$pid" 2>/dev/null || true
@@ -171,9 +163,6 @@ cleanup() {
     done
     preserve_failure_diagnostics "$status"
     rm -rf -- "$fixture_dir"
-    if [[ -n "$owned_app_build_directory" ]]; then
-        rm -rf -- "$owned_app_build_directory"
-    fi
     exit "$status"
 }
 trap cleanup EXIT
@@ -254,42 +243,6 @@ print(udid, state)
 PYSIM
 }
 
-extract_products_archive() {
-    local archive=$1 dest=$2
-    mkdir -p "$dest"
-    case "$archive" in
-        *.tar.zst | *.tzst)
-            if command -v zstd >/dev/null 2>&1; then
-                zstd -dc -- "$archive" | tar -xf - -C "$dest"
-            else
-                tar --zstd -xf "$archive" -C "$dest"
-            fi
-            ;;
-        *.tar.gz | *.tgz)
-            tar -xzf "$archive" -C "$dest"
-            ;;
-        *)
-            local magic
-            magic=$(LC_ALL=C od -An -tx1 -N4 -- "$archive" 2>/dev/null | tr -d ' \n')
-            case "$magic" in
-                28b52ffd)
-                    if command -v zstd >/dev/null 2>&1; then
-                        zstd -dc -- "$archive" | tar -xf - -C "$dest"
-                    else
-                        tar --zstd -xf "$archive" -C "$dest"
-                    fi
-                    ;;
-                1f8b*)
-                    tar -xzf "$archive" -C "$dest"
-                    ;;
-                *)
-                    tar -xf "$archive" -C "$dest"
-                    ;;
-            esac
-            ;;
-    esac
-}
-
 find_app_xctestrun() {
     local candidate
     app_base_xctestrun=""
@@ -303,17 +256,8 @@ find_app_xctestrun() {
     return 1
 }
 
-wait_for_app_products() {
-    if [[ -n "$app_unpack_pid" ]]; then
-        wait "$app_unpack_pid"
-        app_unpack_pid=""
-        find_app_xctestrun
-    fi
-}
-
 prepare_app_products() {
-    wait_for_app_products
-    if [[ -z "$app_base_xctestrun" ]] && ! find_app_xctestrun; then
+    if ! find_app_xctestrun; then
         mkdir -p "$source_packages_dir"
         run_xcodebuild "Build for testing" "$fixture_dir/build-for-testing.log" \
             build-for-testing -project Heeler.xcodeproj -scheme Heeler \
@@ -545,11 +489,6 @@ if [[ "$ci_lane" == ios-simulator || "$ci_lane" == app ]]; then
     if [[ "$simulator_state" != Booted && "$simulator_state" != Booting ]]; then
         xcrun simctl boot "$simulator_udid" >/dev/null 2>&1 &
         sim_boot_pid=$!
-    fi
-
-    if [[ -n "$app_products_archive" ]]; then
-        extract_products_archive "$app_products_archive" "$app_derived_data_path" &
-        app_unpack_pid=$!
     fi
 
     if [[ "$ci_lane" == app && "$ci_app_shard" == ordinary ]]; then
@@ -1123,9 +1062,7 @@ export HEELER_SSH_E2E_REQUIRED=1
 export HEELER_SSH_E2E_HOST=127.0.0.1
 export HEELER_SSH_E2E_PORT="$modern_port"
 export HEELER_SSH_E2E_PQ_PORT="$post_quantum_port"
-export HEELER_SSH_E2E_LEGACY_PORT="$legacy_port"
 export HEELER_SSH_E2E_RESTRICTED_PORT="$restricted_port"
-export HEELER_SSH_E2E_STALL_PORT="$stall_port"
 export HEELER_SSH_E2E_USERNAME="$fixture_username"
 export HEELER_SSH_E2E_DEVICE_KEY_SEED="$device_key_seed"
 export HEELER_SSH_E2E_STREAMLOCAL_SOCKET="$streamlocal_socket"

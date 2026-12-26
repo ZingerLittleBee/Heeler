@@ -187,7 +187,7 @@ class StateAndHostTests(unittest.TestCase):
             servers={"default": MODULE.ProcessRecord(1, "/tmp/heeler-iso/bin/herdr", "a.log"),
                      "work": MODULE.ProcessRecord(2, "/tmp/heeler-iso/bin/herdr", "b.log")},
             ssh_port=47420, sshd=MODULE.ProcessRecord(3, "sshd.conf", "c.log"),
-            relay_port=None, relay=None, plugin="/repo/plugin", started_at=12.5)
+            relay_port=None, relay=None, plugin="/repo/plugin")
         self.assertEqual(MODULE.State.from_json(state.to_json()), state)
         self.assertEqual([record.pid for record in state.records()], [1, 2, 3])
 

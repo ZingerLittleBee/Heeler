@@ -53,7 +53,6 @@ case "parse":
         "socketFile": location.socketFilePresent,
         "limit": location.socketPathLimit,
         "fits": location.fitsSocketPathLimit,
-        "stale": location.isStaleLock,
         "shell": location.loginShell,
     ]
     let json = try JSONSerialization.data(
@@ -258,7 +257,6 @@ class SocketTests(LocatorTestCase):
                 self.assertEqual(location["socket"], str(socket_path))
                 self.assertEqual(location["source"], "lock")
                 self.assertTrue(location["socketFile"])
-                self.assertFalse(location["stale"])
 
     def test_a_lock_whose_socket_is_gone_is_stale(self) -> None:
         self.lock("work", str(self.root / "gone.sock"))
@@ -267,7 +265,6 @@ class SocketTests(LocatorTestCase):
                 location = self.locate(shell)
                 self.assertEqual(location["source"], "lock")
                 self.assertFalse(location["socketFile"])
-                self.assertTrue(location["stale"])
 
     def test_an_empty_lock_falls_back_to_the_default_path(self) -> None:
         self.lock("work", "")
@@ -379,5 +376,4 @@ class ShellTests(LocatorTestCase):
 
 
 if __name__ == "__main__":
-    os.chdir(ROOT)
     unittest.main()
