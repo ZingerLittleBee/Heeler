@@ -429,6 +429,49 @@ struct ClaudeDialogParserTests {
         #expect(dialog.title == "Which mockup should the app use? Shots: \(paths[0]) \(paths[1])")
     }
 
+    @Test("A question card shows the call's own text where the rows the screen wrapped read differently")
+    func questionCardTextFollowsTheCall() throws {
+        var rows = try ScreenFixture.text("claude-44-c13-phone-long-q1").components(separatedBy: "\r\n")
+        let first = try #require(rows.lastIndex { $0.contains("Which storage approach") })
+        let bar = SGR.reset + SGR.dim + "\u{2502}" + SGR.reset + " " + SGR.reset + SGR.bold
+        let question =
+            "The analysis is finished as a local document, /home/user/projects/app/data/mockups-1277/shots/ANALYSIS_20261226d.md, with no issue or PR."
+        var drawn: [String] = []
+        var line = ""
+        for word in question.split(separator: " ") {
+            var rest = Substring(word)
+            while !rest.isEmpty {
+                let room = 57 - line.count - (line.isEmpty ? 0 : 1)
+                if rest.count <= room {
+                    line += (line.isEmpty ? "" : " ") + rest
+                    rest = ""
+                } else if rest.count <= 57 {
+                    drawn.append(bar + line + SGR.reset)
+                    line = String(rest)
+                    rest = ""
+                } else {
+                    let take = max(room - 1, 0)
+                    line += (line.isEmpty ? "" : " ") + rest.prefix(take)
+                    rest = rest.dropFirst(take)
+                    drawn.append(bar + line + SGR.reset)
+                    line = ""
+                }
+            }
+        }
+        drawn.append(bar + line + SGR.reset)
+        rows.replaceSubrange(first..<first + 3, with: drawn)
+        let dialog = try #require(ClaudeDialogParser.parse(ScreenFixture.synthetic(rows)).dialog)
+        let call = ChatPendingRequest(
+            entryID: ChatEntryID("claude:1:tool:0"), callID: "toolu_1", kind: .question, toolName: "AskUserQuestion",
+            summary: question, questions: [ChatQuestion(text: question, options: ["Yes", "No"])])
+        let other = ChatPendingRequest(
+            entryID: ChatEntryID("claude:1:tool:1"), callID: "toolu_2", kind: .question, toolName: "AskUserQuestion",
+            summary: "Another question", questions: [ChatQuestion(text: "Another question", options: ["Yes", "No"])])
+        #expect(BlockedCard(dialog: dialog, request: call).questionText == question)
+        #expect(BlockedCard(dialog: dialog, request: other).questionText == dialog.title)
+        #expect(BlockedCard(dialog: dialog, request: nil).questionText == dialog.title)
+    }
+
     @Test("A review listing checked labels that hold a comma or a quote in quotes")
     func reviewQuotesCheckedLabels() throws {
         let dialog = try dialog("claude-47-c13-phone-mixed-review-quoted")

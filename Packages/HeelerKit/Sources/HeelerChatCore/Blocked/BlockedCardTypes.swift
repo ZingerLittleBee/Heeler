@@ -113,4 +113,13 @@ package struct BlockedCard: Equatable, Sendable {
         self.request = request
         self.rexRecordEnd = rexRecordEnd
     }
+
+    package var questionText: String {
+        let shown = dialog.subject.question ?? dialog.title
+        let key = DialogRowScanner.comparable(shown)
+        guard !key.isEmpty,
+            let asked = request?.questions.first(where: { DialogRowScanner.comparable($0.text) == key })
+        else { return shown }
+        return asked.text
+    }
 }
