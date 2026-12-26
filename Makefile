@@ -86,7 +86,8 @@ CI_APP_BUILD = -project $(PROJECT) -scheme $(SCHEME) -configuration Debug \
 	COMPILATION_CACHE_ENABLE_CACHING=YES \
 	'COMPILATION_CACHE_CAS_PATH=$(CURDIR)/.ci/app-compilation-cache' \
 	GCC_GENERATE_DEBUGGING_SYMBOLS=NO COMPILER_INDEX_STORE_ENABLE=NO \
-	SWIFT_EMIT_LOC_STRINGS=NO ENABLE_DEBUG_DYLIB=NO ENABLE_PREVIEWS=NO
+	SWIFT_EMIT_LOC_STRINGS=NO ENABLE_DEBUG_DYLIB=NO ENABLE_PREVIEWS=NO \
+	'OTHER_SWIFT_FLAGS=$$(inherited) -driver-batch-count $(shell sysctl -n hw.ncpu 2>/dev/null)'
 
 .PHONY: build-ci-app-only
 build-ci-app-only: ## Compile the committed app and extensions, without the test bundle or a Simulator

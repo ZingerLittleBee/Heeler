@@ -402,6 +402,12 @@ run_xcodebuild() {
     return "$status"
 }
 
+swift_build_options=(
+    --disable-index-store
+    -debug-info-format none
+    -Xswiftc -driver-batch-count -Xswiftc "$(sysctl -n hw.ncpu)"
+)
+
 run_swift_test() {
     local label=$1
     local package_path=$2
@@ -411,7 +417,7 @@ run_swift_test() {
     shift 5
     local started=$SECONDS status=0
     echo "::group::$label"
-    if (cd "$repo_root" && swift test --package-path "$package_path" "$@") 2>&1 | tee "$log"; then
+    if (cd "$repo_root" && swift test --package-path "$package_path" "${swift_build_options[@]}" "$@") 2>&1 | tee "$log"; then
         status=0
     else
         status=$?

@@ -194,14 +194,14 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 0
+          fetch-depth: 2
 
       - name: Compute HeelerKit build cache key
         id: heelerkit-key
         env:
           SOURCES_HASH: ${{ hashFiles('Packages/HeelerKit/**', 'Packages/HeelerSSH/Package.swift', 'Packages/HeelerSSH/Sources/**', 'Packages/HeelerSSH/Artifacts/SHA256SUMS') }}
         run: |
-          prefix="macos-heelerkit-build-v2-${{ runner.arch }}"
+          prefix="macos-heelerkit-build-v3-${{ runner.arch }}"
           if [[ "${{ github.event_name }}" == "pull_request" ]]; then
             base=$(git rev-parse HEAD^1:Packages/HeelerKit HEAD^1:Packages/HeelerSSH | git hash-object --stdin)
             printf 'key=%s\n' "$prefix-pr-$base-$SOURCES_HASH" >> "$GITHUB_OUTPUT"
@@ -230,13 +230,13 @@ jobs:
           if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
             run=true
           elif [[ "${{ github.event_name }}" == "pull_request" ]]; then
-            base="${{ github.event.pull_request.base.sha }}"
-            git diff --quiet "$base...HEAD" -- \
+            git diff --quiet HEAD^1 HEAD -- \
               Packages/HeelerKit Packages/HeelerSSH Tests/HeelerTests/ChatFixtures .github/workflows/ci.yml || run=true
           elif [[ "${{ github.event.before }}" =~ ^0+$ ]]; then
             run=true
           else
-            git diff --quiet "${{ github.event.before }}...${{ github.sha }}" -- \
+            git fetch --quiet --no-tags --depth=1 origin "${{ github.event.before }}"
+            git diff --quiet "${{ github.event.before }}" HEAD -- \
               Packages/HeelerKit Packages/HeelerSSH Tests/HeelerTests/ChatFixtures .github/workflows/ci.yml || run=true
             [[ "${{ steps.heelerkit-lookup.outputs.cache-hit }}" == "true" ]] || run=true
           fi
@@ -244,37 +244,7 @@ jobs:
 
       - name: Normalize SwiftPM source mtimes
         if: steps.scope.outputs.run == 'true'
-        run: |
-          python3 - <<'PY'
-          import os, subprocess
-          paths = ["Packages/HeelerKit", "Packages/HeelerSSH"]
-          tracked = set(
-              subprocess.check_output(["git", "ls-files", "-z", "--", *paths])
-              .decode("utf-8", "surrogateescape")
-              .split("\0")
-          )
-          tracked.discard("")
-          raw = subprocess.check_output(
-              ["git", "log", "--first-parent", "--diff-merges=first-parent", "--no-renames", "--format=%x01%ct", "--name-only", "-z", "--", *paths]
-          )
-          mtimes = {}
-          cur_ts = None
-          for token in raw.split(b"\0"):
-              part = token.lstrip(b"\n")
-              if not part:
-                  continue
-              if part.startswith(b"\x01"):
-                  cur_ts = int(part[1:].strip())
-                  continue
-              name = part.decode("utf-8", "surrogateescape")
-              if name in tracked and name not in mtimes and cur_ts is not None:
-                  mtimes[name] = cur_ts
-                  if len(mtimes) == len(tracked):
-                      break
-          for path, ts in mtimes.items():
-              if os.path.lexists(path):
-                  os.utime(path, (ts, ts), follow_symlinks=False)
-          PY
+        run: python3 scripts/normalize-source-mtimes.py Packages/HeelerKit Packages/HeelerSSH
 
       - name: Restore HeelerKit build cache
         id: heelerkit-cache
@@ -306,7 +276,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           KEEP: ${{ steps.heelerkit-cache.outputs.cache-primary-key }}
         run: |
-          gh cache list --ref "$GITHUB_REF" --key macos-heelerkit-build-v2- --limit 100 --json id,key \
+          gh cache list --ref "$GITHUB_REF" --key macos-heelerkit-build-v3- --limit 100 --json id,key \
             --jq ".[] | select(.key != env.KEEP) | .id" |
             while read -r id; do
               gh cache delete "$id"
@@ -337,7 +307,7 @@ jobs:
 
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 0
+          fetch-depth: 2
 
       - name: Detect changed iOS inputs
         id: scope
@@ -347,15 +317,15 @@ jobs:
           if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
             pkg=true
           elif [[ "${{ github.event_name }}" == "pull_request" ]]; then
-            base="${{ github.event.pull_request.base.sha }}"
-            if git diff --quiet "$base...HEAD" -- Sources Packages Heeler.xcodeproj project.yml Makefile .github/workflows/ci.yml; then
+            if git diff --quiet HEAD^1 HEAD -- Sources Packages ':(exclude)Packages/*/Tests' Heeler.xcodeproj project.yml Makefile .github/workflows/ci.yml; then
               app=false
             fi
-            git diff --quiet "$base...HEAD" -- Packages/HeelerSSH .github/workflows/ci.yml || pkg=true
+            git diff --quiet HEAD^1 HEAD -- Packages/HeelerSSH .github/workflows/ci.yml || pkg=true
           elif [[ "${{ github.event.before }}" =~ ^0+$ ]]; then
             pkg=true
           else
-            git diff --quiet "${{ github.event.before }}...${{ github.sha }}" -- Packages/HeelerSSH .github/workflows/ci.yml || pkg=true
+            git fetch --quiet --no-tags --depth=1 origin "${{ github.event.before }}"
+            git diff --quiet "${{ github.event.before }}" HEAD -- Packages/HeelerSSH .github/workflows/ci.yml || pkg=true
           fi
           printf 'app=%s\npkg=%s\n' "$app" "$pkg" >> "$GITHUB_OUTPUT"
 
@@ -376,11 +346,20 @@ jobs:
         env:
           DEPS_HASH: ${{ hashFiles('project.yml', 'Heeler.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Packages/**/Package.swift', 'Packages/HeelerSSH/Artifacts/SHA256SUMS') }}
         run: |
-          sources=$(git rev-parse HEAD:Sources HEAD:Packages HEAD:Heeler.xcodeproj HEAD:project.yml | git hash-object --stdin)
+          tree_hash() { git rev-parse "$1:Sources" "$1:Packages" "$1:Heeler.xcodeproj" "$1:project.yml" | git hash-object --stdin; }
+          arch="${{ runner.arch }}"
+          deps="ios-deps-cas-v5-$arch"
+          branch="ios-app-cas-v2-$arch-branch"
           {
-            printf 'deps=%s\n' "ios-deps-cas-v4-${{ runner.arch }}-$DEPS_HASH"
-            printf 'snapshot-prefix=%s\n' "ios-app-cas-v1-${{ runner.arch }}-$DEPS_HASH-"
-            printf 'snapshot=%s\n' "ios-app-cas-v1-${{ runner.arch }}-$DEPS_HASH-$sources"
+            printf 'deps=%s\n' "$deps-$DEPS_HASH"
+            if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+              pr="ios-app-cas-v2-$arch-pr-$(tree_hash HEAD^1)"
+              printf 'snapshot=%s\n' "$pr-$(tree_hash HEAD)"
+              printf 'restore-keys<<EOF\n%s\n%s\n%s\n%s\nEOF\n' "$pr-" "$branch-$DEPS_HASH-" "$branch-" "$deps-"
+            else
+              printf 'snapshot=%s\n' "$branch-$DEPS_HASH-$(tree_hash HEAD)"
+              printf 'restore-keys=%s\n' "$deps-$DEPS_HASH"
+            fi
           } >> "$GITHUB_OUTPUT"
 
       - name: Restore compilation cache
@@ -390,20 +369,20 @@ jobs:
         with:
           path: .ci/app-compilation-cache
           key: ${{ steps.cas-key.outputs.snapshot }}
-          restore-keys: |
-            ${{ github.ref == 'refs/heads/main' && steps.cas-key.outputs.deps || steps.cas-key.outputs.snapshot-prefix }}
-            ${{ github.ref != 'refs/heads/main' && format('ios-app-cas-v1-{0}-', runner.arch) || '' }}
-            ${{ github.ref != 'refs/heads/main' && format('ios-deps-cas-v4-{0}-', runner.arch) || '' }}
+          restore-keys: ${{ steps.cas-key.outputs.restore-keys }}
 
       - name: Build app and extensions
         id: build-app
         if: steps.scope.outputs.app == 'true'
         timeout-minutes: 20
         run: |
-          make verify-ssh-artifacts &
-          verify_pid=$!
+          verify_pid=""
+          if [[ "${{ steps.scope.outputs.pkg }}" == "true" ]]; then
+            make verify-ssh-artifacts &
+            verify_pid=$!
+          fi
           make build-ci-app-only
-          wait "$verify_pid"
+          if [[ -n "$verify_pid" ]]; then wait "$verify_pid"; fi
 
       - name: Run HeelerSSH package tests
         if: steps.scope.outputs.pkg == 'true'
@@ -419,19 +398,19 @@ jobs:
 
       - name: Save compilation cache snapshot
         id: save-snapshot
-        if: ${{ !cancelled() && steps.build-app.outcome == 'success' && github.ref == 'refs/heads/main' && steps.compilation-cache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && steps.build-app.outcome == 'success' && (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') && steps.compilation-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: .ci/app-compilation-cache
           key: ${{ steps.cas-key.outputs.snapshot }}
 
       - name: Delete superseded compilation cache snapshots
-        if: ${{ !cancelled() && steps.save-snapshot.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.save-snapshot.outcome == 'success' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
         env:
           GH_TOKEN: ${{ github.token }}
           KEEP: ${{ steps.cas-key.outputs.snapshot }}
         run: |
-          gh cache list --ref "$GITHUB_REF" --key ios-app-cas-v1- --limit 100 --json id,key \
+          gh cache list --ref "$GITHUB_REF" --key ios-app-cas-v2- --limit 100 --json id,key \
             --jq ".[] | select(.key != env.KEEP) | .id" |
             while read -r id; do
               gh cache delete "$id"
