@@ -33,30 +33,65 @@ struct ChatTerminalText: View {
     let text: String
     var isCommand = false
     var isSmall = false
-    var lineLimit: Int? = nil
+    var foldedLines: Int? = nil
     var cornerRadius: CGFloat = 10
     /// Off where a long press is the row's own, as in a list whose rows
     /// offer Copy.
     var isSelectable = true
+    @State private var isFoldable = false
+    @State private var isOpen = false
 
     var body: some View {
         ChatTerminalBlock(cornerRadius: cornerRadius) {
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                if isCommand {
-                    Text(verbatim: "$ ")
-                        .foregroundStyle(ChatTerminalBlockStyle.prompt)
-                        .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    if isCommand {
+                        Text(verbatim: "$ ")
+                            .foregroundStyle(ChatTerminalBlockStyle.prompt)
+                            .accessibilityHidden(true)
+                    }
+                    if let foldedLines {
+                        content
+                            .lineLimit(isOpen ? nil : foldedLines)
+                            .modifier(
+                                ChatTextTruncationProbe(
+                                    text: shown, font: font, isCode: true, lineLimit: foldedLines,
+                                    isTruncated: $isFoldable))
+                    } else {
+                        content
+                    }
                 }
-                Text(verbatim: shown)
-                    .lineLimit(lineLimit)
-                    .terminalTextSelection(isSelectable)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                .font(font)
+                .padding(.horizontal, 12)
+                .padding(.top, verticalPadding)
+                .padding(.bottom, isFoldable ? 0 : verticalPadding)
+                if isFoldable { foldButton }
             }
-            .font(.system(isSmall ? .caption : .footnote, design: .monospaced))
-            .padding(.horizontal, 12)
-            .padding(.vertical, isSmall ? 8 : 10)
         }
     }
+
+    private var content: some View {
+        Text(verbatim: shown)
+            .terminalTextSelection(isSelectable)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var foldButton: some View {
+        Button {
+            isOpen.toggle()
+        } label: {
+            (isOpen ? Text("Show less") : Text("Show all"))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var font: Font { .system(isSmall ? .caption : .footnote, design: .monospaced) }
+    private var verticalPadding: CGFloat { isSmall ? 8 : 10 }
 
     /// A command that already carries its prompt shows one `$`.
     private var shown: String {

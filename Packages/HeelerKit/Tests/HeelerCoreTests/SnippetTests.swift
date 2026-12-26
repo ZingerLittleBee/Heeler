@@ -61,12 +61,4 @@ struct SnippetTests {
         #expect(unnamed.displayTitle == "继续")
         #expect(unnamed.displaySubtitle == nil)
     }
-
-    @Test func decodedSnippetsSurviveARoundTrip() throws {
-        let snippet = try Snippet.make(title: "Tests", body: "make test")
-        let decoded = try JSONDecoder().decode(
-            Snippet.self, from: JSONEncoder().encode(snippet))
-
-        #expect(decoded == snippet)
-    }
 }

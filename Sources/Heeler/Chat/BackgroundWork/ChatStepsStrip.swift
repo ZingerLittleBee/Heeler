@@ -253,7 +253,7 @@ private struct ChatStepsHeaderGlyph: View {
         Group {
             if hasInProgress {
                 if isActivelyRunning {
-                    ChatBackgroundWorkSpinningArc(size: 15, lineWidth: 2)
+                    ChatBackgroundWorkSpinningArc(size: 15, lineWidth: 2, ink: AgentStatusPalette.yellowInk)
                         .equatable()
                         .foregroundStyle(ChatBackgroundWorkPalette.statusInk(.running))
                 } else {

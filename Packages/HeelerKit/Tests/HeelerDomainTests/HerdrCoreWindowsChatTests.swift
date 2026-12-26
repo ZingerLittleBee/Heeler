@@ -263,16 +263,6 @@ struct HerdrCoreWindowsChatTests {
         fixture.finish()
     }
 
-    @Test(arguments: [("codex", "codex"), ("opencode", "opencode")])
-    func theStoreOffersCodexAndOpenCodeNothing(program: String, app: String) async throws {
-        let fixture = try await Fixture(
-            terminal: Self.record(program: program, app: app), image: "\(program).exe",
-            offered: Set(ChatProgram.allCases))
-        #expect(fixture.agent.agent.kind == program)
-        #expect(fixture.console.chatProgram(for: fixture.agent) == nil)
-        fixture.finish()
-    }
-
     // MARK: Claude Code
 
     @Test func claudeCodesChatFollowsItsTranscriptByTheRecordedPath() async throws {

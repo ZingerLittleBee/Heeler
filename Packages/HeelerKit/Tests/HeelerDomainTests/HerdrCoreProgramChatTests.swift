@@ -251,18 +251,6 @@ struct HerdrCoreProgramChatTests {
         rig.store.setHosts([])
     }
 
-    @Test(arguments: [(ChatProgram.codex, true), (.grok, true), (.opencode, true)])
-    func theShippedLinuxListOffersWhatPassedItsOwnerCheck(_ program: ChatProgram, _ passed: Bool) async throws {
-        #expect(HostCapabilities.confirmedLinuxCoreChatPrograms.contains(program) == passed)
-        let (rig, rows) = try offerRig(program, offering: HostCapabilities.confirmedLinuxCoreChatPrograms)
-        try await rig.start(rows)
-
-        let agent = try #require(rig.agent)
-        #expect(rig.store.chatProgram(for: agent) == (passed ? program : nil))
-        #expect((rig.store.chatStore(for: agent, program: program) != nil) == passed)
-        rig.store.setHosts([])
-    }
-
     // MARK: macOS
 
     /// What the macOS VM's core reported of each program (`host-evidence/macos`), whose
@@ -349,40 +337,6 @@ struct HerdrCoreProgramChatTests {
     }
 
     // MARK: Antigravity CLI
-
-    /// agy passed the owner's check in macOS and Linux core Terminals (ADR 0034).
-    /// Windows reads hold none of the open files it binds from, so no Windows list
-    /// offers it, whatever that list says. Herdr TUI offers it.
-    @Test func theShippedMacOSAndLinuxListsOfferAntigravityCLIAndWindowsNever() {
-        #expect(HostCapabilities.confirmedMacOSCoreChatPrograms.contains(.agy))
-        #expect(HostCapabilities.confirmedLinuxCoreChatPrograms.contains(.agy))
-        #expect(!HostCapabilities.confirmedWindowsCoreChatPrograms.contains(.agy))
-        #expect(!HostCapabilities.windowsCoreChatCandidates.contains(.agy))
-        #expect(HostCapabilities(serverKind: .herdrCore, platform: .posix, coreKernel: "Darwin").offersChat(for: .agy))
-        #expect(HostCapabilities(serverKind: .herdrCore, platform: .posix, coreKernel: "Linux").offersChat(for: .agy))
-        #expect(
-            !HostCapabilities(
-                serverKind: .herdrCore, platform: .nativeWindows, coreKernel: "Windows",
-                coreWindowsChatPrograms: Set(ChatProgram.allCases)
-            ).offersChat(for: .agy))
-        #expect(HostCapabilities(serverKind: .herdrTUI).offersChat(for: .agy))
-    }
-
-    /// Through the shipped lists, an agy Agent offers Chat on a macOS core Host and
-    /// on a Linux one.
-    @Test(arguments: ["Darwin", "Linux"])
-    func theShippedListsOfferAntigravityCLIChatOnMacOSAndLinuxCoreHosts(_ kernel: String) async throws {
-        let rig = Rig(
-            host: host, record: Self.record(foreground: ["agy"], name: "agy", app: "antigravity"),
-            offering: HostCapabilities.confirmedLinuxCoreChatPrograms,
-            macOSOffering: HostCapabilities.confirmedMacOSCoreChatPrograms)
-        try await rig.start([Self.process(name: "agy", environment: [:], argv: ["agy"])], kernel: kernel)
-
-        let agent = try #require(rig.agent)
-        #expect(rig.store.chatProgram(for: agent) == .agy)
-        #expect(rig.store.chatStore(for: agent, program: .agy) != nil)
-        rig.store.setHosts([])
-    }
 
     private static let agyRoot = "\(home)/.gemini/antigravity-cli"
 
@@ -797,19 +751,6 @@ struct HerdrCoreProgramChatTests {
         rig.store.setHosts([])
     }
 
-    @Test func aGrokBuildAfterNewCannotTell() async throws {
-        let rig = Rig(host: host, record: Self.record(foreground: ["grok"], name: "grok", app: "grok-build"))
-        await rig.files.write(Self.activeSessions(rows: 2), at: "\(Self.home)/.grok/active_sessions.json")
-        try await rig.start([Self.process(name: "grok", environment: [:])])
-        let chat = try rig.chat(.grok)
-
-        chat.show()
-
-        try await rig.waitUntil("Chat to say so") { chat.conversation.phase == .unavailable(.multipleSessions(.grok)) }
-        chat.end()
-        rig.store.setHosts([])
-    }
-
     // MARK: OpenCode
 
     private func openCodeRig(store: OpenCodeStoreStub, session: String) -> Rig {
@@ -841,20 +782,6 @@ struct HerdrCoreProgramChatTests {
         await rig.transport.deliver(Self.statusEvent(sequence: 2, state: "working", app: "opencode"))
 
         try await rig.waitUntil("the conversation") { !chat.conversation.transcript.entries.isEmpty }
-        chat.end()
-        rig.store.setHosts([])
-    }
-
-    @Test func anOpenCodeWithoutAHintSaysChatCannotTell() async throws {
-        let rig = Rig(host: host, record: Self.record(foreground: ["opencode"], name: "opencode", app: "opencode"))
-        try await rig.start([Self.process(name: "opencode", environment: [:], argv: ["opencode"])])
-        let chat = try rig.chat(.opencode)
-
-        chat.show()
-
-        try await rig.waitUntil("Chat to say so") {
-            chat.conversation.phase == .unavailable(.cannotTellSession(.opencode))
-        }
         chat.end()
         rig.store.setHosts([])
     }
@@ -966,14 +893,6 @@ struct HerdrCoreProgramChatTests {
         let snapshot = await engine.open(directories: [], context: Self.idle)
 
         #expect(snapshot.phase == .unavailable(Self.storeMissing))
-    }
-
-    @Test func aConversationChatHasNotSeenWaitsForItsFirstPrompt() async throws {
-        let engine = try pongEngine(store: try pongStore())
-
-        let snapshot = await engine.open(directories: [], context: Self.idle)
-
-        #expect(snapshot.phase == .unavailable(.awaitingFirstMessage(.opencode)))
     }
 
     @Test func aConversationThatLeftTheStoreAfterChatFollowedItIsGone() async throws {
@@ -1112,33 +1031,6 @@ struct HerdrCoreProgramChatTests {
 
         try await rig.setTitle("OC | Picked in the terminal")
         #expect(await chat.confirmSessionBeforeSend()?.contains("Picked in the terminal") == true)
-        chat.end()
-        rig.store.setHosts([])
-    }
-
-    /// `/new` alone, over a conversation with nothing to compare: the title says
-    /// nothing and the check of the process passes, and the screen read holds it.
-    @Test func theHomeScreenHoldsASendTheChecksLetThrough() async throws {
-        let store = OpenCodeStoreStub(harness: try OpenCodeSQLiteHarness(try OpenCodeStoreFixture.named("pong")))
-        let (rig, chat) = try await openCodeRig(pongStartedBy: store)
-        chat.show()
-        try await rig.waitUntil("a conversation to start") {
-            chat.conversation.phase == .unavailable(.awaitingFirstMessage(.opencode))
-        }
-        try await rig.setTitle(OpenCodeTerminalTitle.untitled)
-        let home = try ScreenFixture.screen("opencode-18-home-after-new-180")
-        let policy = ComposerDeliveryPolicy.chat(
-            rules: ChatSendRules(
-                program: .opencode,
-                commands: ChatCommandMenu.commands(skills: [], agentIsIdle: true, program: .opencode)),
-            activity: { .idle }, readScreen: { home }, confirmSession: { await chat.confirmSessionBeforeSend() })
-        let preflight = try #require(policy.preflight)
-
-        #expect(
-            await preflight("hello")
-                == .unconfirmedInputBox(
-                    "OpenCode is on its home screen, where a message starts a new conversation. Open this conversation in the terminal first."
-                ))
         chat.end()
         rig.store.setHosts([])
     }

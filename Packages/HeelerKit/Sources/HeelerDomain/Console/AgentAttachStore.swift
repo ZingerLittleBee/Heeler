@@ -4,6 +4,7 @@ import Observation
 import UIKit
 #endif
 import UniformTypeIdentifiers
+import HeelerChatCore
 import HeelerCore
 
 package typealias AttachmentStageProgressHandler = @Sendable (AttachmentStageProgress) async -> Void
@@ -82,6 +83,18 @@ package final class AgentAttachStore {
     private let target: String
     private let runTerminal: TerminalSessionRunner
     private let linkIndex: AttachLinkIndex
+    private struct FileVerdict: Equatable {
+        enum State { case exists, missing, unknown }
+
+        let state: State
+        var status: RemoteFileStatus?
+    }
+
+    private static let unsettledFileRecheck = Duration.seconds(10)
+    private let now: @Sendable () -> ContinuousClock.Instant
+    private var verdictDirectory: String?
+    private var fileVerdicts: [String: FileVerdict] = [:]
+    @ObservationIgnored private var fileCheckTimes: [String: ContinuousClock.Instant] = [:]
     /// Whether this screen is still the Console's current detail. The
     /// router's path is the ground truth SwiftUI's appear/disappear
     /// callbacks lack: they hand out spurious pairs amid navigation churn,
@@ -149,6 +162,7 @@ package final class AgentAttachStore {
     ) {
         let input = TerminalInputController()
         self.target = target
+        self.now = now
         let lastFrames = TerminalLastFrameKeeper(sleep: sleep, now: now)
         self.lastFrames = lastFrames
         self.isOnStage = isOnStage
@@ -274,8 +288,80 @@ package final class AgentAttachStore {
         linkIndex.links
     }
 
-    package var attachFilePaths: [String] {
+    package var scannedFilePaths: [String] {
         linkIndex.filePaths
+    }
+
+    package var attachFiles: [AttachFile] {
+        let listed = linkIndex.filePaths.filter {
+            guard let state = fileVerdicts[$0]?.state else { return false }
+            return state != .missing
+        }
+        return AttachFilePathCheck.droppingFragments(of: listed).map { path in
+            let status = fileVerdicts[path]?.status
+            return AttachFile(
+                path: path, isDirectory: status?.kind == .directory,
+                modified: status?.modificationTime.map { Date(timeIntervalSince1970: TimeInterval($0)) })
+        }
+    }
+
+    package var uncheckedFilePathCount: Int {
+        linkIndex.filePaths.count { fileVerdicts[$0] == nil }
+    }
+
+    package var nextFilePathRecheckDelay: Duration? {
+        let scanned = linkIndex.filePaths
+        var earliest: ContinuousClock.Instant?
+        for path in scanned {
+            guard let verdict = fileVerdicts[path], let checkedAt = fileCheckTimes[path] else { return .zero }
+            guard verdict.state != .exists else { continue }
+            if let current = earliest {
+                if checkedAt < current { earliest = checkedAt }
+            } else {
+                earliest = checkedAt
+            }
+        }
+        guard let earliest else { return nil }
+        let remaining = Self.unsettledFileRecheck - earliest.duration(to: now())
+        return remaining > .zero ? remaining + .milliseconds(50) : .milliseconds(100)
+    }
+
+    package func checkFilePaths(directory: String?, files: ChatHostFiles, force: Bool = false) async {
+        if directory != verdictDirectory {
+            verdictDirectory = directory
+            fileVerdicts.removeAll()
+            fileCheckTimes.removeAll()
+        }
+        let scanned = linkIndex.filePaths
+        for path in fileVerdicts.keys where !scanned.contains(path) {
+            fileVerdicts[path] = nil
+            fileCheckTimes[path] = nil
+        }
+        let currentNow = now()
+        let pending = scanned.filter { path in
+            guard let verdict = fileVerdicts[path], let checkedAt = fileCheckTimes[path] else { return true }
+            guard verdict.state != .exists else { return false }
+            return force || checkedAt.duration(to: currentNow) >= Self.unsettledFileRecheck
+        }
+        guard !pending.isEmpty else { return }
+        let home = try? await files.home()
+        for path in pending {
+            guard !Task.isCancelled else { return }
+            let verdict: FileVerdict
+            do {
+                switch try await AttachFilePathCheck.check(path, directory: directory, home: home, files: files) {
+                case .exists(let status): verdict = FileVerdict(state: .exists, status: status)
+                case .missing: verdict = FileVerdict(state: .missing)
+                case .unresolved: verdict = FileVerdict(state: .unknown)
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                verdict = FileVerdict(state: .unknown)
+            }
+            fileCheckTimes[path] = now()
+            if fileVerdicts[path] != verdict { fileVerdicts[path] = verdict }
+        }
     }
 
     package var pendingPaste: TerminalInputController.PasteReview? {

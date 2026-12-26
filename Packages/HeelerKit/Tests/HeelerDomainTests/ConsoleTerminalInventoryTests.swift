@@ -377,6 +377,7 @@ struct ConsoleTerminalInventoryTests {
         store.setHosts([host])
         await store.resume()
         try await waitUntil { store.terminals.count == 1 }
+        try await transport.waitForLiveSubscription(containing: [.global(.paneCreated)])
         let gate = ScriptedTransportCallGate()
         await transport.gateNextSnapshot(using: gate)
         #expect(

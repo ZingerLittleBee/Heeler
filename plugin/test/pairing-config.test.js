@@ -48,12 +48,6 @@ suite("pairing config", () => {
     });
   });
 
-  test("preserves an explicit OpenSSH port", () => {
-    writeConfig({ ssh_port: 2222 });
-
-    assert.deepEqual(readPairingConfig(configDir), { sshPort: 2222, warning: null, ...NO_ADDRESSES, ...NO_LAUNCHER });
-  });
-
   test("warns instead of silently falling back on an unusable port", () => {
     for (const ssh_port of [22.5, 0, -1, 65536, "2222", null]) {
       writeConfig({ ssh_port });

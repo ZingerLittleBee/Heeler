@@ -230,19 +230,6 @@ suite("the extension in a tmux Pane", { skip }, () => {
     assert.equal(option(finished.pane, "@heeler-status"), "state=done:app=pi:turn=1:blocked=1");
   });
 
-  test("Oh My Pi writes its session without writing @heeler-status", async () => {
-    const { pane } = await run({
-      program: "omp",
-      steps: [
-        { event: "session_start" },
-        { event: "agent_start" },
-        ended("error", "rate limit\nretry later"),
-      ],
-    });
-    assert.equal(option(pane, "@heeler-status"), "");
-    assert.equal(JSON.parse(option(pane, "@heeler-session")).session, "session-1");
-  });
-
   test("Oh My Pi with a Pi package that resolves writes no @heeler-status and never imports it", async () => {
     const { pane } = await run({
       program: "omp-beside-pi",

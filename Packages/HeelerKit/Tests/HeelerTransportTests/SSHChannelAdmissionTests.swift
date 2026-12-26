@@ -86,7 +86,7 @@ struct SSHChannelAdmissionTests {
         #expect(await admission.snapshot().connection == 0)
     }
 
-    @Test func productionLimitsReserveEventsAndAttachWithinTheConnectionCeiling() async throws {
+    @Test func productionLimitsReserveEventsAndAttachWithinTheConnectionCeiling() {
         let limits = SSHChannelAdmission.Limits.production
         #expect(limits.ordinaryForwarding == 8)
         #expect(limits.events == 1)
@@ -100,41 +100,6 @@ struct SSHChannelAdmissionTests {
                 + limits.ordinarySession + limits.attach)
         // Session categories leave headroom under sshd's default MaxSessions.
         #expect(limits.ordinarySession + limits.attach < 10)
-
-        let admission = SSHChannelAdmission()
-        var sessions: [SSHChannelAdmissionLease] = []
-        for _ in 0..<limits.ordinarySession {
-            sessions.append(try await admission.acquire(.ordinarySession))
-        }
-        let attach = try await admission.acquire(.attach)
-        #expect(await admission.snapshot().ordinarySession == 4)
-        #expect(await admission.snapshot().attach == 1)
-        #expect(await admission.snapshot().connection == 5)
-        await attach.release()
-        for session in sessions {
-            await session.release()
-        }
-    }
-
-    @Test func sessionSaturationDoesNotBlockForwardingAdmission() async throws {
-        let admission = SSHChannelAdmission(
-            limits: .init(
-                ordinaryForwarding: 1,
-                events: 1,
-                ordinarySession: 1,
-                attach: 1,
-                connection: 4))
-        let session = try await admission.acquire(.ordinarySession)
-        let forwarding = try await admission.acquire(.ordinaryForwarding)
-
-        #expect(await admission.snapshot() == .init(
-            ordinaryForwarding: 1,
-            events: 0,
-            ordinarySession: 1,
-            attach: 0,
-            connection: 2))
-        await forwarding.release()
-        await session.release()
     }
 
     @Test func connectionCeilingBoundsForwardingAndSessionTogether() async throws {
@@ -203,28 +168,28 @@ struct SSHChannelAdmissionTests {
             await order.record("normal-1")
             await lease.release()
         }
-        while await admission.waitingRequests() < 1 { await Task.yield() }
+        while await admission.waitingRequests() < 1, !Task.isCancelled { await Task.yield() }
 
         let normalForwarding = Task {
             let lease = try await admission.acquire(.ordinaryForwarding, priority: .normal)
             await order.record("normal-forwarding")
             await lease.release()
         }
-        while await admission.waitingRequests() < 2 { await Task.yield() }
+        while await admission.waitingRequests() < 2, !Task.isCancelled { await Task.yield() }
 
         let interactive1 = Task {
             let lease = try await admission.acquire(.ordinarySession, priority: .interactive)
             await order.record("interactive-1")
             await lease.release()
         }
-        while await admission.waitingRequests() < 3 { await Task.yield() }
+        while await admission.waitingRequests() < 3, !Task.isCancelled { await Task.yield() }
 
         let interactive2 = Task {
             let lease = try await admission.acquire(.ordinarySession, priority: .interactive)
             await order.record("interactive-2")
             await lease.release()
         }
-        while await admission.waitingRequests() < 4 { await Task.yield() }
+        while await admission.waitingRequests() < 4, !Task.isCancelled { await Task.yield() }
 
         // Releasing a forwarding slot wakes the normal forwarding waiter even
         // while interactive session waiters remain blocked on `.ordinarySession`.

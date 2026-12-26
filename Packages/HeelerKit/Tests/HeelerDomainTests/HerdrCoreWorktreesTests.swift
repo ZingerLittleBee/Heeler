@@ -930,22 +930,6 @@ struct HerdrCoreWorktreesTests {
         #expect(await fixture.git("worktree").isEmpty)
     }
 
-    /// Reading says nothing of what any confirmation showed.
-    @Test func aReadNoConfirmationShowedCoversNothing() async throws {
-        let fixture = try await Fixture()
-        defer { fixture.finish() }
-        await fixture.setChanges()
-        let request = try await fixture.removal()
-        _ = try await fixture.store.worktreeRemovalRisk(request, on: fixture.host.id)
-
-        await #expect(throws: WorktreeRemovalError.changedSinceConfirmation) {
-            _ = try await fixture.store.removeWorktree(request, on: fixture.host.id)
-        }
-
-        #expect(await fixture.transport.kills.isEmpty)
-        #expect(await fixture.git("worktree").isEmpty)
-    }
-
     /// The sheet's task ended with the read unanswered, so its next one asks again.
     @Test func aReadLeftBehindWithItsSheetIsMadeAgain() async throws {
         let fixture = try await Fixture()

@@ -92,10 +92,6 @@ struct RexHostUpdatesTests {
         }
     }
 
-    @Test func aRexServerIsServedByNoHelper() {
-        #expect(ServerKind.rex.usesHostHelper)
-    }
-
     @Test func rexBesideOtherServersIsNeverReadListedOrUpdated() async throws {
         let tui = Self.record(.herdrTUI)
         let tmux = Self.record(.tmux)

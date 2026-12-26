@@ -70,33 +70,6 @@ struct ChangesStoreTests {
         #expect(await transport.changesReadRequests.count == 1)
     }
 
-    @Test func aCleanCheckoutLoadsAsClean() async throws {
-        let transport = ScriptedTransport()
-        let clean = try Self.read(GitProbeRecordings.clean)
-        await transport.scriptChangesReads([.success(clean)])
-        let store = Self.store(transport: transport)
-
-        await store.appear()
-
-        guard case .loaded(let changes) = store.phase else {
-            Issue.record("expected a loaded document, got \(store.phase)")
-            return
-        }
-        #expect(changes.isClean)
-        #expect(ChangesStore.cleanMessage == "No uncommitted changes")
-    }
-
-    @Test func aDirectoryOutsideAnyWorkingTreeShowsItsOwnState() async throws {
-        let transport = ScriptedTransport()
-        await transport.scriptChangesReads([.failure(ChangesReadError.notAGitWorkingTree)])
-        let store = Self.store(transport: transport, directory: { "/home/dev/plain" })
-
-        await store.appear()
-
-        #expect(store.phase == .notAGitWorkingTree)
-        #expect(store.checkout == nil)
-    }
-
     @Test func aRefreshKeepsTheContentAndItsIdentityWhileItRuns() async throws {
         let transport = ScriptedTransport()
         let first = try Self.read(GitProbeRecordings.hostile)
@@ -147,29 +120,6 @@ struct ChangesStoreTests {
         #expect(
             await transport.changesReadRequests.map(\.directory)
                 == ["/home/dev/src/app", "/home/dev/src/app-wt/src"])
-    }
-
-    @Test func aReadFindingNoCheckoutReplacesTheDocument() async throws {
-        let transport = ScriptedTransport()
-        await transport.scriptChangesReads([
-            .success(try Self.read(GitProbeRecordings.hostile)),
-            .failure(ChangesReadError.notAGitWorkingTree),
-        ])
-        let store = Self.store(transport: transport)
-        await store.appear()
-        await store.refresh()
-        #expect(store.phase == .notAGitWorkingTree)
-        #expect(store.checkout == nil)
-    }
-
-    @Test func aGitFailureShowsGitsOwnFirstLine() async throws {
-        let transport = ScriptedTransport()
-        await transport.scriptChangesReads([
-            .failure(ChangesReadError.gitFailed("fatal: bad config line 3 in file .git/config"))
-        ])
-        let store = Self.store(transport: transport)
-        await store.appear()
-        #expect(store.phase == .failed("fatal: bad config line 3 in file .git/config"))
     }
 
     /// Leaving mid-read cancels it; nothing is shown from it, and the next

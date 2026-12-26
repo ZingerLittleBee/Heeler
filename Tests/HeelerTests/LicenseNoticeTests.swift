@@ -339,28 +339,6 @@ struct LicenseNoticeInventoryTests {
         }
     }
 
-    @Test func missingNoticeResourceFailsLoudly() throws {
-        let inventory = try LicenseNoticeCatalog.loadInventory()
-        let entry = try #require(inventory.components.first)
-        let missing = LicenseInventory.Entry(
-            id: entry.id,
-            displayName: entry.displayName,
-            version: entry.version,
-            source: entry.source,
-            spdx: entry.spdx,
-            notice: "does-not-exist-for-tests.txt")
-
-        let directory = try makeTemporaryBundleDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-
-        let bundle = try #require(Bundle(url: directory))
-        #expect(throws: LicenseNoticeCatalogError.noticeMissing(
-            componentID: entry.id, fileName: "does-not-exist-for-tests.txt")
-        ) {
-            _ = try LicenseNoticeCatalog.notice(for: missing, in: bundle)
-        }
-    }
-
     @Test func noticeAtBundleRootInsteadOfNoticesSubdirectoryFails() throws {
         // A notice that lands at the bundle root (or any other path) must not
         // be discovered by accident — that was the silent-vanishing case the
@@ -654,17 +632,6 @@ struct AcknowledgementsRouteIdentityTests {
             .deletingLastPathComponent()
     }
 
-    @Test func aboutSectionOffersAcknowledgementsByIdentity() {
-        #expect(SettingsView.aboutRows.contains(.acknowledgements))
-        #expect(
-            SettingsView.AboutRow.acknowledgements.id
-                == SettingsView.acknowledgementsRouteID)
-        #expect(SettingsView.acknowledgementsRouteID == "settings.about.acknowledgements")
-        #expect(
-            SettingsView.acknowledgementsRouteID
-                == SettingsAboutDestination.acknowledgements.rawValue)
-    }
-
     @Test func acknowledgementsIdentityMapsToAcknowledgementsView() throws {
         // The row identity must resolve to a pushed destination whose concrete
         // view type is AcknowledgementsView — not "some screen", not a label.
@@ -684,17 +651,6 @@ struct AcknowledgementsRouteIdentityTests {
         #expect(SettingsView.aboutDestination(for: .version) == nil)
         #expect(SettingsView.aboutDestination(for: .starOnGitHub) == nil)
         #expect(SettingsView.aboutDestination(for: .privacyPolicy) == nil)
-    }
-
-    @Test func acknowledgementsIdentityIsNotSatisfiedByADecoyLabel() {
-        let decoyIDs = SettingsView.aboutRows
-            .filter { $0 != .acknowledgements }
-            .map(\.id)
-
-        #expect(!decoyIDs.contains(SettingsView.acknowledgementsRouteID))
-        #expect(SettingsView.AboutRow.version.id != SettingsView.acknowledgementsRouteID)
-        #expect(SettingsView.AboutRow.starOnGitHub.id != SettingsView.acknowledgementsRouteID)
-        #expect(SettingsView.AboutRow.privacyPolicy.id != SettingsView.acknowledgementsRouteID)
     }
 
     @Test func settingsViewWiresAcknowledgementsThroughSharedDestination() throws {

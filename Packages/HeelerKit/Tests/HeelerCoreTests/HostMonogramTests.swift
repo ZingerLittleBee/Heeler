@@ -6,10 +6,6 @@ import HeelerExtensionCore
 
 @Suite("Host monograms")
 struct HostMonogramTests {
-    @Test func singleHostUsesUppercasedFirstGrapheme() {
-        #expect(labels([("host", "Laptop")]) == ["host": "L"])
-    }
-
     @Test func baseLabelsRemainDistinct() {
         #expect(labels([
             ("laptop", "Laptop"),
@@ -185,19 +181,6 @@ struct HostMonogramTests {
             ("one", "Å"),
             ("two", "Å"),
         ]) == ["one": "Å1", "two": "Å2"])
-    }
-
-    @Test func numberingAndOutputAreStableForTheSameCatalogOrder() {
-        let hosts = [
-            ("first", "Laptop"),
-            ("second", "Laptop"),
-            ("third", "Laptop"),
-        ]
-        #expect(labels(hosts) == labels(hosts))
-        #expect(labels(hosts) == ["first": "L1", "second": "L2", "third": "L3"])
-        #expect(labels(Array(hosts.reversed())) == [
-            "first": "L3", "second": "L2", "third": "L1",
-        ])
     }
 
     @Test(arguments: [

@@ -151,6 +151,16 @@ final class TerminalKeyboardInset {
 
     var isHoldingHandoffHeight: Bool { activeResponderHandoffID != nil }
 
+    private enum SheetHold {
+        case covered
+        case returning
+    }
+
+    static let sheetKeyboardReturnDelay = Duration.milliseconds(900)
+    @ObservationIgnored private var sheetHold: SheetHold?
+    @ObservationIgnored private var sheetHoldTask: Task<Void, Never>?
+    private var ignoresKeyboard: Bool { isHoldingHandoffHeight || sheetHold != nil }
+
     /// Where this inset hears the keyboard: UIKit's center in the app, and a
     /// test's own where the test posts the keyboard's notifications.
     let notificationCenter: NotificationCenter
@@ -273,6 +283,56 @@ final class TerminalKeyboardInset {
         keyboardRideSkipTask?.cancel()
         responderHandoffFallbackTask?.cancel()
         activationSettleTask?.cancel()
+        sheetHoldTask?.cancel()
+    }
+
+    var windowMetrics: (height: CGFloat, keyboard: CGFloat)? {
+        window.map { ($0.bounds.height, keyboardRideTarget) }
+    }
+
+    func holdUnderSheet() {
+        guard !isHoldingHandoffHeight else { return }
+        if coalesceTask != nil {
+            coalesceTask?.cancel()
+            apply(coalescingHeight)
+        }
+        sheetHoldTask?.cancel()
+        sheetHoldTask = nil
+        dismissalConfirmationTask?.cancel()
+        dismissalConfirmationTask = nil
+        sheetHold = .covered
+    }
+
+    func leaveSheet(keyboardReturns: Bool) {
+        guard sheetHold == .covered else { return }
+        guard keyboardReturns, height > 0 else {
+            endSheetHold()
+            return
+        }
+        sheetHold = .returning
+        let sleep = sleep
+        sheetHoldTask = Task { [weak self] in
+            try? await sleep(Self.sheetKeyboardReturnDelay)
+            guard !Task.isCancelled else { return }
+            self?.endSheetHold()
+        }
+    }
+
+    private func endSheetHold() {
+        guard sheetHold != nil else { return }
+        dropSheetHold()
+        guard height > 0 || keyboardRideTarget > 0 else { return }
+        if hasActiveKeyboardResponder(), let measured = measureWindowKeyboard(), measured > 0 {
+            adoptSettledKeyboardHeight(measured)
+        } else {
+            keyboardWillDismiss(animates: true)
+        }
+    }
+
+    private func dropSheetHold() {
+        sheetHoldTask?.cancel()
+        sheetHoldTask = nil
+        sheetHold = nil
     }
 
     /// Measures against the window the terminal is mounted in, which its view
@@ -338,6 +398,10 @@ final class TerminalKeyboardInset {
         guard !isHoldingHandoffHeight else { return }
         guard capturesPresentedHeight else { return }
         guard let endFrame, let height = measure(endFrame) else { return }
+        if let sheetHold {
+            guard sheetHold == .returning, height > 0, hasActiveKeyboardResponder() else { return }
+            dropSheetHold()
+        }
         guard height > 0 else {
             noteUndockedKeyboard(endFrame)
             if dismissesZeroHeight {
@@ -385,6 +449,7 @@ final class TerminalKeyboardInset {
     }
 
     private func keyboardWillDismiss(animates: Bool) {
+        guard sheetHold == nil else { return }
         missedPresentationFrame = false
         guard !isHoldingHandoffHeight else {
             owesDismissalAfterResponderHandoff = true
@@ -408,7 +473,7 @@ final class TerminalKeyboardInset {
     /// against it. Only a dropped presentation is reconciled: any measured
     /// frame stays authoritative.
     private func keyboardDidShow() {
-        guard missedPresentationFrame, !isHoldingHandoffHeight, capturesPresentedHeight,
+        guard missedPresentationFrame, !ignoresKeyboard, capturesPresentedHeight,
             hasActiveKeyboardResponder()
         else { return }
         missedPresentationFrame = false
@@ -418,14 +483,14 @@ final class TerminalKeyboardInset {
     }
 
     private func keyboardDidHide() {
-        guard !isHoldingHandoffHeight else { return }
+        guard !ignoresKeyboard else { return }
         guard height > 0 || keyboardRideTarget > 0 else { return }
         guard isWindowKeyboardHidden(treatsBackgroundAsHidden: true) else { return }
         keyboardWillDismiss(animates: false)
     }
 
     private func keyboardDidChangeFrame(endFrame: CGRect?) {
-        guard !isHoldingHandoffHeight, capturesPresentedHeight else { return }
+        guard !ignoresKeyboard, capturesPresentedHeight else { return }
         guard height > 0 || keyboardRideTarget > 0 else { return }
         if !hasActiveKeyboardResponder() {
             keyboardWillDismiss(animates: false)
@@ -487,7 +552,7 @@ final class TerminalKeyboardInset {
     }
 
     private func reconcileActivatedScene() {
-        guard !isHoldingHandoffHeight, height > 0 || keyboardRideTarget > 0 else { return }
+        guard !ignoresKeyboard, height > 0 || keyboardRideTarget > 0 else { return }
         if !hasActiveKeyboardResponder() {
             keyboardWillDismiss(animates: true)
             return
@@ -666,6 +731,7 @@ final class TerminalKeyboardInset {
     }
 
     private func prepareResponderHandoff() -> UUID {
+        dropSheetHold()
         let id = UUID()
         // Carried across a replaced freeze, like an owed dismissal: no
         // presentation coalesces inside one.

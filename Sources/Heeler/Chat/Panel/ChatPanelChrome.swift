@@ -198,11 +198,25 @@ struct CoveredByChatPanel: ViewModifier {
     let isCovered: Bool
     var isFocused = false
 
+    @Environment(\.isSidebarListShown) private var isShown
+    @State private var hasFadedOut = false
+
+    private static let fadeDuration: TimeInterval = 0.15
+
     func body(content: Content) -> some View {
         content
-            .animation(.easeOut(duration: 0.15)) { $0.opacity(isCovered ? 0 : 1) }
+            .environment(\.isSidebarListShown, isShown && !(isCovered && hasFadedOut))
+            .animation(.easeOut(duration: Self.fadeDuration)) { $0.opacity(isCovered ? 0 : 1) }
             .allowsHitTesting(!isCovered || isFocused)
             .accessibilityHidden(isCovered)
+            .task(id: isCovered) {
+                guard isCovered else {
+                    hasFadedOut = false
+                    return
+                }
+                try? await Task.sleep(for: .seconds(Self.fadeDuration))
+                if !Task.isCancelled { hasFadedOut = true }
+            }
     }
 }
 

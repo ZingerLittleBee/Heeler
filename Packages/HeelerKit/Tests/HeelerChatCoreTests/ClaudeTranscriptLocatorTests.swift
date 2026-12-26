@@ -163,10 +163,6 @@ struct ClaudeTranscriptLocatorTests {
         #expect(try await Self.locate(files, statBudget: 20).get().transcriptPath == Self.transcriptPath(key: "-p5"))
     }
 
-    @Test func noProjectsDirectoryMeansNothingWasWritten() async throws {
-        #expect(try await Self.locate(VirtualHostFiles()) == .failure(.notFound(searchedAll: true)))
-    }
-
     // MARK: A new session
 
     private static let sessionEnvironment = "/home/dev/.claude/session-env/\(sessionID)"

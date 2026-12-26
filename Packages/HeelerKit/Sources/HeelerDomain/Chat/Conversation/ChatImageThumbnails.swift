@@ -76,6 +76,7 @@ package final class ChatImageThumbnails {
     @ObservationIgnored private var runs = 0
     /// What each path's file was when last read, which finds its kept copy.
     @ObservationIgnored private var stamps: [String: ChatImageStamp] = [:]
+    @ObservationIgnored private var sizes: [String: CGSize] = [:]
     /// Paths a tap asked to read whatever their size.
     @ObservationIgnored private var readsWhole: Set<String> = []
     @ObservationIgnored private var isHostConnected = true
@@ -106,6 +107,10 @@ package final class ChatImageThumbnails {
     /// The picture a row shows for `path`, if one does.
     package func image(of path: String) -> HeelerPlatformImage? {
         if case .loaded(let image)? = phases[path] { image } else { nil }
+    }
+
+    package func pictureSize(of path: String) -> CGSize? {
+        if case .loaded(let image)? = phases[path] { image.size } else { sizes[path] }
     }
 
     /// A row showing `path` came on screen.
@@ -250,6 +255,7 @@ package final class ChatImageThumbnails {
         switch outcome {
         case .image(let image, let stamp):
             stamps[path] = stamp
+            sizes[path] = image.size
             phases[path] = .loaded(image)
         case .large(let bytes):
             phases[path] = .large(bytes: bytes)

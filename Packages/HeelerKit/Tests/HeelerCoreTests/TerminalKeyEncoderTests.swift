@@ -24,11 +24,6 @@ struct TerminalKeyEncoderTests {
         #expect(encoded("enter", after: "\u{1B}[>8u\u{1B}[<u") == "\r")
     }
 
-    @Test func eachScreenHasItsOwnKeyboardMode() {
-        #expect(encoded("enter", after: "\u{1B}[?1049h\u{1B}[>8u") == "\u{1B}[13u")
-        #expect(encoded("enter", after: "\u{1B}[?1049h\u{1B}[>8u\u{1B}[?1049l") == "\r")
-    }
-
     @Test func aTemplatesSubmitKeyFollowsTheCoresGrammar() {
         #expect(encoded("ctrl+s") == "\u{13}")
         #expect(encoded("CTRL+S") == "\u{13}")

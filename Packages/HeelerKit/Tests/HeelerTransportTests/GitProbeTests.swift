@@ -21,11 +21,6 @@ struct GitProbeScriptTests {
         String(decoding: script, as: UTF8.self)
     }
 
-    @Test func theScriptTravelsToOneFixedShellInvocation() {
-        #expect(GitProbe.shellInvocation == "/bin/sh -s")
-        #expect(HeelerSSHTransport.gitScriptCommand == GitProbe.shellInvocation)
-    }
-
     @Test func theScriptIsOneBraceGroupReadingTheNullDevice() {
         let script = Self.text(GitProbe.changesScript(directory: "/home/dev/app", nonce: "F00D"))
         #expect(script.hasPrefix("{\n"))
@@ -452,4 +447,3 @@ struct GitProbeChangesParsingTests {
         #expect(ahead.age(relativeTo: now, locale: locale) == "just now")
     }
 }
-

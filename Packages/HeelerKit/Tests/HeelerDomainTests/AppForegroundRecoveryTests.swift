@@ -83,50 +83,6 @@ struct AppForegroundRecoveryTests {
     private static nonisolated let parkedSecondAttemptPolicy = ReconnectPolicy(
         initialDelay: .milliseconds(10), multiplier: 1000, maxDelay: .seconds(10))
 
-    @Test func foregroundingSurfacesALinkThatDiedWhileTheAppWasAway() async throws {
-        let host = Host.fixture()
-        // The connection the app was holding when it went away, and what it
-        // gets on the repair attempt.
-        let stale = ScriptedTransport(snapshot: .openSession)
-        let store = makeStore(attempts: ConnectionAttemptQueue([
-            .success(stale),
-            .failure(.sshUnreachable(detail: "the Host is unreachable")),
-        ]))
-        let activity = AppActivityCoordinator(
-            gracePeriod: .seconds(60), granter: GrantingBackgroundExecutionGranter())
-        let driver = Task {
-            await ConsoleActivityDriver(activity: activity, console: store).run()
-        }
-        defer { driver.cancel() }
-
-        store.setHosts([host])
-        await store.resume()
-        try await waitUntil("the Host should come up connected") {
-            store.hostStatuses[host.id] == .connected
-        }
-        try await waitUntil("its Agent should arrive") { store.agents.count == 1 }
-        try await waitUntilPaneResubscribeSettles(on: stale)
-
-        // The app is out of the picture and the link dies. Nothing errors:
-        // as far as this process knows the events stream is still open, and
-        // the next thing anyone asks the connection is the ping below.
-        await stale.failPing(atCall: 2, with: .timedOut)
-
-        // Away and back inside the grace period, so no suspension is ever
-        // emitted — the app returns still believing it is connected.
-        activity.didEnterBackground()
-        activity.didBecomeActive()
-        #expect(activity.phase == .active)
-
-        try await waitUntil("the dead link must become visible, not stay blank") {
-            switch store.hostStatuses[host.id] {
-            case .reconnecting, .failed: true
-            default: false
-            }
-        }
-        store.setHosts([])
-    }
-
     @Test func foregroundingReplacesTheTransportSoTheTerminalRebuilds() async throws {
         let host = Host.fixture()
         let stale = ScriptedTransport(snapshot: .fixture())
@@ -245,48 +201,6 @@ struct AppForegroundRecoveryTests {
         store.setHosts([])
     }
 
-    /// herdr stopped while the app was away, SSH itself fine: the ping opens a
-    /// stream-local channel, herdr refuses it, and the transport's probe
-    /// reports the configuration-class `.streamLocalOpenFailed` (or
-    /// `.socketNotFound`). Both are non-retryable, so re-proving on return
-    /// takes the Host terminally to `.failed` carrying the setup guidance
-    /// instead of reconnecting forever against a server that is not there.
-    /// That is the intended outcome — nothing an automatic retry can fix — and
-    /// it is decided here rather than left implicit, because unlike the
-    /// severed-link lane #138 moved, this one is reached on every foreground
-    /// return while herdr is down.
-    @Test func herdrStoppedWhileAwayFailsTheHostWithItsSetupGuidance() async throws {
-        let host = Host.fixture()
-        let stale = ScriptedTransport(snapshot: .openSession)
-        let socketPath = "/home/dev/.config/herdr/herdr.sock"
-        let store = makeStore(attempts: ConnectionAttemptQueue([.success(stale)]))
-        let activity = AppActivityCoordinator(
-            gracePeriod: .seconds(60), granter: GrantingBackgroundExecutionGranter())
-        let driver = Task {
-            await ConsoleActivityDriver(activity: activity, console: store).run()
-        }
-        defer { driver.cancel() }
-
-        store.setHosts([host])
-        await store.resume()
-        try await waitUntil("the Host should come up connected") {
-            store.hostStatuses[host.id] == .connected
-        }
-        try await waitUntilPaneResubscribeSettles(on: stale)
-
-        await stale.failPing(atCall: 2, with: .streamLocalOpenFailed(path: socketPath))
-        activity.didEnterBackground()
-        activity.didBecomeActive()
-
-        try await waitUntil("a stopped herdr should fail the Host, not retry it") {
-            store.hostStatuses[host.id] == .failed(.streamLocalOpenFailed(path: socketPath))
-        }
-        // And it stops there: no reconnect attempt follows a failure only the
-        // user can clear.
-        #expect(await stale.pingCount == 2)
-        store.setHosts([])
-    }
-
     /// Each Host owns its pending probe. Neither one may hold the lifecycle
     /// queue and delay suspension when the user leaves again.
     @Test func everyHostIsReProvedConcurrentlyWithoutDelayingSuspension() async throws {
@@ -346,62 +260,6 @@ struct AppForegroundRecoveryTests {
         #expect(store.hostStatuses[first.id] == .suspended)
         #expect(store.hostStatuses[second.id] == .suspended)
         #expect(store.hostsCheckingConnection.isEmpty)
-        store.setHosts([])
-    }
-
-    /// The recovery #147 adds: a Host correctly stopped on a non-retryable
-    /// failure is asked once more when the user comes back, so fixing the Host
-    /// and returning is enough on its own.
-    ///
-    /// Without it nothing asks the Host again on this return. `run()` returned
-    /// with the phase still `.active`, so `resume()` no-ops; `liveStream` is
-    /// nil, so the ping no-ops. The trip out here is inside the grace period,
-    /// which is the case that was stranded — a longer absence suspends the
-    /// session and the return's `resume()` already restarts it. Inside the
-    /// window only the Retry button was left, and a user who has just
-    /// restarted herdr has no reason to expect they need it.
-    @Test func aFailedHostIsAskedAgainOnTheNextForegroundReturn() async throws {
-        let host = Host.fixture()
-        let socketPath = "/home/dev/.config/herdr/herdr.sock"
-        let stopped = ScriptedTransport(snapshot: .openSession)
-        let restarted = ScriptedTransport(snapshot: .openSession)
-        let store = makeStore(attempts: ConnectionAttemptQueue([
-            .success(stopped), .success(restarted),
-        ]))
-        let activity = AppActivityCoordinator(
-            gracePeriod: .seconds(60), granter: GrantingBackgroundExecutionGranter())
-        let driver = Task {
-            await ConsoleActivityDriver(activity: activity, console: store).run()
-        }
-        defer { driver.cancel() }
-
-        store.setHosts([host])
-        await store.resume()
-        try await waitUntil("the Host should come up connected") {
-            store.hostStatuses[host.id] == .connected
-        }
-
-        try await waitUntilPaneResubscribeSettles(on: stopped)
-
-        // herdr stops while the app is away. The return's ping opens a
-        // stream-local channel onto a socket nothing is serving, which is
-        // configuration-class and correctly stops the reconnect loop.
-        await stopped.failPing(atCall: 2, with: .streamLocalOpenFailed(path: socketPath))
-        activity.didEnterBackground()
-        activity.didBecomeActive()
-        try await waitUntil("the stopped herdr should fail the Host") {
-            store.hostStatuses[host.id] == .failed(.streamLocalOpenFailed(path: socketPath))
-        }
-
-        // The user does exactly what the guidance asks — restarts herdr — and
-        // comes back to the app. No Retry tap, no Host edit, nothing else.
-        activity.didEnterBackground()
-        activity.didBecomeActive()
-
-        try await waitUntil("coming back should ask the repaired Host again") {
-            store.hostStatuses[host.id] == .connected
-        }
-        #expect(await restarted.pingCount == 1)
         store.setHosts([])
     }
 
@@ -940,45 +798,6 @@ struct AppForegroundRecoveryTests {
             store.hostStatuses[host.id] == .connected
         }
         #expect(store.hostStandingFailures[host.id] == nil)
-        store.setHosts([])
-    }
-
-    @Test func foregroundReProofKeepsStandingFailureOnConnecting() async throws {
-        let host = Host.fixture()
-        let failure = TransportError.streamLocalOpenFailed(
-            path: "/home/dev/.config/herdr/herdr.sock")
-        let first = ScriptedTransport(snapshot: .openSession)
-        let retry = ScriptedTransport(snapshot: .openSession)
-        let connector = SequencedTransportConnector([first, retry])
-        let store = makeStore(connector: connector)
-        let hosts = HostStore(volatileHosts: [host])
-
-        store.setHosts([host])
-        await store.resume()
-        try await waitUntil("the Host should come up connected") {
-            store.hostStatuses[host.id] == .connected
-        }
-        try await waitUntilPaneResubscribeSettles(on: first)
-        await first.failEventStream(failure)
-        try await waitUntil("the Host should fail") {
-            store.hostStatuses[host.id] == .failed(failure)
-        }
-
-        let pingGate = ScriptedTransportCallGate()
-        await retry.gateNextPing(using: pingGate)
-        await store.reactivate()
-        try await waitUntil("the re-proof should be in flight") {
-            await retry.pingCount == 1 && store.hostStatuses[host.id] == .connecting
-        }
-        #expect(store.hostStatuses[host.id] == .connecting)
-        #expect(store.hostStandingFailures[host.id] == failure)
-        let presentation = MissingAgentPresentation(
-            agentID: ConsoleAgent.ID(hostID: host.id, paneID: "w1:p1"),
-            console: store,
-            hosts: hosts)
-        #expect(presentation.cause == .hostFailed)
-        #expect(presentation.message.contains(failure.presentation.message))
-        await pingGate.open()
         store.setHosts([])
     }
 

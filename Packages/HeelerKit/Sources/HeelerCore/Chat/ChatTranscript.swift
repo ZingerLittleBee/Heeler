@@ -300,8 +300,8 @@ package struct ChatToolActivity: Equatable, Codable, Sendable {
         case awaitingApproval
         case succeeded
         case failed
-        /// The user (or a permission rule) declined it.
         case declined
+        case blockedByClaude
         /// The user interrupted it.
         case interrupted
         /// It ended without completing (an expired approval, an aborted turn).
@@ -341,6 +341,7 @@ package struct ChatToolActivity: Equatable, Codable, Sendable {
     package var subagentActivity: ChatSubagentActivity?
     /// The image's absolute path on the transcript Host, never its display title.
     package var imagePath: String?
+    package var directory: String?
     package var kind: Kind
     /// The program's own tool name: `Bash`, `Edit`, `exec_command`.
     package var name: String
@@ -423,7 +424,7 @@ package struct ChatToolActivity: Equatable, Codable, Sendable {
     package var ran: Bool {
         guard cardAnswer != .stopped else { return false }
         switch status {
-        case .declined, .interrupted, .chatInstead: return false
+        case .declined, .blockedByClaude, .interrupted, .chatInstead: return false
         default: return true
         }
     }
@@ -448,7 +449,7 @@ package struct ChatToolActivity: Equatable, Codable, Sendable {
     // deliberately absent: decoding leaves them unset.
     private enum CodingKeys: String, CodingKey {
         case kind, name, title, subtitle, subtitleIsProse, status, note, diff, fileChanges, exitCode, questions, callID, output
-        case subagentActivity, imagePath
+        case subagentActivity, imagePath, directory
     }
 }
 

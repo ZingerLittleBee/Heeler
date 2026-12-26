@@ -396,32 +396,10 @@ private struct HostFileRow: View {
         }
     }
 
-    @ViewBuilder
     private var detail: some View {
         let size = entry.kind == .regular ? entry.size.map(HostFileFormat.size) : nil
         let kindNote = entry.kind == .symlink ? String(localized: "Link") : nil
         let lead = [kindNote, size].compactMap { $0 }.joined(separator: " · ")
-        if let modified = entry.modified {
-            let time = HostFileFormat.modified(modified, now: now)
-            if HostFileFormat.isRecent(modified, now: now) {
-                HStack(spacing: 4) {
-                    if !lead.isEmpty {
-                        Text(verbatim: lead + " ·")
-                            .accessibilityLabel(Text(verbatim: lead))
-                    }
-                    Circle()
-                        .fill(.green)
-                        .frame(width: 6, height: 6)
-                        .accessibilityHidden(true)
-                    Text(verbatim: time)
-                        .foregroundStyle(.green)
-                        .accessibilityLabel("Changed \(time)")
-                }
-            } else {
-                Text(verbatim: lead.isEmpty ? time : lead + " · " + time)
-            }
-        } else if !lead.isEmpty {
-            Text(verbatim: lead)
-        }
+        return HostFileRecency(lead: lead, modified: entry.modified, now: now)
     }
 }

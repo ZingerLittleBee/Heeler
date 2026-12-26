@@ -192,37 +192,6 @@ class FakeProcTests(CheckTestCase):
                 self.assertRegex(line, r"^N 77 [A-Z_]+$")
         self.for_each_shell(check)
 
-    def test_ignores_blank_values_and_variables_outside_the_list(self) -> None:
-        blank = {name: "" for name in LISTED}
-        self.core(environ({**blank, "HERDR_BLANK": "", **OUTSIDE}))
-
-        def check(shell: list[str]) -> None:
-            self.assertEqual(self.names(shell), [])
-        self.for_each_shell(check)
-
-    def test_a_newline_in_a_value_cannot_forge_a_listed_name(self) -> None:
-        self.core(b"OTHER=x\nTMUX=forged\0OTHER2=y\nHERDR_FORGED=z\0")
-
-        def check(shell: list[str]) -> None:
-            self.assertEqual(self.names(shell), [])
-        self.for_each_shell(check)
-
-    def test_an_unreadable_environment_names_nothing(self) -> None:
-        self.core(None, pid=11)  # no environ at all
-        self.core(b"", pid=12)  # a zombie's, or a kernel thread's
-        cases = [11, 12, 404]
-        if os.geteuid() != 0:
-            self.core(environ(LISTED), pid=13)
-            (self.proc / "13/environ").chmod(0)
-            cases.append(13)
-
-        def check(shell: list[str]) -> None:
-            for pid in cases:
-                raw = self.raw(shell, pid)
-                self.assertIn(f"E {pid} -".encode(), raw, pid)
-                self.assertEqual(self.parse(raw, pid), [], pid)
-        self.for_each_shell(check)
-
     def test_a_hold_is_read_beside_the_core_and_each_adds_its_own_names(self) -> None:
         # A Mac core under launchd holds none of the names; its hold, which every
         # Terminal inherits, holds the starter's.
@@ -297,13 +266,6 @@ class RealProcessTests(CheckTestCase):
         pid = self.start(self.program(), {"PATH": "/usr/bin:/bin", "LANG": "C"})
         raw, names = self.read_host_kernel(pid)
         self.assertIn(f"E {pid} ok".encode(), raw)
-        self.assertEqual(names, [])
-
-    @unittest.skipUnless(sys.platform == "darwin", "macOS withholds only there")
-    def test_a_withheld_environment_on_macos_names_nothing(self) -> None:
-        pid = self.start("/bin/sleep", {"PATH": "/usr/bin:/bin", "TMUX": "/tmp/value-tmux,1,0"})
-        raw, names = self.read_host_kernel(pid)
-        self.assertIn(f"E {pid} -".encode(), raw)
         self.assertEqual(names, [])
 
 

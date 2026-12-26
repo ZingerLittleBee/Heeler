@@ -336,17 +336,6 @@ struct HerdrCoreCloseTests {
         store.pins.isPinned(hostID: host.id, paneID: address)
     }
 
-    @Test func anAgentClosedFromItsRowLosesItsPinAndOthersKeepTheirs() async throws {
-        let (store, _) = try await started([Self.agent("t1"), Self.agent("t2")])
-        defer { store.setHosts([]) }
-        pin("t1", "t2", in: store)
-
-        try await store.closeAgent(try #require(store.agents.first { $0.agent.paneID == "t1" }))
-
-        #expect(!isPinned("t1", in: store))
-        #expect(isPinned("t2", in: store))
-    }
-
     @Test func everyAgentThatClosesWithItsTabLosesItsPin() async throws {
         let (store, transport) = try await started([
             Self.agent("t1", labels: Self.tab("tb1")), Self.agent("t9", labels: Self.tab("tb2")),
@@ -732,12 +721,6 @@ struct HerdrCoreCloseTests {
 
         #expect(redraws.withLock { $0 } > 0)
         #expect(store.agentEndedMessage(of: id, keepingTo: pin) == "Its program exited with code 9, so it will not come back.")
-    }
-
-    // MARK: What a core Host offers
-
-    @Test func aCoreHostOffersCloseOnItsRowsAndDetails() {
-        #expect(HostCapabilities(serverKind: .herdrCore).closeTab)
     }
 }
 

@@ -36,10 +36,10 @@ struct ChatImageThumbnail: View {
     }
 
     private var pictureWidth: CGFloat {
-        guard case .loaded(let image) = thumbnails?.phase(of: path), image.size.height > 0 else {
+        guard let size = thumbnails?.pictureSize(of: path), size.height > 0 else {
             return min(Self.placeholderWidth, maximumWidth)
         }
-        return min(height * image.size.width / image.size.height, maximumWidth)
+        return min(height * size.width / size.height, maximumWidth)
     }
 
     private var name: String {
@@ -115,7 +115,7 @@ struct ChatImageThumbnail: View {
     private func placeholder(@ViewBuilder _ content: () -> some View) -> some View {
         RoundedRectangle(cornerRadius: Self.cornerRadius)
             .fill(Color(uiColor: .tertiarySystemFill))
-            .frame(maxWidth: Self.placeholderWidth, maxHeight: .infinity)
+            .frame(maxWidth: fillsWidth ? Self.placeholderWidth : .infinity, maxHeight: .infinity)
             .overlay {
                 content()
                     .padding(12)

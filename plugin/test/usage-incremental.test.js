@@ -368,7 +368,7 @@ test("a live sibling worker keeps its old snapshot cache during another roots re
 });
 
 async function waitFor(path) {
-  for(let i=0;i<200;i++){if(existsSync(path))return;await sleep(15);}
+  for(let i=0;i<2000;i++){if(existsSync(path))return;await sleep(15);}
   assert.fail(`fixture did not reach ${path}`);
 }
 

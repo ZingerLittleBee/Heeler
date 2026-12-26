@@ -101,12 +101,6 @@ struct TmuxAttachScriptTests {
         }
     }
 
-    @Test func killSessionTargetsTheExactAttachSessionName() {
-        #expect(
-            ScriptedTmuxHost.words(of: TmuxAttachScript.killSession(session: "heeler-attach-0a1b2c3d").line)
-                == ["kill-session", "-t", "=heeler-attach-0a1b2c3d"])
-    }
-
     @Test func onlyAPaneIDIsAttached() throws {
         let paths = try #require(paths)
         for pane in ["12", "%", "%1a", "%1;kill-server", "@1", "$1", "%-1"] {

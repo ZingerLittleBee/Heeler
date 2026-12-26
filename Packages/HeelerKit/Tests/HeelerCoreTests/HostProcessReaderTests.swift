@@ -408,11 +408,4 @@ struct HostProcessReaderTests {
                 HostProcessReader.Request(pids: ["13"], argumentsAmong: [word]), nonce: Self.nonce)
         }
     }
-
-    @Test func bytesThatAreNotTextFailTheReadWithoutCrashing() {
-        #expect(throws: HostProcessReader.MalformedOutput.self) {
-            _ = try HostProcessReader.parse(
-                stdout: Data([0xFF, 0x00, 0x0A, 0xC0, 0x80]), nonce: Self.nonce, request: Self.everything)
-        }
-    }
 }

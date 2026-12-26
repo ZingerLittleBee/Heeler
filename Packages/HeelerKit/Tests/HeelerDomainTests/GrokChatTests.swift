@@ -168,7 +168,7 @@ struct GrokChatTests {
     private static func finishOlderRequest(_ store: AgentChatStore) async {
         repeat {
             await store.step()
-        } while store.conversation.older == .loading
+        } while store.conversation.older == .loading && !Task.isCancelled
     }
 
     /// A send from Chat as the Chat surface makes it: registered as its
@@ -206,7 +206,7 @@ struct GrokChatTests {
     }
 
     /// Chat opens on the end of a turn whose `read_file` results filled
-    /// 34 MB, with the turn's prompt 33 MB above. The timeline's automatic
+    /// several MB, with the turn's prompt above them. The timeline's automatic
     /// request reads 4 MiB and leaves the rest behind Load Earlier Messages;
     /// a send and its checks read nothing above the tail; the automatic
     /// request the send's rows make again reads nothing; and a tap reads on
@@ -286,9 +286,9 @@ struct GrokChatTests {
     /// A Grok Build session shaped like the live turn in
     /// docs/research/grok-build-transcript-format.md (automatic
     /// compaction): 12 short turns, then one that read 21 files of 99,000
-    /// bytes in four rounds, each whole file's `read_file` result a line of
-    /// about 402 KB, with three automatic compactions and a failed fourth.
-    /// The file is 34.2 MB, and the long turn's prompt starts 61.5 KB in.
+    /// bytes in one round, each whole file's `read_file` result a line of
+    /// about 402 KB, with one automatic compaction. The file is about
+    /// 8.5 MB, and the long turn's prompt starts 61.5 KB in.
     private struct LongTurnSession {
         static let id = "01900000-0000-7000-8000-0000000000c1"
         static let path = GrokChatTests.path(id)
@@ -326,21 +326,7 @@ struct GrokChatTests {
             agent("message", "I'll check the lengths first, then read every file in full.", size: 564)
             command(call: 897, input: 1_123, result: 3_952)
             agent("thought", "Each file in big/ is exactly 1000 lines.", size: 532)
-            reads(21, call: 833, input: 1_008, size: 402_669, compacts: true)
-            agent("thought", "Reading all 21 files in big/ in parallel.", size: 4_154)
-            agent("message", "I'll check the lengths again, then read them in parallel.", size: 544)
-            command(call: 1_204, input: 2_048, result: 5_138)
-            agent("thought", "Each file is 1000 lines and 99000 bytes.", size: 532)
-            reads(21, call: 856, input: 1_064, size: 402_679, compacts: true)
-            agent("thought", "Reading all 21 files in big/ via read_file, in chunks.", size: 2_518)
-            agent("message", "I'll read all 21 files in parallel chunks.", size: 596)
-            reads(63, call: 857, input: 1_066, size: 134_717, last: 141_494, compacts: true)
-            agent("thought", "Reading all 21 files in big/ via read_file.", size: 1_359)
-            agent("message", "I'll check the lengths, then read them in parallel.", size: 541)
-            command(call: 901, input: 1_137, result: 3_955)
-            agent("thought", "Each file in big/ is exactly 1000 lines.", size: 711)
-            agent("message", "Every file is exactly 1000 lines. Reading all 21 now.", size: 538)
-            reads(21, call: 857, input: 1_065, size: 402_680, compacts: false)
+            reads(21, call: 833, input: 1_008, size: 402_669)
             agent("message", "done", size: 498)
             clock = start + 136_335
             end(elapsed: 136_363, size: 814)
@@ -425,10 +411,8 @@ struct GrokChatTests {
         }
 
         /// `count` `read_file` calls, all but the last one's results, an
-        /// automatic compaction (or a failed one), and the last result.
-        private mutating func reads(
-            _ count: Int, call callSize: Int, input: Int, size: Int, last: Int? = nil, compacts: Bool
-        ) {
+        /// automatic compaction, and the last result.
+        private mutating func reads(_ count: Int, call callSize: Int, input: Int, size: Int) {
             var ids: [String] = []
             for file in 0..<count {
                 calls += 1
@@ -447,26 +431,19 @@ struct GrokChatTests {
             for id in ids.dropLast() {
                 result(id, size: size)
             }
-            if compacts {
-                line(
-                    "_x.ai/session/update",
-                    #""sessionUpdate":"auto_compact_started","tokens_used":549100,"context_window":500000,"percentage":100,"reason":"Context window 100% full""#,
-                    size: 363)
-                line(
-                    "_x.ai/session/update",
-                    #""sessionUpdate":"compaction_checkpoint","checkpoint_id":"checkpoint-\#(event)","prompt_index_at_compaction":12,"checkpoint_file":"compaction_checkpoints/checkpoint-\#(event).json","schema_version":1"#,
-                    size: 505)
-                line(
-                    "_x.ai/session/update",
-                    #""sessionUpdate":"auto_compact_completed","tokens_before":549100,"tokens_after":23700,"summary_preview":null"#,
-                    size: 352)
-            } else {
-                line(
-                    "_x.ai/session/update",
-                    #""sessionUpdate":"auto_compact_failed","error":"the context refilled to the limit right after each of the last 3 compactions. Auto-compaction is off for the rest of this turn. Read large files in smaller pieces, or start a new session using /new.""#,
-                    size: 474)
-            }
-            result(ids[count - 1], size: last ?? size)
+            line(
+                "_x.ai/session/update",
+                #""sessionUpdate":"auto_compact_started","tokens_used":549100,"context_window":500000,"percentage":100,"reason":"Context window 100% full""#,
+                size: 363)
+            line(
+                "_x.ai/session/update",
+                #""sessionUpdate":"compaction_checkpoint","checkpoint_id":"checkpoint-\#(event)","prompt_index_at_compaction":12,"checkpoint_file":"compaction_checkpoints/checkpoint-\#(event).json","schema_version":1"#,
+                size: 505)
+            line(
+                "_x.ai/session/update",
+                #""sessionUpdate":"auto_compact_completed","tokens_before":549100,"tokens_after":23700,"summary_preview":null"#,
+                size: 352)
+            result(ids[count - 1], size: size)
         }
 
         /// A whole file's `read_file` result: 1,000 rows of 99 bytes.

@@ -1135,7 +1135,7 @@ private struct Builder {
             }
         case "Write" where use.input.planContent != nil:
             if let path = use.input.filePath, let content = use.input.planContent,
-                status != .failed, status != .declined
+                status != .failed, status != .declined, status != .blockedByClaude
             {
                 planWrites[path] = content
             }
@@ -1168,6 +1168,7 @@ private struct Builder {
         var row = ChatToolActivity(
             kind: summary.kind, name: use.name, title: summary.title, subtitle: summary.subtitle, status: status,
             callID: use.id.isEmpty ? nil : use.id)
+        row.directory = record.cwd.flatMap { RemoteHostPath.isAbsolute($0) ? $0 : nil }
         let structured = answer?.record.toolResult?.result
         if let answer {
             let outcome = answer.outcome

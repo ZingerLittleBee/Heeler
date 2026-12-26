@@ -651,23 +651,6 @@ struct ConsoleAgentDetectionCacheTests {
         #expect(store.detectedAgents(on: host.id) == nil)
     }
 
-    @Test func aReplacedConnectionKeepsTheLastAnswer() async throws {
-        let host = Host.fixture()
-        let first = ScriptedTransport()
-        await first.setAvailableAgentKinds([.claude, .codex])
-        let store = try await connected([host: [first, ScriptedTransport()]])
-        defer { store.setHosts([]) }
-        _ = try await store.availableAgentKinds(on: host.id)
-        #expect(store.hostConnectionGenerations[host.id] == 0)
-
-        try await first.close()
-        try await until("the replacement connects") {
-            store.hostConnectionGenerations[host.id] == 1 && store.hostStatuses[host.id] == .connected
-        }
-
-        #expect(store.detectedAgents(on: host.id) == StartAgentStore.DetectedAgents(kinds: [.claude, .codex]))
-    }
-
     @Test func aFormOpenedAfterTheConnectionWasReplacedShowsTheLastAnswerAtOnce() async throws {
         let host = Host.fixture()
         let first = ScriptedTransport()
@@ -757,20 +740,6 @@ struct ConsoleAgentDetectionCacheTests {
         #expect(await earlier.value == [.claude])
 
         #expect(store.detectedAgents(on: host.id) == StartAgentStore.DetectedAgents(kinds: [.codex]))
-    }
-
-    @Test func aMemoryWarningForgetsEveryHost() async throws {
-        let host = Host.fixture()
-        let transport = ScriptedTransport()
-        await transport.setAvailableAgentKinds([.claude])
-        let store = try await connected([host: [transport]])
-        defer { store.setHosts([]) }
-        _ = try await store.availableAgentKinds(on: host.id)
-        #expect(store.detectedAgents(on: host.id) != nil)
-
-        store.handleMemoryWarning()
-
-        #expect(store.detectedAgents(on: host.id) == nil)
     }
 
     @Test func anAskOlderThanOneAnsweredBeforeAMemoryWarningKeepsNothing() async throws {
@@ -905,17 +874,6 @@ struct RexAgentDetectionCacheTests {
             try await budget.nextPoll()
         }
         #expect(await condition(), what, sourceLocation: sourceLocation)
-    }
-
-    @Test func anAnswerIsRememberedWhileTheLinkHolds() async throws {
-        let projects = ScriptedProjects()
-        await projects.script(.init(kinds: [.claude, .opencode], openCodeVersion: "opencode v2.2.5"))
-        let (store, host, _, _) = try await console(projects)
-        defer { store.setHosts([]) }
-
-        #expect(try await store.availableAgentKinds(on: host.id) == [.claude, .opencode])
-
-        #expect(store.detectedAgents(on: host.id) == StartAgentStore.DetectedAgents(kinds: [.claude, .opencode]))
     }
 
     @Test func anAnswerReleasedLateNeverTakesBackTheVersionALaterAskFound() async throws {

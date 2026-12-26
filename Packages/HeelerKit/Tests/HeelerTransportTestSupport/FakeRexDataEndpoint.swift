@@ -209,15 +209,15 @@ package actor FakeRexDataEndpoint {
     package var streamCount: Int { streams.count }
 
     package func waitForStreams(_ count: Int) async {
-        while streams.count < count { await waitForChange() }
+        while streams.count < count, await changed() {}
     }
 
     package func waitForHandshakes(_ count: Int) async {
-        while handshakes.count < count { await waitForChange() }
+        while handshakes.count < count, await changed() {}
     }
 
     package func waitForClientCloses(_ count: Int) async {
-        while clientCloses.count < count { await waitForChange() }
+        while clientCloses.count < count, await changed() {}
     }
 
     package func nonce(of stream: Int) -> UInt64 {
@@ -412,6 +412,15 @@ package actor FakeRexDataEndpoint {
 
     private func waitForChange() async {
         await withCheckedContinuation { waiters.append($0) }
+    }
+
+    private func changed() async -> Bool {
+        await withTaskCancellationHandler {
+            await waitForChange()
+        } onCancel: {
+            Task { await self.signalChange() }
+        }
+        return !Task.isCancelled
     }
 
     private func signalChange() {

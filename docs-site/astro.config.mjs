@@ -95,7 +95,15 @@ export default defineConfig({
       i18n: { defaultLocale: 'en', locales: { en: 'en', zh: 'zh-Hans' } },
       serialize: (item) => {
         const lastmod = lastModified(repoRoot, new URL(item.url).pathname);
-        return lastmod === undefined ? item : { ...item, lastmod };
+        const enLink = item.links?.find((link) => link.lang === 'en');
+        const links = enLink && item.links && !item.links.some((link) => link.lang === 'x-default')
+          ? [...item.links, { lang: 'x-default', url: enLink.url }]
+          : item.links;
+        return {
+          ...item,
+          ...(links === undefined ? {} : { links }),
+          ...(lastmod === undefined ? {} : { lastmod }),
+        };
       },
     }),
     {

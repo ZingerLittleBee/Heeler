@@ -4,12 +4,6 @@ import Darwin
 import Foundation
 import Synchronization
 
-#if DEBUG
-enum HandshakeFailureObservation {
-    @TaskLocal static var observer: (@Sendable (Int32) -> Void)? = nil
-}
-#endif
-
 actor SessionDriver {
     private var diagnosticStep: String {
         get { SSHDiagnosticOperation.current?.step ?? "" }
@@ -4960,9 +4954,6 @@ actor SessionDriver {
             libssh2_session_handshake(createdSession, handshakeDescriptor)
         }
         guard handshakeResult == 0 else {
-#if DEBUG
-            HandshakeFailureObservation.observer?(handshakeResult)
-#endif
             handshakeFailedInKeyExchange =
                 handshakeResult == LIBSSH2_ERROR_KEY_EXCHANGE_FAILURE
             throw mapSessionError(handshakeResult, includeHandshakeMethods: true)

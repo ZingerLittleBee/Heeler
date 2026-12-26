@@ -179,6 +179,7 @@ package struct DialogObservation: Sendable {
     package let activity: ChatAgentActivity
     /// Tool uses whose results the transcript shows.
     package let resolvedToolUseIDs: Set<String>
+    package let autoBlock: AutoBlockCountdown?
 
     package init(
         screen: ANSIScreen, program: ChatProgram, activity: ChatAgentActivity = .unknown,
@@ -186,6 +187,7 @@ package struct DialogObservation: Sendable {
     ) {
         self.screen = screen
         result = BlockedDialogParser.parse(screen, program: program)
+        autoBlock = result.dialog.flatMap { ClaudeDialogParser.autoBlock(on: screen, asking: $0) }
         self.activity = activity
         self.resolvedToolUseIDs = resolvedToolUseIDs
     }
@@ -195,6 +197,7 @@ package struct DialogObservation: Sendable {
     ) {
         self.screen = screen
         self.result = result
+        autoBlock = result.dialog.flatMap { ClaudeDialogParser.autoBlock(on: screen, asking: $0) }
         self.activity = activity
         self.resolvedToolUseIDs = resolvedToolUseIDs
     }
