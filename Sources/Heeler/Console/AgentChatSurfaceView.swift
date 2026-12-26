@@ -1424,7 +1424,7 @@ struct AgentChatSurfaceView: View {
                 hidesFromAccessibility: presentation != .timeline,
                 actions: timelineActions)
             .padding(.top, -topInset)
-            .ignoresSafeArea(.container, edges: .bottom)
+            .ignoresSafeArea(edges: .bottom)
             // Check Again's answer may fill the timeline under the held
             // placeholder; it shows when the hold eases to the answer.
             .modifier(HiddenConversation(isHidden: hidesConversation || presentationModel.checkAgain != nil))
