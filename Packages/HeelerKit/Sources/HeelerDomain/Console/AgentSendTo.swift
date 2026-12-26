@@ -16,6 +16,51 @@ package enum SendToDelivery: Equatable, Sendable {
     case typed
 }
 
+package enum SendToNoticeKind: Equatable, Sendable {
+    case sent
+    case held
+    case failed
+}
+
+package enum SendToNoticeEvent: Equatable, Sendable {
+    case sentMessage
+    case pickedTarget
+    case draftEdited
+    case incomingActivity
+}
+
+package enum SendToNoticeLifetime {
+    package enum Clearing: Equatable, Sendable {
+        case now
+        case afterDwell
+    }
+
+    package static let sentLifetime: Duration = .seconds(4)
+    package static let heldLifetime: Duration = .seconds(300)
+    package static let minimumDwell: Duration = .milliseconds(1500)
+
+    package static func lifetime(of kind: SendToNoticeKind) -> Duration? {
+        switch kind {
+        case .sent: sentLifetime
+        case .held: heldLifetime
+        case .failed: nil
+        }
+    }
+
+    package static func clearing(_ kind: SendToNoticeKind, on event: SendToNoticeEvent) -> Clearing? {
+        switch event {
+        case .sentMessage, .pickedTarget:
+            return .now
+        case .draftEdited, .incomingActivity:
+            return kind == .sent ? .afterDwell : nil
+        }
+    }
+
+    package static func remainingDwell(shownFor elapsed: Duration) -> Duration {
+        max(.zero, minimumDwell - elapsed)
+    }
+}
+
 package enum SendToError: LocalizedError, Equatable {
     case notAccepting
     case targetGone
