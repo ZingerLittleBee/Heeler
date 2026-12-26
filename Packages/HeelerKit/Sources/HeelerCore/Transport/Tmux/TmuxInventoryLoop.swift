@@ -59,7 +59,7 @@ package enum TmuxInventoryLoop {
     private static let textFields = [
         "session_name", "window_name", "pane_current_command", "pane_current_path",
         "@heeler-status", "@heeler-session", "@heeler-pipe", "@heeler-attach", "@heeler-worktree",
-        "@heeler-chat", "@heeler-agent-name",
+        "@heeler-chat", "@heeler-agent-name", "@heeler-lead",
     ]
     private static let titleField = "#{?#{==:#{pane_title},#{host}},,#{q:pane_title}}"
     fileprivate static var fixedFieldCount: Int { fixedFields.count }
@@ -723,7 +723,7 @@ package enum TmuxInventoryLoop {
                 paneIndex: paneIndex, processID: processID, command: fields[2], path: fields[3],
                 width: width, height: height, isDead: isDead, hasPipe: hasPipe,
                 status: fields[4], agentSession: fields[5], pipeMark: fields[6], attachMark: fields[7],
-                worktree: fields[8], chatPick: fields[9], title: fields[11])
+                worktree: fields[8], chatPick: fields[9], helperLead: fields[11], title: fields[12])
         }
 
         static func positiveNumber(_ field: Data.SubSequence) -> Int? {

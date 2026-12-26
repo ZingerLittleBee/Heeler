@@ -128,10 +128,14 @@ package struct ConsolePaneRowBuilder {
     package func workspaceRows(launchDirectory: (String) -> String? = { _ in nil }) -> [ConsoleWorkspace] {
         inventory.workspaces.enumerated()
             .map { order, workspace in
-                ConsoleWorkspace(
+                var row = ConsoleWorkspace(
                     id: workspace.workspaceID, label: workspace.label, order: order,
                     checkout: workspace.worktree.map(RepositoryCheckout.init),
                     launchDirectory: launchDirectory(workspace.workspaceID))
+                if let lead = workspace.tokens?[ConsoleWorkspace.leadTokenName], !lead.isEmpty {
+                    row.helperLead = .declared(lead)
+                }
+                return row
             }
             .sorted { $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending }
     }

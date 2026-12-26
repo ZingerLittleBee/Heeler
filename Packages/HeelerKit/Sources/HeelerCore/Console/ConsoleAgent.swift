@@ -53,6 +53,8 @@ package struct ConsoleAgent: Identifiable, Sendable, Equatable {
     /// A Herdr TUI Host's on Windows have no such offer.
     package var startsTerminalsInWindowsDirectories = false
     package var tabLabelIsAutomatic = false
+    package var savedHelperLead: String?
+    package var savedWorkspaceOrder: Int?
     /// Only the resolved directory from the latest PaneInfo.
     private var paneDirectory: String?
 
@@ -277,6 +279,14 @@ package struct ConsoleWorkspace: Identifiable, Hashable, Sendable {
     package let order: Int
     package let checkout: RepositoryCheckout?
     package let launchDirectory: String?
+    package var helperLead = HelperLead.listedBefore
+    package var isLeadPicked = false
+    package static let leadTokenName = "heeler_lead"
+
+    package enum HelperLead: Hashable, Sendable {
+        case listedBefore
+        case declared(String)
+    }
 
     /// The snapshot's checkout path, when the workspace reported git
     /// metadata: the one directory the Workspace itself vouches for.
@@ -336,7 +346,8 @@ package extension [ConsoleAgent] {
     /// Server's listed snapshot order so equal-status rows stay stable.
     func consoleSorted(
         serverOrder: [Host.ID: Int] = [:],
-        pinRank: (ConsoleAgent) -> Int? = { _ in nil }
+        pinRank: (ConsoleAgent) -> Int? = { _ in nil },
+        lastActivity: ((ConsoleAgent) -> Date?)? = nil
     ) -> [ConsoleAgent] {
         sorted { lhs, rhs in
             let lhsRank = pinRank(lhs)
@@ -350,6 +361,14 @@ package extension [ConsoleAgent] {
                 return false
             case (nil, nil):
                 break
+            }
+            if let lastActivity {
+                switch (lastActivity(lhs), lastActivity(rhs)) {
+                case (let left?, let right?): if left != right { return left > right }
+                case (_?, nil): return true
+                case (nil, _?): return false
+                case (nil, nil): break
+                }
             }
             let lhsBucket = lhs.agent.status.consoleSortBucket
             let rhsBucket = rhs.agent.status.consoleSortBucket

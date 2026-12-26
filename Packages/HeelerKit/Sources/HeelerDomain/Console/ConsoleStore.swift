@@ -190,9 +190,30 @@ package final class ConsoleStore {
         var result: [Host.ID: [ConsoleWorkspace]] = [:]
         result.reserveCapacity(hostStates.count)
         for (id, state) in hostStates {
-            if let workspaces = state.workspaces { result[id] = workspaces }
+            if let workspaces = state.workspaces { result[id] = applyingLeadPicks(workspaces, hostID: id) }
         }
         return result
+    }
+
+    private func applyingLeadPicks(_ workspaces: [ConsoleWorkspace], hostID: Host.ID) -> [ConsoleWorkspace] {
+        let picks = leadLinks.picks(hostID: hostID)
+        guard !picks.isEmpty else { return workspaces }
+        return workspaces.map { $0.applyingPick(picks[$0.id]) }
+    }
+
+    package func setWorkspaceLead(hostID: Host.ID, workspaceID: String, leadID: String) {
+        leadLinks.setLead(hostID: hostID, workspaceID: workspaceID, leadID: leadID)
+        leadLinksChanged()
+    }
+
+    package func clearWorkspaceLead(hostID: Host.ID, workspaceID: String) {
+        leadLinks.clearPick(hostID: hostID, workspaceID: workspaceID)
+        leadLinksChanged()
+    }
+
+    private func leadLinksChanged() {
+        withMutation(keyPath: \.workspacesByHost) { workspacesRevision &+= 1 }
+        rebuild()
     }
     @ObservationIgnored package private(set) var workspacesRevision: UInt64 = 0
 
@@ -589,7 +610,9 @@ package final class ConsoleStore {
     /// Shared with the Console list: a pin toggle must re-sort `agents` in
     /// the same turn, so the store lives here rather than only on the view.
     package let pins: PinnedAgentsStore
+    package let activity: AgentActivityStore
     package let workspacePins: PinnedWorkspacesStore
+    package let leadLinks: WorkspaceLeadLinksStore
     package let bookmarks: BookmarkedConversationStore
     package let rowLayouts: AgentRowLayoutStore
     package let composerButtons: ComposerButtonLayoutStore
@@ -754,7 +777,9 @@ package final class ConsoleStore {
         chatPrefetchRetryDelay: Duration = .seconds(5),
         prefetchesProcessBoundChats: Bool = true,
         pins: PinnedAgentsStore = PinnedAgentsStore(),
+        activity: AgentActivityStore = AgentActivityStore(),
         workspacePins: PinnedWorkspacesStore = PinnedWorkspacesStore(),
+        leadLinks: WorkspaceLeadLinksStore = WorkspaceLeadLinksStore(),
         bookmarks: BookmarkedConversationStore = BookmarkedConversationStore(),
         rowLayouts: AgentRowLayoutStore = AgentRowLayoutStore(),
         composerButtons: ComposerButtonLayoutStore = ComposerButtonLayoutStore(),
@@ -840,7 +865,9 @@ package final class ConsoleStore {
         self.chatPrefetchRetryDelay = chatPrefetchRetryDelay
         self.prefetchesProcessBoundChats = prefetchesProcessBoundChats
         self.pins = pins
+        self.activity = activity
         self.workspacePins = workspacePins
+        self.leadLinks = leadLinks
         self.bookmarks = bookmarks
         self.rowLayouts = rowLayouts
         self.composerButtons = composerButtons
@@ -869,6 +896,7 @@ package final class ConsoleStore {
             guard let self, let host = hostStates[hostID]?.projection.host else { return }
             cachedChats.record(sidebarSnapshot: snapshot, on: host)
         }
+        activity.onChange = { [weak self] in self?.rebuildAgentOrder(deferListPublicationIfScrolling: true) }
         gitHub.access = self
     }
 
@@ -1007,6 +1035,7 @@ package final class ConsoleStore {
     package func forgetRemovedHost(_ hostID: Host.ID) async {
         followRecords.removeHost(hostID)
         workspacePins.removePins(hostID: hostID)
+        leadLinks.removeLinks(hostID: hostID)
         let previous = chatCacheRetention
         let task = Task { [chatCache, hostFileCache] in
             await previous?.value
@@ -1618,7 +1647,7 @@ package final class ConsoleStore {
 
     package func workspaces(for hostID: Host.ID) -> [ConsoleWorkspace] {
         access(keyPath: \.workspacesByHost)
-        return hostStates[hostID]?.workspaces ?? []
+        return applyingLeadPicks(hostStates[hostID]?.workspaces ?? [], hostID: hostID)
     }
 
     package func movableWorkspaces(for hostID: Host.ID) -> [ConsoleWorkspace] {
@@ -2059,6 +2088,8 @@ package final class ConsoleStore {
             guard let self else { throw TransportError.cancelled }
             return try await self.promptAgent(params, on: hostID)
         }
+        let agentID = agent.id
+        composer.onDelivered = { [weak self] in self?.activity.noteInput(to: agentID) }
         composer.offersStopWhileBlocked = catalog.first(where: { $0.id == hostID })?.serverKind == .tmux
         composer.isConnectionAvailable = isHostReadyForInput(hostID)
         composer.isConnectionRecovering = connectionRecoveryTitle(for: hostID) != nil
@@ -2511,6 +2542,8 @@ package final class ConsoleStore {
             self?.touchChatStore(agent.id)
             self?.preemptBackgroundPrefetchForVisibleChat(agent.id)
         }
+        let activityID = agent.id
+        source.onTranscriptAdvanced = { [weak self] in self?.activity.noteTranscriptOutput(of: activityID) }
         source.onWillPerformVisibleRead = { [weak self] in
             self?.preemptBackgroundPrefetchForVisibleChat(agent.id)
         }
@@ -5495,7 +5528,15 @@ package final class ConsoleStore {
             pins.pinRank(hostID: agent.hostID, paneID: agent.agent.paneID)
                 .map { (agent.id, $0) }
         })
-        let nextAgents = unsorted.consoleSorted(serverOrder: serverOrder) { pinRanks[$0.id] }
+        let rawAgents = hostStates.values.map(\.projection)
+            .filter { hostStatuses[$0.host.id] == .connected && !hostsAwaitingSnapshot.contains($0.host.id) }
+            .flatMap { $0.agentsByPane.values }
+        activity.observeStatuses(of: rawAgents)
+        let byActivity = activity.ordersByActivity
+        let nextAgents = unsorted.consoleSorted(
+            serverOrder: serverOrder,
+            pinRank: { pinRanks[$0.id] },
+            lastActivity: byActivity ? { [activity] in activity.stamp(for: $0.id) } : nil)
         if agents != nextAgents { agents = nextAgents }
         let listed = Set(unsorted.map(\.id))
         if listedAgentIDs != listed { listedAgentIDs = listed }
@@ -5650,7 +5691,17 @@ package final class ConsoleStore {
             {
                 recoveryGraceTasks.removeValue(forKey: hostID)?.cancel()
                 recoveryGraceExpiredHosts.remove(hostID)
-                if let rows = liveByHost[hostID], !rows.isEmpty {
+                if var rows = liveByHost[hostID], !rows.isEmpty {
+                    let workspaces = (workspacesByHost[hostID] ?? []).sorted { $0.order < $1.order }
+                    let leads = WorkspaceHelperGrouping.leads(in: workspaces)
+                    let orders = Dictionary(
+                        workspaces.map { ($0.id, $0.order) }, uniquingKeysWith: { first, _ in first })
+                    if !workspaces.isEmpty {
+                        for index in rows.indices {
+                            rows[index].savedHelperLead = leads[rows[index].agent.workspaceID]
+                            rows[index].savedWorkspaceOrder = orders[rows[index].agent.workspaceID]
+                        }
+                    }
                     retainedLiveAgentsByHost[hostID] = rows
                 } else {
                     retainedLiveAgentsByHost.removeValue(forKey: hostID)
@@ -5839,6 +5890,7 @@ package final class ConsoleStore {
             nextOfflineSavedIDs = []
         } else {
             let serverOrder = catalogServerOrder()
+            let byActivity = activity.ordersByActivity
             let anchoredUnsorted = agents + inGraceAgents + recoveringSavedPairs.map(\.agent)
             let anchored = Self.sortConsoleAgents(
                 anchoredUnsorted,
@@ -5846,7 +5898,8 @@ package final class ConsoleStore {
                 sortBucket: { agent in
                     if agent.agent.status != .unknown { return agent.agent.status.consoleSortBucket }
                     return savedSortBuckets[agent.id] ?? agent.agent.status.consoleSortBucket
-                }
+                },
+                lastActivity: byActivity ? { [activity] in activity.stamp(for: $0.id) } : nil
             ) { [pins] in
                 pins.pinRank(hostID: $0.id.hostID, paneID: $0.id.paneID)
             }
@@ -5855,7 +5908,8 @@ package final class ConsoleStore {
                 serverOrder: serverOrder,
                 sortBucket: { agent in
                     savedSortBuckets[agent.id] ?? agent.agent.status.consoleSortBucket
-                }
+                },
+                lastActivity: byActivity ? { [activity] in activity.stamp(for: $0.id) } : nil
             ) { [pins] in
                 pins.pinRank(hostID: $0.id.hostID, paneID: $0.id.paneID)
             }
@@ -5885,10 +5939,22 @@ package final class ConsoleStore {
         }
     }
 
+    private static func isMoreRecent(
+        _ lhs: ConsoleAgent, _ rhs: ConsoleAgent, _ lastActivity: (ConsoleAgent) -> Date?
+    ) -> Bool? {
+        switch (lastActivity(lhs), lastActivity(rhs)) {
+        case (let left?, let right?): left == right ? nil : left > right
+        case (_?, nil): true
+        case (nil, _?): false
+        case (nil, nil): nil
+        }
+    }
+
     private static func sortConsoleAgents(
         _ list: [ConsoleAgent],
         serverOrder: [Host.ID: Int],
         sortBucket: (ConsoleAgent) -> Int,
+        lastActivity: ((ConsoleAgent) -> Date?)? = nil,
         pinRank: (ConsoleAgent) -> Int?
     ) -> [ConsoleAgent] {
         list.sorted { lhs, rhs in
@@ -5904,6 +5970,7 @@ package final class ConsoleStore {
             case (nil, nil):
                 break
             }
+            if let lastActivity, let newer = Self.isMoreRecent(lhs, rhs, lastActivity) { return newer }
             let lhsBucket = sortBucket(lhs)
             let rhsBucket = sortBucket(rhs)
             if lhsBucket != rhsBucket { return lhsBucket < rhsBucket }
@@ -6539,7 +6606,7 @@ package final class ConsoleStore {
                 return row
             }
             cachedChats.observe(
-                observed, workspaces: projection.workspaces, conversationTitles: conversationTitles,
+                observed, workspaces: applyingLeadPicks(projection.workspaces, hostID: host.id), conversationTitles: conversationTitles,
                 coreScope: projection.chatCacheScope,
                 awaitingPaneIDs: projection.panesAwaitingForeground,
                 preservingWorkspaceStructure: projection.isAwaitingCheckouts,

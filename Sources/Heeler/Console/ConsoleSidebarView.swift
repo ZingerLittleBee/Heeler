@@ -969,6 +969,13 @@ extension ConsoleView {
                         Label(mode.title, systemImage: mode.systemImage).tag(mode)
                     }
                 }
+                Section {
+                    Picker("Sort", selection: agentSortBinding) {
+                        ForEach(ConsoleAgentSort.allCases) { @Sendable sort in
+                            Label(sort.title, systemImage: sort.systemImage).tag(sort)
+                        }
+                    }
+                }
                 if foldsListFilters, offersFilters(for: tab) {
                     Section {
                         Button("Filter Agents", systemImage: "line.3.horizontal.decrease.circle") {
@@ -1114,6 +1121,12 @@ extension ConsoleView {
         .menuStyle(.button)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
+    }
+
+    var agentSortBinding: Binding<ConsoleAgentSort> {
+        Binding(
+            get: { deps.console.activity.sort },
+            set: { deps.console.activity.select($0) })
     }
 
     var terminalPresentationBinding: Binding<TerminalListPresentationMode> {

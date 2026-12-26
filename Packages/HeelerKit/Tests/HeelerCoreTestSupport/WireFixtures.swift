@@ -37,11 +37,13 @@ package extension WorkspaceInfo {
         label: String,
         repoName: String? = nil,
         checkoutPath: String? = nil,
-        isLinkedWorktree: Bool = false
+        isLinkedWorktree: Bool = false,
+        tokens: [String: String]? = nil
     ) -> WorkspaceInfo {
         WorkspaceInfo(
             activeTabID: "\(workspaceID):t1", agentStatus: .unknown, focused: false,
             label: label, number: 1, paneCount: 1, tabCount: 1, workspaceID: workspaceID,
+            tokens: tokens,
             worktree: repoName.map { name in
                 WorkspaceWorktreeInfo(
                     checkoutPath: checkoutPath ?? "/work/\(name)",

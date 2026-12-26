@@ -550,7 +550,13 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
                 let status = statuses[pane.paneID] ?? .unknown
                 return HerdrCoreStatusExplanation(pane: pane, agentStatus: status).map { (pane.paneID, $0) }
             })
-        workspaces = builder.workspaceRows()
+        let declaredLeads = Dictionary(
+            organization.panes.map { ($0.sessionID, $0.helperLead) }, uniquingKeysWith: { first, _ in first })
+        workspaces = builder.workspaceRows().map { workspace in
+            var workspace = workspace
+            workspace.helperLead = .declared(declaredLeads[workspace.id] ?? "")
+            return workspace
+        }
         let signature = TerminalReconcileSignature(
             core: inventoryCore,
             shells: Set(rows.values.lazy.filter { !$0.isAgent }.map {
