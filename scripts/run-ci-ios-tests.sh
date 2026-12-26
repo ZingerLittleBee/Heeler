@@ -405,7 +405,7 @@ run_xcodebuild() {
 swift_build_options=(
     --disable-index-store
     -debug-info-format none
-    -Xswiftc -driver-batch-count -Xswiftc "$(sysctl -n hw.ncpu)"
+    -Xswiftc -driver-batch-count -Xswiftc "$((2 * $(sysctl -n hw.ncpu)))"
 )
 
 run_swift_test() {
