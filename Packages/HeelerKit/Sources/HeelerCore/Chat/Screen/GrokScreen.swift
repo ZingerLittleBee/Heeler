@@ -576,7 +576,10 @@ package struct GrokScreen: Sendable {
     /// The row without the scrollbar Grok draws at the right edge of the
     /// scrollback and of a card's long list, trimmed.
     package static func withoutScrollbar(_ text: String) -> String {
-        guard let range = text.range(of: #"\s*[█▐▌]+\s*$"#, options: .regularExpression) else { return text }
-        return String(text[..<range.lowerBound]).trimmingCharacters(in: .whitespaces)
+        let drawn = text.reversed().drop { $0.isWhitespace }
+        let content = drawn.drop { "█▐▌".contains($0) }
+        guard content.startIndex != drawn.startIndex else { return text }
+        let end = content.drop { $0.isWhitespace }.startIndex.base
+        return String(text[..<end]).trimmingCharacters(in: .whitespaces)
     }
 }
