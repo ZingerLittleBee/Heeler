@@ -433,7 +433,7 @@ the version under test.
    `\\.\pipe\herdr-core-<user>-<session>.sock`.
 3. The Console lists the core's Terminals and Agents, each in a card named for
    its directory. Rename and Worktrees are not offered; Chat is available for
-   Claude Code, Grok Build, Pi, and Oh My Pi (step 24). An Agent with a
+   Claude Code, Codex, Grok Build, Pi, Oh My Pi, and OpenCode (step 24). An Agent with a
    directory offers neither Changes nor Skills, under More, in the header or on
    its status line.
 4. Open an Agent. Direct Input types into it and its output follows.

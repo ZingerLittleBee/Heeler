@@ -71,6 +71,7 @@ Pi and Oh My Pi tell Chat which conversation they are in through Heeler's extens
 <summary>Extension behavior, troubleshooting, and removal</summary>
 
 - **Still Can't Tell the Conversation:** If Chat says the Agent has not loaded the extension, the Agent was started before you added it or with `--no-extensions` (on Tmux, starting Pi via `npx` also skips the extension). Restart the Agent with extensions enabled.
+- **Pi stays Unknown on native Windows Herdr Core:** An extension that an earlier Heeler version added does not turn on Pi's status there. Delete `heeler-session.js` from the extension folder, restart the Agent, and add the extension again.
 - **What `heeler-session.js` does:** Under Herdr Core, Tmux, and Rex, it keeps one small file per running Agent in a sibling `heeler-session` folder naming the active conversation and removes it on exit. Outside those backends it skips session reporting while keeping its question, form, and model-switch bridges loaded.
 - **Remove the extension:** Delete `heeler-session.js` from the extension folder and the `heeler-session` folder beside it (or remove Host Helper if it installed them).
 

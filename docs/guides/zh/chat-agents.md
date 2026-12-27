@@ -72,6 +72,7 @@ Pi 和 Oh My Pi 通过放在其扩展目录（例如 `~/.pi/agent/extensions`）
 <summary>扩展行为、排查与移除</summary>
 
 - **仍然显示 Can't Tell the Conversation：** 如果提示 Agent 未加载扩展，说明它是在安装扩展前启动的，或启动时带了 `--no-extensions`（在 Tmux 中通过 `npx` 启动 Pi 也不会加载扩展）。请启用扩展后重启 Agent。
+- **原生 Windows Herdr Core 上 Pi 一直显示 Unknown：** 由较早版本的 Heeler 添加的扩展不会在那里开启 Pi 的状态上报。请删除扩展目录中的 `heeler-session.js`，重启 Agent，然后重新添加扩展。
 - **`heeler-session.js` 的作用：** 在 Herdr Core、Tmux 和 Rex 中，它会在扩展目录旁边的 `heeler-session` 目录里为每个运行中的 Agent 维护一个小文件以标明当前对话，退出时自动清理。在其他后端运行时，它会跳过会话上报，仅保留提问、表单和模型切换桥接。
 - **移除扩展：** 删除扩展目录中的 `heeler-session.js` 及其旁边的 `heeler-session` 目录（若由 Host Helper 安装，也可直接移除 Host Helper）。
 
