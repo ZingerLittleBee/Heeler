@@ -531,21 +531,28 @@ struct ConsoleRepositoryHostText: View {
         HStack(spacing: 0) {
             Text(verbatim: name)
                 .foregroundStyle(.secondary)
-            switch link {
-            case .online:
-                EmptyView()
-            case .connecting:
-                Text(verbatim: " · ").foregroundStyle(.secondary)
-                Text("Connecting…").foregroundStyle(.secondary).layoutPriority(1)
-            case .offline:
-                Text(verbatim: " · ").foregroundStyle(.secondary)
-                Text("Offline")
-                    .foregroundStyle(Color(uiColor: AgentStatus.blocked.inkUIColor))
-                    .layoutPriority(1)
-            }
+            ConsoleRepositoryLinkText(link: link)
+                .layoutPriority(1)
         }
         .lineLimit(1)
         .accessibilityElement(children: .combine)
+    }
+}
+
+struct ConsoleRepositoryLinkText: View {
+    let link: ConsoleWorkspaceEntry.Link
+
+    var body: some View {
+        if link != .online {
+            HStack(spacing: 0) {
+                Text(verbatim: " · ").foregroundStyle(.secondary)
+                if link == .offline {
+                    Text("Offline").foregroundStyle(Color(uiColor: AgentStatus.blocked.inkUIColor))
+                } else {
+                    Text("Connecting…").foregroundStyle(.secondary)
+                }
+            }
+        }
     }
 }
 

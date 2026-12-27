@@ -148,13 +148,16 @@ struct ConsoleRailLayout: Equatable {
     struct Heading: Identifiable, Equatable {
         let id: Host.ID
         let name: String
+        let icon: HostIcon
         let link: ConsoleWorkspaceEntry.Link
+        let isNamed: Bool
         let spot: Spot
     }
 
     static let width: CGFloat = 72
     static let pitch: CGFloat = 64
     static let dividerHeight: CGFloat = 11
+    static let nameHeight: CGFloat = 24
     static let headingHeight: CGFloat = 36
 
     private(set) var cells: [Cell] = []
@@ -170,12 +173,15 @@ struct ConsoleRailLayout: Equatable {
             y += Self.pitch
         }
         add(.all, .all)
+        let isNamed = browser.machines.count > 1
+        let closedHeight = isNamed ? Self.nameHeight : Self.dividerHeight
         for machine in browser.machines {
             headings.append(
                 Heading(
-                    id: machine.id, name: machine.name, link: machine.link, spot: Spot(closed: y, rise: rise)))
-            y += Self.dividerHeight
-            rise += Self.headingHeight - Self.dividerHeight
+                    id: machine.id, name: machine.name, icon: machine.icon, link: machine.link,
+                    isNamed: isNamed, spot: Spot(closed: y, rise: rise)))
+            y += closedHeight
+            rise += Self.headingHeight - closedHeight
             for folder in machine.folders {
                 let top = y
                 y += 2
@@ -333,21 +339,81 @@ private struct ConsoleRailHeading: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            Capsule()
-                .fill(Color(uiColor: .separator))
-                .frame(width: 28, height: 1)
-                .offset(x: (ConsoleRailLayout.width - 28) / 2, y: 5)
-                .opacity(1 - expansion.ramp(0, 0.3))
-            ConsoleRepositoryHostText(name: heading.name, link: heading.link)
-                .font(.footnote.weight(.semibold))
+            if !heading.isNamed {
+                Capsule()
+                    .fill(Color(uiColor: .separator))
+                    .frame(width: 28, height: 1)
+                    .offset(x: (ConsoleRailLayout.width - 28) / 2, y: 5)
+                    .opacity(1 - expansion.ramp(0, 0.3))
+            }
+            ConsoleRailHostLabel(
+                heading: heading, progress: expansion.progress, openWidth: expansion.openWidth - 32)
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .frame(
-                    width: expansion.openWidth - 32, height: ConsoleRailLayout.headingHeight - 8,
-                    alignment: .bottomLeading)
-                .offset(x: 16)
-                .opacity(expansion.ramp(0.4, 0.9))
         }
+        .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+private struct ConsoleRailHostLabel: View, @MainActor Animatable {
+    let heading: ConsoleRailLayout.Heading
+    var progress: CGFloat
+    let openWidth: CGFloat
+
+    @ScaledMetric(relativeTo: .footnote) private var openSize: CGFloat = 13
+    private nonisolated static let closedSize: CGFloat = 9
+    private nonisolated static let closedWidth: CGFloat = ConsoleRailLayout.width - 5
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    var body: some View {
+        let size = between(Self.closedSize, openSize)
+        let isOnline = heading.link == .online
+        HStack(spacing: size / 3) {
+            ZStack {
+                Image(systemName: heading.icon.symbolName).opacity(heading.link == .offline ? ramp(0.3, 0.5) : 1)
+                if heading.link == .offline {
+                    Image(systemName: "wifi.slash").opacity(1 - ramp(0.3, 0.5))
+                }
+            }
+            .font(.system(size: size * 0.94, weight: .semibold))
+            .frame(width: between(10, openSize * 1.3))
+            Text(verbatim: heading.name)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .minimumScaleFactor(0.88)
+                .allowsTightening(true)
+                .overlay(alignment: .trailing) {
+                    ConsoleRepositoryLinkText(link: heading.link)
+                        .fixedSize()
+                        .alignmentGuide(.trailing) { $0[.leading] }
+                        .opacity(ramp(0.5, 0.9))
+                }
+        }
+        .font(.system(size: size, weight: .semibold))
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: between(Self.closedWidth, openWidth - (isOnline ? 0 : openSize * 7)))
+        .fixedSize()
+        .opacity(heading.isNamed ? 1 : ramp(0.4, 0.9))
+        .visualEffect { [progress, openSize] content, proxy in
+            let closedWidth = min(proxy.size.width * Self.closedSize / size, Self.closedWidth)
+            let closed = CGPoint(x: (ConsoleRailLayout.width - closedWidth) / 2, y: 15)
+            let open = CGPoint(x: 16, y: ConsoleRailLayout.headingHeight - 8 - openSize * 0.6)
+            return content.offset(
+                x: closed.x + (open.x - closed.x) * progress,
+                y: closed.y + (open.y - closed.y) * progress - proxy.size.height / 2)
+        }
+    }
+
+    private func between(_ closed: CGFloat, _ open: CGFloat) -> CGFloat {
+        closed + (open - closed) * progress
+    }
+
+    private func ramp(_ start: CGFloat, _ end: CGFloat) -> CGFloat {
+        min(max((progress - start) / (end - start), 0), 1)
     }
 }
 
