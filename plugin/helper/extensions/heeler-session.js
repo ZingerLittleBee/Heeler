@@ -161,8 +161,75 @@ export function answerStem(toolCallId) {
   return String(toolCallId).replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 120);
 }
 
+const MARKER_VERSION = 1;
+const MARKER_LIMITS = { text: 2000, label: 300, description: 1000, questions: 12, options: 24, bytes: 32 * 1024, html: 64 * 1024 };
+const markerFolders = new Set();
+let exitHooked = false;
+
+const clip = (value, limit) => (typeof value === "string" ? value.slice(0, limit) : "");
+
+export function markerFor(prompt, toolCallId, pid = process.pid) {
+  const marker = { v: MARKER_VERSION, pid, toolCallId: String(toolCallId), kind: "question" };
+  const source = prompt?.questions;
+  if (!Array.isArray(source) || source.length === 0) return marker;
+  if (source.length > MARKER_LIMITS.questions) return { ...marker, tooLarge: true };
+  const questions = [];
+  for (const entry of source) {
+    const options = Array.isArray(entry?.options) ? entry.options : [];
+    if (options.length > MARKER_LIMITS.options) return { ...marker, tooLarge: true };
+    questions.push({
+      header: clip(entry?.header, MARKER_LIMITS.label),
+      question: clip(entry?.question, MARKER_LIMITS.text),
+      multiSelect: entry?.multiSelect === true,
+      options: options.map((option) => ({
+        label: clip(option?.label, MARKER_LIMITS.label),
+        description: clip(option?.description, MARKER_LIMITS.description),
+        hasPreview: option?.hasPreview === true,
+      })),
+    });
+  }
+  const sized = { ...marker, questions };
+  return Buffer.byteLength(JSON.stringify(sized)) > MARKER_LIMITS.bytes ? { ...marker, tooLarge: true } : sized;
+}
+
+export function formMarkerFor(html, toolCallId, pid = process.pid) {
+  const marker = { v: MARKER_VERSION, pid, toolCallId: String(toolCallId), kind: "form" };
+  return typeof html === "string" && html.length <= MARKER_LIMITS.html ? { ...marker, html } : { ...marker, tooLarge: true };
+}
+
+export function writeMarker(folder, stem, marker) {
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const path = join(folder, `${stem}.open`);
+  writeFileSync(`${path}.tmp`, JSON.stringify(marker), { mode: 0o600 });
+  renameSync(`${path}.tmp`, path);
+  markerFolders.add(folder);
+  if (exitHooked) return;
+  exitHooked = true;
+  process.once("exit", () => {
+    for (const known of markerFolders) removeOwnMarkers(known);
+  });
+}
+
+export function removeOwnMarkers(folder, pid = process.pid) {
+  try {
+    for (const name of readdirSync(folder)) {
+      if (!name.endsWith(".open")) continue;
+      try {
+        const marker = JSON.parse(readFileSync(join(folder, name), "utf8"));
+        if (marker?.pid === pid) rmSync(join(folder, name), { force: true });
+      } catch {
+      }
+    }
+  } catch {
+  }
+}
+
 export function bridgeQuestionAnswers(program, folder = answersFolder()) {
   try {
+    try {
+      mkdirSync(folder, { recursive: true, mode: 0o700 });
+    } catch {
+    }
     const events = program?.events;
     if (typeof events?.on !== "function" || typeof events?.emit !== "function") return;
     const openQuestionnaires = new Map();
@@ -243,7 +310,7 @@ export function bridgeQuestionAnswers(program, folder = answersFolder()) {
           }
         }
         for (const name of [`${stem}.json`, `${stem}.result.json`]) rmSync(join(folder, name), { force: true });
-        await writeFile(join(folder, `${stem}.open`), JSON.stringify({ toolCallId, pid: process.pid }), { mode: 0o600 });
+        writeMarker(folder, stem, markerFor(prompt, toolCallId));
         const opened = Date.now();
         clearInterval(openQuestionnaires.get(stem)?.timer);
         const timer = setInterval(() => {

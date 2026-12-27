@@ -173,7 +173,11 @@ package enum PiQuestionAnswer {
     package static func waitingScript(callID: String) -> Data {
         let script = """
             d="${HEELER_PI_ANSWERS_DIR:-$HOME/.heeler/pi-answers}"
-            [ -e "$d/\(stem(for: callID)).open" ] && echo HEELER_PI_OPEN || echo HEELER_PI_ABSENT
+            f="$d/\(stem(for: callID)).open"
+            [ -e "$f" ] || { echo HEELER_PI_ABSENT; exit 0; }
+            \(PiRequest.readPid)
+            if [ -n "$p" ] && ! kill -0 "$p" 2>/dev/null; then echo HEELER_PI_ABSENT; exit 0; fi
+            echo HEELER_PI_OPEN
 
             """
         return Data(script.utf8)
@@ -197,7 +201,10 @@ package enum PiQuestionAnswer {
         let script = """
             d="${HEELER_PI_ANSWERS_DIR:-$HOME/.heeler/pi-answers}"
             s='\(stem(for: callID))'
-            [ -e "$d/$s.open" ] || { echo HEELER_PI_ABSENT; exit 0; }
+            f="$d/$s.open"
+            [ -e "$f" ] || { echo HEELER_PI_ABSENT; exit 0; }
+            \(PiRequest.readPid)
+            if [ -n "$p" ] && ! kill -0 "$p" 2>/dev/null; then echo HEELER_PI_ABSENT; exit 0; fi
             rm -f "$d/$s.result.json"
             printf '%s' '\(json)' > "$d/$s.tmp" && mv "$d/$s.tmp" "$d/$s.json" || { echo HEELER_PI_ABSENT; exit 0; }
             i=0

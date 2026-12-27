@@ -1,12 +1,13 @@
 import { after, beforeEach, suite, test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const EXTENSION = fileURLToPath(new URL("../helper/extensions/heeler-session.js", import.meta.url));
-const { default: heelerSession, answerStem, answersFolder, bridgeQuestionAnswers } = await import(pathToFileURL(EXTENSION).href);
+const { default: heelerSession, answerStem, answersFolder, bridgeQuestionAnswers, removeOwnMarkers } = await import(pathToFileURL(EXTENSION).href);
 
 const root = mkdtempSync(join(tmpdir(), "heeler-pi-answers-"));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -158,9 +159,10 @@ suite("answers for Pi's question add-on", () => {
     assert.equal(existsSync(old), false);
   });
 
-  test("every session listens for questions, whatever terminal it runs in", async () => {
+  test("every session listens for questions, whatever terminal it runs in, and makes the folder", async () => {
     const saved = { ...process.env };
     for (const name of ["HC_TERMINAL_ID", "TMUX", "TMUX_PANE", "REX_SESSION"]) delete process.env[name];
+    process.env.HEELER_PI_ANSWERS_DIR = folder;
     const names = [];
     try {
       await heelerSession({ events: { on: (name) => names.push(name), emit() {} }, on() {} });
@@ -169,5 +171,91 @@ suite("answers for Pi's question add-on", () => {
       Object.assign(process.env, saved);
     }
     assert.equal(names.includes("rpiv:ask-user:prompt"), true);
+    assert.equal(existsSync(folder), true);
+  });
+
+  test("the marker carries the version, the process id first, the call id and the questions as given", async () => {
+    const { program, events } = fakePi();
+    bridgeQuestionAnswers(program, folder);
+    const questions = [
+      { header: "Pick", question: "Which?", multiSelect: false, options: [{ label: "A", description: "first", hasPreview: false }, { label: "B", description: "", hasPreview: false }] },
+      { header: "Many", question: "Which ones?", multiSelect: true, options: [{ label: "X", description: "", hasPreview: false }] },
+    ];
+    events.emit("rpiv:ask-user:prompt", { toolCallId: "call-9", questions });
+    await until(() => existsSync(join(folder, "call-9.open")), "open marker");
+    const text = readFileSync(join(folder, "call-9.open"), "utf8");
+    assert.equal(text.startsWith(`{"v":1,"pid":${process.pid},`), true);
+    assert.deepEqual(JSON.parse(text), { v: 1, pid: process.pid, toolCallId: "call-9", kind: "question", questions });
+    assert.equal(existsSync(join(folder, "call-9.open.tmp")), false);
+  });
+
+  test("an option with a preview keeps the flag and never the preview text", async () => {
+    const { program, events } = fakePi();
+    bridgeQuestionAnswers(program, folder);
+    const options = [{ label: "A", description: "", hasPreview: true, preview: "PREVIEW-BODY", markdown: "MD-BODY" }];
+    events.emit("rpiv:ask-user:prompt", { toolCallId: "call-10", questions: [{ header: "", question: "Q", multiSelect: false, options }] });
+    await until(() => existsSync(join(folder, "call-10.open")), "open marker");
+    const text = readFileSync(join(folder, "call-10.open"), "utf8");
+    assert.equal(JSON.parse(text).questions[0].options[0].hasPreview, true);
+    assert.equal(text.includes("PREVIEW-BODY") || text.includes("MD-BODY"), false);
+  });
+
+  test("long text is clipped and a payload past the limits is marked too large with no questions", async () => {
+    const { program, events } = fakePi();
+    bridgeQuestionAnswers(program, folder);
+    const one = (question, options = [{ label: "A", description: "d", hasPreview: false }]) => ({ header: "H", question, multiSelect: false, options });
+    events.emit("rpiv:ask-user:prompt", { toolCallId: "long", questions: [one("q".repeat(5000), [{ label: "l".repeat(900), description: "d".repeat(3000), hasPreview: false }])] });
+    events.emit("rpiv:ask-user:prompt", { toolCallId: "many-questions", questions: Array.from({ length: 13 }, () => one("Q")) });
+    events.emit("rpiv:ask-user:prompt", { toolCallId: "many-options", questions: [one("Q", Array.from({ length: 25 }, () => ({ label: "o", description: "", hasPreview: false })))] });
+    const wide = Array.from({ length: 24 }, () => ({ label: "o".repeat(300), description: "d".repeat(1000), hasPreview: false }));
+    events.emit("rpiv:ask-user:prompt", { toolCallId: "wide", questions: Array.from({ length: 12 }, () => one("Q".repeat(2000), wide)) });
+    for (const id of ["long", "many-questions", "many-options", "wide"]) await until(() => existsSync(join(folder, `${id}.open`)), id);
+    const read = (id) => JSON.parse(readFileSync(join(folder, `${id}.open`), "utf8"));
+    const clipped = read("long").questions[0];
+    assert.equal(clipped.question.length, 2000);
+    assert.equal(clipped.options[0].label.length, 300);
+    assert.equal(clipped.options[0].description.length, 1000);
+    for (const id of ["many-questions", "many-options", "wide"]) {
+      assert.deepEqual(read(id), { v: 1, pid: process.pid, toolCallId: id, kind: "question", tooLarge: true });
+    }
+  });
+
+  test("a prompt with no questions still writes a versioned marker, as an older add-on sends it", async () => {
+    const { program, events } = fakePi();
+    bridgeQuestionAnswers(program, folder);
+    events.emit("rpiv:ask-user:prompt", { toolCallId: "old-1", questions: [] });
+    events.emit("rpiv:ask-user:prompt", { toolCallId: "old-2" });
+    for (const id of ["old-1", "old-2"]) {
+      await until(() => existsSync(join(folder, `${id}.open`)), id);
+      assert.deepEqual(JSON.parse(readFileSync(join(folder, `${id}.open`), "utf8")), { v: 1, pid: process.pid, toolCallId: id, kind: "question" });
+    }
+  });
+
+  test("a process that exits normally takes its markers with it", () => {
+    const script = `
+      import { bridgeQuestionAnswers } from ${JSON.stringify(pathToFileURL(EXTENSION).href)};
+      const handlers = new Map();
+      const events = { on: (name, handler) => handlers.set(name, handler), emit() {} };
+      bridgeQuestionAnswers({ events }, ${JSON.stringify(folder)});
+      await handlers.get("rpiv:ask-user:prompt")({ toolCallId: "exit-1", questions: [] });
+      console.log(process.pid);
+    `;
+    const run = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8" });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(existsSync(folder), true);
+    assert.equal(existsSync(join(folder, "exit-1.open")), false);
+  });
+
+  test("removeOwnMarkers removes this process's markers and leaves another process's", () => {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "mine.open"), JSON.stringify({ v: 1, pid: process.pid, toolCallId: "mine" }));
+    writeFileSync(join(folder, "old-style.open"), JSON.stringify({ toolCallId: "old-style", pid: process.pid }));
+    writeFileSync(join(folder, "theirs.open"), JSON.stringify({ v: 1, pid: process.pid + 1, toolCallId: "theirs" }));
+    writeFileSync(join(folder, "mine.json"), "{}");
+    removeOwnMarkers(folder);
+    assert.equal(existsSync(join(folder, "mine.open")), false);
+    assert.equal(existsSync(join(folder, "old-style.open")), false);
+    assert.equal(existsSync(join(folder, "theirs.open")), true);
+    assert.equal(existsSync(join(folder, "mine.json")), true);
   });
 });

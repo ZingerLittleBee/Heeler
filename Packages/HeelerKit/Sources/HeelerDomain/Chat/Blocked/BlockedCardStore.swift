@@ -970,12 +970,14 @@ package final class BlockedCardStore {
             keptDraft = nil
             unsentAnswers?.forgetAnswers(to: shown.dialog.fingerprint.value)
             piCallsWithoutCard.insert(callID)
+            answeredRequests.insert(PiQuestionAnswer.stem(for: callID))
             await io.recordAnswer?(.answer)
             clear()
         case .refused(_, let reason):
             finish(notice: reason ?? String(localized: "Pi's question add-on didn't accept the answers. Check them or answer in the terminal."))
         case .absent:
             piCallsWithoutCard.insert(callID)
+            answeredRequests.insert(PiQuestionAnswer.stem(for: callID))
             clear()
             notice = String(localized: "Heeler's extension can't reach this question. Answer it in the terminal.")
         case .unknown:
