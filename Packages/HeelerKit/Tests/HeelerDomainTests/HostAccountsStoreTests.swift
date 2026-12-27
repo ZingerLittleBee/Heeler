@@ -37,7 +37,12 @@ struct HostAccountsStoreTests {
         let provider = ScriptedTransportProvider(transports: [hostID: transport])
         let usage = AgentUsageStore(hostID: hostID, transports: provider)
         if withUsage { await usage.refresh() }
-        let accounts = HostAccountsStore(hostID: hostID, transports: provider, usage: { withUsage ? usage : nil })
+        let accounts = HostAccountsStore(
+            hostID: hostID,
+            onHost: { operation in
+                try await provider.withNotificationTransport(for: hostID) { try await operation($0) }
+            },
+            usage: { withUsage ? usage : nil })
         try await accounts.load()
         return (accounts, usage, transport)
     }
@@ -310,7 +315,7 @@ struct HostAccountsStoreTests {
         let first = Task { await store.add(work, for: .claude) }
         await gate.waitForEntry()
         let second = Task { await store.add(personal, for: .claude) }
-        while !store.isChanging(.directory(.claude, personal.directory)) { await Task.yield() }
+        while !store.isChanging(.directory(.claude, personal.directory)), !Task.isCancelled { await Task.yield() }
         await gate.open()
         #expect(await first.value)
         #expect(await second.value)

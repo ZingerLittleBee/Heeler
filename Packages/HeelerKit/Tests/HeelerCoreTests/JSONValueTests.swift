@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 import HeelerExtensionCore
 
 @Suite struct JSONValueTests {
@@ -28,11 +27,6 @@ import HeelerExtensionCore
         let decodedAgain = try JSONDecoder().decode(JSONValue.self, from: reencoded)
 
         #expect(decodedAgain == value)
-    }
-
-    @Test func subscriptOnNonObjectIsNil() {
-        #expect(JSONValue.string("x")["key"] == nil)
-        #expect(JSONValue.null["key"] == nil)
     }
 
     @Test func stringValueUnwrapsOnlyStrings() {

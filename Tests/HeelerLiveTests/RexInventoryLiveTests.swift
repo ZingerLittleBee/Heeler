@@ -212,7 +212,6 @@ actor LocalRexTransport: RexTransport {
     }
 }
 
-/// The reads of a transport with no SSH connection: each one fails.
 private struct NoHostReads: RexHostReads {
     private static var unavailable: TransportError { .hostFeatureUnavailable(feature: "Host reads") }
 
@@ -226,7 +225,6 @@ private struct NoHostReads: RexHostReads {
     }
 }
 
-/// The browsing of a transport with no SSH connection: each one fails.
 private struct NoHostBrowsing: RexHostBrowsing {
     func remoteHomeDirectory() async throws -> String {
         throw TransportError.hostFeatureUnavailable(feature: "Host reads")
@@ -240,14 +238,12 @@ private struct NoHostBrowsing: RexHostBrowsing {
 /// The gh runs of a transport with no SSH connection, which fail.
 private struct NoHostGitHub: GitHubHostCLI {}
 
-/// The placing of a transport with no SSH connection, which fails.
 private struct NoHostExtensionPlacing: RexHostExtensionPlacing {
     func placeHeelersExtension(_: Data, inFolder _: String) async throws {
         throw TransportError.hostFeatureUnavailable(feature: "Host writes")
     }
 }
 
-/// The staging of a transport with no SSH connection: each one fails.
 private struct NoHostStaging: RexHostStaging {
     func stageImage(
         _: PreparedImage, progress _: @escaping @Sendable (AttachmentStageProgress) async -> Void

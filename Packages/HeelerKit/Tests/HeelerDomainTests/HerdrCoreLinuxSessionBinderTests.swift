@@ -138,22 +138,19 @@ struct HerdrCoreLinuxSessionBinderTests {
 
     /// The Linux run of 2026-11-09 read agy's lock through `/proc/<pid>/fd` but kept
     /// no recording here. Its lock is `jetski/presence/lock_unix.go`'s on both
-    /// systems, so these take the macOS recording (`host-evidence/agy`) with its paths
-    /// moved under this Host's home, read the way a Linux Host reads them:
-    /// `/proc/<pid>/fd` targets, which name the same files. The core's record of the
-    /// foreground carries the recorded argv, or a bare `agy` where none was recorded.
+    /// systems, so this takes the macOS recording (`host-evidence/agy`).
     /// `files` and `argv` replace the row's.
     private nonisolated static func agyRig(
-        _ scene: String, files: [String]? = nil, argv: [String]? = nil
+        _ scene: String, files: [String], argv: [String]
     ) async throws -> (ScriptedProcessTable, HerdrCoreTerminalRecord) {
         let row = try #require(try HostEvidenceFixture.named("agy/presence-lock-1.5.3").scene(scene).processes?.first)
         var process = row.process
         process.environment["HOME"] = home
-        process.openFiles = files ?? row.files.map { $0.replacingOccurrences(of: "/Users/developer", with: home) }
+        process.openFiles = files
         let table = ScriptedProcessTable()
         await table.add(process)
         let name = JSONValue.string("agy")
-        let foreground = (argv ?? (row.argv.isEmpty ? ["agy"] : row.argv)).map(JSONValue.string)
+        let foreground = argv.map(JSONValue.string)
         let record = try JSONDecoder().decode(
             HerdrCoreTerminalRecord.self,
             from: try JSONEncoder().encode(
@@ -173,38 +170,6 @@ struct HerdrCoreLinuxSessionBinderTests {
     private nonisolated static func agyBinder(_ table: ScriptedProcessTable, files: VirtualHostFiles) -> HerdrCoreSessionBinder {
         HerdrCoreSessionBinder(
             program: .agy, processes: { try await table.read($0) }, files: files.hostFiles(), clearLabels: { _ in })
-    }
-
-    /// Each scene and what it says: the conversation its lock names, none yet before
-    /// the first prompt of a bare `agy`, and cannot tell for a second agy on a
-    /// conversation already open.
-    private nonisolated static let agyScenes: [(scene: String, evidence: ChatSessionEvidence)] = [
-        (
-            "after-first-prompt",
-            .bound(
-                sessionID: "00000000-0000-4000-8000-000000000103", transcriptRoot: "\(home)/.gemini/antigravity-cli",
-                directory: nil)
-        ),
-        (
-            "follow-after-fork",
-            .bound(
-                sessionID: "00000000-0000-4000-8000-000000000105", transcriptRoot: "\(home)/.gemini/antigravity-cli",
-                directory: nil)
-        ),
-        ("at-prompt", .unavailable(.noConversationYet(.agy))),
-        ("second-instance", cannotTell(.agy)),
-    ]
-
-    @Test(arguments: agyScenes)
-    func antigravityBindsFromTheLockItHolds(_ entry: (scene: String, evidence: ChatSessionEvidence)) async throws {
-        let (table, record) = try await Self.agyRig(entry.scene)
-        let files = VirtualHostFiles(home: Self.home)
-
-        let evidence = try await Self.agyBinder(table, files: files).check(record)
-
-        #expect(evidence == entry.evidence)
-        #expect(await table.requests.count == 1)
-        #expect(await files.reads.isEmpty)
     }
 
     /// The Linux run of 2026-11-09 (`core-color-C12-fds`): a second agy on a

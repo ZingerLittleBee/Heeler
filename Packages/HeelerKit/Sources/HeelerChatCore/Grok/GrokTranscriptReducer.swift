@@ -12,8 +12,6 @@ import HeelerCore
 package struct GrokTranscriptReducer: ChatTranscriptReducer {
     package static let revision = 9
 
-    /// The session's file on the Host.
-    package let transcriptPath: String
     /// The directory the session started in, which paths read relative to.
     package let directory: String?
     private var records: [UInt64: GrokUpdateRecord] = [:]
@@ -22,7 +20,6 @@ package struct GrokTranscriptReducer: ChatTranscriptReducer {
     private var oversized: Set<UInt64> = []
 
     package init(transcriptPath: String) {
-        self.transcriptPath = transcriptPath
         directory = Self.directory(ofTranscript: transcriptPath)
     }
 
@@ -286,11 +283,6 @@ package struct GrokTranscriptReducer: ChatTranscriptReducer {
         /// The call that started each background task, and each subagent.
         var taskCalls: [String: String] = [:]
         var subagentCalls: [String: String] = [:]
-
-        init(activity: ChatAgentActivity, directory: String?) {
-            self.activity = activity
-            self.directory = directory
-        }
 
         mutating func read(_ record: GrokUpdateRecord) {
             // A prompt's chunks, and a block's parts, are consecutive records.

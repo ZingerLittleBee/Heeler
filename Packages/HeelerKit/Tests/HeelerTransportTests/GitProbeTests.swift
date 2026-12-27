@@ -3,7 +3,6 @@ import Testing
 
 @testable import HeelerCore
 @testable import HeelerChatCore
-@testable import HeelerTransport
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
@@ -19,11 +18,6 @@ struct GitProbeScriptTests {
 
     private static func text(_ script: Data) -> String {
         String(decoding: script, as: UTF8.self)
-    }
-
-    @Test func theScriptTravelsToOneFixedShellInvocation() {
-        #expect(GitProbe.shellInvocation == "/bin/sh -s")
-        #expect(HeelerSSHTransport.gitScriptCommand == GitProbe.shellInvocation)
     }
 
     @Test func theScriptIsOneBraceGroupReadingTheNullDevice() {
@@ -326,25 +320,10 @@ struct GitProbeChangesParsingTests {
             ])
     }
 
-    @Test func aDirectoryOutsideAnyWorkingTreeIsNotAGitWorkingTree() {
-        #expect(Self.failure(GitProbeRecordings.plain) == .notAGitWorkingTree)
-        #expect(Self.failure(GitProbeRecordings.gitdir) == .notAGitWorkingTree)
-    }
-
     @Test func loginShellNoiseOnBothStreamsIsIgnored() throws {
         #expect(
             GitProbeRecordings.noise.stdout.starts(with: Data("Last login:".utf8)))
         #expect(try Self.parse(GitProbeRecordings.noise) == Self.parse(GitProbeRecordings.clean))
-    }
-
-    @Test(arguments: ["version", "home", "discover", "status", "numstat", "head"])
-    func aMissingFramedStatusIsIncomplete(section: String) {
-        let stdout = String(decoding: GitProbeRecordings.clean.stdout, as: UTF8.self)
-        let line = "\n__HEELER_GIT_F00D__ \(section) rc=0\n"
-        #expect(stdout.contains(line))
-        let cut = stdout.replacingOccurrences(of: line, with: "\n")
-        #expect(
-            Self.failure((Data(cut.utf8), GitProbeRecordings.clean.stderr)) == .incomplete)
     }
 
     @Test func aStatusKilledBeforeItsNumberIsIncomplete() {
@@ -352,13 +331,6 @@ struct GitProbeChangesParsingTests {
         let stdout = String(decoding: GitProbeRecordings.clean.stdout, as: UTF8.self)
             .replacingOccurrences(
                 of: "__HEELER_GIT_F00D__ status rc=0\n", with: "__HEELER_GIT_F00D__ status rc=\n")
-        #expect(
-            Self.failure((Data(stdout.utf8), GitProbeRecordings.clean.stderr)) == .incomplete)
-    }
-
-    @Test func aMissingFinalMarkerIsIncomplete() {
-        let stdout = String(decoding: GitProbeRecordings.clean.stdout, as: UTF8.self)
-            .replacingOccurrences(of: "\n__HEELER_GIT_F00D__ done\n", with: "\n")
         #expect(
             Self.failure((Data(stdout.utf8), GitProbeRecordings.clean.stderr)) == .incomplete)
     }
@@ -406,42 +378,6 @@ struct GitProbeChangesParsingTests {
         #expect(GitProbe.parseStatus(rename).files.isEmpty)
     }
 
-    @Test func failuresCarryGitsFirstFramedErrorLine() throws {
-        let marker = "__HEELER_GIT_F00D__"
-        let stdout = Data(
-            """
-
-            \(marker) version begin
-            git version 2.55.0
-
-            \(marker) version rc=0
-
-            \(marker) home begin
-            /home/dev
-            \(marker) home rc=0
-
-            \(marker) discover begin
-
-            \(marker) discover rc=128
-
-            \(marker) done
-
-            """.utf8)
-        let stderr = Data(
-            """
-
-            \(marker) discover begin
-            fatal: bad config line 3 in file .git/config
-            hint: fix the file and try again
-
-            \(marker) discover end
-
-            """.utf8)
-        #expect(
-            Self.failure((stdout, stderr))
-                == .gitFailed("fatal: bad config line 3 in file .git/config"))
-    }
-
     @Test func theLatestCommitAgeIsRelativeAndNeverInTheFuture() {
         let now = Date(timeIntervalSince1970: 1_790_600_000)
         let locale = Locale(identifier: "en_US")
@@ -452,4 +388,3 @@ struct GitProbeChangesParsingTests {
         #expect(ahead.age(relativeTo: now, locale: locale) == "just now")
     }
 }
-

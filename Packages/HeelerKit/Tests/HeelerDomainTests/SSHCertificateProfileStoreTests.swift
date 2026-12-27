@@ -97,7 +97,6 @@ struct SSHCertificateProfileStoreTests {
         // 1. Plain host uses raw Ed25519 even when CA profile exists with no cert.
         let plainCred = try provider.credentials(for: plainHost)
         if case .ed25519 = plainCred {
-            // expected
         } else {
             Issue.record("Expected raw .ed25519 for unassigned host")
         }
@@ -122,12 +121,10 @@ struct SSHCertificateProfileStoreTests {
         _ = try provider.saveDeviceCertificate(openSSHLine: validLine, for: ca.id)
 
         if case .ed25519Certificate = try provider.credentials(for: caHost) {
-            // expected
         } else {
             Issue.record("Expected .ed25519Certificate for assigned CA host")
         }
         if case .ed25519 = try provider.credentials(for: plainHost) {
-            // expected
         } else {
             Issue.record("Expected raw .ed25519 for unassigned plain host")
         }

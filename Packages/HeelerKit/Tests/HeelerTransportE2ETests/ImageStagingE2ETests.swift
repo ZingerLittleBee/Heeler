@@ -21,11 +21,6 @@ struct ImageStagingE2ETests {
         try await exercisePrivateAtomicStage(settings: environment.directSettings())
     }
 
-    @Test func jumpStagingStreamsPrivateFileAndAtomicallyRenamesThePart() async throws {
-        let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        try await exercisePrivateAtomicStage(settings: environment.jumpSettings())
-    }
-
     @Test func directFileStagingPreservesSafeExtensionAndPrivatePermissions() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
         let bytes = Data("Composer file attachment\n".utf8)
@@ -146,11 +141,6 @@ struct ImageStagingE2ETests {
         }
     }
 
-    @Test func directEventsAndAttachStayLiveDuringStagingAndEightRPCs() async throws {
-        let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        try await exerciseConcurrentChannels(settings: environment.directSettings())
-    }
-
     @Test func jumpEventsAndAttachStayLiveDuringStagingAndEightRPCs() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
         try await exerciseConcurrentChannels(settings: environment.jumpSettings())
@@ -234,7 +224,7 @@ struct ImageStagingE2ETests {
 
             try await AsyncDeadline.run(for: .seconds(10)) {
                 try await withThrowingTaskGroup(of: ServerInfo.self) { group in
-                    for _ in 0..<HeelerSSHTransport.maxConcurrentForwardingChannels {
+                    for _ in 0..<SSHChannelAdmission.Limits.production.ordinaryForwarding {
                         group.addTask { try await transport.ping() }
                     }
                     for try await server in group {

@@ -128,10 +128,6 @@ package final class TerminalByteFeed {
         onDisplayFactsChange?(facts)
     }
 
-    package func isAttached(to candidate: any TerminalByteSink) -> Bool {
-        sink === candidate
-    }
-
     package func write(_ data: Data, consumed: (@MainActor (Int) -> Void)? = nil) {
         guard !data.isEmpty else { return }
         modes.receive(data)
@@ -222,10 +218,6 @@ package final class TerminalByteFeed {
         let entries = coalescedConsumed
         coalescedData = Data()
         coalescedConsumed.removeAll(keepingCapacity: true)
-        guard !batch.isEmpty else {
-            releaseOrDeferConsumed(entries)
-            return
-        }
         deliverToSink(sink, data: batch, consumedEntries: entries)
     }
 

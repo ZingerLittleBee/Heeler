@@ -145,11 +145,6 @@ package final class HostLiveActivityCoordinator {
         for task in tasks { await task.value }
     }
 
-    /// Last reconcile verdict per Host, human-readable — the Settings
-    /// diagnostic row that turns "no banner and no idea why" into a
-    /// sentence (observable so the row updates live).
-    package private(set) var reconcileNotes: [Host.ID: String] = [:]
-
     package init(
         controller: any LiveActivityControlling,
         preferences: LiveActivityPreferences,
@@ -370,7 +365,6 @@ package final class HostLiveActivityCoordinator {
         tracked.formUnion(applied.keys)
         tracked.formUnion(latestAgents.keys)
         tracked.formUnion(writtenLiveActivityTokens.keys)
-        tracked.formUnion(reconcileNotes.keys)
         for hostID in tracked.subtracting(known) {
             dropTransientState(for: hostID)
         }
@@ -488,16 +482,12 @@ package final class HostLiveActivityCoordinator {
         if isUnchanged(hostID: hostID, desired: desired) { return }
 
         guard let desired else {
-            reconcileNotes[hostID] = idleNote(for: hostID)
             endNow(hostID)
             return
         }
         guard let key = notificationKey(for: hostID),
             let content = AgentActivityContentBuilder.content(for: desired, key: key)
-        else {
-            reconcileNotes[hostID] = String(localized: "sealing the update failed")
-            return
-        }
+        else { return }
 
         if let session = sessions[hostID] {
             let previous = session.needsRelevanceReconciliation ? nil : applied[hostID]
@@ -507,47 +497,20 @@ package final class HostLiveActivityCoordinator {
             controller.update(id: session.id, content: content, refreshesRelevance: refreshesRelevance)
             sessions[hostID]?.needsRelevanceReconciliation = false
             applied[hostID] = desired
-            reconcileNotes[hostID] = String(localized: "active — updated")
             return
         }
-        guard controller.areEnabled else {
-            reconcileNotes[hostID] = String(localized: "idle — iOS has Live Activities disabled for Heeler")
-            return
-        }
+        guard controller.areEnabled else { return }
         do {
             let handle = try controller.request(
                 attributes: AgentActivityAttributes(hostID: hostID.uuidString),
                 content: content)
             beginSession(handle, awaitingFirstSnapshot: false)
             applied[hostID] = desired
-            reconcileNotes[hostID] = String(localized: "active — started")
         } catch {
             // Stay idle otherwise: a later change, reconnect, or foreground
-            // reconcile is the retry. The note carries ActivityKit's reason.
+            // reconcile is the retry.
             lastAgentDigests[hostID] = nil
-            reconcileNotes[hostID] = String(localized: "start failed — \(requestFailureReason(error))")
         }
-    }
-
-    /// The gate that kept `computeDesired` from producing content, in the
-    /// order the gates run. Settings shows the note under the Host's Live
-    /// Activity toggle, so each reads as one phrase in the app's language.
-    private func idleNote(for hostID: Host.ID) -> String {
-        if !controller.areEnabled { return String(localized: "idle — iOS has Live Activities disabled for Heeler") }
-        if !preferences.isEnabled(for: hostID) { return String(localized: "idle — the per-Host toggle is off") }
-        if registrationGate(hostID) != .open {
-            return String(localized: "idle — this device is not registered with the Host Helper")
-        }
-        if deviceToken() == nil { return String(localized: "idle — no push device token yet") }
-        if notificationKey(for: hostID) == nil { return String(localized: "idle — no Notification Key for this Host") }
-        return String(localized: "idle — no working, blocked, or done agents")
-    }
-
-    private func requestFailureReason(_ error: any Error) -> String {
-        if case LiveActivityRequestError.requestFailed(let reason) = error, !reason.isEmpty {
-            return reason
-        }
-        return String(describing: error)
     }
 
     private func computeDesired(for hostID: Host.ID) -> AgentActivityDesire? {
@@ -703,7 +666,7 @@ package final class HostLiveActivityCoordinator {
 
     /// Everything held in memory for a Host other than its activity
     /// session: settle and writer tasks, the token pipe and its written
-    /// token, and the last desire, Agent list, and reconcile verdict. Safe
+    /// token, and the last desire and Agent list. Safe
     /// to drop for any Host outside the catalog; the persisted opt-in is
     /// `forgetHost`'s alone.
     private func dropTransientState(for hostID: Host.ID) {
@@ -715,7 +678,6 @@ package final class HostLiveActivityCoordinator {
         writtenLiveActivityTokens[hostID] = nil
         applied[hostID] = nil
         latestAgents[hostID] = nil
-        if reconcileNotes[hostID] != nil { reconcileNotes[hostID] = nil }
     }
 
     // MARK: Token pipe

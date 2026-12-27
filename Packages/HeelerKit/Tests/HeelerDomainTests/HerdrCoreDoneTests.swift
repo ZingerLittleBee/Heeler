@@ -25,14 +25,13 @@ struct HerdrCoreDoneTests {
     }
 
     private static func record(
-        _ address: String, program: String, app: String, state: String?, turn: Int = 0,
-        reported: Bool = true
+        _ address: String, program: String, app: String, state: String?, turn: Int = 0
     ) -> JSONValue {
         .object([
             "address": .string(address), "cwd": .string("/work/app"), "state": .string("live"),
             "argv": .array([.string("/bin/zsh")]), "keep": .bool(false), "title": .string(""),
             "cols": .number(80), "rows": .number(24), "pid": .number(7), "name": .null, "reason": .null,
-            "labels": .object([:]), "turn": .number(Double(turn)), "reported": .bool(reported),
+            "labels": .object([:]), "turn": .number(Double(turn)), "reported": .bool(true),
             "foreground": .object([
                 "pid": .number(40), "name": .string(program), "argv": .array([.string(program)]),
                 "cwd": .string("/work/app"),
@@ -90,12 +89,6 @@ struct HerdrCoreDoneTests {
         _ transport: ScriptedCoreTransport, memory: HerdrCoreHostMemory = HerdrCoreHostMemory()
     ) async throws -> ConsoleStore {
         let store = ConsoleStore(
-            makeSession: { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions,
-                    connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                    keepalive: nil)
-            },
             makeCoreSession: { _ in HerdrCoreHostSession(connect: { transport }, keepalive: nil) },
             coreHostMemory: memory)
         store.setHosts([host])

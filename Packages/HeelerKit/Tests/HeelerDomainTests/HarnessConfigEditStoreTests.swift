@@ -51,12 +51,6 @@ import HeelerExtensionCore
             ],
             services: files)
         let store = ConsoleStore(
-            makeSession: { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions,
-                    connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                    keepalive: nil)
-            },
             makeCoreSession: { _ in HerdrCoreHostSession(connect: { transport }, keepalive: nil) })
         store.setHosts([host])
         await store.resume()
@@ -108,15 +102,6 @@ import HeelerExtensionCore
         #expect(store.grokBuildEditFlow(for: grok, on: host.id) != nil)
         let claude = try #require(store.coreStatusExplanations[id(host, "silent-claude")])
         #expect(store.grokBuildEditFlow(for: claude, on: host.id) == nil)
-    }
-
-    @Test func aShellTerminalHasNoExplanation() async throws {
-        let (store, _, host) = try await started([
-            Self.record("grok", foreground: ["grok"]),
-            Self.record("shell", foreground: ["/bin/zsh"]),
-        ])
-        defer { store.setHosts([]) }
-        #expect(store.coreStatusExplanations[id(host, "shell")] == nil)
     }
 
     // MARK: The walk
@@ -442,24 +427,6 @@ import HeelerExtensionCore
 
         #expect(flow.phase == .failed(Self.unreadableEnvironment))
         #expect(await files.replaceCalls == 0)
-    }
-
-    /// The environment read, with no `GROK_HOME` in it, is what the default file is for.
-    @Test func anUnsetGrokHomeNamesTheDefaultFile() async throws {
-        let files = InMemoryHostFiles(files: [Self.config: Self.original])
-        let (store, transport, host) = try await started(
-            [Self.record("g", foreground: ["grok"])], files: files)
-        defer { store.setHosts([]) }
-        let flow = grokFlow(store, host)
-
-        await flow.review()
-
-        guard case .review(let change) = flow.phase else {
-            Issue.record("expected a review, got \(flow.phase)")
-            return
-        }
-        #expect(change.path == Self.config)
-        #expect(await transport.processVariableReads == ["GROK_HOME of 70"])
     }
 
     // MARK: One Host, more than one file

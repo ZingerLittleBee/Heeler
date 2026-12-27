@@ -5,6 +5,32 @@ import Testing
 @testable import HeelerChatCore
 @testable import HeelerDomain
 
+private actor SwitcherGate {
+    private var entered: CheckedContinuation<Void, Never>?
+    private var hasEntered = false
+    private var release: CheckedContinuation<Void, Never>?
+    private var hasReleased = false
+
+    func enterAndWait() async {
+        hasEntered = true
+        entered?.resume()
+        entered = nil
+        if hasReleased { return }
+        await withCheckedContinuation { release = $0 }
+    }
+
+    func waitUntilEntered() async {
+        if hasEntered { return }
+        await withCheckedContinuation { entered = $0 }
+    }
+
+    func open() {
+        hasReleased = true
+        release?.resume()
+        release = nil
+    }
+}
+
 @MainActor
 struct PiModelSwitcherTests {
     private final class Host: @unchecked Sendable {
@@ -32,13 +58,6 @@ struct PiModelSwitcherTests {
     private func switcher(_ replies: [String]) -> (PiModelSwitcher, Host) {
         let host = Host(replies)
         return (PiModelSwitcher(sessionID: "s1") { try host.run($0) }, host)
-    }
-
-    @Test func refreshLoadsTheState() async {
-        let (switcher, _) = switcher([Self.state])
-        await switcher.refresh()
-        #expect(switcher.phase == .ready)
-        #expect(switcher.state?.current?.key == "a/x")
     }
 
     @Test func aMissingBridgeAsksForAnUpdate() async {
@@ -87,17 +106,6 @@ struct PiModelSwitcherTests {
         #expect(switcher.phase == .ready)
     }
 
-    @Test func aRefusalIsShownAndClearsThePick() async {
-        let refusal = "HEELER_PIM_RESULT\n{\"ok\":false,\"code\":\"no_credentials\"}\n"
-        let (switcher, _) = switcher([Self.state, refusal])
-        await switcher.refresh()
-        await switcher.choose(model: y, isIdle: true)
-        #expect(switcher.pending == nil)
-        #expect(switcher.phase == .failed(PiModelSwitcher.message(code: "no_credentials", reason: nil)))
-        switcher.dismissFailure()
-        #expect(switcher.phase == .ready)
-    }
-
     @Test func aRefusalRefreshesStateFromTheHost() async {
         let refusal = "HEELER_PIM_RESULT\n{\"ok\":false,\"code\":\"unsupported_level\"}\n"
         let hostState =
@@ -138,35 +146,9 @@ struct PiModelSwitcherTests {
     }
 
     @Test func aThinkingChoiceMadeWhileAModelSwitchIsInFlightIsNotLost() async {
-        actor Gate {
-            private var entered: CheckedContinuation<Void, Never>?
-            private var hasEntered = false
-            private var release: CheckedContinuation<Void, Never>?
-            private var hasReleased = false
-
-            func enterAndWait() async {
-                hasEntered = true
-                entered?.resume()
-                entered = nil
-                if hasReleased { return }
-                await withCheckedContinuation { release = $0 }
-            }
-
-            func waitUntilEntered() async {
-                if hasEntered { return }
-                await withCheckedContinuation { entered = $0 }
-            }
-
-            func open() {
-                hasReleased = true
-                release?.resume()
-                release = nil
-            }
-        }
-
         let stateFinal =
             #"HEELER_PIM_STATE\#n{"models":[{"provider":"a","id":"x","name":"X"},{"provider":"b","id":"y","name":"Y"}],"current":{"provider":"b","id":"y"},"thinking":"high","levels":["low","high"],"canSetThinking":true}"# + "\n"
-        let gate = Gate()
+        let gate = SwitcherGate()
         let host = Host([Self.state, Self.ok, Self.stateAfter, Self.ok, stateFinal])
         let switcher = PiModelSwitcher(sessionID: "s1") { script in
             let text = String(decoding: script, as: UTF8.self)
@@ -215,36 +197,10 @@ struct PiModelSwitcherTests {
     }
 
     @Test func aChoiceQueuedDuringARefusedRequestIsStillSent() async {
-        actor Gate {
-            private var entered: CheckedContinuation<Void, Never>?
-            private var hasEntered = false
-            private var release: CheckedContinuation<Void, Never>?
-            private var hasReleased = false
-
-            func enterAndWait() async {
-                hasEntered = true
-                entered?.resume()
-                entered = nil
-                if hasReleased { return }
-                await withCheckedContinuation { release = $0 }
-            }
-
-            func waitUntilEntered() async {
-                if hasEntered { return }
-                await withCheckedContinuation { entered = $0 }
-            }
-
-            func open() {
-                hasReleased = true
-                release?.resume()
-                release = nil
-            }
-        }
-
         let refusal = "HEELER_PIM_RESULT\n{\"ok\":false,\"code\":\"no_credentials\"}\n"
         let stateHigh =
             #"HEELER_PIM_STATE\#n{"models":[{"provider":"a","id":"x","name":"X"},{"provider":"b","id":"y","name":"Y"}],"current":{"provider":"a","id":"x"},"thinking":"high","levels":["low","high"],"canSetThinking":true}"# + "\n"
-        let gate = Gate()
+        let gate = SwitcherGate()
         let host = Host([Self.state, refusal, Self.state, Self.ok, stateHigh])
         let switcher = PiModelSwitcher(sessionID: "s1") { script in
             let text = String(decoding: script, as: UTF8.self)

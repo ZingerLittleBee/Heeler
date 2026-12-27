@@ -154,9 +154,6 @@ package struct AgentSessionUsage: Equatable, Sendable {
         return String(format: "%.1f tok/s", tokensPerSecond)
     }
 
-    /// `248K`, or `nil` while no turn has measured the prompt.
-    package var contextText: String? { contextText(window: nil) }
-
     /// `11.0%` once the model's window is known, the bare prompt size
     /// (`30K`) until then. A window changes the reading from a count into a
     /// share, which is what lets sessions on models of different sizes be

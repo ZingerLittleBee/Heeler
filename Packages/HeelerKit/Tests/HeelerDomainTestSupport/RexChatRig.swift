@@ -35,26 +35,6 @@ package final class FakeRexChatBlock: Sendable {
         package var foregrounds: [JSONValue] = []
         /// The next `modes` answers' bracketed paste, before `bracketedPaste`.
         package var bracketedPasteAnswers: [Bool] = []
-
-        package init(
-            lines: [String],
-            columns: Int = 40,
-            cursorKeys: Bool = false,
-            bracketedPaste: Bool? = true,
-            alternateScreen: Bool = false,
-            kittyFlags: Int = 0,
-            foregrounds: [JSONValue] = [],
-            bracketedPasteAnswers: [Bool] = []
-        ) {
-            self.lines = lines
-            self.columns = columns
-            self.cursorKeys = cursorKeys
-            self.bracketedPaste = bracketedPaste
-            self.alternateScreen = alternateScreen
-            self.kittyFlags = kittyFlags
-            self.foregrounds = foregrounds
-            self.bracketedPasteAnswers = bracketedPasteAnswers
-        }
     }
 
     package let state: Mutex<State>
@@ -174,8 +154,7 @@ package struct RexChatRig {
     package static func start(
         _ block: FakeRexChatBlock, world: FakeRexWorld = FakeRexWorld(sessions: [RexChatRig.studio()]),
         inputDeadline: RexDeliveryDeadline? = nil,
-        readDeadline: RexDeliveryDeadline = RexDeliveryDeadline(silence: .seconds(5), limit: .seconds(10)),
-        sendClock: BlockedCardClock = .live, servers: Int = 1
+        sendClock: BlockedCardClock = ManualClock().clock, servers: Int = 1
     ) async throws -> RexChatRig {
         let server = FakeRexServer()
         await world.install(on: server)
@@ -199,8 +178,7 @@ package struct RexChatRig {
             reconnectPolicy: ReconnectPolicy(initialDelay: .milliseconds(10), multiplier: 1, maxDelay: .milliseconds(10)),
             terminalOptions: options)
         let projection = RexConsoleProjection(
-            host: host, session: session, pins: PinnedAgentsStore(), chatReadDeadline: readDeadline,
-            sendClock: sendClock, onChange: {})
+            host: host, session: session, pins: PinnedAgentsStore(), sendClock: sendClock, onChange: {})
         projection.start(isActive: true)
         let rig = RexChatRig(projection: projection, server: server, world: world, block: block, connection: connection)
         try await rig.waitUntil("the Agent listed") {
@@ -268,20 +246,6 @@ package struct RexChatRig {
         let methods = await server.requests.map(\.method)
         #expect(!methods.contains(where: taking.contains), sourceLocation: sourceLocation)
         #expect(await connection.log.allSatisfy { $0.hasPrefix("control ") }, sourceLocation: sourceLocation)
-    }
-
-    package init(
-        projection: RexConsoleProjection,
-        server: FakeRexServer,
-        world: FakeRexWorld,
-        block: FakeRexChatBlock,
-        connection: ScriptedRexHost
-    ) {
-        self.projection = projection
-        self.server = server
-        self.world = world
-        self.block = block
-        self.connection = connection
     }
 }
 

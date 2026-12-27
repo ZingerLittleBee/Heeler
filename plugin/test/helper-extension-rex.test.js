@@ -72,7 +72,6 @@ function startOfThisProcess() {
   return spawnSync("/bin/sh", ["-c", command], { encoding: "utf8" }).stdout.trim();
 }
 
-/** The id of a process that has ended. */
 function endedProcess() {
   return spawnSync(process.execPath, ["-e", ""]).pid;
 }

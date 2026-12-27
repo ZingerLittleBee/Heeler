@@ -146,7 +146,7 @@ struct HerdrCoreHostSessionTests {
         // One interval with only a heartbeat stays connected.
         await clock.untilParked(1)
         try await host.deliverEvent(Data(#"{"jsonrpc":"2.0","method":"heartbeat","params":{"seq":9}}"#.utf8))
-        while await !session.hasTrafficSinceLastKeepalive { await Task.yield() }
+        while await !session.hasTrafficSinceLastKeepalive, !Task.isCancelled { await Task.yield() }
         clock.advance(.seconds(30))
         // Connected's round trip, the environment check's pid, and this one.
         await host.waitForMethod("server.status", count: 3)
@@ -344,7 +344,7 @@ struct HerdrCoreHostSessionTests {
     // MARK: Terminals
 
     private func untilATerminalWaits(on session: HerdrCoreHostSession) async {
-        while await session.terminalTransportWaiterCount == 0 { await Task.yield() }
+        while await session.terminalTransportWaiterCount == 0, !Task.isCancelled { await Task.yield() }
     }
 
     @Test func aTerminalAskedForBeforeTheLinkIsUpWaitsAndThenUsesThatLink() async throws {
@@ -517,7 +517,7 @@ struct HerdrCoreHostSessionTests {
         let session = session(on: host)
         await session.resume()
         // The connection is up, and no snapshot has said which core is behind it.
-        while await !host.log.contains(where: { $0.hasPrefix("open ") }) { await Task.yield() }
+        while await !host.log.contains(where: { $0.hasPrefix("open ") }), !Task.isCancelled { await Task.yield() }
         await #expect(throws: TransportError.herdrCoreInventoryStale) {
             try await session.withTransport(servingCore: "c1") { _ in }
         }

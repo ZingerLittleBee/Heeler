@@ -372,10 +372,7 @@ package final class HostServerDiscoveryStore {
         } else if let data = try? encoder.encode(rexShares) {
             defaults.set(data, forKey: Self.rexDefaultsKey)
         }
-        let savedShares = savedMachinesByHost.compactMap { connection, machines -> SavedMachinesShare? in
-            guard !machines.isEmpty else { return nil }
-            return SavedMachinesShare(connection: connection, machines: machines)
-        }
+        let savedShares = savedMachinesByHost.map { SavedMachinesShare(connection: $0, machines: $1) }
         if savedShares.isEmpty {
             defaults.removeObject(forKey: Self.savedMachinesDefaultsKey)
         } else if let data = try? encoder.encode(savedShares) {

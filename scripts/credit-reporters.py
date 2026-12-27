@@ -12,10 +12,6 @@ from collections.abc import Callable, Iterable, Sequence
 
 ROOT = Path(__file__).resolve().parent.parent
 ATTRIBUTION_LIB = ROOT / ".github" / "scripts" / "attribution-lib.sh"
-DEFAULT_AGENT_RE = (
-    "Claude|Copilot|Cursor|Codex|OpenAI|Devin|Gemini|Jules|"
-    "Windsurf|Cline|Aider|OpenCode|Codeium|Anthropic"
-)
 
 KEYWORD_CHAIN_RE = re.compile(
     r"(?i)\b(?:refs?|close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s*"
@@ -28,10 +24,6 @@ ISSUE_URL_RE = re.compile(
 )
 BARE_REF_RE = re.compile(r"^(?:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+))?#?([1-9]\d*)$")
 VALID_LOGIN_RE = re.compile(r"^[A-Za-z0-9-]+$")
-TRAILER_LINE_RE = re.compile(
-    r"^Co-authored-by: ([^<>@\s](?:[^<>@\x00-\x1f\x7f]*[^<>@\s])?) "
-    r"<([1-9][0-9]*)\+([A-Za-z0-9-]+)@users\.noreply\.github\.com>$"
-)
 
 Runner = Callable[..., subprocess.CompletedProcess[str]]
 
@@ -70,13 +62,12 @@ class ResolutionResult:
         return [entry.trailer for entry in self.credited]
 
 
-def load_agent_pattern(lib_path: Path = ATTRIBUTION_LIB) -> str:
-    if lib_path.exists():
-        text = lib_path.read_text(encoding="utf-8")
-        match = re.search(r"^ATTRIBUTION_AGENT_RE='([^']+)'", text, re.MULTILINE)
-        if match:
-            return match.group(1)
-    return DEFAULT_AGENT_RE
+def load_agent_pattern() -> str:
+    text = ATTRIBUTION_LIB.read_text(encoding="utf-8")
+    match = re.search(r"^ATTRIBUTION_AGENT_RE='([^']+)'", text, re.MULTILINE)
+    if not match:
+        raise ValueError(f"no ATTRIBUTION_AGENT_RE line in {ATTRIBUTION_LIB}")
+    return match.group(1)
 
 
 def build_banned_name_re(agent_pattern: str) -> re.Pattern[str]:
@@ -216,7 +207,7 @@ def format_trailer(
     profile_name: str | None,
     agent_pattern: str,
 ) -> tuple[str, str] | None:
-    if not isinstance(user_id, int) or user_id <= 0 or not VALID_LOGIN_RE.match(login):
+    if not isinstance(user_id, int) or user_id <= 0 or not VALID_LOGIN_RE.fullmatch(login):
         return None
     banned_re = build_banned_name_re(agent_pattern)
     generated_res = build_generated_patterns(agent_pattern)
@@ -225,12 +216,6 @@ def format_trailer(
     candidate = (profile_name or "").strip()
     display = candidate if is_valid_display_name(candidate, banned_re, generated_res) else login
     trailer = f"Co-authored-by: {display} <{user_id}+{login}@users.noreply.github.com>"
-    if not TRAILER_LINE_RE.match(trailer):
-        if display != login:
-            display = login
-            trailer = f"Co-authored-by: {display} <{user_id}+{login}@users.noreply.github.com>"
-        if not TRAILER_LINE_RE.match(trailer):
-            return None
     if any(pattern.search(trailer) for pattern in generated_res):
         return None
     return display, trailer
@@ -242,16 +227,13 @@ def resolve_reporters(
     runner: Runner = subprocess.run,
     self_login: str | None = None,
     excluded_logins: Iterable[str] = (),
-    agent_pattern: str | None = None,
 ) -> ResolutionResult:
     unique_refs = dedupe_refs(refs)
     if not unique_refs:
         return ResolutionResult(credited=(), skipped=())
     active_self = self_login if self_login is not None else fetch_self_login(runner=runner)
     excluded = {login.lower() for login in excluded_logins if login}
-    if active_self:
-        excluded.add(active_self.lower())
-    pattern = agent_pattern if agent_pattern is not None else load_agent_pattern()
+    pattern = load_agent_pattern()
 
     skipped: list[SkippedReference] = []
     user_issues: dict[str, list[str]] = {}

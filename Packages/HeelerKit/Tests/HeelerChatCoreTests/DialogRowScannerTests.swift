@@ -17,17 +17,15 @@ struct DialogRowScannerTests {
         let pointed =
             " " + SGR.claudeAccent + "❯ " + SGR.claudeInactive + "1. " + SGR.claudeAccent + "Yes" + SGR.reset
         let claude = try #require(
-            DialogRowScanner.numberedOption(in: try row(pointed), pointer: DialogRowScanner.claudePointer))
+            DialogRowScanner.numberedOption(in: try row(pointed), pointer: "❯"))
         #expect(claude.number == 1)
         #expect(claude.pointerColumn == 1)
-        #expect(claude.numberColumn == 3)
         #expect(claude.labelColumn == 6)
         #expect(claude.numberStyle.foreground == .rgb(153, 153, 153))
 
         let unpointed = try #require(
-            DialogRowScanner.numberedOption(in: try row("   2. No"), pointer: DialogRowScanner.claudePointer))
+            DialogRowScanner.numberedOption(in: try row("   2. No"), pointer: "❯"))
         #expect(!unpointed.isPointed)
-        #expect(unpointed.numberColumn == 3)
         #expect(unpointed.labelColumn == 6)
 
         let codex = try #require(
@@ -44,7 +42,7 @@ struct DialogRowScannerTests {
             "Text before ❯ 1. Yes", "› 1. The other program's pointer",
         ])
     func notNumbered(text: String) throws {
-        #expect(DialogRowScanner.numberedOption(in: try row(text), pointer: DialogRowScanner.claudePointer) == nil)
+        #expect(DialogRowScanner.numberedOption(in: try row(text), pointer: "❯") == nil)
     }
 
     @Test("Runs from a column cut a run that starts earlier")

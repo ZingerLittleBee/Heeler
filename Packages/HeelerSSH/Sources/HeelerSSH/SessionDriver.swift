@@ -4,12 +4,6 @@ import Darwin
 import Foundation
 import Synchronization
 
-#if DEBUG
-enum HandshakeFailureObservation {
-    @TaskLocal static var observer: (@Sendable (Int32) -> Void)? = nil
-}
-#endif
-
 actor SessionDriver {
     private var diagnosticStep: String {
         get { SSHDiagnosticOperation.current?.step ?? "" }
@@ -899,7 +893,7 @@ actor SessionDriver {
                     var parkedOutbound = false
                     while offset < data.count && turnWritten < Self.maxWriteBurstPerTurnBytes {
                         let currentOffset = offset
-                        let written = writeChannel(channel, data: data, offset: currentOffset)
+                        let written = Self.rawChannelWrite(channel, data: data, offset: currentOffset)
                         let disposition = notePacketProducingWriteLazy(
                             written,
                             owner: owner,
@@ -1678,7 +1672,7 @@ actor SessionDriver {
                     var parkedOutbound = false
                     while offset < data.count && turnWritten < Self.maxWriteBurstPerTurnBytes {
                         let currentOffset = offset
-                        let written = writeChannel(channel, data: data, offset: currentOffset)
+                        let written = Self.rawChannelWrite(channel, data: data, offset: currentOffset)
                         let disposition = notePacketProducingWriteLazy(
                             written,
                             owner: owner,
@@ -4960,9 +4954,6 @@ actor SessionDriver {
             libssh2_session_handshake(createdSession, handshakeDescriptor)
         }
         guard handshakeResult == 0 else {
-#if DEBUG
-            HandshakeFailureObservation.observer?(handshakeResult)
-#endif
             handshakeFailedInKeyExchange =
                 handshakeResult == LIBSSH2_ERROR_KEY_EXCHANGE_FAILURE
             throw mapSessionError(handshakeResult, includeHandshakeMethods: true)
@@ -5400,11 +5391,7 @@ actor SessionDriver {
         }
     }
 
-    static func writeBridge(_ data: Data, descriptor: Int32) throws -> BridgeWriteResult {
-        try writeBridge(data, offset: 0, descriptor: descriptor)
-    }
-
-    private static func writeBridge(_ data: Data, offset: Int, descriptor: Int32) throws -> BridgeWriteResult {
+    static func writeBridge(_ data: Data, offset: Int = 0, descriptor: Int32) throws -> BridgeWriteResult {
         let count = data.count - offset
         guard count > 0 else { return .blocked }
         let (written, writeErrno) = data.withUnsafeBytes { bytes -> (Int, Int32) in
@@ -5777,13 +5764,6 @@ actor SessionDriver {
     /// invalidates. Cancellation and timeout never clear ownership by themselves.
     private func finishOwnedSendIfNeeded(
         owner: UInt64,
-        drive: () -> Int32
-    ) async {
-        await finishOwnedSendIfNeeded(owner: owner, drive: { drive() as Int32? })
-    }
-
-    private func finishOwnedSendIfNeeded(
-        owner: UInt64,
         drive: () -> Int32?
     ) async {
         guard transportSendOwner == owner else { return }
@@ -5853,7 +5833,7 @@ actor SessionDriver {
         if cancellable, Task.isCancelled { throw SSHError.cancelled }
         let openID: UInt64
         while true {
-            switch stateMachine.requestChannelOpenSlot(priority: priority) {
+            switch stateMachine.requestChannelOpenSlot() {
             case .rejectInvalidated:
                 throw SSHError.connectionInvalidated
             case .acquired(let acquiredID):
@@ -6244,14 +6224,6 @@ actor SessionDriver {
             return 0
         }
         return libssh2_session_last_errno(session)
-    }
-
-    private func writeChannel(
-        _ channel: OpaquePointer,
-        data: Data,
-        offset: Int
-    ) -> Int {
-        Self.rawChannelWrite(channel, data: data, offset: offset)
     }
 
     private func writeChannelOnce(
@@ -6665,7 +6637,7 @@ actor SessionDriver {
                     let channel = try resolveChannel(identity)
                     let session = try requireSession()
                     let currentOffset = inputOffset
-                    let written = writeChannel(channel, data: input, offset: currentOffset)
+                    let written = Self.rawChannelWrite(channel, data: input, offset: currentOffset)
                     let disposition = notePacketProducingWrite(
                         written,
                         owner: writeOwner,
@@ -6857,7 +6829,7 @@ actor SessionDriver {
                     let channel = try resolveChannel(identity)
                     let session = try requireSession()
                     let currentOffset = requestOffset
-                    let written = writeChannel(channel, data: request, offset: currentOffset)
+                    let written = Self.rawChannelWrite(channel, data: request, offset: currentOffset)
                     let disposition = notePacketProducingWrite(
                         written,
                         owner: writeOwner,
@@ -6989,51 +6961,13 @@ actor SessionDriver {
         failure: (Int) -> SSHError = { _ in .channelFailed }
     ) throws -> Data {
         guard maximumBytes > 0 else { return Data() }
-        if maximumBytes <= Self.maxRetainedReadScratchBytes {
-            if readScratch.count < maximumBytes {
-                readScratch = [UInt8](repeating: 0, count: maximumBytes)
-            }
-            var totalRead = 0
-            while totalRead < maximumBytes {
-                let remaining = maximumBytes - totalRead
-                let count = readScratch.withUnsafeMutableBytes { bytes -> Int in
-                    guard let baseAddress = bytes.baseAddress else { return 0 }
-                    return libssh2_channel_read_ex(
-                        channel,
-                        stream,
-                        baseAddress.advanced(by: totalRead).assumingMemoryBound(to: CChar.self),
-                        remaining)
-                }
-                let disposition = notePacketProducingWriteLazy(
-                    count,
-                    owner: owner,
-                    session: session,
-                    clearOnEAGAINWithoutOutbound: true,
-                    makeDrain: { { Self.rawChannelReadOnce(channel, stream: stream, maximumBytes: remaining) } })
-                applyTransportSendOwnerDisposition(disposition)
-                if count > 0 {
-                    totalRead += count
-                    continue
-                }
-                if count == 0 || count == Int(LIBSSH2_ERROR_EAGAIN) {
-                    break
-                }
-                if totalRead > 0 {
-                    break
-                }
-                throw failure(count)
-            }
-            guard totalRead > 0 else { return Data() }
-            return readScratch.withUnsafeBytes { bytes in
-                guard let baseAddress = bytes.baseAddress else { return Data() }
-                return Data(bytes: baseAddress, count: totalRead)
-            }
+        if readScratch.count < maximumBytes {
+            readScratch = [UInt8](repeating: 0, count: maximumBytes)
         }
-        var buffer = [UInt8](repeating: 0, count: maximumBytes)
         var totalRead = 0
         while totalRead < maximumBytes {
             let remaining = maximumBytes - totalRead
-            let count = buffer.withUnsafeMutableBytes { bytes -> Int in
+            let count = readScratch.withUnsafeMutableBytes { bytes -> Int in
                 guard let baseAddress = bytes.baseAddress else { return 0 }
                 return libssh2_channel_read_ex(
                     channel,
@@ -7061,7 +6995,7 @@ actor SessionDriver {
             throw failure(count)
         }
         guard totalRead > 0 else { return Data() }
-        return buffer.withUnsafeBytes { bytes in
+        return readScratch.withUnsafeBytes { bytes in
             guard let baseAddress = bytes.baseAddress else { return Data() }
             return Data(bytes: baseAddress, count: totalRead)
         }
@@ -7113,73 +7047,25 @@ actor SessionDriver {
         return totalDiscarded
     }
 
-    private func readAvailableNoting(
-        channel: OpaquePointer,
-        stream: Int32,
-        maximumBytes: Int,
-        owner: UInt64,
-        session: OpaquePointer,
-        failure: (Int) -> SSHError = { _ in .channelFailed }
-    ) throws -> Data {
-        let (count, chunk) = rawChannelReadCapturing(
-            channel: channel,
-            stream: stream,
-            maximumBytes: maximumBytes,
-            capture: true)
-        let disposition = notePacketProducingWriteLazy(
-            count,
-            owner: owner,
-            session: session,
-            clearOnEAGAINWithoutOutbound: true,
-            makeDrain: { { Self.rawChannelReadOnce(channel, stream: stream, maximumBytes: maximumBytes) } })
-        applyTransportSendOwnerDisposition(disposition)
-        if count > 0 { return chunk ?? Data() }
-        if count == 0 || count == Int(LIBSSH2_ERROR_EAGAIN) { return Data() }
-        throw failure(count)
-    }
-
-    private func readOnce(
-        channel: OpaquePointer,
-        stream: Int32,
-        maximumBytes: Int
-    ) -> Int32 {
-        let count = rawChannelReadCapturing(
-            channel: channel,
-            stream: stream,
-            maximumBytes: maximumBytes,
-            capture: false).count
-        if count == Int(LIBSSH2_ERROR_EAGAIN) { return LIBSSH2_ERROR_EAGAIN }
-        if count >= 0 { return 0 }
-        return Int32(clamping: count)
-    }
-
     private func rawChannelReadCapturing(
         channel: OpaquePointer,
         stream: Int32,
         maximumBytes: Int,
         capture: Bool
     ) -> (count: Int, data: Data?) {
-        if maximumBytes <= Self.maxRetainedReadScratchBytes {
-            if readScratch.count < maximumBytes {
-                readScratch = [UInt8](repeating: 0, count: maximumBytes)
-            }
-            let count = readScratch.withUnsafeMutableBytes { bytes -> Int in
-                guard let baseAddress = bytes.baseAddress else { return 0 }
-                return libssh2_channel_read_ex(
-                    channel,
-                    stream,
-                    baseAddress.assumingMemoryBound(to: CChar.self),
-                    min(bytes.count, maximumBytes))
-            }
-            if capture, count > 0 {
-                return (count, Data(readScratch.prefix(count)))
-            }
-            return (count, nil)
+        if readScratch.count < maximumBytes {
+            readScratch = [UInt8](repeating: 0, count: maximumBytes)
         }
-        var buffer = [UInt8](repeating: 0, count: maximumBytes)
-        let count = rawChannelRead(channel: channel, stream: stream, buffer: &buffer)
+        let count = readScratch.withUnsafeMutableBytes { bytes -> Int in
+            guard let baseAddress = bytes.baseAddress else { return 0 }
+            return libssh2_channel_read_ex(
+                channel,
+                stream,
+                baseAddress.assumingMemoryBound(to: CChar.self),
+                min(bytes.count, maximumBytes))
+        }
         if capture, count > 0 {
-            return (count, Data(buffer.prefix(count)))
+            return (count, Data(readScratch.prefix(count)))
         }
         return (count, nil)
     }

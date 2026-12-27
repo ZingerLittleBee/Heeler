@@ -2,9 +2,6 @@ import Foundation
 
 import HeelerCore
 import HeelerChatCore
-#if canImport(HeelerCoreTestSupport)
-import HeelerCoreTestSupport
-#endif
 
 /// A Host's text files for a harness edit: reads and the compare-and-swap replace
 /// over a dictionary, recording every replace that wrote. Everything else keeps
@@ -28,7 +25,6 @@ package actor InMemoryHostFiles: HostServices {
     package private(set) var journal: [String] = []
     private var beforeReadOf: [String: @Sendable (InMemoryHostFiles) async throws -> Void] = [:]
     private var beforeReplaceOf: [String: @Sendable (InMemoryHostFiles) async -> Void] = [:]
-    private var folderFailure: (any Error)?
     package private(set) var replaceCalls = 0
     private var beforeNextReplace: (@Sendable (InMemoryHostFiles) async -> Void)?
     private var afterEveryChange: (@Sendable (InMemoryHostFiles) async -> Void)?
@@ -67,13 +63,7 @@ package actor InMemoryHostFiles: HostServices {
         afterEveryChange = program
     }
 
-    /// Every folder step fails with this before it does anything.
-    package func setFolderFailure(_ failure: (any Error)?) {
-        folderFailure = failure
-    }
-
     package func createHostFolder(path: String) async throws {
-        if let folderFailure { throw folderFailure }
         guard !folders.contains(path) else { return }
         folders.insert(path)
         journal.append("mkdir \(path)")
@@ -81,7 +71,6 @@ package actor InMemoryHostFiles: HostServices {
 
     /// One that holds anything stays, as `rmdir` leaves it.
     package func removeEmptyHostFolder(path: String) async throws {
-        if let folderFailure { throw folderFailure }
         guard folders.contains(path), !files.keys.contains(where: { $0.hasPrefix("\(path)/") }) else { return }
         folders.remove(path)
         journal.append("rmdir \(path)")

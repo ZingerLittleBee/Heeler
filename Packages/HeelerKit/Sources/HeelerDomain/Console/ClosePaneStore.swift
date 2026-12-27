@@ -37,10 +37,6 @@ package final class ClosePaneStore {
     package let paneTitle: String
 
     private let close: () async throws -> Void
-    /// In-flight guard flipped synchronously before the first await, so a
-    /// double-tap cannot fire the close twice through the window before
-    /// `state == .closing` disables the button (mirrors #10/#12).
-    private var isClosing = false
     /// Set while the screen is away, where a failure's alert would reach nobody.
     private var reportAfterLeaving: ((String) -> Void)?
 
@@ -53,10 +49,8 @@ package final class ClosePaneStore {
     /// to `.closed` for the screen to dismiss; on failure the error surfaces
     /// and nothing is sent again.
     package func confirmClose() async {
-        guard !isClosing else { return }
-        isClosing = true
+        guard state != .closing else { return }
         state = .closing
-        defer { isClosing = false }
         do {
             try await close()
             state = .closed

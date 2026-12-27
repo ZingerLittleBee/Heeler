@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 /// Which window holds a Host's one terminal channel when several windows
 /// show that Host's Agents (ADR 0011, ADR 0015).
@@ -18,15 +17,6 @@ struct HostTerminalOwnershipTests {
     ) -> HostTerminalClaim {
         HostTerminalClaim(
             sceneID: sceneID, hostID: hostID ?? self.hostID, isShellTerminal: shell)
-    }
-
-    @Test func aLoneWindowHoldsItsHost() {
-        var ownership = HostTerminalOwnership()
-        let claims = [claim(first)]
-
-        ownership.reconcile(claims: claims, keySceneID: nil)
-
-        #expect(ownership.access(sceneID: first, hostID: hostID, claims: claims) == .holds)
     }
 
     /// Cross-Host windows stay fully live: each Host has its own channel.

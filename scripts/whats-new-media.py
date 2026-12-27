@@ -149,10 +149,8 @@ def expected_media_files(entries: list[tuple[str, str]]) -> dict[str, tuple[str,
         if kind == "video":
             expected[f"{slug}.mp4"] = (kind, slug)
             expected[f"{slug}-poster.webp"] = (kind, slug)
-        elif kind == "image":
-            expected[f"{slug}.webp"] = (kind, slug)
         else:
-            raise ValueError(f"unsupported media kind: {kind!r}")
+            expected[f"{slug}.webp"] = (kind, slug)
     return expected
 
 
@@ -400,11 +398,10 @@ def clip(args: argparse.Namespace) -> None:
     encode.wait()
     decode.kill()
     print(f"Wrote {written} frames ({written / FPS:.2f} s) to {edit['out']}", file=sys.stderr)
-    if not getattr(args, "allow_oversize", False):
-        max_bytes = getattr(args, "max_bytes", MAX_ASSET_BYTES)
+    if not args.allow_oversize:
         budget_errors = [
             err for target in (Path(edit["out"]), Path(edit["poster"]))
-            if (err := check_asset_budget(target, max_bytes=max_bytes)) is not None
+            if (err := check_asset_budget(target, max_bytes=args.max_bytes)) is not None
         ]
         if budget_errors:
             sys.exit("\n".join(budget_errors) + "\nraise crf to fit within budget")
@@ -468,9 +465,8 @@ def still(args: argparse.Namespace) -> None:
     cropped = image.crop((0, args.top, image.width, args.top + band)).resize((OW, OH), Image.LANCZOS)
     save_image(cropped, args.out, SRGB.read_bytes())
     print(f"Wrote rows {args.top} to {args.top + band} of {args.capture} to {args.out}", file=sys.stderr)
-    if not getattr(args, "allow_oversize", False):
-        max_bytes = getattr(args, "max_bytes", MAX_ASSET_BYTES)
-        budget_error = check_asset_budget(Path(args.out), max_bytes=max_bytes)
+    if not args.allow_oversize:
+        budget_error = check_asset_budget(Path(args.out), max_bytes=args.max_bytes)
         if budget_error is not None:
             sys.exit(budget_error)
 
