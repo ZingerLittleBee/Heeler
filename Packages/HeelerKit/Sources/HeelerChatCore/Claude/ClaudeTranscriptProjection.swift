@@ -1216,7 +1216,8 @@ private struct Builder {
         switch activity {
         case .blocked: return .awaitingApproval
         case .idle: return use.name == "AskUserQuestion" ? .awaitingApproval : .noResult
-        case .working, .unknown: return .running
+        case .working: return use.name == "AskUserQuestion" ? .awaitingApproval : .running
+        case .unknown: return .running
         }
     }
 
