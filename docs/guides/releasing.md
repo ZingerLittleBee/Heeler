@@ -1,5 +1,8 @@
 # TestFlight builds and App Store publication
 
+> [!NOTE]
+> This is an internal maintainer guide kept on GitHub only (not published on `docs.heelerapp.com`).
+
 For feature-branch builds installed over HTTPS on registered devices, use
 [Ad Hoc installation](adhoc-install.md). Its dedicated Xcode Cloud workflow
 publishes verified artifacts to Cloudflare without a TestFlight upload or release tag.
@@ -78,7 +81,7 @@ maintainer adds an `[Unreleased]` entry, under `### Added`, `### Changed` or
 `### Fixed`, for each user-visible pull request merged since the last release
 that has none yet. `make testflight-changelog` lists the merged changes no entry
 cites and checks that the cut accepts the notes, and the
-[testflight-changelog skill](../../.claude/skills/testflight-changelog/SKILL.md)
+[testflight-changelog skill](../../.agents/skills/testflight-changelog/SKILL.md)
 drafts the entries for approval. Push that commit to `main` before any
 `ci-full.yml` run for the build and before `make testflight`: the build's notes
 and `make testflight-notes` read the tagged commit, so later entries miss the
@@ -281,7 +284,7 @@ and evidence of whether upload started. Do not change `upload_started` back to
 
 A processed build reaches external testers only after it joins the **Public
 Beta** group and passes Beta App Review. The
-[testflight-beta skill](../../.claude/skills/testflight-beta/SKILL.md) drafts
+[testflight-beta skill](../../.agents/skills/testflight-beta/SKILL.md) drafts
 each build's What to Test from the changelog. The maintainer tests the build and
 approves the notes before the skill releases it.
 
