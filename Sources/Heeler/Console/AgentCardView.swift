@@ -339,22 +339,18 @@ private struct AgentCardTrailingEntryList: View {
     @ViewBuilder
     var body: some View {
         if entries.count <= 3 {
-            if !entries.isEmpty {
-                AgentCardTrailingEntryItem(
-                    entry: entries[0],
-                    index: 0,
-                    followsText: false,
-                    isOwnLine: isOwnLine,
-                    context: context)
-            }
-            if entries.count > 1 {
-                AgentCardTrailingEntryItem(
-                    entry: entries[1],
-                    index: 1,
-                    followsText: entries[0].isText && entries[1].isText,
-                    isOwnLine: isOwnLine,
-                    context: context)
-            }
+            AgentCardTrailingEntryItem(
+                entry: entries[0],
+                index: 0,
+                followsText: false,
+                isOwnLine: isOwnLine,
+                context: context)
+            AgentCardTrailingEntryItem(
+                entry: entries[1],
+                index: 1,
+                followsText: entries[0].isText && entries[1].isText,
+                isOwnLine: isOwnLine,
+                context: context)
             if entries.count > 2 {
                 AgentCardTrailingEntryItem(
                     entry: entries[2],
@@ -554,8 +550,6 @@ enum AgentCardLead: Equatable {
     case card
 }
 
-
-
 /// A card's lines: the title's, which ends with any right side of the row
 /// slots up to the one it shows, then one line per later slot that shows
 /// anything, on either side. A row whose fields all show nothing gives way:
@@ -571,7 +565,6 @@ struct AgentCardLines: Equatable, Sendable {
         var trailing: [AgentCardTrailing]
     }
 
-    /// Ends the title's line, before the status.
     var title: [AgentCardTrailing] = []
     var details: [Line] = []
 
@@ -580,7 +573,7 @@ struct AgentCardLines: Equatable, Sendable {
     /// `showsStatusBadge` say whether those entries have anything to show.
     init(
         presentation: AgentCardPresentation, headingTakesTitle: Bool,
-        showsHost: Bool, showsTotals: Bool, showsStatusBadge: Bool = false, requiresHost: Bool = false
+        showsHost: Bool, showsTotals: Bool, showsStatusBadge: Bool = false
     ) {
         func shown(_ entries: [AgentCardTrailing]) -> [AgentCardTrailing] {
             entries.filter { entry in
@@ -620,10 +613,6 @@ struct AgentCardLines: Equatable, Sendable {
             } else {
                 details[details.count - 1].trailing += line.trailing
             }
-        }
-        if requiresHost, !places(.host) {
-            if details.isEmpty { details = [Line(leading: [], trailing: [])] }
-            details[0].trailing.insert(.host, at: 0)
         }
     }
 

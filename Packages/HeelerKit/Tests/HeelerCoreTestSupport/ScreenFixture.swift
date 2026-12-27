@@ -32,6 +32,7 @@ package enum ScreenFixture {
         "claude-56-diff-panel-question", "claude-57-diff-panel-divider-question", "claude-58-diff-panel-short-pane-question",
         "claude-59-question-over-draft-in-box", "claude-60-question-no-draft",
         "claude-61-two-questions-over-draft-in-box",
+        "claude-62-ask-single-narrow-52", "claude-63-ask-multiselect-narrow-46", "claude-64-ask-multiselect-phone-67",
     ]
 
     package static let codex = [
@@ -54,6 +55,22 @@ package enum ScreenFixture {
         "pi-34-steer-queued-empty", "pi-35-steer-queued-tool", "pi-36-steer-back-in-editor",
         "pi-37-working-empty-40", "pi-38-working-draft-40", "pi-39-compacting-empty",
         "pi-40-phone-extended-steer", "pi-41-compact-nothing", "pi-42-compact-nothing-62",
+        "pi-43-reporter-idle-empty-120", "pi-44-reporter-idle-empty-62", "pi-45-reporter-draft-120",
+        "pi-46-reporter-draft-62", "pi-47-reporter-quote-draft-120", "pi-48-reporter-quote-draft-62",
+        "pi-49-reporter-gt-only-120", "pi-50-reporter-multiline-draft-120", "pi-51-reporter-shell-draft-120",
+        "pi-52-reporter-working-empty-120", "pi-53-reporter-working-empty-62",
+        "pi-54-reporter-working-draft-120", "pi-55-reporter-working-quote-draft-120",
+        "pi-56-reporter-queued-empty-120", "pi-57-reporter-slash-popup-120",
+        "pi-58-reporter-model-overlay-120", "pi-59-powerline-idle-empty-120",
+        "pi-60-powerline-quote-draft-120", "pi-61-powerline-working-empty-120", "pi-62-ccui-idle-empty-120",
+        "pi-63-ccui-quote-draft-120", "pi-64-ccui-working-empty-120", "pi-65-ccext-idle-empty-120",
+        "pi-66-ccext-idle-empty-62", "pi-67-ccext-quote-draft-120", "pi-68-ccext-gt-only-120",
+        "pi-69-ccext-working-empty-120", "pi-70-ccext-working-quote-draft-120", "pi-71-ccext-slash-popup-120",
+        "pi-72-statusline-idle-empty-120", "pi-73-statusline-quote-draft-120",
+        "pi-74-statusline-working-empty-62", "pi-75-lookpack-idle-empty-120",
+        "pi-76-lookpack-quote-draft-120", "pi-77-lookpack-working-empty-120", "pi-78-stock-quote-draft-120",
+        "pi-79-stock-gt-only-120", "pi-80-vim-idle-empty-120", "pi-81-opentui-idle-empty-120",
+        "pi-82-slate-idle-empty-120", "pi-83-zentui-idle-empty-120", "pi-84-powerline-bash-mode-empty-120",
     ]
 
     package static let omp = [
@@ -268,16 +285,7 @@ package enum ScreenFixture {
 
     /// The program that drew a capture.
     package static func program(_ stem: String) -> ChatProgram {
-        if stem.hasPrefix("droid-") { return .droid }
-        if stem.hasPrefix("amp-") { return .amp }
-        if stem.hasPrefix("codex-") { return .codex }
-        if stem.hasPrefix("pi-") { return .pi }
-        if stem.hasPrefix("omp-") { return .omp }
-        if stem.hasPrefix("grok-") { return .grok }
-        if stem.hasPrefix("opencode-") { return .opencode }
-        if stem.hasPrefix("devin-") { return .devin }
-        if stem.hasPrefix("agy-") { return .agy }
-        return .claude
+        ChatProgram(rawValue: String(stem.prefix { $0 != "-" })) ?? .claude
     }
 
     /// A screen built from raw ANSI rows, for states no capture shows yet.

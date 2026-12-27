@@ -12,11 +12,6 @@ package enum TmuxEnvironment {
     package struct Scope: Equatable, Sendable {
         package var assigned: Set<String>
         package var removed: Set<String>
-
-        package init(assigned: Set<String>, removed: Set<String>) {
-            self.assigned = assigned
-            self.removed = removed
-        }
     }
 
     package static func parse(_ stdout: Data) -> Scope {

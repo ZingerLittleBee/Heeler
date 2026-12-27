@@ -20,8 +20,8 @@ package struct TranscriptFollower: Sendable {
     package struct Limits: Sendable, Equatable {
         /// How much of the file's end is read on open.
         package var tailWindow = 1 << 20
-        /// The largest single read; each runs under the transport deadline,
-        /// sized so a 64 KiB/s cellular link finishes each chunk with headroom.
+        /// Each runs under the transport deadline, sized so a 64 KiB/s
+        /// cellular link finishes each chunk with headroom.
         package var readChunk = 256 << 10
         /// The most one poll reads before handing lines on. A poll that
         /// finds more unread opens at the tail instead.
@@ -155,6 +155,12 @@ package struct TranscriptFollower: Sendable {
         framer = JSONLLineFramer(startOffset: 0, lineCap: limits.lineCap, prefixCap: limits.prefixCap)
     }
 
+    package static func reading(_ path: String, before end: UInt64, limits: Limits) -> TranscriptFollower {
+        var follower = TranscriptFollower(path: path, limits: limits)
+        follower.windowStart = end
+        return follower
+    }
+
     /// Whether lines older than the window remain on the Host.
     package var hasOlder: Bool { (windowStart ?? 0) > 0 }
 
@@ -175,18 +181,30 @@ package struct TranscriptFollower: Sendable {
         // reopens instead of continuing from a half-reset position.
         isOpen = false
         skimmedFirstLine = nil
-        let resolvedStatus: RemoteFileStatus?
-        if let preloadedStatus {
-            resolvedStatus = preloadedStatus
-        } else {
-            resolvedStatus = try await files.status(path)
+        var status = preloadedStatus
+        if skims != false, limits.skim != nil, files.skimTranscript != nil {
+            if status == nil { status = try await files.status(path) }
+            guard let status else { return nil }
+            switch try await openSkimmed(files, status: status, preloadedHead: preloadedHead) {
+            case .opened(let lines): return lines
+            case .missing: return nil
+            case .unavailable: break
+            }
         }
-        guard let status = resolvedStatus else { return nil }
-        switch try await openSkimmed(files, status: status, preloadedHead: preloadedHead) {
-        case .opened(let lines): return lines
+        var head = preloadedHead
+        var tail = Data()
+        switch try await files.readHeadAndTail?(
+            path, preloadedHead == nil ? limits.headLength : 0, limits.tailWindow, nil)
+        {
+        case .found(let found):
+            status = found.status
+            head = preloadedHead ?? found.head
+            tail = found.tail
         case .missing: return nil
-        case .unavailable: break
+        case .unsupported, nil:
+            if status == nil { status = try await files.status(path) }
         }
+        guard let status else { return nil }
         let size = status.size ?? 0
         let start = size > UInt64(limits.tailWindow) ? size - UInt64(limits.tailWindow) : 0
         framer = JSONLLineFramer(
@@ -197,23 +215,21 @@ package struct TranscriptFollower: Sendable {
         tailAnchor = Data()
         modificationTime = status.modificationTime
         knownSize = size
-        var capturedHead: Data? = (start == 0 && preloadedHead == nil) ? Data() : nil
+        var lines = tail.isEmpty ? [] : take(tail)
+        var capturedHead: Data? = (start == 0 && head == nil) ? Data() : nil
         guard
-            let lines = try await readForward(
-                files, until: size, budget: limits.tailWindow, capturingHead: &capturedHead)
+            let rest = try await readForward(
+                files, until: size, budget: limits.tailWindow - tail.count, capturingHead: &capturedHead)
         else {
             return nil
         }
-        let resolvedHead: Data?
-        if let preloadedHead {
-            resolvedHead = preloadedHead
-        } else if let capturedHead {
-            resolvedHead = capturedHead
-        } else {
-            resolvedHead = try await files.read(
+        lines.append(contentsOf: rest)
+        head = head ?? capturedHead
+        if head == nil {
+            head = try await files.read(
                 path: path, from: 0, to: UInt64(limits.headLength), chunk: limits.readChunk)
         }
-        guard let head = resolvedHead else { return nil }
+        guard let head else { return nil }
         self.head = head
         isOpen = true
         return lines
@@ -410,11 +426,8 @@ package struct TranscriptFollower: Sendable {
         var lines: [ChatLine] = []
         var remaining = limits.pollBudget
         if !initialNew.isEmpty {
-            lines.append(contentsOf: next.framer.append(initialNew))
-            next.readOffset += UInt64(initialNew.count)
+            lines.append(contentsOf: next.take(initialNew))
             remaining -= initialNew.count
-            next.remember(initialNew)
-            if next.windowStart == nil { next.windowStart = next.framer.deliveryStart }
         }
         let targetEnd = max(end, reported)
         if next.readOffset < targetEnd, remaining > 0 {
@@ -454,7 +467,8 @@ package struct TranscriptFollower: Sendable {
             let newStart = end > pageLength ? end - pageLength : 0
             guard
                 let added = try await files.read(
-                    path: path, from: newStart, to: start, chunk: limits.readChunk)
+                    path: path, from: newStart, to: start, chunk: limits.maximumOlderPage,
+                    bytesInFlight: .max)
             else { return .missing }
             guard added.count == Int(start - newStart) else { return .rewritten }
             page = added + page
@@ -533,13 +547,18 @@ package struct TranscriptFollower: Sendable {
                 head.append(slice.data.prefix(needed))
                 capturingHead = head
             }
-            lines.append(contentsOf: framer.append(slice.data))
-            readOffset += UInt64(slice.data.count)
+            lines.append(contentsOf: take(slice.data))
             remaining -= slice.data.count
-            remember(slice.data)
-            if windowStart == nil { windowStart = framer.deliveryStart }
             if readOffset >= reported { break }
         }
+        return lines
+    }
+
+    private mutating func take(_ data: Data) -> [ChatLine] {
+        let lines = framer.append(data)
+        readOffset += UInt64(data.count)
+        remember(data)
+        if windowStart == nil { windowStart = framer.deliveryStart }
         return lines
     }
 

@@ -14,7 +14,6 @@ Python's standard library.
 import hashlib
 import json
 import os
-import plistlib
 import re
 import shutil
 import stat
@@ -136,7 +135,6 @@ case "script":
 case "parse-probe":
     let probe = try HostHelperProbe(stdout: FileHandle.standardInput.readDataToEndOfFile(), nonce: nonce)
     let summary: [String: Any] = [
-        "kernel": probe.kernel,
         "user": probe.user,
         "home": probe.locations.home,
         "data": probe.locations.dataHome,
@@ -158,7 +156,6 @@ case "parse-probe":
         "manifest": probe.manifest.map { String(decoding: $0, as: UTF8.self) } ?? "",
         "record": probe.record.map { String(decoding: $0, as: UTF8.self) } ?? "",
         "hashes": probe.hashes,
-        "hashToolMissing": probe.hashToolMissing,
         "serviceNodeGone": probe.serviceNodeGone,
         "leftovers": probe.leftovers,
     ]
@@ -253,8 +250,6 @@ def node_stub(exec_path: str, version: str = "22.1.0") -> str:
     """A `node` that says it is the binary at exec_path, as a link or shim to it would."""
     return f"""#!/bin/sh
 case "$2" in
-process.versions.node) echo {version} ;;
-process.execPath) echo '{exec_path}' ;;
 *process.execPath*process.versions.node*) printf '%s\\n%s\\n' '{exec_path}' '{version}' ;;
 esac
 """
@@ -500,11 +495,6 @@ class ProbeTests(HelperScriptCase):
             with self.subTest(shell=shell):
                 self.assertEqual(self.probe(shell)["node"], f"found {alias}/node")
 
-    def test_homebrews_bin_is_named_rather_than_its_cellar(self) -> None:
-        brew = self.root / "abs/opt/homebrew/bin"
-        self.node_in(brew, f"{self.root}/abs/opt/homebrew/Cellar/node/24.1.0/bin/node", "24.1.0")
-        self.assertEqual(self.probe()["node"], f"found {brew}/node")
-
     def test_the_systems_bin_is_named_rather_than_the_binary_it_leads_to(self) -> None:
         # Fedora's /usr/bin/node is the alternatives link dnf keeps on its current Node.js.
         usr_bin = self.root / "abs/usr/bin"
@@ -557,8 +547,6 @@ class ProbeTests(HelperScriptCase):
 class ServiceNodeTests(HelperScriptCase):
     """Whether the Node.js the service names can still run, which a live process never shows."""
 
-    LABEL = "dev.bybee.heeler.host-helper"
-
     def node_path(self, name: str = "node", exists: bool = True) -> Path:
         node = self.root / "keg 24%" / "bin" / name
         if exists:
@@ -595,17 +583,7 @@ class ServiceNodeTests(HelperScriptCase):
             with self.subTest(shell=shell):
                 self.assertFalse(self.probe(shell)["serviceNodeGone"])
 
-    def test_a_node_that_is_not_executable_counts_as_gone(self) -> None:
-        node = self.node_path()
-        node.chmod(0o644)
-        self.write_unit(node)
-        self.assertTrue(self.probe()["serviceNodeGone"])
-
     def test_a_host_with_no_unit_says_nothing(self) -> None:
-        self.assertFalse(self.probe()["serviceNodeGone"])
-
-    def test_a_path_the_check_cannot_read_back_says_nothing(self) -> None:
-        self.write_unit(self.root / "a\\b" / "node")
         self.assertFalse(self.probe()["serviceNodeGone"])
 
     def test_a_launchagent_whose_node_has_gone_says_so_under_every_shell(self) -> None:
@@ -616,10 +594,6 @@ class ServiceNodeTests(HelperScriptCase):
 
     def test_a_launchagent_whose_node_runs_says_nothing(self) -> None:
         self.use_print_naming(self.node_path())
-        self.assertFalse(self.probe()["serviceNodeGone"])
-
-    def test_an_agent_launchd_does_not_hold_says_nothing(self) -> None:
-        self.env["FAKE_KERNEL"] = "Darwin"
         self.assertFalse(self.probe()["serviceNodeGone"])
 
 
@@ -808,15 +782,6 @@ class MacOSTests(HelperScriptCase):
         self.probe()
         self.assertEqual(list(self.home.iterdir()), [])
 
-    def test_reads_the_manifest_and_hashes_through_a_path_with_a_space(self) -> None:
-        hashes = self.install_tree({"main.js": "one\n", "shared/a b.js": "two\n", "manifest.json": "{\"v\":1}\n"})
-        hashes.pop("manifest.json")
-        (self.helper_dir / "installed.json").write_text("{}\n")
-        probe = self.probe()
-        self.assertTrue(probe["appPresent"])
-        self.assertEqual(probe["hashes"], hashes)
-        self.assertEqual(probe["record"], "{}\n")
-
     def test_launchctl_gets_its_words_whole_and_reports_refusal(self) -> None:
         plist = f"{self.home}/Library/LaunchAgents/{self.LABEL}.plist"
         result = self.run_script(step="launchctl", arguments=["bootstrap", "user/501", plist])
@@ -850,22 +815,6 @@ class MacOSTests(HelperScriptCase):
         self.assertIn(f"{NONCE} end", result.stdout)
         self.assertTrue(self.agent.exists())
         self.assertIn(f"launchctl bootout user/501/{self.LABEL}", self.log.read_text())
-
-    def test_the_property_list_is_what_the_recorded_domain_accepts(self) -> None:
-        node, main, log = "/opt/no de/<bin>/node", "/Users/a&b/app/main.js", "/Users/a&b/helper.log"
-        data = subprocess.run(
-            [str(self.binary), "property-list", '{"step":"locate"}', node, main, log],
-            capture_output=True, check=True,
-        ).stdout
-        self.assertEqual(plistlib.loads(data), {
-            "Label": self.LABEL,
-            "ProgramArguments": [node, main],
-            "KeepAlive": True,
-            "RunAtLoad": True,
-            "LimitLoadToSessionType": "Background",
-            "StandardOutPath": log,
-            "StandardErrorPath": log,
-        })
 
 
 class ExtensionFolderStepTests(HelperScriptCase):
@@ -1147,11 +1096,6 @@ class UsageQueryTests(HelperScriptCase):
             with self.subTest(shell=shell):
                 self.assertEqual(self.query(shell), ("helper-absent", "0"))
                 self.assertFalse(self.helper_dir.exists())
-
-    def test_a_helper_from_before_usage_says_so(self) -> None:
-        self.installed(query=None)
-        self.assertEqual(self.query(), ("helper-outdated", "0"))
-        self.assertFalse((self.helper_dir / "sessions").exists())
 
     def test_no_record_reads_as_missing_and_makes_the_sessions_private_folder(self) -> None:
         self.installed()

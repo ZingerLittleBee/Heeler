@@ -5,8 +5,7 @@ import HeelerExtensionCore
 /// `mutable-content` push through here before display; all real work — kid
 /// key selection, envelope decryption, alert phrasing, sound — is the pure
 /// `AgentNotificationRenderer.content` over the Notification Keys in the
-/// shared-access-group Keychain, compiled from HeelerNotificationCore and
-/// covered by the app test suite against the shared vectors. Undecryptable
+/// shared-access-group Keychain. Undecryptable
 /// pushes get the generic fallback copy applied unconditionally, so garbage
 /// input never renders as-is and never crashes the extension.
 final class NotificationService: UNNotificationServiceExtension {

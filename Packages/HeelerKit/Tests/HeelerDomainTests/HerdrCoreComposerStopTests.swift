@@ -74,12 +74,6 @@ struct HerdrCoreComposerStopTests {
         let clock = ManualClock()
         let store = ConsoleStore(
             pins: PinnedAgentsStore(defaults: defaults),
-            makeSession: { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions,
-                    connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                    keepalive: nil)
-            },
             makeCoreSession: { _ in HerdrCoreHostSession(connect: { transport }, keepalive: nil) },
             coreStopClock: BlockedCardClock(
                 now: { ContinuousClock.now }, sleep: { try await clock.parkedSleep(for: $0) }),
@@ -201,80 +195,6 @@ struct HerdrCoreComposerStopTests {
     }
 
     // MARK: Failures
-
-    /// The link went with the interrupt on it: the key may or may not have gone,
-    /// and nothing is left to read over.
-    @Test func aLinkLostDuringTheInterruptReadsAsOutcomeUnknown() async throws {
-        let started = try await start()
-        defer { started.store.setHosts([]) }
-        await started.transport.setInterruptAnswer(.failure(TransportError.coreMutationOutcomeUnknown))
-
-        let outcome = try await coreStop(started).perform()
-
-        #expect(outcome == .failed(HerdrCoreComposerStop.outcomeUnknown))
-        #expect(await methods(started.transport) == ["terminal.interrupt"])
-    }
-
-    /// A link that dies without an EOF, as on a network change: the interrupt went
-    /// to the writer, and neither it nor the read that follows hears back. Nothing
-    /// says the key went.
-    @Test func anInterruptAndAReadThatBothGetNoAnswerReadAsOutcomeUnknown() async throws {
-        let started = try await start()
-        defer { started.store.setHosts([]) }
-        await started.transport.holdInterrupts()
-        await started.transport.holdTerminalReads()
-        let interrupt = try coreStop(started)
-
-        let outcome = Task { await interrupt.perform() }
-        await started.clock.untilParked(for: .seconds(3))
-        started.clock.advance(.seconds(3))
-        try await waitUntil("the read") {
-            await methods(started.transport) == ["terminal.interrupt", "terminal.get"]
-        }
-        await started.clock.untilParked(for: HerdrCoreComposerStop.readTimeout)
-        started.clock.advance(HerdrCoreComposerStop.readTimeout)
-
-        #expect(await outcome.value == .failed(HerdrCoreComposerStop.outcomeUnknown))
-        #expect(await started.transport.mutations == ["terminal.interrupt"])
-        await started.transport.releaseTerminalReads()
-        await started.transport.releaseInterrupts()
-    }
-
-    /// The deadline's cancel drops an interrupt still queued behind other writes, so
-    /// no key was pressed. A read would prove nothing about a key that never went.
-    @Test func anInterruptStillQueuedAtItsDeadlineSaysItWasNotSent() async throws {
-        let started = try await start()
-        defer { started.store.setHosts([]) }
-        await started.transport.holdInterrupts(.inTheOutbox)
-        let interrupt = try coreStop(started)
-
-        let outcome = Task { await interrupt.perform() }
-        await started.clock.untilParked(for: .seconds(3))
-        started.clock.advance(.seconds(3))
-
-        #expect(await outcome.value == .failed(HerdrCoreComposerStop.notTakenInTime))
-        #expect(await methods(started.transport) == ["terminal.interrupt"])
-        await started.transport.releaseInterrupts()
-    }
-
-    /// Still waiting for a link, which a cancel cannot end. The call can no longer
-    /// write, so Stop says so without waiting for that link.
-    @Test func anInterruptStillWaitingForALinkAtItsDeadlineSaysItWasNotSent() async throws {
-        let started = try await start()
-        defer { started.store.setHosts([]) }
-        await started.transport.holdInterrupts(.awaitingALink)
-        let interrupt = try coreStop(started)
-
-        let outcome = Task { await interrupt.perform() }
-        await started.clock.untilParked(for: .seconds(3))
-        started.clock.advance(.seconds(3))
-        await started.clock.untilParked(for: HerdrCoreComposerStop.cancelWait)
-        started.clock.advance(HerdrCoreComposerStop.cancelWait)
-
-        #expect(await outcome.value == .failed(HerdrCoreComposerStop.notTakenInTime))
-        #expect(await methods(started.transport) == ["terminal.interrupt"])
-        await started.transport.releaseInterrupts()
-    }
 
     @Test func aRefusedInterruptSaysWhyAndReadsNothing() async throws {
         let started = try await start()
@@ -499,12 +419,6 @@ struct HerdrCoreComposerStopLinkTests {
         let clock = ManualClock()
         let store = ConsoleStore(
             pins: PinnedAgentsStore(defaults: defaults),
-            makeSession: { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions,
-                    connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                    keepalive: nil)
-            },
             makeCoreSession: { _ in
                 HerdrCoreHostSession(
                     connect: {

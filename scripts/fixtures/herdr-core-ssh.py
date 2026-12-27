@@ -3,12 +3,8 @@
 
 Reuse the existing isolated backend's sshd, key generation and cleanup:
   python3 scripts/fixtures/herdr-core-ssh.py start --root /tmp/hc-heeler --core <path>
-Pass HEELER_SSH_E2E_CONFIG to the chosen Simulator launchctl environment (the
-scheme does not forward shell exports). Read <root>/core-test-config privately
-and pass its stripped contents as the final argument to this subprocess argv:
-  ["xcrun", "simctl", "spawn", "<UDID>", "launchctl", "setenv", "HEELER_SSH_E2E_CONFIG", config]
-Then run make test-app. Afterwards clear it with:
-  xcrun simctl spawn <UDID> launchctl unsetenv HEELER_SSH_E2E_CONFIG
+Export the contents of <root>/core-test-config as HEELER_CORE_E2E_CONFIG, then run:
+  swift test --package-path Packages/HeelerKit --filter HeelerDomainE2ETests.HerdrCoreTransportE2ETests
 Stop the fixture by invoking this script with stop and the same root.
 No installed core, live session, or user configuration is changed.
 
@@ -156,6 +152,7 @@ fi
 """
     return {
         ".rc-stub/bin/heeler-rc-stub": stub,
+        ".bash_profile": '. "$HOME/.bashrc"\n',
         ".bashrc": posix,
         ".zshrc": posix,
         ".config/fish/config.fish": f'set -gx PATH "$HOME/.rc-stub/bin" $PATH\nset -gx {RC_MARKER} rc-sourced\n',
@@ -298,7 +295,7 @@ def main():
     if root == core_source or root in core_source.parents:
         parser.error("the input core executable must be outside the new fixture root")
     backend.prepare_root(root)
-    state = backend.State(root=str(root), user=backend.current_user(), herdr="", sessions=[], started_at=time.time())
+    state = backend.State(root=str(root), user=backend.current_user(), herdr="", sessions=[])
     bin_dir = root / "home/.local/bin"
     bin_dir.mkdir(parents=True)
     # Retain the exact executable with its state if cleanup fails; it must not

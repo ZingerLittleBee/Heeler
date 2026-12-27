@@ -76,9 +76,6 @@ package enum CodexRecordDecoder {
     /// answers and legacy previews. Larger ones only resolve their call.
     package static let outputDecodeLimit = 256 * 1_024
 
-    /// The text Codex records when a question closes unanswered.
-    package static let cancelledQuestionOutput = "request_user_input was cancelled before receiving a response"
-
     package static func decode(
         _ line: ChatLine, as classification: CodexLineClassification, in context: Context
     ) -> CodexLineOutcome {
@@ -243,7 +240,7 @@ package enum CodexRecordDecoder {
             return .record(
                 .agentMessage(
                     agentContent(
-                        text: event.message ?? "", phase: event.phase, delivery: event.delivery,
+                        text: event.message ?? "", delivery: event.delivery,
                         questions: event.questions)))
         case "agent_reasoning":
             return .record(.reasoning(event.text ?? ""))
@@ -349,7 +346,7 @@ package enum CodexRecordDecoder {
             return .user(userContent(raw.content ?? []))
         case .agentMessage:
             let text = (raw.content ?? []).compactMap(\.text).joined()
-            let content = agentContent(text: text, phase: raw.phase, delivery: raw.delivery, questions: raw.questions)
+            let content = agentContent(text: text, delivery: raw.delivery, questions: raw.questions)
             return content.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && content.questions.isEmpty
                 ? nil : .agent(content)
         case .reasoning:
@@ -615,10 +612,10 @@ package enum CodexRecordDecoder {
     }
 
     /// A tool output. A paginated rollout needs only question answers from
-    /// outputs, so one without the word `answers` (or the cancellation text)
-    /// is never decoded: it still resolves its call by id, in case that call
-    /// was a question Codex closed. Legacy rollouts decode outputs for their
-    /// exit code and preview, up to the context's `outputDecodeLimit`.
+    /// outputs, so one without the word `answers` is never decoded: it still
+    /// resolves its call by id, in case that call was a question Codex
+    /// closed. Legacy rollouts decode outputs for their exit code and
+    /// preview, up to the context's `outputDecodeLimit`.
     private static func decodeOutput(
         _ line: ChatLine, _ classification: CodexLineClassification, _ context: Context
     ) -> CodexLineOutcome {
@@ -644,8 +641,6 @@ package enum CodexRecordDecoder {
             output.answers = answers.answers.compactMapValues { list in
                 list.answers.isEmpty ? nil : list.answers.joined(separator: "\n")
             }
-        } else if text.trimmingCharacters(in: .whitespacesAndNewlines) == cancelledQuestionOutput {
-            output.isCancelled = true
         }
         if context.dialect == .legacy {
             let parsed = CodexToolSummary.legacyOutput(text)
@@ -656,7 +651,7 @@ package enum CodexRecordDecoder {
     }
 
     private static func mayHoldAnswers(_ data: Data) -> Bool {
-        data.range(of: Data("answers".utf8)) != nil || data.range(of: Data(cancelledQuestionOutput.utf8)) != nil
+        data.range(of: Data("answers".utf8)) != nil
     }
 
     private static func decodeCall(
@@ -774,9 +769,9 @@ package enum CodexRecordDecoder {
     }
 
     private static func agentContent(
-        text: String, phase: CodexMessagePhase?, delivery: String?, questions: [CodexRawAsyncQuestion]?
+        text: String, delivery: String?, questions: [CodexRawAsyncQuestion]?
     ) -> CodexAgentContent {
-        var content = CodexAgentContent(text: text, phase: phase)
+        var content = CodexAgentContent(text: text)
         if delivery?.lowercased() == "async" {
             content.questions = (questions ?? []).compactMap { question in
                 question.title.map { CodexAsyncQuestion(title: $0, options: question.options ?? []) }

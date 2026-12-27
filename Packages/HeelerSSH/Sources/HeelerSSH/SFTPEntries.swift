@@ -122,7 +122,6 @@ public struct SSHSFTPEntryQuery: Sendable, Equatable {
 
 /// The entries of one directory that matched a query.
 public struct SSHSFTPEntryListing: Sendable, Equatable {
-    /// Matches sorted by name, at most `maximumEntries` of them.
     public let entries: [SSHSFTPEntry]
     /// More entries matched than the query's `maximumEntries`.
     public let truncated: Bool

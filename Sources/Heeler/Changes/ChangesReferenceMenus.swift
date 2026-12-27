@@ -117,9 +117,7 @@ private struct ReferencePathCommands: View {
     let actions: ChangesReferenceActions
 
     var body: some View {
-        if actions.pathAvailability != .unavailable {
-            Button("Copy Path", systemImage: "doc.on.doc") { actions.copyPath() }
-        }
+        Button("Copy Path", systemImage: "doc.on.doc") { actions.copyPath() }
         if actions.pathAvailability == .copyAndInsert {
             Button("Insert Path", systemImage: "text.insert") { actions.insertPath() }
         }

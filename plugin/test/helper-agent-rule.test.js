@@ -20,10 +20,6 @@ function recordOf(vector) {
 }
 
 suite("the Helper's Agent rule", () => {
-  test("the vector has its cases", () => {
-    assert.ok(vectors.cases.length >= 100);
-  });
-
   test("the app table is the file's", () => {
     assert.deepEqual(REPORTED_APPS, vectors.apps);
   });

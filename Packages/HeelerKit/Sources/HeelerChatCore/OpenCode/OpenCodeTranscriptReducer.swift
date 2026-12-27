@@ -250,7 +250,9 @@ private struct Projection {
                 resume()
             }
             switch compaction.status {
-            case "completed": add(row, .divider(.compaction(summary: compaction.summary)), ":divider")
+            case "completed":
+                let divider = compaction.summary?.value { .compaction(summary: $0) } ?? .compaction(summary: nil)
+                add(row, .divider(divider), ":divider")
             case "failed": addFailedCompaction(row, compaction.error)
             default: break
             }

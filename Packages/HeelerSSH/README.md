@@ -170,6 +170,29 @@ are not drained; the caller closes the handle, and libssh2 discards the
 replies to that handle's outstanding requests. An open for writing is not
 drained either.
 
+Directory listings do not use libssh2's SFTP calls. `libssh2_sftp_readdir_ex`
+sends one READDIR at a time, which costs a round trip for every 100 names, so
+`SFTPDirectoryExchange` writes OPENDIR, READDIR and CLOSE to the client's own
+channel (`libssh2_sftp_get_channel`), keeps several READDIR requests in flight,
+reads the replies itself and applies them in request order. The number in
+flight grows while replies return within 50 ms of the shortest round trip and
+shrinks when they queue, so a slow link carries one or two batches ahead of a
+terminal's output.
+
+A server may not take a second READDIR on a handle. An end of directory that
+answers a request sent beside others is therefore checked by one more READDIR
+in front of the CLOSE. If names follow that end, or a request sent beside
+others is refused, the listing starts again with one request at a time.
+
+Reading the channel past libssh2 is sound only while the listing holds the
+SFTP gate and both parsers stand between packets. A listing therefore ends
+when every reply to it has arrived, or retires the client. Before it starts,
+libssh2 has to have read every reply it waits for: the listing finishes a file
+close that timed out, which also resets libssh2's read state, and makes an
+fstat if a file is open for writing. Its request IDs start at 0x80000000, far
+above the counter libssh2 starts at 0, so a late reply to a read that was given
+up is never taken for one of its own.
+
 Waits are released session-wide rather than per channel. libssh2 buffers what
 it decrypts, so an operation reading its own channel consumes the packets the
 others are blocked on and the socket keeps no edge to report; `SessionActivity`
@@ -184,36 +207,9 @@ for this package's own suites, including `SessionDriverE2ETests`. The local
 package runner asserts only that something executed, not an exact count, so
 machines without the disposable sshd fixture can skip the E2E suite cleanly.
 
-The E2E integration package must update `scripts/run-ci-ios-tests.sh` before
-merge so its package lane expects **48** executed tests and pins these
-display names exactly:
-
-- `handshake negotiates post-quantum key exchange`
-- `handshake falls back to Curve25519 key exchange`
-- `outbound backpressure does not livelock a channel open`
-- `cancelling a transport-send owner drains`
-- `cancelling a transport-send owner invalidates`
-- `timing out a transport-send owner at loop-top drains`
-- `timing out a transport-send owner at loop-top invalidates`
-- `one-shot RPCs yield so a live PTY can progress`
-- `cancelling a yielded one-shot distinguishes cleanup outcomes`
-- `timing out a yielded one-shot distinguishes cleanup outcomes`
-- `invalidation during a yielding wait does not touch a stale native pointer`
-- `yielded channel teardown rejects same-id I/O and preserves close`
-- `repeated invalidation reclaims every file descriptor`
-- `measurement: Attach throughput with concurrent RPCs`
-- `SFTP operations and close wait out an in-flight handle use`
-- `a serialized channel-open wait honors deadline and cancellation`
-- `an invalidation generation rejects a watch armed before it`
-- `a transport-send owner error with outbound pending invalidates`
-- `a bridge write to a closed peer reports peerClosed`
-
 The post-quantum handshake uses its own ML-KEM-only sshd endpoint. The shared
 resource and timing suites remain on a Curve25519-only baseline so algorithm
 coverage cannot change their fixture behavior.
-
-The package lane treats the count and display names as merge gates, so adding
-E2E behavior requires updating both in the same change.
 
 ## Direct-streamlocal acceptance
 

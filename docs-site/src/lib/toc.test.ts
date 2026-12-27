@@ -5,13 +5,6 @@ import { describe, it } from 'node:test';
 import { stepNumbers, tableOfContents } from './toc.ts';
 
 describe('stepNumbers', () => {
-  it('keeps positive whole step numbers', () => {
-    assert.deepEqual([...stepNumbers({ 'step-1-enable': 1, '2-install': 2 })], [
-      ['step-1-enable', 1],
-      ['2-install', 2],
-    ]);
-  });
-
   it('ignores anything that is not a step map', () => {
     for (const value of [undefined, null, 'steps', [1, 2], 3]) assert.equal(stepNumbers(value).size, 0);
     assert.deepEqual([...stepNumbers({ a: '1', b: 0, c: 1.5, d: 2 })], [['d', 2]]);

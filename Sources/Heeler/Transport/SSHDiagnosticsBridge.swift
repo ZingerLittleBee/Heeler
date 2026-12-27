@@ -14,15 +14,4 @@ enum SSHDiagnosticsBridge {
             }
         }
     }
-
-    static func uninstall() {
-        let removed = token.withLock { current -> SSHDiagnostics.SinkToken? in
-            let existing = current
-            current = nil
-            return existing
-        }
-        if let removed {
-            SSHDiagnostics.removeSink(removed)
-        }
-    }
 }

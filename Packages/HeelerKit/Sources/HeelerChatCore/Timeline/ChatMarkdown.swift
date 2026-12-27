@@ -254,16 +254,6 @@ package enum ChatBareLink {
         package let link: String
         package let url: URL
         package let rest: String
-
-        package init(
-            link: String,
-            url: URL,
-            rest: String
-        ) {
-            self.link = link
-            self.url = url
-            self.rest = rest
-        }
     }
 
     package static func split(_ text: String, linkingTo url: URL) -> Split? {

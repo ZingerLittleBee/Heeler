@@ -47,22 +47,6 @@ package struct OpenCodeStoreFixture: Decodable, Sendable {
             case timeCreated = "time_created"
             case timeUpdated = "time_updated"
         }
-
-        package init(
-            id: String,
-            type: String,
-            seq: Int64,
-            timeCreated: Int64,
-            timeUpdated: Int64,
-            data: String
-        ) {
-            self.id = id
-            self.type = type
-            self.seq = seq
-            self.timeCreated = timeCreated
-            self.timeUpdated = timeUpdated
-            self.data = data
-        }
     }
 
     package struct InboxItem: Decodable, Sendable {
@@ -77,22 +61,6 @@ package struct OpenCodeStoreFixture: Decodable, Sendable {
             case id, type, payload, delivery
             case enqueuedSeq = "enqueued_seq"
             case timeCreated = "time_created"
-        }
-
-        package init(
-            id: String,
-            type: String,
-            payload: String,
-            delivery: String,
-            enqueuedSeq: Int64,
-            timeCreated: Int64
-        ) {
-            self.id = id
-            self.type = type
-            self.payload = payload
-            self.delivery = delivery
-            self.enqueuedSeq = enqueuedSeq
-            self.timeCreated = timeCreated
         }
     }
 
@@ -178,35 +146,16 @@ package final class OpenCodeSQLiteHarness {
         package var stderr: Data
         package var exitStatus: Int32
         package var nonce: String
-
-        package init(
-            stdout: Data,
-            stderr: Data,
-            exitStatus: Int32,
-            nonce: String
-        ) {
-            self.stdout = stdout
-            self.stderr = stderr
-            self.exitStatus = exitStatus
-            self.nonce = nonce
-        }
     }
 
     package struct Failure: Error, CustomStringConvertible {
         package let description: String
-
-        package init(description: String) {
-            self.description = description
-        }
     }
 
     /// The store's `XDG_DATA_HOME`: the database is `opencode/opencode.db`
     /// below it.
     package let dataHome: URL
     package let databaseURL: URL
-    /// The script's `W` line: whether the `-wal` and `-shm` files exist.
-    package var walPresent = true
-    package var shmPresent = true
     /// Store names the script's `O` line prints after a tail read.
     package var otherStores: [String] = []
 
@@ -360,7 +309,7 @@ package final class OpenCodeSQLiteHarness {
         var stdout = Data("\(OpenCodeProbe.beginMarker(nonce: nonce))\n".utf8)
         body.append(Data("Z \(status)\n".utf8))
         stdout.append(body.prefix(OpenCodeProbe.outputCap))
-        stdout.append(Data("W \(walPresent ? 1 : 0) \(shmPresent ? 1 : 0)\n".utf8))
+        stdout.append(Data("W 1 1\n".utf8))
         if case .tail = query.kind, !otherStores.isEmpty {
             stdout.append(Data("O \(otherStores.joined(separator: " "))\n".utf8))
         }

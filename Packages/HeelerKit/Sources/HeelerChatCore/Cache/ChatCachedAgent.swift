@@ -168,18 +168,6 @@ package struct ChatCachedWorkspace: Codable, Equatable, Sendable {
         }
         return structure.sorted { $0.id < $1.id }
     }
-
-    package init(
-        id: String,
-        label: String?,
-        checkout: RepositoryCheckout,
-        branch: CheckoutHead.Branch? = nil
-    ) {
-        self.id = id
-        self.label = label
-        self.checkout = checkout
-        self.branch = branch
-    }
 }
 
 /// A Host id alone is insufficient: a Host whose herdr session, account, or

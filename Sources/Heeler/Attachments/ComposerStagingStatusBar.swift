@@ -62,21 +62,7 @@ private struct AttachmentStatusBar<Actions: View>: View {
     let title: String
     let accessibilityLabel: String
     let isEmbedded: Bool
-    let actions: Actions
-
-    init(
-        icon: String,
-        title: String,
-        accessibilityLabel: String,
-        isEmbedded: Bool,
-        @ViewBuilder actions: () -> Actions
-    ) {
-        self.icon = icon
-        self.title = title
-        self.accessibilityLabel = accessibilityLabel
-        self.isEmbedded = isEmbedded
-        self.actions = actions()
-    }
+    @ViewBuilder let actions: Actions
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
