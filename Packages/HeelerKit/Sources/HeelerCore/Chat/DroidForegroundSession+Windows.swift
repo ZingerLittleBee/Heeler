@@ -43,8 +43,10 @@ package extension DroidForegroundSession {
             }catch{return $false}
             }
             function handedOver{
-            foreach($c in gcim Win32_Process -Filter "ParentProcessId=$droid AND Name='droid.exe'" -Property CommandLine){
-            if($c.CommandLine -match ' exec --input-format stream-jsonrpc --output-format stream-jsonrpc\s*$'){return $true}
+            foreach($c in gcim Win32_Process -Filter "ParentProcessId=$droid AND Name='droid.exe'" -Property ProcessId,CommandLine){
+            if($c.CommandLine -notmatch ' exec --input-format stream-jsonrpc --output-format stream-jsonrpc\s*$'){continue}
+            $own=@($others.Keys|?{$others[$_] -eq $c.ProcessId})
+            if(!$own -or @($own|?{!(record $_).child})){return $true}
             }
             return $false
             }
@@ -52,7 +54,7 @@ package extension DroidForegroundSession {
             if($line -cnotmatch '^\[([^\]]+)\] INFO: \[(SessionController\] Session (?:created|loaded)|Daemon\] Session closed) \|[^{]*(\{.*)'){return}
             $when=$Matches[1];$ends=$Matches[2] -ceq 'Daemon] Session closed';$info=$Matches[3]|ConvertFrom-Json
             $id=$info.sessionId
-            if($info.'process.pid' -ne $droid){if(!$ends){$others[$id]=1};return}
+            if($info.'process.pid' -ne $droid){if(!$ends -and !$others[$id]){$others[$id]=$info.'process.pid'};return}
             $instance=$info.'factory.process.instance_id'
             if([DateTimeOffset]::Parse($when,[Globalization.CultureInfo]::InvariantCulture).ToFileTime() -lt $born){exit 0}
             if(!$instance -or ($run -and $instance -cne $run)){exit 0}
