@@ -13,14 +13,16 @@ package struct ClaudeTranscriptLocation: Hashable, Sendable {
         return RemoteFilePath.isAcceptable(path) ? path : nil
     }
 
-    package static func taskOutputDirectory(temporaryDirectory: String, transcriptPath: String) -> String? {
+    package static func taskOutputDirectory(
+        temporaryDirectory: String, transcriptPath: String, projectFolder: (String) -> String = { $0 }
+    ) -> String? {
         guard transcriptPath.hasSuffix(".jsonl") else { return nil }
         let components = transcriptPath.split(separator: "/")
         guard components.count >= 2 else { return nil }
         let session = String(components[components.count - 1].dropLast(".jsonl".count))
         let project = String(components[components.count - 2])
         guard !session.isEmpty else { return nil }
-        let path = RemoteFilePath.join(temporaryDirectory, project, session, "tasks")
+        let path = RemoteFilePath.join(temporaryDirectory, projectFolder(project), session, "tasks")
         return RemoteFilePath.isAcceptable(path) ? path : nil
     }
 
