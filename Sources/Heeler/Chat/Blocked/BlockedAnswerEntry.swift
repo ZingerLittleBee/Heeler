@@ -50,7 +50,8 @@ struct BlockedAnswerEntry: View {
         }
     }
 
-    private var showsRecorder: Bool { voiceInput != nil && offersVoice && voice.showsRecorder && !streamsWords }
+    private var showsWordsInField: Bool { streamsWords && showsButtonRow }
+    private var showsRecorder: Bool { voiceInput != nil && offersVoice && voice.showsRecorder && !showsWordsInField }
     private var showsFailure: Bool { !showsRecorder && voice.failure != nil }
     private var showsBar: Bool { voiceInput != nil && voice.isBusy && !showsRecorder }
 
@@ -177,7 +178,7 @@ struct BlockedAnswerEntry: View {
 
     @ViewBuilder
     private var field: some View {
-        if streamsWords {
+        if showsWordsInField {
             HStack(alignment: .center, spacing: 10) {
                 Image(systemName: "pencil")
                     .foregroundStyle(.secondary)
@@ -212,7 +213,7 @@ struct BlockedAnswerEntry: View {
     }
 
     private func sendIsDisabled(_ send: Control) -> Bool {
-        if streamsWords {
+        if showsWordsInField {
             return isHeld || !send.isEnabled || !voice.isRecording || (voice.heard.text.isEmpty && !hasText)
         }
         return isHeld || !send.isEnabled || !hasText || voice.blocksSend
@@ -232,7 +233,7 @@ struct BlockedAnswerEntry: View {
     }
 
     private func sendAction(_ send: Control) -> () -> Void {
-        guard streamsWords, let voiceInput else { return send.action }
+        guard showsWordsInField, let voiceInput else { return send.action }
         return { answerVoice.sendVoice(using: voiceInput) }
     }
 
