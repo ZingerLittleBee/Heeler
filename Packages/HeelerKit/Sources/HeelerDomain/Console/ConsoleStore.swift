@@ -584,6 +584,7 @@ package final class ConsoleStore {
     package let workspacePins: PinnedWorkspacesStore
     package let bookmarks: BookmarkedConversationStore
     package let rowLayouts: AgentRowLayoutStore
+    package let workspaceRowLayouts: WorkspaceRowLayoutStore
     package let composerButtons: ComposerButtonLayoutStore
     @ObservationIgnored package let followRecords: ChatFollowRecordStore
     @ObservationIgnored private var checkedFollowRecords: Set<ConsoleAgent.ID> = []
@@ -749,6 +750,7 @@ package final class ConsoleStore {
         workspacePins: PinnedWorkspacesStore = PinnedWorkspacesStore(),
         bookmarks: BookmarkedConversationStore = BookmarkedConversationStore(),
         rowLayouts: AgentRowLayoutStore = AgentRowLayoutStore(),
+        workspaceRowLayouts: WorkspaceRowLayoutStore = WorkspaceRowLayoutStore(),
         composerButtons: ComposerButtonLayoutStore = ComposerButtonLayoutStore(),
         followRecords: ChatFollowRecordStore = ChatFollowRecordStore(),
         chatCache: any ChatTranscriptCache = VolatileChatTranscriptCache(),
@@ -831,6 +833,7 @@ package final class ConsoleStore {
         self.workspacePins = workspacePins
         self.bookmarks = bookmarks
         self.rowLayouts = rowLayouts
+        self.workspaceRowLayouts = workspaceRowLayouts
         self.composerButtons = composerButtons
         self.followRecords = followRecords
         self.makeSession = makeSession
@@ -1165,6 +1168,7 @@ package final class ConsoleStore {
 
     package func reloadIfAwaitingProtectedData() {
         rowLayouts.reloadIfAwaitingProtectedData()
+        workspaceRowLayouts.reloadIfAwaitingProtectedData()
         composerButtons.reloadIfAwaitingProtectedData()
         pins.reloadIfAwaitingProtectedData()
         workspacePins.reloadIfAwaitingProtectedData()
