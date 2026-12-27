@@ -394,6 +394,15 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             guard status == .connected, let server else { return }
             memory.noteRexServerLineage(
                 RexServerLineage(server, sessionIDs: inventory.sessions.map(\.id)), for: host.id)
+            if let held = self.inventory, droppedPicks.isEmpty,
+                cachedCommandSchema?.instanceID == server.instanceID || commandSchemaTask != nil,
+                departedAgentsByPane.keys.allSatisfy({ terminalsByPane[$0] != nil || shownAgents.contains($0) }),
+                inventory.withStrippedTitles == held.withStrippedTitles
+            {
+                self.inventory = inventory
+                refreshMissingCheckouts(in: inventory)
+                return
+            }
             noteSessionEvidence(in: inventory, previous: self.inventory)
             self.inventory = inventory
             let marksBefore = seenMarks
@@ -2304,7 +2313,8 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         let path = RemoteFilePath.windowsForSFTP(range.path)
         guard path != range.path else { return range }
         return RemoteFileRange(
-            path: path, offset: range.offset, maxBytes: range.maxBytes, skipFileSize: range.skipFileSize)
+            path: path, offset: range.offset, maxBytes: range.maxBytes,
+            bytesInFlight: range.bytesInFlight, skipFileSize: range.skipFileSize)
     }
 
     /// New Terminal starts in the account's home directory and browses with
@@ -2402,5 +2412,28 @@ extension RexConsoleProjection: AmpChatProjection {
         }
         guard try await ampPluginLocation(in: pane) == place else { throw AmpChatProblem.changed }
         return result
+    }
+}
+
+extension RexInventory {
+    fileprivate var withStrippedTitles: RexInventory {
+        var stripped = self
+        for session in stripped.sessions.indices {
+            for window in stripped.sessions[session].windows.indices {
+                for terminal in stripped.sessions[session].windows[window].terminals.indices {
+                    stripped.sessions[session].windows[window].terminals[terminal].details.stripTitle()
+                }
+            }
+            for terminal in stripped.sessions[session].detached.indices {
+                stripped.sessions[session].detached[terminal].details.stripTitle()
+            }
+        }
+        return stripped
+    }
+}
+
+extension RexTerminalDetails {
+    fileprivate mutating func stripTitle() {
+        title = title.map(TerminalTitleGlyphs.strip)
     }
 }
