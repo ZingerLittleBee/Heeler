@@ -900,10 +900,10 @@ package final class ConsoleStore {
             let retained = hostsOutOfSight.union(hosts.lazy.filter { $0.serverKind == .herdrCore }.map(\.id))
             coreHostMemory.retainHosts(
                 retained.union(hosts.lazy.filter { $0.serverKind == .tmux || $0.serverKind == .rex }.map(\.id)))
-            harnessEdits.retainHosts(retained)
             let retainedHosts = hostsOutOfSight.union(catalogHosts.map(\.id))
             pendingTitleRenames.retainHosts(retainedHosts)
             if !retainedHosts.isEmpty || hasSeenCatalogHosts {
+                harnessEdits.retainHosts(retainedHosts)
                 unsentText.retainHosts(retainedHosts)
                 followRecords.retainHosts(retainedHosts)
                 retainedHostsToSweep = retainedHosts
