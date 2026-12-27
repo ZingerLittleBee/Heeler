@@ -76,23 +76,6 @@ package struct DroidTranscriptLocator {
         }
         return found
     }
-
-    package static func terminalSession(
-        reported: String, directory: String, files: ChatHostFiles
-    ) async throws -> String? {
-        let locator = DroidTranscriptLocator(files: files)
-        var session = reported
-        var seen: Set<String> = []
-        while seen.count < 8, seen.insert(session).inserted {
-            let path = try await locator.locate(sessionID: session, directories: [directory])
-            guard case .line(let header)? = try await files.firstLine(of: path, initialBytes: 1024, limit: 64 << 10),
-                  let start = DroidSessionStart(firstLine: header) else { return nil }
-            guard start.isChild else { return session }
-            guard let caller = start.callingSession else { return nil }
-            session = caller
-        }
-        return nil
-    }
 }
 
 package struct DroidSessionStart: Equatable, Sendable {
@@ -108,7 +91,6 @@ package struct DroidSessionStart: Equatable, Sendable {
     package let title: String?
     package let directory: String?
     package let isChild: Bool
-    package let callingSession: String?
 
     package init?(firstLine: Data) {
         struct Header: Decodable {
@@ -128,6 +110,5 @@ package struct DroidSessionStart: Equatable, Sendable {
         self.title = title.flatMap { $0.isEmpty || Self.placeholderTitles.contains($0) ? nil : $0 }
         directory = [header.lastCwd, header.cwd].compactMap { $0 }.first { !$0.isEmpty }
         isChild = header.callingSessionId?.isEmpty == false
-        callingSession = header.callingSessionId.flatMap(ConversationReference.canonicalUUID)
     }
 }

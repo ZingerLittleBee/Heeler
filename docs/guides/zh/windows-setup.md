@@ -7,7 +7,7 @@
 
 ## 开始之前
 
-- 推荐安装 [Heeler](https://apps.apple.com/app/id6797263135) 0.1.25+（0.1.25+ 为原生 Windows Herdr TUI 带来 7 个程序的 Chat；0.1.24+ 支持原生 Windows Rex）。
+- 推荐安装 [Heeler](https://apps.apple.com/app/id6797263135) 0.1.25+（0.1.25+ 为原生 Windows Herdr TUI 带来 Chat；0.1.24+ 支持原生 Windows Rex）。
 - 具备管理员权限的 Windows 11，用于开启 OpenSSH Server 和配置防火墙规则。
 - 请使用同一个 Windows 账户登录 SSH、运行后端、运行编程 Agent 和配置开机自启任务。
 - 准备至少一个受支持的后端：**Herdr TUI** 0.9.3+、**Herdr Core**（Herdr 桌面端或独立版 `herdr-core.exe`）或 **Rex**（`rex.exe` 位于 `PATH` 中）。
@@ -128,7 +128,7 @@ ssh-keygen -lf "$env:ProgramData\ssh\ssh_host_ed25519_key.pub"
 | --- | --- | --- | --- | --- |
 | **原生 Windows 支持** | 支持 | 支持 | 支持 | 不支持（请在 WSL 中通过 SSH 使用） |
 | **实时 Agent 与终端** | 支持 | 支持 | 支持 | 不适用 |
-| **Chat 支持的程序** | **7 个：** Claude Code、Codex、Grok Build、Pi、Oh My Pi、Antigravity CLI、Droid（SFTP，Heeler 0.1.25+） | **5 个：** Claude Code、Codex、Grok Build、Pi、Oh My Pi | **5 个：** Claude Code、Codex、Grok Build、Pi、Oh My Pi | 不适用 |
+| **Chat 支持的程序** | **6 个：** Claude Code、Codex、Grok Build、Pi、Oh My Pi、Antigravity CLI（SFTP，Heeler 0.1.25+） | **5 个：** Claude Code、Codex、Grok Build、Pi、Oh My Pi | **5 个：** Claude Code、Codex、Grok Build、Pi、Oh My Pi | 不适用 |
 | **Files 文件浏览器** | 不支持 | 支持 | 支持 | 不适用 |
 | **Worktrees** | 支持 | 不支持 | 不支持 | 不适用 |
 | **Composer 上传（Add Image / Add File）** | 支持（SFTP 至 `AppData\Local\Temp`，图片 16 MiB / 文件 64 MiB） | 支持（`terminal.put`，图片和文件均为 8 MiB） | 支持（SFTP 至 `AppData\Local\Temp`，图片 16 MiB / 文件 64 MiB） | 不适用 |
