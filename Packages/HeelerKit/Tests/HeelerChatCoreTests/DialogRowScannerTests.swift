@@ -129,6 +129,27 @@ struct DialogRowScannerTests {
                 "with no issue or PR yet?", wrap: .claude, previousRow: commaEdgeRow, columns: 57, boxColumn: 4,
                 boxRightColumn: 55)
                 == "Should we check /private/tmp/hab/proj/heeler-blocked-longterm/reports/rnotes/ANALYSIS_20261226d_ab.md, with no issue or PR yet?")
+
+        let exactEdgePathRow = try row("    /private/tmp/hvap/proj/reports/longterm-analysis.md")
+        #expect(
+            DialogRowScanner.join(
+                exactEdgePathRow.trimmedText, "before the next release?", wrap: .claude, previousRow: exactEdgePathRow,
+                columns: 57, boxColumn: 4, boxRightColumn: 55)
+                == "/private/tmp/hvap/proj/reports/longterm-analysis.md before the next release?")
+
+        let splitExtensionRow = try row("    /private/tmp/hvap/proj/reports/longterm-analysis.js")
+        #expect(
+            DialogRowScanner.join(
+                splitExtensionRow.trimmedText, "on before the next release?", wrap: .claude,
+                previousRow: splitExtensionRow, columns: 57, boxColumn: 4, boxRightColumn: 55)
+                == "/private/tmp/hvap/proj/reports/longterm-analysis.json before the next release?")
+
+        let splitCompoundExtRow = try row("    /private/tmp/hvap/proj/reports/longterm-archive.tar")
+        #expect(
+            DialogRowScanner.join(
+                splitCompoundExtRow.trimmedText, ".gz before the next release?", wrap: .claude,
+                previousRow: splitCompoundExtRow, columns: 57, boxColumn: 4, boxRightColumn: 55)
+                == "/private/tmp/hvap/proj/reports/longterm-archive.tar.gz before the next release?")
     }
 
     @Test("Whether the next row's first word would have fit after a row")

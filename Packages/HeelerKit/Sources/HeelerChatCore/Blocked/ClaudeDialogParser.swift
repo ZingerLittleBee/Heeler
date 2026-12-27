@@ -1585,13 +1585,17 @@ private struct ClaudeDialogReader {
     private func withoutQuoteBar(_ row: ScreenRow) -> ScreenRow { row.withoutQuoteBar }
 
     private func joinRows(_ group: [ScreenRow]) -> String {
-        let rightEdge = group.map(\.contentWidth).max().flatMap { $0 >= columns - 5 ? $0 : nil }
+        let rightEdge = max(group.map(\.contentWidth).max() ?? 0, columns - 2)
         var text = ""
         var previous: ScreenRow?
         for row in group where !row.isBlank {
             if let previous {
-                text = join(
-                    text, row.trimmedText, after: previous, boxColumn: row.indent ?? 0, boxRightColumn: rightEdge)
+                if let previousIndent = previous.indent, let rowIndent = row.indent, rowIndent == previousIndent + 1 {
+                    text = ScreenRow.normalizedSpaces(text) + " " + ScreenRow.normalizedSpaces(row.trimmedText)
+                } else {
+                    text = join(
+                        text, row.trimmedText, after: previous, boxColumn: row.indent ?? 0, boxRightColumn: rightEdge)
+                }
             } else {
                 text = row.trimmedText
             }
