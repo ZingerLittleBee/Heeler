@@ -6091,8 +6091,10 @@ extension HeelerSSHTransport: HerdrCoreHostConnection {
 
     package func foregroundDroid(pid: String, start: String, home: String, cwd: String) async throws -> DroidForegroundSession? {
         if try await hostPlatform() == .nativeWindows {
-            return try await DroidForegroundSession.readWindows(pid: pid, start: start, home: home) { [self] script in
-                try await runWindowsScript(script, for: .processRead)
+            return try await SSHOperationContext.withInteractive {
+                try await DroidForegroundSession.readWindows(pid: pid, start: start, home: home) { [self] script in
+                    try await runWindowsScript(script, for: .processRead)
+                }
             }
         }
         guard Int32(pid).map({ $0 > 0 }) == true, RemoteFilePath.isAcceptable(home), RemoteFilePath.isAcceptable(cwd) else { return nil }
