@@ -249,7 +249,6 @@ struct ClaudeDialogParserTests {
 
     @Test("An input box under a screen that is not a held question is still no dialog")
     func boxWithoutQuestionIsNoDialog() throws {
-        #expect(ClaudeDialogParser.parse(try ScreenFixture.screen("claude-01-ready")) == .none)
         var rows = try ScreenFixture.text("claude-59-question-over-draft-in-box").components(separatedBy: "\r\n")
         let footer = try #require(rows.firstIndex { $0.contains("Send or clear your message") })
         rows[footer] = ""
@@ -258,15 +257,10 @@ struct ClaudeDialogParserTests {
 
     @Test("Any other colored row over the footer is not a live question")
     func questionOverAStrayRow() throws {
-        let screen = try questionScreen(overFooter: "3 more lines to go")
-        #expect(ClaudeDialogParser.parse(screen).dialog == nil)
-    }
-
-    private func questionScreen(overFooter text: String) throws -> ANSIScreen {
         var rows = try ScreenFixture.text("claude-39-c8-phone-question-titled-rule").components(separatedBy: "\r\n")
         let footer = try #require(rows.lastIndex { $0.contains("Esc to cancel") })
-        rows[footer - 1] = SGR.reset + " " + SGR.fg(229, 192, 123) + text + SGR.reset
-        return ScreenFixture.synthetic(rows)
+        rows[footer - 1] = SGR.reset + " " + SGR.fg(229, 192, 123) + "3 more lines to go" + SGR.reset
+        #expect(ClaudeDialogParser.parse(ScreenFixture.synthetic(rows)).dialog == nil)
     }
 
     @Test("A question with previews")
@@ -693,7 +687,6 @@ struct ClaudeDialogParserTests {
                 "Do you want to allow Claude to fetch this content?",
             ])
         #expect(dialog.subject.url == "https://example.com/")
-        #expect(dialog.subject.host == "example.com")
         #expect(dialog.subject.prompt == "What is the page title (the <title> text)?")
         #expect(
             dialog.options.map(\.label) == [
@@ -899,7 +892,6 @@ struct ClaudeDialogParserTests {
         ])
         let fetch = try #require(ClaudeDialogParser.parse(fetchScreen).dialog)
         #expect(fetch.kind == .claudeFetch)
-        #expect(fetch.subject.host == "docs.example.com")
         #expect(fetch.subject.url == "https://docs.example.com/guides/getting-started/installation")
         #expect(fetch.subject.prompt == "Read the installation requirements and list the supported macOS versions")
 

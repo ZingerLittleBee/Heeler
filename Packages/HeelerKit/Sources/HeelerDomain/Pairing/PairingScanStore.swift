@@ -17,16 +17,6 @@ package struct PairingFailure: Equatable, Sendable {
     /// succeed; false means the user needs a fresh Pairing Code or the
     /// manual form.
     package let canRetry: Bool
-
-    package init(
-        step: PairingStep,
-        message: String,
-        canRetry: Bool
-    ) {
-        self.step = step
-        self.message = message
-        self.canRetry = canRetry
-    }
 }
 
 /// Drives Scan to Pair (#62, #66, #204): turns strings recognized by the QR

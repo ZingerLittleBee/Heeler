@@ -271,15 +271,11 @@ package struct DialogSubject: Sendable, Hashable {
     package var destinations: [String] = []
     /// Claude WebFetch: the URL.
     package var url: String?
-    /// Claude WebFetch and Codex network access: the host.
-    package var host: String?
     /// Claude WebFetch: the prompt.
     package var prompt: String?
     /// Codex and Oh My Pi: the `Reason:` text.
     package var reason: String?
     package var permissionReasons: [String] = []
-    /// Codex: the `Environment:` value.
-    package var environment: String?
     /// Questions: the question text shown on this page.
     package var question: String?
     /// Oh My Pi 19.2.1's `HtmlFormDialog`: Esc releases keyboard focus to
@@ -344,77 +340,6 @@ package struct DialogSubject: Sendable, Hashable {
     package struct ReviewAnswer: Sendable, Hashable {
         package var question: String
         package var answer: String
-
-        package init(question: String, answer: String) {
-            self.question = question
-            self.answer = answer
-        }
-    }
-
-    package init(
-        devinPlanCodeWraps: Set<Int>? = [],
-        toolName: String? = nil,
-        command: String? = nil,
-        commandRows: [String] = [],
-        devinScope: Int? = nil,
-        commandDescription: String? = nil,
-        filePath: String? = nil,
-        changeLines: [String] = [],
-        destinations: [String] = [],
-        url: String? = nil,
-        host: String? = nil,
-        prompt: String? = nil,
-        reason: String? = nil,
-        permissionReasons: [String] = [],
-        environment: String? = nil,
-        question: String? = nil,
-        escReleasesFocus: Bool = false,
-        ompFieldKind: OMPFieldKind? = nil,
-        ompNoteTarget: String? = nil,
-        questionHeaders: [String] = [],
-        reviewAnswers: [ReviewAnswer] = [],
-        reviewAnswerItems: [[String]?] = [],
-        showsPreviews: Bool = false,
-        previewLines: [String] = [],
-        previewCutNote: String? = nil,
-        planFilePath: String? = nil,
-        workspacePath: String? = nil,
-        workspaceRoot: String? = nil,
-        notes: [String] = [],
-        isRequestCut: Bool = false,
-        cutChanges: Set<Int> = []
-    ) {
-        self.devinPlanCodeWraps = devinPlanCodeWraps
-        self.toolName = toolName
-        self.command = command
-        self.commandRows = commandRows
-        self.devinScope = devinScope
-        self.commandDescription = commandDescription
-        self.filePath = filePath
-        self.changeLines = changeLines
-        self.destinations = destinations
-        self.url = url
-        self.host = host
-        self.prompt = prompt
-        self.reason = reason
-        self.permissionReasons = permissionReasons
-        self.environment = environment
-        self.question = question
-        self.escReleasesFocus = escReleasesFocus
-        self.ompFieldKind = ompFieldKind
-        self.ompNoteTarget = ompNoteTarget
-        self.questionHeaders = questionHeaders
-        self.reviewAnswers = reviewAnswers
-        self.reviewAnswerItems = reviewAnswerItems
-        self.showsPreviews = showsPreviews
-        self.previewLines = previewLines
-        self.previewCutNote = previewCutNote
-        self.planFilePath = planFilePath
-        self.workspacePath = workspacePath
-        self.workspaceRoot = workspaceRoot
-        self.notes = notes
-        self.isRequestCut = isRequestCut
-        self.cutChanges = cutChanges
     }
 }
 
@@ -513,34 +438,6 @@ package struct BlockedDialog: Sendable, Hashable {
     package var asksInTitle: Bool {
         guard kind == .grokPermission, let description = body.first else { return false }
         return description == title || description == "\(title)?"
-    }
-
-    package init(
-        kind: BlockedDialogKind,
-        title: String,
-        sourceSuffix: String?,
-        positionLabel: String?,
-        body: [String],
-        progress: String?,
-        options: [DialogOption],
-        rows: Range<Int>,
-        fingerprint: DialogFingerprint,
-        focus: DialogFocusState,
-        subject: DialogSubject,
-        note: String? = nil
-    ) {
-        self.kind = kind
-        self.title = title
-        self.sourceSuffix = sourceSuffix
-        self.positionLabel = positionLabel
-        self.body = body
-        self.progress = progress
-        self.options = options
-        self.rows = rows
-        self.fingerprint = fingerprint
-        self.focus = focus
-        self.subject = subject
-        self.note = note
     }
 }
 

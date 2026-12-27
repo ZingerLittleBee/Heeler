@@ -4,7 +4,6 @@ import Security
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 // Expected values come from an independent source of truth: the public key
 // line was fed to `ssh-keygen -lf`, which reported this exact fingerprint

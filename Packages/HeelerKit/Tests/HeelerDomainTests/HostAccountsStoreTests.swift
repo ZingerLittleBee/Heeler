@@ -37,7 +37,12 @@ struct HostAccountsStoreTests {
         let provider = ScriptedTransportProvider(transports: [hostID: transport])
         let usage = AgentUsageStore(hostID: hostID, transports: provider)
         if withUsage { await usage.refresh() }
-        let accounts = HostAccountsStore(hostID: hostID, transports: provider, usage: { withUsage ? usage : nil })
+        let accounts = HostAccountsStore(
+            hostID: hostID,
+            onHost: { operation in
+                try await provider.withNotificationTransport(for: hostID) { try await operation($0) }
+            },
+            usage: { withUsage ? usage : nil })
         try await accounts.load()
         return (accounts, usage, transport)
     }

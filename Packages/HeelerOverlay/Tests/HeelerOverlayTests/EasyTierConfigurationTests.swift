@@ -126,7 +126,7 @@ func onlineStatusParses() throws {
     let status = try EasyTierStatus.parse(
         #"{"error":null,"hostname":"iphone","ipv4":"10.126.126.3","peer_count":2,"running":true}"#
     )
-    #expect(status == EasyTierStatus(running: true, ipv4: "10.126.126.3", hostname: "iphone", peerCount: 2, error: nil))
+    #expect(status == EasyTierStatus(running: true, ipv4: "10.126.126.3", hostname: "iphone", error: nil))
     #expect(EasyTierStatus.nodeStatus(status) == .online(addresses: ["10.126.126.3"]))
 }
 
@@ -183,7 +183,6 @@ func timeoutMilliseconds() {
 /// every call with its key.
 private final class FakeNative: @unchecked Sendable {
     private struct Instance {
-        var toml: String?
         var web: (fields: String, running: String)?
     }
 
@@ -205,7 +204,7 @@ private final class FakeNative: @unchecked Sendable {
                         self.instances[key] = nil
                         return (-1, "boom")
                     }
-                    self.instances[key] = Instance(toml: toml)
+                    self.instances[key] = Instance()
                     return (0, "")
                 }
             },
@@ -278,8 +277,6 @@ func keysRunSideBySide() async throws {
     #expect(try await first.dial(host: "10.1.1.9", port: 22, timeout: .seconds(1)).descriptor == 41)
     #expect(try await second.dial(host: "10.1.1.9", port: 22, timeout: .seconds(1)).descriptor == 42)
     #expect(fake.log.filter { $0.hasPrefix("connect") } == ["connect a - 10.1.1.9", "connect bb - 10.1.1.9"])
-    #expect(await first.details().networkName == "one")
-    #expect(await second.details().networkName == "two")
 
     // Stopping one leaves the other running.
     await first.stop()
@@ -607,7 +604,6 @@ func configServerDetailsListEveryAssignedNetwork() throws {
     #expect(details.nodeID == "6a1f0e44-6c1e-4f43-9b7f-0123456789ab")
     #expect(details.hostname == "iphone")
     #expect(details.addresses == ["10.144.144.9", "10.150.0.9"])
-    #expect(details.networkName == "home, lab")
     #expect(details.peers == [
         OverlayPeer(
             id: "i1/7", name: "box", addresses: ["10.144.144.2"], isOnline: true, isDirect: true,
@@ -616,8 +612,8 @@ func configServerDetailsListEveryAssignedNetwork() throws {
             id: "i2/7", name: "rig", addresses: ["10.150.3.4"], isOnline: true, isDirect: false, network: "lab"),
     ])
     #expect(details.assignedNetworks == [
-        OverlayAssignedNetwork(id: "i1", name: "home", isRunning: true, address: "10.144.144.9/24", peerCount: 1),
-        OverlayAssignedNetwork(id: "i2", name: "lab", isRunning: true, address: "10.150.0.9/16", peerCount: 1),
+        OverlayAssignedNetwork(id: "i1", name: "home", isRunning: true, address: "10.144.144.9/24"),
+        OverlayAssignedNetwork(id: "i2", name: "lab", isRunning: true, address: "10.150.0.9/16"),
         OverlayAssignedNetwork(id: "i4", name: "down", isRunning: false, error: "no route"),
         OverlayAssignedNetwork(id: "i3", name: "bad", isRunning: false, error: "exit_nodes is not supported"),
     ])
@@ -643,7 +639,6 @@ func configServerNodeLifecycle() async throws {
     let server = EasyTierNode(configuration: serverConfiguration(" alice "), runtime: runtime)
 
     try await manual.start(timeout: .seconds(1))
-    #expect(await manual.details().networkName == "one")
 
     // Online once one of the server's networks runs; the wait before that
     // is the error when the timeout passes.

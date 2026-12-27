@@ -83,7 +83,7 @@ package struct UsageWidgetSnapshot: Codable, Equatable, Sendable {
         }
     }
 
-    package struct Program: Codable, Equatable, Sendable, Identifiable {
+    package struct Program: Codable, Equatable, Sendable {
         package let program: String
         package let name: String
         package let today: Summary
@@ -91,8 +91,6 @@ package struct UsageWidgetSnapshot: Codable, Equatable, Sendable {
         package let last30Days: Summary
         /// Oldest first, in the Host's own days.
         package let days: [Day]
-
-        package var id: String { program }
 
         package func summary(_ range: AgentUsageRange) -> Summary {
             switch range {
@@ -373,22 +371,6 @@ package struct UsageWidgetScope: Equatable, Sendable {
             case .last30Days: last30Days
             }
         }
-
-        package init(
-            program: String,
-            name: String,
-            today: UsageWidgetSnapshot.Summary,
-            last7Days: UsageWidgetSnapshot.Summary,
-            last30Days: UsageWidgetSnapshot.Summary,
-            days: [String: UsageWidgetSnapshot.Summary]
-        ) {
-            self.program = program
-            self.name = name
-            self.today = today
-            self.last7Days = last7Days
-            self.last30Days = last30Days
-            self.days = days
-        }
     }
 
     /// nil reads All Hosts.
@@ -436,15 +418,6 @@ package struct UsageWidgetScope: Equatable, Sendable {
         Array(dates.suffix(max(range.dayCount, 7)))
     }
 
-    /// "2 of 4 Hosts" for All Hosts; nil for one Host.
-    package var coverage: String? {
-        guard hostID == nil else { return nil }
-        let count = included.count + excluded.count
-        return count == 1
-            ? String(localized: "\(included.count) of \(count) Host")
-            : String(localized: "\(included.count) of \(count) Hosts")
-    }
-
     private static func programs(in hosts: [UsageWidgetSnapshot.Host]) -> [Program] {
         var order: [String] = []
         var byProgram: [String: [UsageWidgetSnapshot.Program]] = [:]
@@ -467,20 +440,6 @@ package struct UsageWidgetScope: Equatable, Sendable {
                 last30Days: .sum(entries.map(\.last30Days)),
                 days: days.mapValues { .sum($0) })
         }
-    }
-
-    package init(
-        hostID: UUID?,
-        title: String,
-        included: [UsageWidgetSnapshot.Host],
-        excluded: [UsageWidgetSnapshot.Host],
-        programs: [Program]
-    ) {
-        self.hostID = hostID
-        self.title = title
-        self.included = included
-        self.excluded = excluded
-        self.programs = programs
     }
 }
 
@@ -554,14 +513,6 @@ package enum UsageWidgetLink {
         /// nil opens All Hosts.
         package let hostID: UUID?
         package let showsLimits: Bool
-
-        package init(
-            hostID: UUID?,
-            showsLimits: Bool
-        ) {
-            self.hostID = hostID
-            self.showsLimits = showsLimits
-        }
     }
 
     package static func usageURL(hostID: UUID?) -> URL? {

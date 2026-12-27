@@ -412,7 +412,7 @@ struct AgyDialogPlannerTests {
                 ]))
     }
 
-    // MARK: Every plan
+    // MARK: Chat's planner
 
     /// Chat routes Antigravity CLI's dialogs here, and a matched call's id
     /// changes nothing.

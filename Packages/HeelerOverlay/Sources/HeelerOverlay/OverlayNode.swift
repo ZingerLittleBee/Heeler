@@ -107,10 +107,6 @@ public struct OverlayNodeDetails: Sendable, Equatable {
     public var addresses: [String]
     /// nil when the overlay does not report peers.
     public var peers: [OverlayPeer]?
-    /// The joined network's name where the overlay has one the user does not
-    /// type themselves: an EasyTier network (the manual one, or the running
-    /// ones a config server assigned, comma-separated). nil for other overlays.
-    public var networkName: String?
     /// The networks an EasyTier config server assigned this device, running
     /// or refused, in instance-ID order. Empty for every other node.
     public var assignedNetworks: [OverlayAssignedNetwork]
@@ -120,14 +116,12 @@ public struct OverlayNodeDetails: Sendable, Equatable {
         hostname: String? = nil,
         addresses: [String] = [],
         peers: [OverlayPeer]? = nil,
-        networkName: String? = nil,
         assignedNetworks: [OverlayAssignedNetwork] = []
     ) {
         self.nodeID = nodeID
         self.hostname = hostname
         self.addresses = addresses
         self.peers = peers
-        self.networkName = networkName
         self.assignedNetworks = assignedNetworks
     }
 }
@@ -144,20 +138,18 @@ public struct OverlayAssignedNetwork: Sendable, Equatable, Identifiable {
     /// This device's virtual address with its prefix length
     /// (`10.144.144.9/24`), once it has one.
     public var address: String?
-    public var peerCount: Int
     /// Why the network does not run: the device refused it, or EasyTier
     /// reported an error.
     public var error: String?
 
     public init(
-        id: String, name: String, isRunning: Bool, address: String? = nil, peerCount: Int = 0,
+        id: String, name: String, isRunning: Bool, address: String? = nil,
         error: String? = nil
     ) {
         self.id = id
         self.name = name
         self.isRunning = isRunning
         self.address = address
-        self.peerCount = peerCount
         self.error = error
     }
 }
@@ -378,16 +370,9 @@ public struct TailcatAddressInfo: Sendable, Equatable {
     /// Whether the address carries a pre-shared key. Without one, whoever
     /// runs the relay could join the tunnel.
     public var hasPresharedKey: Bool
-    /// The region of tailcat's public relay map the server registered in,
-    /// or nil when the address names its own relays.
-    public var regionID: Int?
-    /// Host names of the relays the address names itself.
-    public var relays: [String]
 
-    public init(hasPresharedKey: Bool, regionID: Int? = nil, relays: [String] = []) {
+    public init(hasPresharedKey: Bool) {
         self.hasPresharedKey = hasPresharedKey
-        self.regionID = regionID
-        self.relays = relays
     }
 }
 

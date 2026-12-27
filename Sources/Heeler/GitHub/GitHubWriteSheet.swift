@@ -86,52 +86,6 @@ struct GitHubWriteSheet: View {
     }
 }
 
-/// Presents the GitHub tab's write sheets from above the tab, as Send to
-/// Agent is, and then, once each, the results that came after their screen
-/// had gone (ADR 0065).
-struct GitHubWriteSheetPresenter: ViewModifier {
-    @Binding var request: GitHubWriteSheetRequest?
-    let store: GitHubStore
-    /// The GitHub tab is the one shown and none of the Console's sheets is
-    /// up. A waiting result shows only then: a sheet such as Send to Agent
-    /// can end by opening another tab, and the result would land over it.
-    let mayShowResult: () -> Bool
-
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-
-    func body(content: Content) -> some View {
-        content
-            .onAppear(perform: showNext)
-            .onChange(of: mayShowResult()) { showNext() }
-            .onChange(of: store.reports) { showNext() }
-            .sheet(item: $request, onDismiss: showNext) { shown in
-                // The presentation it opened with: following a size class
-                // that changes under it would build the sheet again.
-                ConsoleSheetContent(ConsoleSheetPresentation(horizontalSizeClass: horizontalSizeClass)) {
-                    presentation in
-                    GitHubWriteSheet(request: shown, store: store) {
-                        // A write that ends after its sheet gave way to
-                        // another leaves that one open.
-                        if request?.id == shown.id { request = nil }
-                    }
-                    .modifier(ConsoleSheetPresentationModifier(presentation: presentation))
-                }
-            }
-    }
-
-    /// Shows the oldest waiting result once the update that asked is over.
-    /// Send to Agent closes in the same update in which it opens an Agent,
-    /// and the Console leaves the GitHub tab only in that update's
-    /// `onChange`s, which may come after this one's.
-    private func showNext() {
-        Task { @MainActor in
-            guard mayShowResult(), request == nil, let report = store.takeReport() else { return }
-            request = GitHubWriteSheetRequest(
-                host: report.host, item: report.result.item, kind: .result(report.result))
-        }
-    }
-}
-
 // MARK: - Comment and Approve
 
 /// Comment on any item, or approve a pull request with optional words.
@@ -684,7 +638,6 @@ enum GitHubWriteWords {
             /// gh exited without one, and the item could not be read after.
             case unread
             case unknown
-            /// Nothing ran.
             case notRun
 
             var symbol: String {

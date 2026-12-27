@@ -3,7 +3,7 @@
 // temporary HOME and fake agent programs writing bare and `ESC P tmux;`
 // wrapped OSC 7501 reports.
 
-import { afterEach, before, beforeEach, suite, test } from "node:test";
+import { afterEach, beforeEach, suite, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -247,10 +247,6 @@ suite("tmux status vector and OSC 7501 parser", () => {
 });
 
 suite("tmux pipe-pane status reader", { skip }, () => {
-  before(() => {
-    requireTmux();
-  });
-
   test("attaches to Codex, Grok Build and OpenCode, writes @heeler-status continuing counts, and ignores non-pipe programs", async () => {
     const server = startPrivateServer("work");
     const codex = makeControlledAgent("codex");
@@ -351,7 +347,6 @@ suite("tmux pipe-pane status reader", { skip }, () => {
     assert.equal(server.paneState(paneID).hasPipe, true);
     assert.equal(server.paneState(paneID).pipeMark, originalMark);
 
-    // Existing worker still writes status reports.
     codex.emit("\x1b]7501;state=working:app=codex\x07");
     await waitFor(
       () => server.paneState(paneID).status === "state=working:app=codex:turn=0:blocked=0",

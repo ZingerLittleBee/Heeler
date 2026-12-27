@@ -134,9 +134,6 @@ function tamperEnvelopeField(envelopeString, field, rng) {
   return JSON.stringify(parsed);
 }
 
-suite("SplitMix64 cross-language PRNG reference", () => {
-});
-
 suite("Pairing Code randomized differential properties", () => {
   test("v1 pairing codes round-trip across 120 seeded payloads", () => {
     const rng = new SplitMix64(0x50a10001n);

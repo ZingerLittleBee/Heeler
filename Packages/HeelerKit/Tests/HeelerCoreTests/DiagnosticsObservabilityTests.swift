@@ -20,7 +20,6 @@ struct DiagnosticsObservabilityTests {
         buffer.record(rawMessage: "event 1", at: base)
         buffer.record(rawMessage: "event 2", at: base.addingTimeInterval(1))
         buffer.record(rawMessage: "event 3", at: base.addingTimeInterval(2))
-        #expect(buffer.count == 3)
         #expect(buffer.totalRecorded == 3)
         #expect(buffer.droppedCount == 0)
         #expect(buffer.snapshot().map(\.message) == ["event 1", "event 2", "event 3"])
@@ -29,19 +28,12 @@ struct DiagnosticsObservabilityTests {
         buffer.record(rawMessage: "event 5", at: base.addingTimeInterval(4))
 
         let events = buffer.snapshot()
-        #expect(buffer.count == 3)
         #expect(buffer.totalRecorded == 5)
         #expect(buffer.droppedCount == 2)
         #expect(events.map(\.id) == [3, 4, 5])
         #expect(events.map(\.message) == ["event 3", "event 4", "event 5"])
 
-        let text = buffer.formattedText()
-        #expect(text.contains("#3 event 3"))
-        #expect(text.contains("#5 event 5"))
-        #expect(!text.contains("event 1"))
-
         buffer.clear()
-        #expect(buffer.count == 0)
         #expect(buffer.totalRecorded == 0)
         #expect(buffer.droppedCount == 0)
         #expect(buffer.snapshot().isEmpty)
@@ -57,7 +49,7 @@ struct DiagnosticsObservabilityTests {
                 }
             }
         }
-        #expect(buffer.count == 50)
+        #expect(buffer.snapshot().count == 50)
         #expect(buffer.totalRecorded == 200)
         #expect(buffer.droppedCount == 150)
         let ids = buffer.snapshot().map(\.id)
@@ -273,26 +265,22 @@ struct DiagnosticsObservabilityTests {
             exportedAt: fixedDate
         )
 
-        let encoded = try bundle.encodeJSON(prettyPrinted: true)
+        let encoded = try bundle.encodeJSON()
         let jsonText = try #require(String(data: encoded, encoding: .utf8))
         #expect(!jsonText.contains("secret.host.local"))
         #expect(jsonText.contains("<redacted-host>:22"))
         #expect(jsonText.contains("LIBSSH2_ERROR_TIMEOUT (-9)"))
         #expect(jsonText.contains("hangDiagnostics"))
 
-        let decoded = try DiagnosticsExportBundle.decodeJSON(encoded)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let decoded = try decoder.decode(DiagnosticsExportBundle.self, from: encoded)
         #expect(decoded == bundle)
         #expect(decoded.schemaVersion == DiagnosticsExportBundle.currentSchemaVersion)
         #expect(decoded.sshDiagnostics.retainedCount == 1)
         #expect(decoded.metricKit.retainedCount == 1)
+        #expect(decoded.latency?.summaries.map(\.medianMilliseconds) == [1_226])
         #expect(decoded.app == metadata)
-
-        let summary = bundle.formattedTextSummary()
-        #expect(summary.contains("App: 0.1.18 (43) [release]"))
-        #expect(summary.contains("SSH Events: 1 retained"))
-        #expect(summary.contains("MetricKit Payloads: 1 retained"))
-        #expect(summary.contains("unknown launch: count 1, median 1226 ms"))
-        #expect(!summary.contains("secret.host.local"))
 
         let filename = DiagnosticsExportBundle.suggestedFilename(at: fixedDate)
         #expect(filename == "heeler-diagnostics-20241208-100348Z.json")

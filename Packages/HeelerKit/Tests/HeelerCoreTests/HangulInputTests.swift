@@ -1,7 +1,6 @@
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 /// The iOS Korean keyboard commits jamo into a terminal and leaves syllable
 /// building to the text system; these are the edits the terminal applies.

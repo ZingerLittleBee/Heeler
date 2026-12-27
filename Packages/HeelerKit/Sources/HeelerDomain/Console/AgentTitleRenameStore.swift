@@ -384,14 +384,6 @@ package struct AgentTitleRenameError: LocalizedError {
                 confirmedFailure: false)
         }
     }
-
-    package init(
-        message: String,
-        confirmedFailure: Bool = false
-    ) {
-        self.message = message
-        self.confirmedFailure = confirmedFailure
-    }
 }
 
 @MainActor
@@ -407,16 +399,6 @@ package final class AgentTitleRenameStore: Identifiable {
         package let agent: Agent
         package let title: String
         package var sessionToken: String? = nil
-
-        package init(
-            agent: Agent,
-            title: String,
-            sessionToken: String? = nil
-        ) {
-            self.agent = agent
-            self.title = title
-            self.sessionToken = sessionToken
-        }
     }
 
     package struct TabRenameOption {

@@ -2,36 +2,8 @@ import Foundation
 import HeelerCore
 
 package protocol AmpLocationCache: Sendable {
-    func lookupAmpLocation(
-        pane: String,
-        foregroundPID: Int,
-        serverInstance: String?,
-        now: ContinuousClock.Instant
-    ) -> AmpPluginLocation?
-    func storeAmpLocation(
-        _ location: AmpPluginLocation,
-        pane: String,
-        now: ContinuousClock.Instant
-    )
     @discardableResult
     func invalidateAmp(pane: String) -> Bool
-}
-
-extension AmpLocationCache {
-    package func lookupAmpLocation(
-        pane: String,
-        foregroundPID: Int,
-        serverInstance: String?
-    ) -> AmpPluginLocation? {
-        lookupAmpLocation(pane: pane, foregroundPID: foregroundPID, serverInstance: serverInstance, now: .now)
-    }
-
-    package func storeAmpLocation(
-        _ location: AmpPluginLocation,
-        pane: String
-    ) {
-        storeAmpLocation(location, pane: pane, now: .now)
-    }
 }
 
 package enum AmpLocationCacheContext {

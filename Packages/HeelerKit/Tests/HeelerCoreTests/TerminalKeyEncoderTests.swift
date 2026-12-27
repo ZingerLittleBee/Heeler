@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 /// What a key named in herdr-core's `submit` grammar becomes. `TerminalKeyModifiersTests`
 /// holds the same encoder against a live Ghostty surface across the whole grammar.

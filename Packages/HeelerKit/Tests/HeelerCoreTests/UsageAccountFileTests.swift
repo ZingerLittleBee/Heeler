@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 @Suite("Usage Account file")
 struct UsageAccountFileTests {
@@ -29,7 +28,7 @@ struct UsageAccountFileTests {
               "ignored": ["/home/u/.claude-backup"]}}
             """#)
         #expect(file.defaultName == nil)
-        #expect(file.defaultDisplayName == "Default")
+        #expect(file.defaultDisplayName(for: .claude) == "Default")
         #expect(file.accounts == [UsageAccountFile.Account(id: "7f3c9a2e", directory: "/home/u/.claude-2", name: "claude-2")])
         #expect(file.ignored == ["/home/u/.claude-backup"])
     }

@@ -376,7 +376,6 @@ package enum FieldText: Sendable, Hashable {
 /// An option while its rows are being read.
 private struct OptionDraft {
     var number: Int?
-    var rowIndex: Int
     var labelColumn: Int
     var isFocused: Bool
     var isChecked: Bool?
@@ -532,7 +531,6 @@ private struct ClaudeDialogReader {
     private var columns: Int { screen.columns }
     private var fullWidth: Int { max(8, columns - 4) }
 
-    /// Dialogs whose title Heeler knows, keyed by the bold title.
     private static let permissionTitles: [String: BlockedDialogKind] = [
         "Bash command": .claudeBash, "Edit file": .claudeFileEdit, "Create file": .claudeFileCreate,
         "Read file": .claudeFileRead, "Fetch": .claudeFetch,
@@ -631,9 +629,6 @@ private struct ClaudeDialogReader {
             subject.commandDescription = description.isEmpty ? nil : description
             if !command.isEmpty { body.append(command) }
         case .claudeFetch:
-            subject.host = description.components(separatedBy: " from ").last.map {
-                $0.trimmingCharacters(in: .whitespaces)
-            }
             for entry in labeledEntries(sections.content, labels: ["url:", "prompt:"]) {
                 body.append(entry)
                 if entry.hasPrefix("url:") {
@@ -982,7 +977,7 @@ private struct ClaudeDialogReader {
                 return unreadable()
             }
             chat = OptionDraft(
-                number: nil, rowIndex: end, labelColumn: row.indent ?? 0, isFocused: isPointed, label: chatLabel,
+                number: nil, labelColumn: row.indent ?? 0, isFocused: isPointed, label: chatLabel,
                 labelIsInactive: false, isChat: true, lastRow: row)
             end += 1
         }
@@ -1172,7 +1167,7 @@ private struct ClaudeDialogReader {
         }
         let reading = readRuns(runs)
         var draft = OptionDraft(
-            number: numbered.number, rowIndex: numbered.rowIndex, labelColumn: numbered.labelColumn,
+            number: numbered.number, labelColumn: numbered.labelColumn,
             isFocused: numbered.isPointed, isChecked: isChecked, label: reading.label,
             labelIsInactive: reading.labelIsInactive, detail: reading.detail, field: reading.field,
             isFeedback: reading.feedbackLabel != nil, droppedResidue: reading.droppedResidue, isChat: isChat,
@@ -1192,7 +1187,7 @@ private struct ClaudeDialogReader {
         let label = runs.map(\.text).joined().trimmingCharacters(in: .whitespaces)
         guard !runs.isEmpty, runs.allSatisfy(\.style.isBold), !label.isEmpty, !label.contains(" ") else { return nil }
         return OptionDraft(
-            number: nil, rowIndex: row.index, labelColumn: runs.first?.column ?? 0, isFocused: pointed,
+            number: nil, labelColumn: runs.first?.column ?? 0, isFocused: pointed,
             label: label, labelIsInactive: false, isButton: true, lastRow: row)
     }
 
@@ -1785,7 +1780,6 @@ private enum ClaudeAutoBlockBanner {
     }
 }
 
-/// Builds generic-card excerpts for Claude screens.
 package enum ClaudeExcerpt {
     package static func make(
         rows: [ScreenRow], footerRows: Set<Int>, numbered: [Int: String], reason: String, isQuestion: Bool = false

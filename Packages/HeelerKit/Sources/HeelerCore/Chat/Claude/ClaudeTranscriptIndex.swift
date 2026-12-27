@@ -79,10 +79,6 @@ package struct ClaudeTranscriptIndex: Sendable {
         "agents_killed", "memory_saved", "api_error", "permission_retry", "stop_hook_summary",
     ]
 
-    package mutating func apply(_ line: ChatLine) {
-        apply([line])
-    }
-
     package mutating func apply(_ lines: [ChatLine]) {
         guard !lines.isEmpty else { return }
         let decoder = JSONDecoder()

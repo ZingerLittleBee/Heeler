@@ -25,7 +25,7 @@ import HeelerCore
 /// being a terminal, and the terminal pool lets it go, often while the
 /// keyboard is still going down (#644).
 struct AgentKeyboardDeparture<Departure: Equatable>: ViewModifier {
-    @Environment(\.agentKeyboardHideLeash) private var keyboardHideLeash
+    private let agentKeyboardHideLeash = Duration.seconds(1)
     @Binding var awaitingHide: Departure?
     let notificationCenter: NotificationCenter
     /// Routes as the screen now stands, which may have changed while the
@@ -43,7 +43,7 @@ struct AgentKeyboardDeparture<Departure: Equatable>: ViewModifier {
             // keyboard) is never reported done; Chat comes in anyway.
             .task(id: awaitingHide) {
                 guard awaitingHide != nil else { return }
-                try? await Task.sleep(for: keyboardHideLeash)
+                try? await Task.sleep(for: agentKeyboardHideLeash)
                 guard !Task.isCancelled else { return }
                 finish()
             }
@@ -54,13 +54,6 @@ struct AgentKeyboardDeparture<Departure: Equatable>: ViewModifier {
         awaitingHide = nil
         complete(departure)
     }
-}
-
-extension EnvironmentValues {
-    /// How long an Agent's Chat waits for UIKit to report the keyboard gone
-    /// before it takes the screen anyway (`AgentKeyboardDeparture`). Tests
-    /// lengthen it so only a reported hide brings Chat in.
-    @Entry var agentKeyboardHideLeash: Duration = .seconds(1)
 }
 
 /// What a screen leaving for an Agent takes from the screen around it: which

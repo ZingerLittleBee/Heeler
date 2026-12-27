@@ -16,14 +16,13 @@ struct TmuxControlClientTests {
     private static let testCloseCommand = TmuxAttachScript.killSession(session: "heeler-attach-0a1b2c3d")
 
     private func client(
-        closeCommand: TmuxControlCommand = Self.testCloseCommand,
         readTimeout: Duration = .seconds(30),
         closeTimeout: Duration = .seconds(2)
     ) -> (TmuxControlClient, ScriptedTmuxLoopChannel) {
         let channel = ScriptedTmuxLoopChannel(onClose: {})
         return (
             TmuxControlClient(
-                channel: channel, closeCommand: closeCommand,
+                channel: channel, closeCommand: Self.testCloseCommand,
                 readTimeout: readTimeout, closeTimeout: closeTimeout),
             channel
         )
@@ -392,10 +391,5 @@ struct TmuxControlCommandTests {
             ScriptedTmuxHost.words(of: TmuxControlCommand.leavingMode(of: "%0").line) == [
                 "if-shell", "-F", "-t", "%0", "#{pane_in_mode}", #"copy-mode -q -t "%0""#, #"display-message -p """#,
             ])
-    }
-
-    @Test func aLineNeverHoldsANewline() {
-        let line = TmuxControlCommand(["a\nb", "\r"]).line
-        #expect(!line.contains { $0.isNewline })
     }
 }

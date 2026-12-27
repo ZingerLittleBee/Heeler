@@ -1,96 +1,90 @@
-<!-- Translated from docs/guides/chat-troubleshooting.md at 8c846315 -->
+<!-- Translated from docs/guides/chat-troubleshooting.md at 7d8fe70b9 -->
 # Chat 疑难排解
 
-这里是 [Chat](chat.md) 中最常见问题的处理方法。Chat 里的其他提示大多会直接说明该怎么做。如果 Chat 做不到某件事，轻点 **Show Agent Terminal**，在终端中继续。
+这里是 [Chat](chat.md) 中常见提示与故障的处理方法。如果某个界面 Chat 无法直接处理，轻点 **Show Agent Terminal** 切回终端继续即可。
 
 ## 没有 Show Chat
 
-Host 连接后才会出现 **Show Chat**，并且只对后端在该系统上支持的程序出现：
+Host 连接成功后，后端与操作系统支持的程序才会显示 **Show Chat**。支持列表见 [Chat 支持的 Agent 与兼容性](chat-agents.md#支持的程序)与 [Windows 配置](windows-setup.md)。
 
-- **Herdr TUI：** 在 macOS 和 Linux 上支持 Claude Code、Codex、Pi、Oh My Pi、Grok Build、OpenCode、Antigravity CLI、Amp、Factory Droid 与本地 Devin CLI。在原生 Windows（Heeler 0.1.25+）上支持 Claude Code、Codex、Grok Build、Pi、Oh My Pi、Antigravity CLI 和 Droid（参见 [Windows 配置](windows-setup.md#支持的功能与进一步检查)）。
-- **Herdr Core、Tmux 和 Rex：** 参见[连接 Herdr Core](herdr-core.md#chat)、[连接 Tmux](tmux.md#chat) 和[连接 Rex](rex.md#chat) 中的程序说明，其中包括 Herdr Core 和 Rex 的原生 Windows。
-
-Amp 需要 Heeler 0.1.24 或更新版本，请从 Chat 安装 Heeler 的 Amp 插件并在 Amp 中重新加载。
+Amp 需要先从 Chat 安装 Heeler 的 Amp 插件并在 Amp 内重新加载（仅支持 macOS 和 Linux）。
 
 ## Waiting for Conversation
 
-在 Herdr TUI Host 上，这表示 Herdr 还没有告诉 Heeler 这个 Agent 正在哪个对话中。在 Herdr Core、Tmux 和 Rex Host 上，Chat 通常显示的是 [Can't Tell the Conversation](#cant-tell-the-conversation)。
+在 Herdr TUI Host 上，这表示 Herdr 尚未向 Heeler 上报该 Agent 所在的对话。在 Herdr Core、Tmux 和 Rex Host 上，Chat 通常会显示 [Can't Tell the Conversation](#cant-tell-the-conversation)。
 
-1. 对于 Codex，发送第一条提示；每次启动或恢复（resume）后都需要发送一条。对于 OpenCode，在终端中打开一个对话，或在那里发送第一条消息。对于 Droid，请在文件夹信任卡片上核对 Host 和完整目录。如果 Chat 引导你到终端，请在该 Agent 的终端中完成信任。
-2. 在 Herdr TUI Host 上运行 `herdr integration status`，如果该程序的集成不是 `current`，安装它（参见 [Herdr TUI 上的 Chat](herdr-tui.md#chat)），然后重启 Agent。
+1. Codex 每次启动或恢复后都需要发送第一条提示；OpenCode 需先在终端打开对话或发送首条消息；Droid 请在文件夹信任卡片上确认 Host 和目录（若提示切回终端，则在终端完成信任）。
+2. 在 Herdr TUI Host 上运行 `herdr integration status`，为未显示 `current` 的程序安装集成（参见 [Herdr TUI 的 Chat 说明](herdr-tui.md#chat)），然后重启 Agent。
 3. 轻点 **Check Again**。
 
-对于在 Herdr Core、Tmux 或 Rex 上自行启动的 Droid，如果 Chat 提示缺少 hook，请使用 **Install Droid Hook…**，然后在该终端中恢复 Droid。[Droid 设置](chat.md#droid)
-
-如果已经发送过提示，Codex 仍在等待，很可能是启动时没有加 `--no-daemon`：参见下一节。
+在 Herdr Core、Tmux 或 Rex 上自行启动的 Droid 若提示缺少 hook，请轻点 **Install Droid Hook…**，然后在该终端恢复 Droid（参见 [Droid 配置](chat-agents.md#droid)）。如果 Codex 发过提示仍在等待，请看下一节。
 
 ## Codex Started Without --no-daemon
 
-Codex 启动时没有加 `--no-daemon`，而它的后台服务正在运行，所以 Host 上没有任何东西能判断它的对话在哪个终端里（参见 [Codex](chat.md#codex)）。Herdr 重启后恢复的 Agent 也不带这个参数，除非你用了那里介绍的别名。请退出 Codex，然后运行 `codex --no-daemon resume` 继续原来的对话。如果 Codex 提示这个对话已在另一个应用中打开，说明后台服务仍占着它：运行 `codex app-server daemon stop`（这也会结束该服务上的其他 Codex），再恢复一次。只有 Agent 自己的 Codex 打开着某个对话时，Chat 才显示它，所以在 Herdr TUI Host 上，对于跑在这个服务上的 Codex，Herdr 上报的任何对话都会被这一页取代。如果 Heeler 读不到 Agent 的进程，Chat 仍会显示上报的对话，但它可能属于另一个终端。
+Codex 启动时没有加 `--no-daemon`，而共享后台服务正在运行，导致 Host 无法判断对话属于哪个终端（参见 [Codex 配置](chat-agents.md#codex)）。如果未在 shell 中设置别名，Herdr TUI 或 Herdr Core（`keep` 终端）重启后恢复的 Agent 也不会带该参数。
 
-如果 Herdr TUI Host 上的 Chat 显示 **Another Terminal's Conversation**，说明 Agent 运行的是 `codex --no-daemon`，但之前在同一个终端里启动的后台服务仍在把其他终端的对话报到这里。等 Herdr 报来这个 Codex 自己的对话，Chat 就会重新跟上；Codex 在一个对话的第一条提示时上报，例如执行 `/new` 之后。要停止这些上报，运行 `codex app-server daemon stop`（这也会结束该服务上的其他 Codex）。
+1. 退出 Codex，运行 `codex --no-daemon resume` 继续原来的对话。
+2. 如果 Codex 提示该对话已在其他应用中打开，运行 `codex app-server daemon stop` 停止后台服务（会同时结束该服务上的其他 Codex），再重新执行恢复命令。
 
-Codex 在 [openai/codex#48500](https://github.com/openai/codex/issues/48500) 中跟踪这个问题的原因：它的后台服务运行 Herdr 集成时，使用的是启动该服务的那个终端的设置。[openai/codex#44902](https://github.com/openai/codex/issues/44902) 提出了修复方案，Herdr 在 [herdrdev/herdr#4649](https://github.com/herdrdev/herdr/issues/4649) 中跟进。
+<details>
+<summary>Another Terminal's Conversation 与上游 Codex 议题跟踪</summary>
+
+只有该 Agent 自身的 Codex 进程持有对话时，Chat 才会显示它。在 Herdr TUI Host 上，对跑在共享后台服务上的 Codex，本提示页会替代 Herdr TUI 上报的对话（如果 Heeler 无法读取 Agent 进程，Chat 会显示上报的对话，它可能属于另一个终端）。
+
+如果 Herdr TUI Host 上的 Chat 显示 **Another Terminal's Conversation**，说明当前 Agent 运行的是 `codex --no-daemon`，但此前在同一终端启动的后台服务仍在向这里上报其他终端的对话。等这个 Codex 在新对话发送首条提示（如 `/new` 之后）时 Chat 会重新跟上，也可以直接运行 `codex app-server daemon stop` 停止上报。
+
+上游跟踪议题：[openai/codex#48500](https://github.com/openai/codex/issues/48500)、[openai/codex#44902](https://github.com/openai/codex/issues/44902) 与 [herdrdev/herdr#4649](https://github.com/herdrdev/herdr/issues/4649)。
+
+</details>
 
 ## Can't Tell the Conversation
 
-在 [Herdr Core](herdr-core.md#chat)、[Tmux](tmux.md#chat) 和 [Rex](rex.md#chat) Host 上，Chat 通过检查 Host 上正在运行的 Agent 进程来确定当前对话，绝不猜测。当 Agent 的状态变化时，Chat 会自动重新检查，你也可以随时轻点 **Check Again**。在 macOS 和 Linux 上，还可以轻点 **Choose a Conversation** 手动选择对话。如果 Chat 仍在显示该对话已保存的消息，它会在输入框上方用一行说明无法确定对话：轻点这一行即可看到解决方法和这些按钮。
+在 [Herdr Core](herdr-core.md#chat)、[Tmux](tmux.md#chat) 和 [Rex](rex.md#chat) Host 上，Chat 通过检查 Host 上运行的进程来确认对话，绝不猜测。Agent 状态变化时会自动重检，也可随时轻点 **Check Again**。在 macOS 和 Linux 上还可以轻点 **Choose a Conversation** 手动指定（当 Chat 仍显示缓存消息时，轻点输入框上方的提示条即可看到这些按钮）。
 
 | 程序或情况 | 原因与处理方式 |
 | --- | --- |
-| **Codex** | 新启动的 `--no-daemon` Codex 会在收到第一条消息（在 Chat 或终端发送均可）后开始对话。如果 Chat 仍无法确定——例如执行 `/new` 后 Codex 同时保持多个会话打开——请退出 Codex，运行 `codex resume --no-daemon` 并选择对应对话。如果 Codex 启动时未带 `--no-daemon`，参见 [Codex Started Without --no-daemon](#codex-started-without---no-daemon)。 |
-| **Claude Code** | Claude Code 在到达输入提示符后才会登记会话。请在终端完成登录，或回答信任目录等启动提示。 |
-| **Grok Build** | Grok Build 运行时会列出当前活跃对话。执行 `/new` 后，同一个进程会同时列出新旧两个对话，请重启 Grok Build，或轻点输入框上方的那一行后使用 **Choose a Conversation**。 |
-| **Pi 与 Oh My Pi** | Pi 和 Oh My Pi 通过 Heeler 的扩展（`heeler-session.js`）上报当前对话。在 macOS 和 Linux 的 Herdr Core、Tmux 与 Rex Host 上，请在该 Host 的详情页安装 [Host Helper](herdr-core.md#host-helper) 并重启 Agent。在没有安装 Helper 的 [Rex](rex.md#pi-与-oh-my-pi) Host 上（原生 Windows 上的 Rex 都属于这种情况），以及[原生 Windows 上的 Herdr Core](herdr-core.md#chat) Host 上，请在 Chat 中轻点 **Add Heeler's Extension…** 并重启 Agent。如果扩展已经安装，说明该 Agent 是在安装前启动的，或启动时带了 `--no-extensions`——请启用扩展后重启。未装扩展时，Oh My Pi 仍会在首条消息之后跟上对话。 |
-| **Antigravity CLI** | Antigravity CLI 在发送首条消息时才创建对话，首条消息可以直接在 Chat 中发送。如果该对话已在另一个终端打开，使用 `--conversation`、`--resume`、`-r`、`--continue` 或 `-c` 打开的第二个 `agy` 不会持有它的锁，Chat 因此无法判断它显示的是哪个对话；请先关闭另一个终端。 |
-| **OpenCode** | 从 **New Agent** 启动的 OpenCode 2.1 及以上版本，或配置了 Heeler 插件（**Let Chat Follow OpenCode…**）的 OpenCode 会上报当前对话。 |
-| **Windows 无法读取进程** | Heeler 无法在 Host 上读取该 Agent 的进程信息。请让 `herdr-core` 与 SSH 会话以相同权限运行（均使用非管理员权限），并避免 PowerShell 处于受限语言模式（Constrained Language Mode）。 |
+| **Codex** | 新启动的 `--no-daemon` Codex 在首条消息后绑定。执行 `/new` 后若同时开着多个会话，请退出 Codex，运行 `codex resume --no-daemon` 并选择对应对话。未带 `--no-daemon` 请看 [Codex Started Without --no-daemon](#codex-started-without---no-daemon)。 |
+| **Claude Code** | 到达输入提示符后才会登记会话。请先在终端完成登录或确认信任提示。 |
+| **Grok Build** | 执行 `/new` 后同一进程会同时列出新旧对话。请重启 Grok Build 或使用 **Choose a Conversation**。 |
+| **Pi 与 Oh My Pi** | 需要通过 [Host Helper](host-helper.md) 或 **Add Heeler's Extension…** 安装 Heeler 扩展（`heeler-session.js`），并在启用扩展的情况下重启 Agent（未装扩展时，Oh My Pi 会在首条消息后绑定）。参见 [Pi 与 Oh My Pi](chat-agents.md#pi-与-oh-my-pi)。 |
+| **Antigravity CLI** | 发送首条消息时才创建对话（可直接从 Chat 发送）。如果对话已在另一终端打开，第二个 `agy` 不会持有锁，请先关闭另一个终端。 |
+| **OpenCode** | 从 **New Agent**（2.1+）启动，或安装 Heeler 插件（**Let Chat Follow OpenCode…**）后即可绑定。参见 [OpenCode](chat-agents.md#opencode)。 |
+| **Droid** | 在 macOS 和 Linux 的 Herdr Core、Tmux 和 Rex 上，非 **New Agent** 启动的 Droid 需轻点 **Install Droid Hook…**（需要 Python 3），再重启或恢复 Droid。参见 [Droid](chat-agents.md#droid)。 |
+| **Devin CLI** | 在 macOS 或 Linux 上需要带 SQLite 的 Python 3 以及本地进程内客户端（`devin --process-model=in-process --resume SESSION`）。参见 [Devin CLI](chat-agents.md#devin-cli)。 |
+| **Amp** | 需要从 Chat 安装 Heeler 的 Amp 插件并在 Amp 中重新加载（仅支持 macOS 和 Linux）。参见 [Antigravity CLI 与 Amp](chat-agents.md#antigravity-cli-与-amp)。 |
+| **Windows 无法读取进程** | 请确保 `herdr-core` 或 `rex` 与 SSH 会话处于同一权限级别（均为非管理员），并避免 PowerShell 受限语言模式（Constrained Language Mode）。 |
 
 ## Conversation Not Found
 
-- 如果 Agent 是用自定义配置目录启动的（例如 `CLAUDE_CONFIG_DIR`、`CODEX_HOME` 或 `GROK_HOME`），请在 **Settings > Agents & Accounts** 中将该目录添加为 Account，这样 Chat 就会在其中查找 Transcript，然后轻点 **Check Again**。
-- 没有安装 [Host Helper](rex.md#host-helper) 的 Rex Host（原生 Windows 上的 Rex 都属于这种情况）没有 Accounts 文件，Chat 只在默认目录中查找。此外，使用其他数据库（例如 `OPENCODE_DB`）的 OpenCode Agent 也无法被找到，除非它在 Herdr TUI Host 上[告诉 Herdr 数据库的位置](chat.md#以其他名称运行的-opencode)；否则 Chat 只读取 OpenCode 的默认数据库。
+- 使用自定义配置目录启动的 Agent（如 `CLAUDE_CONFIG_DIR`、`CODEX_HOME` 或 `GROK_HOME`），请在 **Settings > Agents & Accounts** 中把该目录添加为 Account，然后轻点 **Check Again**。
+- 未安装 [Host Helper](host-helper.md) 的 Rex Host（含原生 Windows Rex）没有 Accounts 文件，只在默认目录查找。使用 `OPENCODE_DB` 的 OpenCode 需在 Herdr TUI 上上报其数据库路径（参见 [OpenCode](chat-agents.md#opencode)）。
 
-## Chat 提示终端显示的是另一个对话
+## 消息被暂缓或未发出
 
-Agent 的终端显示的是另一个对话时，Chat 会暂缓发送消息。在 Grok Build 中执行 `/resume` 或 `/fork` 之后，或在 OpenCode 中切换到另一个会话之后，就会出现这种情况。请在终端中回到原来的对话，然后重新发送。如果想发给终端现在显示的对话，轻点 **Send Anyway**。
-
-## Chat 显示的是之前的 Codex 对话
-
-只有在你给 Codex 对话发送提示时，Chat 才会得知这个对话。在终端中执行 `/new` 或 `/resume` 后，在那里发送一条提示，Chat 就会跟上。执行 `/fork` 之后，或回到之前打开过的对话之后，Chat 可能停留在旧对话上：请退出 Codex，运行 `codex --no-daemon resume`，选择该对话，然后发送一条提示。
-
-## The Agent's input box already has text
-
-Chat 只会在 Agent 的输入框为空时输入消息。轻点 **Open in Terminal**，在那里发送或删除这些文字，然后再轻点 **Send**。你的消息会保留。
-
-如果想现在就发，轻点 **Send Anyway**。你的消息会加到输入框里已有的文字中，两者合成一条消息发出。
-
-## 问题卡片上的选项是灰色的
-
-Claude Code 提问时，它的输入框里还有你没发出去的文字，这时从卡片按下的键会被输入到这段文字里。轻点卡片上的 **Open in Terminal**，在终端里发送或清空这段文字，然后回到卡片上作答。**Stop** 仍然可用。
-
-## Chat 因为其他原因暂缓发送
-
-输入之前，Chat 会确认 Agent 的输入框在屏幕上、是空的、不在 shell 模式，并且没有被对话框或菜单挡住。它也会暂缓那些会起别的作用的文字，例如以 `!` 开头的消息，或会让 Agent 退出的词。按提示在终端里处理好，再轻点 **Send**；或者轻点 **Send Anyway**，像在终端里那样把消息发出去。消息会原样输入：在 shell 模式下它会作为 shell 命令运行，有对话框时它的 Enter 会回答这个对话框。
-
-## Not delivered. The text is still in the Agent's input box
-
-你的消息已经在 Agent 的输入框里，但没有发出去，例如弹出窗口吞掉了 Enter，或者 **Stop** 把它放了回去。轻点 **Show Agent Terminal**，按 Enter 发送，或者把它清空。不要从 Chat 再发送一次。
+- **The Agent's input box already has text（输入框已有内容）：** Chat 只向空的输入框键入。轻点 **Open in Terminal** 发送或清空已有文字后再点 **Send**，或轻点 **Send Anyway** 把新旧内容合并发出。
+- **Chat 因其他原因暂缓发送：** Chat 会检查输入框是否可见、为空且无弹窗遮挡，也会拦截以 `!` 开头或退出命令等特殊内容。请先到终端处理，或轻点 **Send Anyway** 按原样键入。
+- **Not delivered. The text is still in the Agent's input box（未投递，文字仍在输入框）：** 通常是弹窗吞掉了 Enter 或 **Stop** 退回了输入。轻点 **Show Agent Terminal** 手动按 Enter 或清空，不要从 Chat 重复发送。
 
 ## Stop 没有停下 Agent
 
-点了 **Stop** 之后，Subagent 和后台任务仍可能让 Agent 保持工作状态。查看 Agent 的终端，如果这一轮仍在运行，再轻点一次 **Stop**。
+点击 **Stop** 后，子 Agent 或后台任务仍可能让 Agent 保持运行。请查看 Agent 终端，如该回合仍在运行，再次轻点 **Stop**。
 
 ## Waiting for Input
 
-Heeler 不认识这个问题，例如 Pi 在文件夹信任提示和提问插件之外的其他提示。用卡片上的键按 Esc、Tab、方向键或 Enter（如果键被隐藏，先轻点 **Keys**），或者轻点 **Open in Terminal** 到终端中回答。
-
-## Reading OpenCode's conversations needs sqlite3 or python3 on the Host
-
-在 Host 上安装 `sqlite3` 或 Python 3，然后轻点 **Check Again**。如果 Chat 提示无法列出 OpenCode 1.x 的对话，请通过 **Let Chat Follow OpenCode…** 添加 Heeler 的插件，或把 OpenCode 升级到 2.x。
+Heeler 无法识别当前提示（例如 Pi 在文件夹信任与提问插件之外的其他提示）。使用卡片上的按键（若隐藏请先点 **Keys**）发送 Esc、Tab、方向键或 Enter，或轻点 **Open in Terminal** 到终端作答。
 
 ## SFTP is unavailable on this Host
 
-**Add Image** 和 **Add File** 通过 SFTP 上传。在 Host 的 SSH 服务器设置中开启 SFTP，然后重新添加文件。
+在 macOS、Linux 以及原生 Windows 的 Herdr TUI 和 Rex 上，**Add Image** 和 **Add File** 通过 SFTP 上传（原生 Windows 的 Herdr Core 改用 `terminal.put`，详见[附件与上传限制](chat-agents.md#附件与上传限制)）。请在 Host 的 SSH 服务配置中启用 SFTP 后重试。
 
-最后核对于 2026-12-23，基于 Herdr 0.9.5。
+<details>
+<summary>更多特定程序的排查（Codex、Claude Code、Grok Build、OpenCode）</summary>
+
+- **Chat 提示终端显示的是另一个对话：** 常见于 Grok Build 执行 `/resume` 或 `/fork` 后，或 OpenCode 切换会话后。请在终端切回原对话再发送，或轻点 **Send Anyway** 发给终端当前显示的对话。
+- **Chat 显示的是之前的 Codex 对话：** Codex 收到提示后 Chat 才会跟上新对话。在终端执行 `/new` 或 `/resume` 后发送一条提示即可；执行 `/fork` 或切回旧对话后若未更新，请退出 Codex，运行 `codex --no-daemon resume` 选中对话并发送提示。
+- **问题卡片上的选项是灰色的（Claude Code）：** Claude Code 提问时输入框里还有未发送的文字。轻点 **Open in Terminal** 发送或清空文字后，即可回到卡片作答（**Stop** 仍可用）。
+- **Reading OpenCode's conversations needs `sqlite3` or `python3` on the Host：** 在 Host 安装 `sqlite3` 或 Python 3 后轻点 **Check Again**。如果无法列出 OpenCode 1.x 对话，请通过 **Let Chat Follow OpenCode…** 安装插件或升级到 OpenCode 2.x。
+
+</details>
+
+最后核对于 2026-12-27，涵盖 Herdr TUI、Herdr Core、Tmux 与 Rex。

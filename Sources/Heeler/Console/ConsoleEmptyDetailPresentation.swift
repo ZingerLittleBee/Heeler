@@ -75,11 +75,6 @@ struct ConsoleEmptyDetailPresentation: Equatable {
         }
     }
 
-    /// ⌘N creates what the tab lists, so New Terminal shows it too.
-    func shortcutHint(for action: Action) -> String? {
-        action.shortcutHint
-    }
-
     func isEnabled(_ action: Action) -> Bool {
         action != .newAgent || canStartAgent
     }
@@ -102,7 +97,7 @@ struct ConsoleEmptyDetailView: View {
                 } label: {
                     HStack {
                         Label(presentation.title(for: action), systemImage: action.systemImage)
-                        if let hint = presentation.shortcutHint(for: action) {
+                        if let hint = action.shortcutHint {
                             Text(hint)
                                 .font(.caption.monospaced())
                                 .foregroundStyle(.secondary)

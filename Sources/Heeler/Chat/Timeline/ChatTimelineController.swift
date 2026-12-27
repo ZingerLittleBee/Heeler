@@ -10,10 +10,6 @@ struct ChatTimelineActions {
     var loadOlder: @MainActor () -> Void = {}
     /// Whether `loadOlder` can start a Host read right now.
     var canLoadOlder: @MainActor () -> Bool = { true }
-    /// Haptic feedback when holding Jump to Top triggers loading earlier history.
-    var topJumpLoadFeedback: @MainActor () -> Void = {
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-    }
     /// The list asks for earlier history by itself while its rows do not
     /// fill the screen.
     var loadOlderAutomatically: @MainActor () -> Void = {}
@@ -304,14 +300,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         let revision: Int
     }
 
-    /// How many times a row was built into a cell, for tests.
-    private(set) var cellBuilds = 0
-    /// Whether the list follows its end, for tests.
-    var isFollowing: Bool { latch.isFollowing }
-    /// What the Load Earlier row shows of a pull, for tests.
-    var olderPullPhase: ChatOlderPull.Phase { olderPull.phase }
     var timeline: ChatCollectionView { collectionView }
-    var geometry: ChatTimelineGeometry { layout.geometry }
     var canCollapseTrajectory: Bool { collapseTarget != nil }
     private var canLoadOlderHistory: Bool {
         guard actions.canLoadOlder() else { return false }
@@ -441,7 +430,6 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
             [weak self] cell, _, id in
             guard let self, let row = rowsByID[id] else { return }
             PerfTrace.count("chat.cell.configure")
-            cellBuilds += 1
             cell.rowID = id
             let isExpanded = expanded.contains(id)
             let files = expandedFiles[id] ?? []
@@ -1668,7 +1656,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         pendingTopJumpLoad = PendingTopJumpLoad(firstContentRowBefore: firstBuilt)
         olderPull.phase = .requested
         olderRequestHasShown = false
-        actions.topJumpLoadFeedback()
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         actions.loadOlder()
     }
 
@@ -1919,11 +1907,6 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         }
     }
 
-    /// Whether a changed file's diff is open, for tests.
-    func isFileExpanded(_ id: ChatRowID, path: String) -> Bool {
-        expandedFiles[id]?.contains(path) == true
-    }
-
     /// Applies a change to what a row shows open, reads what it now needs,
     /// and lays the row out again in place.
     private func disclose(_ id: ChatRowID, expanding: Bool, _ change: () -> Void) {
@@ -1943,11 +1926,6 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
             restore(anchor)
         }
         finishDisclosure(expanding: expanding)
-    }
-
-    /// Whether a turn or group header is open, for tests.
-    func isOpen(_ id: ChatRowID) -> Bool {
-        openHeaders.contains(id)
     }
 
     /// Opens or closes a turn or group header. The rows it holds come and

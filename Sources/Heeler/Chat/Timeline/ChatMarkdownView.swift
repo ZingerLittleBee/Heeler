@@ -6,7 +6,6 @@ import HeelerChatCore
 /// An assistant message's Markdown, one block at a time: paragraphs and
 /// headings as text, list items after their markers, quotes with a bar,
 /// code in a monospaced box and tables in aligned, wrapping columns.
-/// Only tables too wide for the available space scroll horizontally.
 ///
 /// Blocks sit on the next line or a blank line apart wherever Claude Code's
 /// terminal puts them. A blank line before a heading is wider and one after
@@ -17,7 +16,6 @@ struct ChatMarkdownView: View {
     /// secondary color as quotes are.
     var isMuted = false
     var hang: ChatMarkdownHang? = nil
-    var lineBudget: Int? = nil
     var scrollsCode = false
     var textStyle = Font.TextStyle.body
     var fold: ChatMarkdownFold? = nil
@@ -30,27 +28,21 @@ struct ChatMarkdownView: View {
     var body: some View {
         let _ = PerfTrace.count("ChatMarkdownView.body")
         let _ = PerfTrace.count("ChatMarkdownView.blocks", blocks.count)
-        if let lineBudget, fold == nil {
-            ChatMarkdownBudgetView(
-                blocks: blocks, isMuted: isMuted, hang: hang, lineBudget: lineBudget,
-                scrollsCode: scrollsCode, textStyle: textStyle)
-        } else {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(0..<visibleCount, id: \.self) { @Sendable index in
-                    MainActorContent {
-                        ChatMarkdownBlockView(
-                            block: blocks[index], isMuted: isMuted, hang: hang,
-                            scrollsCode: scrollsCode, textStyle: textStyle,
-                            lineLimit: lineLimit(at: index),
-                            shownCharacters: fold?.lastBlock == index ? fold?.shownCharacters : nil
-                        )
-                        .padding(.top, gap(before: index))
-                    }
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(0..<visibleCount, id: \.self) { @Sendable index in
+                MainActorContent {
+                    ChatMarkdownBlockView(
+                        block: blocks[index], isMuted: isMuted, hang: hang,
+                        scrollsCode: scrollsCode, textStyle: textStyle,
+                        lineLimit: lineLimit(at: index),
+                        shownCharacters: fold?.lastBlock == index ? fold?.shownCharacters : nil
+                    )
+                    .padding(.top, gap(before: index))
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .chatMessageLinks(opener: imageOpener)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .chatMessageLinks(opener: imageOpener)
     }
 
     private var visibleCount: Int {
@@ -74,24 +66,6 @@ struct ChatMarkdownView: View {
             return aboveHeadingGap
         }
         return blankLineGap
-    }
-
-    nonisolated static func boldingStrongEmphasis(_ content: AttributedString, in font: Font) -> AttributedString {
-        ChatMarkdown.boldingStrongEmphasis(content, in: font)
-    }
-
-    nonisolated static func tintingCode(_ content: AttributedString, opensImages: Bool = false) -> AttributedString {
-        ChatMarkdown.tintingCode(content, opensImages: opensImages)
-    }
-
-    nonisolated static func headingFont(_ level: Int) -> Font {
-        ChatMarkdown.headingFont(level)
-    }
-
-    nonisolated static func styled(_ content: AttributedString, in font: Font, opensImages: Bool = false)
-        -> AttributedString
-    {
-        ChatMarkdown.styled(content, in: font, opensImages: opensImages)
     }
 
     nonisolated static func clearing(_ content: AttributedString, after shown: Int?) -> AttributedString {
@@ -127,7 +101,7 @@ struct ChatMarkdownView: View {
     ) -> Text {
         let span = PerfTrace.begin("chat.markdown.text")
         defer { PerfTrace.end(span) }
-        let styled = clearing(styled(content, in: font, opensImages: opensImages), after: shownCharacters)
+        let styled = clearing(ChatMarkdown.styled(content, in: font, opensImages: opensImages), after: shownCharacters)
         guard opensImages, styled.runs.contains(where: { $0[ChatImageLink.PathAttribute.self] != nil }) else {
             return Text(styled)
         }
@@ -168,55 +142,10 @@ struct ChatMarkdownFold: Hashable {
     var shownCharacters: Int? = nil
 }
 
-private struct ChatMarkdownBudgetView: View {
-    let blocks: [ChatMarkdownBlock]
-    let isMuted: Bool
-    let hang: ChatMarkdownHang?
-    let lineBudget: Int
-    let scrollsCode: Bool
-    let textStyle: Font.TextStyle
-    @State private var width: CGFloat = 0
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.legibilityWeight) private var legibilityWeight
-    @Environment(\.chatFont) private var chatFont
-
-    var body: some View {
-        ChatMarkdownView(
-            blocks: blocks, isMuted: isMuted, hang: hang, scrollsCode: scrollsCode,
-            textStyle: textStyle, fold: fold
-        )
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.size.width
-        } action: { newWidth in
-            width = newWidth
-        }
-    }
-
-    private var fold: ChatMarkdownFold {
-        let whole = ChatMarkdownFold(lastBlock: blocks.count - 1)
-        guard width > 0 else {
-            return blocks.isEmpty ? whole : ChatMarkdownFold(lastBlock: 0, lineLimit: lineBudget)
-        }
-        let meter = ChatMarkdownLineMeter(
-            typography: ChatMarkdownLineMeter.typography(
-                size: typeSize, weight: legibilityWeight, font: chatFont),
-            textStyle: textStyle, width: width, hang: hang, scrollsCode: scrollsCode)
-        return meter.fold(blocks, over: lineBudget, to: lineBudget) ?? whole
-    }
-}
-
 /// Opens an image file a message names, by its path as written
 /// (`ChatImageLink`). Rows that can open images put one in the environment.
 struct ChatImageOpener {
     let open: @MainActor (String, String?) -> Void
-
-    init(open: @escaping @MainActor (String, String?) -> Void) {
-        self.open = open
-    }
-
-    init(open: @escaping @MainActor (String) -> Void) {
-        self.open = { path, _ in open(path) }
-    }
 }
 
 /// Opens a web link that names the Host's loopback interface, where the
@@ -329,7 +258,7 @@ private struct ChatMarkdownBlockView: View {
         case .paragraph:
             styledText(in: bodyFont)
         case .heading(let level):
-            styledText(in: usesBody ? ChatMarkdownView.headingFont(level) : bodyFont.weight(.bold))
+            styledText(in: usesBody ? ChatMarkdown.headingFont(level) : bodyFont.weight(.bold))
                 .accessibilityAddTraits(.isHeader)
         case .listItem(let marker):
             if let hang, block.quoteDepth == 0 {
@@ -493,7 +422,7 @@ private struct ChatMarkdownBlockView: View {
             Text(ChatMarkdownView.clearing(styled, after: shownCharacters))
                 .font(font)
         } else {
-            let styled = ChatMarkdownView.styled(block.content, in: font)
+            let styled = ChatMarkdown.styled(block.content, in: font)
             let linked = fileOpener != nil && block.hasFileLinks
                 ? ChatFileLink.enabling(in: styled, enabled: true) : styled
             Text(ChatMarkdownView.clearing(linked, after: shownCharacters))

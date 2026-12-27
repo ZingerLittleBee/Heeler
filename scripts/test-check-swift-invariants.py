@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import importlib.util
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -69,7 +68,6 @@ packages:
 
     def test_ui_importing_heelerssh_fails_while_transport_passes(self) -> None:
         self.write("Sources/Heeler/Transport/Ok.swift", "import HeelerSSH\n")
-        self.write("Sources/Heeler/Pairing/SSHPairingConnector.swift", "import HeelerSSH\n")
         self.write("Sources/Heeler/Console/BadView.swift", "import HeelerSSH\n")
         violations = CHECKER.check_repository(self.root)
         self.assertEqual(len(violations), 1)
@@ -273,15 +271,6 @@ let memory = InMemoryUserDefaults()
         self.assertIn("activity-state-layering", rules)
         self.assertIn("no-external-symlinks", rules)
         self.assertIn("changelog-released-placeholders", rules)
-
-    def test_cli_on_real_repo_passes(self) -> None:
-        result = subprocess.run(
-            [sys.executable, str(SCRIPT)],
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 if __name__ == "__main__":

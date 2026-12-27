@@ -23,8 +23,6 @@ package enum AccountsListing {
         return String(localized: "The environment variable \(kind.displayName) reads its settings folder from. Launch Presets set it to an Account’s folder.")
     }
 
-    package static let suggestionsFooter =
-        String(localized: "Folders that hold a sign-in or Transcripts. None counts until you add it.")
     package static var fullFooter: String { AgentAccountError.limitReached.message }
 
     package static func noticeTitle(state: AgentUsageStore.State, supportsAccounts: Bool) -> String? {

@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 /// Where a core Host's Worktree goes and the git commands that make and remove
 /// it: the same as the Herdr desktop app's worktree mod at v0.1.9, so both

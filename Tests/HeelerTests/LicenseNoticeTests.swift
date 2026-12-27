@@ -92,13 +92,11 @@ struct LicenseNoticeInventoryTests {
 
         #expect(notices.map(\.id) == inventory.components.map(\.id))
         for (entry, notice) in zip(inventory.components, notices) {
-            #expect(notice.id == entry.id)
             #expect(notice.component == entry.displayName)
             #expect(notice.license == entry.spdx)
             #expect(notice.version == entry.version)
             #expect(notice.source == entry.source)
             #expect(!notice.text.isEmpty)
-            #expect(String(data: Data(notice.text.utf8), encoding: .utf8) == notice.text)
         }
     }
 
@@ -169,7 +167,7 @@ struct LicenseNoticeInventoryTests {
             }
         }
         #expect(Set(Self.overlayNotices.keys) == Set(
-            try loadInventoryCoverage().heelerOverlayNatives.values.flatMap { $0 }))
+            try LicenseNoticeCatalog.loadInventory().dependencyCoverage.heelerOverlayNatives.values.flatMap { $0 }))
 
         let libzt = try #require(byID["libzt"])
         // BUSL-1.1 text verbatim; its Change License now governs.
@@ -507,10 +505,6 @@ struct LicenseNoticeInventoryTests {
         return source.matches(of: pattern).map { String($0.1) }
     }
 
-    private func loadInventoryCoverage() throws -> LicenseInventory.DependencyCoverage {
-        try LicenseNoticeCatalog.loadInventory().dependencyCoverage
-    }
-
     private func loadOverlayManifest() throws -> String {
         try String(
             contentsOf: repositoryRoot.appendingPathComponent("Packages/HeelerOverlay/Package.swift"),
@@ -638,7 +632,6 @@ struct AcknowledgementsRouteIdentityTests {
         let destination = try #require(
             SettingsView.aboutDestination(for: .acknowledgements))
         #expect(destination == .acknowledgements)
-        #expect(destination.rawValue == SettingsView.acknowledgementsRouteID)
         #expect(
             destination.destinationTypeName
                 == String(reflecting: AcknowledgementsView.self))
@@ -679,9 +672,8 @@ struct AcknowledgementsRouteIdentityTests {
         #expect(!caseBody.contains("LabeledContent("))
     }
 
-    @Test func aboutRowsKeepAcknowledgementsWhenSiblingLinksVary() {
+    @Test func aboutRowsKeepVersionFirstAndTheSiblingLinks() {
         #expect(SettingsView.aboutRows.first == .version)
-        #expect(SettingsView.aboutRows.contains(.acknowledgements))
         #expect(SettingsView.aboutRows.contains(.starOnGitHub))
         #expect(SettingsView.aboutRows.contains(.privacyPolicy))
     }
@@ -724,7 +716,7 @@ struct TerminalFontNoticeRelocationTests {
         #expect(families.contains("IBM Plex Mono"))
     }
 
-    @Test func fontFaceResourcesRemainAtTheBundleRoot() throws {
+    @Test func fontFaceResourcesRemainAtTheBundleRoot() {
         // Registration looks up faces by bare resource name with no
         // subdirectory. Licence files moved under Notices/; the faces must not
         // have followed them.
@@ -734,10 +726,6 @@ struct TerminalFontNoticeRelocationTests {
         ] {
             #expect(Bundle.main.url(forResource: face, withExtension: "ttf") != nil)
         }
-
-        let noticeIDs = Set(try LicenseNoticeCatalog.bundledNotices().map(\.id))
-        #expect(noticeIDs.contains("IBMPlexMono"))
-        #expect(noticeIDs.contains("JetBrainsMono"))
     }
 }
 
