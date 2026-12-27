@@ -974,9 +974,10 @@ package struct Agent: Sendable, Equatable {
         self.terminalID = terminalID
         self.kind = kind
         self.name = name
-        self.title = title
+        self.title = Self.programTitle(title) ?? ""
+        let terminalTitle = Self.programTitle(terminalTitle)
         self.terminalTitle = terminalTitle
-        self.terminalTitleStripped = terminalTitleStripped
+        self.terminalTitleStripped = Self.programTitle(terminalTitleStripped)
             ?? terminalTitle.map(Self.strippedSidebarTitle)
         self.paneTitle = paneTitle
         self.agentSession = agentSession
@@ -1022,17 +1023,26 @@ package struct Agent: Sendable, Equatable {
     }
 
     package mutating func adoptTitles(of pane: PaneInfo) {
-        title = Self.shownTitle(stripped: pane.terminalTitleStripped, raw: pane.terminalTitle)
-        terminalTitle = pane.terminalTitle
-        terminalTitleStripped = pane.terminalTitleStripped
-            ?? pane.terminalTitle.map(Self.strippedSidebarTitle)
+        terminalTitle = Self.programTitle(pane.terminalTitle)
+        let stripped = Self.programTitle(pane.terminalTitleStripped)
+        title = Self.shownTitle(stripped: stripped, raw: terminalTitle)
+        terminalTitleStripped = stripped ?? terminalTitle.map(Self.strippedSidebarTitle)
         paneTitle = pane.title
     }
 
     package func withRawTerminalTitle(_ raw: String?) -> Agent {
         var copy = self
-        copy.terminalTitle = raw
+        copy.terminalTitle = Self.programTitle(raw)
         return copy
+    }
+
+    private static func programTitle(_ title: String?) -> String? {
+        guard let title, title != "Windows PowerShell" else { return nil }
+        let launched = title.components(separatedBy: " - ")[0]
+        guard launched.lowercased().hasSuffix(".exe"), RemoteHostPath.isWindowsAbsolute(launched) else {
+            return title
+        }
+        return nil
     }
 
     private static func shownTitle(stripped: String?, raw: String?) -> String {
