@@ -64,7 +64,9 @@ package final class HerdrTUIClaudeSession {
 
     private func liveSession() async throws -> (sessionID: String, configRoot: String)? {
         guard let pid = try await claudeCodePID() else { return nil }
-        if let process, process.pid == pid, let found = try await entry(of: process) { return found }
+        if let process, process.pid == pid, launched?.pid != pid, let found = try await entry(of: process) {
+            return found
+        }
         let facts = try await binder.processes(
             .init(pids: [pid], readsStart: true, valuesOf: binder.processAsk.values))
         guard let facts = facts[pid], case .value(let start) = facts.start,

@@ -45,10 +45,10 @@ Devin CLI 的 Chat 支持 macOS 和 Linux 上的全部四种后端，要求 Host
 
 ## Droid
 
-Droid 的 Chat 支持 macOS 和 Linux 上的全部四种后端，以及原生 Windows 上的 Herdr TUI。
+Droid 的 Chat 支持 macOS 和 Linux 上的全部四种后端。在原生 Windows 上，Droid 在终端中打开。
 
 - **配置：** 在 Herdr TUI 上安装内置的 `droid` 集成（`herdr integration status`）。在 macOS 和 Linux 的 Herdr Core、Tmux 和 Rex 上，**New Agent** 会自动注入 Heeler 的 hook（如果你自己传了 `--settings`，Heeler 会保留它）。在这三个后端上手动启动的 Droid，请在 Chat 中轻点 **Install Droid Hook…**（需要 Host 装有 Python 3），然后在该终端重启或恢复 Droid。Heeler 会将处理程序写入 `~/.factory/settings.json` 并与现有 hooks 共存，同一面板中也提供 **Remove Hook from Droid Settings**。
-- **登录与信任：** 标题会显示当前会话 UUID。会话建立前可使用文件夹信任卡片（状态为 **Unknown** 的 Rex block 除外；原生 Windows 上需在终端完成信任）；Factory 登录需在终端完成。
+- **登录与信任：** 标题会显示当前会话 UUID。会话建立前可使用文件夹信任卡片（状态为 **Unknown** 的 Rex block 除外）；Factory 登录需在终端完成。
 - **审批与消息：** 作答前请核对命令、文件改动和权限范围。单文件补丁会直接在卡片中预览；复合补丁、多文件补丁或无法读取的补丁需打开终端处理。空闲或工作中均可发送，桌面端草稿、菜单或 Bash 模式会暂缓发送，直至轻点 **Send Anyway**。
 - **后台任务与限制：** 打开任务栏可查看后台命令和子 Droid（信息完整的运行中命令可在详情里停止）。编辑队列、选择器、侧边对话、Mission Control 以及恢复 `/fork` 创建的副本，请使用终端。
 

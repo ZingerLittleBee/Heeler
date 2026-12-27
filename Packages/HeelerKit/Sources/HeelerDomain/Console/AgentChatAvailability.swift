@@ -14,7 +14,7 @@ import HeelerChatCore
 /// before its adapter.
 package enum AgentChatAvailability {
     package static let nativeWindowsFilePrograms: Set<ChatProgram> = [
-        .claude, .codex, .grok, .pi, .omp, .agy, .droid, .opencode,
+        .claude, .codex, .grok, .pi, .omp, .agy, .opencode,
     ]
 
     package static func hasStandardAdapter(_ program: ChatProgram) -> Bool {

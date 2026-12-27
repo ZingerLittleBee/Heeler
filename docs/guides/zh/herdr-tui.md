@@ -92,7 +92,7 @@ herdr integration install claude
 ```
 
 - **支持的程序与各 Agent 配置：** macOS 和 Linux 支持全部 10 个程序；详见 [Chat](chat.md) 与 [Chat Agent 说明](chat-agents.md)（包含 `codex --no-daemon`、Amp 插件以及 [OpenCode 自定义启动器](chat-agents.md#opencode)）。
-- **原生 Windows（Heeler 0.1.25+）：** 7 个程序（Claude Code、Codex、Grok Build、Pi、Oh My Pi、Antigravity CLI 与 Droid）可通过 SFTP 使用 Chat，OpenCode 通过 Windows PowerShell 使用 Chat；Amp 与 Devin CLI 在终端中打开。参见 [Windows 配置](windows-setup.md#支持的功能与进一步检查)。
+- **原生 Windows（Heeler 0.1.25+）：** 6 个程序（Claude Code、Codex、Grok Build、Pi、Oh My Pi 与 Antigravity CLI）可通过 SFTP 使用 Chat，OpenCode 通过 Windows PowerShell 使用 Chat；Amp、Droid 与 Devin CLI 在终端中打开。参见 [Windows 配置](windows-setup.md#支持的功能与进一步检查)。
 
 **成功的标志是**打开 Agent 后显示 **Show Chat** 与对话内容。若显示 **Waiting for Conversation**，参见 [Chat 疑难排解](chat-troubleshooting.md#waiting-for-conversation)。
 

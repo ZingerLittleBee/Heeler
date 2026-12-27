@@ -574,11 +574,13 @@ Code's `.key` files.
     Codex 0.180.0 held open on one machine (Windows build 26100, 2026-12-27),
     and OpenCode from what OpenCode 2.6.7 stored and what Heeler's plugin
     reported on the same machine and day, both before a run of these steps with
-    them. On a native Windows Herdr TUI Host, 8 programs offer Chat (Claude
-    Code, Codex, Grok Build, Pi, Oh My Pi, Antigravity CLI, and Droid from their
-    files, and OpenCode from its database). Native Windows Rex supports the same
-    6 Chat programs as Herdr Core (Claude Code, Codex, Grok Build, Pi, Oh My Pi,
-    and OpenCode).
+    them. On a native Windows Herdr TUI Host, 7 programs offer Chat (Claude
+    Code, Codex, Grok Build, Pi, Oh My Pi, and Antigravity CLI from their files,
+    and OpenCode from its database). Droid stays off there: herdr 0.9.5 keeps the
+    first session a Droid process reports, so after `/new` or `/resume` it still
+    names the old conversation (seen on the same machine and day). Native Windows
+    Rex supports the same 6 Chat programs as Herdr Core (Claude Code, Codex, Grok
+    Build, Pi, Oh My Pi, and OpenCode).
 25. Start Claude Code from New Agent, reach its prompt, send one message and open
     Chat. It shows that conversation. On the machine, in PowerShell, compare
     `(Get-Process -Id <pid>).StartTime.ToFileTimeUtc()` of `claude.exe` with
