@@ -2,13 +2,8 @@ import Foundation
 import Testing
 
 import HeelerCore
-import HeelerChatCore
-import HeelerTransport
 import HeelerDomain
-import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
-import HeelerTransportTestSupport
-import HeelerDomainTestSupport
 
 @MainActor
 @Suite("File diff list changes", .timeLimit(.minutes(1)))
@@ -57,7 +52,7 @@ struct FileDiffListChangeTests {
         #expect(diff.readAt == Date(timeIntervalSince1970: 1_000))
         #expect(await transport.filePatchRequests.count == 2)
         now = Date(timeIntervalSince1970: 2_000)
-        await diff.reload()
+        await diff.refresh()
         #expect(diff.listChange == nil)
         #expect(diff.file.lineCounts == .lines(added: 7, removed: 1))
         #expect(diff.phase == .loaded(reloaded))
@@ -76,7 +71,7 @@ struct FileDiffListChangeTests {
         #expect(diff.listChange == .removed)
         #expect(diff.phase == .loaded(patch))
         #expect(diff.readAt == time)
-        await diff.reload()
+        await diff.refresh()
         #expect(diff.listChange == nil)
         diff.noteListRefresh(Self.changes([]))
         #expect(diff.listChange == nil)
@@ -133,7 +128,7 @@ struct FileDiffListChangeTests {
         await diff.appear()
         diff.noteListRefresh(Self.changes([Self.file(9)]))
         now = Date(timeIntervalSince1970: 2_000)
-        await diff.reload()
+        await diff.refresh()
         #expect(diff.listChange == .changed)
         #expect(diff.phase == .loaded(patch))
         #expect(diff.readAt == Date(timeIntervalSince1970: 1_000))
@@ -156,7 +151,7 @@ struct FileDiffListChangeTests {
         diff.noteListRefresh(Self.changes([Self.file(3)]))
         let localExec = ScriptedTransportCallGate()
         await transport.gateNextFilePatchRead(using: localExec)
-        let reloading = Task { await diff.reload() }
+        let reloading = Task { await diff.refresh() }
         await localExec.waitForEntry()
         diff.noteListRefresh(Self.changes([Self.file(9)]))
         await localExec.open()

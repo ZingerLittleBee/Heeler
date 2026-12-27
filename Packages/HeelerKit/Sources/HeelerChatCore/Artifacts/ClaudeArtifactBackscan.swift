@@ -17,13 +17,6 @@ package struct ClaudeArtifactBackscan: Sendable {
         package var isScanning: Bool
         package var coverageStart: UInt64?
         package var hitBudgetCap: Bool
-
-        package init(found: [ChatArtifact] = [], isScanning: Bool = false, coverageStart: UInt64? = nil, hitBudgetCap: Bool = false) {
-            self.found = found
-            self.isScanning = isScanning
-            self.coverageStart = coverageStart
-            self.hitBudgetCap = hitBudgetCap
-        }
     }
 
     private struct RawFrameLink: Decodable {
@@ -96,8 +89,7 @@ package struct ClaudeArtifactBackscan: Sendable {
         forceRefresh: Bool,
         files: ChatHostFiles,
         limits: Limits = Limits(),
-        at date: Date,
-        isCancellation: (any Error) -> Bool
+        at date: Date
     ) async -> Status {
         guard let expectedCount, expectedCount > 0, windowStart > 0 else {
             if trackedPath != path {
@@ -181,7 +173,7 @@ package struct ClaudeArtifactBackscan: Sendable {
                 hitBudgetCap = true
             }
         } catch {
-            if isCancellation(error) {
+            if HostFilesFailure.isCancellation(error) {
                 return currentStatus
             }
             let mapped = HostFilesFailure(error)

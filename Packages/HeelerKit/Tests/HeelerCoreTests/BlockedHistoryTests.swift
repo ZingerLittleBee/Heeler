@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 /// Answers given on Blocked cards, marked on the timeline only where the
 /// transcript agrees with them.

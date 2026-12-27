@@ -525,8 +525,6 @@ private final class EscRecorder {
     }
 }
 
-/// How long each of Stop's waits asked to sleep; the terminal's Stop in
-/// `AgentDirectInputTests` records its wait too.
 actor SleepRecorder {
     private(set) var durations: [Duration] = []
 

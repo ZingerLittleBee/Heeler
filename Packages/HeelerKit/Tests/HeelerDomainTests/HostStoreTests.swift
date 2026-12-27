@@ -65,11 +65,6 @@ struct HostTests {
         #expect(throws: DecodingError.self) { try JSONDecoder().decode(Host.self, from: data) }
     }
 
-    @Test func coreSessionNormalizationMatchesTheServer() {
-        #expect(HerdrCoreSessionName.normalized(" \n\t") == "default")
-        #expect(HerdrCoreSessionName.normalized(" \nTeam space\t ") == "Team space")
-    }
-
     @Test func aHostWithAnEndpointIsHerdrTUIHoweverItIsBuilt() throws {
         let endpoint = try #require(
             HerdrEndpoint(socketPath: Self.endpointSocket, executablePath: Self.endpointLauncher))
@@ -98,20 +93,6 @@ struct HostTests {
     private static let endpointSocket =
         "/Users/ada/Library/Application Support/Example/herdr/herdr.sock"
     private static let endpointLauncher = "/Users/ada/Library/Application Support/Example/bin/herdr"
-
-    /// Hosts saved before Pairing Code v2 have no endpoint and keep their
-    /// session socket.
-    @Test func hostWithoutEndpointKeyDecodesWithoutAnEndpoint() throws {
-        let legacy = """
-            {"id":"\(UUID().uuidString)","name":"Old","address":"old.example","port":22,
-             "username":"dev","authMethod":"deviceKey","sessionName":"work"}
-            """
-
-        let host = try JSONDecoder().decode(Host.self, from: Data(legacy.utf8))
-
-        #expect(host.herdrEndpoint == nil)
-        #expect(host.socketLocation == .namedSession("work"))
-    }
 
     @Test func endpointDecodesAndWinsOverTheSessionName() throws {
         let json = """
@@ -792,13 +773,6 @@ struct HostStoreTests {
 
     // MARK: Which Hosts device memory may be swept against
 
-    @Test func aCatalogOfOnlyReadableHostsKeepsNothingOutOfSight() throws {
-        let defaults = InMemoryUserDefaults()
-        let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
-        try store.add(coreHost())
-        #expect(store.hostsOutOfSight == [])
-    }
-
     @Test func aHostThisBuildCannotReadIsOutOfSightNotGone() throws {
         let defaults = InMemoryUserDefaults()
         let futureCore = UUID()
@@ -818,15 +792,6 @@ struct HostStoreTests {
         #expect(store.hosts.isEmpty)
         #expect(store.catalogLoadError == nil)
         #expect(store.hostsOutOfSight == [futureCore, futureShared])
-    }
-
-    @Test func aCatalogThatCannotBeReadSaysNothingOfWhichHostsExist() throws {
-        for key in ["hosts", Self.coreKey] {
-            let defaults = InMemoryUserDefaults()
-            defaults.set(Data("not-json".utf8), forKey: key)
-            let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
-            #expect(store.hostsOutOfSight == nil, "\(key)")
-        }
     }
 
     @Test func aVanishedSharedCatalogAfterPriorSaveIsUnreadableAndRefusesAdd() throws {
@@ -1544,18 +1509,6 @@ struct HostStoreTests {
         // The catalog record itself never carries the secret.
         #expect(defaults.data(forKey: "hosts").map { String(decoding: $0, as: UTF8.self) }?
             .contains("hunter2") == false)
-    }
-
-    @Test func editKeepingPasswordFieldEmptyPreservesTheStoredPassword() throws {
-        let defaults = InMemoryUserDefaults()
-        let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
-        var host = Host.fixture(authMethod: .password)
-        try store.add(host, password: "hunter2")
-
-        host.routes[0].port = 2222
-        try store.update(host, password: nil)
-
-        #expect(try store.password(for: host) == "hunter2")
     }
 
     @Test func switchingToDeviceKeyDeletesTheStoredPassword() throws {

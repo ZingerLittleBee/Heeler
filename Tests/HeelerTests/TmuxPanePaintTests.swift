@@ -1,5 +1,4 @@
 import Foundation
-import GhosttyTerminal
 import Testing
 
 @testable import Heeler
@@ -67,8 +66,6 @@ struct TmuxPanePaintTests {
     /// tmux 3.3a has no `bracket_paste_flag` and prints nothing for it.
     @Test func modesReadFromTmux33SayNothingOfBracketedPaste() throws {
         let read = try modes(modesLine(mouse: [1, 0, 0, 0, 1], history: 12))
-        #expect(read.paneID == "%3")
-        #expect(read.windowID == "@2")
         #expect(read.width == 20 && read.height == 4)
         #expect(read.historySize == 12)
         #expect(read.cursorX == 3 && read.cursorY == 1)

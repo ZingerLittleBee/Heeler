@@ -53,16 +53,6 @@ package struct HerdrCoreAgentHolder {
         guard let foreground = record.foreground, foreground.pid != nil else { return .failure(.notSampledYet) }
         return .success(HerdrCoreAgentHolder(record: record, agent: agent, foreground: foreground))
     }
-
-    package init(
-        record: HerdrCoreTerminalRecord,
-        agent: HerdrCoreAgent,
-        foreground: HerdrCoreForeground
-    ) {
-        self.record = record
-        self.agent = agent
-        self.foreground = foreground
-    }
 }
 
 /// The Attach the user is viewing, as a Send types into it.

@@ -75,17 +75,7 @@ package enum RexChatScreen {
         package let screen: ANSIScreen
         /// The kitty keyboard flags of the screen showing.
         package let kittyKeyboardFlags: UInt8
-        package let answerBytes: Int?
-
-        package init(
-            screen: ANSIScreen,
-            kittyKeyboardFlags: UInt8,
-            answerBytes: Int? = nil
-        ) {
-            self.screen = screen
-            self.kittyKeyboardFlags = kittyKeyboardFlags
-            self.answerBytes = answerBytes
-        }
+        package var answerBytes: Int?
     }
 
     /// The first page, which says how long the whole answer is.

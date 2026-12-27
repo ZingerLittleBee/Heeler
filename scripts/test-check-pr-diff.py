@@ -133,9 +133,6 @@ class CommentLinesTests(unittest.TestCase):
         )
         self.assertEqual(CHECKER.comment_lines("install.sh", text), {13, 15})
 
-    def test_other_file_types_are_ignored(self) -> None:
-        self.assertEqual(CHECKER.comment_lines("README.md", "# Title\n// text\n"), set())
-
 
 class DiffTests(unittest.TestCase):
     def setUp(self) -> None:

@@ -25,21 +25,6 @@ package struct NotificationPayload: Sendable, Equatable {
     /// The Agent's launch directory, home shortened to `~` by the Host.
     /// Read by opt-in Detailed alerts (#428). Nil when absent.
     package let directory: String?
-
-    package init(
-        paneID: String, agentKind: String, status: AgentStatus, timestamp: Date,
-        project: String? = nil, title: String? = nil, tab: String? = nil,
-        directory: String? = nil
-    ) {
-        self.paneID = paneID
-        self.agentKind = agentKind
-        self.status = status
-        self.timestamp = timestamp
-        self.project = project
-        self.title = title
-        self.tab = tab
-        self.directory = directory
-    }
 }
 
 /// The notification envelope v1: the encrypted payload carried from the

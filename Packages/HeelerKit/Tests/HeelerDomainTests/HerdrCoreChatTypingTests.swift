@@ -110,12 +110,6 @@ struct HerdrCoreChatTypingTests {
             let clock = clock
             let console = ConsoleStore(
                 prefetchesProcessBoundChats: false,
-                makeSession: { _, subscriptions in
-                    EventsSession(
-                        subscriptions: subscriptions,
-                        connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                        keepalive: nil)
-                },
                 makeCoreSession: { _ in
                     HerdrCoreHostSession(
                         connect: {
@@ -400,9 +394,7 @@ struct HerdrCoreChatTypingTests {
         fixture.finish()
     }
 
-    /// Chat goes on to the address's new Agent, and a detail stays with its own: it
-    /// falls back to its terminal, which says the core is gone.
-    @Test func aDetailOffersNoChatOnceAnotherCoreServesTheAddress() async throws {
+    @Test func aDetailKeepsItsChatOnceAnotherCoreServesTheAddress() async throws {
         let fixture = try await Fixture()
         let console = fixture.console
         try await Self.until("Chat") { [agent = fixture.agent] in console.chatProgram(for: agent) != nil }
@@ -493,8 +485,8 @@ struct HerdrCoreChatTypingTests {
             $0.channel == viewer.channel && ($0.kind == .resize || $0.kind == .data)
         }
         #expect(frames.map(\.kind) == [.resize, .data, .resize, .data])
-        #expect(frames[safe: 0]?.payload == Data([80, 0, 24, 0]))
-        #expect(frames[safe: 2]?.payload == Data([90, 0, 20, 0]))
+        #expect(frames.first?.payload == Data([80, 0, 24, 0]))
+        #expect(frames.dropFirst(2).first?.payload == Data([90, 0, 20, 0]))
         fixture.finish()
     }
 
@@ -1414,12 +1406,6 @@ private actor NoteDialogPane {
             typed.append("keys \(keys.joined(separator: " "))")
             screen = afterEnter
         }
-    }
-}
-
-extension Array {
-    fileprivate subscript(safe index: Int) -> Element? {
-        indices.contains(index) ? self[index] : nil
     }
 }
 

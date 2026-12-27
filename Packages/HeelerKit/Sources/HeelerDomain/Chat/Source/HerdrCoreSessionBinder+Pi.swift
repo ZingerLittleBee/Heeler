@@ -19,12 +19,6 @@ extension HerdrCoreSessionBinder {
     /// Past this no copy of the extension was ever this long, so it is not read further.
     private static let extensionLimit = 256 * 1024
 
-    package func checkPiFamily(
-        _ record: HerdrCoreTerminalRecord, tree: HerdrCoreTerminalProcesses
-    ) async throws -> ChatSessionEvidence {
-        try await checkPiFamilyWithCacheability(record, tree: tree).evidence
-    }
-
     func checkPiFamilyWithCacheability(
         _ record: HerdrCoreTerminalRecord, tree: HerdrCoreTerminalProcesses
     ) async throws -> (evidence: ChatSessionEvidence, cacheable: Bool) {

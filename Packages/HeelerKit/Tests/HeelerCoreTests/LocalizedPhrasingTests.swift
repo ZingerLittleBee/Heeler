@@ -1,7 +1,6 @@
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 /// Closing and joining localized text without naming any language's marks.
 @Suite("Localized phrasing")

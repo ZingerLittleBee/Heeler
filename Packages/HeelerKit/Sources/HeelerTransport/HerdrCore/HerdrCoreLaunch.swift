@@ -78,28 +78,12 @@ package enum HerdrCoreLaunch {
         package let environment: [String: String]
         /// The session id the flags named, when they named one.
         package let sessionHint: String?
-
-        package init(
-            program: [String],
-            environment: [String: String],
-            sessionHint: String?
-        ) {
-            self.program = program
-            self.environment = environment
-            self.sessionHint = sessionHint
-        }
     }
 
     package struct TUISessionLaunch: Equatable, Sendable {
         package let flags: [String]
         package let sessionID: String
         package let program: ChatProgram
-
-        package init(flags: [String], sessionID: String, program: ChatProgram) {
-            self.flags = flags
-            self.sessionID = sessionID
-            self.program = program
-        }
     }
 
     package static func tuiSessionStart(
@@ -245,13 +229,8 @@ package enum HerdrCoreLaunch {
     /// 2.2.5 were recorded creating the given id, and on 1.x `-s` only continues one
     /// that exists. Anything unreadable is the safe side, which starts without it.
     package static func openCodeNamesNewSessions(version: String?) -> Bool {
-        guard let (major, minor) = openCodeRelease(version: version) else { return false }
+        guard let (major, minor) = OpenCodePluginEdit.openCodeRelease(version: version) else { return false }
         return major > 2 || (major == 2 && minor >= 1)
-    }
-
-    /// From OpenCode's own words, `opencode v2.0.32` or `1.19.5`.
-    package static func openCodeRelease(version: String?) -> (major: Int, minor: Int)? {
-        OpenCodePluginEdit.openCodeRelease(version: version)
     }
 
     /// OpenCode's own form, `ses_` with an inverted time so newer sorts first.

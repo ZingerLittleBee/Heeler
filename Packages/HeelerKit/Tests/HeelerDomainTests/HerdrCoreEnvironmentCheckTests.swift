@@ -41,7 +41,6 @@ struct HerdrCoreEnvironmentCheckTests {
             return nil
         }
 
-        /// The next time the check answers.
         func nextAnswer() async {
             _ = await answers.next()
         }
@@ -352,12 +351,6 @@ struct HerdrCoreEnvironmentNoticeTests {
 
     private func store(on core: ScriptedCoreHost) -> ConsoleStore {
         ConsoleStore(
-            makeSession: { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions,
-                    connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                    keepalive: nil)
-            },
             makeCoreSession: { _ in
                 HerdrCoreHostSession(
                     connect: {

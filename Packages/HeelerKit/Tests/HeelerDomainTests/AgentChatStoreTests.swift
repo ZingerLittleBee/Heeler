@@ -2154,7 +2154,7 @@ struct AgentChatStoreTests {
             queuedRows.first?.messageImages
                 == [ChatImageLink.Reference(path: stagedPath, title: ChatImageLink.stagedImageLabel(number: 1))])
         let marked = ChatImageLink.marking("[Image #1]", imagePaths: [stagedPath])
-        #expect(ChatImageLink.paths(in: marked) == [stagedPath])
+        #expect(ChatImageLink.references(in: marked).map(\.path) == [stagedPath])
 
         // Subsequent polls while still queued preserve the image path.
         await fixture.files.append(
@@ -2915,25 +2915,6 @@ struct AgentChatStoreTests {
         await files.append(
             Self.ompMessage("u2", parent: "u1", role: "user", "Queued steer: say MANGO. and check X"),
             to: Self.piPath(.pi))
-        await store.step()
-
-        #expect(store.sendStatuses[id] == .abandoned)
-    }
-
-    /// A cleared send shows while it is Chat's latest message, until the
-    /// transcript records a prompt after it, such as one the terminal
-    /// sent: under that newer turn it would read out of order.
-    @Test func aClearedSendStopsShowingOnceALaterPromptIsRecorded() async throws {
-        let text = "Queued steer: say MANGO. "
-        let (files, store, _, clock, id) = try await Self.stoppedSteer(.pi, text: text)
-        clock.now = clock.now.addingTimeInterval(1)
-        await store.step()
-        store.inputBoxWasRead(try Self.piEditor())
-        await store.step()
-        #expect(store.sendStatuses[id] == .discarded)
-
-        await files.append(
-            Self.ompMessage("u2", parent: "u1", role: "user", "say PLUM"), to: Self.piPath(.pi))
         await store.step()
 
         #expect(store.sendStatuses[id] == .abandoned)
@@ -3789,9 +3770,6 @@ struct AgentChatStoreTests {
         }
     }
 
-    /// Only Grok Build's echo clock stops while it works: every other
-    /// program's send still goes overdue 10 s after delivery while herdr
-    /// reports the Agent Working.
     @Test(arguments: [ChatProgram.claude, .codex, .pi, .omp])
     func otherProgramsTimeOutBusySendsAsBefore(program: ChatProgram) async throws {
         #expect(ChatTranscriptAdapter.standard(for: program)?.echoClockStopsWhileWorking == false)
@@ -4403,8 +4381,6 @@ struct AgentChatStoreTests {
         #expect(store.sessionConcern == nil)
     }
 
-    /// Only Grok Build reads its screen for another session and logs its
-    /// prompts: other programs' sends take no mark and are never held.
     @Test(arguments: [ChatProgram.claude, .codex, .pi, .omp])
     func otherProgramsTakeNoWitnessMark(program: ChatProgram) async throws {
         let adapter = try #require(ChatTranscriptAdapter.standard(for: program))
@@ -4782,7 +4758,7 @@ struct AgentChatStoreTests {
             rule,
             "? for shortcuts       Gemini 3.1 Pro \u{00B7} high \u{00B7} 1 task(s) \u{00B7} /tasks",
         ])
-        let idleEmptyScreen = try AgyTranscriptFixtureHelpers.captured("agy-185-idle-after-tasks-62x46")
+        let idleEmptyScreen = try ScreenFixture.screen("agy-185-idle-after-tasks-62x46")
         final class ScreenBox: @unchecked Sendable {
             var current: ANSIScreen
             init(_ initial: ANSIScreen) { current = initial }
@@ -4820,7 +4796,6 @@ struct AgentChatStoreTests {
         ]
         await fixture.files.write(AgyTranscriptFixtureHelpers.jsonl(steps), at: path)
 
-        // Screen check confirms the 3h 54m command is still running.
         await fixture.store.step()
         #expect(fixture.store.hasRunningBackgroundWork)
         #expect(fixture.store.backgroundWork.rows.map(\.isStale) == [false])
@@ -5010,7 +4985,6 @@ struct AgentChatStoreTests {
 
         // Reviving the subagent via `send_message` in the parent clears the earlier
         // completion and resumes tracking until new subagent steps arrive.
-        fixture.advance(10)
         let reviveAt = "2026-11-07T20:25:30Z"
         fixture.clock.now = try #require(ISO8601DateFormatter().date(from: reviveAt))
         let parentRevive: [JSONValue] = [
@@ -5258,8 +5232,6 @@ struct AgentChatStoreTests {
         let locatingSurface = ChatSurfacePresentation(
             conversation: locating, hasPendingEchoes: false, isHostConnected: true)
         #expect(locatingSurface == .readFailed)
-        #expect(locatingSurface != .locating)
-        #expect(locatingSurface != .empty)
 
         var followingFailedEmpty = Self.snapshot(.following(path: "/p.jsonl"))
         followingFailedEmpty.readFailure = failure

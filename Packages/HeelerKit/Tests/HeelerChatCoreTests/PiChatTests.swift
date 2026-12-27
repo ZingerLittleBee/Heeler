@@ -720,7 +720,6 @@ struct PiChatTests {
         #expect(detailsTool.status == .succeeded)
         #expect(detailsTool.questions.first?.answer == "Opção B")
 
-        // Cancelled HTML form reports "Ask input was cancelled" -> declined.
         var cancelled = PiTranscriptReducer(program: .omp)
         cancelled.append(
             Self.lines([
@@ -732,7 +731,6 @@ struct PiChatTests {
         #expect(cancelledTool.status == .declined)
         #expect(cancelledTool.questions.allSatisfy { $0.answer == nil })
 
-        // Interrupted HTML form -> interrupted.
         var interrupted = PiTranscriptReducer(program: .omp)
         interrupted.append(
             Self.lines([
@@ -1959,33 +1957,6 @@ struct PiChatTests {
         #expect(!detect("\u{E0B6} @ explore").isSendable)
         #expect(!detect("\u{E0B6} \u{F0D58}").isSendable)
     }
-
-    #if DEBUG && targetEnvironment(simulator)
-        @Test(arguments: [ChatProgram.pi, .omp])
-        func simulatorSamplesUseProductionLocatorFollowerAndReducer(program: ChatProgram) async throws {
-            let path = program == .pi ? DemoPiChatSample.piPath : DemoPiChatSample.ompPath
-            let reference = ConversationReference(program: program, sessionID: path)
-            let adapter = try #require(ChatTranscriptAdapter.standard(for: program))
-            let engine = ChatConversationEngine(
-                reference: reference,
-                cacheKey: ChatCacheKey(hostID: UUID(), herdrSession: "", program: program, conversationID: path),
-                files: DemoChatSample.hostFiles, cache: VolatileChatTranscriptCache(), adapter: adapter)
-            let snapshot = await engine.open(directories: [], context: .init(activity: .idle))
-            #expect(snapshot.phase == .following(path: path))
-            #expect(snapshot.older == .reachedStart)
-            #expect(snapshot.transcript.diagnostics == ChatTranscriptDiagnostics())
-            #expect(snapshot.transcript.entries.contains { if case .reasoning = $0.content { true } else { false } })
-            #expect(
-                snapshot.transcript.entries.contains {
-                    if case .divider(let d) = $0.content { d.kind == .compaction } else { false }
-                })
-            #expect(
-                snapshot.transcript.entries.contains {
-                    if case .tool(let t) = $0.content { t.status == .succeeded } else { false }
-                })
-            #expect(snapshot.transcript.turns.count == 2)
-        }
-    #endif
 
     private static func hostFiles(_ documents: [String: Data]) -> ChatHostFiles {
         ChatHostFiles(

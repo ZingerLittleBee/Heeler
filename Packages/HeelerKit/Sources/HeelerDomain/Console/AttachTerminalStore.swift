@@ -176,8 +176,6 @@ package struct TerminalSessionHandler: Sendable {
 /// session reads as live (#143).
 package struct TerminalSurfaceID: Hashable, Sendable {
     private let value = UUID()
-
-    package init() {}
 }
 
 /// Reconciles the two independently scheduled signals that identify a

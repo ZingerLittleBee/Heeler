@@ -299,10 +299,6 @@ private final class KeyboardInteractivePromptPresenter {
 
         let target = KeyboardInteractivePrompts.shared.current
 
-        if activeController == nil {
-            phase = .idle
-        }
-
         switch phase {
         case .dismissing:
             if let controller = activeController,
