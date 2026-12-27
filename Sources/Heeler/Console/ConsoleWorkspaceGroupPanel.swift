@@ -33,18 +33,24 @@ struct ConsoleWorkspaceGroupPanel: View {
     @State private var picked: Set<ConsoleWorkspaceEntry.ID> = []
     @State private var firstMachineID: Host.ID?
     @State private var isReady = false
+    @State private var savedBrowser: ConsoleWorkspaceBrowser?
     @FocusState private var isNaming: Bool
     @Environment(\.dismiss) private var dismiss
 
     private var store: ConsoleWorkspaceGroupStore { presentation.workspaceGroups }
 
-    private var editedGroup: ConsoleWorkspaceGroup? {
+    private var editedGroupID: ConsoleWorkspaceGroup.ID? {
         guard case .edit(let id) = request.subject else { return nil }
-        return store.group(with: id)
+        return id
+    }
+
+    private var editedGroup: ConsoleWorkspaceGroup? {
+        editedGroupID.flatMap { store.group(with: $0) }
     }
 
     var body: some View {
-        let browser = ConsoleWorkspaceBrowser(hosts: hosts, console: console, presentation: presentation)
+        let browser = savedBrowser
+            ?? ConsoleWorkspaceBrowser(hosts: hosts, console: console, presentation: presentation)
         let machine = machine(in: browser)
         NavigationStack {
             List {
@@ -72,7 +78,7 @@ struct ConsoleWorkspaceGroupPanel: View {
             }
             .listSectionSpacing(.compact)
             .scrollDismissesKeyboard(.immediately)
-            .navigationTitle(editedGroup == nil ? String(localized: "New Group") : String(localized: "Edit Group"))
+            .navigationTitle(editedGroupID == nil ? String(localized: "New Group") : String(localized: "Edit Group"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar(browser: browser, machine: machine) }
         }
@@ -101,7 +107,7 @@ struct ConsoleWorkspaceGroupPanel: View {
                     .foregroundStyle(Color.primary)
                     .lineLimit(1)
                 Spacer(minLength: 8)
-                if let currentGroup, currentGroup.id != editedGroup?.id {
+                if let currentGroup, currentGroup.id != editedGroupID {
                     Text(verbatim: currentGroup.name)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -165,6 +171,7 @@ struct ConsoleWorkspaceGroupPanel: View {
 
     private func save(browser: ConsoleWorkspaceBrowser, machine: ConsoleWorkspaceBrowser.Machine?) {
         guard let machine else { return }
+        savedBrowser = browser
         let chosen = machine.entries.filter { picked.contains($0.id) }
         if let editedGroup {
             store.renameGroup(editedGroup.id, to: name)
