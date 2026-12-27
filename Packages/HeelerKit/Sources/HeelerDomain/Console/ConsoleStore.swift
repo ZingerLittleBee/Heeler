@@ -6354,7 +6354,7 @@ package final class ConsoleStore {
     ) async -> Agent {
         guard fresh.kind == ChatProgram.agy.rawValue,
             capabilities(for: hostID).offersChat(for: .agy),
-            hostPlatforms[hostID] == .posix
+            hostPlatforms[hostID] != nil
         else { return fresh }
         let files = chatHostFiles(for: hostID)
         do {
