@@ -163,9 +163,6 @@ suite("buildActivityState pin ordering", () => {
   });
 });
 
-suite("parsePinnedPaneIds", () => {
-});
-
 suite("eligible status helpers", () => {
   test("eligibleStatusMap ignores idle panes and lowercases statuses", () => {
     assert.deepEqual(

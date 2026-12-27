@@ -98,7 +98,7 @@ private struct ChangesScreen: View {
             if historyShown, case .loaded(let changes) = store.phase {
                 CommitHistoryList(
                     store: store, changes: changes, isPulling: $isPulling,
-                    openLatestCommit: { openLatestCommit(changes) })
+                    openLatestCommit: { store.history.openLatest(of: changes) })
                     .opacity(showsHistory ? 1 : 0)
                     .allowsHitTesting(showsHistory)
                     .accessibilityHidden(!showsHistory)
@@ -110,10 +110,6 @@ private struct ChangesScreen: View {
         Binding(
             get: { store.history.opened.map(ChangesRoute.init) },
             set: { if $0 == nil { store.history.closeOpened() } })
-    }
-
-    private func openLatestCommit(_ changes: CheckoutChanges) {
-        store.history.openLatest(of: changes)
     }
 
     /// The system's Back from a diff closes it.
@@ -134,7 +130,7 @@ private struct ChangesScreen: View {
                 Section {
                     ChangesHeader(
                         changes: changes, freshness: store.freshness,
-                        openLatestCommit: { openLatestCommit(changes) })
+                        openLatestCommit: { store.history.openLatest(of: changes) })
                 }
                 if changes.isClean {
                     Section {

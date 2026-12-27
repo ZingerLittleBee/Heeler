@@ -86,8 +86,6 @@ package enum TmuxLaunch {
     package static let paneFormat = "#{pane_id} #{window_id}"
     package static let sessionFormat = "#{pane_id} #{window_id} #{session_id} #{q:session_name} ."
 
-    /// `hookSettings` is the settings file a Claude Code launch passes. Any
-    /// other program ignores it.
     package static func agentWindow(
         _ request: AgentLaunchRequest, on server: Server, hookSettings: String? = nil
     ) throws -> Command {

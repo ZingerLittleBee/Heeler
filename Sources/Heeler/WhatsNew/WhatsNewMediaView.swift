@@ -45,7 +45,6 @@ struct WhatsNewMediaView: View {
     private var posterImage: UIImage? {
         Bundle.main.url(forResource: media.posterName, withExtension: "webp")
             .flatMap { UIImage(contentsOfFile: $0.path) }
-            ?? UIImage(named: media.posterName)
     }
 
     private func artwork(playing url: URL?) -> some View {

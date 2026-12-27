@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import lzma
-import shutil
 import struct
 import sys
 import zlib
@@ -46,9 +45,6 @@ def write_if_changed(path: Path, data: bytes) -> None:
 def pack_notices(srcroot: Path, dest: Path) -> None:
     src_notices = srcroot / "Sources" / "Heeler" / "Resources" / "Notices"
     dest_notices = dest / "Notices"
-    dest_notices.mkdir(parents=True, exist_ok=True)
-    for stale in dest_notices.glob("*.txt"):
-        stale.unlink()
     inventory_bytes = (src_notices / "inventory.json").read_bytes()
     inventory = json.loads(inventory_bytes.decode("utf-8"))
     write_if_changed(dest_notices / "inventory.json", inventory_bytes)
@@ -62,14 +58,6 @@ def pack_notices(srcroot: Path, dest: Path) -> None:
 
 def pack_helper(srcroot: Path, dest: Path) -> None:
     src_helper = srcroot / "plugin" / "helper"
-    stale_dir = dest / "helper"
-    if stale_dir.is_dir():
-        shutil.rmtree(stale_dir)
-    elif stale_dir.exists():
-        stale_dir.unlink()
-    stale_lzma = dest / "helper.lzma"
-    if stale_lzma.exists():
-        stale_lzma.unlink()
     manifest_bytes = (src_helper / "manifest.json").read_bytes()
     manifest = json.loads(manifest_bytes.decode("utf-8"))
     entries: list[tuple[str, bytes]] = [("manifest.json", manifest_bytes)]

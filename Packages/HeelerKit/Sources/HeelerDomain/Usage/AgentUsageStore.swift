@@ -179,10 +179,6 @@ package final class AgentUsageStore {
         RefreshKey(limits: limits, generation: refreshGeneration)
     }
 
-    package var hasReport: Bool {
-        if case .available = snapshotState { true } else { false }
-    }
-
     package var hasReadyLimits: Bool {
         if case .available(let report) = state { report.hasReadyLimits } else { false }
     }
@@ -196,20 +192,11 @@ package final class AgentUsageStore {
         }
     }
 
-    package var isRefreshingInBackground: Bool {
-        guard case .available(let report) = snapshotState, !report.isAwaitingInitialScan, refreshFailure == nil else {
-            return false
-        }
-        return isLoading || report.refreshing == true
-    }
-
     package var isRetryingRefresh: Bool { refreshFailure != nil && pollingInterval != nil }
 
     @ObservationIgnored private let hostID: Host.ID
     @ObservationIgnored private let read: @MainActor (String, Bool, Bool, Bool) async throws -> Reading
     @ObservationIgnored private let limitsReader: LimitsReader?
-    @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
-    @ObservationIgnored private let pollSchedule: [Duration]
     @ObservationIgnored private let freshnessTTL: Duration
     @ObservationIgnored private let diskCache: AgentUsageDiskCache?
     @ObservationIgnored private var request: UUID?
@@ -233,8 +220,7 @@ package final class AgentUsageStore {
     @ObservationIgnored package var onInvalidatePluginCache: (@Sendable () async -> Void)?
 
     package convenience init(hostID: Host.ID, transports: any NotificationTransportProvider,
-        limits: AgentUsageLimitsChoice = AgentUsageLimitsChoice(),
-        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+        limits: AgentUsageLimitsChoice = AgentUsageLimitsChoice()) {
         let pluginCache = ResolvedPluginCache()
         self.init(hostID: hostID, reader: Reader { timeZone, claudeLimits, codexLimits, agyLimits in
             let cachedPlugin = await pluginCache.current()
@@ -247,7 +233,7 @@ package final class AgentUsageStore {
                         await pluginCache.store(plugin)
                     })
             }
-        }, limits: limits, sleep: sleep, pollSchedule: [Self.pollInterval], diskCache: nil)
+        }, limits: limits, diskCache: nil)
         onInvalidateCache = {
             Task { await pluginCache.store(nil) }
         }
@@ -256,39 +242,11 @@ package final class AgentUsageStore {
         }
     }
 
-    package convenience init(hostID: Host.ID, limits: AgentUsageLimitsChoice = AgentUsageLimitsChoice(),
-        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
-        read: @escaping @MainActor (String, Bool) async throws -> State) {
-        self.init(hostID: hostID, reader: Reader { timeZone, claudeLimits, _, _ in
-            Reading(state: try await read(timeZone, claudeLimits), pluginVersion: nil)
-        }, limits: limits, sleep: sleep, pollSchedule: [Self.pollInterval], diskCache: nil)
-    }
-
-    package convenience init(hostID: Host.ID, limits: AgentUsageLimitsChoice = AgentUsageLimitsChoice(),
-        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
-        readWithAgy: @escaping @MainActor (String, Bool, Bool) async throws -> State) {
-        self.init(hostID: hostID, reader: Reader { timeZone, claudeLimits, _, agyLimits in
-            Reading(state: try await readWithAgy(timeZone, claudeLimits, agyLimits), pluginVersion: nil)
-        }, limits: limits, sleep: sleep, pollSchedule: [Self.pollInterval], diskCache: nil)
-    }
-
     package struct Reader {
         package let read: @MainActor (String, Bool, Bool, Bool) async throws -> Reading
 
         package init(_ read: @escaping @MainActor (String, Bool, Bool, Bool) async throws -> Reading) {
             self.read = read
-        }
-
-        package init(_ read: @escaping @MainActor (String, Bool, Bool) async throws -> Reading) {
-            self.read = { timeZone, claudeLimits, _, agyLimits in
-                try await read(timeZone, claudeLimits, agyLimits)
-            }
-        }
-
-        package init(_ read: @escaping @MainActor (String, Bool) async throws -> Reading) {
-            self.read = { timeZone, claudeLimits, _, _ in
-                try await read(timeZone, claudeLimits)
-            }
         }
     }
 
@@ -312,23 +270,17 @@ package final class AgentUsageStore {
     }
 
     package init(hostID: Host.ID, reader: Reader, limits: AgentUsageLimitsChoice = AgentUsageLimitsChoice(),
-        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
-        pollSchedule: [Duration] = AgentUsageStore.adaptivePollIntervals,
         diskCache: AgentUsageDiskCache? = AgentUsageDiskCache.defaultIfEnabled,
         limitsReader: LimitsReader? = nil,
         freshnessTTL: Duration = .zero) {
         self.hostID = hostID
         read = reader.read
         self.limitsReader = limitsReader
-        self.sleep = sleep
-        self.pollSchedule = pollSchedule
         self.freshnessTTL = freshnessTTL
         self.diskCache = diskCache
         self.limits = limits
         if let diskCache {
             if let cached = diskCache.cachedReportIfLoaded(for: hostID) {
-                applyHydratedCache(cached)
-            } else if !diskCache.isSharedCache, let cached = diskCache.loadReport(for: hostID) {
                 applyHydratedCache(cached)
             } else {
                 hydrationTask = Task { [weak self] in
@@ -621,7 +573,7 @@ package final class AgentUsageStore {
             if let id, request != id { return }
             if id == nil, request != nil { return }
             let delay = Self.limitsPollIntervals[min(attempt, Self.limitsPollIntervals.count - 1)]
-            guard (try? await sleep(delay)) != nil, !Task.isCancelled else { return }
+            guard (try? await Task.sleep(for: delay)) != nil, !Task.isCancelled else { return }
             if let id, request != id { return }
             if id == nil, request != nil { return }
             guard let snapshot = try? await limitsReader.readSnapshot(),
@@ -770,16 +722,6 @@ package final class AgentUsageStore {
         consecutiveWaits = 0
         consecutiveRefreshingReads = 0
         didChange?()
-    }
-
-    package nonisolated static func read(
-        over transport: any Transport, timeZone: String, claudeLimits: Bool,
-        codexLimits: Bool = true, agyLimits: Bool = true
-    ) async throws -> State {
-        try await reading(
-            over: transport, timeZone: timeZone, claudeLimits: claudeLimits,
-            codexLimits: codexLimits, agyLimits: agyLimits
-        ).state
     }
 
     package nonisolated static func reading(
@@ -1050,9 +992,8 @@ package final class AgentUsageStore {
         }
         guard case .available(let report) = snapshotState, report.refreshing == true else { return nil }
         guard refreshFailure != nil else {
-            guard !pollSchedule.isEmpty else { return Self.pollInterval }
-            let index = min(max(consecutiveRefreshingReads - 1, 0), pollSchedule.count - 1)
-            return pollSchedule[index]
+            let index = min(max(consecutiveRefreshingReads - 1, 0), Self.adaptivePollIntervals.count - 1)
+            return Self.adaptivePollIntervals[index]
         }
         let doublings = min(max(consecutiveFailures - 1, 0), 4)
         return min(Self.pollInterval * (1 << doublings), Self.maximumRetryInterval)
@@ -1231,8 +1172,7 @@ package final class AgentUsageStore {
     /// Sleeps for `delay` unless a pull, a reconnect, or cancellation ends
     /// the pause first.
     private func pause(for delay: Duration) async {
-        let sleep = self.sleep
-        let pause = Task { try await sleep(delay) }
+        let pause = Task { try await Task.sleep(for: delay) }
         pendingPause = pause
         await withTaskCancellationHandler {
             _ = await pause.result
@@ -1458,19 +1398,10 @@ package final class AgentUsageDiskCache: Sendable {
         return shared
     }
 
-    var isSharedCache: Bool {
-        self === Self.shared
-    }
-
-    private let directory: URL?
+    private let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+        .appendingPathComponent("HeelerUsageCache", isDirectory: true)
     private let state = OSAllocatedUnfairLock(initialState: State())
     private let writer = Writer()
-
-    package init(directory: URL? = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-        .appendingPathComponent("HeelerUsageCache", isDirectory: true))
-    {
-        self.directory = directory
-    }
 
     package func prehydrate(hostIDs: [Host.ID]) {
         guard !hostIDs.isEmpty else { return }

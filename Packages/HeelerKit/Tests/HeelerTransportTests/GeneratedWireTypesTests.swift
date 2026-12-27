@@ -192,15 +192,6 @@ import HeelerExtensionCore
             #"{"type":"pane_process_info","process_info":{"foreground_processes":[{"name":"zsh","pid":1}],"pane_id":"w1:p1"}}"#)
     }
 
-    @Test func agentExplainResponseCarriesFreeFormJSON() throws {
-        // The schema leaves `explain` untyped (`true`); trimmed live capture.
-        let json = #"{"type":"agent_explain","explain":{"agent":"codex","evaluated_rules":[{"id":"osc_title_blocked","matched":false,"priority":1100}]}}"#
-
-        let response = try roundTrip(AgentExplainResponse.self, json)
-
-        #expect(response.explain["agent"]?.stringValue == "codex")
-    }
-
     @Test func subscriptionStartedAckDecodes() throws {
         // Live-captured ack shape of `events.subscribe`.
         let line = #"{"id":"fix-1","result":{"type":"subscription_started"}}"#

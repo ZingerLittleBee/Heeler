@@ -6,8 +6,6 @@ import HeelerCore
 import HeelerTransport
 import HeelerDomain
 
-    /// The only entry point for deterministic product screenshots. The
-    /// entire implementation is excluded from device and Release builds.
     enum DemoScreenshotMode {
         static let launchArgument = "--demo-screenshots"
         /// Adds Hosts that reconnect, cannot connect, or cannot sync, so the
@@ -40,14 +38,10 @@ import HeelerDomain
 
         static var isEnabled: Bool {
             #if DEBUG && targetEnvironment(simulator)
-                isEnabled(arguments: ProcessInfo.processInfo.arguments)
+                ProcessInfo.processInfo.arguments.contains(launchArgument)
             #else
                 false
             #endif
-        }
-
-        static func isEnabled(arguments: [String]) -> Bool {
-            arguments.contains(launchArgument)
         }
     }
 
@@ -797,7 +791,6 @@ import HeelerDomain
                     path: Data(child.path.utf8), originalPath: nil, kind: .untracked, staging: nil)
             }.sorted { $0.path.lexicographicallyPrecedes($1.path) }
             return UntrackedDirectoryListing(
-                directory: request.directory,
                 entries: entries,
                 total: entries.count,
                 isTruncated: false,

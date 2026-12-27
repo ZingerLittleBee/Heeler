@@ -409,7 +409,6 @@ def check_drops(
     drops: list[tuple[float, float]],
     count: int,
     fetch_frame,
-    fps: int = FPS,
     level: int = DROP_DIFF_LEVEL,
     max_pixels: int = DROP_MAX_DIFF_PIXELS,
 ) -> list[str]:
@@ -426,13 +425,13 @@ def check_drops(
         if prev_end is not None and start < prev_end:
             errors.append(f"drop [{start:.3f}, {end:.3f}]: overlaps previous drop ending at {prev_end:.3f}")
             continue
-        if int(round(end * fps)) >= count:
+        if int(round(end * FPS)) >= count:
             errors.append(
-                f"drop [{start:.3f}, {end:.3f}]: end frame {int(round(end * fps))} is outside clip ({count} frames)"
+                f"drop [{start:.3f}, {end:.3f}]: end frame {int(round(end * FPS))} is outside clip ({count} frames)"
             )
             continue
         prev_end = end
-        before_idx, after_idx = drop_frame_pair(start, end, count, fps=fps)
+        before_idx, after_idx = drop_frame_pair(start, end, count)
         changed = drop_diff_pixels(fetch_frame(before_idx), fetch_frame(after_idx), level=level)
         if changed >= max_pixels:
             errors.append(
@@ -550,13 +549,6 @@ class Composition:
     def grab(self, clip_index: int) -> Image.Image:
         return grab_frame(self.clip, self.size, clip_index)
 
-    def check_drops(
-        self,
-        level: int = DROP_DIFF_LEVEL,
-        max_pixels: int = DROP_MAX_DIFF_PIXELS,
-    ) -> list[str]:
-        return check_drops(self.drops, self.count, self.grab, fps=FPS, level=level, max_pixels=max_pixels)
-
 
 def check_spec_drops(
     path: str,
@@ -574,7 +566,6 @@ def check_spec_drops(
         drops,
         count,
         lambda index: grab_frame(clip, size, index),
-        fps=FPS,
         level=level,
         max_pixels=max_pixels,
     )
@@ -594,7 +585,7 @@ def check_cmd(args: argparse.Namespace) -> None:
 def render(args: argparse.Namespace) -> None:
     comp = Composition(args.spec)
     if not getattr(args, "allow_drop_diff", False):
-        errors = comp.check_drops()
+        errors = check_drops(comp.drops, comp.count, comp.grab)
         if errors:
             sys.exit("\n".join(errors))
     spec = comp.spec

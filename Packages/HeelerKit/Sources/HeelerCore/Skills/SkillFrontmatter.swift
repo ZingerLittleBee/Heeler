@@ -41,10 +41,10 @@ package struct SkillFrontmatter: Equatable, Sendable {
         if let first = lines.first, first.hasPrefix("\u{FEFF}") {
             lines = [first.dropFirst()] + lines.dropFirst()
         }
-        while let first = lines.first, first.trimmed.isEmpty {
+        while let first = lines.first, first.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             lines = lines.dropFirst()
         }
-        guard lines.first?.trimmed == "---" else { return SkillFrontmatter() }
+        guard lines.first?.trimmingCharacters(in: .whitespacesAndNewlines) == "---" else { return SkillFrontmatter() }
         lines = lines.dropFirst()
 
         var fields: [String: String] = [:]
@@ -65,7 +65,7 @@ package struct SkillFrontmatter: Equatable, Sendable {
         }
 
         for line in lines {
-            let trimmed = line.trimmed
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed == "---" || trimmed == "..." { break }
 
             if let (key, rest) = topLevelField(line) {
@@ -85,11 +85,11 @@ package struct SkillFrontmatter: Equatable, Sendable {
                 continue
             }
             if blockStyle != nil {
-                blockLines.append(String(trimmed))
+                blockLines.append(trimmed)
             } else if !trimmed.isEmpty {
                 // A wrapped plain scalar: YAML folds it with a space.
                 let existing = fields[key] ?? ""
-                fields[key] = existing.isEmpty ? String(trimmed) : existing + " " + trimmed
+                fields[key] = existing.isEmpty ? trimmed : existing + " " + trimmed
             }
         }
         finalizeCurrent()
@@ -149,14 +149,5 @@ package struct SkillFrontmatter: Equatable, Sendable {
         guard let value else { return nil }
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
-    }
-}
-
-package extension Substring {
-    fileprivate var trimmed: Substring {
-        var slice = self
-        while let first = slice.first, first.isWhitespace { slice = slice.dropFirst() }
-        while let last = slice.last, last.isWhitespace { slice = slice.dropLast() }
-        return slice
     }
 }

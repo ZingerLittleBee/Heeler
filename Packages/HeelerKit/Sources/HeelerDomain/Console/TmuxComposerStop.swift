@@ -58,20 +58,6 @@ package final class TmuxComposerStop {
         self.confirmTarget = confirmTarget
     }
 
-    package convenience init(
-        paneID: String,
-        program: ChatProgram,
-        plan: ChatStopPlan,
-        projection: @escaping @MainActor () -> TmuxConsoleProjection?,
-        corePin: TerminalCorePin,
-        clock: BlockedCardClock,
-        attach: AgentAttachStore?
-    ) {
-        self.init(
-            paneID: paneID, program: program, plan: plan, projection: projection,
-            corePin: corePin, clock: clock, seat: .terminal(attach))
-    }
-
     package func perform() async -> AgentInterruptOutcome {
         guard let projection = projection(), projection.admits(corePin) else { return .failed(Self.notSent) }
         switch seat {

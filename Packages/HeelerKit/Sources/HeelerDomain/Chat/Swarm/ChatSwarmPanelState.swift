@@ -51,7 +51,6 @@ package final class ChatSwarmPanelState {
     }
 
     package enum Reveal: Equatable, Sendable {
-        case top
         case round(Int)
         case task(Int)
         case newest

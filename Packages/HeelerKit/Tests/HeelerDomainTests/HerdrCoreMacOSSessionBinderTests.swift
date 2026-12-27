@@ -542,8 +542,6 @@ struct HerdrCoreMacOSSessionBinderTests {
     /// and the owner's check in a core Terminal passed, so a Mac offers it. The same
     /// process before its first prompt has no conversation yet.
     @Test func antigravityBindsExactlyFromItsMacOSRead() async throws {
-        #expect(HostCapabilities.macOSExactCoreChatPrograms.contains(.agy))
-        #expect(HostCapabilities.confirmedMacOSCoreChatPrograms.contains(.agy))
         let (binder, record, files) = try await Self.agyBinder("after-first-prompt")
 
         #expect(

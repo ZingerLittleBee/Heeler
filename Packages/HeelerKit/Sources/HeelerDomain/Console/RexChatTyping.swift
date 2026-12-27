@@ -43,16 +43,6 @@ package struct RexAgentHolder: Equatable, Sendable {
         guard let pid = process.processID else { return .notSampledYet }
         return .holds(RexAgentHolder(pid: pid, kind: kind, process: process))
     }
-
-    package init(
-        pid: Int,
-        kind: String,
-        process: RexInventoryWire.Process
-    ) {
-        self.pid = pid
-        self.kind = kind
-        self.process = process
-    }
 }
 
 /// How Chat reads and types into a Rex terminal (ADR 0055): on the Host's

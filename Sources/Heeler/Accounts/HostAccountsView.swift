@@ -30,10 +30,9 @@ struct HostAccountsView: View {
     /// On screen; until then a failure is not this screen's to show.
     @State private var isShown = false
 
-    struct Renaming: Identifiable, Equatable {
+    struct Renaming: Equatable {
         let kind: SupportedAgentKind
         let row: HostAccountsStore.Row
-        var id: String { "\(kind.rawValue).\(row.id)" }
     }
 
     struct Browsing: Identifiable {
@@ -132,7 +131,7 @@ struct HostAccountsView: View {
             }
             variableRow(kind)
             Button("Choose a Folder…", systemImage: "folder.badge.plus") {
-                if let browser = store.directoryBrowser() { browsing = Browsing(kind: kind, browser: browser) }
+                browsing = Browsing(kind: kind, browser: store.directoryBrowser())
             }
             .foregroundStyle(isFull ? Color(uiColor: .tertiaryLabel) : Color.accentColor)
             .disabled(isFull)

@@ -20,10 +20,6 @@ package struct AgentRoute: Codable, Hashable, Sendable {
         agentID = ConsoleAgent.ID(hostID: hostID, paneID: paneID)
     }
 
-    package init(_ target: AgentNotificationTarget) {
-        agentID = target.agentID
-    }
-
     /// The deep-link target naming the same Agent.
     package var target: AgentNotificationTarget {
         AgentNotificationTarget(hostID: agentID.hostID, paneID: agentID.paneID)

@@ -91,9 +91,6 @@ package final class NotificationPreferencesStore {
     /// Whether a core Host's Helper can drive a Live Activity, from its last read.
     /// Nil on a read that failed, and on any other Host.
     private var helperDrivesLiveActivity: [Host.ID: Bool] = [:]
-    /// How a core Host's Helper reads on its Host page, from its last read. Nil
-    /// on a read that failed, and on any other Host.
-    private var helperPresentations: [Host.ID: HostHelperPresentation] = [:]
     /// What a Host last confirmed, held for its banner gate while it is read
     /// again or written. Reads repeat with the connection, and over a remote
     /// link any Host's takes seconds: a Helper's, and Herdr TUI's plugin files
@@ -160,7 +157,6 @@ package final class NotificationPreferencesStore {
         states = states.filter { unchanged.contains($0.key) }
         helperRequirements = helperRequirements.filter { unchanged.contains($0.key) }
         helperDrivesLiveActivity = helperDrivesLiveActivity.filter { unchanged.contains($0.key) }
-        helperPresentations = helperPresentations.filter { unchanged.contains($0.key) }
         setupIssues = setupIssues.filter { unchanged.contains($0.key) }
         knownKeys = knownKeys.filter { unchanged.contains($0.key) }
         heldSettings = heldSettings.filter { unchanged.contains($0.key) }
@@ -225,12 +221,6 @@ package final class NotificationPreferencesStore {
         }
     }
 
-    /// A core Host's Helper as its Host page shows it, kept while the Host is
-    /// read again. Nil on any other Host, and after a read that failed.
-    package func helperPresentation(for hostID: Host.ID) -> HostHelperPresentation? {
-        helperPresentations[hostID]
-    }
-
     /// Re-reads every Host's registration file so the toggles reflect what
     /// each Host actually holds.
     package func refresh() async {
@@ -274,11 +264,6 @@ package final class NotificationPreferencesStore {
         let state = states[hostID]
         guard state == .loading else { return state }
         return settledBeforeReRead[hostID]
-    }
-
-    /// Whether a Host is being read, so its switches cannot act yet.
-    package func isReading(_ hostID: Host.ID) -> Bool {
-        states[hostID] == .loading
     }
 
     /// The per-Host on/off (registration add/remove). Enabling registers
@@ -462,7 +447,6 @@ package final class NotificationPreferencesStore {
             var file = try NotificationRegistrationFile.decode(read.registration)
             helperRequirements[host.id] = read.standing?.requirement
             helperDrivesLiveActivity[host.id] = read.standing?.drivesLiveActivity
-            helperPresentations[host.id] = read.helper
             let owner = try ceremony.registrationOwner(for: host, deviceToken: token)
             let heldKeys = try? ceremony.keys.allRecords().map(\.key)
             if file.tidied(for: owner, deviceToken: token.hex, heldKeys: heldKeys).file != file {
@@ -486,7 +470,6 @@ package final class NotificationPreferencesStore {
             guard isCurrent(operation, for: host) else { return }
             settledRefreshTokens[host.id] = nil
             helperDrivesLiveActivity[host.id] = nil
-            helperPresentations[host.id] = nil
             noteOutcome(error, for: host.id)
             states[host.id] = .unavailable(message: Self.message(for: error))
         }
@@ -496,12 +479,12 @@ package final class NotificationPreferencesStore {
         try await transports.withNotificationFiles(for: host.id) { files in
             guard let reading = try await files.readHostHelper() else {
                 return RegistrationRead(
-                    registration: try await files.readNotificationRegistration(), standing: nil, helper: nil,
+                    registration: try await files.readNotificationRegistration(), standing: nil,
                     helperReading: nil)
             }
             return RegistrationRead(
                 registration: reading.offersRemoval ? try await files.readNotificationRegistration() : nil,
-                standing: reading.notificationStanding(for: host.serverKind), helper: reading.presentation,
+                standing: reading.notificationStanding(for: host.serverKind),
                 helperReading: reading)
         }
     }
@@ -622,12 +605,6 @@ package final class NotificationPreferencesStore {
             gates[host.id] = liveActivityGate(forCoreHost: host.id)
         }
         return gates
-    }
-
-    /// Whether Settings offers a Host's Live Activity switch. Herdr TUI's has its
-    /// own note about what the plugin lacks.
-    package func offersLiveActivity(for host: Host) -> Bool {
-        host.serverKind == .herdrTUI || helperDrivesLiveActivity[host.id] == true
     }
 
     private func confirmedSettings(for hostID: Host.ID) -> HostSettings? {
@@ -757,7 +734,6 @@ package final class NotificationPreferencesStore {
 private struct RegistrationRead: Sendable {
     let registration: Data?
     let standing: HostHelperNotificationStanding?
-    let helper: HostHelperPresentation?
     let helperReading: HostHelperReading?
 }
 

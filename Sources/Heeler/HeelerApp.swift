@@ -17,9 +17,7 @@ struct HeelerApp: App {
         GitHubStore.registerClearLayoutCache { GitHubBodyView.clearLayoutCache() }
         guard !Self.isRunningTests else { return }
         SSHDiagnosticsBridge.install()
-        #if canImport(MetricKit)
-            MetricKitDiagnosticsSubscriber.shared.start()
-        #endif
+        MetricKitDiagnosticsSubscriber.shared.start()
         PerfTrace.startIfEnabled()
         Task.detached(priority: .background) {
             try? await Task.sleep(for: .seconds(2))
