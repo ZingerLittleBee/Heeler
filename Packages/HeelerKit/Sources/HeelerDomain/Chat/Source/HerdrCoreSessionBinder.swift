@@ -111,6 +111,7 @@ package struct HerdrCoreSessionBinder: Sendable {
     package static let homeVariable = "HOME"
     package static let xdgConfigHomeVariable = "XDG_CONFIG_HOME"
     private static let configVariable = "CLAUDE_CONFIG_DIR"
+    private static let claudeSearchServer = "--ant-search-server"
     private static let factoryHomeOverride = "FACTORY_HOME_OVERRIDE"
     /// Past this no registry entry was ever this long, so it is not one.
     private static let entryLimit = 64 * 1024
@@ -400,7 +401,8 @@ package struct HerdrCoreSessionBinder: Sendable {
         case .claude:
             ProcessAsk(
                 values: [Self.homeVariable, Self.configVariable],
-                namesOf: ChatTranscriptOffVariable.allCases.map(\.rawValue))
+                namesOf: ChatTranscriptOffVariable.allCases.map(\.rawValue),
+                arguments: isOnWindows ? [Self.claudeSearchServer] : [])
         case .codex: codexProcessAsk
         case .grok: grokProcessAsk
         case .devin: ProcessAsk(arguments: DevinSession.arguments, readsOpenFiles: true)
@@ -429,7 +431,8 @@ package struct HerdrCoreSessionBinder: Sendable {
         case .claude:
             isOnWindows
                 ? tree.agentOnWindows(
-                    isAgent: Self.isClaudeCode, followsLauncher: true, isTool: Self.isToolOfClaudeCode,
+                    isAgent: Self.isClaudeCode, followsLauncher: true,
+                    isTool: { Self.isToolOfClaudeCode($0) || Self.carries(Self.claudeSearchServer, $0) },
                     runtimes: Self.windowsRuntimes)
                 : (tree.agent(
                     isAgent: Self.isClaudeCode, followsLauncher: true, isTool: Self.isToolOfClaudeCode)
@@ -780,6 +783,11 @@ package struct HerdrCoreSessionBinder: Sendable {
         return names.contains(ChatTranscriptOffVariable.childSession.rawValue)
     }
 
+    static func carries(_ argument: String, _ process: HostProcessReader.Facts?) -> Bool {
+        guard case .value(let arguments)? = process?.arguments else { return false }
+        return arguments.contains(argument)
+    }
+
     /// Node takes the title `claude`, and the native installer's binary is
     /// `claude`, or its version when run from `versions/` directly.
     static func isClaudeCode(_ process: HostProcessReader.Facts?) -> Bool {
@@ -1037,6 +1045,11 @@ package struct HerdrCoreTerminalProcesses: Sendable {
         agent(isAgent: isAgent, followsLauncher: followsLauncher, isTool: isTool).flatMap {
             isAgent(facts[$0]) ? $0 : nil
         }
+    }
+
+    package func onlyChild(of pid: String, where matches: (HostProcessReader.Facts?) -> Bool) -> String? {
+        let children = descendants.filter { sharesScope($0) && facts[$0]?.parent == pid && matches(facts[$0]) }
+        return children.count == 1 ? children[0] : nil
     }
 
     package func nearestScriptInterpreter() -> String? {

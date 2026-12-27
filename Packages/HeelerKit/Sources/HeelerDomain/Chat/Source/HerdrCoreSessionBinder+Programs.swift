@@ -161,8 +161,7 @@ extension HerdrCoreSessionBinder {
     }
 
     private static func isManagedDaemon(_ process: HostProcessReader.Facts?) -> Bool {
-        guard case .value(let arguments)? = process?.arguments else { return false }
-        return arguments.contains("--managed-daemon")
+        carries("--managed-daemon", process)
     }
 
     package static func isCodexDaemon(_ process: HostProcessReader.Facts?) -> Bool {
