@@ -29,6 +29,7 @@ struct HerdrTUIClaudeSessionTests {
             var start = "1000"
             var factReads = 0
             var failsProcessInfo = false
+            var readsEnvironment = true
         }
 
         @MainActor func session() -> HerdrTUIClaudeSession {
@@ -47,7 +48,12 @@ struct HerdrTUIClaudeSessionTests {
                         state.factReads += 1
                         return Dictionary(
                             uniqueKeysWithValues: request.pids.map {
-                                ($0, HerdrTUIClaudeSessionTests.facts(start: state.start))
+                                (
+                                    $0,
+                                    state.readsEnvironment
+                                        ? HerdrTUIClaudeSessionTests.facts(start: state.start)
+                                        : HostProcessReader.Facts(start: .value(state.start), variables: [:])
+                                )
                             })
                     }
                 })
@@ -60,12 +66,12 @@ struct HerdrTUIClaudeSessionTests {
         }
     }
 
-    private nonisolated static func facts(start: String) -> HostProcessReader.Facts {
+    private nonisolated static func facts(start: String, configDir: String = "/home/dev/.claude-second") -> HostProcessReader.Facts {
         .init(
             start: .value(start),
             variables: [
                 "HOME": .value("/home/dev"),
-                "CLAUDE_CONFIG_DIR": .value("/home/dev/.claude-second"),
+                "CLAUDE_CONFIG_DIR": .value(configDir),
             ])
     }
 
@@ -94,7 +100,7 @@ struct HerdrTUIClaudeSessionTests {
                 == Self.root)
     }
 
-    @Test func keepsTheRecordThatAgreesAndReadsTheProcessOnce() async {
+    @Test func keepsTheRecordThatAgreesRecordsItsConfigFolderAndReadsTheProcessOnce() async {
         let rig = Rig()
         await rig.register(Self.old)
         let session = rig.session()
@@ -105,7 +111,9 @@ struct HerdrTUIClaudeSessionTests {
         }
 
         #expect(rig.state.withLock { $0.factReads } == 1)
-        #expect(session.configRoot(for: ConversationReference(program: .claude, sessionID: Self.old)) == nil)
+        #expect(
+            session.configRoot(for: ConversationReference(program: .claude, sessionID: Self.old))
+                == Self.root)
     }
 
     @Test func readsTheProcessAgainWhenItsPidIsReused() async {
@@ -165,27 +173,65 @@ struct HerdrTUIClaudeSessionTests {
         #expect(rig.state.withLock { $0.factReads } == 0)
     }
 
-    @Test func chatReadsTheCopiedSessionUnderItsOwnConfigFolder() async throws {
+    @Test func recordsTheConfigFolderOfAProcessWhoseSessionAgreesWithHerdr() async {
+        let rig = Rig()
+        await rig.register(Self.old)
+        let session = rig.session()
+
+        _ = await session.follow(record(Self.old))
+
+        #expect(
+            session.configRoot(for: ConversationReference(program: .claude, sessionID: Self.old))
+                == Self.root)
+    }
+
+    @Test func recordsNoConfigFolderWhenTheProcessEnvironmentCannotBeRead() async {
+        let rig = Rig()
+        await rig.register(Self.old)
+        rig.state.withLock { $0.readsEnvironment = false }
+        let session = rig.session()
+
+        let followed = await session.follow(record(Self.old))
+
+        #expect(followed.agentSession?.value == Self.old)
+        #expect(session.configRoot(for: ConversationReference(program: .claude, sessionID: Self.old)) == nil)
+    }
+
+    @Test func recordsNoConfigFolderForASessionTheProcessDoesNotName() async {
+        let rig = Rig()
+        await rig.register(Self.new)
+        let session = rig.session()
+
+        _ = await session.follow(record(Self.old))
+
+        #expect(session.configRoot(for: ConversationReference(program: .claude, sessionID: Self.old)) == nil)
+    }
+
+    private static let awaitingFirstMessage: @MainActor (ChatConversationSnapshot) -> Bool = {
+        $0.phase == .unavailable(.awaitingFirstMessage(.claude))
+    }
+
+    private static func showing(_ marker: String) -> @MainActor (ChatConversationSnapshot) -> Bool {
+        { $0.transcript.entries.map { "\($0.id)" }.joined().contains(marker) }
+    }
+
+    private func openChat(
+        reported: String, files: VirtualHostFiles, configDir: String = root,
+        until isDone: @MainActor (ChatConversationSnapshot) -> Bool
+    ) async throws -> (shown: [String], phase: ChatConversationSnapshot.Phase) {
         let host = Host.fixture()
         let agent = AgentInfo(
             agentStatus: .idle, focused: false, paneID: "w1:p1", revision: 1,
             tabID: "t1", terminalID: "term-1", workspaceID: "w1", agent: "claude",
-            agentSession: AgentSessionInfo(agent: "claude", kind: .id, source: "herdr:claude", value: Self.old),
+            agentSession: AgentSessionInfo(agent: "claude", kind: .id, source: "herdr:claude", value: reported),
             cwd: "/home/dev/proj")
-        let files = VirtualHostFiles()
-        await files.write(
-            NumberedChatReducer.lines(0..<3), at: "/home/dev/.claude/projects/-home-dev-proj/\(Self.old).jsonl")
-        await files.write(
-            NumberedChatReducer.lines(10..<13), at: "\(Self.root)/projects/-home-dev-proj/\(Self.new).jsonl")
-        await files.write(
-            #"{"pid":42,"sessionId":"\#(Self.new)","procStart":"1000"}"#, at: "\(Self.root)/sessions/42.json")
         let transport = ScriptedTransport(snapshot: .fixture(agents: [agent]))
         await transport.scriptChat(files: files.hostFiles(), agent: Agent(agent))
         await transport.scriptProcesses(
             PaneProcessInfo(
                 paneID: "w1:p1", foregroundProcessGroupID: 42,
                 foregroundProcesses: [.init(name: "claude", pid: 42)]),
-            facts: ["42": Self.facts(start: "1000")])
+            facts: ["42": Self.facts(start: "1000", configDir: configDir)])
         let store = ConsoleStore(
             snapshotRetryDelay: .milliseconds(10),
             makeSession: { _, subscriptions in
@@ -206,13 +252,65 @@ struct HerdrTUIClaudeSessionTests {
         defer { chat.hide(viewer) }
 
         budget = PollBudget(.seconds(15))
-        let expected = ["n-10", "n-11", "n-12"]
         func shown() -> [String] { chat.conversation.transcript.entries.map { "\($0.id)" } }
-        while !shown().joined().contains("n-12"), budget.hasTimeLeft {
+        while !isDone(chat.conversation), budget.hasTimeLeft {
             try await budget.nextPoll()
         }
+        return (shown(), chat.conversation.phase)
+    }
 
-        #expect(expected.allSatisfy { shown().joined().contains($0) })
-        #expect(!shown().joined().contains("n-0"))
+    @Test func chatReadsTheCopiedSessionUnderItsOwnConfigFolder() async throws {
+        let files = VirtualHostFiles()
+        await files.write(
+            NumberedChatReducer.lines(0..<3), at: "/home/dev/.claude/projects/-home-dev-proj/\(Self.old).jsonl")
+        await files.write(
+            NumberedChatReducer.lines(10..<13), at: "\(Self.root)/projects/-home-dev-proj/\(Self.new).jsonl")
+        await files.write(
+            #"{"pid":42,"sessionId":"\#(Self.new)","procStart":"1000"}"#, at: "\(Self.root)/sessions/42.json")
+
+        let opened = try await openChat(reported: Self.old, files: files, until: Self.showing("n-12"))
+
+        let joined = opened.shown.joined()
+        #expect(["n-10", "n-11", "n-12"].allSatisfy { joined.contains($0) })
+        #expect(!joined.contains("n-0"))
+    }
+
+    @Test func chatReadsAnAgreeingSessionUnderAnUnlistedConfigFolder() async throws {
+        let files = VirtualHostFiles()
+        await files.write(
+            NumberedChatReducer.lines(10..<13), at: "\(Self.root)/projects/-home-dev-proj/\(Self.new).jsonl")
+        await files.write(
+            #"{"pid":42,"sessionId":"\#(Self.new)","procStart":"1000"}"#, at: "\(Self.root)/sessions/42.json")
+
+        let opened = try await openChat(reported: Self.new, files: files, until: Self.showing("n-12"))
+
+        let joined = opened.shown.joined()
+        #expect(["n-10", "n-11", "n-12"].allSatisfy { joined.contains($0) })
+    }
+
+    @Test func chatAwaitsTheFirstMessageOfAnAgreeingSessionWithNoFileYet() async throws {
+        let files = VirtualHostFiles()
+        await files.write(
+            #"{"pid":42,"sessionId":"\#(Self.new)","procStart":"1000"}"#, at: "\(Self.root)/sessions/42.json")
+
+        let opened = try await openChat(reported: Self.new, files: files, until: Self.awaitingFirstMessage)
+
+        #expect(opened.shown.isEmpty)
+        #expect(opened.phase == .unavailable(.awaitingFirstMessage(.claude)), "\(opened.phase)")
+    }
+
+    @Test func chatReadsAnAgreeingSessionUnderTheDefaultConfigFolder() async throws {
+        let defaultRoot = "/home/dev/.claude"
+        let files = VirtualHostFiles()
+        await files.write(
+            NumberedChatReducer.lines(10..<13), at: "\(defaultRoot)/projects/-home-dev-proj/\(Self.new).jsonl")
+        await files.write(
+            #"{"pid":42,"sessionId":"\#(Self.new)","procStart":"1000"}"#, at: "\(defaultRoot)/sessions/42.json")
+
+        let opened = try await openChat(
+            reported: Self.new, files: files, configDir: defaultRoot, until: Self.showing("n-12"))
+
+        let joined = opened.shown.joined()
+        #expect(["n-10", "n-11", "n-12"].allSatisfy { joined.contains($0) })
     }
 }

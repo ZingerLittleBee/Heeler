@@ -828,6 +828,7 @@ package final class AgentChatStore {
     /// and the directory it filed this conversation under, if it said.
     @ObservationIgnored private var evidenceRoot: String?
     @ObservationIgnored private var evidenceDirectory: String?
+    @ObservationIgnored private var engineTranscriptRoot: String?
     /// Retry asks the start-screen watch for a look at the screen.
     @ObservationIgnored private var screenCheckRequested = false
     /// Counts calls to `retry()`, so a turn ends `isRetrying` only when
@@ -3236,6 +3237,15 @@ package final class AgentChatStore {
             needsCodexHoldCheck = true
         }
         adopt(resolveReported(fresh.agentSession), replacingAgent: identityChanged)
+        followUnderLiveRoot()
+    }
+
+    private func followUnderLiveRoot() {
+        guard source.sessionEvidence == nil, let followed,
+            let root = source.movedTranscriptRoot?(followed), root != engineTranscriptRoot
+        else { return }
+        if case .following = conversation.phase { return }
+        followReference(force: true)
     }
 
     private func readEvidence(_ fallback: @escaping @Sendable () async throws -> ChatSessionEvidence) async throws
@@ -4029,6 +4039,9 @@ package final class AgentChatStore {
         var agyLimits = AgyBackgroundWorkFollower.Limits()
         agyLimits.subagentIdleSettle = timing.agySubagentIdleSettle
         let resolvedSeed = seed ?? activeSessionSeed(for: reference)
+        let root = source.sessionEvidence == nil
+            ? source.movedTranscriptRoot?(reference) ?? resolvedSeed?.transcriptRoot : evidenceRoot
+        engineTranscriptRoot = root
         return ChatConversationEngine(
             reference: reference,
             cacheKey: ChatCacheKey(
@@ -4036,8 +4049,7 @@ package final class AgentChatStore {
                 coreScope: transcriptCacheScope),
             files: source.files, cache: source.cache, adapter: source.adapter,
             agyBackgroundWorkLimits: agyLimits,
-            transcriptRoot: source.sessionEvidence == nil
-                ? source.movedTranscriptRoot?(reference) ?? resolvedSeed?.transcriptRoot : evidenceRoot,
+            transcriptRoot: root,
             sessionMayPrecedeItsStore: source.sessionEvidence != nil || resolvedSeed?.isNewLaunch == true,
             startsAwaitingFirstMessage: startsAwaitingFirstMessage, now: now)
     }

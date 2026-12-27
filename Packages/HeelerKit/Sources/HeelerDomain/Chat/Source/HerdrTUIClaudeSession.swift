@@ -43,8 +43,8 @@ package final class HerdrTUIClaudeSession {
                     reported: reference,
                     session: AgentSessionInfo(
                         agent: reported.agent, kind: .id, source: reported.source, value: live.sessionID))
-                configRoots[live.sessionID] = live.configRoot
             }
+            configRoots[live.sessionID] = live.configRoot
         } else if move?.reported != reference {
             move = nil
         }
