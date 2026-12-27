@@ -543,7 +543,8 @@ package struct ChatFileChanges: Equatable, Codable, Sendable {
             }
             return path
         }
-        return relative(path, to: directory) ?? relative(unaliased(path), to: unaliased(directory)) ?? path
+        return relative(path, to: directory) ?? relative(unaliased(path), to: unaliased(directory))
+            ?? RemoteHostPath.windowsRelativePath(path, to: directory) ?? path
     }
 
     /// The changes as Copy and Select Text take them: each file's line, then

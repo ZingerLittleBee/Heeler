@@ -381,19 +381,23 @@ package enum BlockedRequestMatch {
     /// Dialogs name a file relative to the project; calls use full paths.
     private static func sameFile(_ path: String, _ shown: String?) -> Bool {
         guard let shown else { return false }
-        let name = (shown as NSString).lastPathComponent
-        return !name.isEmpty && name == (path as NSString).lastPathComponent
+        let name = (slashed(shown, as: path) as NSString).lastPathComponent
+        return !name.isEmpty && name == (slashed(path, as: path) as NSString).lastPathComponent
     }
 
     /// A Read dialog shows the whole path (wrapped), relative to the project
     /// for a file inside it. Every staged image is `image.<ext>` in its own
     /// folder, so the folders must agree too.
     private static func samePath(_ path: String, _ shown: String?) -> Bool {
-        let screen = DialogRowScanner.comparable(shown ?? "")
-        let call = DialogRowScanner.comparable(path)
+        let screen = DialogRowScanner.comparable(slashed(shown ?? "", as: path))
+        let call = DialogRowScanner.comparable(slashed(path, as: path))
         guard !screen.isEmpty else { return false }
         if screen.hasPrefix("~/") { return call.hasSuffix(screen.dropFirst()) }
         return call == screen || call.hasSuffix("/" + screen)
+    }
+
+    private static func slashed(_ text: String, as path: String) -> String {
+        RemoteHostPath.isWindowsAbsolute(path) ? text.replacingOccurrences(of: "\\", with: "/") : text
     }
 
     private static func asks(_ request: ChatPendingRequest, _ question: String) -> Bool {

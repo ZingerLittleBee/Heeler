@@ -818,6 +818,17 @@ package enum RemoteHostPath {
             .last.map(String.init) ?? path
     }
 
+    package static func windowsRelativePath(_ path: String, to directory: String) -> String? {
+        guard isWindowsAbsolute(path), isWindowsAbsolute(directory) else { return nil }
+        let child = path.replacingOccurrences(of: "\\", with: "/")
+        let parent = trimmingWindowsSeparators(directory).replacingOccurrences(of: "\\", with: "/")
+        let prefix = parent.hasSuffix("/") ? parent : parent + "/"
+        guard let match = child.range(of: prefix, options: [.anchored, .caseInsensitive]),
+            match.upperBound < child.endIndex
+        else { return nil }
+        return String(path.suffix(child[match.upperBound...].count))
+    }
+
     package static func trimmingWindowsSeparators(_ path: String) -> String {
         guard let root = windowsRoot(of: path) else { return path }
         return String(trimmingSeparators(in: path, after: root.end, windows: true))
