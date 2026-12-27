@@ -109,7 +109,7 @@ extension ConsoleView {
                 scrollActivity: ui.agentListScrollActivity
             )
             .padding(.trailing, 13)
-            .padding(.bottom, 9)
+            .padding(.bottom, 9 + listDockRoom)
             .animation(
                 reduceMotion || ui.agentListScrollActivity.isScrolling ? nil : .snappy(duration: 0.24),
                 value: issues.isEmpty)
@@ -127,7 +127,7 @@ extension ConsoleView {
                 accessibilityID: "terminals.hostIssues.badge"
             )
             .padding(.trailing, 13)
-            .padding(.bottom, 9)
+            .padding(.bottom, 9 + listDockRoom)
             .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: issues.isEmpty)
         }
     }
