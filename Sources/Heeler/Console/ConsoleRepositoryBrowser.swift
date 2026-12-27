@@ -65,16 +65,22 @@ extension ConsoleView {
         return ConsoleRepositoryColumns(
             isInSidebar: usesSplitColumns,
             showsRail: !browser.isEmpty,
-            rail: { startsAtTab in
+            expansion: ui.railExpansion,
+            onSettle: { setRailOpen($0) },
+            rail: { joint in
                 ConsoleRepositoryRail(
                     browser: browser,
                     selected: entry?.id,
                     console: console,
                     groupStore: listPresentation.workspaceGroups,
-                    onSelect: { showRepository($0, in: browser) },
+                    onSelect: { id in
+                        setRailOpen(false)
+                        showRepository(id, in: browser)
+                    },
                     onToggleFolder: { listPresentation.workspaceGroups.toggleCollapsed($0) },
                     onOpenGroup: { ui.workspaceGroupRequest = $0 },
-                    paneStartsAtTab: startsAtTab,
+                    expansion: ui.railExpansion,
+                    joint: joint,
                     entryMenu: { repositoryMenu($0) },
                     folderMenu: { id, hostIDs in
                         ConsoleWorkspaceGroupMenu(
@@ -235,9 +241,13 @@ extension ConsoleView {
         let position = { (id: ConsoleWorkspaceEntry.ID?) in id.flatMap { order.firstIndex(of: $0) } ?? -1 }
         ui.repositoryPull.movesForward = position(id) > position(current)
         ui.repositoryPull.showsSearchField = false
-        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.32)) {
+        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : ConsoleRailExpansion.slide) {
             listPresentation.selectWorkspace(id)
         }
+    }
+
+    func setRailOpen(_ isOpen: Bool) {
+        ui.railExpansion.setOpen(isOpen, animated: !reduceMotion)
     }
 
     func presentAgentSearch() {
@@ -305,48 +315,38 @@ private struct ConsoleRepositoryPageClip: Shape {
 private struct ConsoleRepositoryColumns<Rail: View, Pane: View>: View {
     let isInSidebar: Bool
     let showsRail: Bool
-    @ViewBuilder let rail: (Binding<Bool>) -> Rail
+    let expansion: ConsoleRailExpansion
+    let onSettle: (Bool) -> Void
+    @ViewBuilder let rail: (ConsoleRailJoint) -> Rail
     @ViewBuilder let pane: () -> Pane
 
-    @State private var paneStartsAtTab = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var paneShape: UnevenRoundedRectangle {
-        let radius: CGFloat = isInSidebar ? 22 : 24
-        return UnevenRoundedRectangle(
-            topLeadingRadius: !showsRail || paneStartsAtTab ? 0 : radius,
-            bottomLeadingRadius: isInSidebar && showsRail ? radius : 0,
-            style: .continuous)
-    }
+    @State private var joint = ConsoleRailJoint()
 
     var body: some View {
-        HStack(spacing: 0) {
+        ZStack(alignment: .topLeading) {
             if showsRail {
-                rail($paneStartsAtTab)
+                rail(joint)
                     .overlay(alignment: .top) { railCap }
+                    .modifier(ConsoleRailClip(expansion: expansion))
             }
-            Group {
-                if isInSidebar {
-                    pane()
-                        .background { paneFill }
-                        .clipShape(paneShape)
-                } else {
-                    pane()
-                        .background { paneFill.ignoresSafeArea(.container, edges: [.bottom, .trailing]) }
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            pane()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .modifier(
+                    ConsoleRepositoryPaneSurface(
+                        isInSidebar: isInSidebar, showsRail: showsRail, expansion: expansion, joint: joint,
+                        onClose: { onSettle(false) }))
+                .padding(.leading, showsRail ? ConsoleRailLayout.width : 0)
+                .modifier(ConsoleRepositoryPaneSlide(showsRail: showsRail, expansion: expansion))
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { expansion.fit(in: $0) }
+        .modifier(ConsoleRepositoryColumnClip(isNeeded: isInSidebar))
+        .gesture(ConsoleRailPan(isEnabled: showsRail, expansion: expansion, settle: onSettle))
         .background {
             if !isInSidebar {
                 (showsRail ? ConsoleRepositoryColors.shelf : ConsoleRepositoryColors.pane).ignoresSafeArea()
             }
         }
-        .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: paneStartsAtTab)
-    }
-
-    private var paneFill: some View {
-        paneShape.fill(ConsoleRepositoryColors.pane(inSidebar: isInSidebar))
     }
 
     @ViewBuilder
@@ -356,6 +356,79 @@ private struct ConsoleRepositoryColumns<Rail: View, Pane: View>: View {
                 .frame(height: 0)
                 .background(ConsoleRepositoryColors.shelf, ignoresSafeAreaEdges: .top)
                 .allowsHitTesting(false)
+        }
+    }
+}
+
+private struct ConsoleRailClip: ViewModifier {
+    let expansion: ConsoleRailExpansion
+
+    func body(content: Content) -> some View {
+        content.clipShape(ConsoleRailWindow(width: expansion.width))
+    }
+}
+
+private struct ConsoleRepositoryColumnClip: ViewModifier {
+    let isNeeded: Bool
+
+    func body(content: Content) -> some View {
+        if isNeeded {
+            content.clipShape(Rectangle())
+        } else {
+            content
+        }
+    }
+}
+
+private struct ConsoleRepositoryPaneSlide: ViewModifier {
+    let showsRail: Bool
+    let expansion: ConsoleRailExpansion
+
+    func body(content: Content) -> some View {
+        content.offset(x: showsRail ? expansion.travel * expansion.progress : 0)
+    }
+}
+
+private struct ConsoleRepositoryPaneSurface: ViewModifier {
+    let isInSidebar: Bool
+    let showsRail: Bool
+    let expansion: ConsoleRailExpansion
+    let joint: ConsoleRailJoint
+    let onClose: () -> Void
+
+    func body(content: Content) -> some View {
+        let isOpen = showsRail && expansion.isOpen
+        let progress = showsRail ? expansion.progress : 0
+        let share = joint.cornerShare + (1 - joint.cornerShare) * progress
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: showsRail ? ConsoleRailJoint.cornerHeight * share : 0,
+            bottomLeadingRadius: isInSidebar && showsRail ? ConsoleRailJoint.cornerHeight : 0,
+            style: .continuous)
+        let fill = shape.fill(ConsoleRepositoryColors.pane(inSidebar: isInSidebar))
+        let covered = content
+            .allowsHitTesting(!isOpen)
+            .accessibilityHidden(isOpen)
+            .overlay {
+                Group {
+                    if isInSidebar {
+                        ConsoleRepositoryOpaqueFill(isOnPane: true)
+                    } else {
+                        fill.ignoresSafeArea(.container, edges: [.bottom, .trailing])
+                    }
+                }
+                .opacity(progress * 0.6)
+                .contentShape(Rectangle())
+                .onTapGesture(perform: onClose)
+                .allowsHitTesting(isOpen)
+                .accessibilityElement()
+                .accessibilityLabel("Hide Names")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHidden(!isOpen)
+            }
+        if isInSidebar {
+            covered.background { fill }.clipShape(shape)
+        } else {
+            covered.background { fill.ignoresSafeArea(.container, edges: [.bottom, .trailing]) }
         }
     }
 }
@@ -437,6 +510,16 @@ struct ConsoleRepositoryHeader<Controls: View>: View {
     }
 
     private func hostText(_ name: String) -> some View {
+        ConsoleRepositoryHostText(name: name, link: link)
+            .font(.footnote)
+    }
+}
+
+struct ConsoleRepositoryHostText: View {
+    let name: String
+    let link: ConsoleWorkspaceEntry.Link
+
+    var body: some View {
         HStack(spacing: 0) {
             Text(verbatim: name)
                 .foregroundStyle(.secondary)
@@ -453,7 +536,6 @@ struct ConsoleRepositoryHeader<Controls: View>: View {
                     .layoutPriority(1)
             }
         }
-        .font(.footnote)
         .lineLimit(1)
         .accessibilityElement(children: .combine)
     }

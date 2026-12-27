@@ -636,6 +636,7 @@ extension ConsoleView {
                         }
                     }
                     .textCase(nil)
+                    .listRowInsets(ConsoleRepositoryMetrics.rowInsets)
                 }
             }
         }
@@ -674,7 +675,7 @@ extension ConsoleView {
                 precomputedPresentation: key.display.presentation)
         }
         .listRowSeparator(.hidden)
-        .modifier(ListRowVerticalInsets(4))
+        .listRowInsets(ConsoleRepositoryMetrics.rowInsets)
     }
 
     func currentAgent(_ fallback: ConsoleAgent) -> ConsoleAgent {

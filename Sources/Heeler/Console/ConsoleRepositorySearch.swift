@@ -189,6 +189,7 @@ extension ConsoleView {
         if let folder = browser.folder(of: entry.id), folder.isCollapsed {
             listPresentation.workspaceGroups.toggleCollapsed(folder.id)
         }
+        ui.railExpansion.setOpen(false, animated: false)
         listPresentation.selectWorkspace(entry.id)
         endAgentSearch()
     }
@@ -259,7 +260,7 @@ extension ConsoleView {
                         isPinned: console.pins.isPinned(hostID: terminal.hostID, paneID: terminal.paneID),
                         isSelected: selectedItem.wrappedValue == .terminal(terminal.id),
                         isDimmed: entry.link == .offline)
-                        .modifier(ListRowVerticalInsets(4))
+                        .listRowInsets(ConsoleRepositoryMetrics.rowInsets)
                 case .workspace, .place:
                     EmptyView()
                 }
@@ -290,7 +291,7 @@ private struct ConsoleSearchHeading: View {
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(Color(uiColor: .secondaryLabel))
             .textCase(nil)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, ConsoleRepositoryMetrics.edge)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background { ConsoleRepositoryOpaqueFill(isOnPane: false) }
@@ -331,6 +332,6 @@ private struct ConsoleSearchResultRow<Icon: View>: View {
         .accessibilityAddTraits(.isButton)
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
-        .modifier(ListRowVerticalInsets(4))
+        .listRowInsets(ConsoleRepositoryMetrics.rowInsets)
     }
 }

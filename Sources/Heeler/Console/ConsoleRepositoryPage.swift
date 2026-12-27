@@ -26,7 +26,9 @@ private struct ConsoleBranchReadID: Hashable {
 }
 
 enum ConsoleRepositoryMetrics {
-    static let rowInsets = EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 14)
+    static let edge: CGFloat = 16
+    static let cardEdge: CGFloat = 12
+    static let rowInsets = EdgeInsets(top: 4, leading: edge, bottom: 4, trailing: edge)
     static let tileSide: CGFloat = 34
 }
 
@@ -457,7 +459,7 @@ private struct ConsolePlaceHeader<Accessory: View>: View {
             }
         }
         .opacity(isDimmed ? 0.45 : 1)
-        .padding(.leading, 19)
+        .padding(.leading, ConsoleRepositoryMetrics.edge + 7)
         .contentShape(Rectangle())
     }
 

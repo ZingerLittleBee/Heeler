@@ -125,38 +125,57 @@ struct ConsoleRailLayout: Equatable {
         case newGroup
     }
 
+    struct Spot: Equatable {
+        let closed: CGFloat
+        let rise: CGFloat
+
+        func y(isOpen: Bool) -> CGFloat { closed + (isOpen ? rise : 0) }
+    }
+
     struct Cell: Identifiable, Equatable {
         let id: CellID
         let item: Item
-        let y: CGFloat
+        let spot: Spot
     }
 
     struct Block: Identifiable, Equatable {
         let id: ConsoleWorkspaceGroup.ID
         let hostIDs: [Host.ID]
-        let y: CGFloat
+        let spot: Spot
         let height: CGFloat
+    }
+
+    struct Heading: Identifiable, Equatable {
+        let id: Host.ID
+        let name: String
+        let link: ConsoleWorkspaceEntry.Link
+        let spot: Spot
     }
 
     static let width: CGFloat = 72
     static let pitch: CGFloat = 64
-    private static let dividerHeight: CGFloat = 11
+    static let dividerHeight: CGFloat = 11
+    static let headingHeight: CGFloat = 36
 
     private(set) var cells: [Cell] = []
     private(set) var blocks: [Block] = []
-    private(set) var dividers: [CGFloat] = []
-    private(set) var height: CGFloat = 0
+    private(set) var headings: [Heading] = []
+    private(set) var end = Spot(closed: 0, rise: 0)
 
     init(browser: ConsoleWorkspaceBrowser, selected: ConsoleWorkspaceEntry.ID?) {
         var y: CGFloat = 0
+        var rise: CGFloat = 0
         func add(_ id: CellID, _ item: Item) {
-            cells.append(Cell(id: id, item: item, y: y))
+            cells.append(Cell(id: id, item: item, spot: Spot(closed: y, rise: rise)))
             y += Self.pitch
         }
         add(.all, .all)
         for machine in browser.machines {
-            dividers.append(y + 5)
+            headings.append(
+                Heading(
+                    id: machine.id, name: machine.name, link: machine.link, spot: Spot(closed: y, rise: rise)))
             y += Self.dividerHeight
+            rise += Self.headingHeight - Self.dividerHeight
             for folder in machine.folders {
                 let top = y
                 y += 2
@@ -164,30 +183,33 @@ struct ConsoleRailLayout: Equatable {
                 let shown = folder.isCollapsed ? folder.entries.filter { $0.id == selected } : folder.entries
                 for entry in shown { add(.entry(entry.id), .entry(entry, groupID: folder.id)) }
                 y += 1
-                blocks.append(Block(id: folder.id, hostIDs: machine.hostIDs, y: top, height: y - top))
+                blocks.append(
+                    Block(
+                        id: folder.id, hostIDs: machine.hostIDs, spot: Spot(closed: top, rise: rise),
+                        height: y - top))
                 y += 6
             }
             for entry in machine.ungrouped { add(.entry(entry.id), .entry(entry, groupID: nil)) }
         }
         add(.newGroup, .newGroup)
-        height = y + 8
+        end = Spot(closed: y + 8, rise: rise)
     }
 
-    func y(of id: CellID) -> CGFloat? {
-        cells.first { $0.id == id }?.y
+    func spot(of id: CellID) -> Spot? {
+        cells.first { $0.id == id }?.spot
     }
 
-    func cell(at y: CGFloat) -> Cell? {
-        cells.last { $0.y <= y && y < $0.y + Self.pitch }
+    func cell(at y: CGFloat, isOpen: Bool) -> Cell? {
+        cells.last { ($0.spot.y(isOpen: isOpen)..<$0.spot.y(isOpen: isOpen) + Self.pitch).contains(y) }
     }
 
-    func block(at y: CGFloat) -> Block? {
-        blocks.first { $0.y <= y && y < $0.y + $0.height }
+    func block(at y: CGFloat, isOpen: Bool) -> Block? {
+        blocks.first { ($0.spot.y(isOpen: isOpen)..<$0.spot.y(isOpen: isOpen) + $0.height).contains(y) }
     }
 
-    func waiting(outside visible: ClosedRange<CGFloat>, selected: ConsoleWorkspaceEntry.ID?)
-        -> (above: CellID?, below: CellID?)
-    {
+    func waiting(
+        outside visible: ClosedRange<CGFloat>, selected: ConsoleWorkspaceEntry.ID?, isOpen: Bool
+    ) -> (above: CellID?, below: CellID?) {
         let waiting = cells.filter { cell in
             switch cell.item {
             case .entry(let entry, _): entry.asksForAttention && entry.id != selected
@@ -197,48 +219,159 @@ struct ConsoleRailLayout: Equatable {
             }
         }
         return (
-            waiting.last { $0.y + Self.pitch * 0.55 < visible.lowerBound }?.id,
-            waiting.first { $0.y + Self.pitch * 0.35 > visible.upperBound }?.id
+            waiting.last { $0.spot.y(isOpen: isOpen) + Self.pitch * 0.55 < visible.lowerBound }?.id,
+            waiting.first { $0.spot.y(isOpen: isOpen) + Self.pitch * 0.35 > visible.upperBound }?.id
         )
+    }
+}
+
+extension ConsoleWorkspaceBrowser.Machine {
+    fileprivate var link: ConsoleWorkspaceEntry.Link {
+        let links = entries.map(\.link)
+        return links.contains(.online) ? .online : links.contains(.connecting) ? .connecting : .offline
     }
 }
 
 struct ConsoleRailTab: Shape {
     var y: CGFloat
+    var progress: CGFloat
+    let openWidth: CGFloat
+    let isInBlock: Bool
+    let offset: CGFloat
+    let stretch: CGFloat
 
     static let height: CGFloat = 60
-    private static let leading: CGFloat = 4
+    static let join: CGFloat = 12
+    static let leading: CGFloat = 4
+    static let openInset: CGFloat = 10
     private static let radius: CGFloat = 18
-    private static let join: CGFloat = 12
 
-    var animatableData: CGFloat {
-        get { y }
-        set { y = newValue }
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(y, progress) }
+        set {
+            y = newValue.first
+            progress = newValue.second
+        }
     }
 
     func path(in rect: CGRect) -> Path {
-        let top = y
+        let release = min(max(progress / 0.3, 0), 1)
+        let hold = max(0, 1 - release * 2)
+        let trailingRadius = Self.radius * max(0, release * 2 - 1)
+        let inset = isInBlock ? 4 * progress : 0
+        let top = y - stretch * (1 - progress)
         let bottom = y + Self.height
-        let right = rect.maxX
-        let radius = Self.radius
-        let upperJoin = min(Self.join, max(0, top))
-        var path = Path()
-        path.move(to: CGPoint(x: right, y: top - upperJoin))
-        path.addQuadCurve(
-            to: CGPoint(x: right - upperJoin, y: top), control: CGPoint(x: right, y: top))
-        path.addLine(to: CGPoint(x: Self.leading + radius, y: top))
-        path.addArc(
-            center: CGPoint(x: Self.leading + radius, y: top + radius), radius: radius,
-            startAngle: .degrees(-90), endAngle: .degrees(180), clockwise: true)
-        path.addLine(to: CGPoint(x: Self.leading, y: bottom - radius))
-        path.addArc(
-            center: CGPoint(x: Self.leading + radius, y: bottom - radius), radius: radius,
-            startAngle: .degrees(180), endAngle: .degrees(90), clockwise: true)
-        path.addLine(to: CGPoint(x: right - Self.join, y: bottom))
-        path.addQuadCurve(
-            to: CGPoint(x: right, y: bottom + Self.join), control: CGPoint(x: right, y: bottom))
-        path.closeSubpath()
+        let right = ConsoleRailLayout.width + (openWidth - ConsoleRailLayout.width) * progress
+            - Self.openInset * progress - inset
+        let lowerJoin = Self.join * hold
+        let upperJoin = min(Self.join, max(0, top - max(0, offset))) * hold
+        var path = Path(
+            roundedRect: CGRect(
+                x: Self.leading + inset, y: top, width: right - Self.leading - inset, height: bottom - top),
+            cornerRadii: RectangleCornerRadii(
+                topLeading: Self.radius, bottomLeading: Self.radius,
+                bottomTrailing: trailingRadius, topTrailing: trailingRadius))
+        if upperJoin > 0 {
+            path.move(to: CGPoint(x: right, y: top - upperJoin))
+            path.addQuadCurve(to: CGPoint(x: right - upperJoin, y: top), control: CGPoint(x: right, y: top))
+            path.addLine(to: CGPoint(x: right, y: top))
+            path.closeSubpath()
+        }
+        if lowerJoin > 0 {
+            path.move(to: CGPoint(x: right, y: bottom + lowerJoin))
+            path.addQuadCurve(
+                to: CGPoint(x: right - lowerJoin, y: bottom), control: CGPoint(x: right, y: bottom))
+            path.addLine(to: CGPoint(x: right, y: bottom))
+            path.closeSubpath()
+        }
         return path
+    }
+}
+
+private struct ConsoleRailTabFill: View {
+    let spot: ConsoleRailLayout.Spot
+    let isInBlock: Bool
+    let expansion: ConsoleRailExpansion
+    let joint: ConsoleRailJoint
+
+    @Environment(\.isSidebarColumn) private var isSidebarColumn
+
+    var body: some View {
+        ConsoleRailTab(
+            y: spot.closed + spot.rise * expansion.progress, progress: expansion.progress,
+            openWidth: expansion.openWidth, isInBlock: isInBlock, offset: joint.offset, stretch: joint.stretch
+        )
+        .fill(ConsoleRepositoryColors.pane(inSidebar: isSidebarColumn))
+        .allowsHitTesting(false)
+    }
+}
+
+private struct ConsoleRailPlacement: ViewModifier {
+    let spot: ConsoleRailLayout.Spot
+    let expansion: ConsoleRailExpansion
+
+    func body(content: Content) -> some View {
+        content.offset(y: spot.closed + spot.rise * expansion.progress)
+    }
+}
+
+private struct ConsoleRailContentFrame: ViewModifier {
+    let end: ConsoleRailLayout.Spot
+    let footer: CGFloat
+    let least: CGFloat
+    let expansion: ConsoleRailExpansion
+
+    func body(content: Content) -> some View {
+        content.frame(
+            width: expansion.openWidth,
+            height: max(end.closed + end.rise * expansion.progress + footer, least),
+            alignment: .topLeading)
+    }
+}
+
+private struct ConsoleRailHeading: View {
+    let heading: ConsoleRailLayout.Heading
+    let expansion: ConsoleRailExpansion
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Capsule()
+                .fill(Color(uiColor: .separator))
+                .frame(width: 28, height: 1)
+                .offset(x: (ConsoleRailLayout.width - 28) / 2, y: 5)
+                .opacity(1 - expansion.ramp(0, 0.3))
+            ConsoleRepositoryHostText(name: heading.name, link: heading.link)
+                .font(.footnote.weight(.semibold))
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .frame(
+                    width: expansion.openWidth - 32, height: ConsoleRailLayout.headingHeight - 8,
+                    alignment: .bottomLeading)
+                .offset(x: 16)
+                .opacity(expansion.ramp(0.4, 0.9))
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+private struct ConsoleRailBlock: View {
+    let height: CGFloat
+    let isTarget: Bool
+    let expansion: ConsoleRailExpansion
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        shape
+            .fill(ConsoleRepositoryColors.block)
+            .overlay {
+                if isTarget { shape.strokeBorder(Color.accentColor, lineWidth: 2) }
+            }
+            .frame(
+                width: expansion.between(
+                    ConsoleRailLayout.width - ConsoleRailTab.leading * 2,
+                    expansion.openWidth - ConsoleRailTab.leading - ConsoleRailTab.openInset),
+                height: height)
+            .offset(x: ConsoleRailTab.leading)
+            .accessibilityHidden(true)
     }
 }
 
@@ -258,7 +391,8 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
     let onSelect: (ConsoleWorkspaceEntry.ID?) -> Void
     let onToggleFolder: (ConsoleWorkspaceGroup.ID) -> Void
     let onOpenGroup: (ConsoleWorkspaceGroupRequest) -> Void
-    @Binding var paneStartsAtTab: Bool
+    let expansion: ConsoleRailExpansion
+    let joint: ConsoleRailJoint
     @ViewBuilder let entryMenu: (ConsoleWorkspaceEntry) -> EntryMenu
     @ViewBuilder let folderMenu: (ConsoleWorkspaceGroup.ID, [Host.ID]) -> FolderMenu
 
@@ -275,49 +409,63 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
 
     var body: some View {
         let layout = ConsoleRailLayout(browser: browser, selected: selected)
-        let selectedY = layout.y(of: selectedCell) ?? 0
-        let waiting = layout.waiting(outside: visible, selected: selected)
+        let isOpen = expansion.isOpen
+        let selectedSpot = layout.spot(of: selectedCell) ?? .init(closed: 0, rise: 0)
+        let waiting = layout.waiting(outside: visible, selected: selected, isOpen: isOpen)
+        let isShort = verticalSizeClass == .compact
         ScrollView {
             ZStack(alignment: .topLeading) {
                 ForEach(layout.blocks) { @Sendable block in
-                    MainActorContent { groupBlock(block) }
+                    MainActorContent {
+                        ConsoleRailBlock(
+                            height: block.height, isTarget: drop == .group(block.id), expansion: expansion)
+                            .modifier(ConsoleRailPlacement(spot: block.spot, expansion: expansion))
+                    }
                 }
-                ConsoleRailTab(y: selectedY)
-                    .fill(ConsoleRepositoryColors.pane(inSidebar: isSidebarColumn))
-                    .allowsHitTesting(false)
+                ConsoleRailTabFill(
+                    spot: selectedSpot,
+                    isInBlock: layout.block(at: selectedSpot.closed, isOpen: false) != nil,
+                    expansion: expansion, joint: joint)
                     .transaction { if reduceMotion { $0.animation = nil } }
-                ForEach(layout.dividers, id: \.self) { @Sendable y in
-                    Capsule()
-                        .fill(Color(uiColor: .separator))
-                        .frame(width: 28, height: 1)
-                        .offset(x: (ConsoleRailLayout.width - 28) / 2, y: y)
-                        .accessibilityHidden(true)
+                ForEach(layout.headings) { @Sendable heading in
+                    MainActorContent {
+                        ConsoleRailHeading(heading: heading, expansion: expansion)
+                            .modifier(ConsoleRailPlacement(spot: heading.spot, expansion: expansion))
+                    }
                 }
                 ForEach(layout.cells) { @Sendable cell in
                     MainActorContent {
                         cellView(cell)
-                            .frame(width: ConsoleRailLayout.width, height: ConsoleRailLayout.pitch)
-                            .offset(y: cell.y)
+                            .modifier(ConsoleRailPlacement(spot: cell.spot, expansion: expansion))
                             .transition(reduceMotion ? .identity : AnyTransition(ConsoleStaggeredFade()))
                     }
                 }
+                if isShort {
+                    expandButton
+                        .modifier(ConsoleRailPlacement(spot: layout.end, expansion: expansion))
+                }
             }
-            .frame(
-                width: ConsoleRailLayout.width,
-                height: max(layout.height, visible.upperBound - visible.lowerBound - 4),
-                alignment: .topLeading)
+            .modifier(
+                ConsoleRailContentFrame(
+                    end: layout.end, footer: isShort ? ConsoleRailExpandButton.height : 0,
+                    least: visible.upperBound - visible.lowerBound - 4, expansion: expansion))
             .contentShape(Rectangle())
             .onDrop(
                 of: [ConsoleRailDrop.type],
                 delegate: ConsoleRailDropDelegate(
-                    layout: layout, browser: browser, visible: visible, dragged: $dragged, drop: $drop,
-                    edge: $dropEdge, perform: { perform($0) }))
-            .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: layout)
+                    layout: layout, browser: browser, visible: visible, expansion: expansion,
+                    dragged: $dragged, drop: $drop, edge: $dropEdge, perform: { perform($0) }))
+            .animation(reduceMotion ? nil : ConsoleRailExpansion.slide, value: layout)
             .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: drop)
         }
         .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
         .scrollPosition($position)
-        .frame(width: ConsoleRailLayout.width)
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            geometry.contentOffset.y + geometry.contentInsets.top
+        } action: { _, offset in
+            joint.scroll(to: offset)
+        }
         .onScrollGeometryChange(for: ClosedRange<CGFloat>.self) { geometry in
             let top = geometry.contentOffset.y + geometry.contentInsets.top
             let height = geometry.visibleRect.height - geometry.contentInsets.top - geometry.contentInsets.bottom
@@ -326,49 +474,49 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
         } action: { _, range in
             visible = range
         }
-        .onChange(of: visible.lowerBound < 6 && selected == nil, initial: true) { _, atTop in
-            paneStartsAtTab = atTop
+        .onChange(of: selectedSpot.closed, initial: true) { old, new in
+            withAnimation(reduceMotion || old == new ? nil : ConsoleRailExpansion.slide) { joint.select(new) }
         }
         .onChange(of: selectedCell, initial: true) { _, _ in
-            reveal(selectedY, animated: true)
+            reveal(selectedSpot.y(isOpen: isOpen))
         }
-        .overlay(alignment: .top) {
+        .overlay(alignment: .topLeading) {
             ConsoleRailWaitingChip(isAbove: true, isShown: waiting.above != nil) {
                 jump(to: waiting.above, in: layout)
             }
         }
-        .overlay(alignment: .bottom) {
+        .overlay(alignment: .bottomLeading) {
             ConsoleRailWaitingChip(isAbove: false, isShown: waiting.below != nil) {
                 jump(to: waiting.below, in: layout)
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !isShort {
+                expandButton
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background { ConsoleRailShelfFill().ignoresSafeArea(.container, edges: .bottom) }
+            }
+        }
+        .frame(width: expansion.openWidth)
         .task(id: dropEdge) {
             guard dropEdge != 0 else { return }
             while !Task.isCancelled {
-                let limit = max(0, layout.height - (visible.upperBound - visible.lowerBound))
+                let end = layout.end.y(isOpen: isOpen) + (isShort ? ConsoleRailExpandButton.height : 0)
+                let limit = max(0, end - (visible.upperBound - visible.lowerBound))
                 position.scrollTo(y: min(max(0, visible.lowerBound + CGFloat(dropEdge) * 24), limit))
                 try? await Task.sleep(for: .milliseconds(60))
             }
         }
-        .ignoresSafeArea(
-            .container, edges: !isSidebarColumn && verticalSizeClass == .compact ? .bottom : [])
+        .ignoresSafeArea(.container, edges: isShort && !isSidebarColumn ? .bottom : [])
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Workspaces")
         .accessibilityIdentifier("console.workspace-rail")
     }
 
-    private func groupBlock(_ block: ConsoleRailLayout.Block) -> some View {
-        RoundedRectangle(cornerRadius: 18, style: .continuous)
-            .fill(ConsoleRepositoryColors.block)
-            .overlay {
-                if case .group(let id) = drop, id == block.id {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(Color.accentColor, lineWidth: 2)
-                }
-            }
-            .frame(width: ConsoleRailLayout.width - 8, height: block.height)
-            .offset(x: 4, y: block.y)
-            .accessibilityHidden(true)
+    private var expandButton: some View {
+        ConsoleRailExpandButton(expansion: expansion) {
+            expansion.setOpen(!expansion.isOpen, animated: !reduceMotion)
+        }
     }
 
     @ViewBuilder
@@ -376,7 +524,10 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
         switch cell.item {
         case .all:
             Button { onSelect(nil) } label: {
-                ConsoleRailCellLabel(title: String(localized: "All"), isSelected: selected == nil) {
+                ConsoleRailCellLabel(
+                    title: String(localized: "All"), name: String(localized: "All Agents"),
+                    isSelected: selected == nil, expansion: expansion
+                ) {
                     ConsoleRailAllIcon(side: 44)
                 }
             }
@@ -391,7 +542,10 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
             entryCell(entry)
         case .newGroup:
             Button { onOpenGroup(.new()) } label: {
-                ConsoleRailCellLabel(title: String(localized: "New Group"), isSelected: false) {
+                ConsoleRailCellLabel(
+                    title: String(localized: "New Group"), name: String(localized: "New Group…"),
+                    isSelected: false, isQuiet: true, expansion: expansion
+                ) {
                     Image(systemName: "folder.badge.plus")
                         .font(.system(size: 19))
                         .foregroundStyle(.secondary)
@@ -418,8 +572,9 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
         } ?? true
         return Button { onSelect(entry.id) } label: {
             ConsoleRailCellLabel(
-                title: entry.title, isSelected: isSelected,
-                status: entry.isOnline ? entry.urgentStatus : nil
+                title: entry.title, name: entry.title, detail: entry.places.contentSummary,
+                isSelected: isSelected, isPinned: entry.isPinned, isDimmed: entry.link == .offline,
+                status: entry.isOnline ? entry.urgentStatus : nil, expansion: expansion
             ) {
                 ConsoleRepositoryIconView(entry: entry, side: 44, console: console)
                     .opacity(entry.link == .offline ? 0.45 : 1)
@@ -461,7 +616,11 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
         let status = folder.isCollapsed
             ? hidden.compactMap(\.urgentStatus).min { $0.consoleSortBucket < $1.consoleSortBucket } : nil
         return Button { onToggleFolder(folder.id) } label: {
-            ConsoleRailCellLabel(title: folder.name, isSelected: false, status: status) {
+            ConsoleRailCellLabel(
+                title: folder.name, name: folder.name,
+                detail: folder.isCollapsed ? folder.entries.map(\.title).joined(separator: ", ") : nil,
+                isSelected: false, isCollapsed: folder.isCollapsed, status: status, expansion: expansion
+            ) {
                 ConsoleRailFolderIcon(entries: folder.entries, console: console)
             }
         }
@@ -484,7 +643,7 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
         .accessibilityIdentifier("console.workspace-group.\(folder.name)")
     }
 
-    private func reveal(_ y: CGFloat, animated: Bool) {
+    private func reveal(_ y: CGFloat) {
         let height = visible.upperBound - visible.lowerBound
         guard height > ConsoleRailLayout.pitch else { return }
         let margin: CGFloat = 20
@@ -496,12 +655,12 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
         } else {
             return
         }
-        withAnimation(animated && !reduceMotion ? .snappy : nil) { position.scrollTo(y: target) }
+        withAnimation(reduceMotion ? nil : .snappy) { position.scrollTo(y: target) }
     }
 
     private func jump(to id: ConsoleRailLayout.CellID?, in layout: ConsoleRailLayout) {
-        guard let id, let y = layout.y(of: id) else { return }
-        reveal(y, animated: true)
+        guard let id, let spot = layout.spot(of: id) else { return }
+        reveal(spot.y(isOpen: expansion.isOpen))
     }
 
     private func perform(_ drop: ConsoleRailDrop) {
@@ -527,30 +686,112 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
 
 private struct ConsoleRailCellLabel<Icon: View>: View {
     let title: String
+    let name: String
+    var detail: String?
     let isSelected: Bool
+    var isPinned = false
+    var isDimmed = false
+    var isQuiet = false
+    var isCollapsed: Bool?
     var status: AgentStatus?
+    let expansion: ConsoleRailExpansion
     @ViewBuilder let icon: () -> Icon
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        ZStack(alignment: .top) {
+        ZStack(alignment: .topLeading) {
             ZStack {
                 icon()
                 ConsoleRepositoryRing(status: status, side: 54)
             }
             .frame(width: 54, height: 54)
-            .scaleEffect(isSelected ? 0.88 : 0.82)
-            .offset(y: isSelected ? 5 : -1)
+            .scaleEffect(expansion.between(isSelected ? 0.88 : 0.82, 0.88))
+            .offset(x: (ConsoleRailLayout.width - 54) / 2, y: expansion.between(isSelected ? 5 : -1, 5))
             Text(verbatim: title)
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-                .frame(width: 66)
-                .offset(y: 47)
-                .opacity(isSelected ? 0 : 1)
+                .frame(width: 62)
+                .offset(x: (ConsoleRailLayout.width - 62) / 2, y: 47)
+                .opacity(isSelected ? 0 : 1 - expansion.ramp(0, 0.3))
+            fullName
+                .frame(
+                    width: expansion.openWidth - ConsoleRailLayout.width - 24,
+                    height: ConsoleRailLayout.pitch, alignment: .leading)
+                .offset(x: ConsoleRailLayout.width)
+                .opacity(expansion.ramp(0.3, 0.9))
         }
-        .frame(width: ConsoleRailLayout.width, height: ConsoleRailLayout.pitch, alignment: .top)
+        .frame(width: expansion.width, height: ConsoleRailLayout.pitch, alignment: .topLeading)
         .accessibilityShowsLargeContentViewer {
-            Text(verbatim: title)
+            Text(verbatim: name)
+        }
+    }
+
+    private var fullName: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 6) {
+                Text(verbatim: name)
+                    .font(.body.weight(isSelected ? .semibold : .medium))
+                    .foregroundStyle(isQuiet ? .secondary : .primary)
+                if isPinned {
+                    Image(systemName: "pin.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+                if let isCollapsed {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                        .animation(reduceMotion ? nil : .snappy) {
+                            $0.rotationEffect(.degrees(isCollapsed ? -90 : 0))
+                        }
+                }
+            }
+            if let detail {
+                Text(verbatim: detail)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .lineLimit(1)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .opacity(isDimmed ? 0.45 : 1)
+    }
+}
+
+private struct ConsoleRailExpandButton: View {
+    static let height: CGFloat = 48
+
+    let expansion: ConsoleRailExpansion
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "chevron.right")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .rotationEffect(.degrees(-180 * expansion.progress))
+                .frame(width: 30, height: 30)
+                .background(ConsoleRepositoryColors.tile, in: Circle())
+                .frame(width: ConsoleRailLayout.width, height: Self.height)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(ConsoleRailCellStyle())
+        .roundPointerHighlight()
+        .accessibilityLabel(expansion.isOpen ? String(localized: "Hide Names") : String(localized: "Show Names"))
+        .accessibilityIdentifier("console.workspace.expand")
+    }
+}
+
+struct ConsoleRailShelfFill: View {
+    @Environment(\.isSidebarColumn) private var isSidebarColumn
+
+    var body: some View {
+        if isSidebarColumn {
+            ConsoleRepositoryOpaqueFill(isOnPane: false)
+        } else {
+            ConsoleRepositoryColors.shelf
         }
     }
 }
@@ -605,7 +846,7 @@ private struct ConsoleRailWaitingChip: View {
                         .foregroundStyle(Color(uiColor: .systemBackground))
                         .frame(width: 28, height: 28)
                         .background(Color(uiColor: AgentStatus.blocked.inkUIColor), in: Circle())
-                        .frame(width: 48, height: 48)
+                        .frame(width: ConsoleRailLayout.width, height: 48)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -647,21 +888,21 @@ enum ConsoleRailDrop: Equatable {
 
     static func resolve(
         _ dragged: ConsoleWorkspaceEntry.ID, at y: CGFloat,
-        layout: ConsoleRailLayout, browser: ConsoleWorkspaceBrowser
+        layout: ConsoleRailLayout, isOpen: Bool, browser: ConsoleWorkspaceBrowser
     ) -> Self {
         guard let entry = browser.entry(dragged) else { return .nothing }
         let current = browser.folder(of: entry.id)?.id
-        if let block = layout.block(at: y) {
+        if let block = layout.block(at: y, isOpen: isOpen) {
             guard block.hostIDs == entry.machineHostIDs, block.id != current else { return .nothing }
             return .group(block.id)
         }
-        switch layout.cell(at: y)?.item {
+        switch layout.cell(at: y, isOpen: isOpen)?.item {
         case .newGroup:
             return .newGroup
         case .entry(let other, _):
             guard other.id != entry.id, other.machineHostIDs == entry.machineHostIDs else { return .nothing }
             return current == nil ? .entry(other.id) : .ungroup
-        case nil where y >= layout.height - 8:
+        case nil where y >= layout.end.y(isOpen: isOpen) - 8:
             return current == nil ? .nothing : .ungroup
         case .all, .folder, nil:
             return .nothing
@@ -673,6 +914,7 @@ private struct ConsoleRailDropDelegate: DropDelegate {
     let layout: ConsoleRailLayout
     let browser: ConsoleWorkspaceBrowser
     let visible: ClosedRange<CGFloat>
+    let expansion: ConsoleRailExpansion
     @Binding var dragged: ConsoleWorkspaceEntry.ID?
     @Binding var drop: ConsoleRailDrop?
     @Binding var edge: Int
@@ -707,8 +949,10 @@ private struct ConsoleRailDropDelegate: DropDelegate {
 
     private func update(_ info: DropInfo) {
         guard let dragged else { return }
+        guard info.location.x <= expansion.width else { return dropExited(info: info) }
         let y = info.location.y
-        let next = ConsoleRailDrop.resolve(dragged, at: y, layout: layout, browser: browser)
+        let next = ConsoleRailDrop.resolve(
+            dragged, at: y, layout: layout, isOpen: expansion.isOpen, browser: browser)
         if next != drop { drop = next }
         let nextEdge = y < visible.lowerBound + 36 ? -1 : y > visible.upperBound - 36 ? 1 : 0
         if nextEdge != edge { edge = nextEdge }

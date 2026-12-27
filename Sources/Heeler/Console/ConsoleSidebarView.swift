@@ -822,6 +822,11 @@ extension ConsoleView {
                     prompt: "Workspaces, Agents, Terminals",
                     showsField: usesSplitColumns && !usesSidebarNavigation,
                     scrollActivity: ui.agentListScrollActivity))
+                .background {
+                    if usesSplitColumns, !usesSidebarNavigation {
+                        Color.clear.sidebarSearchDrawer(following: listPresentation.selectedWorkspaceID)
+                    }
+                }
         case .terminals:
             if hosts.consoleHosts.isEmpty {
                 noHostsView

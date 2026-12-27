@@ -455,22 +455,6 @@ extension View {
     }
 }
 
-struct ListRowVerticalInsets: ViewModifier {
-    let length: CGFloat
-
-    init(_ length: CGFloat) {
-        self.length = length
-    }
-
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.listRowInsets(.vertical, length)
-        } else {
-            content.listRowInsets(EdgeInsets(top: length, leading: 16, bottom: length, trailing: 16))
-        }
-    }
-}
-
 struct ConsoleStatusBarModifier: ViewModifier {
     let scheme: ColorScheme?
 
@@ -557,10 +541,15 @@ struct ConsoleAgentListStyle: ViewModifier {
                 .environment(\.workspaceCardMinRowHeight, minRowHeight)
                 .listStyle(.insetGrouped)
                 .listSectionSpacing(.custom(ConsoleWorkspaceCardMetrics.gap))
+                .contentMargins(.horizontal, ConsoleRepositoryMetrics.cardEdge, for: .scrollContent)
+                .contentMargins(.top, 4, for: .scrollContent)
                 .scrollContentBackground(.hidden)
                 .background(isSidebarColumn ? Color.clear : Color(uiColor: .systemBackground))
         } else {
-            content.listStyle(.plain)
+            content
+                .listStyle(.plain)
+                .listSectionSpacing(.custom(12))
+                .contentMargins(.top, 0, for: .scrollContent)
         }
     }
 }
