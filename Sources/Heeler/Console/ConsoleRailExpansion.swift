@@ -65,8 +65,8 @@ final class ConsoleRailJoint {
     var stretch: CGFloat { tabY == 0 ? max(0, -offset) : 0 }
 
     var cornerShare: CGFloat {
-        let top = tabY == 0 ? min(0, -offset) : tabY - offset
-        let below = -top - ConsoleRailTab.height - ConsoleRailTab.join
+        let top = tabY == 0 ? min(0, -offset) : tabY + ConsoleRailTab.inset - offset
+        let below = offset - tabY - ConsoleRailTab.inset - ConsoleRailTab.height - ConsoleRailTab.join
         let clearance = below > 0 ? below : top - ConsoleRailTab.join
         return min(max(clearance / Self.cornerHeight, 0), 1)
     }

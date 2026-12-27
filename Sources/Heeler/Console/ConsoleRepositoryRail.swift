@@ -161,6 +161,7 @@ struct ConsoleRailLayout: Equatable {
         let hostIDs: [Host.ID]
         let spot: Spot
         let height: CGFloat
+        let closedTrim: CGFloat
     }
 
     struct Heading: Identifiable, Equatable {
@@ -205,10 +206,11 @@ struct ConsoleRailLayout: Equatable {
                 let shown = folder.isCollapsed ? folder.entries.filter { $0.id == selected } : folder.entries
                 for entry in shown { add(.entry(entry.id), .entry(entry, groupID: folder.id)) }
                 y += 1
+                let endsSelected = shown.last.map { $0.id == selected } ?? false
                 blocks.append(
                     Block(
                         id: folder.id, hostIDs: machine.hostIDs, spot: Spot(closed: top, rise: rise),
-                        height: y - top))
+                        height: y - top, closedTrim: endsSelected ? ConsoleRailTab.inset + 3 : 0))
                 y += 6
             }
             for entry in machine.ungrouped { add(.entry(entry.id), .entry(entry, groupID: nil)) }
@@ -271,8 +273,9 @@ struct ConsoleRailTab: Shape {
     let offset: CGFloat
     let stretch: CGFloat
 
+    static let inset: CGFloat = (ConsoleRailLayout.pitch - height) / 2
     static let height: CGFloat = 60
-    static let join: CGFloat = 12
+    static let join: CGFloat = 8
     static let leading: CGFloat = 4
     static let openInset: CGFloat = 10
     private static let radius: CGFloat = 18
@@ -289,16 +292,17 @@ struct ConsoleRailTab: Shape {
         let release = min(max(progress / 0.3, 0), 1)
         let hold = max(0, 1 - release * 2)
         let trailingRadius = Self.radius * max(0, release * 2 - 1)
-        let inset = isInBlock ? 4 * progress : 0
-        let top = y - stretch * (1 - progress)
-        let bottom = y + Self.height
+        let margin = isInBlock ? 4 * progress : 0
+        let gap = Self.inset * progress + min(max(y, 0), Self.inset) * (1 - progress)
+        let top = y + gap - stretch * (1 - progress)
+        let bottom = y + Self.inset + Self.height
         let right = ConsoleRailLayout.width + (openWidth - ConsoleRailLayout.width) * progress
-            - Self.openInset * progress - inset
+            - Self.openInset * progress - margin
         let lowerJoin = Self.join * hold
         let upperJoin = min(Self.join, max(0, top - max(0, offset))) * hold
         var path = Path(
             roundedRect: CGRect(
-                x: Self.leading + inset, y: top, width: right - Self.leading - inset, height: bottom - top),
+                x: Self.leading + margin, y: top, width: right - Self.leading - margin, height: bottom - top),
             cornerRadii: RectangleCornerRadii(
                 topLeading: Self.radius, bottomLeading: Self.radius,
                 bottomTrailing: trailingRadius, topTrailing: trailingRadius))
@@ -493,6 +497,7 @@ private struct ConsoleRailHostLabel: View, @MainActor Animatable {
 
 private struct ConsoleRailBlock: View {
     let height: CGFloat
+    var closedTrim: CGFloat = 0
     let isTarget: Bool
     let expansion: ConsoleRailExpansion
 
@@ -507,7 +512,7 @@ private struct ConsoleRailBlock: View {
                 width: expansion.between(
                     ConsoleRailLayout.width - ConsoleRailTab.leading * 2,
                     expansion.openWidth - ConsoleRailTab.leading - ConsoleRailTab.openInset),
-                height: height)
+                height: expansion.between(height - closedTrim, height))
             .offset(x: ConsoleRailTab.leading)
             .accessibilityHidden(true)
     }
@@ -559,7 +564,8 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
                     ForEach(layout.blocks) { @Sendable block in
                         MainActorContent {
                             ConsoleRailBlock(
-                                height: block.height, isTarget: drop == .group(block.id), expansion: expansion)
+                                height: block.height, closedTrim: block.closedTrim,
+                                isTarget: drop == .group(block.id), expansion: expansion)
                                 .modifier(ConsoleRailPlacement(spot: block.spot, expansion: expansion))
                         }
                     }
@@ -693,7 +699,7 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
             Button { onSelect(nil) } label: {
                 ConsoleRailCellLabel(
                     title: String(localized: "All"), name: String(localized: "All Agents"),
-                    isSelected: selected == nil, expansion: expansion
+                    isSelected: selected == nil, isFirst: true, expansion: expansion
                 ) {
                     ConsoleRailAllIcon(side: 44)
                 }
@@ -862,7 +868,10 @@ private struct ConsoleRailLift: Shape {
     func path(in rect: CGRect) -> Path {
         guard !isOpen else {
             return Path(
-                roundedRect: rect.inset(by: UIEdgeInsets(top: 2, left: 4, bottom: 2, right: 10)),
+                roundedRect: rect.inset(
+                    by: UIEdgeInsets(
+                        top: ConsoleRailTab.inset, left: ConsoleRailTab.leading,
+                        bottom: ConsoleRailTab.inset, right: ConsoleRailTab.openInset)),
                 cornerRadius: 18, style: .continuous)
         }
         let side = ConsoleRailIconSpot.side * ConsoleRailIconSpot.closedScale(isSelected: isSelected)
@@ -880,6 +889,7 @@ private struct ConsoleRailCellLabel<Icon: View>: View {
     let name: String
     var detail: String?
     let isSelected: Bool
+    var isFirst = false
     var isPinned = false
     var isDimmed = false
     var isQuiet = false
@@ -905,7 +915,9 @@ private struct ConsoleRailCellLabel<Icon: View>: View {
             .offset(
                 x: (ConsoleRailLayout.width - ConsoleRailIconSpot.side) / 2,
                 y: expansion.between(
-                    ConsoleRailIconSpot.closedY(isSelected: isSelected), ConsoleRailIconSpot.openY))
+                    ConsoleRailIconSpot.closedY(isSelected: isSelected)
+                        - (isFirst && isSelected ? ConsoleRailTab.inset / 2 : 0),
+                    ConsoleRailIconSpot.openY))
             Text(verbatim: title)
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(.secondary)
