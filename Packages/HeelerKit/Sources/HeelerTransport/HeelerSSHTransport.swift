@@ -4802,6 +4802,7 @@ package actor HeelerSSHTransport: Transport {
 
     private func runExec(
         _ command: String,
+        input: Data = Data(),
         timeout: Duration? = nil,
         priority: SSHChannelAdmission.Priority = .normal
     ) async throws -> SSHExecResult {
@@ -4811,6 +4812,7 @@ package actor HeelerSSHTransport: Transport {
             do {
                 return try await self.connection.execute(
                     command,
+                    input: input,
                     timeout: timeout ?? self.requestTimeout,
                     interactive: isInteractive)
             } catch {
@@ -5912,6 +5914,16 @@ extension HeelerSSHTransport: HerdrCoreHostConnection {
         return GitExecResult(stdout: result.stdout, stderr: result.stderr, exitStatus: result.exitStatus)
     }
 
+    package func runWindowsScript(_ script: String, for purpose: WindowsHostExec) async throws -> GitExecResult {
+        let bound = purpose.bound
+        let result = try await withRequestDeadline(timeout: bound) {
+            try await self.runExec(
+                PowerShellCommand.runningStandardInput, input: PowerShellCommand.standardInput(script),
+                timeout: bound, priority: purpose == .processRead ? .background : .normal)
+        }
+        return GitExecResult(stdout: result.stdout, stderr: result.stderr, exitStatus: result.exitStatus)
+    }
+
     package func openCoreLinkExec(command: String) async throws -> any WindowsTerminalExecChannel {
         guard connected else {
             throw TransportError.sshUnreachable(detail: String(localized: "The SSH connection is closed."))
@@ -5981,8 +5993,8 @@ extension HeelerSSHTransport: HerdrCoreHostConnection {
     private func fetchProcesses(_ request: HostProcessReader.Request) async throws -> [String: HostProcessReader.Facts] {
         let platform = try await hostPlatform()
         if servesRexHost, platform == .nativeWindows {
-            return try await HostProcessReader.readWindows(request) { [self] command in
-                try await runWindowsProcessRead(command)
+            return try await HostProcessReader.readWindows(request) { [self] script in
+                try await runWindowsScript(script, for: .processRead)
             }
         }
         guard platform == .posix else { return [:] }
@@ -6042,14 +6054,6 @@ extension HeelerSSHTransport: HerdrCoreHostConnection {
         }
         guard result.exitStatus == 0 else { throw HostSwarmScan.Failure.unusable }
         return try HostSwarmScan.parse(stdout: result.stdout, request: request)
-    }
-
-    private func runWindowsProcessRead(_ command: String) async throws -> GitExecResult {
-        let bound = WindowsHostExec.processRead.bound
-        let result = try await withRequestDeadline(timeout: bound) {
-            try await self.runExec(command, timeout: bound, priority: .background)
-        }
-        return GitExecResult(stdout: result.stdout, stderr: result.stderr, exitStatus: result.exitStatus)
     }
 
     package func runHostProcessRead(_ script: Data) async throws -> GitExecResult {

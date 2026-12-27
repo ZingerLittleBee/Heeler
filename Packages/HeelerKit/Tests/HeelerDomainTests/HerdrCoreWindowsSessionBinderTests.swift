@@ -11,7 +11,7 @@ import HeelerTransportTestSupport
 import HeelerDomainTestSupport
 import HeelerExtensionCore
 
-/// The binder on native Windows, through the real Windows read's command and parser
+/// The binder on native Windows, through the real Windows read's script and parser
 /// over the tree #586 recorded: `powershell.exe` as the foreground, the Agent its
 /// child. The start values are FILETIMEs. A Claude Code registry entry carries one in
 /// `procStart`, as 2.1.286 and 2.1.316 wrote it on the owner's machine, or in
@@ -69,9 +69,7 @@ struct HerdrCoreWindowsSessionBinderTests {
                 program: program,
                 processes: { request in
                     let nonce = "0123456789abcdef01234567"
-                    let command = try HostProcessReader.windowsCommand(request, nonce: nonce)
-                    #expect(command.utf8.count <= PowerShellCommand.windowsCommandLimit)
-                    let script = try WindowsPowerShellTestSupport.decoded(command)
+                    let script = try HostProcessReader.windowsScript(request, nonce: nonce)
                     await execs.add(script)
                     return try HostProcessReader.parseWindows(
                         stdout: Data(table.output(forScript: script).utf8), nonce: nonce, request: request)
