@@ -79,7 +79,7 @@ Pi 和 Oh My Pi 通过放在其扩展目录（例如 `~/.pi/agent/extensions`）
 
 ## OpenCode
 
-OpenCode 的 Chat 支持 macOS 和 Linux 上的全部四种后端，需要 OpenCode 2.x 以及 Host 上装有 `sqlite3` 或 `python3`。Chat 可通过 Herdr TUI 的 `opencode` 集成、从 **New Agent** 启动（OpenCode 2.1+）或通过 Heeler 的 OpenCode 插件（Chat 中的 **Let Chat Follow OpenCode…**）绑定会话。
+OpenCode 的 Chat 支持 macOS 和 Linux 上的全部四种后端，以及原生 Windows 上的 Herdr TUI、Herdr Core 和 Rex。它需要 OpenCode 2.x；在 macOS 和 Linux 上，Host 还需装有 `sqlite3` 或 `python3`。Chat 可通过 Herdr TUI 的 `opencode` 集成、从 **New Agent** 启动（OpenCode 2.1+）或通过 Heeler 的 OpenCode 插件（Chat 中的 **Let Chat Follow OpenCode…**）绑定会话。
 
 <details>
 <summary>以自定义启动器名称或数据库运行 OpenCode（Herdr TUI）</summary>

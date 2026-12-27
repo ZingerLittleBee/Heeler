@@ -78,7 +78,7 @@ Pi and Oh My Pi tell Chat which conversation they are in through Heeler's extens
 
 ## OpenCode
 
-OpenCode Chat works on macOS and Linux across all four backends. It requires OpenCode 2.x plus `sqlite3` or `python3` on the Host. Chat binds through Herdr TUI's `opencode` integration, when started from **New Agent** (OpenCode 2.1 or later), or through Heeler's OpenCode plugin (**Let Chat Follow OpenCode…** in Chat).
+OpenCode Chat works on macOS and Linux across all four backends, plus native Windows Herdr TUI, Herdr Core, and Rex. It requires OpenCode 2.x plus, on macOS and Linux, `sqlite3` or `python3` on the Host. Chat binds through Herdr TUI's `opencode` integration, when started from **New Agent** (OpenCode 2.1 or later), or through Heeler's OpenCode plugin (**Let Chat Follow OpenCode…** in Chat).
 
 <details>
 <summary>Run OpenCode under a custom launcher name or database (Herdr TUI)</summary>
