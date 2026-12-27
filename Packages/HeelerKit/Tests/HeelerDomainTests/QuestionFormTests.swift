@@ -19,12 +19,6 @@ import HeelerDomainTestSupport
 struct QuestionFormTests {
     // MARK: Which cards
 
-    @Test func theFirstPageOfAnAskTheTranscriptSpellsOutGetsAForm() throws {
-        let form = try #require(QuestionForm(card: try Self.card("claude-08-c4-auq-q1", Self.claudeRequest)))
-        #expect(form.questions.map(\.text) == ["Which colors?", "Which size?"])
-        #expect(QuestionForm(card: try Self.card("codex-04-x3-q1", Self.codexRequest)) != nil)
-    }
-
     @Test func aFirstPageHeldByTextInClaudesInputBoxKeepsItsHeldCard() throws {
         let page = try Self.dialog("claude-08-c4-auq-q1")
         #expect(QuestionForm(card: BlockedCard(dialog: page, request: Self.claudeRequest)) != nil)
@@ -262,7 +256,7 @@ struct QuestionFormTests {
         let form = QuestionForm(program: .codex, questions: try #require(Self.codexRequest.questions))
         var draft = QuestionFormDraft(form: form)
         draft.choose(0)
-        store.keepFormDraft(draft)
+        store.keepFormDraft(draft, on: try Self.card("codex-04-x3-q1", Self.codexRequest))
         store.keepCheckedSelection([2])
 
         store.isCollapsed = true
@@ -1045,19 +1039,18 @@ struct QuestionFormTests {
 
     @Test func ompKeysAnswerEveryFieldInOneBatch() throws {
         let form = try #require(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", Self.ompRequest)))
-        #expect(form.batchKeys(for: [.option(1), .option(0)]) == ["down", "enter", "enter"])
+        #expect(form.batchSteps(for: [.option(1), .option(0)]) == [.keys(["down", "enter", "enter"])])
         var checks = Self.ompRequest
         checks.questions[1].isMultiSelect = true
         checks.questions[1].fieldKind = .checkbox
         checks.questions[1].options = ["red", "blue", "green"].map { .init(label: $0) }
         let multi = try #require(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", checks)))
         #expect(
-            multi.batchKeys(for: [.option(1), .options([2, 0])])
-                == ["down", "enter", "space", "down", "down", "space", "enter"])
-        #expect(form.batchKeys(for: [.text("x"), .option(0)]) == nil)
-        #expect(form.batchKeys(for: [.skipped, .option(0)]) == nil)
-        #expect(multi.batchKeys(for: [.option(0), .options([])]) == nil)
-        #expect(form.batchKeys(for: [.option(0)]) == nil)
+            multi.batchSteps(for: [.option(1), .options([2, 0])])
+                == [.keys(["down", "enter", "space", "down", "down", "space", "enter"])])
+        #expect(form.batchSteps(for: [.skipped, .option(0)]) == nil)
+        #expect(multi.batchSteps(for: [.option(0), .options([])]) == nil)
+        #expect(form.batchSteps(for: [.option(0)]) == nil)
     }
 
     @Test func ompTypedOtherAnswerGoesDownPastTheOptionsPastesThenEnters() throws {
@@ -1276,23 +1269,11 @@ struct QuestionFormTests {
         #expect(await checkedHost.sent == [["down"], ["space"], ["enter"]])
         #expect(checkedStore.notice == nil)
 
-        let focusedSecondScreen = ScreenFixture.synthetic([
-            "╭─ Ask · 0 of 2 answered ──────────────────────────────╮",
-            "│ Pick a fruit                                         │",
-            "│   ○ apple                                            │",
-            "│ ❯ ○ pear                                             │",
-            "│   ○ Other: \(otherPlaceholder)                             │",
-            "│                                                      │",
-            "│ ○ Pick a size                                        │",
-            "│                                                      │",
-            "│   Submit                                             │",
-            "╰──────────────────────────────────────────────────────╯",
-        ])
-        let focusedSecondDialog = try #require(BlockedDialogParser.parse(focusedSecondScreen, program: .omp).dialog)
+        let focusedSecondDialog = try #require(BlockedDialogParser.parse(Self.ompFocusedSecondScreen, program: .omp).dialog)
         #expect(QuestionForm(card: BlockedCard(dialog: focusedSecondDialog, request: Self.ompRequest)) == nil)
 
         let focusedHost = OmpSingleStepHost(
-            first: focusedSecondScreen, next: try ScreenFixture.screen("omp-39-html-form-multiq-b-q2"))
+            first: Self.ompFocusedSecondScreen, next: try ScreenFixture.screen("omp-39-html-form-multiq-b-q2"))
         let focusedStore = BlockedCardStore(
             program: .omp,
             io: BlockedScreenIO(
@@ -1311,60 +1292,11 @@ struct QuestionFormTests {
         await focusedStore.perform(.choose(ordinal: 1), shownCard: focusedCard)
         #expect(await focusedHost.sent == [["up"], ["enter"]])
         #expect(focusedStore.notice == nil)
-
-        let preTypedDialog = try #require(BlockedDialogParser.parse(Self.ompPreTypedScreen, program: .omp).dialog)
-        #expect(QuestionForm(card: BlockedCard(dialog: preTypedDialog, request: Self.ompRequest)) == nil)
-
-        let draftedScreen = ScreenFixture.synthetic([
-            "╭─ Ask · 0 of 2 answered ──────────────────────────────╮",
-            "│ Pick a fruit                                         │",
-            "│   ○ apple                                            │",
-            "│   ○ pear                                             │",
-            "│   ○ Other: \(otherPlaceholder)                             │",
-            "│                                                      │",
-            "│ ○ Pick a size                                        │",
-            "│                                                      │",
-            "│   Submit                                             │",
-            "│ ⚠ Sending your message skips this question           │",
-            "╰──────────────────────────────────────────────────────╯",
-        ])
-        let draftedDialog = try #require(BlockedDialogParser.parse(draftedScreen, program: .omp).dialog)
-        #expect(draftedDialog.answersHeldByDraft)
-        #expect(QuestionForm(card: BlockedCard(dialog: draftedDialog, request: Self.ompRequest)) == nil)
-
-        let unfocusedScreen = ScreenFixture.synthetic([
-            "╭─ Ask · 0 of 2 answered ──────────────────────────────╮",
-            "│ Pick a fruit                                         │",
-            "│   ○ apple                                            │",
-            "│   ○ pear                                             │",
-            "│   ○ Other: \(otherPlaceholder)                             │",
-            "│                                                      │",
-            "│ ○ Pick a size                                        │",
-            "│                                                      │",
-            "│   Submit                                             │",
-            "╰──────────────────────────────────────────────────────╯",
-        ])
-        let unfocusedDialog = try #require(BlockedDialogParser.parse(unfocusedScreen, program: .omp).dialog)
-        #expect(unfocusedDialog.answersHeld)
-        #expect(!unfocusedDialog.answersHeldByDraft)
-        #expect(QuestionForm(card: BlockedCard(dialog: unfocusedDialog, request: Self.ompRequest)) == nil)
     }
 
     @Test func ompSubmitRefusesWithAccurateNoticeWhenFirstQuestionChangesBeforeSubmit() async throws {
         let initial = try ScreenFixture.screen("omp-39-html-form-multiq-a-q1")
         let otherPlaceholder = "\u{1B}[2mtype your own\u{1B}[0m"
-        let focusedSecond = ScreenFixture.synthetic([
-            "╭─ Ask · 0 of 2 answered ──────────────────────────────╮",
-            "│ Pick a fruit                                         │",
-            "│   ○ apple                                            │",
-            "│ ❯ ○ pear                                             │",
-            "│   ○ Other: \(otherPlaceholder)                             │",
-            "│                                                      │",
-            "│ ○ Pick a size                                        │",
-            "│                                                      │",
-            "│   Submit                                             │",
-            "╰──────────────────────────────────────────────────────╯",
-        ])
         let drafted = ScreenFixture.synthetic([
             "╭─ Ask · 0 of 2 answered ──────────────────────────────╮",
             "│ Pick a fruit                                         │",
@@ -1392,7 +1324,7 @@ struct QuestionFormTests {
         ])
         let cases: [(ANSIScreen, [QuestionFormAnswer], String)] = [
             (Self.ompPreTypedScreen, [.text("my own"), .option(1)], DialogPlanError.textFieldNotEmpty.message),
-            (focusedSecond, [.option(0), .option(1)], BlockedCardStore.changedMessage),
+            (Self.ompFocusedSecondScreen, [.option(0), .option(1)], BlockedCardStore.changedMessage),
             (drafted, [.option(0), .option(1)], DialogPlanError.composerDraft.message),
             (unfocused, [.option(0), .option(1)], String(localized: "Oh My Pi's question doesn't have focus. Answer it in the terminal.")),
         ]
@@ -1424,6 +1356,19 @@ struct QuestionFormTests {
             }
         }
     }
+
+    private static let ompFocusedSecondScreen = ScreenFixture.synthetic([
+        "╭─ Ask · 0 of 2 answered ──────────────────────────────╮",
+        "│ Pick a fruit                                         │",
+        "│   ○ apple                                            │",
+        "│ ❯ ○ pear                                             │",
+        "│   ○ Other: \u{1B}[2mtype your own\u{1B}[0m                             │",
+        "│                                                      │",
+        "│ ○ Pick a size                                        │",
+        "│                                                      │",
+        "│   Submit                                             │",
+        "╰──────────────────────────────────────────────────────╯",
+    ])
 
     private static let ompPreTypedScreen = ScreenFixture.synthetic([
         "╭─ Ask · 0 of 2 answered ──────────────────────────────╮",

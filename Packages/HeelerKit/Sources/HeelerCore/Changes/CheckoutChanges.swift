@@ -484,8 +484,6 @@ package struct ChangesTotals: Sendable, Equatable {
         return linesAreComplete ? counts : String(localized: "At least \(counts)")
     }
 
-    package var accessibilitySummary: String { accessibilitySummary(statusTruncated: false) }
-
     /// `statusTruncated`: the Host capped its status output.
     package func accessibilitySummary(statusTruncated: Bool) -> String {
         let counts = LineCounts.lines(added: added, removed: removed).accessibilityLabel

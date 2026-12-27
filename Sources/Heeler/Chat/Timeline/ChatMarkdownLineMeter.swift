@@ -8,7 +8,6 @@ struct ChatMarkdownLineMeter {
     let textStyle: Font.TextStyle
     let width: CGFloat
     let hang: ChatMarkdownHang?
-    let scrollsCode: Bool
 
     static func typography(
         size: DynamicTypeSize, weight: LegibilityWeight?, font: ChatFontOption
@@ -60,12 +59,7 @@ struct ChatMarkdownLineMeter {
         case .table:
             return min(block.table?.rows.count ?? 1, limit)
         case .code:
-            guard !scrollsCode else { return sourceLines(in: block.text, limit: limit) }
-            let font = typography.font(.footnote, monospaced: true)
-            let codeWidth = max(available - 20, 1)
-            let text = String(block.text.prefix(characterLimit(width: codeWidth, lines: limit)))
-            return lines(
-                in: NSAttributedString(string: text, attributes: [.font: font]), width: codeWidth, limit: limit)
+            return sourceLines(in: block.text, limit: limit)
         case .html:
             let text = String(block.text.prefix(characterLimit(width: available, lines: limit)))
             return lines(

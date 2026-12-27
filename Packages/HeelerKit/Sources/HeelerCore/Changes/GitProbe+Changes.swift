@@ -61,7 +61,7 @@ package extension GitProbe {
 
         let discover = try frames.requiredSection(SectionName.discover, cap: Cap.discover)
         guard discover.status == 0 else {
-            throw classifyDiscoveryFailure(discover)
+            throw failure(discover)
         }
         guard !discover.isTruncated else { throw ChangesReadError.incomplete }
         // The script lists status only once git reports a top level. Git
@@ -108,15 +108,6 @@ package extension GitProbe {
             isStatusTruncated: status.isTruncated)
         changes.isMetadataTruncated = try validateChangesMetadata(frames)
         return CheckoutChangesRead(changes: changes, directoryPrefix: prefix)
-    }
-
-    /// Classified from the command's framed stderr under the C locale.
-    static func classifyDiscoveryFailure(_ section: Section) -> ChangesReadError {
-        failure(section)
-    }
-
-    static func failure(_ section: Section) -> ChangesReadError {
-        classifyCommandFailure(section)
     }
 
     /// A linked Worktree's common directory is absolute and differs from its

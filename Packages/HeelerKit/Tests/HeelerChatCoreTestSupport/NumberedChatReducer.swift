@@ -2,9 +2,6 @@ import Foundation
 
 import HeelerCore
 import HeelerChatCore
-#if canImport(HeelerCoreTestSupport)
-import HeelerCoreTestSupport
-#endif
 
 /// A stand-in program format for Chat's plumbing tests. Each `{"n":k}`
 /// line becomes one user entry `n-k`; the conversation is titled with the

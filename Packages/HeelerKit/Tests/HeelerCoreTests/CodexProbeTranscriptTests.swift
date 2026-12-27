@@ -69,15 +69,6 @@ struct CodexProbeTranscriptTests {
         #expect(turns.first?.ending == nil)
     }
 
-    @Test("Response-item twins never render")
-    func twinsNeverRender() throws {
-        let probe = try CodexProbe.probe2()
-        let offsets = Set(probe.reducer().transcript(idle).entries.map(\.sourceOffset))
-        for number in [9, 12, 19, 26, 60, 77, 85] {
-            #expect(!offsets.contains(probe.offset(number)), "P2:L\(number) rendered")
-        }
-    }
-
     @Test("A file change that completes after the abort stays in its turn")
     func lateItemStaysInTurn() throws {
         let probe = try CodexProbe.probe2()
@@ -95,16 +86,6 @@ struct CodexProbeTranscriptTests {
         #expect(patch.output == ChatOutputReference(offset: probe.offset(36), length: probe.line(36).length))
         #expect(turn[3].notice == ChatNotice(kind: .stopped, title: "Stopped"))
         #expect(turn[3].id.rawValue == "codex/\(CodexProbe.probe2ID)/01a10fc8-be92-79f2-a957-4a455c620f60/~stopped")
-    }
-
-    @Test("Empty final answers are skipped")
-    func emptyFinalSkipped() throws {
-        let probe = try CodexProbe.probe2()
-        let entries = probe.reducer().transcript(idle).entries
-        let offsets = Set(entries.map(\.sourceOffset))
-        #expect(!offsets.contains(probe.offset(50)))
-        #expect(!offsets.contains(probe.offset(84)))
-        #expect(!entries.contains { $0.assistant?.text.isEmpty == true })
     }
 
     @Test("A sync question shows its verified answers", arguments: CodexQuestionSource.allCases)

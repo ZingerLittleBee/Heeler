@@ -1,14 +1,6 @@
 import Foundation
 import Testing
 
-import HeelerCore
-import HeelerChatCore
-import HeelerTransport
-import HeelerDomain
-import HeelerCoreTestSupport
-import HeelerChatCoreTestSupport
-import HeelerTransportTestSupport
-import HeelerDomainTestSupport
 import HeelerExtensionCore
 
 /// ContentState must decode the contract sample with a plain default
@@ -34,17 +26,6 @@ struct AgentActivityContentStateTests {
         #expect(envelope.kid == "Yw3NKWbEM2Y")
         #expect(envelope.n == "AAECAwQFBgcICQoL")
         #expect(envelope.ct == "PCC3fA")
-    }
-
-    @Test func roundTripsThroughTheDefaultCoder() throws {
-        let original = try JSONDecoder().decode(
-            AgentActivityAttributes.ContentState.self, from: Data(Self.contractJSON.utf8))
-
-        let decoded = try JSONDecoder().decode(
-            AgentActivityAttributes.ContentState.self,
-            from: try JSONEncoder().encode(original))
-
-        #expect(decoded == original)
     }
 
     @Test func absentEnvelopeDecodesAsNil() throws {

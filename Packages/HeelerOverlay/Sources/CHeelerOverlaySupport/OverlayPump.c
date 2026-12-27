@@ -263,27 +263,15 @@ static size_t buffer_space(pump_buffer *buffer) {
 }
 
 static void pump_wake(heeler_overlay_pump *pump) {
-    if (pump->wake_write_fd >= 0) {
-        unsigned char byte = 1;
-        ssize_t ignored = write(pump->wake_write_fd, &byte, 1);
-        (void)ignored;
-    }
-}
-
-static void pump_drain_wake(int fd) {
-    unsigned char sink[64];
-    while (read(fd, sink, sizeof(sink)) > 0) {
-    }
+    unsigned char byte = 1;
+    ssize_t ignored = write(pump->wake_write_fd, &byte, 1);
+    (void)ignored;
 }
 
 static void pump_drop_reference(heeler_overlay_pump *pump) {
     if (atomic_fetch_sub(&pump->references, 1) == 1) {
-        if (pump->wake_read_fd >= 0) {
-            close(pump->wake_read_fd);
-        }
-        if (pump->wake_write_fd >= 0) {
-            close(pump->wake_write_fd);
-        }
+        close(pump->wake_read_fd);
+        close(pump->wake_write_fd);
         free(pump);
     }
 }
@@ -395,11 +383,7 @@ static void posix_pump_run(heeler_overlay_pump *pump, pump_endpoint ends[2], pum
             return;
         }
         if (fds[2].revents & POLLIN) {
-            if (!atomic_load(&pump->stop)) {
-                pump_drain_wake(pump->wake_read_fd);
-            } else {
-                return;
-            }
+            return;
         }
         if (waited == 0) {
             stalled_write[0] = 0;
@@ -541,10 +525,7 @@ static int zt_poll_local(
         return errno == EINTR ? 0 : -1;
     }
     if (fds[1].revents & POLLIN) {
-        if (atomic_load(&pump->stop)) {
-            return -1;
-        }
-        pump_drain_wake(pump->wake_read_fd);
+        return -1;
     }
     if (fds[0].fd >= 0 && fds[0].revents != 0) {
         *ready_out = posix_revents_to_ready(fds[0].revents, local_wait_read);

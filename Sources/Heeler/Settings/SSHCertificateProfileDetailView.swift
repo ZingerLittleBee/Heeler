@@ -3,7 +3,6 @@ import UIKit
 import HeelerCore
 import HeelerDomain
 
-/// Detail screen for a single Certificate Profile (`.stepCA` or `.manual`).
 struct SSHCertificateProfileDetailView: View {
     @State private var profile: SSHCertificateProfile
     @State private var profileStore = SSHCertificateProfileStore.shared
@@ -391,7 +390,6 @@ struct SSHCertificateProfileDetailView: View {
     }
 }
 
-/// Live certificate detail card with WCAG AA contrast, VoiceOver support, and AX Dynamic Type layout.
 struct SSHIdentityCertificateCard: View {
     let certificate: DeviceKeyCertificate
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize

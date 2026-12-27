@@ -5,22 +5,26 @@ import Testing
 
 /// Start/stop bookkeeping of the nodes, with the native layers replaced by
 /// fakes that make the racy windows wide.
-@Suite("Overlay node lifecycle")
+@Suite("Overlay node lifecycle", .timeLimit(.minutes(2)))
 struct NodeLifecycleTests {
+    private static func eventually(_ condition: () async -> Bool) async throws {
+        while !(await condition()) { try await Task.sleep(for: .milliseconds(5)) }
+    }
+
     // MARK: Tailscale
 
     @Test func restartingAfterStopNeverRunsTwoServersOnOneStateDirectory() async throws {
         let native = FakeTailscaleNative(createDelay: .milliseconds(50), closeDelay: .milliseconds(300))
         let node = TailscaleNode(configuration: Self.tailscaleConfiguration, native: native)
 
-        try await node.start(timeout: .seconds(5))
+        try await node.start(timeout: .seconds(60))
         #expect(native.openCount == 1)
 
         // A start re-entering while stop's close is still running must wait
         // for that close before it creates a new server.
         async let stopped: Void = node.stop()
-        try await Task.sleep(for: .milliseconds(20))
-        try await node.start(timeout: .seconds(5))
+        try await Self.eventually { native.closesBegun == 1 }
+        try await node.start(timeout: .seconds(60))
         await stopped
 
         #expect(native.maximumOpen == 1)
@@ -36,8 +40,8 @@ struct NodeLifecycleTests {
         let native = FakeTailscaleNative(createDelay: .milliseconds(200), closeDelay: .milliseconds(10))
         let node = TailscaleNode(configuration: Self.tailscaleConfiguration, native: native)
 
-        let starting = Task { try await node.start(timeout: .seconds(5)) }
-        try await Task.sleep(for: .milliseconds(50))
+        let starting = Task { try await node.start(timeout: .seconds(60)) }
+        try await Self.eventually { native.createsBegun == 1 }
         await node.stop()
 
         await #expect(throws: OverlayError.cancelled) { try await starting.value }
@@ -46,7 +50,7 @@ struct NodeLifecycleTests {
         #expect(await node.status() == .stopped)
 
         // The node starts cleanly afterwards.
-        try await node.start(timeout: .seconds(5))
+        try await node.start(timeout: .seconds(60))
         #expect(native.openCount == 1)
         #expect(native.maximumOpen == 1)
         await node.stop()
@@ -55,22 +59,21 @@ struct NodeLifecycleTests {
     @Test func cancellingAStartClosesTheServerItWasStarting() async throws {
         let native = FakeTailscaleNative(createDelay: .milliseconds(10), closeDelay: .milliseconds(100))
         native.stuck = true
+        native.holdCloses()
         let node = TailscaleNode(configuration: Self.tailscaleConfiguration, native: native)
 
-        let starting = Task { try await node.start(timeout: .seconds(30)) }
-        try await Task.sleep(for: .milliseconds(150))
-        #expect(native.openCount == 1)
-        let cancelled = ContinuousClock.now
+        let starting = Task { try await node.start(timeout: .seconds(300)) }
+        try await Self.eventually { native.openCount == 1 }
         starting.cancel()
         await #expect(throws: OverlayError.cancelled) { try await starting.value }
-        // Returns at once, not at the 30 s deadline nor after the close.
-        #expect(ContinuousClock.now - cancelled < .seconds(1))
+        #expect(native.closeCount == 0)
+        native.releaseCloses()
         #expect(await node.status() == .stopped)
 
         // The close went through the lifecycle queue; a new start creates
         // its server only after it, never two at once.
         native.stuck = false
-        try await node.start(timeout: .seconds(5))
+        try await node.start(timeout: .seconds(60))
         #expect(native.closeCount == 1)
         #expect(native.openCount == 1)
         #expect(native.maximumOpen == 1)
@@ -82,9 +85,9 @@ struct NodeLifecycleTests {
         native.stuck = true
         let node = TailscaleNode(configuration: Self.tailscaleConfiguration, native: native)
 
-        let first = Task { try await node.start(timeout: .seconds(30)) }
-        let second = Task { try await node.start(timeout: .seconds(30)) }
-        try await Task.sleep(for: .milliseconds(100))
+        let first = Task { try await node.start(timeout: .seconds(300)) }
+        let second = Task { try await node.start(timeout: .seconds(300)) }
+        try await Self.eventually { await node.startWaiters == 2 }
         first.cancel()
         await #expect(throws: OverlayError.cancelled) { try await first.value }
         #expect(native.closeCount == 0)
@@ -98,11 +101,11 @@ struct NodeLifecycleTests {
     @Test func cancellingAStartOfAnOnlineServerLeavesItRunning() async throws {
         let native = FakeTailscaleNative(createDelay: .milliseconds(10), closeDelay: .milliseconds(10))
         let node = TailscaleNode(configuration: Self.tailscaleConfiguration, native: native)
-        try await node.start(timeout: .seconds(5))
+        try await node.start(timeout: .seconds(60))
 
         native.stuck = true
-        let again = Task { try await node.start(timeout: .seconds(30)) }
-        try await Task.sleep(for: .milliseconds(100))
+        let again = Task { try await node.start(timeout: .seconds(300)) }
+        try await Self.eventually { await node.startWaiters == 1 }
         again.cancel()
         await #expect(throws: OverlayError.cancelled) { try await again.value }
         // Streams may already ride this server.
@@ -116,10 +119,10 @@ struct NodeLifecycleTests {
         let node = TailscaleNode(configuration: Self.tailscaleConfiguration, native: native)
         #expect(await node.details() == OverlayNodeDetails())
 
-        try await node.start(timeout: .seconds(5))
+        try await node.start(timeout: .seconds(60))
         #expect(await node.details().nodeID == "nFake")
 
-        try await node.logout(timeout: .seconds(5))
+        try await node.logout(timeout: .seconds(60))
         #expect(native.logoutCount == 1)
         // The logout's own server never overlapped the node's.
         #expect(native.maximumOpen == 1)
@@ -169,15 +172,15 @@ struct NodeLifecycleTests {
             identityGenerated: { _ in },
             runtime: runtime)
 
-        let starting = Task { try await node.start(timeout: .seconds(5)) }
-        try await Task.sleep(for: .milliseconds(100))
+        let starting = Task { try await node.start(timeout: .seconds(60)) }
+        try await Self.eventually { await runtime.references(0x8056_c2e2_1c00_0001) == 1 }
         await node.stop()
 
         await #expect(throws: OverlayError.cancelled) { try await starting.value }
         #expect(await runtime.references(0x8056_c2e2_1c00_0001) == 0)
         #expect(await node.status() == .stopped)
 
-        try await node.start(timeout: .seconds(5))
+        try await node.start(timeout: .seconds(60))
         #expect(await runtime.references(0x8056_c2e2_1c00_0001) == 1)
         await node.stop()
         #expect(await runtime.references(0x8056_c2e2_1c00_0001) == 0)
@@ -190,18 +193,16 @@ struct NodeLifecycleTests {
             identityGenerated: { _ in },
             runtime: runtime)
 
-        let starting = Task { try await node.start(timeout: .seconds(30)) }
-        try await Task.sleep(for: .milliseconds(100))
-        let cancelled = ContinuousClock.now
+        let starting = Task { try await node.start(timeout: .seconds(300)) }
+        try await Self.eventually { await runtime.references(42) == 1 }
         starting.cancel()
         await #expect(throws: OverlayError.cancelled) { try await starting.value }
-        #expect(ContinuousClock.now - cancelled < .seconds(1))
         // Still joined: an address or an approval that comes later applies
         // without joining again.
         #expect(await runtime.references(42) == 1)
 
         await runtime.setReady(true)
-        try await node.start(timeout: .seconds(5))
+        try await node.start(timeout: .seconds(60))
         #expect(await runtime.references(42) == 1)
         await node.stop()
         #expect(await runtime.references(42) == 0)
@@ -215,8 +216,8 @@ struct NodeLifecycleTests {
             identityGenerated: { reported.record($0.count) },
             runtime: runtime)
 
-        async let first: Void = node.start(timeout: .seconds(5))
-        async let second: Void = node.start(timeout: .seconds(5))
+        async let first: Void = node.start(timeout: .seconds(60))
+        async let second: Void = node.start(timeout: .seconds(60))
         _ = try await (first, second)
 
         #expect(await runtime.references(42) == 1)
@@ -233,14 +234,14 @@ struct NodeLifecycleTests {
             identityGenerated: { _ in },
             runtime: runtime)
 
-        try await node.start(timeout: .seconds(5))
+        try await node.start(timeout: .seconds(60))
         #expect(await runtime.moonReferences(moon) == 1)
-        try await node.start(timeout: .seconds(5))
+        try await node.start(timeout: .seconds(60))
         #expect(await runtime.moonReferences(moon) == 1)
         await node.stop()
         #expect(await runtime.moonReferences(moon) == 0)
 
-        try await node.start(timeout: .seconds(5))
+        try await node.start(timeout: .seconds(60))
         try await node.logout(timeout: .seconds(1))
         #expect(await runtime.moonReferences(moon) == 0)
         #expect(await runtime.references(42) == 0)
@@ -255,7 +256,7 @@ struct NodeLifecycleTests {
             runtime: runtime)
         #expect(await node.details() == OverlayNodeDetails(nodeID: "89e92ceee5"))
 
-        try await node.start(timeout: .seconds(5))
+        try await node.start(timeout: .seconds(60))
         let joined = await node.details()
         #expect(joined.nodeID == "abcdef0123")
         #expect(joined.addresses == ["10.147.17.2"])
@@ -279,19 +280,19 @@ struct NodeLifecycleTests {
 
     @Test func waitingForATaskHonorsTheDeadlineAndLeavesItRunning() async throws {
         let finished = Recorder()
+        let gate = AsyncStream<Void>.makeStream()
         let slow = Task<Int, Never> {
-            try? await Task.sleep(for: .seconds(1))
+            for await _ in gate.stream {}
             finished.record(5)
             return 5
         }
-        let started = ContinuousClock.now
         await #expect(throws: OverlayError.timedOut) {
             _ = try await BlockingCall.wait(for: slow, timeout: .milliseconds(50))
         }
-        // Well before the task's own second, even on a loaded runner.
-        #expect(ContinuousClock.now - started < .milliseconds(800))
+        #expect(finished.values.isEmpty)
+        gate.continuation.finish()
         #expect(await finished.waitForValue() == 5)
-        #expect(try await BlockingCall.wait(for: slow, timeout: .seconds(1)) == 5)
+        #expect(try await BlockingCall.wait(for: slow, timeout: .seconds(30)) == 5)
     }
 
     @Test func stateDirectoryIsTightenedEvenWhenItExists() throws {
@@ -323,6 +324,9 @@ private final class FakeTailscaleNative: TailscaleNative, @unchecked Sendable {
     private var next: Int32 = 1
     private var maximum = 0
     private var closes = 0
+    private var beganCreates = 0
+    private var beganCloses = 0
+    private var closeGate: DispatchSemaphore?
     private let createDelay: Duration
     private let closeDelay: Duration
 
@@ -334,18 +338,21 @@ private final class FakeTailscaleNative: TailscaleNative, @unchecked Sendable {
     private var logouts = 0
     private var shouldFailLogout = false
 
-    var openCount: Int { locked { open.count } }
-    var maximumOpen: Int { locked { maximum } }
-    var closeCount: Int { locked { closes } }
-    var logoutCount: Int { locked { logouts } }
+    var openCount: Int { lock.withLock { open.count } }
+    var maximumOpen: Int { lock.withLock { maximum } }
+    var closeCount: Int { lock.withLock { closes } }
+    var createsBegun: Int { lock.withLock { beganCreates } }
+    var closesBegun: Int { lock.withLock { beganCloses } }
+    var logoutCount: Int { lock.withLock { logouts } }
     var failLogout: Bool {
-        get { locked { shouldFailLogout } }
-        set { locked { shouldFailLogout = newValue } }
+        get { lock.withLock { shouldFailLogout } }
+        set { lock.withLock { shouldFailLogout = newValue } }
     }
 
     func createAndStart(_ configuration: TailscaleConfiguration) -> Result<Int32, OverlayError> {
+        lock.withLock { beganCreates += 1 }
         usleep(UInt32(createDelay.milliseconds * 1000))
-        return .success(locked {
+        return .success(lock.withLock {
             let handle = next
             next += 1
             open.insert(handle)
@@ -355,22 +362,39 @@ private final class FakeTailscaleNative: TailscaleNative, @unchecked Sendable {
     }
 
     func close(_ handle: Int32) {
+        let gate = lock.withLock {
+            beganCloses += 1
+            return closeGate
+        }
+        gate?.wait()
         usleep(UInt32(closeDelay.milliseconds * 1000))
-        locked {
+        lock.withLock {
             if open.remove(handle) != nil { closes += 1 }
         }
+    }
+
+    func holdCloses() {
+        lock.withLock { closeGate = DispatchSemaphore(value: 0) }
+    }
+
+    func releaseCloses() {
+        let gate = lock.withLock {
+            defer { closeGate = nil }
+            return closeGate
+        }
+        gate?.signal()
     }
 
     /// While set, the server never comes online (no coordination server).
     private var isStuck = false
     var stuck: Bool {
-        get { locked { isStuck } }
-        set { locked { isStuck = newValue } }
+        get { lock.withLock { isStuck } }
+        set { lock.withLock { isStuck = newValue } }
     }
 
-    func status(_ handle: Int32) -> TailscaleStatus? {
+    func status(_ handle: Int32, includePeers: Bool) -> TailscaleStatus? {
         TailscaleStatus(
-            backendState: stuck ? .starting : .running, authURL: nil, addresses: ["100.64.0.1"], health: [],
+            backendState: stuck ? .starting : .running, authURL: nil, addresses: ["100.64.0.1"],
             details: OverlayNodeDetails(nodeID: "nFake", addresses: ["100.64.0.1"], peers: []))
     }
 
@@ -379,21 +403,15 @@ private final class FakeTailscaleNative: TailscaleNative, @unchecked Sendable {
         guard case .success(let handle) = createAndStart(configuration) else { return .failure(.startFailed("fake")) }
         close(handle)
         // `close` counted the logout's server; only the node's own count.
-        return locked {
+        return lock.withLock {
             closes -= 1
             logouts += 1
             return shouldFailLogout ? .failure(.startFailed("offline")) : .success(())
         }
     }
 
-    func dial(_ handle: Int32, address: String) -> Result<Int32, OverlayError> {
+    func dial(_ handle: Int32, address: String, timeoutMilliseconds: UInt32) -> Result<Int32, OverlayError> {
         .failure(.dialFailed("fake"))
-    }
-
-    private func locked<T>(_ body: () -> T) -> T {
-        lock.lock()
-        defer { lock.unlock() }
-        return body()
     }
 }
 
@@ -402,7 +420,6 @@ private actor FakeZeroTierRuntime: ZeroTierNetworkRuntime {
     static let identity = Data("abcdef0123:0:fake".utf8)
     private var joined: [UInt64: Int] = [:]
     private var moons = ZeroTierMoonOrbits()
-    private var planets = ZeroTierLocalMoons()
     private let joinDelay: Duration
     /// Whether a joined network has its address; when not, waits poll.
     private var ready: Bool
@@ -424,10 +441,6 @@ private actor FakeZeroTierRuntime: ZeroTierNetworkRuntime {
         moons.references[moon, default: 0]
     }
 
-    func planetReferences() -> Int {
-        planets.references.values.reduce(0, +)
-    }
-
     func startNode(identity: Data?, deadline: OverlayDeadline) async throws -> Data {
         Self.identity
     }
@@ -435,7 +448,6 @@ private actor FakeZeroTierRuntime: ZeroTierNetworkRuntime {
     func join(_ networkID: UInt64, moons: [ZeroTierMoon], planet: ZeroTierPlanet?) async throws {
         joined[networkID, default: 0] += 1
         self.moons.retain(moons)
-        planets.retain(planet)
         try? await Task.sleep(for: joinDelay)
     }
 
@@ -455,7 +467,6 @@ private actor FakeZeroTierRuntime: ZeroTierNetworkRuntime {
         guard let count = joined[networkID] else { return }
         joined[networkID] = count > 1 ? count - 1 : nil
         self.moons.release(moons)
-        planets.release(planet)
     }
 
     func details(joinedNetwork: UInt64?) async -> OverlayNodeDetails {

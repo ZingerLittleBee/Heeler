@@ -72,12 +72,6 @@ struct HerdrCoreComposerSendTests {
             self.box = box
             let clock = clock
             let console = ConsoleStore(
-                makeSession: { _, subscriptions in
-                    EventsSession(
-                        subscriptions: subscriptions,
-                        connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                        keepalive: nil)
-                },
                 makeCoreSession: { _ in
                     let session = HerdrCoreHostSession(
                         connect: {
@@ -153,13 +147,13 @@ struct HerdrCoreComposerSendTests {
 
         /// Starts a Send and returns once its paste has reached the core.
         func sendPastingHello(
-            on attached: (channel: UInt32, socket: FakeCoreSocket), writtenBefore: Int = 0
+            on attached: (channel: UInt32, socket: FakeCoreSocket)
         ) async -> Task<AgentComposerStore.SendResult, Never> {
             composer.replaceDraft(with: "hello")
             let composer = composer
             let policy = policy
             let sending = Task { await composer.send(policy: policy) }
-            await attached.socket.waitForData(channel: attached.channel, count: writtenBefore + 1)
+            await attached.socket.waitForData(channel: attached.channel, count: 1)
             return sending
         }
 
@@ -169,8 +163,8 @@ struct HerdrCoreComposerSendTests {
             clock.advance(HerdrCoreComposerSend.sampleDelay)
         }
 
-        func deliverForeground(_ data: JSONValue, sequence: Int = 101) async throws {
-            try await deliverEvent("foreground", data: data, sequence: sequence)
+        func deliverForeground(_ data: JSONValue) async throws {
+            try await deliverEvent("foreground", data: data)
         }
 
         /// Events apply in order, so a status showing means those before it applied.
@@ -346,7 +340,6 @@ struct HerdrCoreComposerSendTests {
 
     // MARK: What stops a submit
 
-    /// A different pid, the same program.
     @Test func anotherPidRunningTheSameProgramGetsNothing() async throws {
         let fixture = try await Fixture()
         let attached = try await fixture.live()
@@ -540,7 +533,6 @@ struct HerdrCoreComposerSendTests {
         await fixture.finish()
     }
 
-    /// Just inside the limit still submits.
     @Test func anAnswerJustInsideTheLimitSubmits() async throws {
         let fixture = try await Fixture()
         let attached = try await fixture.live()

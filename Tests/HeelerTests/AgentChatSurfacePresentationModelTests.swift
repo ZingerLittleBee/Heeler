@@ -102,7 +102,7 @@ struct AgentChatSurfacePresentationModelTests {
             )
         }
 
-        while model.switchQuestion == nil {
+        while model.switchQuestion == nil, !Task.isCancelled {
             await Task.yield()
         }
         #expect(model.isPresentingModal(certRenewalPendingManualPaste: false))
@@ -252,7 +252,7 @@ struct AgentChatSurfacePresentationModelTests {
                 pollInterval: .milliseconds(10)
             )
         }
-        while model.switchQuestion == nil {
+        while model.switchQuestion == nil, !Task.isCancelled {
             await Task.yield()
         }
 

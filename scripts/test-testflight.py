@@ -396,7 +396,7 @@ sys.exit(9)
         code, output = self.ci("ci-upload", absent, IPA=str(ipa))
         self.assertNotEqual(code, 0)
         self.assertIn("observe", output)
-        valid = Inventory(AppleBuild("apple-38", "0.2.0", 38, "VALID"), 38, False)
+        valid = Inventory(AppleBuild("apple-38", "VALID"), 38, False)
         self.assertEqual(self.ci("ci-observe", valid)[0], 0)
         self.assertEqual(self.record()[1]["apple_build_id"], "apple-38")
         self.assertEqual(self.record()[1]["state"], "valid")
@@ -862,7 +862,7 @@ os.execv({git!r}, [{git!r}, *sys.argv[1:]])
         self.assertEqual(self.ci("ci-init", Inventory(None, 37, False))[0], 0)
         for inventory, message in ((Inventory(None, 73, False), "counter"),
                                    (Inventory(None, 37, True), "closed"),
-                                   (Inventory(AppleBuild("unproven", "0.2.0", 38, "VALID"), 38, False), "checkpoint")):
+                                   (Inventory(AppleBuild("unproven", "VALID"), 38, False), "checkpoint")):
             with self.subTest(message=message):
                 code, output = self.ci("ci-plan", inventory)
                 self.assertNotEqual(code, 0)
@@ -945,7 +945,7 @@ os.execv({git!r}, [{git!r}, *sys.argv[1:]])
         self.assertEqual(self.ci("ci-init", absent)[0], 0)
         _, ipa = self.signed_fixture()
         self.ci("ci-upload", absent, IPA=str(ipa), ASC_API_KEY_ID="key", ASC_API_ISSUER_ID="issuer")
-        valid = Inventory(AppleBuild("apple-38", "0.2.0", 38, "VALID"), 38, False)
+        valid = Inventory(AppleBuild("apple-38", "VALID"), 38, False)
         self.assertEqual(self.ci("ci-observe", valid)[0], 0)
         self.assertEqual(self.ci("ci-publish", valid)[0], 0)
         # Saving the release on github.com promotes it and rewrites its body
@@ -1090,7 +1090,7 @@ class AppleInventory(unittest.TestCase):
             with patch.dict(os.environ, ASC_API_KEY_ID="test-key", ASC_API_ISSUER_ID="test-issuer", ASC_API_KEY_P8=key.read_text()), \
                  patch("app_store_connect.urlopen", side_effect=respond):
                 inventory = AppStoreConnect().inventory("dev.bybee.heeler", "0.2.0", 38)
-            self.assertEqual(inventory, Inventory(AppleBuild("target", "0.2.0", 38, "VALID"), 77, True))
+            self.assertEqual(inventory, Inventory(AppleBuild("target", "VALID"), 77, True))
             token = requests[0].get_header("Authorization").removeprefix("Bearer ")
             header, claims, signature = token.split(".")
             self.assertEqual(json.loads(base64.urlsafe_b64decode(header + "=="))["alg"], "ES256")

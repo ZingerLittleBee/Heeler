@@ -46,25 +46,7 @@ package final class BlockedCardStore {
         /// comes back while the read goes on.
         package var firstUnknownRead: Duration = .seconds(5)
 
-        package init(
-            watchInterval: Duration = .seconds(1),
-            pollInterval: Duration = .milliseconds(150),
-            expectationWindow: Duration = .milliseconds(1_500),
-            confirmationWindow: Duration = .seconds(3),
-            grace: Duration = .milliseconds(150),
-            approvalArm: Duration = .milliseconds(650),
-            unreadableAfter: Duration = .seconds(2),
-            firstUnknownRead: Duration = .seconds(5)
-        ) {
-            self.watchInterval = watchInterval
-            self.pollInterval = pollInterval
-            self.expectationWindow = expectationWindow
-            self.confirmationWindow = confirmationWindow
-            self.grace = grace
-            self.approvalArm = approvalArm
-            self.unreadableAfter = unreadableAfter
-            self.firstUnknownRead = firstUnknownRead
-        }
+        package init() {}
     }
 
     package enum Content: Equatable {
@@ -156,10 +138,6 @@ package final class BlockedCardStore {
         return keptDraft.draft
     }
 
-    package func keepFormDraft(_ draft: QuestionFormDraft) {
-        keptDraft = (dialogGeneration, draft)
-    }
-
     package func keepFormDraft(_ draft: QuestionFormDraft, on card: BlockedCard) {
         keptDraft = (dialogGeneration, draft)
         for index in draft.form.questions.indices {
@@ -234,7 +212,7 @@ package final class BlockedCardStore {
     }
 
     @ObservationIgnored private let io: BlockedScreenIO
-    @ObservationIgnored private let timing: Timing
+    @ObservationIgnored private let timing = Timing()
     @ObservationIgnored private let clock: BlockedCardClock
     private var activity: ChatAgentActivity = .unknown
     /// An answer that hands the turn back (a decline or Esc) took its dialog
@@ -310,10 +288,9 @@ package final class BlockedCardStore {
     /// the card can't read: Blocked starting, or an answer taking effect.
     @ObservationIgnored private var quietSince: ContinuousClock.Instant?
 
-    package init(program: ChatProgram, io: BlockedScreenIO, timing: Timing = Timing(), clock: BlockedCardClock = .live) {
+    package init(program: ChatProgram, io: BlockedScreenIO, clock: BlockedCardClock = .live) {
         self.program = program
         self.io = io
-        self.timing = timing
         self.clock = clock
     }
 
@@ -484,6 +461,10 @@ package final class BlockedCardStore {
         program == .claude && activity == .idle && pendingRequests.contains { $0.toolName == "AskUserQuestion" }
     }
 
+    private var readsWorkingQuestion: Bool {
+        program == .claude && activity == .working && pendingRequests.contains { $0.toolName == "AskUserQuestion" }
+    }
+
     /// herdr 0.9.5 reports Antigravity CLI 1.5.3 idle, not Blocked, on its
     /// file edit and file creation dialogs, on a command's note field, on a
     /// question's `Your answer:` field, and on a multi-select page whose
@@ -538,7 +519,7 @@ package final class BlockedCardStore {
     private var readsScreen: Bool {
         if openPiQuestion != nil { return true }
         let canReadPending = activity != .unknown || (program == .devin && !io.holdsDialogsWhileUnknown)
-        return (program.pinsComposerToSession && !pendingRequests.isEmpty && canReadPending) || activity == .blocked || readsIdleQuestion || readsIdleGatedCall || readsIdleTrust || readsUnknownTrust
+        return (program.pinsComposerToSession && !pendingRequests.isEmpty && canReadPending) || activity == .blocked || readsIdleQuestion || readsWorkingQuestion || readsIdleGatedCall || readsIdleTrust || readsUnknownTrust
             || readsWorkingTrust || readsIdleOnce
     }
 
@@ -799,7 +780,7 @@ package final class BlockedCardStore {
             expectedStepFocus = page.focus.focusedOrdinal
             expectedStepText = page.focus.inputText
         }
-        await waitOutGrace(for: page)
+        await waitOutGrace(for: page.fingerprint, kind: page.kind)
         waitingWhenSent = waitingCalls(answering: page)
         if form.sendsAllKeysAtOnce {
             guard form.batchSteps(for: answers) != nil else {
@@ -1343,7 +1324,7 @@ package final class BlockedCardStore {
         let awaitingRexSessionCheck = readRexRequests != nil && isAwaitingRexSessionCheck?() == true
         let holdsAwaitingRexTrust =
             readRexRequests != nil
-            && [.agyWorkspaceTrust, .piWorkspaceTrust].contains(observation?.result.dialog?.kind)
+            && observation?.result.dialog.map { Self.answeredBeforeConversation.contains($0.kind) } == true
             && captureSessionCheck?() == nil
             && (activity != .blocked || awaitingRexSessionCheck)
         let holdsAgyStartup =
@@ -1613,16 +1594,9 @@ package final class BlockedCardStore {
     }
 
     private static func matchesPrefixOrExact(_ folded: String, phrases: [String]) -> Bool {
-        for phrase in phrases {
-            if folded == phrase
-                || folded.hasPrefix(phrase + ",")
-                || folded.hasPrefix(phrase + " ")
-                || folded.hasPrefix(phrase + ":")
-            {
-                return true
-            }
+        phrases.contains {
+            folded == $0 || folded.hasPrefix($0 + ",") || folded.hasPrefix($0 + " ") || folded.hasPrefix($0 + ":")
         }
-        return false
     }
 
     private static func matchesSingleQuestionOption(
@@ -1737,12 +1711,7 @@ package final class BlockedCardStore {
 
     private func type(_ typing: BlockedScreenIO.Typing, in form: QuestionForm) async throws {
         let program = program
-        let needsOtherInput: Bool
-        if case .paste = typing {
-            needsOtherInput = true
-        } else {
-            needsOtherInput = false
-        }
+        let needsOtherInput = if case .paste = typing { true } else { false }
         let check: @Sendable (ANSIScreen) -> Bool = { screen in
             guard let dialog = DialogObservation(screen: screen, program: program).result.dialog else {
                 return false
@@ -1850,7 +1819,9 @@ package final class BlockedCardStore {
         return old == new
     }
 
-    private static let answeredBeforeConversation: Set<BlockedDialogKind> = [.agyWorkspaceTrust, .piWorkspaceTrust]
+    private static let answeredBeforeConversation: Set<BlockedDialogKind> = [
+        .agyWorkspaceTrust, .claudeWorkspaceTrust, .piWorkspaceTrust,
+    ]
 
     private static func answersUnderRecordEnd(_ dialog: BlockedDialog) -> Bool {
         switch dialog.kind {
@@ -1880,6 +1851,13 @@ package final class BlockedCardStore {
     private func holdAnsweredRexCall() {
         guard let card = actingRexCard, let key = Self.rexKey(of: card), let session = actingSessionCheck else { return }
         answeredRexKeys[session.sessionID, default: []].insert(key)
+    }
+
+    private func releaseAnsweredClaudeStart() {
+        guard program == .claude, let card = actingRexCard, Self.rexKey(of: card) == .beforeConversation,
+            let session = actingSessionCheck
+        else { return }
+        answeredRexKeys[session.sessionID]?.remove(.beforeConversation)
     }
 
     private func typeDroid(_ typing: BlockedScreenIO.Typing, on card: BlockedCard,
@@ -1937,6 +1915,7 @@ package final class BlockedCardStore {
             releaseIfAWaitingCallStarted()
             return false
         }
+        releaseAnsweredClaudeStart()
         progress = .ready
         unconfirmedFingerprint = nil
         quietSince = clock.now()
@@ -2029,10 +2008,6 @@ package final class BlockedCardStore {
         notice = reason
     }
 
-    private func waitOutGrace(for dialog: BlockedDialog) async {
-        await waitOutGrace(for: dialog.fingerprint, kind: dialog.kind)
-    }
-
     /// Waits until the dialog has shown long enough to take a key: the
     /// grace, or an Oh My Pi approval's arm.
     private func waitOutGrace(for fingerprint: DialogFingerprint, kind: BlockedDialogKind?) async {
@@ -2072,6 +2047,7 @@ package final class BlockedCardStore {
     /// screen reads as no dialog: its start screen and lists are no prompt
     /// to answer.
     @ObservationIgnored private var expectedStepFocus: Int?
+    @ObservationIgnored private var cutScreen: ANSIScreen?
     @ObservationIgnored private var expectedStepText: String?
     @ObservationIgnored private var observedDroidTarget: DroidDialogTarget?
     @ObservationIgnored private var actingDroidCard: BlockedCard?
@@ -2086,10 +2062,11 @@ package final class BlockedCardStore {
                 screen: ANSIScreen(rows: []), result: .dialog(dialog), activity: activity,
                 resolvedToolUseIDs: resolvedToolUseIDs)
         }
-        guard let screen = try? await io.readScreen() else {
+        guard var screen = try? await io.readScreen() else {
             if program == .droid, awaitingSession { droidStartupStep = nil; droidHooksDisabled = false }
             return nil
         }
+        if program == .claude { screen = await completed(screen) }
         if program == .droid, awaitingSession {
             droidStartupStep = DroidInputBox.startupGuidance(screen.rows.map(\.trimmedText))
             if DroidInputBox.read(screen).isSendable, let target = try? await io.droidTarget?() {
@@ -2127,6 +2104,17 @@ package final class BlockedCardStore {
             return observation
         default: return observation.withoutDialog
         }
+    }
+
+    private func completed(_ screen: ANSIScreen) async -> ANSIScreen {
+        guard let readHistory = io.readHistory, ClaudeCutDialog.needsRows(above: screen) else { return screen }
+        if progress != .acting, let cutScreen, ClaudeCutDialog.showsSame(cutScreen.rows, screen.rows) {
+            return screen.with(rowsAbove: cutScreen.rowsAbove)
+        }
+        guard let history = try? await readHistory() else { return screen }
+        let completed = screen.with(rowsAbove: ClaudeCutDialog.rows(above: screen, in: history))
+        cutScreen = completed
+        return completed
     }
 
     // MARK: Presenting

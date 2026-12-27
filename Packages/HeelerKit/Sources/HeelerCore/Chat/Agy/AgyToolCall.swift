@@ -295,10 +295,7 @@ package struct AgyToolCall: Sendable {
         if let taskEnd { return Self.preview(ofTaskResult: taskEnd.result) }
         if let subagentEnd { return subagentEnd.text.flatMap(Self.preview(ofSubagentMessage:)) }
         if killedByManageTask || subagentID != nil { return nil }
-        if name == "update_steps" {
-            if let result, result.status == .error {
-                return Self.preview(of: result, kind: kind, name: name)
-            }
+        if name == "update_steps", result?.status != .error {
             let steps = checklistSteps
             return steps.isEmpty ? nil : ChatToolPreview(capping: Self.stepsPreviewText(steps))
         }

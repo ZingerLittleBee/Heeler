@@ -3,7 +3,6 @@ import Testing
 
 @testable import HeelerCore
 @testable import HeelerChatCore
-import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 
 @Suite("Agy side question follower")
@@ -58,14 +57,14 @@ struct AgySideQuestionFollowerTests {
 
         let initial = await follower.poll(
             root: Self.root, parentID: Self.parentID, parentOffset: 10,
-            files: files.hostFiles(), at: Self.baseDate, isCancellation: { _ in false })
+            files: files.hostFiles(), at: Self.baseDate)
         #expect(initial == nil)
         let firstStatuses = await files.statuses.filter { $0 == Self.parentAnnotationPath }.count
         #expect(firstStatuses == 1)
 
         _ = await follower.poll(
             root: Self.root, parentID: Self.parentID, parentOffset: 10,
-            files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(3), isCancellation: { _ in false })
+            files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(3))
         #expect(await files.statuses.filter { $0 == Self.parentAnnotationPath }.count == firstStatuses)
 
         await files.write(
@@ -75,7 +74,7 @@ struct AgySideQuestionFollowerTests {
         let appeared = try #require(
             await follower.poll(
                 root: Self.root, parentID: Self.parentID, parentOffset: 42,
-                files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(4), isCancellation: { _ in false }))
+                files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(4)))
         #expect(appeared.items.count == 1)
         #expect(appeared.items[0].id == Self.sideOneID)
         #expect(appeared.items[0].title == "Check caching behavior")
@@ -85,7 +84,7 @@ struct AgySideQuestionFollowerTests {
         let readsAfterAppear = await files.reads.filter { $0.path == Self.parentAnnotationPath }.count
         _ = await follower.poll(
             root: Self.root, parentID: Self.parentID, parentOffset: 42,
-            files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(7), isCancellation: { _ in false })
+            files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(7))
         #expect(await files.reads.filter { $0.path == Self.parentAnnotationPath }.count == readsAfterAppear)
     }
 
@@ -116,7 +115,7 @@ struct AgySideQuestionFollowerTests {
         let snap = try #require(
             await follower.poll(
                 root: Self.root, parentID: Self.parentID, parentOffset: 100,
-                files: files.hostFiles(), at: Self.baseDate, isCancellation: { _ in false }))
+                files: files.hostFiles(), at: Self.baseDate))
         #expect(snap.items.map(\.id) == [Self.sideOneID, Self.sideTwoID])
         #expect(snap.items[0].title == "Auth check")
         #expect(snap.items[0].status == .idle)
@@ -134,7 +133,7 @@ struct AgySideQuestionFollowerTests {
         let refreshed = try #require(
             await follower.poll(
                 root: Self.root, parentID: Self.parentID, parentOffset: 100,
-                files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(3), isCancellation: { _ in false }))
+                files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(3)))
         #expect(refreshed.items[0].previewText == "Updated compact reply.")
 
         await files.write(
@@ -147,7 +146,7 @@ struct AgySideQuestionFollowerTests {
         let afterDismiss = try #require(
             await follower.poll(
                 root: Self.root, parentID: Self.parentID, parentOffset: 100,
-                files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(6), isCancellation: { _ in false }))
+                files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(6)))
         #expect(afterDismiss.items.map(\.id) == [Self.sideTwoID])
         #expect(afterDismiss.items[0].title == "SQL plan")
 
@@ -156,7 +155,7 @@ struct AgySideQuestionFollowerTests {
             at: Self.parentAnnotationPath)
         let empty = await follower.poll(
             root: Self.root, parentID: Self.parentID, parentOffset: 100,
-            files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(9), isCancellation: { _ in false })
+            files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(9))
         #expect(empty == nil)
     }
 
@@ -175,7 +174,7 @@ struct AgySideQuestionFollowerTests {
         let ended = try #require(
             await follower.poll(
                 root: Self.root, parentID: Self.parentID, parentOffset: 10,
-                files: files.hostFiles(), at: Self.baseDate, isCancellation: { _ in false }))
+                files: files.hostFiles(), at: Self.baseDate))
         #expect(ended.items[0].status == .idle)
         #expect(!ended.holdsActivePace)
         #expect(ended.items[0].question == "Explain retry")
@@ -194,7 +193,7 @@ struct AgySideQuestionFollowerTests {
         let stillEnded = try #require(
             await follower.poll(
                 root: Self.root, parentID: Self.parentID, parentOffset: 10,
-                files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(3), isCancellation: { _ in false }))
+                files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(3)))
         #expect(stillEnded.items[0].status == .idle)
         #expect(!stillEnded.holdsActivePace)
 
@@ -202,7 +201,7 @@ struct AgySideQuestionFollowerTests {
         let running = try #require(
             await follower.poll(
                 root: Self.root, parentID: Self.parentID, parentOffset: 10,
-                files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(6), isCancellation: { _ in false }))
+                files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(6)))
         #expect(running.items[0].status == .working)
         #expect(running.items[0].question == "Explain retry")
         #expect(running.items[0].answer == nil)
@@ -213,7 +212,7 @@ struct AgySideQuestionFollowerTests {
         let failed = try #require(
             await follower.poll(
                 root: Self.root, parentID: Self.parentID, parentOffset: 10,
-                files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(9), isCancellation: { _ in false }))
+                files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(9)))
         #expect(failed.items[0].status == .idle)
         #expect(!failed.holdsActivePace)
         #expect(failed.items[0].previewText == "quota exceeded")
@@ -226,7 +225,7 @@ struct AgySideQuestionFollowerTests {
         let failedContent = try #require(
             await follower.poll(
                 root: Self.root, parentID: Self.parentID, parentOffset: 10,
-                files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(12), isCancellation: { _ in false }))
+                files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(12)))
         #expect(failedContent.items[0].status == .idle)
         #expect(failedContent.items[0].previewText == "Partial reply")
     }
@@ -248,7 +247,7 @@ struct AgySideQuestionFollowerTests {
         let snapshot = try #require(
             await follower.poll(
                 root: Self.root, parentID: Self.parentID, parentOffset: 10,
-                files: files.hostFiles(), at: Self.baseDate, isCancellation: { _ in false }))
+                files: files.hostFiles(), at: Self.baseDate))
         #expect(snapshot.items[0].status == .idle)
         #expect(snapshot.items[0].answer == nil)
         #expect(snapshot.items[0].failure == "Quota exceeded.")
@@ -269,7 +268,7 @@ struct AgySideQuestionFollowerTests {
         let failed = try #require(
             await follower.poll(
                 root: Self.root, parentID: Self.parentID, parentOffset: 10,
-                files: files.hostFiles(), at: Self.baseDate, isCancellation: { _ in false }))
+                files: files.hostFiles(), at: Self.baseDate))
         #expect(failed.items[0].answer == nil)
         #expect(failed.items[0].failure == "Quota exceeded.")
 
@@ -282,7 +281,7 @@ struct AgySideQuestionFollowerTests {
         let recovered = try #require(
             await follower.poll(
                 root: Self.root, parentID: Self.parentID, parentOffset: 10,
-                files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(3), isCancellation: { _ in false }))
+                files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(3)))
         #expect(recovered.items[0].status == .idle)
         #expect(recovered.items[0].failure == nil)
     }
@@ -339,7 +338,7 @@ struct AgySideQuestionFollowerTests {
         let initial = try #require(
             await follower.poll(
                 root: Self.root, parentID: Self.parentID, parentOffset: 10,
-                files: files.hostFiles(), at: Self.baseDate, isCancellation: { _ in false }))
+                files: files.hostFiles(), at: Self.baseDate))
         #expect(initial.items[0].title == "Full question")
         #expect(initial.items[0].previewText == "Full answer")
         #expect(initial.items[0].status == .idle)
@@ -350,7 +349,7 @@ struct AgySideQuestionFollowerTests {
         let withPartial = try #require(
             await follower.poll(
                 root: Self.root, parentID: Self.parentID, parentOffset: 10,
-                files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(3), isCancellation: { _ in false }))
+                files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(3)))
         #expect(withPartial.items[0].title == "Full question")
         #expect(withPartial.items[0].previewText == "Full answer")
         #expect(withPartial.items[0].status == .idle)
@@ -364,7 +363,7 @@ struct AgySideQuestionFollowerTests {
         let switched = try #require(
             await follower.poll(
                 root: Self.root, parentID: Self.parentID, parentOffset: 10,
-                files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(6), isCancellation: { _ in false }))
+                files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(6)))
         #expect(switched.items[0].title == "Compact question")
         #expect(switched.items[0].previewText == "Compact answer")
         #expect(switched.items[0].status == .idle)
@@ -386,28 +385,28 @@ struct AgySideQuestionFollowerTests {
         let poll1 = try #require(
             await follower.poll(
                 root: Self.root, parentID: Self.parentID, parentOffset: 10,
-                files: files.hostFiles(), at: Self.baseDate, isCancellation: { _ in false }))
+                files: files.hostFiles(), at: Self.baseDate))
         #expect(poll1.items[0].status == .working)
         #expect(poll1.items[1].status == .working)
 
         let poll2 = try #require(
             await follower.poll(
                 root: Self.root, parentID: Self.parentID, parentOffset: 10,
-                files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(3), isCancellation: { _ in false }))
+                files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(3)))
         #expect(poll2.items[0].status == .working)
         #expect(poll2.items[1].status == .working)
 
         let poll3 = try #require(
             await follower.poll(
                 root: Self.root, parentID: Self.parentID, parentOffset: 10,
-                files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(6), isCancellation: { _ in false }))
+                files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(6)))
         #expect(poll3.items[0].status == .idle)
         #expect(poll3.items[1].status == .working)
 
         let poll4 = try #require(
             await follower.poll(
                 root: Self.root, parentID: Self.parentID, parentOffset: 10,
-                files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(9), isCancellation: { _ in false }))
+                files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(9)))
         #expect(poll4.items[0].status == .idle)
         #expect(poll4.items[1].status == .idle)
         #expect(!poll4.holdsActivePace)
@@ -416,7 +415,7 @@ struct AgySideQuestionFollowerTests {
         let resumed = try #require(
             await follower.poll(
                 root: Self.root, parentID: Self.parentID, parentOffset: 10,
-                files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(12), isCancellation: { _ in false }))
+                files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(12)))
         #expect(resumed.items[0].status == .working)
         #expect(resumed.holdsActivePace)
     }
@@ -451,18 +450,16 @@ struct AgySideQuestionFollowerTests {
         let initial = try #require(
             await follower.poll(
                 root: Self.root, parentID: Self.parentID, parentOffset: 10,
-                files: files.hostFiles(), at: stepTwoTime, isCancellation: { _ in false }))
+                files: files.hostFiles(), at: stepTwoTime))
         #expect(initial.items[0].status == .working)
         #expect(initial.items[1].status == .working)
-        #expect(initial.activeCount == 2)
         #expect(initial.holdsActivePace)
 
         let atBoundary = try #require(
             await follower.poll(
                 root: Self.root, parentID: Self.parentID, parentOffset: 10,
                 files: files.hostFiles(),
-                at: stepOneTime.addingTimeInterval(AgySideQuestionFollower.stuckInterval),
-                isCancellation: { _ in false }))
+                at: stepOneTime.addingTimeInterval(AgySideQuestionFollower.stuckInterval)))
         #expect(atBoundary.items[0].status == .working)
         #expect(atBoundary.items[1].status == .working)
         #expect(atBoundary.holdsActivePace)
@@ -471,21 +468,18 @@ struct AgySideQuestionFollowerTests {
             await follower.poll(
                 root: Self.root, parentID: Self.parentID, parentOffset: 10,
                 files: files.hostFiles(),
-                at: stepOneTime.addingTimeInterval(AgySideQuestionFollower.stuckInterval + 0.5),
-                isCancellation: { _ in false }))
+                at: stepOneTime.addingTimeInterval(AgySideQuestionFollower.stuckInterval + 0.5)))
         #expect(onePastFirst.items[0].status == .idle)
         #expect(onePastFirst.items[1].status == .working)
-        #expect(onePastFirst.activeCount == 1)
         #expect(onePastFirst.holdsActivePace)
 
         let twoHoursLater = stepTwoTime.addingTimeInterval(2 * 60 * 60)
         let abandoned = try #require(
             await follower.poll(
                 root: Self.root, parentID: Self.parentID, parentOffset: 10,
-                files: files.hostFiles(), at: twoHoursLater, isCancellation: { _ in false }))
+                files: files.hostFiles(), at: twoHoursLater))
         #expect(abandoned.items[0].status == .idle)
         #expect(abandoned.items[1].status == .idle)
-        #expect(abandoned.activeCount == 0)
         #expect(!abandoned.holdsActivePace)
 
         let resumedStep = #"{"step_index":2,"source":"SYSTEM","type":"GENERIC","status":"DONE","created_at":"2026-12-16T12:00:05Z","content":"Command exited with code 0.\n\nCommand output:\ndone"}"#
@@ -494,10 +488,9 @@ struct AgySideQuestionFollowerTests {
         let resumed = try #require(
             await follower.poll(
                 root: Self.root, parentID: Self.parentID, parentOffset: 10,
-                files: files.hostFiles(), at: resumedAt, isCancellation: { _ in false }))
+                files: files.hostFiles(), at: resumedAt))
         #expect(resumed.items[0].status == .working)
         #expect(resumed.items[1].status == .idle)
-        #expect(resumed.activeCount == 1)
         #expect(resumed.holdsActivePace)
     }
 }

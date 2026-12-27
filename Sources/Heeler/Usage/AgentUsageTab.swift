@@ -18,6 +18,7 @@ struct AgentUsageTabView: View {
                 entries: entries,
                 scopeHostID: $scopeHostID,
                 metric: $metric,
+                showsLimits: .constant(false),
                 limitsRequested: $limitsRequested,
                 usesInlineHeader: true,
                 onAddHost: onAddHost)

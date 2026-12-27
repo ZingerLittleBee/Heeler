@@ -29,22 +29,6 @@ package enum ResumableProgram: String, CaseIterable, Hashable, Sendable {
         }
     }
 
-    package init?(_ kind: SupportedAgentKind) {
-        switch kind {
-        case .claude: self = .claude
-        case .codex: self = .codex
-        case .antigravity: self = .agy
-        case .pi: self = .pi
-        case .omp: self = .omp
-        case .grok: self = .grok
-        case .opencode: self = .opencode
-        case .droid: self = .droid
-        case .devin: self = .devin
-        case .amp: self = .amp
-        default: return nil
-        }
-    }
-
     package var agentKind: SupportedAgentKind {
         switch self {
         case .claude: .claude
@@ -242,10 +226,4 @@ package struct ResumeFailure: LocalizedError, Equatable {
     package let message: String
 
     package var errorDescription: String? { message }
-
-    package init(
-        message: String
-    ) {
-        self.message = message
-    }
 }

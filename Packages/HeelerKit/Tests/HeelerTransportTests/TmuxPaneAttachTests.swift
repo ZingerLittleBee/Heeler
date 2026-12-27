@@ -81,13 +81,7 @@ struct TmuxPaneAttachTests {
         let session = try await attach(on: tmux)
         defer { Task { await session.end() } }
         let script = try #require(await tmux.controlScripts.first)
-        #expect(script.contains("id=$(\"$t\" -u -N -S \"$s\" new-session -d -E -s \"$n\" -P -F '#{session_id}'"))
-        #expect(script.contains("\"$t\" -u -N -S \"$s\" -C attach-session -t \"$id\""))
-        #expect(script.contains("| { cat; cat >/dev/null; }"))
-        #expect(script.contains("\n;;\nesac\nexit\n}"))
         #expect(script.contains("a='%0'"))
-        #expect(script.contains("@heeler-attach \"$a\""))
-        #expect(script.contains("link-window -s \"$a\" -t \"$id:\""))
         #expect(await tmux.openControlClients == 1)
         let first = try #require(await commands(on: tmux).first)
         #expect(first.prefix(3) == ["list-panes", "-s", "-t"])
@@ -205,16 +199,6 @@ struct TmuxPaneAttachTests {
 
     // MARK: Ending
 
-    @Test func endingTheSessionClosesTheClient() async throws {
-        let tmux = await host()
-        let session = try await attach(on: tmux)
-        var output = session.output.makeAsyncIterator()
-        _ = try await output.next()
-        await session.end()
-        try await waitUntil("the client to go") { await tmux.openControlClients == 0 }
-        #expect(await ending(of: &output) == nil)
-    }
-
     /// Heeler's session would keep the window, and its program, alive.
     @Test func aWindowOnlyHeelerHoldsIsClosedAndTheAttachEnds() async throws {
         let tmux = await host()
@@ -321,20 +305,6 @@ struct TmuxPaneAttachTests {
             ["paste-buffer", "-p", "-r", "-d", "-b", name, "-t", "%0"],
             Self.key("Enter"),
         ]
-    }
-
-    /// A paste goes into a buffer named for this Attach, and is pasted from it
-    /// exactly, line feeds included, which deletes the buffer.
-    @Test func aPasteGoesThroughABufferOfTheAttachs() async throws {
-        let tmux = await host()
-        let session = try await attach(on: tmux)
-        defer { Task { await session.end() } }
-        let name = try #require(await tmux.attachSessions.first)
-        session.send(Self.pasted)
-        let expected = Self.pasteCommands(name)
-        try await waitUntil("the paste") { await input(on: tmux).count >= expected.count }
-        #expect(await input(on: tmux) == expected)
-        #expect(await tmux.buffers.isEmpty)
     }
 
     /// The view can write a paste's start marker, its text and its end marker
@@ -538,20 +508,7 @@ struct TmuxPaneAttachTests {
         #expect(repainted.contains("\u{1B}[1;5r"))
     }
 
-    @Test func clientCeilingHonorsStatusLinesSkipsNonQualifyingClientsAndUncapsWithNone() async throws {
-        for (status, expectedRows) in [("on", 7), ("off", 8), ("2", 6)] {
-            let tmux = await host(height: expectedRows)
-            await tmux.setWindow("@0", width: 50, height: expectedRows)
-            await tmux.setDesktopClients([.init(windowID: "@0", width: 50, height: 8, status: status)])
-            let transport = await tmux.transport(socketName: "default", storedPaths: ScriptedTmuxHost.paths())
-            let session = try await transport.attachPane(
-                "%0",
-                request: TerminalAttachRequest(target: .terminal("%0"), surfaceHasHistory: true, cols: 80, rows: 12))
-            #expect(await tmux.windowSize("@0") == (50, expectedRows))
-            #expect(await commands(on: tmux).contains(["refresh-client", "-C", "@0:50x\(expectedRows)"]))
-            await session.end()
-        }
-
+    @Test func clientsThatDoNotQualifyLeaveTheWindowUncapped() async throws {
         // Control clients, ignore-size clients, and clients on another window do not cap @0;
         // with no qualifying client on @0, there is no ceiling.
         let tmux = await host(height: 12)

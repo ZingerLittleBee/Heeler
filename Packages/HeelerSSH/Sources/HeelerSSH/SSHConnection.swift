@@ -19,10 +19,7 @@ enum SSHConnectionTeardownStep: Sendable, Equatable {
 /// invalidates the driver — no operation mutex, no deadline — and only for a
 /// connection opened through a Jump Host does it also abort the forwarding
 /// transport and close the parent, so a direct connection reaches no close at
-/// all. The one close it can reach, `SessionDriver.close`, is cancellable, and
-/// its two-second budget bounds only the native calls: the deadline is computed
-/// after `acquireOperation()` returns, so the wait for the driver's operation
-/// mutex ahead of it is unbounded. The five channel `deinit`s are the expensive
+/// all. The channel `deinit`s are the expensive
 /// end — they take that same mutex and then run non-cancellably.
 ///
 /// #139 is linked for its timing evidence, not as a cause — nothing here
@@ -585,6 +582,12 @@ public final class SSHConnection: Sendable {
         _ hold: @escaping @Sendable () async -> Void
     ) async {
         await driver.holdNextChannelTeardownForTesting(hold)
+    }
+
+    func holdNextSFTPReadCloseForTesting(
+        _ hold: @escaping @Sendable () async -> Void
+    ) async {
+        await driver.holdNextSFTPReadCloseForTesting(hold)
     }
 
     func holdNextChannelCloseSentForTesting(

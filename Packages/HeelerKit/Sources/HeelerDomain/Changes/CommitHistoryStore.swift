@@ -61,8 +61,6 @@ package final class CommitHistoryStore {
         self.readPatch = readPatch
     }
 
-    package var isStarted: Bool { isActive }
-
     package func activate() {
         guard !isActive else { return }
         isActive = true

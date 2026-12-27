@@ -421,7 +421,6 @@ struct ChatStripChevron: View {
 
 private struct ChatBackgroundWorkRows: View {
     let presentation: ChatBackgroundWorkPresentation
-    /// Whether the Swarm's row stands over these.
     let isLed: Bool
     let open: (String?) -> Void
 
@@ -569,7 +568,6 @@ private struct ChatBackgroundWorkSummaryLine: View {
 
     let summary: ChatBackgroundWorkPresentation.Summary
     let role: Role
-    /// Whether the Swarm's line stands over this one.
     let isLed: Bool
     let action: () -> Void
 

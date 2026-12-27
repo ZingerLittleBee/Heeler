@@ -8,17 +8,11 @@ import HeelerDomain
 
 /// Remote terminal output is untrusted. Only ordinary web links cross from
 /// Ghostty into the system URL opener; local files and executable schemes do not.
-/// The standard keyboard asks the terminal for clipboard state synchronously.
-/// Keep that system IPC behind a seam so unit tests never depend on the
-/// Simulator pasteboard service being responsive.
-@MainActor
-struct TerminalClipboard {
-    let string: () -> String?
-    let hasStrings: () -> Bool
-
-    static let system = TerminalClipboard(
-        string: { UIPasteboard.general.string },
-        hasStrings: { UIPasteboard.general.hasStrings })
+extension HeelerTerminalView: TerminalSurfaceOpenURLDelegate {
+    func terminalDidRequestOpenURL(_ url: String, kind _: TerminalOpenURLKind) {
+        guard let url = TerminalLinkPolicy.url(for: url) else { return }
+        onOpenLink?(url)
+    }
 }
 
 /// A handle on the live terminal for chrome that sits outside it. The reference
@@ -49,21 +43,12 @@ final class TerminalKeyboardControl {
 
     var isKeyboardUp: Bool { isFirstResponder }
 
-    func toggleKeyboard() {
-        guard let terminal else { return }
-        if terminal.isFirstResponder {
-            terminal.dismissKeyboard()
-        } else {
-            terminal.requestKeyboard()
-        }
-    }
-
     func requestKeyboard() {
         terminal?.requestKeyboard()
     }
 
     func dismissKeyboard() {
-        _ = terminal?.dismissKeyboard()
+        terminal?.dismissKeyboard()
     }
 
     /// One-shot sticky modifiers for the ⌃/⌥ caps on the terminal key
@@ -100,15 +85,6 @@ final class TerminalKeyboardControl {
         }
         pendingModifiers = []
         return true
-    }
-
-    /// Control-only interrupt (Ctrl-C). Pre-armed Alt/Shift are discarded so
-    /// the advertised chord cannot become Ctrl+Alt+C.
-    func sendInterrupt() {
-        pendingModifiers = []
-        guard let terminal, terminal.sendQuickKey(.character("c"), modifiers: .control) else {
-            return
-        }
     }
 
     /// Open Terminal uses the same key encoding while retaining the Shell's
@@ -223,11 +199,6 @@ struct TerminalScreenView: UIViewRepresentable {
         let openURL = openURL
         let onKeyboardHandoffEnded = onKeyboardHandoffEnded
         let make = { Self.makeConfiguredTerminal(
-            onSizeChanged: onSizeChanged,
-            onViewportTextChanged: onViewportTextChanged,
-            onSend: onSend,
-            onScroll: onScroll,
-            onPaste: onPaste,
             theme: theme,
             fontSize: fontSize,
             fontFamily: fontFamily) }
@@ -291,29 +262,17 @@ struct TerminalScreenView: UIViewRepresentable {
     @MainActor
     static func makeConfiguredTerminal(
         onSizeChanged: ((_ cols: Int, _ rows: Int) -> Void)? = nil,
-        onViewportTextChanged: ((String) -> Void)? = nil,
-        onSend: ((Data) -> Void)? = nil,
-        onScroll: ((_ sequence: Data, _ rows: Int) -> Void)? = nil,
-        onPaste: ((_ text: String, _ bracketed: Bool) -> Void)? = nil,
         theme: TerminalTheme = .default,
         fontSize: Float = TerminalZoomSettings.defaultFontSize,
         fontFamily: String? = nil,
-        notificationCenter: NotificationCenter = .default,
-        clipboard: TerminalClipboard = .system,
-        terminalController: TerminalController? = nil
+        notificationCenter: NotificationCenter = .default
     ) -> HeelerTerminalView {
         let view = HeelerTerminalView(
             frame: .zero,
             onSizeChanged: onSizeChanged,
-            onViewportTextChanged: onViewportTextChanged,
-            onSend: onSend,
-            onScroll: onScroll,
-            onPaste: onPaste,
             theme: theme,
             fontSize: fontSize,
-            fontFamily: fontFamily,
-            clipboard: clipboard,
-            terminalController: terminalController)
+            fontFamily: fontFamily)
         view.installKeyboardSwitcher(notificationCenter: notificationCenter)
         return view
     }
@@ -736,7 +695,6 @@ private final class TerminalPointerScrollGestureRecognizer: UIPanGestureRecogniz
 final class HeelerTerminalView: UITerminalView, TerminalByteSink {
     private let callbackBridge: TerminalSessionCallbackBridge
     private let terminalController: TerminalController
-    private let clipboard: TerminalClipboard
     let terminalSession: InMemoryTerminalSession
     private(set) var appliedTheme: TerminalTheme
     private(set) var appliedFontSize: Float
@@ -770,11 +728,6 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
     /// terminal's own keyboard frame has settled.
     var onKeyboardHandoffEnded: ((UUID, TerminalKeyboardHandoffOutcome) -> Void)?
     private var activeKeyboardHandoffID: UUID?
-    /// How many times the input views have been rebuilt. Nothing else observes
-    /// the rebuild that republishes the keyboard's settled frame after a
-    /// handoff, and a lost rebuild costs the terminal a toolbar's worth of
-    /// height without a crash to show for it.
-    private(set) var inputViewRebuildCount = 0
     private static var sharedTerminalController: TerminalController?
     private static let outputBacklogHighWater = 256 * 1_024
     private static let outputBacklogLowWater = 64 * 1_024
@@ -834,21 +787,12 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
     private var keyboardHandoffReloadIsScheduled = false
     private var keyboardTransitionCycleID: UUID?
     private var keyboardTransitionFallbackTask: Task<Void, Never>?
-    /// Test seam for process-wide keyboard notification ownership. Production
-    /// reads the window-local layout guide directly.
-    var keyboardLayoutFrameProvider: ((UIWindow) -> CGRect)?
     /// How long an unsettled handoff may keep the grid frozen before the
     /// freeze force-ends anyway — a leash for production, where the settle
     /// signal can fail to arrive. The Agent's keyboard inset guards an
     /// accepted handoff for longer than this, read when the terminal
     /// accepts; see `TerminalKeyboardInset.acceptResponderHandoff`.
     nonisolated static let keyboardTransitionFallbackDelay = Duration.milliseconds(500)
-    /// Waits out ``keyboardTransitionFallbackDelay``. Tests pass a
-    /// `ManualClock` sleeper so a loaded runner cannot end a handoff out
-    /// from under them (#225), and a test that wants the leash passes it.
-    var keyboardTransitionSleep: @Sendable (Duration) async throws -> Void = {
-        try await Task.sleep(for: $0)
-    }
     private var keyboardGridReportTask: Task<Void, Never>?
     /// How long Ghostty gets to answer a settled layout before its grid is
     /// forwarded to the Host — long enough to coalesce one layout pass's
@@ -1113,23 +1057,16 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
     init(
         frame: CGRect,
         onSizeChanged: ((Int, Int) -> Void)?,
-        onViewportTextChanged: ((String) -> Void)?,
-        onSend: ((Data) -> Void)?,
-        onScroll: ((Data, Int) -> Void)?,
-        onPaste: ((String, Bool) -> Void)?,
         theme: TerminalTheme,
         fontSize: Float,
-        fontFamily: String?,
-        clipboard: TerminalClipboard,
-        terminalController: TerminalController? = nil
+        fontFamily: String?
     ) {
-        self.clipboard = clipboard
         let callbackBridge = TerminalSessionCallbackBridge(
             onSizeChanged: onSizeChanged,
-            onViewportTextChanged: onViewportTextChanged,
-            onSend: onSend,
-            onScroll: onScroll,
-            onPaste: onPaste)
+            onViewportTextChanged: nil,
+            onSend: nil,
+            onScroll: nil,
+            onPaste: nil)
         self.callbackBridge = callbackBridge
         terminalSession = InMemoryTerminalSession(
             write: { [weak callbackBridge] data in
@@ -1140,7 +1077,7 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
             },
             suppressesPixelOnlyResizes: true)
         let clampedFontSize = TerminalZoomSettings.clamped(fontSize)
-        self.terminalController = terminalController ?? Self.sharedController(
+        self.terminalController = Self.sharedController(
             theme: theme,
             fontSize: clampedFontSize,
             fontFamily: fontFamily)
@@ -1192,15 +1129,13 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         callbackBridge.onPaste = onPaste
     }
 
-    @discardableResult
-    func applyTheme(_ theme: TerminalTheme) -> Bool {
-        guard theme != appliedTheme else { return false }
+    func applyTheme(_ theme: TerminalTheme) {
+        guard theme != appliedTheme else { return }
         if terminalController.theme != theme {
-            guard terminalController.setTheme(theme) else { return false }
+            guard terminalController.setTheme(theme) else { return }
         }
         appliedTheme = theme
         updateOpaqueBackgroundColor()
-        return true
     }
 
     @discardableResult
@@ -1215,15 +1150,13 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         return true
     }
 
-    @discardableResult
-    func applyFontFamily(_ family: String?) -> Bool {
-        guard family != appliedFontFamily else { return false }
+    func applyFontFamily(_ family: String?) {
+        guard family != appliedFontFamily else { return }
         let nextConfiguration = Self.terminalConfiguration(size: appliedFontSize, family: family)
         if terminalController.terminalConfiguration != nextConfiguration {
-            guard terminalController.setTerminalConfiguration(nextConfiguration) else { return false }
+            guard terminalController.setTerminalConfiguration(nextConfiguration) else { return }
         }
         appliedFontFamily = family
-        return true
     }
 
     private func updateOpaqueBackgroundColor() {
@@ -1384,14 +1317,6 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
     /// rendered, and a message in that gap would be skipped. `refs #268`.
     var viewportRows: Int? {
         hasTerminalGridMetrics ? terminalGridSize.rows : nil
-    }
-
-    func reportViewportText() {
-        guard callbackBridge.onViewportTextChanged != nil else { return }
-        guard let text = terminalSession.readViewportText() else { return }
-        forcesNextViewportReport = false
-        lastReportedViewportText = text
-        callbackBridge.viewportTextDidChange(text)
     }
 
     func reportViewportTextSoon() {
@@ -1590,12 +1515,11 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
     /// released its keyboard a turn after its replacement had claimed it,
     /// and the keyboard dropped under the new owner and rose again. The
     /// intent is still recorded, so the surface stays down if it returns.
-    @discardableResult
-    func dismissKeyboard() -> Bool {
+    func dismissKeyboard() {
         responderGate.beginUserDrivenChange(wantsKeyboard: false)
         defer { responderGate.endUserDrivenChange() }
-        guard isFirstResponder else { return false }
-        return resignFirstResponder()
+        guard isFirstResponder else { return }
+        resignFirstResponder()
     }
 
     func setLocalInputEnabled(_ isEnabled: Bool) {
@@ -1605,7 +1529,7 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
             cancelKeyboardTransitionLayoutDeferral()
         }
         if !isEnabled, isFirstResponder {
-            _ = dismissKeyboard()
+            dismissKeyboard()
         }
     }
 
@@ -1663,7 +1587,7 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         guard !keepingKeyboard else { return }
         DispatchQueue.main.async { [self] in
             guard !isLocalInputEnabled else { return }
-            _ = dismissKeyboard()
+            dismissKeyboard()
         }
     }
 
@@ -1963,7 +1887,7 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
     }
 
     override func paste(_ sender: Any?) {
-        guard isLocalInputEnabled, !holdsUserInput, let text = clipboard.string() else { return }
+        guard isLocalInputEnabled, !holdsUserInput, let text = UIPasteboard.general.string else { return }
 
         // The keyboard's clipboard suggestion invokes this standard action
         // directly, bypassing Ghostty's text-input handler. Tell UIKit about
@@ -2044,14 +1968,9 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         if action == #selector(paste(_:)) {
-            return isLocalInputEnabled && !holdsUserInput && clipboard.hasStrings()
+            return isLocalInputEnabled && !holdsUserInput && UIPasteboard.general.hasStrings
         }
         return super.canPerformAction(action, withSender: sender)
-    }
-
-    override func reloadInputViews() {
-        inputViewRebuildCount += 1
-        super.reloadInputViews()
     }
 
     override func layoutSubviews() {
@@ -2256,9 +2175,8 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         keyboardTransitionCycleID = UUID()
         callbackBridge.beginSizeReportDeferral()
         keyboardTransitionFallbackTask?.cancel()
-        let sleep = keyboardTransitionSleep
         keyboardTransitionFallbackTask = Task { @MainActor [weak self] in
-            try? await sleep(Self.keyboardTransitionFallbackDelay)
+            try? await Task.sleep(for: Self.keyboardTransitionFallbackDelay)
             guard !Task.isCancelled else { return }
             self?.finishKeyboardTransitionLayout(handoffOutcome: .timedOut)
         }
@@ -2382,10 +2300,6 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         }
     }
 
-    var usesApplicationCursorKeys: Bool {
-        modeTracker.usesApplicationCursorKeys
-    }
-
     var usesBracketedPaste: Bool {
         modeTracker.usesBracketedPaste
     }
@@ -2404,33 +2318,10 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
                 : TerminalKeyboardTapTarget.minimumHeight)
     }
 
-    /// The grid Ghostty last measured this surface against, or `nil` before
-    /// the surface has reported one. This is the value a thawing freeze
-    /// forwards to the Host as the settled grid.
-    var measuredGrid: TerminalGridSize? {
-        guard hasTerminalGridMetrics else { return nil }
-        return TerminalGridSize(
-            columns: terminalGridSize.columns, rows: terminalGridSize.rows)
-    }
-
-    /// Where the keyboard-transition grid freeze currently stands.
-    var gridReportPhase: TerminalGridReportPhase {
-        callbackBridge.gridReportPhase
-    }
-
-    /// Observes the freeze's transitions. See ``TerminalGridReportPhase``.
-    var onGridReportPhaseChanged: ((
-        _ phase: TerminalGridReportPhase, _ forwarded: TerminalGridSize?
-    ) -> Void)? {
-        get { callbackBridge.onGridReportPhaseChanged }
-        set { callbackBridge.onGridReportPhaseChanged = newValue }
-    }
-
     /// Where Ghostty's grid currently sits inside the view, rebuilt from the
     /// metrics of the last resize.
     var gridPointMapper: TerminalGridPointMapper {
         TerminalGridPointMapper(
-            viewSize: bounds.size,
             cellSize: terminalCellSize,
             columns: terminalGridSize.columns,
             rows: terminalGridSize.rows,
@@ -2439,16 +2330,14 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
 
     /// `point` is where a trackpad or mouse pointer sits; a finger has none,
     /// so its wheel reports aim at the grid's centre.
-    @discardableResult
-    func scrollTouch(translationY: CGFloat, at point: CGPoint? = nil) -> Int {
-        guard canScrollCurrentScreen else { return 0 }
+    func scrollTouch(translationY: CGFloat, at point: CGPoint? = nil) {
+        guard canScrollCurrentScreen else { return }
         let rows = touchScrollAccumulator.rows(
             for: translationY,
             pointsPerRow: max(8, terminalCellSize.height))
-        guard rows != 0 else { return 0 }
+        guard rows != 0 else { return }
         applyScroll(towardOlderContent: rows > 0, rowCount: abs(rows), at: point)
         onTouchScroll?(rows > 0)
-        return rows
     }
 
     /// One scroll step of `rowCount` lines for chrome that is not a gesture.
@@ -2458,9 +2347,6 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         guard rowCount > 0 else { return }
         applyScroll(towardOlderContent: towardOlderContent, rowCount: rowCount)
     }
-
-    /// Test seam observing local Ghostty binding actions from scroll paths.
-    var didPerformBindingAction: ((String) -> Void)?
 
     /// Remote wheel / cursor sequence when the mode tracker supplies one;
     /// otherwise local `scroll_page_lines`. Shared by touch and the jump
@@ -2478,7 +2364,6 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
             let localRows = towardOlderContent ? -rowCount : rowCount
             let action = "scroll_page_lines:\(localRows)"
             _ = performBindingAction(action)
-            didPerformBindingAction?(action)
         }
     }
 
@@ -2655,7 +2540,7 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         let forwarded = presses.subtracting(sceneCommands).filter { press in
             guard pressesHeldFromTerminal.remove(ObjectIdentifier(press)) == nil else { return false }
             let consumed = forgetConsumedArmedModifierPress(press)
-            endPhysicalKeyForArmedModifiers(token: ObjectIdentifier(press))
+            clearEchoSuppression(for: ObjectIdentifier(press))
             return Self.zoomShortcutStep(for: press) == nil && !consumed
         }
         guard !forwarded.isEmpty else { return }
@@ -2673,7 +2558,7 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         for press in presses.subtracting(sceneCommands) {
             guard pressesHeldFromTerminal.remove(ObjectIdentifier(press)) == nil else { continue }
             let consumed = forgetConsumedArmedModifierPress(press)
-            cancelPhysicalKeyForArmedModifiers(token: ObjectIdentifier(press))
+            clearEchoSuppression(for: ObjectIdentifier(press))
             if !consumed {
                 forwarded.insert(press)
             }
@@ -2698,9 +2583,6 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         return keyboardControl.sendQuickKey(key, combining: physicalModifiers)
     }
 
-    /// The only consume path `pressesBegan` uses. Tests drive the same seam
-    /// with `(key identity, physical modifier flags)` because `UIPress` cannot
-    /// be constructed in the suite.
     @discardableResult
     func beginPhysicalKeyForArmedModifiers(
         _ key: ArmedModifierPhysicalKey,
@@ -2721,14 +2603,6 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
                 pressToken: token, expectedInsert: nil, expectBackspace: false)
         }
         return true
-    }
-
-    func endPhysicalKeyForArmedModifiers(token: ObjectIdentifier) {
-        clearEchoSuppression(for: token)
-    }
-
-    func cancelPhysicalKeyForArmedModifiers(token: ObjectIdentifier) {
-        clearEchoSuppression(for: token)
     }
 
     /// Maps a hardware `UIKey` to the press seam. ⌘ chords return nil so they
@@ -2931,7 +2805,7 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
             stopTouchScrollMomentum()
             touchScrollAccumulator.reset()
         case .changed:
-            _ = scrollTouch(translationY: gesture.translation(in: self).y)
+            scrollTouch(translationY: gesture.translation(in: self).y)
             gesture.setTranslation(.zero, in: self)
         case .ended:
             startTouchScrollMomentum(velocityY: gesture.velocity(in: self).y)
@@ -2962,7 +2836,7 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
                     x: location.x - translation.x,
                     y: location.y - translation.y)
             }
-            _ = scrollTouch(
+            scrollTouch(
                 translationY: gesture.translation(in: self).y,
                 at: pointerScrollLocation ?? gesture.location(in: self))
             gesture.setTranslation(.zero, in: self)
@@ -3007,7 +2881,7 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
 
         let elapsed = min(1.0 / 30.0, displayLink.timestamp - touchScrollMomentumTimestamp)
         touchScrollMomentumTimestamp = displayLink.timestamp
-        _ = scrollTouch(translationY: touchScrollMomentumVelocityY * elapsed)
+        scrollTouch(translationY: touchScrollMomentumVelocityY * elapsed)
         touchScrollMomentumVelocityY *= pow(0.998, elapsed * 1_000)
     }
 
@@ -3031,14 +2905,7 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
     }
 }
 
-extension HeelerTerminalView: TerminalSurfaceOpenURLDelegate,
-    TerminalSurfaceLifecycleDelegate, TerminalSurfaceGridResizeDelegate
-{
-    func terminalDidRequestOpenURL(_ url: String, kind _: TerminalOpenURLKind) {
-        guard let url = TerminalLinkPolicy.url(for: url) else { return }
-        onOpenLink?(url)
-    }
-
+extension HeelerTerminalView: TerminalSurfaceLifecycleDelegate, TerminalSurfaceGridResizeDelegate {
     /// The one metrics source that still carries cell dimensions. Since
     /// GhosttyTerminal 1.4.0 the in-memory session's resize dispatches come
     /// from the engine's receive-resize callback, which reports the logical
