@@ -16,10 +16,6 @@ extension ConsoleTab {
     }
 }
 
-extension EnvironmentValues {
-    @Entry var tabDockRoom: CGFloat = 0
-}
-
 @MainActor
 @Observable
 final class ConsoleTabDockState {
@@ -53,6 +49,12 @@ final class ConsoleTabDockState {
         }
     }
 
+    func takeOver(_ usesDock: Bool, animated: Bool) {
+        guard usesDock, !UIAccessibility.isVoiceOverRunning else { return fold(animated: false) }
+        setExpanded(true, animated: false)
+        fold(after: .seconds(1.5), animated: animated)
+    }
+
     func listWillReturn() {
         if !isListReturning { isListReturning = true }
     }
@@ -63,7 +65,9 @@ final class ConsoleTabDockState {
 
     private func setExpanded(_ expanded: Bool, animated: Bool) {
         guard isExpanded != expanded else { return }
-        withAnimation(animated ? .snappy(duration: 0.38) : nil) { isExpanded = expanded }
+        var transaction = Transaction(animation: animated ? .snappy(duration: 0.38) : nil)
+        transaction.disablesAnimations = !animated
+        withTransaction(transaction) { isExpanded = expanded }
     }
 }
 
@@ -241,20 +245,6 @@ private struct ConsoleTabDockGlass: ViewModifier {
                 .overlay { Capsule().strokeBorder(Color(uiColor: .separator), lineWidth: 0.5) }
                 .shadow(color: .black.opacity(0.12), radius: 10, y: 3)
         }
-    }
-}
-
-struct ConsoleTabDockRoom: ViewModifier {
-    let request: ConsoleTabBarBridge.Request
-    @Environment(\.tabDockRoom) private var room
-
-    func body(content: Content) -> some View {
-        content
-            .background { NavigationStackInset(bottom: room) }
-            .background {
-                if room > 0 { ConsoleTabBarBridge(chromeScheme: nil, hidesBar: true, request: request) }
-            }
-            .toolbarVisibility(room > 0 ? .hidden : .automatic, for: .tabBar)
     }
 }
 

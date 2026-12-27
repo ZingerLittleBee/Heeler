@@ -121,7 +121,7 @@ struct ConsoleWorkspaceGroupsTests {
         #expect(reloaded.group(containing: [wsA1], on: [hostA.id]) == nil)
     }
 
-    @Test func terminalHostGroupsPartitionWorkspacesUsingSharedCustomGroups() throws {
+    @Test func terminalGroupedWorkspacesPartitionUsingSharedCustomGroups() throws {
         let defaults = InMemoryUserDefaults()
         let groupStore = ConsoleWorkspaceGroupStore(defaults: defaults)
         let host = Host.fixture(name: "studio", address: "studio.example")
@@ -165,19 +165,18 @@ struct ConsoleWorkspaceGroupsTests {
             workspaceGroups: groupStore.groups,
             collapsedWorkspaceGroups: groupStore.collapsedGroupIDs)
 
-        let hostGroups = projection.hostGroups()
-        let studio = try #require(hostGroups.first)
-        #expect(studio.workspaceGroups.map(\.name) == ["Backend"])
-        #expect(studio.workspaceGroups.first?.isCollapsed == true)
-        #expect(studio.workspaceGroups.first?.workspaces.map(\.workspaceID) == ["ws-1"])
-        #expect(studio.workspaceGroups.first?.runningCount == 1)
-        #expect(studio.ungroupedWorkspaces.map(\.workspaceID) == ["ws-2"])
+        let grouped = projection.groupedWorkspaces()
+        #expect(grouped.groups.map(\.name) == ["Backend"])
+        #expect(grouped.groups.first?.isCollapsed == true)
+        #expect(grouped.groups.first?.workspaces.map(\.workspaceID) == ["ws-1"])
+        #expect(grouped.groups.first?.runningCount == 1)
+        #expect(grouped.ungrouped.map(\.workspaceID) == ["ws-2"])
+        #expect(projection.hostGroups().first?.workspaces.map(\.workspaceID) == ["ws-1", "ws-2"])
 
-        let searched = projection.hostGroups(searchQuery: "cargo")
-        let searchedStudio = try #require(searched.first)
-        #expect(searchedStudio.workspaceGroups.first?.isCollapsed == false)
-        #expect(searchedStudio.workspaceGroups.first?.workspaces.map(\.workspaceID) == ["ws-1"])
-        #expect(searchedStudio.ungroupedWorkspaces.isEmpty)
+        let searched = projection.groupedWorkspaces(searchQuery: "cargo")
+        #expect(searched.groups.first?.isCollapsed == false)
+        #expect(searched.groups.first?.workspaces.map(\.workspaceID) == ["ws-1"])
+        #expect(searched.ungrouped.isEmpty)
 
         let agentCheckoutProjection = TerminalListProjection(
             hosts: [host],
@@ -190,9 +189,9 @@ struct ConsoleWorkspaceGroupsTests {
             hostSyncErrors: [:],
             workspaceGroups: groupStore.groups,
             collapsedWorkspaceGroups: [])
-        let agentGroupedStudio = try #require(agentCheckoutProjection.hostGroups().first)
-        #expect(agentGroupedStudio.workspaceGroups.first?.workspaces.map(\.workspaceID) == ["ws-agent-wt"])
-        #expect(agentGroupedStudio.ungroupedWorkspaces.isEmpty)
+        let agentGrouped = agentCheckoutProjection.groupedWorkspaces()
+        #expect(agentGrouped.groups.first?.workspaces.map(\.workspaceID) == ["ws-agent-wt"])
+        #expect(agentGrouped.ungrouped.isEmpty)
     }
 
     @Test func partialWorktreeMutationExpandsStoredRepositoryMembersAndPersistsAcrossReload() throws {

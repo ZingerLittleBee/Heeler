@@ -458,7 +458,6 @@ struct ConsoleView: View {
         let _ = PerfTrace.count("ConsoleView.body")
         let _ = whatsNewResume.perform = { resumeFromWhatsNew() }
         tabViewContent
-            .environment(\.tabDockRoom, usesTabDock ? ConsoleTabDock.room : 0)
             .gesture(ConsoleTabDockDismissal(dock: ui.tabDock, animates: !reduceMotion))
             .overlay {
                 if usesTabDock {
@@ -475,6 +474,7 @@ struct ConsoleView: View {
                 }
             }
             .onChange(of: pickedDetail) { _, _ in ui.tabDock.detailDidChange() }
+            .onChange(of: usesTabDock) { _, usesDock in ui.tabDock.takeOver(usesDock, animated: !reduceMotion) }
             .modifier(ConsoleStatusBarHost(scheme: { terminalStatusBarColorScheme }))
             .fullScreenCover(item: Bindable(ui).homeOverview, onDismiss: completeHomeOverview) { entry in
                 MainActorContent { homeOverview(from: entry) }
@@ -618,7 +618,6 @@ struct ConsoleView: View {
                     onOpenHostFromSettings: { openHostFromSettings($0, opensHostHelper: $1) },
                     onReconnectHost: { await reconnectHost($0) },
                     onReconnectMachine: { await reconnectMachine($0) })
-                    .modifier(ConsoleTabDockRoom(request: tabBarRequest))
             }
             .badge(usesSidebarNavigation ? nil : hostUpdatesBadge)
             Tab(value: ConsoleTab.settings) {
@@ -626,7 +625,6 @@ struct ConsoleView: View {
                     deps: deps,
                     ui: ui,
                     onOpenHostFromSettings: { openHostFromSettings($0, opensHostHelper: $1) })
-                    .modifier(ConsoleTabDockRoom(request: tabBarRequest))
             } label: {
                 Label(ConsoleTab.settings.title, systemImage: ConsoleTab.settings.symbol)
                     .environment(\.symbolVariants, .none)
@@ -901,7 +899,9 @@ struct ConsoleView: View {
         horizontalSizeClass == .regular ? terminalStatusBarColorScheme : nil
     }
 
-    var usesTabDock: Bool { !usesSidebarNavigation && !usesFullScreenPush }
+    var usesTabDock: Bool {
+        currentTab == .agents && showsGroups && !usesSidebarNavigation && !usesFullScreenPush
+    }
     var listDockRoom: CGFloat { usesTabDock && !usesSplitColumns ? ConsoleTabDock.room : 0 }
 
     private var dockedTabs: [ConsoleTab] {
@@ -916,10 +916,7 @@ struct ConsoleView: View {
     }
 
     private var showsTabDock: Bool {
-        let tab = currentTab
-        if tab == .github { return gitHubShownSelection == nil }
-        guard tab.isList else { return true }
-        if usesSplitColumns { return splitVisibility(for: tab).isSidebarVisible != false }
+        if usesSplitColumns { return splitVisibility(for: .agents).isSidebarVisible != false }
         return pickedDetail == nil || ui.tabDock.isListReturning
     }
 

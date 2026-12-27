@@ -168,7 +168,6 @@ struct ConsoleGitHubTabView: View {
     let onShowSettings: () -> Void
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.tabDockRoom) private var tabDockRoom
     @AppStorage(ConsoleIPadLayoutMode.defaultsKey) private var iPadLayoutMode = ConsoleIPadLayoutMode.sidebar
 
     private var usesSidebarNavigation: Bool {
@@ -276,11 +275,10 @@ struct ConsoleGitHubTabView: View {
             }
             .toolbarVisibility(.hidden, for: .tabBar)
         } else {
-            let hidesBar = tabDockRoom > 0 || shownSelection != nil
+            let hidesBar = shownSelection != nil
             GitHubTabView(
                 store: deps.console.gitHub, path: path, terminals: terminals, send: send,
                 write: write, onAddHost: onShowHosts)
-                .background { NavigationStackInset(bottom: shownSelection == nil ? tabDockRoom : 0) }
                 .background {
                     ConsoleTabBarBridge(chromeScheme: nil, hidesBar: hidesBar, request: ui.tabBarRequest)
                 }
@@ -298,7 +296,6 @@ struct ConsoleUsageTabView: View {
     let onShowSettings: () -> Void
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.tabDockRoom) private var tabDockRoom
     @AppStorage(ConsoleIPadLayoutMode.defaultsKey) private var iPadLayoutMode = ConsoleIPadLayoutMode.sidebar
 
     private var usesSidebarNavigation: Bool {
@@ -382,7 +379,6 @@ struct ConsoleUsageTabView: View {
                 metric: Bindable(ui).usageMetric,
                 limitsRequested: Bindable(ui).usageLimitsRequested,
                 onAddHost: onShowHosts)
-                .modifier(ConsoleTabDockRoom(request: ui.tabBarRequest))
         }
     }
 }
@@ -689,7 +685,8 @@ extension ConsoleView {
                         colors: presentation.usesRegularColumns ? themeColors : nil, fill: \.raised))
                     .navigationSplitViewColumnWidth(
                         min: presentation.sidebarWidth.minimum,
-                        ideal: presentation.sidebarWidth.ideal,
+                        ideal: showsGroups && (tab == .agents || usesSidebarNavigation)
+                            ? ConsoleRepositoryMetrics.sidebarWidth : presentation.sidebarWidth.ideal,
                         max: presentation.sidebarWidth.maximum)
             } detail: {
                 if tab == currentTab {
@@ -788,9 +785,12 @@ extension ConsoleView {
                 text: tab == .terminals ? Bindable(ui).terminalSearchText : Bindable(ui).agentSearchText,
                 isPresented: tab == .terminals
                     ? Bindable(ui).isTerminalSearchPresented : Bindable(ui).isAgentSearchPresented,
-                placement: .navigationBarDrawer(displayMode: tab == .terminals ? .automatic : .always),
+                placement: .navigationBarDrawer(
+                    displayMode: tab == .agents && showsGroups ? .always : .automatic),
                 prompt: tab == .terminals
-                    ? String(localized: "Search Terminals") : String(localized: "Workspaces, Agents, Terminals"))
+                    ? String(localized: "Search Terminals")
+                    : showsGroups
+                        ? String(localized: "Workspaces, Agents, Terminals") : String(localized: "Search Agents"))
             .searchFocused($focusedSearch, equals: tab)
             .sidebarSearchDrawer(following: tab)
             .overlay {
@@ -818,19 +818,32 @@ extension ConsoleView {
     func sidebar(for tab: ConsoleTab) -> some View {
         switch tab {
         case .agents:
-            MainActorContent { agentsBrowser }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .modifier(ConsoleListSearch(
-                    text: Bindable(ui).agentSearchText, isPresented: Bindable(ui).isAgentSearchPresented,
-                    focus: $focusedSearch, tab: .agents,
-                    prompt: "Workspaces, Agents, Terminals",
-                    showsField: usesSplitColumns && !usesSidebarNavigation,
-                    scrollActivity: ui.agentListScrollActivity))
-                .background {
-                    if usesSplitColumns, !usesSidebarNavigation {
-                        Color.clear.sidebarSearchDrawer(following: listPresentation.selectedWorkspaceID)
+            if showsGroups {
+                MainActorContent { agentsBrowser }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .modifier(ConsoleListSearch(
+                        text: Bindable(ui).agentSearchText, isPresented: Bindable(ui).isAgentSearchPresented,
+                        focus: $focusedSearch, tab: .agents,
+                        prompt: "Workspaces, Agents, Terminals",
+                        showsField: usesSplitColumns && !usesSidebarNavigation,
+                        scrollActivity: ui.agentListScrollActivity))
+                    .background {
+                        if usesSplitColumns, !usesSidebarNavigation {
+                            Color.clear.sidebarSearchDrawer(following: listPresentation.selectedWorkspaceID)
+                        }
                     }
-                }
+            } else {
+                MainActorContent { content }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .bottomTrailing) {
+                        MainActorContent { agentHostIssueCornerOverlay }
+                    }
+                    .modifier(ConsoleListSearch(
+                        text: Bindable(ui).agentSearchText, isPresented: Bindable(ui).isAgentSearchPresented,
+                        focus: $focusedSearch, tab: .agents,
+                        prompt: "Search Agents", showsField: !usesSidebarNavigation,
+                        scrollActivity: ui.agentListScrollActivity))
+            }
         case .terminals:
             if hosts.consoleHosts.isEmpty {
                 noHostsView
@@ -846,7 +859,6 @@ extension ConsoleView {
                     onRetryIssues: { retryVisibleHostIssues($0) },
                     isRetryingIssues: { isRetryingAnyHost(in: $0) })
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .safeAreaPadding(.bottom, listDockRoom)
                 .overlay(alignment: .bottomTrailing) {
                     MainActorContent { terminalHostIssueCornerOverlay }
                 }
@@ -966,11 +978,13 @@ extension ConsoleView {
                         }
                     }
                 }
-                Section {
-                    Button {
-                        ui.workspaceGroupRequest = .new()
-                    } label: {
-                        ConsoleNewGroupLabel()
+                if terminalPresentation.mode == .byGroup {
+                    Section {
+                        Button {
+                            ui.workspaceGroupRequest = .new()
+                        } label: {
+                            ConsoleNewGroupLabel()
+                        }
                     }
                 }
             } label: {

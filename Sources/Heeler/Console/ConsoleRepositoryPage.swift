@@ -27,7 +27,8 @@ private struct ConsoleBranchReadID: Hashable {
 
 enum ConsoleRepositoryMetrics {
     static let edge: CGFloat = 16
-    static let cardEdge: CGFloat = 12
+    static let selectionMargin: CGFloat = 4
+    static let sidebarWidth: CGFloat = 392
     static let rowInsets = EdgeInsets(top: 4, leading: edge, bottom: 4, trailing: edge)
     static let tileSide: CGFloat = 34
 }
@@ -166,7 +167,7 @@ extension ConsoleView {
             .frame(maxWidth: .infinity, alignment: .leading)
             .opacity(isDimmed ? 0.45 : 1)
             .modifier(ConsoleRowSelectionContent())
-            .modifier(ConsoleRowSelectionBackground(isSelected: false))
+            .modifier(ConsoleRowSelectionBackground(isSelected: false, margin: ConsoleRepositoryMetrics.selectionMargin))
             .selectionDisabled()
             .listRowSeparator(.hidden)
             .listRowInsets(ConsoleRepositoryMetrics.rowInsets)
@@ -186,7 +187,8 @@ extension ConsoleView {
             copyablePaneID: row.display.copyablePaneID,
             closeActionTitle: row.display.closeActionTitle,
             newAgentOrigin: key.newAgentOrigin,
-            background: ConsoleRowSelectionBackground(isSelected: row.isSelected)
+            background: ConsoleRowSelectionBackground(
+                isSelected: row.isSelected, margin: ConsoleRepositoryMetrics.selectionMargin)
         ) {
             repositoryAgentCard(row, readsChanges: true)
                 .opacity(key.isDimmed ? 0.45 : 1)
@@ -230,7 +232,9 @@ extension ConsoleView {
                 .opacity(isDimmed ? 0.45 : 1)
                 .modifier(ConsoleRowSelectionContent())
         }
-        .modifier(ConsoleRowSelectionBackground(isSelected: isSelected))
+        .modifier(
+            ConsoleRowSelectionBackground(
+                isSelected: isSelected, margin: ConsoleRepositoryMetrics.selectionMargin))
         .hoverEffect(.highlight)
         .modifier(
             ConsoleRowContextMenu {

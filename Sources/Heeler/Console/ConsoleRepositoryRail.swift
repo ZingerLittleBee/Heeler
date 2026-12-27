@@ -548,6 +548,7 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
     @State private var drop: ConsoleRailDrop?
     @State private var dropEdge = 0
 
+    private var isMeasured: Bool { visible.upperBound - visible.lowerBound > 1 }
     private var selectedCell: ConsoleRailLayout.CellID { selected.map { .entry($0) } ?? .all }
 
     var body: some View {
@@ -642,13 +643,13 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
             reveal(selectedSpot.y(isOpen: isOpen), below: cover)
         }
         .overlay(alignment: .topLeading) {
-            ConsoleRailWaitingChip(isAbove: true, isShown: waiting.above != nil) {
+            ConsoleRailWaitingChip(isAbove: true, isShown: isMeasured && waiting.above != nil) {
                 jump(to: waiting.above, in: layout)
             }
             .padding(.top, cover)
         }
         .overlay(alignment: .bottomLeading) {
-            ConsoleRailWaitingChip(isAbove: false, isShown: waiting.below != nil) {
+            ConsoleRailWaitingChip(isAbove: false, isShown: isMeasured && waiting.below != nil) {
                 jump(to: waiting.below, in: layout)
             }
         }

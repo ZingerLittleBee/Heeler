@@ -16348,6 +16348,28 @@
         }
       }
     },
+    "By Group" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループ別"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按分组"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "依分組"
+          }
+        }
+      }
+    },
     "By Host" : {
       "localizations" : {
         "ja" : {
@@ -73639,6 +73661,29 @@
         }
       }
     },
+    "Show All Statuses" : {
+      "comment" : "Button that clears the status filter.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべてのステータスを表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示全部状态"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示所有狀態"
+          }
+        }
+      }
+    },
     "Show Beside Send" : {
       "localizations" : {
         "ja" : {
@@ -90591,6 +90636,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "啟動未能及時完成，你的 Shell 中的某個啟動檔可能正在等待輸入。請重新執行檢查，確認核心是否已啟動。"
+          }
+        }
+      }
+    },
+    "The status filter is on." : {
+      "comment" : "Empty state detail when the status filter hides the search results.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ステータスの絞り込みがオンです。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已开启状态筛选。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "狀態篩選已開啟。"
           }
         }
       }

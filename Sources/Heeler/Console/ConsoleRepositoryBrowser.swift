@@ -8,49 +8,65 @@ extension ConsoleView {
         ConsoleWorkspaceBrowser(hosts: hosts.consoleHosts, console: console, presentation: listPresentation)
     }
 
+    var showsGroups: Bool {
+        listPresentation.mode == .byGroup && !hosts.consoleHosts.isEmpty
+    }
+
     var showsAllAgents: Bool {
-        workspaceBrowser.entry(listPresentation.selectedWorkspaceID) == nil
+        !showsGroups || workspaceBrowser.entry(listPresentation.selectedWorkspaceID) == nil
     }
 
     func drawsOwnHeader(for tab: ConsoleTab) -> Bool {
-        tab == .agents && !usesSplitColumns && !hosts.consoleHosts.isEmpty
+        tab == .agents && showsGroups && !usesSplitColumns
     }
 
-    @ViewBuilder
-    var agentsBrowser: some View {
-        if hosts.consoleHosts.isEmpty {
-            noHostsView
-        } else {
-            let browser = workspaceBrowser
-            let isSearching = isSearchingAgents
-            ZStack {
-                repositoryColumns(browser)
-                    .animation(nil, value: isSearching)
-                    .overlay {
-                        ConsoleRepositoryOpaqueFill(isOnPane: false)
-                            .ignoresSafeArea()
-                            .animation(
-                                isSearching ? .easeOut(duration: 0.12) : .easeOut(duration: 0.14).delay(0.08)
-                            ) { $0.opacity(isSearching ? 1 : 0) }
-                    }
-                    .ignoresSafeArea(usesSplitColumns ? [] : .keyboard)
-                    .allowsHitTesting(!isSearching)
-                    .accessibilityHidden(isSearching)
-                if isSearching {
-                    MainActorContent { [query = agentSearchQuery] in repositorySearch(query, in: browser) }
-                        .transition(ConsoleStaggeredFade())
-                        .zIndex(1)
+    var visibleAgentIDsBesideRail: [ConsoleAgent.ID] {
+        let query = agentSearchQuery
+        if !query.isEmpty {
+            return workspaceBrowser.search(query).rows.compactMap { match in
+                if case .agent(let agent, _, _) = match { agent.id } else { nil }
+            }
+        }
+        if let entry = workspaceBrowser.entry(listPresentation.selectedWorkspaceID) {
+            return entry.places
+                .filter { entry.places.count == 1 || !listPresentation.isPlaceCollapsed($0.id) }
+                .flatMap { place in
+                    place.agents.filter { !place.rememberedPaneIDs.contains($0.agent.paneID) }.map(\.id)
                 }
+        }
+        return listPresentation.filteredAgentSlice(in: console, filteredHostIDs: hostFilter).filteredIDs
+    }
+
+    var agentsBrowser: some View {
+        let browser = workspaceBrowser
+        let isSearching = isSearchingAgents
+        return ZStack {
+            repositoryColumns(browser)
+                .animation(nil, value: isSearching)
+                .overlay {
+                    ConsoleRepositoryOpaqueFill(isOnPane: false)
+                        .ignoresSafeArea()
+                        .animation(
+                            isSearching ? .easeOut(duration: 0.12) : .easeOut(duration: 0.14).delay(0.08)
+                        ) { $0.opacity(isSearching ? 1 : 0) }
+                }
+                .ignoresSafeArea(usesSplitColumns ? [] : .keyboard)
+                .allowsHitTesting(!isSearching)
+                .accessibilityHidden(isSearching)
+            if isSearching {
+                MainActorContent { [query = agentSearchQuery] in repositorySearch(query, in: browser) }
+                    .transition(ConsoleStaggeredFade())
+                    .zIndex(1)
             }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: isSearching)
-            .modifier(ConsoleWindowControlsClearance(isNeeded: drawsOwnHeader(for: .agents)))
-            .toolbarVisibility(drawsOwnHeader(for: .agents) ? .hidden : .automatic, for: .navigationBar)
-            .modifier(
-                TerminalRowActionsPresenter(
-                    actions: ui.terminalRowActions, console: console, selection: selectedItem))
-            .onChange(of: abandonedWorkspaceID(in: browser), initial: true) { _, abandoned in
-                if abandoned != nil { listPresentation.selectWorkspace(nil) }
-            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: isSearching)
+        .modifier(ConsoleWindowControlsClearance(isNeeded: drawsOwnHeader(for: .agents)))
+        .toolbarVisibility(drawsOwnHeader(for: .agents) ? .hidden : .automatic, for: .navigationBar)
+        .modifier(
+            TerminalRowActionsPresenter(
+                actions: ui.terminalRowActions, console: console, selection: selectedItem))
+        .onChange(of: abandonedWorkspaceID(in: browser), initial: true) { _, abandoned in
+            if abandoned != nil { listPresentation.selectWorkspace(nil) }
         }
     }
 
@@ -87,7 +103,9 @@ extension ConsoleView {
                     entryMenu: { repositoryMenu($0) },
                     folderMenu: { id, hostIDs in
                         ConsoleWorkspaceGroupMenu(
-                            id: id, hostIDs: hostIDs, store: listPresentation.workspaceGroups,
+                            id: id, hostIDs: hostIDs,
+                            shownIDs: browser.machines.first { $0.hostIDs == hostIDs }?.folders.map(\.id) ?? [],
+                            store: listPresentation.workspaceGroups,
                             onOpen: { ui.workspaceGroupRequest = $0 })
                     })
             },

@@ -39,6 +39,7 @@ package enum TerminalListPresentationMode: String, CaseIterable, Identifiable, S
     case flat
     case byHost
     case byWorkspace
+    case byGroup
 
     package var id: Self { self }
 
@@ -47,6 +48,7 @@ package enum TerminalListPresentationMode: String, CaseIterable, Identifiable, S
         case .flat: String(localized: "All Terminals")
         case .byWorkspace: String(localized: "By Workspace")
         case .byHost: String(localized: "By Host")
+        case .byGroup: String(localized: "By Group")
         }
     }
 
@@ -57,6 +59,7 @@ package enum TerminalListPresentationMode: String, CaseIterable, Identifiable, S
         case .flat: "list.bullet"
         case .byWorkspace: "rectangle.3.group"
         case .byHost: "list.bullet.indent"
+        case .byGroup: "folder"
         }
     }
 }
@@ -245,8 +248,6 @@ package struct TerminalHostGroup: Identifiable, Equatable {
     /// problem opens its own sheet from its row.
     package let opensConnectionDetail: Bool
     package let workspaces: [TerminalWorkspaceGroup]
-    package let workspaceGroups: [TerminalWorkspaceCustomGroup]
-    package let ungroupedWorkspaces: [TerminalWorkspaceGroup]
     package let isCollapsed: Bool
 
     package var id: Host.ID { hostID }
@@ -264,8 +265,6 @@ package struct TerminalHostGroup: Identifiable, Equatable {
         readiness: HostReadiness,
         opensConnectionDetail: Bool,
         workspaces: [TerminalWorkspaceGroup],
-        workspaceGroups: [TerminalWorkspaceCustomGroup] = [],
-        ungroupedWorkspaces: [TerminalWorkspaceGroup]? = nil,
         isCollapsed: Bool
     ) {
         self.hostID = hostID
@@ -275,8 +274,6 @@ package struct TerminalHostGroup: Identifiable, Equatable {
         self.readiness = readiness
         self.opensConnectionDetail = opensConnectionDetail
         self.workspaces = workspaces
-        self.workspaceGroups = workspaceGroups
-        self.ungroupedWorkspaces = ungroupedWorkspaces ?? workspaces
         self.isCollapsed = isCollapsed
     }
 }
@@ -448,8 +445,6 @@ package struct TerminalListProjection {
             {
                 return nil
             }
-            let parts = customGroups(
-                of: cards, on: group.servers.map(\.id), searchQuery: searchQuery)
             return TerminalHostGroup(
                 hostID: first.id,
                 hostName: group.name,
@@ -462,8 +457,6 @@ package struct TerminalListProjection {
                         host: first, status: hostStatuses[first.id],
                         standingFailure: hostStandingFailures[first.id]) != nil,
                 workspaces: cards,
-                workspaceGroups: parts.groups,
-                ungroupedWorkspaces: parts.ungrouped,
                 isCollapsed: !isSearching && group.servers.contains { collapsedHosts.contains($0.id) })
         }
     }

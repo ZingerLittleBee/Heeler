@@ -197,20 +197,20 @@ struct ConsoleWorkspaceGroupPanel: View {
 struct ConsoleWorkspaceGroupMenu: View {
     let id: ConsoleWorkspaceGroup.ID
     let hostIDs: [Host.ID]
+    let shownIDs: [ConsoleWorkspaceGroup.ID]
     let store: ConsoleWorkspaceGroupStore
     let onOpen: (ConsoleWorkspaceGroupRequest) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let siblings = store.groups(for: hostIDs).map(\.id)
-        let index = siblings.firstIndex(of: id)
+        let index = shownIDs.firstIndex(of: id)
         Button("Edit Group…", systemImage: "pencil") { onOpen(.edit(id)) }
-        if let index, siblings.count > 1 {
-            Button("Move Up", systemImage: "arrow.up") { move(from: index, to: index - 1) }
+        if let index, shownIDs.count > 1 {
+            Button("Move Up", systemImage: "arrow.up") { move(past: index - 1, landing: 0) }
                 .disabled(index == 0)
-            Button("Move Down", systemImage: "arrow.down") { move(from: index, to: index + 2) }
-                .disabled(index == siblings.count - 1)
+            Button("Move Down", systemImage: "arrow.down") { move(past: index + 1, landing: 1) }
+                .disabled(index == shownIDs.count - 1)
         }
         Divider()
         Button("Delete Group", systemImage: "trash", role: .destructive) {
@@ -218,9 +218,13 @@ struct ConsoleWorkspaceGroupMenu: View {
         }
     }
 
-    private func move(from index: Int, to destination: Int) {
+    private func move(past neighbor: Int, landing offset: Int) {
+        let stored = store.groups(for: hostIDs).map(\.id)
+        guard shownIDs.indices.contains(neighbor), let source = stored.firstIndex(of: id),
+            let target = stored.firstIndex(of: shownIDs[neighbor])
+        else { return }
         withAnimation(reduceMotion ? nil : .snappy) {
-            store.moveGroups(on: hostIDs, fromOffsets: IndexSet(integer: index), toOffset: destination)
+            store.moveGroups(on: hostIDs, fromOffsets: IndexSet(integer: source), toOffset: target + offset)
         }
     }
 }

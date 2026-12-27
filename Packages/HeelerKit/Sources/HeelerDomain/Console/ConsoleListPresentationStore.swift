@@ -8,6 +8,7 @@ package enum ConsoleListPresentationMode: String, CaseIterable, Identifiable, Se
     case flat
     case grouped
     case byWorkspace
+    case byGroup
 
     package var id: Self { self }
 
@@ -17,6 +18,7 @@ package enum ConsoleListPresentationMode: String, CaseIterable, Identifiable, Se
         case .flat: String(localized: "All Agents")
         case .grouped: String(localized: "By Host")
         case .byWorkspace: String(localized: "By Workspace")
+        case .byGroup: String(localized: "By Group")
         }
     }
 
@@ -27,6 +29,7 @@ package enum ConsoleListPresentationMode: String, CaseIterable, Identifiable, Se
         case .flat: "list.bullet"
         case .grouped: "list.bullet.indent"
         case .byWorkspace: "rectangle.3.group"
+        case .byGroup: "folder"
         }
     }
 }

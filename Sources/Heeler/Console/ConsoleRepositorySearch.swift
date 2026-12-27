@@ -86,7 +86,7 @@ extension ConsoleView {
     }
 
     var isSearchingAgents: Bool {
-        !agentSearchQuery.isEmpty || (isAgentSearchPresented && !usesSidebarNavigation)
+        showsGroups && (!agentSearchQuery.isEmpty || (isAgentSearchPresented && !usesSidebarNavigation))
     }
 
     func repositorySearch(_ query: String, in browser: ConsoleWorkspaceBrowser) -> some View {

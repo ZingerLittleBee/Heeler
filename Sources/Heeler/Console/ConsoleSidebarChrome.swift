@@ -446,6 +446,34 @@ extension View {
     }
 }
 
+struct ListRowVerticalInsets: ViewModifier {
+    let length: CGFloat
+
+    init(_ length: CGFloat) {
+        self.length = length
+    }
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.listRowInsets(.vertical, length)
+        } else {
+            content.listRowInsets(EdgeInsets(top: length, leading: 16, bottom: length, trailing: 16))
+        }
+    }
+}
+
+struct ConsoleAgentRowInsets: ViewModifier {
+    let isBesideRail: Bool
+
+    func body(content: Content) -> some View {
+        if isBesideRail {
+            content.listRowInsets(ConsoleRepositoryMetrics.rowInsets)
+        } else {
+            content.modifier(ListRowVerticalInsets(4))
+        }
+    }
+}
+
 struct ConsoleStatusBarModifier: ViewModifier {
     let scheme: ColorScheme?
 
@@ -522,6 +550,7 @@ struct SplitColumnTheme: ViewModifier {
 
 struct ConsoleAgentListStyle: ViewModifier {
     let showsCards: Bool
+    let isBesideRail: Bool
     @Environment(\.isSidebarColumn) private var isSidebarColumn
     @Environment(\.defaultMinListRowHeight) private var minRowHeight
 
@@ -532,15 +561,14 @@ struct ConsoleAgentListStyle: ViewModifier {
                 .environment(\.workspaceCardMinRowHeight, minRowHeight)
                 .listStyle(.insetGrouped)
                 .listSectionSpacing(.custom(ConsoleWorkspaceCardMetrics.gap))
-                .contentMargins(.horizontal, ConsoleRepositoryMetrics.cardEdge, for: .scrollContent)
-                .contentMargins(.top, 4, for: .scrollContent)
                 .scrollContentBackground(.hidden)
                 .background(isSidebarColumn ? Color.clear : Color(uiColor: .systemBackground))
-        } else {
+        } else if isBesideRail {
             content
                 .listStyle(.plain)
-                .listSectionSpacing(.custom(12))
                 .contentMargins(.top, 0, for: .scrollContent)
+        } else {
+            content.listStyle(.plain)
         }
     }
 }
