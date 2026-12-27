@@ -643,6 +643,54 @@ suite("activity-hook: Claude Code Account suggestions", () => {
     assert.deepEqual(Object.keys(agentsFile().directories), [join(home, "agents", "follower")]);
   });
 
+  const herdr09Process = (pid, ...argv) => ({ pid, name: "2.1.312", argv, cmdline: argv.join(" "), cwd: "/" });
+  const legacyProcess = (pid, argv0) => ({ pid, name: "2.1.312", argv0 });
+
+  test("finds the Claude Code process by the first argv element when herdr reports no argv0, and by argv0 on older herdr", { skip: environmentReadable }, async () => {
+    const modern = agentDirectory("modern");
+    for (const [foreground, expected] of [
+      [(pid) => [herdr09Process(pid, "claude", "--dangerously-skip-permissions")], [modern]],
+      [(pid) => [herdr09Process(pid, "/home/ada/.local/bin/claude")], [modern]],
+      [(pid) => [legacyProcess(pid, "claude")], [modern]],
+      [(pid) => [{ ...herdr09Process(pid, "node", "/x/claude"), argv0: "claude" }], [modern]],
+      [(pid) => [{ ...herdr09Process(pid, "claude"), argv0: "node" }], []],
+    ]) {
+      rmSync(agentsPath(), { force: true });
+      const pid = startProcess({ CLAUDE_CONFIG_DIR: modern });
+      writeHerdrStub([listedAgent()], undefined, [], [], processInfo(foreground(pid), pid));
+      const result = await runHook(statusEvent("working"), { env: usageEnv });
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(Object.keys(agentsFile().directories), expected);
+    }
+  });
+
+  test("a pane whose processes are not Claude Code, or report no program, suggests nothing", { skip: environmentReadable }, async () => {
+    const directory = agentDirectory("other");
+    for (const foreground of [
+      (pid) => [herdr09Process(pid, "node", "/opt/claude/cli.js")],
+      (pid) => [herdr09Process(pid, "claude-squad")],
+      (pid) => [herdr09Process(pid, "/home/linuxbrew/.linuxbrew/bin/bun", "run", "x.js")],
+      (pid) => [{ pid, name: "2.1.312", argv: [] }, { pid, name: "2.1.312", argv: [42] }, { pid, name: "2.1.312" }],
+    ]) {
+      rmSync(agentsPath(), { force: true });
+      const pid = startProcess({ CLAUDE_CONFIG_DIR: directory });
+      writeHerdrStub([listedAgent()], undefined, [], [], processInfo(foreground(pid), pid));
+      const result = await runHook(statusEvent("working"), { env: usageEnv });
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(agentsFile().directories, {});
+    }
+  });
+
+  test("with herdr 0.9 entries the group leader is preferred over other Claude Code processes", { skip: environmentReadable }, async () => {
+    const leader = startProcess({ CLAUDE_CONFIG_DIR: agentDirectory("leader") });
+    const follower = startProcess({ CLAUDE_CONFIG_DIR: agentDirectory("follower") });
+    writeHerdrStub([listedAgent()], undefined, [], [], processInfo([
+      herdr09Process(follower, "claude"), herdr09Process(leader, "claude", "--resume"),
+    ], leader));
+    assert.equal((await runHook(statusEvent("working"), { env: usageEnv })).status, 0);
+    assert.deepEqual(Object.keys(agentsFile().directories), [join(home, "agents", "leader")]);
+  });
+
   test("keeps only the existing directory the variable names, never the variables after it", { skip: environmentReadable }, async () => {
     const directory = agentDirectory(".claude-2");
     const decoy = agentDirectory("decoy");
