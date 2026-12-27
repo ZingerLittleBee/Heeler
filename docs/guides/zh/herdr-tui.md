@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/herdr-tui.md at 0a425a359 -->
+<!-- Translated from docs/guides/herdr-tui.md at 9dcc1b3ff -->
 # 连接 Herdr TUI
 
 Herdr TUI 是用 `herdr` 启动的终端应用。Heeler 通过 SSH 连接它，在 iPhone 或 iPad 上显示其中的 Workspace、Agent 和终端。

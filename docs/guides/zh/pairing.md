@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/pairing.md at 5274294d4 -->
+<!-- Translated from docs/guides/pairing.md at 9dcc1b3ff -->
 # 扫码配对 Host
 
 扫描配对码，通过 SSH 将 iPhone 或 iPad 连接到 macOS 或 Linux Host。同一条命令即可配对 Heeler 支持的全部四种后端：[Herdr TUI](herdr-tui.md)、[Herdr Core](herdr-core.md)、[Tmux](tmux.md) 和 [Rex](rex.md)。

@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/host-helper.md at 5274294d4 -->
+<!-- Translated from docs/guides/host-helper.md at 9dcc1b3ff -->
 # Host Helper
 
 Host Helper 是 Heeler 在每台 macOS 或 Linux 主机上安装一次的共享后台服务，为 [Herdr Core](herdr-core.md)、[Tmux](tmux.md) 和 [Rex](rex.md) Server 提供 Agent 通知、Live Activity、Usage 以及 Pi / Oh My Pi 聊天扩展。
