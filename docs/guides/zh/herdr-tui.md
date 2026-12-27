@@ -156,7 +156,7 @@ herdr integration install claude
 | Grok Build | 支持 macOS、Linux 和原生 Windows。在 macOS 和 Linux 上安装 Herdr 的 `grok` 集成。 |
 | OpenCode | 支持 macOS 和 Linux。需要 OpenCode 2.x，且 Host 上装有 `sqlite3` 或 `python3`。使用自定义启动器或数据库时，参见[以其他名称运行的 OpenCode](chat.md#以其他名称运行的-opencode)。 |
 | Antigravity CLI | 支持 macOS、Linux 和原生 Windows。在 macOS 和 Linux 上安装 Herdr 的 `antigravity-cli` 集成。 |
-| Amp | 支持 macOS 和 Linux。使用 Heeler 的 Amp 插件，参见 [Antigravity CLI 与 Amp](chat.md#antigravity-cli-与-amp)。 |
+| Amp | 支持 macOS 和 Linux。使用 Heeler 的 Amp 插件，参见 [Antigravity CLI 和 Amp](chat.md#antigravity-cli-和-amp)。 |
 | Droid | 支持 macOS、Linux 和原生 Windows。在 macOS 和 Linux 上安装 Herdr 的 `droid` 集成，参见 [Droid](chat.md#droid)。 |
 | Devin CLI | 支持 macOS 和 Linux。需要本地 Devin 会话，且 Host 上装有 Python 3，参见 [Devin CLI](chat.md#devin-cli)。 |
 
