@@ -517,7 +517,9 @@ package enum ChatImageLink {
     private static func opensDrive(_ text: Substring) -> Bool {
         guard let letter = text.first, letter.isASCII, letter.isLetter else { return false }
         let rest = text.dropFirst()
-        return rest.hasPrefix(":\\") || rest.hasPrefix(":/")
+        guard rest.first == ":" else { return false }
+        let separator = rest.dropFirst().first
+        return separator == "\\" || separator == "/"
     }
 
     private static func endsPath(_ character: Character) -> Bool {
