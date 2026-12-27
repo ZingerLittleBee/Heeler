@@ -63,9 +63,7 @@ package final class TerminalRetentionBudget {
         let previousGlobal = globalAdmissionTail?.task
         let task = Task { @MainActor [self] in
             try await waitForAdmission(previousHost)
-            if previousGlobal != nil {
-                try await waitForAdmission(previousGlobal)
-            }
+            try await waitForAdmission(previousGlobal)
             try Task.checkCancellation()
             if let previous = registrations[key] {
                 if previous.ownerID == ownerID {
@@ -134,10 +132,6 @@ package final class TerminalRetentionBudget {
         guard registrations[key]?.ownerID == ownerID else { return }
         sequence &+= 1
         registrations[key]?.recency = sequence
-    }
-
-    package func markIdle(key: Key, ownerID: UUID) {
-        touch(key: key, ownerID: ownerID)
     }
 
     package func remove(key: Key, ownerID: UUID) {

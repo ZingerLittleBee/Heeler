@@ -36,11 +36,6 @@ package struct ReconnectPolicy: Sendable, Equatable {
         return min(delay, maxDelay)
     }
 
-    package func delay(beforeAttempt attempt: Int) -> Duration {
-        var generator = SystemRandomNumberGenerator()
-        return delay(beforeAttempt: attempt, using: &generator)
-    }
-
     package func delay<G: RandomNumberGenerator>(
         beforeAttempt attempt: Int,
         using generator: inout G
@@ -1045,8 +1040,6 @@ package actor EventsSession {
             now: .now,
             timeout: effectiveTimeout,
             skipDelayOnFailure: skipDelayOnFailure || overrideTimeout != nil,
-            replaceOnlyIfExplicitTimeout: false,
-            hasExplicitTimeout: true,
             requireConnected: false)
         switch decision {
         case .ignored:

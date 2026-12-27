@@ -3,7 +3,7 @@ import SwiftUI
 import WidgetKit
 import HeelerExtensionCore
 
-// Widget views double-included in the app target, whose tests render them;
+// Widget views double-included in the app target;
 // the widgets, their intents and timelines stay extension-only.
 
 /// One moment of a Usage widget.
@@ -33,7 +33,7 @@ struct UsageLimitsWidgetEntry: TimelineEntry {
 
 struct UsageWidgetView: View {
     let entry: UsageWidgetEntry
-    let family: WidgetFamily
+    @Environment(\.widgetFamily) private var family
     @Environment(\.locale) private var locale
 
     var body: some View {
@@ -281,7 +281,7 @@ struct UsageWidgetView: View {
 
 struct UsageLimitsWidgetView: View {
     let entry: UsageLimitsWidgetEntry
-    let family: WidgetFamily
+    @Environment(\.widgetFamily) private var family
 
     var body: some View {
         content
@@ -328,7 +328,7 @@ struct UsageLimitsWidgetView: View {
     @ViewBuilder
     private func small(_ host: UsageWidgetSnapshot.Host) -> some View {
         let entries = programEntries(host)
-        if UsageLimitsLayout.program(entries) == .lines, let first = entries.first {
+        if entries.count > 1, let first = entries.first {
             // Each Account's tightest window; countdowns would not fit.
             VStack(alignment: .leading, spacing: 0) {
                 UsageProgramTitle(program: first.program, name: first.name)
@@ -384,7 +384,7 @@ struct UsageLimitsWidgetView: View {
     @ViewBuilder
     private func medium(_ host: UsageWidgetSnapshot.Host) -> some View {
         let entries = UsageLimitsPick.visibleEntries(host.limits)
-        if UsageLimitsLayout.medium(entries) == .lines {
+        if entries.count > 2 {
             VStack(alignment: .leading, spacing: 0) {
                 mediumHeader(host)
                 UsageLimitsLines(entries: entries, now: now)
@@ -446,11 +446,10 @@ struct UsageLimitsWidgetView: View {
     @ViewBuilder
     private func large(_ host: UsageWidgetSnapshot.Host) -> some View {
         let entries = UsageLimitsPick.visibleEntries(host.limits)
-        let layout = UsageLimitsLayout.large(entries)
-        if layout == .pairs || entries.count > 2 || entries.contains(where: { $0.account != nil }) {
+        if entries.count > 2 || entries.contains(where: { $0.account != nil }) {
             VStack(alignment: .leading, spacing: 0) {
                 largeHeader(host)
-                UsageLimitsStack(entries: entries, now: now, layout: layout)
+                UsageLimitsStack(entries: entries, now: now)
                     .frame(maxHeight: .infinity, alignment: .top)
             }
             .lineLimit(1)
@@ -560,7 +559,7 @@ struct UsageLimitsWidgetView: View {
     @ViewBuilder
     private func rectangular(_ host: UsageWidgetSnapshot.Host) -> some View {
         let entries = programEntries(host)
-        if UsageLimitsLayout.program(entries) == .lines, let first = entries.first {
+        if entries.count > 1, let first = entries.first {
             VStack(alignment: .leading, spacing: 1) {
                 Text("\(Text(first.name).fontWeight(.semibold)) \(Text("· \(host.name)").foregroundStyle(.secondary))")
                     .font(.system(size: 13))
@@ -610,39 +609,9 @@ struct UsageLimitsWidgetView: View {
         case "claude": "Claude Code"
         case "codex": "Codex"
         case "agy": "Antigravity"
-        case "omp": "Oh My Pi"
-        case "pi": "Pi"
         case let program?: program
         case nil: String(localized: "Usage Limits")
         }
-    }
-}
-
-/// How a size lays out a Host's entries, Codex and each Claude Code Account
-/// counting as one. A Host without Accounts keeps the layouts it had.
-enum UsageLimitsLayout: Equatable {
-    /// One program: the small size's big figure, the Lock Screen's windows.
-    case figure
-    /// One line per entry.
-    case lines
-    /// The medium size's columns, three windows each.
-    case columns
-    /// Up to four windows per entry.
-    case windows
-    /// Two windows per entry, side by side.
-    case pairs
-
-    /// The small and rectangular sizes, over the chosen program's entries.
-    static func program(_ entries: [UsageWidgetSnapshot.Limits]) -> Self {
-        entries.count > 1 ? .lines : .figure
-    }
-
-    static func medium(_ entries: [UsageWidgetSnapshot.Limits]) -> Self {
-        entries.count > 2 ? .lines : .columns
-    }
-
-    static func large(_ entries: [UsageWidgetSnapshot.Limits]) -> Self {
-        entries.count > 3 ? .pairs : .windows
     }
 }
 
@@ -1042,11 +1011,10 @@ struct UsageLimitsLine: View {
 struct UsageLimitsStack: View {
     let entries: [UsageWidgetSnapshot.Limits]
     let now: Date
-    let layout: UsageLimitsLayout
 
     var body: some View {
         ViewThatFits(in: .vertical) {
-            if layout == .windows { stack(.windows) }
+            if entries.count <= 3 { stack(.windows) }
             stack(.pairs(resets: true))
             stack(.pairs(resets: false))
         }
@@ -1172,7 +1140,7 @@ struct UsageTableRow<Leading: View>: View {
     private func other(_ summary: UsageWidgetSnapshot.Summary) -> String {
         metric == .cost
             ? AgentUsageStyle.tokens(summary.tokens, locale: locale)
-            : UsageWidgetText.cost(summary.cost, locale: locale)
+            : AgentUsageStyle.cost(summary.cost, locale: locale)
     }
 
     /// A widget cannot measure its rows, so the column's every entry,
@@ -1485,23 +1453,19 @@ enum UsageWidgetText {
         }
     }
 
-    static func cost(_ value: Double?, locale: Locale) -> String {
-        AgentUsageStyle.cost(value, locale: locale)
-    }
-
     /// "$12.40 est.", beside a token figure.
     static func estimated(_ value: Double?, locale: Locale) -> String {
-        String(localized: "\(cost(value, locale: locale)) est.")
+        String(localized: "\(AgentUsageStyle.cost(value, locale: locale)) est.")
     }
 
     /// A cost from its cents, or with `cents` off its whole dollars, down
     /// to "$1.23M", for a figure that shortens rather than truncates.
     static func costVariants(_ value: Double?, cents: Bool = true, locale: Locale) -> [String] {
-        guard let value else { return [cost(nil, locale: locale)] }
+        guard let value else { return [AgentUsageStyle.cost(nil, locale: locale)] }
         let compact = value.formatted(
             AgentUsageStyle.usd(locale: locale).notation(.compactName).precision(.significantDigits(1...3)))
         let whole = AgentUsageStyle.shortCost(value, locale: locale)
-        return cents ? [cost(value, locale: locale), whole, compact] : [whole, compact]
+        return cents ? [AgentUsageStyle.cost(value, locale: locale), whole, compact] : [whole, compact]
     }
 
     static func tokens(_ value: Int64, locale: Locale) -> String {

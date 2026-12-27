@@ -37,7 +37,6 @@ package actor RexInventoryFollower {
 
     private let link: RexControlLink
     private let maxReadsInFlight: Int
-    private let readDeadline: RexDeliveryDeadline
     private let firstReadRetryDelay: Duration
     private let detachedRereadInterval: Duration?
     private let sleep: Sleep
@@ -62,9 +61,8 @@ package actor RexInventoryFollower {
 
     /// `carrying` is what the last link knew of each terminal, shown until
     /// this one reads it again. `detachedRereadInterval` is how often sessions
-    /// with detached terminals are read again; nil never. `readDeadline` is
-    /// how long each read waits for its answer. `firstReadRetryDelay` is how
-    /// long a session whose first structure read failed waits before it is
+    /// with detached terminals are read again; nil never. `firstReadRetryDelay`
+    /// is how long a session whose first structure read failed waits before it is
     /// read again (`RexInventoryBook.structureRead`). `observe` hears each
     /// update from the link as it arrives, for whatever else follows a block's
     /// events, and before the inventory applies it. `publish` hears each
@@ -73,7 +71,7 @@ package actor RexInventoryFollower {
         link: RexControlLink, carrying: [RexPaneAddress: RexTerminalDetails] = [:], maxReadsInFlight: Int = 4,
         prioritizedAddresses: Set<RexPaneAddress> = [],
         initialListing: Task<Result<RexResponse, any Error>, Never>? = nil,
-        readDeadline: RexDeliveryDeadline = .sharedLinkRead, firstReadRetryDelay: Duration = .seconds(2),
+        firstReadRetryDelay: Duration = .seconds(2),
         detachedRereadInterval: Duration? = .seconds(60), sleep: @escaping Sleep = { try await Task.sleep(for: $0) },
         observe: @escaping @Sendable (RexControlUpdate) -> Void = { _ in },
         publish: @escaping @Sendable (RexInventory) -> Void
@@ -81,7 +79,6 @@ package actor RexInventoryFollower {
         self.link = link
         self.maxReadsInFlight = max(1, maxReadsInFlight)
         self.initialListing = initialListing
-        self.readDeadline = readDeadline
         self.firstReadRetryDelay = firstReadRetryDelay
         self.detachedRereadInterval = detachedRereadInterval
         self.sleep = sleep
@@ -91,13 +88,12 @@ package actor RexInventoryFollower {
     }
 
     package static func attachAll(
-        on link: RexControlLink,
-        waiting readDeadline: RexDeliveryDeadline = .sharedLinkRead
+        on link: RexControlLink
     ) async throws -> RexResponse {
         try await link.call(
             "session.attach_all",
             payload: AttachAll(eventScope: Self.eventScope),
-            waiting: readDeadline)
+            waiting: .sharedLinkRead)
     }
 
     package func setPrioritizedAddresses(_ addresses: Set<RexPaneAddress>) {
@@ -217,7 +213,7 @@ package actor RexInventoryFollower {
                 initialListing = nil
                 response = try await initial.value.get()
             } else {
-                response = try await Self.attachAll(on: link, waiting: readDeadline)
+                response = try await Self.attachAll(on: link)
             }
             guard let entries = RexInventoryWire.sessions(try response.result(JSONValue.self)) else {
                 finish(.refused(.rexAnswerUnreadable(String(localized: "Rex's session list could not be read."))))
@@ -278,11 +274,10 @@ package actor RexInventoryFollower {
     /// value; one that says the session is gone ends the read there.
     private func readStructure(of sessionID: String) async throws {
         let link = self.link
-        let readDeadline = self.readDeadline
         async let viewCall = Self.readHalf(
-            "session.view", of: sessionID, on: link, waiting: readDeadline, reading: RexInventoryWire.view)
+            "session.view", of: sessionID, on: link, reading: RexInventoryWire.view)
         async let listingCall = Self.readHalf(
-            "session.list_blocks", of: sessionID, on: link, waiting: readDeadline, reading: RexInventoryWire.blocks)
+            "session.list_blocks", of: sessionID, on: link, reading: RexInventoryWire.blocks)
         let (view, listing) = try await (viewCall, listingCall)
         guard ending == nil else { return }
         guard let view, let listing else {
@@ -293,11 +288,11 @@ package actor RexInventoryFollower {
     }
 
     private nonisolated static func readHalf<Value: Sendable>(
-        _ method: String, of sessionID: String, on link: RexControlLink, waiting readDeadline: RexDeliveryDeadline,
+        _ method: String, of sessionID: String, on link: RexControlLink,
         reading: @Sendable (JSONValue) -> Value?
     ) async throws -> RexInventoryBook.Answer<Value?>? {
         do {
-            let response = try await link.call(method, payload: SessionTarget(sessionID: sessionID), waiting: readDeadline)
+            let response = try await link.call(method, payload: SessionTarget(sessionID: sessionID), waiting: .sharedLinkRead)
             return .init(value: (try? response.result(JSONValue.self)).flatMap(reading), seq: response.seq)
         } catch RexControlError.server(let failure) {
             return failure.saysSessionIsGone ? nil : .init(value: nil, seq: 0)
@@ -324,15 +319,14 @@ package actor RexInventoryFollower {
     private func readDetails(of address: RexPaneAddress) async throws {
         let target = BlockTarget(sessionID: address.sessionID, blockID: address.blockID)
         let link = self.link
-        let readDeadline = self.readDeadline
         async let titleCall = Self.readDetail(
-            RexInventoryWire.terminalMethod("title"), target: target, on: link, waiting: readDeadline,
+            RexInventoryWire.terminalMethod("title"), target: target, on: link,
             reading: RexInventoryWire.title)
         async let processCall = Self.readDetail(
-            RexInventoryWire.terminalMethod("process"), target: target, on: link, waiting: readDeadline,
+            RexInventoryWire.terminalMethod("process"), target: target, on: link,
             reading: RexInventoryWire.process)
         async let statusCall = Self.readDetail(
-            RexInventoryWire.terminalMethod("program_status"), target: target, on: link, waiting: readDeadline,
+            RexInventoryWire.terminalMethod("program_status"), target: target, on: link,
             reading: RexInventoryWire.rootStatus)
         let (title, process, status) = try await (titleCall, processCall, statusCall)
         guard ending == nil else { return }
@@ -340,11 +334,11 @@ package actor RexInventoryFollower {
     }
 
     private nonisolated static func readDetail<Value: Sendable>(
-        _ method: String, target: BlockTarget, on link: RexControlLink, waiting readDeadline: RexDeliveryDeadline,
+        _ method: String, target: BlockTarget, on link: RexControlLink,
         reading: @Sendable (JSONValue?) -> Value
     ) async throws -> RexInventoryBook.Answer<Value>? {
         do {
-            let response = try await link.call(method, payload: target, waiting: readDeadline)
+            let response = try await link.call(method, payload: target, waiting: .sharedLinkRead)
             guard let value = try? response.result(JSONValue.self) else { return nil }
             return .init(value: reading(value), seq: response.seq)
         } catch RexControlError.server {
@@ -372,11 +366,13 @@ package actor RexInventoryFollower {
         guard ending == nil, book.isStructureSettled else { return }
         let inventory = book.inventory
         guard inventory != published else { return }
-        let structureChanged = published.map { $0.withoutDetails != inventory.withoutDetails } ?? true
-        // A status does not wait for the other terminals' reads: on a new
-        // link each Agent reads Unknown only until its own read answers.
-        let statusChanged = published.map { $0.programStatuses != inventory.programStatuses } ?? true
-        guard structureChanged || statusChanged || book.isDetailSettled else { return }
+        if !book.isDetailSettled {
+            let structureChanged = published.map { $0.withoutDetails != inventory.withoutDetails } ?? true
+            // A status does not wait for the other terminals' reads: on a new
+            // link each Agent reads Unknown only until its own read answers.
+            let statusChanged = published.map { $0.programStatuses != inventory.programStatuses } ?? true
+            guard structureChanged || statusChanged else { return }
+        }
         published = inventory
         publish(inventory)
     }

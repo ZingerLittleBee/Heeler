@@ -179,10 +179,6 @@ package enum GitHubGraphQL {
 
     package struct Viewer: Decodable {
         package let login: String
-
-        package init(login: String) {
-            self.login = login
-        }
     }
 
     /// A node that does not decode, such as one GitHub hid, is left out
@@ -197,31 +193,18 @@ package enum GitHubGraphQL {
 
     package struct Login: Decodable {
         package let login: String
-
-        package init(login: String) {
-            self.login = login
-        }
     }
 
     package struct Repository: Decodable {
         package let nameWithOwner: String
         /// Asked by the list's fragments only.
         package let owner: Typename?
-
-        package init(nameWithOwner: String, owner: Typename?) {
-            self.nameWithOwner = nameWithOwner
-            self.owner = owner
-        }
     }
 
     package struct Typename: Decodable {
         package let typename: String
 
         private enum CodingKeys: String, CodingKey { case typename = "__typename" }
-
-        package init(typename: String) {
-            self.typename = typename
-        }
     }
 
     /// An item's author: the login, and whether it is a person or an app's
@@ -234,11 +217,6 @@ package enum GitHubGraphQL {
             case login
             case typename = "__typename"
         }
-
-        package init(login: String, typename: String?) {
-            self.login = login
-            self.typename = typename
-        }
     }
 
     /// A pending review request's reviewer: a person's or bot's login, or a
@@ -247,48 +225,26 @@ package enum GitHubGraphQL {
         package struct Reviewer: Decodable {
             package let login: String?
             package let name: String?
-
-            package init(login: String?, name: String?) {
-                self.login = login
-                self.name = name
-            }
         }
 
         package let requestedReviewer: Reviewer?
 
         package var who: String? { requestedReviewer.flatMap { $0.login ?? $0.name } }
-
-        package init(requestedReviewer: Reviewer?) {
-            self.requestedReviewer = requestedReviewer
-        }
     }
 
     package struct Count: Decodable {
         package let totalCount: Int
-
-        package init(totalCount: Int) {
-            self.totalCount = totalCount
-        }
     }
 
     package struct Nodes<Value: Decodable>: Decodable {
         package let nodes: [Value?]?
 
         package var values: [Value] { (nodes ?? []).compactMap { $0 } }
-
-        package init(nodes: [Value?]?) {
-            self.nodes = nodes
-        }
     }
 
     package struct StateCount: Decodable {
         package let state: String
         package let count: Int
-
-        package init(state: String, count: Int) {
-            self.state = state
-            self.count = count
-        }
     }
 
     package struct CommitNode: Decodable {
@@ -297,42 +253,20 @@ package enum GitHubGraphQL {
                 package struct Contexts: Decodable {
                     package let checkRunCountsByState: [StateCount]?
                     package let statusContextCountsByState: [StateCount]?
-
-                    package init(checkRunCountsByState: [StateCount]?, statusContextCountsByState: [StateCount]?) {
-                        self.checkRunCountsByState = checkRunCountsByState
-                        self.statusContextCountsByState = statusContextCountsByState
-                    }
                 }
 
                 package let contexts: Contexts?
-
-                package init(contexts: Contexts?) {
-                    self.contexts = contexts
-                }
             }
 
             package let statusCheckRollup: Rollup?
-
-            package init(statusCheckRollup: Rollup?) {
-                self.statusCheckRollup = statusCheckRollup
-            }
         }
 
         package let commit: Commit?
-
-        package init(commit: Commit?) {
-            self.commit = commit
-        }
     }
 
     package struct LabelNode: Decodable {
         package let name: String
         package let color: String?
-
-        package init(name: String, color: String?) {
-            self.name = name
-            self.color = color
-        }
     }
 
     /// A pull request or issue with the fragments' fields.

@@ -40,27 +40,6 @@ package final class ResumeConversationStore {
         package let conversations: [ListedConversation]
 
         package var id: Kind { kind }
-
-        package init(
-            kind: Kind,
-            conversations: [ListedConversation]
-        ) {
-            self.kind = kind
-            self.conversations = conversations
-        }
-    }
-
-    package struct PlatformKey: Hashable {
-        package let hostID: Host.ID?
-        package let isConnected: Bool
-
-        package init(
-            hostID: Host.ID?,
-            isConnected: Bool
-        ) {
-            self.hostID = hostID
-            self.isConnected = isConnected
-        }
     }
 
     package struct LoadKey: Hashable {
@@ -70,18 +49,6 @@ package final class ResumeConversationStore {
         /// Moves when the Console replaces the reading Server's entry, so the
         /// list loads again for the Server as it now is.
         package let hostEpoch: UInt64
-
-        package init(
-            hostID: Host.ID?,
-            programs: [ResumableProgram],
-            generation: Int,
-            hostEpoch: UInt64 = 0
-        ) {
-            self.hostID = hostID
-            self.programs = programs
-            self.generation = generation
-            self.hostEpoch = hostEpoch
-        }
     }
 
     package struct UntitledSearchKey: Hashable {
@@ -94,16 +61,6 @@ package final class ResumeConversationStore {
         package let readerHostID: Host.ID?
         /// Moves when the Console replaces the reading Server's entry.
         package let readerEpoch: UInt64
-
-        package init(
-            connection: HostMachine.Connection?,
-            readerHostID: Host.ID?,
-            readerEpoch: UInt64 = 0
-        ) {
-            self.connection = connection
-            self.readerHostID = readerHostID
-            self.readerEpoch = readerEpoch
-        }
     }
 
     private static let groupPageSize = HostConversationReader.limit
@@ -393,10 +350,6 @@ package final class ResumeConversationStore {
         return console.knowsHostPlatform(reader) || checkedPlatforms.contains(reader) ? .unreadable : .checking
     }
 
-    package var platformKey: PlatformKey {
-        PlatformKey(hostID: readerHostID, isConnected: readerHostID != nil)
-    }
-
     package func checkPlatform() async {
         guard let hostID = readerHostID else { return }
         await console.resolveHostPlatform(hostID)
@@ -462,18 +415,23 @@ package final class ResumeConversationStore {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    package var canLoadMore: Bool {
-        !isLoading && !programsWithMore.isEmpty
-    }
-
     package var hasLoadMoreFailure: Bool {
         programsWithMore.contains { loadMoreFailures[$0] != nil }
     }
 
     package func canLoadMore(for kind: ConversationGroup.Kind) -> Bool {
-        guard !isSearching, !isLoading else { return false }
-        if !bufferedConversations(for: kind).isEmpty { return true }
-        return !candidatePrograms(for: kind).isEmpty
+        groupsWithMore(among: [kind]).contains(kind)
+    }
+
+    package func groupsWithMore(among kinds: [ConversationGroup.Kind]) -> Set<ConversationGroup.Kind> {
+        guard !isSearching, !isLoading else { return [] }
+        var more = Set(kinds.filter { !candidatePrograms(for: $0).isEmpty })
+        guard !more.isSuperset(of: kinds) else { return more }
+        for group in Self.grouped(activeConversations()) {
+            let revealed = Set(revealedIDsByGroup[group.kind] ?? [])
+            if group.conversations.contains(where: { !revealed.contains($0.id) }) { more.insert(group.kind) }
+        }
+        return more
     }
 
     package var canLoadMoreFolders: Bool {
@@ -933,14 +891,6 @@ package final class ResumeConversationStore {
         package let message: String
 
         package var id: ResumableProgram { program }
-
-        package init(
-            program: ResumableProgram,
-            message: String
-        ) {
-            self.program = program
-            self.message = message
-        }
     }
 
     package var failures: [ProgramFailure] {
@@ -1111,8 +1061,6 @@ package final class ResumeConversationStore {
         package let unlisted: [ResumableConversation.ID]
     }
 
-    package var bookmarkedStore: BookmarkedConversationStore { console.bookmarks }
-
     package var hasBookmarks: Bool {
         guard let connection = selectedHostConnection else { return false }
         return !console.bookmarks.bookmarks(on: connection).isEmpty
@@ -1169,10 +1117,6 @@ package final class ResumeConversationStore {
         guard let connection = selectedHostConnection else { return }
         console.bookmarks.remove(listed.id, on: connection)
         bookmarkTranscripts[listed.id] = nil
-    }
-
-    package func bookmarkTitle(of row: BookmarkedRow) -> String {
-        title(of: row.listed)
     }
 
     package var bookmarkCheckKey: BookmarkCheckKey? {
@@ -1405,13 +1349,6 @@ package final class ResumeListCache {
 
     package func accountNames(on hostID: Host.ID) -> [String: String] {
         hosts[hostID]?.accountNames ?? [:]
-    }
-
-    package func keep(
-        _ conversations: [ListedConversation], of program: ResumableProgram, on hostID: Host.ID, epoch: UInt64,
-        scan: UInt64
-    ) {
-        keep(ConversationPage(conversations: conversations), of: program, on: hostID, epoch: epoch, scan: scan)
     }
 
     package func keep(

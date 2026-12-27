@@ -76,15 +76,6 @@ package struct HostConversationReader: Sendable {
     }
 
     package let files: ChatHostFiles
-    package var now: @Sendable () -> Date = { Date() }
-
-    package init(
-        files: ChatHostFiles,
-        now: @escaping @Sendable () -> Date = { Date() }
-    ) {
-        self.files = files
-        self.now = now
-    }
 
     package func scannedConversations(
         of programs: [ResumableProgram],
@@ -92,7 +83,7 @@ package struct HostConversationReader: Sendable {
     ) async -> [ResumableProgram: Result<ConversationPage, any Error>] {
         let programs = programs.filter { $0.scanProgram != nil }
         guard let scan = files.scanConversations, !programs.isEmpty else { return [:] }
-        let cutoff = Self.cutoff(now())
+        let cutoff = Self.cutoff(Date())
         var roots: [ResumableProgram: [String]] = [:]
         var scanCursors: [HostConversationScan.Program: HostConversationScan.Cursor] = [:]
         for program in programs {
@@ -119,7 +110,7 @@ package struct HostConversationReader: Sendable {
                     codexHeadBytes: CodexRolloutHead.byteLimit, codexIndexTailBytes: Self.codexIndexTailBytes,
                     agyHeadBytes: Self.agyHeadBytes, piHeadBytes: Self.piHeadBytes,
                     grokSummaryBytes: GrokSessionSummary.byteLimit, droidHeadBytes: DroidSessionStart.byteLimit,
-                    annotationBytes: AgyAnnotationTitle.maximumAnnotationBytes,
+                    annotationBytes: AgyAnnotation.maximumAnnotationBytes,
                     nonce: HostConversationScan.makeNonce(),
                     cursors: scanCursors,
                     cutoff: cutoff,
@@ -175,7 +166,7 @@ package struct HostConversationReader: Sendable {
         let home = try await files.home()
         let roots = try await files.configRoots(
             for: program.agentKind, defaultRoot: RemoteFilePath.join(home, Self.defaultRoot(of: program)))
-        let today = now()
+        let today = Date()
         let cutoff = Self.cutoff(today)
         var pages: [SectionPage] = []
         var refusal: (any Error)?
@@ -369,7 +360,7 @@ package struct HostConversationReader: Sendable {
                 break
             }
             let title: String? =
-                if case .contents(let data) = entry.annotation { AgyAnnotationTitle.parse(data) } else { nil }
+                if case .contents(let data) = entry.annotation { AgyAnnotation.parseTitle(data) } else { nil }
             found.append(
                 ListedConversation(
                     conversation: ResumableConversation(
@@ -1187,17 +1178,5 @@ package struct HostConversationReader: Sendable {
 }
 
 private extension ResumableProgram {
-    var scanProgram: HostConversationScan.Program? {
-        switch self {
-        case .claude: .claude
-        case .codex: .codex
-        case .agy: .agy
-        case .pi: .pi
-        case .omp: .omp
-        case .grok: .grok
-        case .droid: .droid
-        case .amp: .amp
-        case .opencode, .devin: nil
-        }
-    }
+    var scanProgram: HostConversationScan.Program? { HostConversationScan.Program(rawValue: rawValue) }
 }

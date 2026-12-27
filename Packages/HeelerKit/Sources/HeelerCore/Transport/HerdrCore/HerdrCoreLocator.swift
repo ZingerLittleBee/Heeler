@@ -60,7 +60,6 @@ package enum HerdrCoreLocator {
 
         package var fitsSocketPathLimit: Bool { socketPath.utf8.count <= socketPathLimit }
         package var isNativeWindows: Bool { kernel == windowsKernel }
-        package var isStaleLock: Bool { socketSource == .lock && !socketFilePresent }
         /// Only on Linux can the app start a core: elsewhere one started over
         /// SSH would run outside the user's desktop login session.
         package var appMayStartCore: Bool { kernel == linuxKernel }

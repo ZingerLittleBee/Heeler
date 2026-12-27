@@ -22,8 +22,8 @@ struct HerdrCoreChatPickBinderTests {
     private static let pid = 40
     private static let start = "145585"
 
-    private static func label(session: String = uuid, file: String? = nil, pid: Int = pid, start: String = start) -> String {
-        HerdrCoreSessionHint.pickLabelValue(session: session, file: file, pid: pid, start: start) ?? ""
+    private static func label(session: String = uuid, pid: Int = pid, start: String = start) -> String {
+        HerdrCoreSessionHint.pickLabelValue(session: session, file: nil, pid: pid, start: start) ?? ""
     }
 
     private static func record(_ program: ChatProgram, labels: [String: String]) throws -> HerdrCoreTerminalRecord {
@@ -120,16 +120,6 @@ struct HerdrCoreChatPickBinderTests {
 
         #expect(evidence == .picked(sessionID: Self.uuid, transcriptRoot: Self.root(program)))
         #expect(await rig.log.cleared.isEmpty)
-    }
-
-    @Test func aPiLabelWithAFileBindsThatFile() async throws {
-        let rig = await Rig(.pi)
-        let file = "\(Self.home)/.pi/agent/sessions/--work-app--/2026-11-01T07-19-26-219Z_\(Self.uuid).jsonl"
-
-        let evidence = try await rig.binder.check(
-            try Self.record(.pi, labels: ["heeler.chat": Self.label(file: file)]))
-
-        #expect(evidence == .picked(sessionID: file, transcriptRoot: Self.root(.pi)))
     }
 
     // MARK: Dropping

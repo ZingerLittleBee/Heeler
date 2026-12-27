@@ -5,30 +5,8 @@ import HeelerCore
 package struct ClaudeChain: Sendable, Equatable {
     /// Selected records in byte-offset order.
     package var records: [ClaudeRecord] = []
-    /// The newest user or assistant record of the current branch.
-    package var leafUUID: String?
-    /// The record the walk started from: the leaf, or a record below it such
-    /// as the turn's `turn_duration`.
-    package var terminalUUID: String?
-    /// The first parent the walk needed that no fed line holds. In a tail
-    /// window it is the record an older page will bring.
-    package var missingParent: String?
     /// Parent pointers after compaction relinking, for every indexed record.
     package var parents: [String: String] = [:]
-
-    package init(
-        records: [ClaudeRecord] = [],
-        leafUUID: String? = nil,
-        terminalUUID: String? = nil,
-        missingParent: String? = nil,
-        parents: [String: String] = [:]
-    ) {
-        self.records = records
-        self.leafUUID = leafUUID
-        self.terminalUUID = terminalUUID
-        self.missingParent = missingParent
-        self.parents = parents
-    }
 }
 
 /// Picks the current branch out of the `parentUuid` tree
@@ -103,18 +81,15 @@ package enum ClaudeChainResolver {
         var claimed: Set<String> = []
         var terminal: ClaudeRecord?
         for candidate in terminals {
-            if let leaf = firstMessage(above: candidate, excluded: [], claimed: &claimed) {
-                chain.leafUUID = leaf.uuid
+            if firstMessage(above: candidate, excluded: [], claimed: &claimed) != nil {
                 terminal = candidate
                 break
             }
         }
         if terminal == nil, let leaf = fallbackLeaf(ordered, records: records, parents: parents, rank: rank, role: role) {
-            chain.leafUUID = leaf.uuid
             terminal = leaf
         }
         guard let terminal else { return chain }
-        chain.terminalUUID = terminal.uuid
 
         var selected: Set<String> = []
         var expandedBoundaries: Set<String> = []
@@ -156,7 +131,6 @@ package enum ClaudeChainResolver {
             if let logicalParent = boundary.system?.logicalParentUUID {
                 if let record = beforeBoundary(logicalParent) { return record }
                 if records[logicalParent] == nil {
-                    if chain.missingParent == nil { chain.missingParent = logicalParent }
                     // 2.1.296 and later can name a record the file never
                     // holds, so a preserved message goes on without waiting
                     // for it. Anything less is a guess, left for the head.
@@ -182,7 +156,6 @@ package enum ClaudeChainResolver {
                     break
                 }
                 guard let parent = records[parentID] else {
-                    if chain.missingParent == nil { chain.missingParent = parentID }
                     if bridgesMissingParents, let older = segmentTerminal(before: current) {
                         segment = (older, true)
                     }

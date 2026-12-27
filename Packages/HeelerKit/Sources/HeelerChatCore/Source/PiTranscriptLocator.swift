@@ -169,9 +169,8 @@ package struct PiTranscriptLocator: Sendable {
         return .failure(.mismatched)
     }
 
-    package init(files: ChatHostFiles, directoryBudget: Int = 200) {
+    package init(files: ChatHostFiles) {
         self.files = files
-        self.directoryBudget = directoryBudget
     }
 }
 

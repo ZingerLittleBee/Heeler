@@ -32,7 +32,7 @@ struct HostProcessReaderWindowsTests {
     @Test("The largest read a binder asks for fits what cmd.exe takes, and a larger one is refused")
     func fitsTheCommandLine() throws {
         let command = try HostProcessReader.windowsCommand(Self.binderRequest, nonce: Self.nonce)
-        #expect(command.utf8.count <= HostProcessReader.windowsCommandLimit)
+        #expect(command.utf8.count <= PowerShellCommand.windowsCommandLimit)
         let pids = (1...HostProcessReader.processCap).map { String(4_000_000_000 + $0) }
         let tooMany = HostProcessReader.Request(
             pids: pids, readsStart: true, valuesOf: Self.binderRequest.valuesOf, descendantsOf: pids[0])
@@ -77,7 +77,7 @@ struct HostProcessReaderWindowsTests {
         #expect(pids.count == HerdrCoreEnvironmentCheck.processCap)
         let command = try HostProcessReader.windowsCommand(
             HerdrCoreEnvironmentCheck.request(pids: pids), nonce: Self.nonce)
-        #expect(command.utf8.count <= HostProcessReader.windowsCommandLimit)
+        #expect(command.utf8.count <= PowerShellCommand.windowsCommandLimit)
     }
 
     @Test("A read with no walk asks for no tree")

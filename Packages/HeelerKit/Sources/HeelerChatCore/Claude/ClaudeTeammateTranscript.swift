@@ -9,11 +9,6 @@ package enum ClaudeTeammateFiles {
         package var name: String
         /// The task the lead gave it, its row's title.
         package var description: String?
-
-        package init(name: String, description: String? = nil) {
-            self.name = name
-            self.description = description
-        }
     }
 
     /// The agent id in a meta file's name, for a named agent only: a

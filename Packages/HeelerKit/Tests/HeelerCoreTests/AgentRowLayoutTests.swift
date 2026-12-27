@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 @Suite("Agent row layout")
 struct AgentRowLayoutTests {
@@ -23,9 +22,6 @@ struct AgentRowLayoutTests {
         #expect(AgentRowLayout.defaultTrailing.map { $0.map(\.token) } == [[.host], [.changes], []])
         #expect(AgentRowLayout.consoleDefault.effectiveTrailing.map { $0.map(\.token) } == [[.host], [.changes], []])
         #expect(AgentRowLayout.consoleDefault.rowGap == 0 && AgentRowLayout.consoleDefault.rowsByAgent.isEmpty)
-        for kind: ServerKind? in [.herdrCore, .tmux, .rex, nil] {
-            #expect(AgentRowLayout.withoutPlugin(on: kind) == .consoleDefault)
-        }
         let color = try #require(HexColor("#abc"))
         let wide = AgentRowLayout(
             rows: [

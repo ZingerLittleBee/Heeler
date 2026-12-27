@@ -291,12 +291,12 @@ struct ConsoleChatCacheTests {
         #expect(cachedCards == liveCards)
         #expect(cachedCards.first?.headline == "Audit sidebar snapshot")
         #expect(
-            cachedCards.first?.additionalRows == [
+            cachedCards.first?.rows.dropFirst().map { $0.map(\.text).joined() } == [
                 "feat/sidebar · ◐ Audit sidebar snapshot · Review pane",
             ])
         #expect(cachedCards.last?.headline == "Cache row layout fields")
         #expect(
-            cachedCards.last?.additionalRows == [
+            cachedCards.last?.rows.dropFirst().map { $0.map(\.text).joined() } == [
                 "feat/cache-fields · ◑ Cache row layout fields · Main pane",
             ])
 
@@ -875,7 +875,6 @@ struct ConsoleChatCacheTests {
         func removeHost(_ hostID: UUID) async { await backing.removeHost(hostID) }
         func removeAll() async { await backing.removeAll() }
         func diskUsage() async -> Int64 { await backing.diskUsage() }
-        func prune() async { await backing.prune() }
     }
 
     private actor CountingDirectoryCache: ChatTranscriptCache {
@@ -898,7 +897,6 @@ struct ConsoleChatCacheTests {
         func removeHost(_ hostID: UUID) async { await backing.removeHost(hostID) }
         func removeAll() async { await backing.removeAll() }
         func diskUsage() async -> Int64 { await backing.diskUsage() }
-        func prune() async { await backing.prune() }
     }
 
     @Test func unreadableOrColdEmptyCatalogLeavesChatFilesIntact() async throws {

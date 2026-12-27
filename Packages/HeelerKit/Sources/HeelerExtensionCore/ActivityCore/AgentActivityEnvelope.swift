@@ -34,21 +34,6 @@ package struct AgentActivityDetails: Sendable, Equatable {
         /// Rendered Agent List Fields. Nil retains the legacy identity layout.
         package var rows: [[Field]]? = nil
 
-        /// Notification surfaces intentionally use one identity everywhere,
-        /// independent of terminal titles and custom Agent names.
-        package var displayIdentity: String {
-            AgentNotificationIdentity.title(workspace: workspace, kind: kind)
-        }
-
-        /// The Live Activity's primary label. Older producers may omit it;
-        /// the row then promotes the friendly Agent kind instead.
-        package var displayWorkspace: String? { Self.nonEmpty(workspace) }
-
-        private static func nonEmpty(_ text: String?) -> String? {
-            guard let text, !text.isEmpty else { return nil }
-            return text
-        }
-
         package init(paneID: String, kind: String, name: String? = nil, workspace: String? = nil, status: String, title: String? = nil, rows: [[Field]]? = nil) {
             self.paneID = paneID
             self.kind = kind

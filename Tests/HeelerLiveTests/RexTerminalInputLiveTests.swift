@@ -213,7 +213,6 @@ struct RexTerminalTakeoverObservation: Codable {
         }
         struct Shell: Codable {
             let sameShellPID, exactDesktopText, commandExecuted: Bool
-            let expectedReadlineBase64, actualReadlineBase64: String
         }
         let wire: Wire
         let shells: [String: Shell]

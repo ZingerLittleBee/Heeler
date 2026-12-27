@@ -30,21 +30,7 @@ package struct ComposerWriteVerification: Sendable {
 /// program, checks the Agent's input box first, and never touches the PTY.
 package struct ChatPreflightSnapshot: Sendable {
     package let droidTarget: DroidDialogTarget?
-    package let ampTarget: AmpChatTarget?
     package let requiresSpec: Bool
-    package let completedAt: ContinuousClock.Instant
-
-    package init(
-        droidTarget: DroidDialogTarget?,
-        ampTarget: AmpChatTarget?,
-        requiresSpec: Bool,
-        completedAt: ContinuousClock.Instant
-    ) {
-        self.droidTarget = droidTarget
-        self.ampTarget = ampTarget
-        self.requiresSpec = requiresSpec
-        self.completedAt = completedAt
-    }
 
     @TaskLocal package static var current: ChatPreflightSnapshot?
 }
@@ -159,9 +145,7 @@ package struct ComposerDeliveryPolicy: Sendable {
         }
         let snapshot = ChatPreflightSnapshot(
             droidTarget: fetchedTarget,
-            ampTarget: nil,
-            requiresSpec: requiresSpec,
-            completedAt: .now)
+            requiresSpec: requiresSpec)
         let runPreflight = preflight
         return await ChatPreflightSnapshot.$current.withValue(snapshot) {
             await runPreflight?(text)

@@ -19,10 +19,8 @@ enum ClaudeSample {
         return reducer
     }
 
-    static func transcript(
-        _ jsonl: String, activity: ChatAgentActivity = .idle, role: ClaudeTranscriptReducer.Role = .main
-    ) -> ChatTranscript {
-        reducer(lines(jsonl), role: role).transcript(ChatProjectionContext(activity: activity))
+    static func transcript(_ jsonl: String, activity: ChatAgentActivity = .idle) -> ChatTranscript {
+        reducer(lines(jsonl)).transcript(ChatProjectionContext(activity: activity))
     }
 
     static func entry(_ id: String, in transcript: ChatTranscript) -> ChatEntry.Content? {
@@ -34,19 +32,8 @@ enum ClaudeSample {
 struct ClaudeChainResolverTests {
     private static let probe = "claude/probe2-transcript.jsonl"
 
-    private static func chain(
-        _ lines: [ChatLine], role: ClaudeTranscriptReducer.Role = .main, windowStart: UInt64 = 0
-    ) -> ClaudeChain {
-        ClaudeSample.reducer(lines, role: role).chain(ChatProjectionContext(windowStart: windowStart))
-    }
-
-    @Test("The leaf is the newest message, not the record last-prompt names (M L139)")
-    func leafIgnoresLastPrompt() throws {
-        let chain = Self.chain(try ChatFixture.lines(Self.probe))
-        #expect(chain.leafUUID == "fb1b2513-838c-477a-bf91-3660ff9e7d84")
-        #expect(chain.terminalUUID == "8ff90fe4-dc7c-4146-b4f2-66759889e25d")
-        #expect(chain.leafUUID != "5d5575cf-c088-46e5-93bb-59521370f5a1")
-        #expect(chain.missingParent == nil)
+    private static func chain(_ lines: [ChatLine], role: ClaudeTranscriptReducer.Role = .main) -> ClaudeChain {
+        ClaudeSample.reducer(lines, role: role).chain(ChatProjectionContext())
     }
 
     @Test("All 119 records are selected in file order, dead-end results L85 and L162 included")
@@ -64,14 +51,12 @@ struct ClaudeChainResolverTests {
         }
     }
 
-    @Test("A tail window from L97 reports L96 as missing; prepending L1-L96 converges")
+    @Test("A tail window starts at L97; prepending L1-L96 converges")
     func windowNeedsOlder() throws {
         let lines = try ChatFixture.lines(Self.probe)
         var reducer = ClaudeSample.reducer(lines.filter { $0.offset >= 58245 })
         let window = reducer.chain(ChatProjectionContext(windowStart: 58245))
-        #expect(window.missingParent == "bad3c1b6-dd8f-409c-aa1d-1dbe1c2fb1fa")
         #expect(window.records.first?.uuid == "d26638ad-4d4a-4f14-aaa1-9efe8d823dfd")
-        #expect(window.leafUUID == "fb1b2513-838c-477a-bf91-3660ff9e7d84")
 
         reducer.prepend(lines.filter { $0.offset < 58245 })
         #expect(reducer.chain(ChatProjectionContext()) == Self.chain(lines))
@@ -102,7 +87,6 @@ struct ClaudeChainResolverTests {
         #expect(chain.records.allSatisfy { $0.isSidechain })
         // Attachments carry no agent id; the messages do.
         #expect(chain.records.filter { $0.isUserOrAssistant }.allSatisfy { $0.agentID == "a9985bf0a8b4ebbe3" })
-        #expect(chain.leafUUID == "82723790-3667-4f64-ae54-79504aea2337")
         // Read as a main transcript, a subagent's records never show.
         #expect(ClaudeSample.reducer(lines).transcript(ChatProjectionContext()).entries.isEmpty)
     }
@@ -163,7 +147,6 @@ struct ClaudeChainResolverTests {
         let chain = reducer.chain(ChatProjectionContext())
         #expect(chain.parents["p2"] == "s1")
         #expect(chain.parents["p3"] == boundary.thirdPromptParent)
-        #expect(chain.leafUUID == "a3")
         #expect(chain.records.count == 11)
 
         let transcript = reducer.transcript(ChatProjectionContext())
@@ -323,7 +306,6 @@ struct ClaudeChainResolverTests {
         let reducer = ClaudeSample.reducer(lines)
 
         let whole = reducer.chain(ChatProjectionContext())
-        #expect(whole.missingParent == "r1")
         #expect(whole.records.map(\.uuid) == ["p1", "a1", "a2", "t1"])
         let transcript = reducer.transcript(ChatProjectionContext(activity: .idle))
         #expect(transcript.entries.map(\.id.rawValue) == ["user:p1", "tool:toolu_big", "text:a2"])
@@ -361,7 +343,6 @@ struct ClaudeChainResolverTests {
             {"type":"assistant","uuid":"x1","parentUuid":"x2","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"one"}]},"apiBlockIndex":0}
             """#)
         let chain = ClaudeSample.reducer(lines).chain(ChatProjectionContext())
-        #expect(chain.leafUUID == "x1")
         #expect(Set(chain.records.map(\.uuid)) == ["x1", "x2", "x3"])
     }
 }

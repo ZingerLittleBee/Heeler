@@ -125,9 +125,6 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 DRIFTED_VIEWS="${TMP_DIR}/drifted_views.txt"
 MAKEFILE_TARGETS="${TMP_DIR}/makefile_targets.txt"
 MISSING_FILES="${TMP_DIR}/missing_files.txt"
-: > "$DRIFTED_VIEWS"
-: > "$MAKEFILE_TARGETS"
-: > "$MISSING_FILES"
 
 git -C "$REPO_ROOT" diff --name-only "${PINNED_SHA}..HEAD" -- Sources/Heeler/ | grep '\.swift$' | sort -u > "$DRIFTED_VIEWS" || true
 

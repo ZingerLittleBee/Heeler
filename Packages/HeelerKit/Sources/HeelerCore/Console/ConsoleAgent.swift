@@ -49,8 +49,6 @@ package struct ConsoleAgent: Identifiable, Sendable, Equatable {
     /// not mean this is removable: the main checkout is reported with
     /// `isLinkedWorktree == false` too.
     package let repositoryCheckout: RepositoryCheckout?
-    /// Set for a core or Rex Host's rows: its Terminals can start in a Windows directory.
-    /// A Herdr TUI Host's on Windows have no such offer.
     package var startsTerminalsInWindowsDirectories = false
     package var tabLabelIsAutomatic = false
     /// Only the resolved directory from the latest PaneInfo.
@@ -168,15 +166,6 @@ package struct ConsoleAgent: Identifiable, Sendable, Equatable {
     /// Console badge and destructive-action eligibility come only from the
     /// latest session snapshot's explicit linkage bit.
     package var isLinkedWorktree: Bool { repositoryCheckout?.isLinkedWorktree == true }
-
-    package var workspaceContext: String? {
-        switch (workspaceLabel, repoName) {
-        case (nil, nil): nil
-        case (let label?, nil): label
-        case (nil, let repo?): repo
-        case (let label?, let repo?): label == repo ? label : "\(label) · \(repo)"
-        }
-    }
 
     /// The directory the skills probe treats as the agent's project root:
     /// the worktree checkout when the workspace has one, else `agent.cwd`,

@@ -47,7 +47,7 @@ struct ResumeConversationView: View {
         .task(id: store.loadKey) { await store.load() }
         .task(id: store.detailsKey) { await store.loadDetails() }
         .task(id: store.selectedHostConnection) { await store.recheckUnavailableServers() }
-        .task(id: store.platformKey) { await store.checkPlatform() }
+        .task(id: store.readerHostID) { await store.checkPlatform() }
         .task(id: store.untitledSearchKey) { await store.readUntitledTitles() }
         .task(id: store.bookmarkCheckKey) { await store.checkBookmarkedTranscripts() }
         .onChange(of: store.resumeState) {
@@ -96,6 +96,7 @@ struct ResumeConversationView: View {
     @ViewBuilder
     private func listed(programs: [ResumableProgram]) -> some View {
         let groups = store.groups
+        let groupsWithMore = store.groupsWithMore(among: groups.map(\.kind))
         bookmarked
         ForEach(groups) { group in
             Section {
@@ -103,7 +104,7 @@ struct ResumeConversationView: View {
                     row(listed)
                         .task(id: listed) { await store.readTitle(of: listed) }
                 }
-                if store.loadingGroup == group.kind || store.canLoadMore(for: group.kind) {
+                if store.loadingGroup == group.kind || groupsWithMore.contains(group.kind) {
                     ResumeGroupShowMoreRow(
                         isLoading: store.loadingGroup == group.kind,
                         isDisabled: store.isLoadingMore
@@ -191,7 +192,7 @@ struct ResumeConversationView: View {
     private func bookmarkedRow(_ row: ResumeConversationStore.BookmarkedRow) -> some View {
         if row.isMissing {
             ResumeBookmarkMissingRow(
-                title: store.bookmarkTitle(of: row), program: row.listed.conversation.program,
+                title: store.title(of: row.listed), program: row.listed.conversation.program,
                 hostName: store.selectedHostChoice?.name
             ) {
                 store.removeBookmark(row.listed)
@@ -635,27 +636,6 @@ struct SystemLayoutMarginReader: UIViewRepresentable {
             reported = margin
             let onChange = onChange
             Task { @MainActor in onChange?(margin) }
-        }
-    }
-}
-
-struct ResumeConversationSheetPresenter: ViewModifier {
-    @Binding var isPresented: Bool
-    let hosts: HostStore
-    let console: ConsoleStore
-    let onOpen: (ConsoleAgent.ID) -> Void
-
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-
-    func body(content: Content) -> some View {
-        content.sheet(isPresented: $isPresented) {
-            ConsoleSheetContent(ConsoleSheetPresentation(horizontalSizeClass: horizontalSizeClass)) { presentation in
-                ResumeConversationView(
-                    hosts: hosts.consoleHosts.newAgentDestinations { console.capabilities(for: $0) },
-                    console: console, onOpen: onOpen
-                )
-                .modifier(ConsoleSheetPresentationModifier(presentation: presentation))
-            }
         }
     }
 }

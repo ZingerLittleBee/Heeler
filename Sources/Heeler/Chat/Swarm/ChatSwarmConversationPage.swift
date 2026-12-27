@@ -10,7 +10,7 @@ struct ChatSwarmConversationPage: View {
     let page: ChatSwarmPanelState.Page
     let isHostConnected: Bool
     let actions: ChatSwarmPanelActions
-    let textSize: DynamicTypeSize?
+    let textSize: DynamicTypeSize
     let font: ChatFontOption
 
     var body: some View {
@@ -24,11 +24,6 @@ struct ChatSwarmConversationPage: View {
             }
         }
         .id(page)
-        .fontDesign(font.design)
-        .environment(\.chatFont, font)
-        .transformEnvironment(\.dynamicTypeSize) { size in
-            if let textSize { size = textSize }
-        }
     }
 
     private var isNarrator: Bool {

@@ -33,35 +33,9 @@ another Worker holds it or a DNS record already uses the name. A deploy
 replaces the Worker's whole set of custom domains, so the landing and docs
 deploys detach the old hosts from those Workers.
 
-## Going live
+## Checking the hosts
 
-Once, in this order:
-
-1. Add the `heelerapp.com` and `heeler.si` zones to the Cloudflare account
-   that holds `bybee.dev`, and wait until both are active.
-2. Give `CLOUDFLARE_API_TOKEN` the same permissions on the `heelerapp.com`
-   and `heeler.si` zones that it has on `bybee.dev`.
-From step 3 until the merge, merge nothing else that deploys the landing or
-docs site: those deploys still list the old hosts on `main` and would take them
-back.
-
-3. In the dashboard, add `heelerapp.com` as a custom domain of
-   `heeler-landing` and `docs.heelerapp.com` of `heeler-docs`. Wait until
-   both answer over HTTPS.
-4. From this directory on the branch, after `npx --yes wrangler@4.122.0 login`,
-   run `npx --yes wrangler@4.122.0 deploy` and accept the prompts that move
-   `heeler.bybee.dev` and `docs.heeler.bybee.dev` to this Worker and replace
-   any conflicting DNS records.
-5. Merge. The landing and docs deploys then hold only the new hosts, and this
-   job finds nothing to change.
-
-Skipping steps 3 and 4 also works: CI detaches the old hosts from the sites
-first and attaches them here a few minutes later, and they do not answer in
-between. If this job then fails, is skipped because a site job failed, or is
-cancelled by a newer push, the old hosts stay down until a later run deploys
-it. Re-run the merge's workflow run, or push the fix for the failed site job.
-
-Check each host afterwards:
+Check each host after a deploy:
 
 ```sh
 curl -sI 'https://docs.heeler.bybee.dev/pairing?x=1'

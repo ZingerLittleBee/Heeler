@@ -17,7 +17,6 @@ package struct GrokScreenBuilder {
     /// right-aligns.
     package struct Status {
         package var label: String
-        package var spinner = "⠋"
         /// The phase timer after the label; Grok drops it when the row is
         /// narrower than 60 cells.
         package var phase: String? = "3.5s"
@@ -31,14 +30,12 @@ package struct GrokScreenBuilder {
 
         package init(
             label: String,
-            spinner: String = "⠋",
             phase: String? = "3.5s",
             turn: String = "6.0s ⇣25.1k",
             buttons: String = " [stop]",
             queued: String? = nil
         ) {
             self.label = label
-            self.spinner = spinner
             self.phase = phase
             self.turn = turn
             self.buttons = buttons
@@ -47,7 +44,6 @@ package struct GrokScreenBuilder {
     }
 
     package var columns = 120
-    package var height = 30
     /// Scrollback rows, drawn from column 5.
     package var scrollback = ["❯ Reply with the word kiwi.", "", "kiwi", "", "Worked for 3.4s"]
     package var status: Status?
@@ -75,7 +71,6 @@ package struct GrokScreenBuilder {
 
     package init(
         columns: Int = 120,
-        height: Int = 30,
         scrollback: [String] = ["❯ Reply with the word kiwi.", "", "kiwi", "", "Worked for 3.4s"],
         status: Status? = nil,
         cue: String? = nil,
@@ -92,7 +87,6 @@ package struct GrokScreenBuilder {
         header: String = "master ~/s/cap-grok-a/proj"
     ) {
         self.columns = columns
-        self.height = height
         self.scrollback = scrollback
         self.status = status
         self.cue = cue
@@ -124,7 +118,7 @@ package struct GrokScreenBuilder {
         bottom += composerRows() + [blank, footerRow(), blank]
         var top = [blank, row([("  ", ""), (header, Self.muted)]), blank]
         top += scrollback.map { row([("     ", ""), (Self.cut($0, to: columns - 8), Self.text)]) }
-        let filler = Array(repeating: blank, count: max(0, height - top.count - bottom.count))
+        let filler = Array(repeating: blank, count: max(0, 30 - top.count - bottom.count))
         return (top + filler + bottom).joined(separator: "\r\n")
     }
 
@@ -163,10 +157,10 @@ package struct GrokScreenBuilder {
             label = status.label
             queued = hint
         }
-        let left = status.spinner + " " + label + phase + queued
+        let left = "⠋ " + label + phase + queued
         let gap = area - TerminalCellWidth.width(of: left) - TerminalCellWidth.width(of: right)
         return row([
-            ("   ", ""), (status.spinner + " ", Self.accent), (label, Self.text), (phase + queued, Self.muted),
+            ("   ", ""), ("⠋ ", Self.accent), (label, Self.text), (phase + queued, Self.muted),
             (String(repeating: " ", count: max(1, gap)), ""), (right, Self.muted),
         ])
     }

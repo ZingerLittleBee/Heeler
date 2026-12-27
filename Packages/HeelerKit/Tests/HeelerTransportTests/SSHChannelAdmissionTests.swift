@@ -112,17 +112,14 @@ struct SSHChannelAdmissionTests {
                 connection: 2))
         let forwarding = try await admission.acquire(.ordinaryForwarding)
         let session = try await admission.acquire(.ordinarySession)
-        let entered = ChannelAdmissionGate()
         let waiting = Task {
             let events = try await admission.acquire(.events)
-            await entered.open()
             await events.release()
         }
 
         await Task.yield()
         #expect(await admission.snapshot().connection == 2)
         await forwarding.release()
-        await entered.waitUntilOpen()
         try await waiting.value
         await session.release()
         #expect(await admission.snapshot().connection == 0)
@@ -217,23 +214,4 @@ private actor WakeOrderRecorder {
     private var items: [String] = []
     func record(_ item: String) { items.append(item) }
     func entries() -> [String] { items }
-}
-
-private actor ChannelAdmissionGate {
-    private var isOpen = false
-    private var waiters: [CheckedContinuation<Void, Never>] = []
-
-    func waitUntilOpen() async {
-        if isOpen { return }
-        await withCheckedContinuation { waiters.append($0) }
-    }
-
-    func open() {
-        isOpen = true
-        let parked = waiters
-        waiters.removeAll()
-        for waiter in parked {
-            waiter.resume()
-        }
-    }
 }

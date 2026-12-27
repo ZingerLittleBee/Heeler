@@ -372,7 +372,7 @@ package enum OpenCodeProbe {
 
         func records(overflow: Bool) -> OpenCodeRecords {
             OpenCodeRecords(
-                sqliteVersion: version, eventSeq: eventSeq, sessionLine: sessionLine,
+                eventSeq: eventSeq, sessionLine: sessionLine,
                 inboxLine: inboxLine, rows: rows.sorted { $0.seq < $1.seq }, firstSeq: firstSeq,
                 windowCount: windowCount, overflow: overflow, ignoredLines: ignoredLines,
                 recentSessions: recentSessions)

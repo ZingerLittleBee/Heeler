@@ -134,11 +134,9 @@ struct HerdrCoreProgramChatTests {
         let host: Host
         private var titleSequence = 100
 
-        /// `offering` is both kernels' list, unless `macOSOffering` gives macOS its own.
         init(
             host: Host, record: JSONValue, openCodeStore: OpenCodeStoreStub? = nil,
-            offering programs: Set<ChatProgram> = Set(ChatProgram.allCases),
-            macOSOffering: Set<ChatProgram>? = nil
+            offering programs: Set<ChatProgram> = Set(ChatProgram.allCases)
         ) {
             self.host = host
             let result = JSONValue.object([
@@ -158,7 +156,7 @@ struct HerdrCoreProgramChatTests {
                         keepalive: nil)
                 },
                 makeCoreSession: { _ in HerdrCoreHostSession(connect: { transport }, keepalive: nil) },
-                coreLinuxChatPrograms: programs, coreMacOSChatPrograms: macOSOffering ?? programs)
+                coreLinuxChatPrograms: programs, coreMacOSChatPrograms: programs)
         }
 
         func start(_ rows: [ScriptedProcessTable.Process], kernel: String = "Linux") async throws {
