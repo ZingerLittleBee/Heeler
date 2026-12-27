@@ -420,9 +420,18 @@ package final class ResumeConversationStore {
     }
 
     package func canLoadMore(for kind: ConversationGroup.Kind) -> Bool {
-        guard !isSearching, !isLoading else { return false }
-        if !bufferedConversations(for: kind).isEmpty { return true }
-        return !candidatePrograms(for: kind).isEmpty
+        groupsWithMore(among: [kind]).contains(kind)
+    }
+
+    package func groupsWithMore(among kinds: [ConversationGroup.Kind]) -> Set<ConversationGroup.Kind> {
+        guard !isSearching, !isLoading else { return [] }
+        var more = Set(kinds.filter { !candidatePrograms(for: $0).isEmpty })
+        guard !more.isSuperset(of: kinds) else { return more }
+        for group in Self.grouped(activeConversations()) {
+            let revealed = Set(revealedIDsByGroup[group.kind] ?? [])
+            if group.conversations.contains(where: { !revealed.contains($0.id) }) { more.insert(group.kind) }
+        }
+        return more
     }
 
     package var canLoadMoreFolders: Bool {

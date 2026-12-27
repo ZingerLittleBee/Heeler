@@ -5,6 +5,7 @@ import { writeJSON, DAY } from "./cache.js";
 import { bucketKey, changeBucket } from "./buckets.js";
 import { pricingFingerprint } from "./pricing.js";
 import { USAGE_PROGRAMS } from "./programs.js";
+import { stillAsRead } from "./read-checksum.js";
 
 export const CHECKPOINT_VERSION = 3;
 export const SCANNER_VERSION = 7;
@@ -70,6 +71,8 @@ export function truncateCheckpointLog(directory, keyBytes, logSize) {
   if (logSize > keyBytes) truncateSync(join(directory, "keys.log"), keyBytes);
 }
 
+export const wholeExpiredDays = cutoff => Math.floor(cutoff / DAY) * DAY;
+
 export function hydrateBucketsFromSnapshot(snapshot) {
   const buckets = new Map();
   for (let i = 0; i < snapshot.buckets.length; i++) {
@@ -79,19 +82,13 @@ export function hydrateBucketsFromSnapshot(snapshot) {
   return buckets;
 }
 
-export function loadSelectiveCheckpointLog(directory, meta, snapshot, targetKeys, targetGroups, heartbeat) {
+export function loadSelectiveCheckpointLog(directory, meta, snapshot, targetKeys, targetGroups, heartbeat, cutoff) {
   try {
     const logPath = join(directory, "keys.log");
     const watchedKeySet = new Set(targetKeys);
     const watchedGroupSet = new Set(targetGroups);
-    const needles = [];
-    const needleSet = new Set();
-    const addNeedle = value => {
-      const encoded = JSON.stringify(value);
-      if (needleSet.has(encoded)) return;
-      needleSet.add(encoded);
-      needles.push(Buffer.from(encoded));
-    };
+    const needles = new Set();
+    const addNeedle = value => needles.add(Buffer.from(JSON.stringify(value)).toString("latin1"));
     for (const key of watchedKeySet) addNeedle(key);
     for (const group of watchedGroupSet) addNeedle(group);
 
@@ -106,14 +103,14 @@ export function loadSelectiveCheckpointLog(directory, meta, snapshot, targetKeys
       peers.add(key);
     };
 
-    const matchesAny = buf => {
-      for (let i = 0; i < needles.length; i++) {
-        if (buf.indexOf(needles[i]) >= 0) return true;
-      }
-      return false;
+    const mayMatch = (text, from, to) => {
+      if (!text.startsWith('{"key":"[', from) || text.startsWith("]}", to - 2)) return true;
+      const keyEnd = text.indexOf(']"', from) + 2;
+      if (needles.has(text.slice(from + 7, keyEnd))) return true;
+      return text.startsWith(',"group":"[', keyEnd) && needles.has(text.slice(keyEnd + 9, text.indexOf(']"', keyEnd) + 2));
     };
 
-    if (needles.length > 0 && meta.keyBytes > 0) {
+    if (needles.size > 0 && meta.keyBytes > 0) {
       const fd = openSync(logPath, "r");
       try {
         const buffer = Buffer.allocUnsafe(2 << 20);
@@ -126,25 +123,17 @@ export function loadSelectiveCheckpointLog(directory, meta, snapshot, targetKeys
           if (read <= 0) return null;
           position += read;
           const data = carry !== null ? Buffer.concat([carry, buffer.subarray(0, read)]) : buffer.subarray(0, read);
-          if (!matchesAny(data)) {
-            const lastNl = data.lastIndexOf(10);
-            carry = lastNl < 0 ? Buffer.from(data) : (lastNl + 1 < data.length ? Buffer.from(data.subarray(lastNl + 1)) : null);
-            continue;
-          }
+          const text = data.toString("latin1");
           let from = 0;
           let newline;
           while ((newline = data.indexOf(10, from)) >= 0) {
-            const slice = data.subarray(from, newline);
-            if (matchesAny(slice)) {
+            if (mayMatch(text, from, newline)) {
               let line;
-              try { line = JSON.parse(slice.toString("utf8")); } catch { return null; }
+              try { line = JSON.parse(data.toString("utf8", from, newline)); } catch { return null; }
               if (!line) return null;
               if (line.alias && watchedGroupSet.has(line.alias.group)) {
+                if (!watchedKeySet.has(line.alias.key)) return null;
                 alias(line.alias.group, line.alias.key);
-                if (!watchedKeySet.has(line.alias.key)) {
-                  watchedKeySet.add(line.alias.key);
-                  addNeedle(line.alias.key);
-                }
               }
               if (line.replaces) {
                 for (let i = 0; i < line.replaces.length; i++) keys.delete(line.replaces[i]);
@@ -169,6 +158,7 @@ export function loadSelectiveCheckpointLog(directory, meta, snapshot, targetKeys
       }
     }
     truncateCheckpointLog(directory, meta.keyBytes, meta.logSize);
+    for (const [key, value] of keys) if (value.timestamp < cutoff) keys.delete(key);
     for (const [group, peers] of groups) {
       for (const key of peers) if (!keys.has(key)) peers.delete(key);
       if (!peers.size) groups.delete(group);
@@ -204,7 +194,7 @@ export async function loadCheckpointLog(directory, meta, snapshot, heartbeat, no
     let prune = false;
     let earliestLogAt = null;
     const cutoff = now - 31 * DAY;
-    const expiredDays = Math.floor(cutoff / DAY) * DAY;
+    const expiredDays = wholeExpiredDays(cutoff);
     const fd = openSync(logPath, "r");
     try {
       const buffer = Buffer.allocUnsafe(CHUNK);
@@ -374,7 +364,7 @@ export function saveCheckpoint(directory, files, log, snapshot, options = {}) {
   writeJSON(join(directory, "buckets.json"), { ...snapshot, checkpoint });
 }
 
-export function matchFiles(files, previous, now, unlisted = () => false) {
+export function matchFiles(files, previous, now, unlisted = () => false, sameDirectory = () => true) {
   const states = {};
   const claimed = new Set();
   const currentPaths = new Set(files.map(file => file.logicalPath || file.path)
@@ -388,6 +378,7 @@ export function matchFiles(files, previous, now, unlisted = () => false) {
     candidates.push(path);
     byIdentity.set(key, candidates);
   }
+  const touched = new Set();
   let rebuild = false;
   for (let i = 0; i < files.length; i++) {
     const file = files[i];
@@ -408,7 +399,8 @@ export function matchFiles(files, previous, now, unlisted = () => false) {
     if (representationChanged) {
       if (!file.compressed && file.size < old.offset) rebuild = true;
     } else if (rewritten && !rewritable) {
-      rebuild = true;
+      if (sameIdentity && !file.compressed && file.size === old.size && old.offset === old.size) touched.add(path);
+      else rebuild = true;
     }
     const nextCompressed = Boolean(file.compressed);
     if (rewritten && rewritable) {
@@ -422,6 +414,7 @@ export function matchFiles(files, previous, now, unlisted = () => false) {
         compressed: nextCompressed,
         offset: 0,
         finished: false,
+        rewritten: true,
         carry: {},
       };
       continue;
@@ -434,6 +427,13 @@ export function matchFiles(files, previous, now, unlisted = () => false) {
     if (claimed.has(path)) continue;
     if (unlisted(path, state)) states[path] = state;
     else if (state.mtimeMs >= now - 30 * DAY) rebuild = true;
+  }
+  if (touched.size > 0 && !rebuild) {
+    rebuild = !files.every(file => {
+      const path = file.logicalPath || file.path;
+      const state = states[path];
+      return !state || (stillAsRead(file.path, state, touched.has(path)) && sameDirectory(file, state));
+    });
   }
   return { states, rebuild };
 }

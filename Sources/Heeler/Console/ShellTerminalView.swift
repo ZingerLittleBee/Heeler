@@ -63,7 +63,7 @@ struct ShellTerminalView: View {
     /// terminal. See `leave(_:)`.
     var chatDepartures: AgentChatDepartures<AgentDeparture>? = nil
     var localScreen: (@MainActor (String) -> ANSIScreen?)? = nil
-    var readScreenBatch: (@MainActor @Sendable ([String]) async -> [String: ANSIScreen]?)? = nil
+    var readScreenBatch: TerminalScreenBatch? = nil
     var hostLatency: (@MainActor () -> Duration?)? = nil
     /// The Host's assigned SSH Certificate Profile ID, if any, for certificate renewal in ended dialogs.
     var certificateProfileID: String? = nil
