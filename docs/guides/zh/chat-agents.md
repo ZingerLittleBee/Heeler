@@ -54,7 +54,7 @@ Droid 的 Chat 支持 macOS 和 Linux 上的全部四种后端。在原生 Windo
 
 ## Antigravity CLI 与 Amp
 
-**Antigravity CLI** 支持 macOS 和 Linux 上的全部四种后端，以及原生 Windows 上的 Herdr TUI。你可以直接在 Chat 中回答文件夹信任提示并发送首条消息，也能用 Chat 浏览历史、发消息、传附件、做审批以及 **Stop**（同时结束该轮启动的后台命令）；斜杠命令请打开 Agent 终端。在 macOS 和 Linux 的 **Rex** Host 上，Heeler 会自动检查前台 `agy` 是否对应官方对话（或尚无对话）：检查期间，你上次在 Chat 中查看的 Agent 会留在 Chat 并提示正在查找对话；若无匹配对话，则切换回终端。
+**Antigravity CLI** 支持 macOS 和 Linux 上的全部四种后端，以及原生 Windows 上的 Herdr TUI、Herdr Core 和 Rex。你可以直接在 Chat 中回答文件夹信任提示并发送首条消息，也能用 Chat 浏览历史、发消息、传附件、做审批以及 **Stop**（同时结束该轮启动的后台命令）；斜杠命令请打开 Agent 终端。在原生 Windows 的 Herdr Core 上，从 **New Agent** 启动的 `agy` 会报告状态；自己启动的 `agy` 需要在启动时把 `AGY_CLI_OSC7501` 设为 `on`，否则一直显示 **Unknown**。在 **Rex** Host 上，Heeler 会自动检查前台 `agy` 是否对应官方对话（或尚无对话）：检查期间，你上次在 Chat 中查看的 Agent 会留在 Chat 并提示正在查找对话；若无匹配对话，则切换回终端。
 
 **Amp** 通过 Heeler 的 Amp 插件支持 macOS 和 Linux 上的全部四种后端。在运行中的 Amp 终端打开 Chat，按提示确认 **Install on This Host**（或 **Update on This Host**），然后在 Amp 终端中重新加载插件（**Ctrl+O** → **plugins › reload**）。Chat 会跟随并发送到终端当前活跃的线程；附件、命令和审批请使用终端。
 
