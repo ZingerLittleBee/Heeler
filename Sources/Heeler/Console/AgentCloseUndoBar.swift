@@ -50,8 +50,8 @@ private struct AgentCloseUndoBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                HStack(spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .top, spacing: 12) {
                     AgentKindBadge(mark: AgentKindMark(kind: pending.agent.agent.kind), size: 34)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(pending.title)
@@ -59,6 +59,12 @@ private struct AgentCloseUndoBar: View {
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                             .truncationMode(.tail)
+                        ForEach(Array(detailRows.enumerated()), id: \.offset) { _, row in
+                            AgentRowText(tokens: row, isSecondary: true)
+                                .font(.footnote)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
                         Text("Agent Closed")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
@@ -66,7 +72,7 @@ private struct AgentCloseUndoBar: View {
                     }
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text("Closed \(pending.title)"))
+                .accessibilityLabel(Text(accessibilityDescription))
                 Spacer(minLength: 8)
                 Button(action: onUndo) {
                     Label("Undo", systemImage: "arrow.uturn.backward")
@@ -81,12 +87,6 @@ private struct AgentCloseUndoBar: View {
                 .foregroundStyle(.tint)
                 .hoverEffect(.highlight)
                 .accessibilityIdentifier("console.closeUndoBar.undo")
-            }
-            ForEach(Array(detailRows.enumerated()), id: \.offset) { _, row in
-                AgentRowText(tokens: row, isSecondary: true)
-                    .font(.footnote)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
             }
             if pending.canMarkDone {
                 Toggle(isOn: Binding(get: { pending.isMarkedDone }, set: { _ in onToggleDone() })) {
@@ -156,6 +156,11 @@ private struct AgentCloseUndoBar: View {
                 String(localized: "Closed \(pending.title). Undo available.")
             ).post()
         }
+    }
+
+    private var accessibilityDescription: String {
+        let rows = detailRows.map { $0.map(\.text).joined() }
+        return ([String(localized: "Closed \(pending.title)")] + rows).joined(separator: ", ")
     }
 }
 
