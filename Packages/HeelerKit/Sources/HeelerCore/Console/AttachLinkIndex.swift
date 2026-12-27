@@ -186,7 +186,7 @@ package final class AttachLinkIndex {
     private func recordStreamTarget(_ target: String) {
         guard let url = TerminalLinkPolicy.url(for: target) else { return }
         removeViewportOnlyPrefixes(of: target)
-        guard record(target, url: url) else { return }
+        record(target, url: url)
         streamObservedTargets.insert(target)
         viewportOnlyTargets.remove(target)
     }
@@ -201,7 +201,7 @@ package final class AttachLinkIndex {
             return
         }
         removeViewportOnlyPrefixes(of: target)
-        guard record(target, url: url, moveExistingToFront: false) else { return }
+        record(target, url: url, moveExistingToFront: false)
         if !streamObservedTargets.contains(target) {
             viewportOnlyTargets.insert(target)
         }
@@ -218,18 +218,17 @@ package final class AttachLinkIndex {
         viewportOnlyTargets.subtract(prefixes)
     }
 
-    @discardableResult
     private func record(
         _ target: String,
         url: URL,
         moveExistingToFront: Bool = true
-    ) -> Bool {
+    ) {
         if links.first?.target == target {
-            return true
+            return
         }
         let isDistinct = !knownTargets.contains(target)
         if !moveExistingToFront, !isDistinct {
-            return true
+            return
         }
         let link = AttachLink(target: target, url: url)
         if !isDistinct {
@@ -246,7 +245,6 @@ package final class AttachLinkIndex {
             }
             links.removeLast(links.count - Self.maximumLinkCount)
         }
-        return true
     }
 }
 
@@ -544,17 +542,8 @@ private struct PlainAttachLinkScanner: Sendable {
 
     private var recentRaw: UInt64 = 0
     private var recentLower: UInt64 = 0
-    private var recentCount = 0
     private var candidate: [UInt8] = []
     private var isOversized = false
-
-    mutating func receive(_ data: Data, record: (String) -> Void) {
-        data.withUnsafeBytes { buffer in
-            for byte in buffer {
-                receive(byte, record: record)
-            }
-        }
-    }
 
     mutating func receive(_ byte: UInt8, record: (String) -> Void) {
         if Self.isBoundary(byte) {
@@ -563,7 +552,6 @@ private struct PlainAttachLinkScanner: Sendable {
             }
             recentRaw = 0
             recentLower = 0
-            recentCount = 0
             return
         }
 
@@ -574,14 +562,11 @@ private struct PlainAttachLinkScanner: Sendable {
 
         recentRaw = (recentRaw << 8) | UInt64(byte)
         recentLower = (recentLower << 8) | UInt64(Self.lowercasedASCII(byte))
-        if recentCount < 8 {
-            recentCount += 1
-        }
         guard byte == 0x2F else { return }
         let schemeLength: Int
-        if recentCount >= 8, recentLower == Self.httpsScheme {
+        if recentLower == Self.httpsScheme {
             schemeLength = 8
-        } else if recentCount >= 7, (recentLower & Self.httpMask) == Self.httpScheme {
+        } else if (recentLower & Self.httpMask) == Self.httpScheme {
             schemeLength = 7
         } else {
             return
@@ -593,14 +578,12 @@ private struct PlainAttachLinkScanner: Sendable {
         }
         recentRaw = 0
         recentLower = 0
-        recentCount = 0
     }
 
     mutating func finishOutput() -> String? {
         defer {
             recentRaw = 0
             recentLower = 0
-            recentCount = 0
         }
         return finishCandidate()
     }

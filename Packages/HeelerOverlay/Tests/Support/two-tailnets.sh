@@ -66,7 +66,6 @@ dns:
 unix_socket: /var/run/headscale/headscale.sock
 unix_socket_permission: "0770"
 EOF
-    docker rm -f "heeler-hs-$tailnet" >/dev/null 2>&1 || true
     docker run -d --name "heeler-hs-$tailnet" \
         -p "$(port "$tailnet"):8080" -p "$(stun "$tailnet"):$(stun "$tailnet")/udp" \
         -v "$WORK/$tailnet/config:/etc/headscale" -v "heeler-hs-$tailnet-data:/var/lib/headscale" \
@@ -81,7 +80,6 @@ EOF
 
 peer() {
     name=$1 tailnet=$2 banner=$3
-    docker rm -f "$name" >/dev/null 2>&1 || true
     docker run -d --name "$name" --hostname "$name" \
         -e TS_AUTHKEY="$(cat "$WORK/key-$tailnet")" \
         -e TS_EXTRA_ARGS="--login-server=http://$HOST_IP:$(port "$tailnet")" \

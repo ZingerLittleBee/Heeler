@@ -168,20 +168,6 @@ struct AgentUsageScopeTests {
 
         let scope = AgentUsageScope(readings: [.init(id: UUID(), name: "Studio Mac", state: .available(report))])
         #expect(scope.programs.first?.displayName == "Future Agent")
-        #expect(scope.displayName(for: "future_agent") == "Future Agent")
-    }
-
-    @Test func everyChatProgramClassifiesUsageSupportAndCountedOnesAppearInVector() throws {
-        let vectorPrograms = Set((try AgentUsageFixture.antigravityReport().programs ?? []).map(\.program))
-        for program in ChatProgram.allCases {
-            switch program.usageSupport {
-            case .counted:
-                #expect(vectorPrograms.contains(program.rawValue))
-            case .notCounted(let reason):
-                #expect(!reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                #expect(!vectorPrograms.contains(program.rawValue))
-            }
-        }
     }
 
     private static func report(

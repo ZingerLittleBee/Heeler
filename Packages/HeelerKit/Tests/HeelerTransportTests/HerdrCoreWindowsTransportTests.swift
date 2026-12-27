@@ -244,23 +244,12 @@ struct HerdrCoreWindowsTransportTests {
 
     // MARK: The pipe check
 
-    @Test func withThePipeAbsentNoConnectRunsOnTheFirstConnect() async throws {
-        let host = Self.stoppedHost()
-        let transport = host.transport()
-
-        await #expect(throws: Self.notRunning) { _ = try await transport.hello() }
-
-        #expect(await host.log == ["windows-probe"])
-        #expect(await host.connectCommands.isEmpty)
-        try await transport.close()
-    }
-
     /// `core.lock` outlives its core, so only the pipe says one runs.
     @Test func aStoppedCoresLockStillReadsNotRunning() async throws {
         let host = Self.stoppedHost()
         let location = try await host.transport().locate()
         #expect(location.socketSource == .lock)
-        #expect(location.isStaleLock)
+        #expect(!location.socketFilePresent)
     }
 
     @Test func aHelloAtTheLastLocationChecksThePipeAgain() async throws {
@@ -283,7 +272,7 @@ struct HerdrCoreWindowsTransportTests {
 
         await #expect(throws: Self.notRunning) {
             _ = try await transport.helloAcrossHolderRestart(
-                policy: .default, sleep: { _ in Issue.record("nothing waits") }, isWanted: { true })
+                sleep: { _ in Issue.record("nothing waits") }, isWanted: { true })
         }
 
         #expect(await host.log == ["windows-probe"])

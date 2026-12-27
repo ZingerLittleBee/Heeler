@@ -21,12 +21,6 @@ package enum CodexMessageFormatter {
         package var question: String
         package var answer: String
 
-        package init(questionItemID: String, question: String, answer: String) {
-            self.questionItemID = questionItemID
-            self.question = question
-            self.answer = answer
-        }
-
         package init(from decoder: any Decoder) throws {
             let container = try decoder.container(keyedBy: CodexKey.self)
             questionItemID = try container.decode(String.self, forKey: "questionItemId")
@@ -153,10 +147,5 @@ package enum CodexMessageFormatter {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return (trimmed.hasPrefix("<environment_context>") && trimmed.hasSuffix("</environment_context>"))
             || (trimmed.hasPrefix("<user_instructions>") && trimmed.hasSuffix("</user_instructions>"))
-    }
-
-    /// An assistant message's text: its parts joined.
-    package static func assistantText(_ parts: [String]) -> String {
-        parts.joined()
     }
 }

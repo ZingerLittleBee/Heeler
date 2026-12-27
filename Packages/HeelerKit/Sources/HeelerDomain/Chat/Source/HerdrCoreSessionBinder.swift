@@ -79,7 +79,6 @@ package struct HerdrCoreSessionBinder: Sendable {
     package var macOSExactPrograms = HostCapabilities.macOSExactCoreChatPrograms
     /// How a Terminal's processes identify their Pane and server instance.
     package var processScope = ProcessScope.herdrCore
-    package var processIdentityCache: ProcessIdentityCache? = nil
 
     package init(
         program: ChatProgram,
@@ -91,9 +90,7 @@ package struct HerdrCoreSessionBinder: Sendable {
         isDroppedPick: @escaping @Sendable (String) async -> Bool = { _ in false },
         now: @escaping @Sendable () -> Date = { Date() },
         hostSystem: HerdrCoreHostSystem = .other,
-        macOSExactPrograms: Set<ChatProgram> = HostCapabilities.macOSExactCoreChatPrograms,
-        processScope: ProcessScope = .herdrCore,
-        processIdentityCache: ProcessIdentityCache? = nil
+        processScope: ProcessScope = .herdrCore
     ) {
         self.program = program
         self.processes = processes
@@ -104,16 +101,10 @@ package struct HerdrCoreSessionBinder: Sendable {
         self.isDroppedPick = isDroppedPick
         self.now = now
         self.hostSystem = hostSystem
-        self.macOSExactPrograms = macOSExactPrograms
         self.processScope = processScope
-        self.processIdentityCache = processIdentityCache
     }
 
     @TaskLocal package static var leavesLabels = false
-
-    var activeProcessIdentityCache: ProcessIdentityCache? {
-        processIdentityCache ?? ProcessIdentityCache.current
-    }
 
     /// What an npm install runs as on Windows, where a program cannot retitle itself.
     package static let windowsRuntimes: Set<String> = ["node", "bun"]
@@ -130,7 +121,7 @@ package struct HerdrCoreSessionBinder: Sendable {
         if isOnWindows, !HostCapabilities.windowsCoreChatCandidates.contains(program) { return cannotTell }
         let bindsExactly = !isOnMacOS || macOSExactPrograms.contains(program)
         let isUnsampledLaunch = bindsExactly && record.foreground == nil && antigravityLaunch(in: record) != nil
-        let cache = activeProcessIdentityCache
+        let cache = ProcessIdentityCache.current
         let cacheKey = (bindsExactly && !isOnWindows && !isUnsampledLaunch)
             ? cache.flatMap { processKey(for: record, cache: $0) }
             : nil
@@ -402,20 +393,6 @@ package struct HerdrCoreSessionBinder: Sendable {
         package var arguments: [String] = []
         package var preservesArgumentOrder = false
         package var readsOpenFiles = false
-
-        package init(
-            values: [String] = [],
-            namesOf: [String] = [],
-            arguments: [String] = [],
-            preservesArgumentOrder: Bool = false,
-            readsOpenFiles: Bool = false
-        ) {
-            self.values = values
-            self.namesOf = namesOf
-            self.arguments = arguments
-            self.preservesArgumentOrder = preservesArgumentOrder
-            self.readsOpenFiles = readsOpenFiles
-        }
     }
 
     package var processAsk: ProcessAsk {
@@ -512,7 +489,7 @@ package struct HerdrCoreSessionBinder: Sendable {
     /// wake Chat, but only the process's current record authorizes a send.
     package func droidDialogTarget(_ record: HerdrCoreTerminalRecord, scope: String) async throws -> DroidDialogTarget? {
         let directory = record.foreground?.cwd ?? record.cwd
-        if program == .droid, !isOnWindows, let cache = activeProcessIdentityCache,
+        if program == .droid, !isOnWindows, let cache = ProcessIdentityCache.current,
             let key = processKey(for: record, cache: cache),
             let cached = cache.lookupProcess(key)
         {
@@ -538,7 +515,7 @@ package struct HerdrCoreSessionBinder: Sendable {
         switch try await checkDroid(pid: pid, start: start, process: process, directory: directory) {
         case .bound(let session, let root, _):
             (id, folder) = (session, root)
-            if !isOnWindows, let cache = activeProcessIdentityCache,
+            if !isOnWindows, let cache = ProcessIdentityCache.current,
                 let key = processKey(for: record, cache: cache)
             {
                 cacheProcessIfEligible(key: key, pid: pid, process: process, tree: tree, cache: cache)
@@ -638,7 +615,7 @@ package struct HerdrCoreSessionBinder: Sendable {
         let isAmpLocationAsk = program == .amp && root == nil
             && ask.values == [Self.homeVariable, Self.xdgConfigHomeVariable]
             && ask.namesOf.isEmpty && ask.arguments.isEmpty && !ask.readsOpenFiles
-        if isAmpLocationAsk, !isOnWindows, let cache = activeProcessIdentityCache,
+        if isAmpLocationAsk, !isOnWindows, let cache = ProcessIdentityCache.current,
             let key = processKey(for: record, cache: cache),
             let cached = cache.lookupProcess(key)
         {
@@ -652,7 +629,7 @@ package struct HerdrCoreSessionBinder: Sendable {
         guard let tree = try await readTerminalProcessesUncached(of: record, ask: ask, from: root) else {
             return nil
         }
-        if isAmpLocationAsk, !isOnWindows, let cache = activeProcessIdentityCache,
+        if isAmpLocationAsk, !isOnWindows, let cache = ProcessIdentityCache.current,
             let key = processKey(for: record, cache: cache),
             let pid = ampProcess(in: tree, foreground: record.foreground),
             let process = tree.facts[pid],

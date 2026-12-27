@@ -77,11 +77,6 @@ package struct MaterializedFile: Sendable, Equatable {
     package let url: URL
     package let cleanupURL: URL?
 
-    package init(url: URL, cleanupURL: URL? = nil) {
-        self.url = url
-        self.cleanupURL = cleanupURL
-    }
-
     package func cleanup(fileManager: FileManager = .default) {
         guard let cleanupURL else { return }
         try? fileManager.removeItem(at: cleanupURL)
@@ -99,7 +94,6 @@ package protocol FileSelection: Sendable {
 
 package extension FileSelection {
     var cleanupURL: URL? { nil }
-    var isVideo: Bool { false }
 
     func discard(fileManager: FileManager = .default) {
         guard let cleanupURL else { return }

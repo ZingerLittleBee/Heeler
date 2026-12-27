@@ -41,8 +41,8 @@ struct ConsoleTabSidebarFooter: View {
 struct ConsoleHostsTabView: View {
     let deps: ConsoleDependencies
     let ui: ConsoleViewState
-    let settingsUnderHosts: Bool
-    let selectTab: (ConsoleTab) -> Void
+    var settingsUnderHosts = false
+    var selectTab: (ConsoleTab) -> Void = { _ in }
     let onOpenUsage: (Host.ID) -> Void
     let onOpenHostFromSettings: (Host.ID, Bool) -> Void
     let onReconnectHost: @MainActor @Sendable (Host.ID) async -> Void
@@ -611,7 +611,6 @@ extension ConsoleView {
         NavigationStack {
             sidebarLists(showing: tab)
                 .environment(\.isSidebarColumn, false)
-                .environment(\.consoleListShowsDisclosure, true)
                 .navigationTitle(tab.title)
                 .navigationBarTitleDisplayMode(.automatic)
                 .toolbar { toolbar(for: tab) }
@@ -665,7 +664,6 @@ extension ConsoleView {
             ) {
                 sidebarLists(showing: tab)
                     .environment(\.isSidebarColumn, presentation.usesRegularColumns)
-                    .environment(\.consoleListShowsDisclosure, !presentation.usesRegularColumns)
                     .navigationTitle(tab.title)
                     .navigationSplitViewColumnWidth(
                         min: presentation.sidebarWidth.minimum,

@@ -114,10 +114,7 @@ enum ChangesFieldCheckout {
         transportSettings.connectTimeout = RealSSHFixture.setupTimeout
         transportSettings.gitExecTimeout = .seconds(120)
         let transport = try await HeelerSSHTransportBehaviorE2ETests.connectTransport(settings: transportSettings)
-        var scriptSettings = host.settings
-        scriptSettings.connectTimeout = RealSSHFixture.setupTimeout
-        scriptSettings.gitExecTimeout = .seconds(120)
-        let scripts = try await HeelerSSHTransportBehaviorE2ETests.connectTransport(settings: scriptSettings)
+        let scripts = try await HeelerSSHTransportBehaviorE2ETests.connectTransport(settings: transportSettings)
         let root = "\"$HOME\"/changes-field-" + UUID().uuidString
         let cleanup = Data("{ rm -rf \(root); } </dev/null\n".utf8)
         do {
@@ -146,7 +143,7 @@ enum ChangesFieldCheckout {
         let indexBefore = try #require(seedValues["INDEX"]?.first, "\(host.label): no index")
 
         let reader: any Transport = transport
-        let (read, changesDuration) = try await timed {
+        let (read, changesDuration) = try await ChangesFieldMeasurement.timed {
             try await reader.readChanges(ChangesReadRequest(directory: topLevel + "/sub"))
         }
 
@@ -172,7 +169,7 @@ enum ChangesFieldCheckout {
         let patchFiles = changes.files.filter { !$0.isUntrackedDirectory }
         var patchDurations: [Duration] = []
         patchDurations.reserveCapacity(patchFiles.count)
-        let maxConcurrentPatches = min(4, HeelerSSHTransport.maxConcurrentExecChannels)
+        let maxConcurrentPatches = min(4, SSHChannelAdmission.Limits.production.ordinarySession)
         try await withThrowingTaskGroup(of: Duration.self) { group in
             var nextIndex = 0
             while nextIndex < min(maxConcurrentPatches, patchFiles.count) {
@@ -180,7 +177,7 @@ enum ChangesFieldCheckout {
                 nextIndex += 1
                 group.addTask {
                     let request = try #require(FilePatchRequest(file: file, checkout: changes.checkout))
-                    let (patch, elapsed) = try await timed { try await reader.readFilePatch(request) }
+                    let (patch, elapsed) = try await ChangesFieldMeasurement.timed { try await reader.readFilePatch(request) }
                     expectPatch(patch, for: file, host: host)
                     return elapsed
                 }
@@ -192,7 +189,7 @@ enum ChangesFieldCheckout {
                     nextIndex += 1
                     group.addTask {
                         let request = try #require(FilePatchRequest(file: file, checkout: changes.checkout))
-                        let (patch, elapsed) = try await timed { try await reader.readFilePatch(request) }
+                        let (patch, elapsed) = try await ChangesFieldMeasurement.timed { try await reader.readFilePatch(request) }
                         expectPatch(patch, for: file, host: host)
                         return elapsed
                     }
@@ -201,7 +198,7 @@ enum ChangesFieldCheckout {
         }
 
         let directory = try #require(changes.files.first { $0.isUntrackedDirectory })
-        let (listing, listingDuration) = try await timed {
+        let (listing, listingDuration) = try await ChangesFieldMeasurement.timed {
             try await reader.listUntrackedDirectory(
                 UntrackedDirectoryRequest(
                     topLevel: changes.checkout.topLevel, directory: directory.path))
@@ -236,9 +233,9 @@ enum ChangesFieldCheckout {
 
         print(
             "[changes-field] host=\(host.label) files=\(changes.files.count)"
-                + " changes=\(milliseconds(changesDuration))"
-                + " patches=\(patchDurations.count) \(spread(patchDurations))"
-                + " listing=\(milliseconds(listingDuration))")
+                + " changes=\(ChangesFieldMeasurement.milliseconds(changesDuration))"
+                + " patches=\(patchDurations.count) \(ChangesFieldMeasurement.spread(patchDurations))"
+                + " listing=\(ChangesFieldMeasurement.milliseconds(listingDuration))")
     }
 
     private static func expectPatch(_ patch: FilePatch, for file: ChangedFile, host: ChangesFieldHost) {
@@ -377,21 +374,5 @@ enum ChangesFieldCheckout {
             values[key, default: []].append(String(line[end.upperBound...]))
         }
         return values
-    }
-
-    // MARK: Measurement
-
-    static func timed<Value>(
-        _ operation: () async throws -> Value
-    ) async rethrows -> (Value, Duration) {
-        try await ChangesFieldMeasurement.timed(operation)
-    }
-
-    static func milliseconds(_ duration: Duration) -> String {
-        ChangesFieldMeasurement.milliseconds(duration)
-    }
-
-    static func spread(_ durations: [Duration]) -> String {
-        ChangesFieldMeasurement.spread(durations)
     }
 }

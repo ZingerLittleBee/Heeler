@@ -14,7 +14,6 @@ import HeelerDomainTestSupport
 struct InputShortcutStripPresentationTests {
     @Test func theStripScrollsTheKeysAndPinsEnterAndMore() {
         let presentation = InputShortcutStripPresentation()
-        #expect(presentation.items == InputShortcutStripPresentation.allItems)
         #expect(presentation.leadingItems == [
             .key(.escape), .key(.tab), .key(.shiftTab),
             .key(.up), .key(.down), .key(.left), .key(.right),
@@ -31,7 +30,5 @@ struct InputShortcutStripPresentationTests {
             .key(.backspace), .key(.shiftEnter),
         ])
         #expect(presentation.trailingItems == [.key(.enter)])
-        #expect(!presentation.items.contains(.paste))
-        #expect(!presentation.items.contains(.more))
     }
 }

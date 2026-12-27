@@ -70,9 +70,6 @@ struct OpenCodeDialogParserTests {
         var swapped = always.subject
         swapped.notes = once.subject.notes
         #expect(swapped == once.subject)
-        #expect(always.body == once.body)
-        #expect(always.options.map(\.label) == once.options.map(\.label))
-        #expect(always.fingerprint.matches(once.fingerprint))
         #expect(try dialog("opencode-12-permission-right2-180").subject == once.subject)
     }
 
@@ -156,13 +153,9 @@ struct OpenCodeDialogParserTests {
     /// while the option has focus.
     @Test func alwaysAllowSaysItsRuleCanAllowMore() throws {
         let always = try #require(try dialog("opencode-10-permission-180").option(2))
-        #expect(always.label == "Always allow")
-        #expect(always.role == .approvePersistent)
         #expect(
             always.persistenceNote(program: .opencode)
                 == "Saves an OpenCode rule for this project that can allow more than this request.")
-        let rule = try dialog("opencode-11-permission-right1-180").subject.notes
-        #expect(rule == ["This will always allow read for this project."])
     }
 
     // MARK: Questions

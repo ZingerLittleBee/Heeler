@@ -41,18 +41,6 @@ package actor FakeRexServer {
         package let payload: JSONValue?
         /// The whole message as the client wrote it.
         package let text: String
-
-        package init(
-            id: String,
-            method: String,
-            payload: JSONValue?,
-            text: String
-        ) {
-            self.id = id
-            self.method = method
-            self.payload = payload
-            self.text = text
-        }
     }
 
     package enum Answer: Sendable {
@@ -165,15 +153,6 @@ package actor FakeRexServer {
             guard await changed() else { return Request(id: "", method: "", payload: nil, text: "") }
         }
         return unanswered.removeFirst()
-    }
-
-    /// Every request for `method` no scripted answer took so far, without
-    /// waiting for one. Taken after `answer` for that method, it is every
-    /// request left unanswered: none arrives unanswered between the two.
-    package func takeUnanswered(_ method: String) -> [Request] {
-        let taken = unanswered.filter { $0.method == method }
-        unanswered.removeAll { $0.method == method }
-        return taken
     }
 
     /// `seq` defaults to the last event pushed, as Rex numbers a response.

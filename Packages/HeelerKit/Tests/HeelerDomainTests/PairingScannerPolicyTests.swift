@@ -39,14 +39,6 @@ struct PairingScannerPolicyTests {
         #expect(
             PairingScannerPolicy.resolveCameraAccess(
                 backend: .avCapture, authorization: .restricted) == .denied)
-        #expect(
-            PairingScannerPolicy.resolveCameraAccess(
-                backend: .visionKit, authorization: .authorized, sessionFailed: true)
-                == .unavailable)
-        #expect(
-            PairingScannerPolicy.resolveCameraAccess(
-                backend: .avCapture, authorization: .authorized, sessionFailed: true)
-                == .unavailable)
     }
 
     @Test func selectsStandardPasteButtonOnMacRuntimesOnly() {

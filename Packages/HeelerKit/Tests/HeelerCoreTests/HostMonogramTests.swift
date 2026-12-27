@@ -1,7 +1,6 @@
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 import HeelerExtensionCore
 
 @Suite("Host monograms")

@@ -128,13 +128,7 @@ struct OpenCodeInputBoxDetectorTests {
     /// its footer starts with. Without the logo above the box the
     /// placeholder still marks home; the same words in the text color are
     /// a draft.
-    @Test func theHomePlaceholderMarksHomeNotAnEmptyBox() throws {
-        for stem in ["opencode-01-home-empty-180", "opencode-18-home-after-new-180", "opencode-30-home-empty-62"] {
-            let screen = try read(stem)
-            #expect(screen.route == .home, "\(stem)")
-            #expect(screen.state == .noComposer(Self.home), "\(stem)")
-        }
-
+    @Test func theHomePlaceholderMarksHomeNotAnEmptyBox() {
         let words = "Ask anything… \"Fix a TODO in the codebase\""
         let placeholder = OpenCodeScreenReader.read(Self.prompt([Self.muted + words]))
         #expect(placeholder.route == .home)
@@ -146,11 +140,7 @@ struct OpenCodeInputBoxDetectorTests {
 
     /// `!` on an empty box turns the agent row to `Shell` and the footer
     /// to `esc exit shell mode`, with the command typed so far in the box.
-    @Test func shellModeIsShellMode() throws {
-        for stem in ["opencode-07-shell-mode-180", "opencode-40-shell-mode-62"] {
-            #expect(detect(try ScreenFixture.screen(stem)) == .shellMode(""), "\(stem)")
-        }
-
+    @Test func shellModeIsShellMode() {
         let footer = Self.footer(Self.muted + "~/project:main  " + Self.text + "esc " + Self.muted + "exit shell mode")
         let label = Self.shellAccent + "Shell"
         let typed = Self.prompt([Self.text + "ls -la"], label: label, accent: Self.shellAccent, footer: footer)

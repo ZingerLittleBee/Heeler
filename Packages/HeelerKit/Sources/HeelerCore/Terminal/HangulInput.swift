@@ -184,10 +184,6 @@ package enum HangulInput {
             finalIndex: finalIndex)
     }
 
-    package static func resyllabifyFinalConsonant(base: Character, followingVowel: Character) -> String? {
-        resyllabificationEdit(base: base, followingVowel: followingVowel)?.textToInsert
-    }
-
     package static func resyllabificationEdit(base: Character, followingVowel: Character) -> ResyllabificationEdit? {
         guard let prefix = resyllabificationPrefix(base: base) else { return nil }
         guard let followingVowelIndex = vowelIndexByJamo[followingVowel] else { return nil }

@@ -21,29 +21,15 @@ struct StartAgentView: View {
     @Environment(\.dismiss) private var dismiss
 
     init(
-        store: StartAgentStore, console: ConsoleStore,
-        onStarted: @escaping (ConsoleAgent.ID) -> Void = { _ in }
-    ) {
-        self.init(hosts: store.hosts, console: console, onStarted: onStarted) { store }
-    }
-
-    private init(
-        hosts: [Host], console: ConsoleStore, onStarted: @escaping (ConsoleAgent.ID) -> Void,
-        makeStore: @escaping () -> StartAgentStore
-    ) {
-        self.hosts = hosts
-        self.onStarted = onStarted
-        self.console = console
-        _storage = State(initialValue: LazyStore(make: makeStore))
-    }
-
-    init(
         hosts: [Host], console: ConsoleStore,
         origin: StartAgentStore.LaunchOrigin? = nil,
         gitHubLaunch: StartAgentStore.GitHubLaunch? = nil,
         onStarted: @escaping (ConsoleAgent.ID) -> Void
     ) {
-        self.init(hosts: hosts, console: console, onStarted: onStarted) {
+        self.hosts = hosts
+        self.onStarted = onStarted
+        self.console = console
+        _storage = State(initialValue: LazyStore {
             StartAgentStore(
                 hosts: hosts,
                 workspaces: { console.workspaces(for: $0) },
@@ -79,7 +65,7 @@ struct StartAgentView: View {
                 presets: { console.launchPresets.presets },
                 accountVariable: { hostID, kind in try await console.accountVariable(for: kind, on: hostID) },
                 stagePrompt: { try await console.stagePrompt($0, on: $1) })
-        }
+        })
     }
 
     private var store: StartAgentStore { storage.store }

@@ -1,7 +1,6 @@
 import Foundation
 import HeelerExtensionCore
 import HeelerCore
-import HeelerChatCore
 
     /// Invented Chat conversations for screenshot mode (ADR 0024), one for
     /// each demo Agent whose program Chat reads. Each is written in its
@@ -47,12 +46,6 @@ import HeelerChatCore
             home + "/.codex/sessions/2026/10/06/rollout-2026-10-06T09-30-00-\(attachThread).jsonl":
                 attachConversation(),
         ].merging(DemoPiChatSample.files) { original, _ in original }
-
-        /// Chat's Host file operations over `files`, and its OpenCode store
-        /// queries over `DemoOpenCodeChatSample`.
-        static let hostFiles = ChatHostFiles(
-            status: { status(atPath: $0) }, list: { list($0) }, read: { read($0) }, home: { home },
-            queryOpenCode: { DemoOpenCodeChatSample.response($0) })
 
         /// Every sample is as old as the demo's day.
         private static let modificationTime: UInt32 = 1_791_320_000

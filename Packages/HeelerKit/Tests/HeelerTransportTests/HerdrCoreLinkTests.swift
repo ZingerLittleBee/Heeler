@@ -645,14 +645,14 @@ struct HerdrCoreLinkTests {
 
     // MARK: Events over the link
 
-    private func subscribe(_ harness: Harness, sequence: Int = 10, channel: UInt32 = 1) async throws -> HerdrCoreEventStream {
+    private func subscribe(_ harness: Harness, channel: UInt32 = 1) async throws -> HerdrCoreEventStream {
         let stream = Task { try await harness.link.subscribeEvents(deadline: .seconds(5)) }
         let request = await harness.socket.nextRequest()
         #expect(request.method == "events.subscribe")
         try await harness.socket.reply(
             to: request.id,
             result: .object([
-                "seq": .number(Double(sequence)), "terminals": .array([]),
+                "seq": .number(10), "terminals": .array([]),
                 "channel": .number(Double(channel)),
             ]))
         return try await stream.value

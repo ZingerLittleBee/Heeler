@@ -127,53 +127,12 @@ package struct HostDraft: Equatable, Sendable {
         set { primaryRoute.address = newValue }
     }
 
-    package var port: String {
-        get { primaryRoute.port }
-        set { primaryRoute.port = newValue }
-    }
-
-    package var jumpAddress: String {
-        get { primaryRoute.jumpAddress }
-        set { primaryRoute.jumpAddress = newValue }
-    }
-
-    package var jumpPort: String {
-        get { primaryRoute.jumpPort }
-        set { primaryRoute.jumpPort = newValue }
-    }
-
-    package var jumpUsername: String {
-        get { primaryRoute.jumpUsername }
-        set { primaryRoute.jumpUsername = newValue }
-    }
-
-    package var overlayNetworkID: UUID? {
-        get { primaryRoute.overlayNetworkID }
-        set { primaryRoute.overlayNetworkID = newValue }
-    }
-
-    package var portNumber: Int? { primaryRoute.portNumber }
-
-    package var jumpPortNumber: Int? { primaryRoute.jumpPortNumber }
-
-    package var usesJumpHost: Bool { primaryRoute.usesJumpHost }
-
     /// Removes the routes at `offsets`, keeping at least one.
     package mutating func removeRoutes(atOffsets offsets: IndexSet) {
         guard offsets.count < routes.count else { return }
         for index in offsets.sorted(by: >) where routes.indices.contains(index) {
             routes.remove(at: index)
         }
-    }
-
-    /// Reorders routes as a list's move gesture does.
-    package mutating func moveRoutes(fromOffsets source: IndexSet, toOffset destination: Int) {
-        let moving = source.sorted().compactMap { routes.indices.contains($0) ? routes[$0] : nil }
-        let insertion = destination - source.filter { $0 < destination }.count
-        for index in source.sorted(by: >) where routes.indices.contains(index) {
-            routes.remove(at: index)
-        }
-        routes.insert(contentsOf: moving, at: max(0, min(insertion, routes.count)))
     }
 
     package var isValid: Bool {
@@ -209,7 +168,6 @@ package struct HostDraft: Equatable, Sendable {
     package func makeHost(id: UUID = UUID()) -> Host? {
         guard isValid else { return nil }
         let routes = routes.compactMap { $0.makeRoute() }
-        guard routes.count == self.routes.count else { return nil }
         return Host(
             id: id,
             name: name.trimmingCharacters(in: .whitespaces),

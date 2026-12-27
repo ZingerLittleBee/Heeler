@@ -45,6 +45,7 @@ struct AgentDetailView: View {
     @State private var attach: AgentAttachStore?
     @State private var openTerminal: AgentOpenTerminalStore
     @State private var changes: AgentChangesPresentation
+    @State private var changesPresence = ChangesScreenPresenceHolder()
     /// Files, open in a sheet over this detail; nil while none is. It holds
     /// what the sheet has read, so closing the sheet discards it.
     @State private var files: HostFilesBrowser?
@@ -154,7 +155,7 @@ struct AgentDetailView: View {
             attach = attachStore
                 ?? AgentAttachStore(
                     target: agent.agent.paneID,
-                    paneTitle: AgentTerminalView.displayTitle(for: agent),
+                    paneTitle: AgentTerminalDisplayTitle.title(for: agent),
                     transportGeneration: console.hostConnectionGenerations[agent.hostID],
                     isOnStage: { isOnStage() },
                     runTerminal: console.terminalRunner(for: agent.hostID, keepingTo: corePin)
@@ -289,7 +290,9 @@ struct AgentDetailView: View {
     /// SwiftUI's: a view pushed over the page leaves it selected, while
     /// another tab or Agent does not.
     private var changesScreenPresence: ChangesScreenPresence {
-        ChangesScreenPresence(
+        changesPresence.presence(
+            // A diff opened from Chat looks like Chat.
+            fileDiffTheme: effectiveSurface == .chat ? themeColors : nil,
             appeared: { [changes, onShowsChanges, isVisible] in
                 guard changes.screenAppeared(), changes.store != nil else { return }
                 onShowsChanges?(true)
@@ -462,7 +465,7 @@ struct AgentDetailView: View {
         let corePin = session.corePin
         return AgentAttachStore(
             target: agent.agent.paneID,
-            paneTitle: AgentTerminalView.displayTitle(for: agent),
+            paneTitle: AgentTerminalDisplayTitle.title(for: agent),
             transportGeneration: console.hostConnectionGenerations[agent.hostID],
             isOnStage: { isOnStage() && !console.hasSceneEnded(sceneID, on: hostID) },
             runTerminal: console.terminalRunner(for: agent.hostID, keepingTo: corePin),
@@ -519,8 +522,8 @@ struct AgentDetailView: View {
                     localScreen: { [console, hostID = agent.hostID] paneID in
                         console.localTerminalScreen(paneID, on: hostID)
                     },
-                    readScreenBatch: { [console, hostID = agent.hostID] paneIDs in
-                        await console.readTerminalScreens(paneIDs, on: hostID)
+                    readScreenBatch: { [console, hostID = agent.hostID] paneIDs, leading, onLead in
+                        await console.readTerminalScreens(paneIDs, on: hostID, leading: leading, onLead: onLead)
                     },
                     hostLatency: { [console, hostID = agent.hostID] in
                         console.hostLatencies[hostID]
@@ -633,10 +636,6 @@ struct AgentDetailView: View {
         .navigationDestination(item: changesRoute) { route in
             ChangesView(store: route.store)
                 .environment(\.changesScreenPresence, changesScreenPresence)
-                // A diff opened from Chat looks like Chat.
-                .environment(
-                    \.fileDiffTheme,
-                    effectiveSurface == .chat ? themeColors : nil)
         }
         .sheet(item: filesSheet) { browser in
             HostFilesView(

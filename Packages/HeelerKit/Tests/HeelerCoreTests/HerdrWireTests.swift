@@ -2,14 +2,13 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 import HeelerExtensionCore
 
 // Pure wire-format tests: no sshd, no sockets. Response fixtures mirror
 // herdr 0.7.5 (protocol 17) server responses.
 @Suite struct HerdrWireTests {
     @Test func requestLineHasEnvelopeShapeAndTrailingNewline() throws {
-        let line = try HerdrWire.requestLine(id: "req-1", method: "agent.list")
+        let line = try HerdrWire.requestLine(id: "req-1", method: "agent.list", params: HerdrWire.EmptyParams())
 
         #expect(line.hasSuffix("\n"))
         #expect(!line.dropLast().contains("\n"))

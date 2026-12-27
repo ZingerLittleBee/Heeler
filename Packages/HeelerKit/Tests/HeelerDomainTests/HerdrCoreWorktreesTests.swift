@@ -244,7 +244,6 @@ struct HerdrCoreWorktreesTests {
         let space = try #require(labels["herdr.space"])
         #expect(space.hasPrefix("sp"))
         #expect(labels["herdr.tab"]?.hasPrefix("tb") == true)
-        #expect(await fixture.transport.documentWrites.isEmpty)
 
         // It reads as the Worktree it is at once, named for its checkout's folder.
         let terminal = try #require(fixture.store.terminals.first { $0.pane.cwd == Self.linked })

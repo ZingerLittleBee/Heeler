@@ -125,7 +125,7 @@ struct DialogParserFuzzTests {
                 _ = CodexPlanPrompt.shows(in: screen)
                 _ = CodexQueuedNotice.shows(answerTo: "question", in: screen)
                 for row in screen.rows {
-                    _ = DialogRowScanner.numberedOption(in: row, pointer: DialogRowScanner.claudePointer)
+                    _ = DialogRowScanner.numberedOption(in: row, pointer: "❯")
                     _ = DialogRowScanner.numberedOption(in: row, pointer: DialogRowScanner.codexPointer)
                 }
             }

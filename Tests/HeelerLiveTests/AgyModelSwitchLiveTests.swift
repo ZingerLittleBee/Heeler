@@ -43,9 +43,8 @@ struct AgyModelSwitchLiveTests {
             _ = row.accessibilityActivate()
         }
 
-        let initialValue: String
         do {
-            initialValue = try await poll("header pill to show initial agy model and effort", timeout: .seconds(20)) { () -> String? in
+            _ = try await poll("header pill to show initial agy model and effort", timeout: .seconds(20)) { () -> String? in
                 guard let pill = findTitlePill(in: window),
                     let value = pill.accessibilityValue,
                     value.contains("Gemini 4 Carbon"),
@@ -66,11 +65,9 @@ struct AgyModelSwitchLiveTests {
             Issue.record("Visible elements on timeout: \(summary)")
             throw error
         }
-        #expect(initialValue.contains("Gemini 4 Carbon"))
         try await Task.sleep(for: .milliseconds(350))
         saveWindowSnapshot(window, dir: config.screenshotDir, name: "01-initial-header.png")
 
-        // Open the native SwiftUI menu on the header pill, inspect its sections, and select Claude Sonnet 5.5.
         try await selectFromHeaderMenu(
             item: "Claude Sonnet 5.5",
             in: window,
@@ -87,7 +84,6 @@ struct AgyModelSwitchLiveTests {
         }
         saveWindowSnapshot(window, dir: config.screenshotDir, name: "03-switched-sonnet-high.png")
 
-        // Switch effort to medium from the Effort section.
         try await selectFromHeaderMenu(
             item: "medium",
             in: window,

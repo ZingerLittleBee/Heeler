@@ -121,11 +121,6 @@ package actor WindowsTerminalChannel: HeelerSSHAttachChannel {
                 if lastSequence != nil { decoded.append(Self.screenEnd) }
                 continue
             }
-            if pendingHead > 0, pendingHead >= pending.count {
-                pending.removeAll(keepingCapacity: true)
-                pendingHead = 0
-                searchedOffset = 0
-            }
             pending.append(bytes)
         }
     }

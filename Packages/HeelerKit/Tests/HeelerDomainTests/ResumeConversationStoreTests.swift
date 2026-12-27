@@ -244,7 +244,7 @@ import HeelerDomainTestSupport
         var changed = conversation
         changed.modified = Date(timeIntervalSince1970: 2)
         let new = ListedConversation(conversation: changed, root: old.root)
-        cache.keep([new], of: .claude, on: host.id, epoch: 0, scan: cache.beginScan())
+        cache.keep(ConversationPage(conversations: [new]), of: .claude, on: host.id, epoch: 0, scan: cache.beginScan())
 
         cache.keep(title: "New prompt", of: new, on: host.id, epoch: 0)
         cache.keep(title: "Old prompt", of: old, on: host.id, epoch: 0)
@@ -818,7 +818,7 @@ private actor ScriptedScan {
     struct Down: Error {}
 
     enum Step: Hashable {
-        case scan, read, home, status, accounts, launch
+        case scan, read, home
     }
 
     private var rows: [Row] = []
@@ -902,11 +902,8 @@ private final class Projections {
 /// A connected POSIX Host that answers the scan and serves its files.
 @MainActor
 private final class ResumeProjection: ConsoleHostProjection {
-    static let launchedPane = "w9:p9"
-
     var host: Host
     var launches = 0
-    var launchSucceeds = false
     private let accounts = ScriptedTransport()
     let scan: ScriptedScan
     let files: VirtualHostFiles
@@ -955,14 +952,8 @@ private final class ResumeProjection: ConsoleHostProjection {
     func startAgentInNewWorktree(_: AgentLaunchRequest, worktree _: WorktreeSpec) async throws -> Agent {
         throw TransportError.cancelled
     }
-    func startAgentInNewWorkspace(_ request: AgentLaunchRequest, workspace _: NewWorkspaceSpec) async throws -> Agent {
+    func startAgentInNewWorkspace(_: AgentLaunchRequest, workspace _: NewWorkspaceSpec) async throws -> Agent {
         launches += 1
-        await scan.pass(.launch)
-        if launchSucceeds {
-            return Agent(
-                terminalID: "t9", kind: request.kind, title: "", status: .unknown, workspaceID: "w9", tabID: "tab9",
-                paneID: Self.launchedPane, cwd: "/home/dev/app", revision: 0)
-        }
         throw TransportError.cancelled
     }
     func createShellTerminal(_: ShellTerminalCreationRequest) async throws -> ShellTerminalIdentity {
@@ -1005,10 +996,7 @@ private final class ResumeProjection: ConsoleHostProjection {
         let scan = scan
         let served = files.hostFiles()
         var files = ChatHostFiles(
-            status: { path in
-                await scan.pass(.status)
-                return try await served.status(path)
-            },
+            status: served.status,
             list: served.list,
             read: { range in
                 await scan.pass(.read)
@@ -1031,7 +1019,6 @@ private final class ResumeProjection: ConsoleHostProjection {
     func withNotificationTransport<Value: Sendable>(
         _ operation: @escaping @Sendable (any Transport) async throws -> Value
     ) async throws -> Value {
-        await scan.pass(.accounts)
         return try await operation(accounts)
     }
 }

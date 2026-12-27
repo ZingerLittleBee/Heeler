@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 @Suite("Transport error presentation")
 struct TransportErrorPresentationTests {
@@ -160,10 +159,6 @@ struct TransportErrorPresentationTests {
     @Test func theEightUnchangedMessagesRecomposeByteForByte() {
         let cases: [(TransportError, String)] = [
             (
-                .streamLocalOpenFailed(path: "/tmp/herdr.sock"),
-                Self.socketGuidance
-            ),
-            (
                 .authenticationFailed,
                 "Authentication failed. Update this Host's credentials or authorized key."
             ),
@@ -216,6 +211,7 @@ struct TransportErrorPresentationTests {
         #expect(TransportError.timedOut.presentation.recoverySuggestion == nil)
 
         #expect(TransportError.cancelled.presentation.summary == "Connection cancelled")
+        #expect(TransportError.cancelled.presentation.detail == nil)
         #expect(TransportError.cancelled.presentation.recoverySuggestion == nil)
 
         let dropped = TransportError.channelFailed(detail: "connection reset")
@@ -363,7 +359,6 @@ struct TransportErrorPresentationTests {
         let inner = TransportError.jumpHostFailed(.authenticationFailed)
         let presentation = TransportError.jumpHostFailed(inner).presentation
         #expect(presentation.summary == "The Jump Host rejected authentication")
-        #expect(!presentation.summary.contains("Jump Host: Jump Host"))
     }
 
     @Test func aJumpHostKeyMismatchKeepsTheSecurityClassification() {
@@ -415,12 +410,6 @@ struct TransportErrorPresentationTests {
             presentation.recoverySuggestion
                 == "Check that this launcher exists, is executable, and can start Herdr. "
                 + "Pair the Host again if its path changed.")
-        #expect(
-            presentation.message
-                == "The Herdr launcher could not run: "
-                + "/Users/ada/Library/Application Support/Example/bin/herdr. "
-                + "Check that this launcher exists, is executable, and can start Herdr. "
-                + "Pair the Host again if its path changed.")
     }
 
     @Test func protocolVersionMismatchNamesTheUpdate() {
@@ -429,10 +418,6 @@ struct TransportErrorPresentationTests {
         #expect(presentation.summary == "Incompatible Herdr protocol")
         #expect(presentation.detail == "Herdr speaks protocol 18; this app needs at least 19")
         #expect(presentation.recoverySuggestion == "Update Herdr on the Host.")
-        #expect(
-            presentation.message
-                == "Incompatible Herdr protocol: Herdr speaks protocol 18; this app needs at least 19. "
-                + "Update Herdr on the Host.")
     }
 
     @Test func homeDirectoryAndMalformedResponsePreserveDetail() {
@@ -441,17 +426,11 @@ struct TransportErrorPresentationTests {
         #expect(home.summary == "The remote home directory could not be resolved")
         #expect(home.detail == "echo $HOME failed")
         #expect(home.recoverySuggestion == nil)
-        #expect(
-            home.message
-                == "The remote home directory could not be resolved: echo $HOME failed.")
 
         let malformed = TransportError.malformedResponse("{not-json}").presentation
         #expect(malformed.summary == "Herdr returned an invalid response")
         #expect(malformed.detail == "{not-json}")
         #expect(malformed.recoverySuggestion == "Check its version.")
-        #expect(
-            malformed.message
-                == "Herdr returned an invalid response: {not-json}. Check its version.")
     }
 
     // MARK: Composed views

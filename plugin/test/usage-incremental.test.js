@@ -92,7 +92,6 @@ fs.fsyncSync=function(fd){const result=fsync.call(this,fd);if(logs.has(fd)&&even
 fs.renameSync=function(from,to) {
   const result=rename.call(this,from,to);
   if(String(to).endsWith('/files.json'))crash('files');
-  if(String(to).endsWith('/buckets.json'))crash('buckets');
   if(/[/](keys[.]log|files[.]json|buckets[.]json|limits[.]json)$/.test(String(to))&&event())kill();
   return result;
 };

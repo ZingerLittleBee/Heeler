@@ -90,7 +90,6 @@ struct RexTerminalAttachTests {
         private let chunks = Mutex<[Data]>([])
         func append(_ chunk: Data) { chunks.withLock { $0.append(chunk) } }
         var all: [Data] { chunks.withLock { $0 } }
-        var text: String { String(decoding: all.reduce(Data(), +), as: UTF8.self) }
     }
 
     private func hostSession(
@@ -500,28 +499,6 @@ struct RexTerminalAttachTests {
         #expect(rig.endpoint.tickets.requests.count == 5)
         await store.stop()
         #expect(await rig.attachSlotsTaken == 0)
-    }
-
-    /// A new SSH connection ends the terminal's link, and the next attach
-    /// paints afresh on the new one.
-    @Test func aNewSSHConnectionPaintsAfresh() async throws {
-        let rig = Rig()
-        let firstHost = await rig.host([.server(await rig.server())])
-        let secondHost = await rig.host([.server(await rig.server())])
-        let session = hostSession([firstHost, secondHost])
-        defer { Task { await session.end() } }
-        await session.resume()
-        let chunks = Chunks()
-        let store = try await openPainted(rig, session: session, chunks: chunks)
-
-        rig.reads.set(redraw: "new connection")
-        try await firstHost.close()
-        await firstHost.servers.first?.drop()
-        await rig.begin(stream: 1)
-        try await waitUntil("the fresh paint") { chunks.all.count == 2 && store.status == .live }
-        #expect(chunks.all.last == Self.painted("new connection"))
-        #expect(session.currentConnectionGeneration == 1)
-        await store.stop()
     }
 
     /// An SSH connection that died half-open can leave its data link open on

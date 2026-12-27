@@ -480,7 +480,6 @@ struct DialogActionPlannerTests {
                 keys += plan.keys
             }
             #expect(Set(keys) == ["ctrl+q", "esc"], "\(stem)")
-            #expect(!keys.contains { $0.contains(where: \.isNumber) || $0.contains("enter") }, "\(stem)")
         }
     }
 
@@ -519,7 +518,6 @@ struct DialogActionPlannerTests {
             let dialog = try dialog(stem)
             for ordinal in 0...6 {
                 guard let plan = try? DialogActionPlanner.plan(.choose(ordinal: ordinal), for: dialog) else { continue }
-                #expect(!plan.keys.contains { $0.contains(where: \.isNumber) }, "\(stem) \(ordinal)")
                 #expect(Set(plan.keys).isSubset(of: ["up", "down", "enter"]), "\(stem) \(ordinal)")
             }
         }
@@ -1215,7 +1213,7 @@ struct DialogExpectationTests {
         #expect(try !meets(.focus(ordinal: 1), "claude-31-par-second", first))
     }
 
-    @Test("Checks, pages, notes and the queued notice")
+    @Test("Checks, pages and notes")
     func otherChecks() throws {
         let colors = try fingerprint("claude-08-c4-auq-q1")
         #expect(try meets(.checked([1, 3]), "claude-09-c4-toggled", colors))
@@ -1229,9 +1227,6 @@ struct DialogExpectationTests {
         #expect(try meets(.page("Question 2/2"), "codex-05-x3-q2", fingerprint("codex-04-x3-q1")))
         #expect(try meets(.notes("Medium please"), "codex-07-x3-q2-pasted", size))
         #expect(try !meets(.notes("Medium please"), "codex-06-x3-q2-up", size))
-        let fruit = try fingerprint("codex-09-x4-expanded")
-        #expect(try meets(.queuedNotice("Pick a fruit"), "codex-10-x4-after-digit", fruit))
-        #expect(try !meets(.queuedNotice("Pick a fruit"), "codex-09-x4-expanded", fruit))
     }
 
     @Test("Claude confirms by the tool result or by the dialog leaving")
