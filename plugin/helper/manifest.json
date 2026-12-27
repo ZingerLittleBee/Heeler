@@ -1,5 +1,5 @@
 {
-  "version": "0.5.28",
+  "version": "0.5.29",
   "files": [
     {
       "path": "core/agent-rule.js",
@@ -43,7 +43,7 @@
     },
     {
       "path": "extensions/heeler-session.js",
-      "sha256": "dee8a56e609c4ddf47943ccfaece2224a57cc00705f4812cbf38c732e193ef13"
+      "sha256": "ab54bfaf4669aeea180d7db5b23ba41a17f7cac063a7b0d5a470638682539706"
     },
     {
       "path": "extensions/opencode/index.js",
@@ -335,7 +335,7 @@
     },
     {
       "path": "version.json",
-      "sha256": "0a98dd3746cd31bd64dc8f70a620fc3836a97aec32e08c53cba7949eb3623b38"
+      "sha256": "370d193acb80790fae4c2a61810b339c88f2cb3c215137c00dc721921f9842ee"
     }
   ]
 }

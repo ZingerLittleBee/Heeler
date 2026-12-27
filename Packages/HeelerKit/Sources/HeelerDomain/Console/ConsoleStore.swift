@@ -1633,16 +1633,40 @@ package final class ConsoleStore {
     package func piModelSwitcher(for agent: ConsoleAgent, sessionID: String) -> PiModelSwitcher {
         if let existing = piModelSwitchers[agent.id], existing.sessionID == sessionID { return existing }
         let hostID = agent.hostID
-        let switcher = PiModelSwitcher(sessionID: sessionID) { [weak self] script in
-            guard let self else { throw CancellationError() }
-            return try await self.runPiModelBridge(script, on: hostID)
-        }
+        let switcher = PiModelSwitcher(
+            sessionID: sessionID,
+            read: { [weak self] in
+                guard let self else { throw CancellationError() }
+                return try await self.readPiModels(sessionID: sessionID, on: hostID)
+            },
+            send: { [weak self] request in
+                guard let self else { throw CancellationError() }
+                return try await self.switchPiModel(request, sessionID: sessionID, on: hostID)
+            })
         piModelSwitchers[agent.id] = switcher
         return switcher
     }
 
-    package func runPiModelBridge(_ script: Data, on hostID: Host.ID) async throws -> String {
-        try await projection(for: hostID).withHostServices { try await $0.runPiModelBridge(script) }
+    private func readPiModels(sessionID: String, on hostID: Host.ID) async throws -> PiModelSwitch.Read {
+        let onWindows = hostPlatforms[hostID] == .nativeWindows
+        return try await projection(for: hostID).withHostServices { services in
+            if onWindows { return try await PiModelSwitch.read(sessionID: sessionID, over: services) }
+            let script = PiModelSwitch.readScript(sessionID: sessionID)
+            return PiModelSwitch.read(stdout: try await services.runPiModelBridge(script))
+        }
+    }
+
+    private func switchPiModel(
+        _ request: PiModelSwitch.Request, sessionID: String, on hostID: Host.ID
+    ) async throws -> PiModelSwitch.Outcome {
+        let onWindows = hostPlatforms[hostID] == .nativeWindows
+        return try await projection(for: hostID).withHostServices { services in
+            if onWindows {
+                return try await PiModelSwitch.handOff(sessionID: sessionID, request: request, over: services)
+            }
+            let script = PiModelSwitch.switchScript(sessionID: sessionID, request: request)
+            return PiModelSwitch.outcome(stdout: try await services.runPiModelBridge(script))
+        }
     }
 
     private func projection(for hostID: Host.ID) throws -> any ConsoleHostProjection {
@@ -2334,13 +2358,28 @@ package final class ConsoleStore {
         }
         if program == .pi || program == .omp, !(hostProjection is RexConsoleProjection) {
             let projection = hostProjection
-            source.screen.answerPiQuestion = { callID, payload in
-                let script = PiQuestionAnswer.deliveryScript(callID: callID, payload: payload)
-                let output = try await projection.withHostServices { try await $0.runPiQuestionAnswer(script) }
-                return PiQuestionAnswer.outcome(stdout: output)
+            source.screen.answerPiQuestion = { [weak self] callID, payload in
+                do {
+                    if await self?.hostPlatforms[hostID] == .nativeWindows {
+                        return try await projection.withHostServices {
+                            try await PiQuestionAnswer.handOff(callID: callID, payload: payload, over: $0)
+                        }
+                    }
+                    let script = PiQuestionAnswer.deliveryScript(callID: callID, payload: payload)
+                    let output = try await projection.withHostServices { try await $0.runPiQuestionAnswer(script) }
+                    return PiQuestionAnswer.outcome(stdout: output)
+                } catch TransportError.hostFeatureUnavailable {
+                    return .absent
+                }
             }
             if program == .omp {
-                source.screen.piQuestionWaiting = { callID in
+                source.screen.piQuestionWaiting = { [weak self] callID in
+                    if await self?.hostPlatforms[hostID] == .nativeWindows {
+                        let isWaiting = try? await projection.withHostServices {
+                            try await PiQuestionAnswer.isWaiting(callID: callID, over: $0)
+                        }
+                        return isWaiting ?? false
+                    }
                     let script = PiQuestionAnswer.waitingScript(callID: callID)
                     let output = try? await projection.withHostServices { try await $0.runPiQuestionAnswer(script) }
                     return output.map(PiQuestionAnswer.isWaiting(stdout:)) ?? false

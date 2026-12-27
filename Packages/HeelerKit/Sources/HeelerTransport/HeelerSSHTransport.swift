@@ -1453,6 +1453,63 @@ package actor HeelerSSHTransport: Transport {
         return String(decoding: result.stdout, as: UTF8.self)
     }
 
+    package func handOffFile(_ handoff: HostFileHandoff) async throws -> HostFileHandoff.Outcome {
+        let folder = RemoteFilePath.join(try await hostHomeDirectory(), handoff.folderUnderHome)
+        return try await SSHOperationContext.withInteractive {
+            guard try await placeHandoff(handoff, in: folder) else { return .absent }
+            return try await handoffOutcome(
+                at: RemoteFilePath.join(folder, handoff.result), patience: handoff.patience)
+        }
+    }
+
+    private func placeHandoff(_ handoff: HostFileHandoff, in folder: String) async throws -> Bool {
+        let timeout = requestTimeout
+        do {
+            return try await withHostFileClient(path: folder) { client, folder in
+                let marker = RemoteFilePath.join(folder, handoff.marker)
+                guard try await client.fileStatus(at: marker, timeout: timeout) != nil else { return false }
+                let result = RemoteFilePath.join(folder, handoff.result)
+                if try await client.fileStatus(at: result, timeout: timeout) != nil {
+                    try await client.removeFile(at: result, timeout: timeout)
+                }
+                let request = RemoteFilePath.join(folder, handoff.request)
+                let temporary = "\(request).\(UUID().uuidString.lowercased())"
+                do {
+                    let file = try await client.openFileForWriting(at: temporary, permissions: 0o600, timeout: timeout)
+                    do {
+                        try await file.write(handoff.contents, timeout: timeout)
+                        try await file.close(timeout: timeout)
+                    } catch {
+                        try? await file.close(timeout: .seconds(2))
+                        throw error
+                    }
+                    try await client.renameFileAtomically(from: temporary, to: request, timeout: timeout)
+                } catch {
+                    try? await client.removeFile(at: temporary, timeout: .seconds(2))
+                    throw error
+                }
+                return true
+            }
+        } catch TransportError.hostFileUnreadable(let status) where !Self.retiresSFTPChannel(forStatus: status) {
+            return false
+        }
+    }
+
+    private func handoffOutcome(at path: String, patience: Duration) async throws -> HostFileHandoff.Outcome {
+        let timeout = requestTimeout
+        let deadline = ContinuousClock.now.advanced(by: patience)
+        while true {
+            do {
+                let result = try await withHostFileClient(path: path) { client, path in
+                    try await client.readFileIfPresent(at: path, timeout: timeout)
+                }
+                if let result { return .answered(result) }
+            } catch TransportError.hostFileUnreadable(let status) where !Self.retiresSFTPChannel(forStatus: status) {}
+            guard ContinuousClock.now < deadline else { return .pending }
+            try await Task.sleep(for: .milliseconds(150))
+        }
+    }
+
     package func runAgyMemberScript(_ script: Data, isAnswer: Bool) async throws -> String {
         let result = try await runBoundedScript(
             script, feature: String(localized: "Chat"), deadline: .seconds(8), remoteSeconds: 6,
