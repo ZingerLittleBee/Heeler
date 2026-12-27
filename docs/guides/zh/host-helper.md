@@ -71,7 +71,7 @@ Host Helper 内置在 Heeler App 中，无需在 Host 上运行安装命令，�
 | 行显示 | 含义 |
 | --- | --- |
 | **Not Installed** | 轻点 **Install**。 |
-| 版本号 | 正在运行。当 Heeler 内置了更新版本时，轻点 **Update**。 |
+| 版本号 | 正在运行。当 Heeler 内置了更新版本时，轻点 **Update**。如果该 Helper 是由更新版本的 Heeler 安装的，面板会显示 **“A newer version of Heeler installed this Host Helper. Update the app to change it.”**，并在你更新 Heeler 之前隐藏 **Update** 按钮。 |
 | **Damaged** | Helper 文件被修改或缺失。轻点 **Repair**。 |
 | **Node.js Missing** | 安装 Node.js 20 或更新版本（请勿使用 Ubuntu 24.04 / Debian 12 的 `apt` 自带 Node 18），然后轻点 **Run Checks Again**。该行详情会给出最低版本要求。 |
 | **Linger Off** | 在 Linux 上注销后会停止运行。轻点 **Turn On Linger**。 |

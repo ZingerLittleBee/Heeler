@@ -66,7 +66,7 @@ if (-not (Get-NetFirewallRule -Name Heeler-SSH-LocalSubnet -ErrorAction Silently
 
 本节适用于**所有** Windows 后端（Herdr TUI、Herdr Core 和 Rex）。如果在 Heeler 中选择 **Device Key** 而非 Windows 密码，Windows OpenSSH 会根据账户是否属于 **Administrators** 组读取**不同的**授权密钥文件：
 
-- **普通（非管理员）账户：** 将 Heeler 中拷贝的公钥行（**Copy authorized_keys Line**）追加到 `%USERPROFILE%\.ssh\authorized_keys`。
+- **普通（非管理员）账户：** 将 Heeler 中的公钥行（**拷贝 authorized_keys 行**）追加到 `%USERPROFILE%\.ssh\authorized_keys`。
 - **管理员账户：** Windows OpenSSH 默认会忽略 `%USERPROFILE%\.ssh\authorized_keys`，改为读取 `%ProgramData%\ssh\administrators_authorized_keys`。请**以管理员身份**打开 PowerShell，将占位符替换为从 Heeler 拷贝的完整公钥行并运行：
 
 ```powershell

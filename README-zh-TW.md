@@ -75,7 +75,7 @@ Heeler 是 iPhone 和 iPad 上免費、獨立、開源的 Agent 主控台，透�
 
 | 後端 | 適用情境 | 執行平台（對話支援數） | 通知與用量 | 指南 (English) |
 | --- | --- | --- | --- | --- |
-| **[Herdr TUI](https://herdr.dev/tui/)** | 想要以 Agent 為優先的終端機工作區，支援 Worktrees、Claude Code 回覆按鈕與選用的內建外掛掃碼視窗。 | macOS、Linux（10）；Windows 0.9.3+（7） | [Heeler 外掛](plugin/README.md) | [Herdr TUI](https://docs.heelerapp.com/herdr-tui) · [掃碼配對](https://docs.heelerapp.com/pairing) · [Windows 設定](https://docs.heelerapp.com/windows-setup) |
+| **[Herdr TUI](https://herdr.dev/tui/)** | 想要以 Agent 為優先的終端機工作區，支援基於 Hook 的 Claude Code 直接提交回覆（`Claude Code Answers` hook）、Detailed Alerts、Windows 上也支援 Worktrees（macOS/Linux 上四種後端皆支援）、原生 Windows 支援 7 款程式的對話，以及選用的內建外掛掃碼視窗。 | macOS、Linux（10）；Windows 0.9.3+（7） | [Heeler 外掛](plugin/README.md) | [Herdr TUI](https://docs.heelerapp.com/herdr-tui) · [掃碼配對](https://docs.heelerapp.com/pairing) · [Windows 設定](https://docs.heelerapp.com/windows-setup) |
 | **[Herdr 桌面應用程式 / Herdr Core](https://herdr.dev/download/)** | 使用 Herdr 桌面應用程式，或想在 Linux 上執行獨立的靜態伺服器執行檔（[herdr.dev/core](https://herdr.dev/core/)）。 | macOS、Linux（10）；原生 Windows（4） | [Host Helper](https://docs.heelerapp.com/host-helper) | [Herdr Core](https://docs.heelerapp.com/herdr-core) · [掃碼配對](https://docs.heelerapp.com/pairing) · [Host Helper](https://docs.heelerapp.com/host-helper) · [Windows 設定](https://docs.heelerapp.com/windows-setup) |
 | **Tmux 3.3 或更新版本** | 已經習慣在 macOS 或 Linux 上使用 `tmux`，不想更換終端機多工器（Windows 需透過 WSL）。 | macOS、Linux（10） | [Host Helper](https://docs.heelerapp.com/host-helper) | [Tmux](https://docs.heelerapp.com/tmux) · [掃碼配對](https://docs.heelerapp.com/pairing) · [Host Helper](https://docs.heelerapp.com/host-helper) |
 | **[Rex](https://www.superlogical.com/rex/docs/linux/installation)** | 執行個人的 Rex 伺服器（`rex server install` / `rex server start`）。 | macOS、Linux（10）；原生 Windows（4） | [Host Helper](https://docs.heelerapp.com/host-helper) | [Rex](https://docs.heelerapp.com/rex) · [掃碼配對](https://docs.heelerapp.com/pairing) · [Host Helper](https://docs.heelerapp.com/host-helper) · [Windows 設定](https://docs.heelerapp.com/windows-setup) |
@@ -131,7 +131,7 @@ OpenSSH 預設允許 `direct-streamlocal` Unix socket 轉送，但 [Fedora、RHE
 heeler://agent?host=my-mac&session=work&pane=w1%3Ap1
 ```
 
-`host` 是已儲存主機的位址或名稱（不分大小寫），`session` 指定後端的工作階段或通訊端名稱（選填：省略即為預設工作階段或通訊端，Rex 沒有工作階段概念則省略），`pane` 是窗格 ID（省略則開啟主控台）。每個值都要進行百分比編碼，空格寫成 `%20` 而不是 `+`。Tmux 窗格 ID（`%` 加數字）只在 Tmux 主機中尋找，此時 `session` 是 Tmux 通訊端名稱。Rex 窗格 ID 寫成 `<session id>/<block id>`，只在 Rex 主機中尋找，連結省略 `session`。其他窗格 ID 先在 Herdr TUI 主機中尋找，沒有符合的 Herdr TUI 主機時才在 Herdr Core 主機中尋找，此時 `session` 是 Herdr TUI 或 Herdr Core 的工作階段名稱。找不到符合的已儲存主機，或符合的不只一台時，連結會開啟主控台。
+`host` 是已儲存主機的位址或名稱（不分大小寫），`session` 指定後端的工作階段或通訊端名稱（選填：省略即為預設工作階段或通訊端；在 Rex 上省略，因為每台主機只有一個 Rex 伺服器、沒有頂層伺服器工作階段或通訊端選擇器，且 Rex 工作階段 ID 已包含在 `pane` 的 `<session id>/<block id>` 中），`pane` 是窗格 ID（省略則開啟主控台）。每個值都要進行百分比編碼，空格寫成 `%20` 而不是 `+`。Tmux 窗格 ID（`%` 加數字）只在 Tmux 主機中尋找，此時 `session` 是 Tmux 通訊端名稱。Rex 窗格 ID 寫成 `<session id>/<block id>`，只在 Rex 主機中尋找，連結省略 `session`。其他窗格 ID 先在 Herdr TUI 主機中尋找，沒有符合的 Herdr TUI 主機時才在 Herdr Core 主機中尋找，此時 `session` 是 Herdr TUI 或 Herdr Core 的工作階段名稱。找不到符合的已儲存主機，或符合的不只一台時，連結會開啟主控台。
 
 ## 參與貢獻
 

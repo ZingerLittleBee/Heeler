@@ -85,7 +85,6 @@ Heeler 会直接将你的 Herdr TUI 会话映射到控制台中：
 | **Working** | 正在运行一轮对话。 |
 | **Idle** | 在提示符处等待。 |
 | **Blocked** | 等待你的回答。 |
-| **Error** | 上报了错误，并与 **Blocked** 一起排序。 |
 | **Done** | 在当前设备未打开该 Agent 时完成了一轮对话。打开该 Agent 会在 Herdr TUI 服务端清除 **Done**。 |
 | **Unknown** | 尚未上报状态。如果该程序应当上报状态，请在 Host 上检查 `herdr integration status`。 |
 
@@ -101,7 +100,7 @@ Heeler 会直接将你的 Herdr TUI 会话映射到控制台中：
 
 打开 Agent 即可使用 [Chat](#chat) 或实时终端（支持 Direct Input 与 Composer）：
 
-- **Take Over：** 与 Herdr Core、Tmux 和 Rex 不同，Herdr TUI 终端同一时间只允许一个活跃查看者。当其他客户端占用终端时，打开实时终端会提示 **Take Over**；离开终端后会立即断开附着，不会影响桌面端继续操作。
+- **Take Over：** 与 Herdr Core、Tmux 和 Rex 不同，Herdr TUI 终端同一时间只允许一个活跃查看者。打开 Agent 的实时终端会自动接管而不弹出提示，离开终端后会立即断开附着，不会影响桌面端继续操作；而从 **Terminals** 打开的 shell 终端在被其他客户端占用时会提示 **Take Over**。
 - **Send 与 Stop：** **Send** 在确认同一个 Agent 仍持有该窗格后粘贴草稿并按下回车。当状态为 **Working** 且草稿为空时，**Send** 变为 **Stop**（**Blocked** 状态下请通过提示卡片或终端作答）。
 - **Add：** 在 Composer 或 Direct Input 中轻点 **Add**，再选择 **Add Image**、**Take Photo**、**Paste Image** 或 **Add File**，通过 SFTP 上传（在 macOS、Linux 和原生 Windows 上，图片上限均为 16 MiB，文件上限均为 64 MiB）并插入路径。
 - **Files、Changes 与 Skills：** 在 macOS 和 Linux 上全部可用；在原生 Windows 上，**Files** 文件浏览器、**Changes** 和 **Skills** 暂不提供。
@@ -131,7 +130,7 @@ herdr plugin install ZingerLittleBee/Heeler --ref plugin --yes
 
 ## Chat
 
-**运行位置：Mac 或 Linux**
+**运行位置：Mac、Linux 或 Windows**
 
 在 Herdr TUI 上，Chat 通过 Herdr 为各程序提供的集成（integration）来跟随每个 Agent。先检查：
 
@@ -151,13 +150,13 @@ herdr integration install claude
 | --- | --- |
 | Claude Code | 支持 macOS、Linux 和原生 Windows。在 macOS 和 Linux 上安装 [Heeler 插件](#heeler-插件) 0.16.0+ 后，Chat 可通过 Claude Answer Hook 直接向 Claude Code 发送回答，而无需模拟终端按键（参见 [Claude Code Answers](chat.md#claude-code-answers)）。 |
 | Codex | 支持 macOS、Linux 和原生 Windows。请用 `codex --no-daemon` 启动，参见 [Codex](chat.md#codex)。 |
-| Pi | 支持 macOS、Linux 和原生 Windows。在 macOS 和 Linux 上安装 Herdr 的 `pi` 集成。 |
-| Oh My Pi | 支持 macOS、Linux 和原生 Windows。在 macOS 和 Linux 上安装 Herdr 的 `omp` 集成。 |
-| Grok Build | 支持 macOS、Linux 和原生 Windows。在 macOS 和 Linux 上安装 Herdr 的 `grok` 集成。 |
+| Pi | 支持 macOS、Linux 和原生 Windows。安装 Herdr 的 `pi` 集成。 |
+| Oh My Pi | 支持 macOS、Linux 和原生 Windows。安装 Herdr 的 `omp` 集成。 |
+| Grok Build | 支持 macOS、Linux 和原生 Windows。安装 Herdr 的 `grok` 集成。 |
 | OpenCode | 支持 macOS 和 Linux。需要 OpenCode 2.x，且 Host 上装有 `sqlite3` 或 `python3`。使用自定义启动器或数据库时，参见[以其他名称运行的 OpenCode](chat.md#以其他名称运行的-opencode)。 |
-| Antigravity CLI | 支持 macOS、Linux 和原生 Windows。在 macOS 和 Linux 上安装 Herdr 的 `antigravity-cli` 集成。 |
+| Antigravity CLI | 支持 macOS、Linux 和原生 Windows。安装 Herdr 的 `antigravity-cli` 集成。 |
 | Amp | 支持 macOS 和 Linux。使用 Heeler 的 Amp 插件，参见 [Antigravity CLI 和 Amp](chat.md#antigravity-cli-和-amp)。 |
-| Droid | 支持 macOS、Linux 和原生 Windows。在 macOS 和 Linux 上安装 Herdr 的 `droid` 集成，参见 [Droid](chat.md#droid)。 |
+| Droid | 支持 macOS、Linux 和原生 Windows。安装 Herdr 的 `droid` 集成，参见 [Droid](chat.md#droid)。 |
 | Devin CLI | 支持 macOS 和 Linux。需要本地 Devin 会话，且 Host 上装有 Python 3，参见 [Devin CLI](chat.md#devin-cli)。 |
 
 - **原生 Windows（Heeler 0.1.25+）：** 7 个程序（Claude Code、Codex、Grok Build、Pi、Oh My Pi、Antigravity CLI 和 Droid）可通过 SFTP 使用 Chat；OpenCode、Amp 和 Devin CLI 以终端打开。参见 [Windows 配置](windows-setup.md#支持的功能与进一步检查)。

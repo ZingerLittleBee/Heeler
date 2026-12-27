@@ -65,7 +65,7 @@ Heeler 是 iPhone 和 iPad 上免费、独立、开源的 Agent 控制台，通�
 - **Usage**：Claude Code、Codex 与 Antigravity CLI 的 Usage Limits 及重置时间，最多 30 天的 Token Usage 和估算 API 费用，以及主屏和锁屏小组件。[Usage 教程](https://docs.heelerapp.com/zh/usage)
 - **Composer**：用完整的 iOS 键盘或语音起草（iOS 26+ 支持免 API key 的本机识别，也支持自带语音 API key），一次 Send 投递。工具键盘提供 Agent 控制键、Skills 和 Snippets，还可以经 SFTP 附上最大 16 MiB 的图片或最大 64 MiB 的文件（原生 Windows 上的 Herdr Core 上限为 8 MiB）。[Voice Input 教程](https://docs.heelerapp.com/zh/voice-input)
 - **随处可连**：内置 Tailscale、ZeroTier、EasyTier 和 tailcat，手机无需安装 VPN 应用。不可直连的机器可以走跳板机，一台 Host 可以有多条路由。[Overlay Network](https://docs.heelerapp.com/zh/overlay-networks) · [跳板机](https://docs.heelerapp.com/zh/vps-jump-host-setup) · [多条路由](https://docs.heelerapp.com/zh/host-routes)
-- **其他**：无需配置 SSH 的体验演示（Try Demo）、扫码配对、SSH 证书（**设置 > SSH Identity**）、可选的 **GitHub** 标签页（读取 Host 上 `gh` 的 PR 与 Issue）、Worktrees、查看已暂存和未暂存文件的 Changes、只读的 Files 文件浏览与 localhost Port Preview（macOS/Linux）、Agent 间的 Hand Off、30 个主题，以及支持 Magic Keyboard 快捷键、多窗口和拖放的 iPad 版。
+- **其他**：无需配置 SSH 的体验演示（Try Demo）、扫码配对、SSH 证书（**设置 > SSH 身份**）、可选的 **GitHub** 标签页（读取 Host 上 `gh` 的 PR 与 Issue）、Worktrees、查看已暂存和未暂存文件的 Changes、只读的 Files 文件浏览与 localhost Port Preview（macOS/Linux）、Agent 间的 Hand Off、30 个主题，以及支持 Magic Keyboard 快捷键、多窗口和拖放的 iPad 版。
 
 ## 安装
 
@@ -75,7 +75,7 @@ Heeler 是 iPhone 和 iPad 上免费、独立、开源的 Agent 控制台，通�
 
 | 后端 | 适合场景 | 运行平台（Chat 支持数） | 通知与用量 | 教程 |
 | --- | --- | --- | --- | --- |
-| **[Herdr TUI](https://herdr.dev/tui/)** | 专为 Agent 打造的终端工作区，支持 Worktrees、Claude Code 问答按钮以及可选的内置插件扫码弹窗。 | macOS、Linux（10）；Windows 0.9.3+（7） | [Heeler 插件](plugin/README.md) | [Herdr TUI](https://docs.heelerapp.com/zh/herdr-tui) · [扫码配对](https://docs.heelerapp.com/zh/pairing) · [Windows 配置](https://docs.heelerapp.com/zh/windows-setup) |
+| **[Herdr TUI](https://herdr.dev/tui/)** | 专为 Agent 打造的终端工作区，支持基于 Hook 的 Claude Code 直接提交回答（`Claude Code Answers` hook）、Detailed Alerts、Windows 上也支持 Worktrees（macOS/Linux 上四个后端均支持）、原生 Windows 上 7 款程序的 Chat，以及可选的内置插件扫码弹窗。 | macOS、Linux（10）；Windows 0.9.3+（7） | [Heeler 插件](plugin/README.md) | [Herdr TUI](https://docs.heelerapp.com/zh/herdr-tui) · [扫码配对](https://docs.heelerapp.com/zh/pairing) · [Windows 配置](https://docs.heelerapp.com/zh/windows-setup) |
 | **[Herdr 桌面端 / Herdr Core](https://herdr.dev/download/)** | 正在使用 Herdr 桌面端，或在 Linux 上运行轻量独立二进制服务端（[herdr.dev/core](https://herdr.dev/core/)）。 | macOS、Linux（10）；Windows 原生（4） | [Host Helper](https://docs.heelerapp.com/zh/host-helper) | [Herdr Core](https://docs.heelerapp.com/zh/herdr-core) · [扫码配对](https://docs.heelerapp.com/zh/pairing) · [Host Helper](https://docs.heelerapp.com/zh/host-helper) · [Windows 配置](https://docs.heelerapp.com/zh/windows-setup) |
 | **Tmux 3.3+** | 习惯在 macOS 或 Linux 上用 `tmux`，不想更换终端复用器（Windows 需经 WSL）。 | macOS、Linux（10） | [Host Helper](https://docs.heelerapp.com/zh/host-helper) | [Tmux](https://docs.heelerapp.com/zh/tmux) · [扫码配对](https://docs.heelerapp.com/zh/pairing) · [Host Helper](https://docs.heelerapp.com/zh/host-helper) |
 | **[Rex](https://www.superlogical.com/rex/docs/linux/installation)** | 正在运行个人 Rex 服务端（`rex server install` / `rex server start`）。 | macOS、Linux（10）；Windows 原生（4） | [Host Helper](https://docs.heelerapp.com/zh/host-helper) | [Rex](https://docs.heelerapp.com/zh/rex) · [扫码配对](https://docs.heelerapp.com/zh/pairing) · [Host Helper](https://docs.heelerapp.com/zh/host-helper) · [Windows 配置](https://docs.heelerapp.com/zh/windows-setup) |
@@ -131,7 +131,7 @@ OpenSSH 默认允许 `direct-streamlocal` Unix 套接字转发，但 [Fedora、R
 heeler://agent?host=my-mac&session=work&pane=w1%3Ap1
 ```
 
-`host` 是已保存 Host 的地址或名称（忽略大小写），`session` 指定后端的会话或套接字名称（可选：省略即使用默认会话或套接字；Rex 没有会话概念，无需填写），`pane` 是窗格 ID（省略则打开 Console）。每个值都要做百分号编码，空格写成 `%20` 而不是 `+`。Tmux 窗格 ID（`%` 加数字）只在 Tmux Host 中查找，此时 `session` 是 Tmux 套接字名称。Rex 窗格 ID 写作 `<session id>/<block id>`，只在 Rex Host 中查找，链接省略 `session`。其他窗格 ID 先在 Herdr TUI Host 中查找，没有匹配的 Herdr TUI Host 时才在 Herdr Core Host 中查找，此时 `session` 是 Herdr TUI 或 Herdr Core 的会话名称。匹配不到已保存的 Host，或匹配到多个时，链接会打开 Console。
+`host` 是已保存 Host 的地址或名称（忽略大小写），`session` 指定后端的会话或套接字名称（可选：省略即使用默认会话或套接字；在 Rex 上省略，因为每台 Host 只有一个 Rex 服务端、没有顶层服务端会话或套接字选择器，且 Rex 会话 ID 已包含在 `pane` 的 `<session id>/<block id>` 中），`pane` 是窗格 ID（省略则打开 Console）。每个值都要做百分号编码，空格写成 `%20` 而不是 `+`。Tmux 窗格 ID（`%` 加数字）只在 Tmux Host 中查找，此时 `session` 是 Tmux 套接字名称。Rex 窗格 ID 写作 `<session id>/<block id>`，只在 Rex Host 中查找，链接省略 `session`。其他窗格 ID 先在 Herdr TUI Host 中查找，没有匹配的 Herdr TUI Host 时才在 Herdr Core Host 中查找，此时 `session` 是 Herdr TUI 或 Herdr Core 的会话名称。匹配不到已保存的 Host，或匹配到多个时，链接会打开 Console。
 
 ## 参与贡献
 

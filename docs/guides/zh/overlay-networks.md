@@ -73,7 +73,7 @@ Heeler 会直接加入 Overlay Network，因此手机上无需安装 Tailscale�
    chmod 600 ~/.ssh/authorized_keys
    ```
 
-   设置 `700`/`600` 权限可以避免在共享用户组的 Linux 账户下被 OpenSSH `StrictModes` 拒绝。若使用 **RSA 密钥（RSA Key）**，请用 **拷贝 RSA 公钥** 执行相同操作；若使用 **密码（Password）**，则输入系统账户密码；若使用 **SSH 证书**，可在 **设置 > SSH Identity** 添加证书配置并在 **设备密钥** 下选择。通过[扫码配对](pairing.md)添加的密钥同样可用。
+   设置 `700`/`600` 权限可以避免在共享用户组的 Linux 账户下被 OpenSSH `StrictModes` 拒绝。若使用 **RSA 密钥（RSA Key）**，请用 **拷贝 RSA 公钥** 执行相同操作；若使用 **密码（Password）**，则输入系统账户密码；若使用 **SSH 证书**，可在 **设置 > SSH 身份** 添加证书配置并在 **设备密钥** 下选择。通过[扫码配对](pairing.md)添加的密钥同样可用。
 
 在 macOS 和 Linux 上，Herdr TUI、Herdr Core 和 Rex 通过 SSH `direct-streamlocal` 连接各自的 Unix 套接字（因此请保持允许 stream-local 转发，且不要在 `authorized_keys` 中添加 `no-port-forwarding`），而 Tmux 使用 SSH `exec`。原生 Windows 后端（Herdr TUI、Herdr Core 和 Rex）同样使用 SSH `exec` 而非 `direct-streamlocal`；详见 [Windows 配置](windows-setup.md)。
 

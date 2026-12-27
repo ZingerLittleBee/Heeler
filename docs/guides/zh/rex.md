@@ -192,7 +192,7 @@ Pi 和 Oh My Pi 通过 Heeler 的扩展告诉 Chat 自己正处于哪个对话�
 **成功的标志：** Agent 启动几秒后，Chat 自行显示它的对话。
 
 - **仍然显示 Can't Tell the Conversation：** 如果提示说该 Agent 尚未加载扩展，说明它是在你添加扩展之前启动的，或者启动时带了 `--no-extensions`。请在启用扩展的情况下重新启动它。
-- **扩展做了什么：** Pi 和 Oh My Pi 会为 Host 上的每个会话加载它。在 Rex 终端中，它会在扩展文件夹旁的 `heeler-session` 文件夹里为每个正在运行的 Agent 保留一个记录对话的小文件，并在 Agent 退出时删除。在 Rex、Tmux 和 Herdr Core 之外，它什么也不做。
+- **扩展做了什么：** Pi 和 Oh My Pi 会为 Host 上的每个会话加载它。在 Rex 终端中，它会在扩展文件夹旁的 `heeler-session` 文件夹里为每个正在运行的 Agent 保留一个记录对话的小文件，并在 Agent 退出时删除。在 Rex、Tmux 和 Herdr Core 之外，它会跳过会话上报（其问题、表单和模型切换桥接仍会为 Heeler 加载）。
 - **移除扩展：** 从扩展文件夹中删除 `heeler-session.js`，并删除它旁边的 `heeler-session` 文件夹。
 
 ## Host Helper

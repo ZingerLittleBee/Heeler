@@ -10,7 +10,7 @@ Each row leads with the program's icon in a status ring: open and turning for **
 
 - Tap a row to open the Agent in [Chat](chat.md#open-chat) or its terminal.
 - Swipe right to pin it, or left for **Close**.
-- Touch and hold for **Pin Agent**, **Bookmark Conversation**, **Rename**, **Rename Tab**, **New Agent**, [**Hand Off**](chat.md#hand-work-to-another-agent), **Move to Workspace**, **Copy Pane ID** (or **Copy Block ID** on Rex), and a close action. Which actions appear depends on what the Host's backend and OS support (for example, renaming existing tabs is unavailable on Herdr Core, and some actions on Rex require a newer server revision).
+- Touch and hold for **Pin Agent**, **Bookmark Conversation**, **Rename**, **Rename Tab**, **New Agent**, [**Hand Off**](chat.md#hand-work-to-another-agent), **Move to Workspace**, **Copy Pane ID**, and a close action. Which actions appear depends on what the Host's backend and OS support (for example, renaming existing tabs is unavailable on Herdr Core, and some actions on Rex require a newer server revision).
 
 ## Arrange a list
 

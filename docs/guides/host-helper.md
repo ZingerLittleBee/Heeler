@@ -70,7 +70,7 @@ Open **Host Helper** from the Host page (**Plugin & Helper**) or from any **Herd
 | Row reads | What it means |
 | --- | --- |
 | **Not Installed** | Tap **Install**. |
-| A version | Running. Tap **Update** when a newer version is bundled with Heeler. |
+| A version | Running. Tap **Update** when a newer version is bundled with Heeler. If a newer version of Heeler installed the Helper, the sheet shows **"A newer version of Heeler installed this Host Helper. Update the app to change it."** and hides **Update** until you update Heeler. |
 | **Damaged** | Helper files changed or are missing. Tap **Repair**. |
 | **Node.js Missing** | Install Node.js 20 or newer (avoid Ubuntu 24.04 / Debian 12 `apt`'s Node 18), then tap **Run Checks Again**. The row's detail gives the minimum version. |
 | **Linger Off** | On Linux, the service stops after logout. Tap **Turn On Linger**. |

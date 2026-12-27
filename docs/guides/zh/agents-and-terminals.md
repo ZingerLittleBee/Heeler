@@ -11,7 +11,7 @@ Heeler 的 **Agents** 和 **Terminals** 标签页列出你的 Host 上正在运�
 
 - 轻点一行，在 [Chat](chat.md#打开-chat) 或它的终端中打开这个 Agent。
 - 向右轻扫可置顶，向左轻扫可 **Close**。
-- 按住可使用 **Pin Agent**、**Bookmark Conversation**、**Rename**、**Rename Tab**、**New Agent**、[**Hand Off**](chat.md#把工作交给另一个-agent)、**Move to Workspace**、**Copy Pane ID**（在 Rex 上为 **Copy Block ID**）和关闭操作。具体显示哪些操作取决于 Host 的后端与操作系统是否支持（例如 Herdr Core 不支持重命名已有标签页，Rex 上的部分操作需要较新的服务端版本）。
+- 按住可使用 **Pin Agent**、**Bookmark Conversation**、**Rename**、**Rename Tab**、**New Agent**、[**Hand Off**](chat.md#把工作交给另一个-agent)、**Move to Workspace**、**Copy Pane ID** 和关闭操作。具体显示哪些操作取决于 Host 的后端与操作系统是否支持（例如 Herdr Core 不支持重命名已有标签页，Rex 上的部分操作需要较新的服务端版本）。
 
 ## 整理列表
 

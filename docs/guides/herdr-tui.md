@@ -84,7 +84,6 @@ Heeler maps your Herdr TUI session directly into the Console:
 | **Working** | Running a turn. |
 | **Idle** | Waiting at its prompt. |
 | **Blocked** | Waiting for your answer. |
-| **Error** | Reported an error and sorts with **Blocked**. |
 | **Done** | Finished a turn while closed here. Opening the Agent clears **Done** on the Herdr TUI server. |
 | **Unknown** | No status reported yet. Check `herdr integration status` on the Host if the program should report status. |
 
@@ -100,7 +99,7 @@ Heeler maps your Herdr TUI session directly into the Console:
 
 Open an Agent to use [Chat](#chat) or its live terminal, with Direct Input or the Composer:
 
-- **Take Over:** Unlike Herdr Core, Tmux, and Rex, a Herdr TUI terminal has one active viewer at a time. Opening a live terminal prompts to **Take Over** when another client holds it, and leaving the terminal detaches immediately so your desktop client is not held back.
+- **Take Over:** Unlike Herdr Core, Tmux, and Rex, a Herdr TUI terminal has one active viewer at a time. Opening an Agent's live terminal takes over automatically without prompting, and leaving it detaches immediately so your desktop client is not held back. Shell terminals opened from **Terminals** prompt to **Take Over** when another client holds them.
 - **Send and Stop:** **Send** pastes your draft and presses Enter once it verifies the same Agent holds the pane. While **Working** with an empty draft, **Send** becomes **Stop** (while **Blocked**, answer the prompt from the card or terminal).
 - **Add:** Tap **Add** in the Composer or Direct Input, then **Add Image**, **Take Photo**, **Paste Image**, or **Add File**, to upload over SFTP (up to 16 MiB for images and 64 MiB for files, on macOS, Linux, and native Windows) and insert its path.
 - **Files, Changes, and Skills:** **Files**, **Changes**, and **Skills** work on macOS and Linux; on native Windows, the **Files** browser, **Changes**, and **Skills** are unavailable.
@@ -130,7 +129,7 @@ The plugin doesn't run on native Windows, where the row reads **Not supported on
 
 ## Chat
 
-**Run on: Mac or Linux**
+**Run on: Mac, Linux, or Windows**
 
 On Herdr TUI, Chat follows each Agent through Herdr's integration for its program. Check them:
 
@@ -150,13 +149,13 @@ Replace `claude` with `codex`, `pi`, `omp`, `grok`, `opencode`, `antigravity-cli
 | --- | --- |
 | Claude Code | Supported on macOS, Linux, and native Windows. With [Heeler plugin](#the-heeler-plugin) 0.16.0+ on macOS and Linux, Chat uses the Claude Answer Hook to send answers directly instead of terminal keypresses ([Claude Code Answers](chat.md#claude-code-answers)). |
 | Codex | Supported on macOS, Linux, and native Windows. Start with `codex --no-daemon`: see [Codex](chat.md#codex). |
-| Pi | Supported on macOS, Linux, and native Windows. Install Herdr's `pi` integration on macOS and Linux. |
-| Oh My Pi | Supported on macOS, Linux, and native Windows. Install Herdr's `omp` integration on macOS and Linux. |
-| Grok Build | Supported on macOS, Linux, and native Windows. Install Herdr's `grok` integration on macOS and Linux. |
+| Pi | Supported on macOS, Linux, and native Windows. Install Herdr's `pi` integration. |
+| Oh My Pi | Supported on macOS, Linux, and native Windows. Install Herdr's `omp` integration. |
+| Grok Build | Supported on macOS, Linux, and native Windows. Install Herdr's `grok` integration. |
 | OpenCode | Supported on macOS and Linux. Requires OpenCode 2.x plus `sqlite3` or `python3` on the Host. For a custom launcher or database, see [OpenCode under another name](chat.md#opencode-under-another-name). |
-| Antigravity CLI | Supported on macOS, Linux, and native Windows. Install Herdr's `antigravity-cli` integration on macOS and Linux. |
+| Antigravity CLI | Supported on macOS, Linux, and native Windows. Install Herdr's `antigravity-cli` integration. |
 | Amp | Supported on macOS and Linux. Uses Heeler's Amp plugin: see [Antigravity CLI and Amp](chat.md#antigravity-cli-and-amp). |
-| Droid | Supported on macOS, Linux, and native Windows. Install Herdr's `droid` integration on macOS and Linux: see [Droid](chat.md#droid). |
+| Droid | Supported on macOS, Linux, and native Windows. Install Herdr's `droid` integration: see [Droid](chat.md#droid). |
 | Devin CLI | Supported on macOS and Linux. Requires a local Devin session and Python 3 on the Host: see [Devin CLI](chat.md#devin-cli). |
 
 - **Native Windows (Heeler 0.1.25+):** 7 programs (Claude Code, Codex, Grok Build, Pi, Oh My Pi, Antigravity CLI, and Droid) work over SFTP; OpenCode, Amp, and Devin CLI open on their terminal. See [Windows setup](windows-setup.md#supported-features-and-further-checks).
