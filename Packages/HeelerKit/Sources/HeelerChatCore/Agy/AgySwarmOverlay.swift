@@ -17,11 +17,6 @@ struct AgySwarmOverlay {
     private let hostNow: Date
     private let killedNames: Set<String>
 
-    struct Standing {
-        var state: AgySwarmTaskState
-        var changedAt: Date?
-    }
-
     init(
         evidence: AgySwarmEvidence, agent: AgySwarmAgentStatus, now: Date, index: AgySwarmPostIndex,
         kills: [String: Date], hasCaughtUp: Bool
@@ -170,35 +165,34 @@ private extension AgySwarmOverlay {
     }
 
     func row(_ task: AgySwarmTaskPlan, in plan: AgySwarmRoundPlan, restart: Date?) -> AgySwarmTask {
-        let standing = settle(task, in: plan, restart: restart)
-        return clock.task(
-            task, state: standing.state, index: index, changedAt: standing.changedAt,
+        clock.task(
+            task, state: settle(task, in: plan, restart: restart), index: index,
             stoppedAt: task.isStopped ? kills[task.member] : nil)
     }
 
-    func settle(_ task: AgySwarmTaskPlan, in plan: AgySwarmRoundPlan, restart: Date?) -> Standing {
-        if task.isStopped { return Standing(state: .stopped) }
+    func settle(_ task: AgySwarmTaskPlan, in plan: AgySwarmRoundPlan, restart: Date?) -> AgySwarmTaskState {
+        if task.isStopped { return .stopped }
         let digest = evidence.digests[task.member]
         if let report = task.finalReport {
             let reported = index[report]?.source.date
             guard !plan.isClosed, !isKilled(task.member, since: reported), let digest else {
-                return Standing(state: .done)
+                return .done
             }
             if isReworking(digest, since: reported) {
                 return trouble(of: task, digest: digest) ?? running(task, digest: digest)
             }
             let isAsked = isAskedAgain(task, after: report, digest: digest)
-            return Standing(state: isAsked ? .working(activity: nil, longRunningSince: nil) : .done)
+            return isAsked ? .working(activity: nil, longRunningSince: nil) : .done
         }
-        guard !plan.isClosed else { return Standing(state: hasCaughtUp ? .noReport : .waiting(.nobody)) }
+        guard !plan.isClosed else { return hasCaughtUp ? .noReport : .waiting(.nobody) }
         guard let digest, digest.hasSteps else {
-            if agent == .gone { return Standing(state: .notStarted) }
-            if let restart { return Standing(state: .halted, changedAt: restart) }
+            if agent == .gone { return .notStarted }
+            if restart != nil { return .halted }
             if let digest, let trouble = trouble(of: task, digest: digest) { return trouble }
-            return Standing(state: .working(activity: nil, longRunningSince: nil))
+            return .working(activity: nil, longRunningSince: nil)
         }
         if let restart, (digest.lastWorkAt ?? .distantPast) <= restart {
-            return Standing(state: .halted, changedAt: restart)
+            return .halted
         }
         if agent == .gone { return waiting(task, digest: digest, for: []) }
         if let trouble = trouble(of: task, digest: digest) { return trouble }
@@ -244,19 +238,17 @@ private extension AgySwarmOverlay {
         return moment.map { $0 <= told } ?? false
     }
 
-    func waiting(_ task: AgySwarmTaskPlan, digest: AgySwarmMemberDigest, for names: [String]) -> Standing {
-        let state: AgySwarmTaskState
+    func waiting(_ task: AgySwarmTaskPlan, digest: AgySwarmMemberDigest, for names: [String]) -> AgySwarmTaskState {
         if names.count > 1 {
-            state = .waiting(.members(names.count))
+            .waiting(.members(names.count))
         } else if let name = names.first {
-            state = .waiting(index.names.isAgent(name) ? .agent : .member(name))
+            .waiting(index.names.isAgent(name) ? .agent : .member(name))
         } else {
-            state = hasWorked(digest, on: task) ? .waiting(.nobody) : .notStarted
+            hasWorked(digest, on: task) ? .waiting(.nobody) : .notStarted
         }
-        return Standing(state: state, changedAt: latest(digest.pausedSince, task.openedAt))
     }
 
-    func running(_ task: AgySwarmTaskPlan, digest: AgySwarmMemberDigest) -> Standing {
+    func running(_ task: AgySwarmTaskPlan, digest: AgySwarmMemberDigest) -> AgySwarmTaskState {
         var since: Date?
         if !digest.openCommands.isEmpty, let last = digest.lastStepAt,
             hasPassed(AgySwarmParser.stuckInterval, since: last)
@@ -266,12 +258,10 @@ private extension AgySwarmOverlay {
         let command = digest.openCommands.last?.label
         let awaited = since != nil || isPaused(digest) ? command : nil
         let activity = awaited ?? (hasWorked(digest, on: task) ? digest.activity ?? command : nil)
-        return Standing(
-            state: .working(activity: activity, longRunningSince: since),
-            changedAt: latest(digest.lastWorkAt, task.openedAt))
+        return .working(activity: activity, longRunningSince: since)
     }
 
-    func trouble(of task: AgySwarmTaskPlan, digest: AgySwarmMemberDigest) -> Standing? {
+    func trouble(of task: AgySwarmTaskPlan, digest: AgySwarmMemberDigest) -> AgySwarmTaskState? {
         guard evidence.isCaughtUp, digest.isCaughtUp, agent != .gone else { return nil }
         if let failure = digest.failure {
             guard !isHandedOver(task, since: failure.firstAt) else { return nil }
@@ -279,20 +269,19 @@ private extension AgySwarmOverlay {
             switch failure.kind {
             case .limit:
                 let resetsAt = clock.phone(failure.resetsAt)
-                return Standing(
-                    state: .trouble(.limit(resetsAt: resetsAt), detail: detail), changedAt: failure.firstAt)
+                return .trouble(.limit(resetsAt: resetsAt), detail: detail)
             case .model:
                 if let first = failure.firstAt, !hasPassed(AgySwarmParser.stepErrorSettleInterval, since: first) {
                     return nil
                 }
-                return Standing(state: .trouble(.model, detail: detail), changedAt: failure.firstAt)
+                return .trouble(.model, detail: detail)
             }
         }
         guard digest.pausedSince == nil, digest.openCommands.isEmpty,
             let since = latest(digest.lastStepAt, task.openedAt),
             hasPassed(AgySwarmParser.stuckInterval, since: since), !isHandedOver(task, since: since)
         else { return nil }
-        return Standing(state: .trouble(.stuck(since: clock.phone(since) ?? since), detail: nil), changedAt: since)
+        return .trouble(.stuck(since: clock.phone(since) ?? since), detail: nil)
     }
 
     func latest(_ left: Date?, _ right: Date?) -> Date? {

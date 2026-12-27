@@ -204,17 +204,6 @@ enum TerminalThemeOption: String, CaseIterable, Identifiable, Sendable {
         PackedTerminalTheme.named(catalogName(isDark: isDark))
     }
 
-    static var requiredCatalogThemeNames: [String] {
-        var seen = Set<String>()
-        return allCases.flatMap { option in
-            [option.catalogName(isDark: false), option.catalogName(isDark: true)]
-        }.filter { seen.insert($0).inserted }
-    }
-
-    static var missingCatalogThemeNames: [String] {
-        requiredCatalogThemeNames.filter { PackedTerminalTheme.named($0) == nil }
-    }
-
     static func definition(named name: String) -> TerminalThemeDefinition? {
         if let cached = definitionCache.withLock({ $0[name] }) {
             return cached
@@ -225,13 +214,6 @@ enum TerminalThemeOption: String, CaseIterable, Identifiable, Sendable {
         definitionCache.withLock { $0[name] = materialized }
         return materialized
     }
-
-    static let definitions: [String: TerminalThemeDefinition] =
-        PackedTerminalTheme.catalog.reduce(into: Dictionary(minimumCapacity: PackedTerminalTheme.catalog.count)) {
-            result, entry in
-            let definition = entry.materialize()
-            result[definition.name] = definition
-        }
 }
 
 struct TerminalThemeDefinition: Sendable, Hashable, Identifiable {
@@ -629,23 +611,10 @@ struct TerminalThemeColors: Sendable, Equatable {
     let background: String?
     let cursor: String?
 
-    init(_ definition: TerminalThemeDefinition) {
-        foreground = Self.normalized(definition.foreground)
-        background = Self.normalized(definition.background)
-        cursor = definition.cursorColor.flatMap(Self.normalized)
-    }
-
     init(packed: PackedTerminalTheme) {
         foreground = "#" + PackedTerminalTheme.hex(packed.fg)
         background = "#" + PackedTerminalTheme.hex(packed.bg)
         cursor = packed.cursor == PackedTerminalTheme.absent ? nil : "#" + PackedTerminalTheme.hex(packed.cursor)
-    }
-
-    private static func normalized(_ hex: String) -> String? {
-        var digits = hex.trimmingCharacters(in: .whitespaces).lowercased()
-        if digits.hasPrefix("#") { digits.removeFirst() }
-        guard digits.count == 6, digits.allSatisfy(\.isHexDigit) else { return nil }
-        return "#" + digits
     }
 }
 

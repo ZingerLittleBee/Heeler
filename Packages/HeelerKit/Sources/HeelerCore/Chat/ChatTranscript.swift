@@ -300,8 +300,8 @@ package struct ChatToolActivity: Equatable, Codable, Sendable {
         case awaitingApproval
         case succeeded
         case failed
-        /// The user (or a permission rule) declined it.
         case declined
+        case blockedByClaude
         /// The user interrupted it.
         case interrupted
         /// It ended without completing (an expired approval, an aborted turn).
@@ -341,6 +341,7 @@ package struct ChatToolActivity: Equatable, Codable, Sendable {
     package var subagentActivity: ChatSubagentActivity?
     /// The image's absolute path on the transcript Host, never its display title.
     package var imagePath: String?
+    package var directory: String?
     package var kind: Kind
     /// The program's own tool name: `Bash`, `Edit`, `exec_command`.
     package var name: String
@@ -423,7 +424,7 @@ package struct ChatToolActivity: Equatable, Codable, Sendable {
     package var ran: Bool {
         guard cardAnswer != .stopped else { return false }
         switch status {
-        case .declined, .interrupted, .chatInstead: return false
+        case .declined, .blockedByClaude, .interrupted, .chatInstead: return false
         default: return true
         }
     }
@@ -448,7 +449,7 @@ package struct ChatToolActivity: Equatable, Codable, Sendable {
     // deliberately absent: decoding leaves them unset.
     private enum CodingKeys: String, CodingKey {
         case kind, name, title, subtitle, subtitleIsProse, status, note, diff, fileChanges, exitCode, questions, callID, output
-        case subagentActivity, imagePath
+        case subagentActivity, imagePath, directory
     }
 }
 
@@ -1343,7 +1344,6 @@ package struct ChatStepList: Equatable, Codable, Sendable {
 
     package var completedCount: Int { steps.count { $0.status == .done } }
     package var failedCount: Int { steps.count { $0.status == .failed } }
-    package var skippedCount: Int { steps.count { $0.status == .skipped } }
     package var inProgressSteps: [ChatStep] { steps.filter { $0.status == .inProgress } }
     package var hasUnfinished: Bool { steps.contains { !$0.status.isFinished } }
     package var allFinished: Bool { !steps.isEmpty && steps.allSatisfy { $0.status.isFinished } }
@@ -1397,21 +1397,18 @@ package struct ChatBackgroundWorkItem: Identifiable, Equatable, Codable, Sendabl
         package var tokens: Int?
         package var toolUses: Int?
         package var durationMilliseconds: Int?
-        /// A Workflow's agents: how many it ran, finished and failed.
         package var agents: Int?
         package var agentsDone: Int?
-        package var agentsFailed: Int?
 
         package init(
             tokens: Int? = nil, toolUses: Int? = nil, durationMilliseconds: Int? = nil, agents: Int? = nil,
-            agentsDone: Int? = nil, agentsFailed: Int? = nil
+            agentsDone: Int? = nil
         ) {
             self.tokens = tokens
             self.toolUses = toolUses
             self.durationMilliseconds = durationMilliseconds
             self.agents = agents
             self.agentsDone = agentsDone
-            self.agentsFailed = agentsFailed
         }
     }
 
@@ -1498,14 +1495,12 @@ package struct ChatTurn: Equatable, Codable, Sendable {
     package var swarm: ChatTurnSwarm?
 
     package init(
-        firstEntryID: ChatEntryID, startedAt: Date? = nil, endedAt: Date? = nil, ending: Ending? = nil,
-        swarm: ChatTurnSwarm? = nil
+        firstEntryID: ChatEntryID, startedAt: Date? = nil, endedAt: Date? = nil, ending: Ending? = nil
     ) {
         self.firstEntryID = firstEntryID
         self.startedAt = startedAt
         self.endedAt = endedAt
         self.ending = ending
-        self.swarm = swarm
     }
 }
 

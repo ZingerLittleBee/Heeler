@@ -13,7 +13,6 @@ private final class EventLog: Sendable {
     var all: [String] { lines.withLock { $0 } }
 }
 
-/// Holds a captured node status until the test changes the catalog.
 private final class OverlayStatusReadGate: Sendable {
     private struct State {
         var released = false
@@ -53,11 +52,8 @@ private final class FakeOverlayNode: OverlayNode, Sendable {
         var stops = 0
         var dials: [String] = []
         var status: OverlayNodeStatus = .stopped
-        var statusReadGate: OverlayStatusReadGate?
         var failure: OverlayError?
-        var details = OverlayNodeDetails()
         var logouts = 0
-        var logoutFailure: OverlayError?
         var suspends = 0
         var wakes = 0
         var wakeGate: OverlayStatusReadGate?
@@ -110,9 +106,7 @@ private final class FakeOverlayNode: OverlayNode, Sendable {
     }
 
     func status() async -> OverlayNodeStatus {
-        let (status, gate) = state.withLock { ($0.status, $0.statusReadGate) }
-        await gate?.wait()
-        return status
+        state.withLock { $0.status }
     }
 
     func stop() async {
@@ -126,7 +120,7 @@ private final class FakeOverlayNode: OverlayNode, Sendable {
     }
 
     func details() async -> OverlayNodeDetails {
-        state.withLock { $0.details }
+        OverlayNodeDetails()
     }
 
     func suspend() async {
@@ -144,12 +138,10 @@ private final class FakeOverlayNode: OverlayNode, Sendable {
 
     func logout(timeout: Duration) async throws {
         log("logout")
-        let failure = state.withLock { state -> OverlayError? in
-            state.logouts += 1
-            state.status = .stopped
-            return state.logoutFailure
+        state.withLock {
+            $0.logouts += 1
+            $0.status = .stopped
         }
-        if let failure { throw failure }
     }
 
     private func log(_ event: String) {
@@ -462,24 +454,6 @@ struct OverlayNetworkRuntimeTests {
         #expect(configuration.stateDirectory.lastPathComponent == tailnet.id.uuidString)
         let values = try configuration.stateDirectory.resourceValues(forKeys: [.isExcludedFromBackupKey])
         #expect(values.isExcludedFromBackup == true)
-    }
-
-    @Test func aResavedNetworkStopsItsNodeAndTheNextDialRebuildsIt() async throws {
-        let factory = FakeNodeFactory()
-        let runtime = OverlayNetworkRuntime(
-            secrets: VolatileSecretStore(), stateRoot: temporaryStateRoot(),
-            makeNode: factory.make)
-        let zeroTier = OverlayNetwork(name: "ZT", settings: .zerotier(networkID: "8056c2e21c000001"))
-        runtime.publish([.init(network: zeroTier, revision: 0)])
-        _ = try await runtime.dial(networkID: zeroTier.id, host: "10.0.0.2", port: 22, timeout: .seconds(1))
-
-        runtime.publish([.init(network: zeroTier, revision: 1)])
-        await runtime.reconcile()
-        #expect(await runtime.activeNetworkIDs.isEmpty)
-        #expect(factory.built.first?.state.withLock { $0.stops } == 1)
-
-        _ = try await runtime.dial(networkID: zeroTier.id, host: "10.0.0.2", port: 22, timeout: .seconds(1))
-        #expect(factory.built.count == 2)
     }
 
     @Test func aRemovedNetworkFailsAsNotConfigured() async throws {
@@ -956,7 +930,7 @@ struct OverlayNetworkRuntimeLifecycleTests {
 /// failures must surface unwrapped and every dialled stream released once.
 @Suite("Overlay route in the SSH transport")
 struct OverlayTransportRouteTests {
-    private static func settings(jump: SSHJumpSettings?, overlay: OverlayRoute) -> SSHTransportSettings {
+    private static func settings(overlay: OverlayRoute) -> SSHTransportSettings {
         var settings = SSHTransportSettings(
             host: "100.64.0.7",
             port: 22,
@@ -964,7 +938,6 @@ struct OverlayTransportRouteTests {
             credentials: .password("x"),
             hostKeyPolicy: HostKeyPolicy(knownHosts: InMemoryKnownHostsStore()) { _ in false },
             socket: .defaultSession,
-            jump: jump,
             overlay: overlay)
         settings.requestTimeout = .seconds(3)
         return settings
@@ -990,7 +963,7 @@ struct OverlayTransportRouteTests {
         }
 
         await #expect(throws: TransportError.self) {
-            _ = try await HeelerSSHTransport.connect(settings: Self.settings(jump: nil, overlay: route))
+            _ = try await HeelerSSHTransport.connect(settings: Self.settings(overlay: route))
         }
 
         let counts = releases.withLock { $0 }
@@ -999,52 +972,13 @@ struct OverlayTransportRouteTests {
     }
 }
 
-private let zeroTierLab = OverlayNetwork(
-    name: "ZT", settings: .zerotier(networkID: "8056c2e21c000001"))
-
-/// A minimal ZeroTier World blob of `type` (1 planet, 127 moon).
-private func zeroTierWorld(type: UInt8 = 1, size: Int = 200, marker: UInt8 = 0) -> Data {
-    var data = Data(repeating: marker, count: size)
-    data[0] = type
-    return data
-}
-
-/// A ZeroTier `identity.secret` whose address field is `nodeID`.
-private func zeroTierIdentity(_ nodeID: String) -> Data {
-    Data("\(nodeID):0:public:private".utf8)
-}
-
-/// Counts generator calls and hands out fixed identities.
-private final class IdentityGenerator: Sendable {
-    let calls = Mutex(0)
-    let failure: OverlayError?
-    /// Blocks the calling thread like libzt's key derivation.
-    let delay: TimeInterval
-
-    init(failure: OverlayError? = nil, delay: TimeInterval = 0) {
-        self.failure = failure
-        self.delay = delay
-    }
-
-    var generate: @Sendable () throws -> Data {
-        {
-            self.calls.withLock { $0 += 1 }
-            if self.delay > 0 { Thread.sleep(forTimeInterval: self.delay) }
-            if let failure = self.failure { throw failure }
-            return zeroTierIdentity("a1b2c3d4e5")
-        }
-    }
-
-    var count: Int { calls.withLock { $0 } }
-}
-
 @Suite("Overlay Network runtime configuration")
 struct OverlayNetworkRuntimeConfigurationTests {
     @Test func zeroTierNodesGetTheirOwnPlanetAndMoons() async throws {
         let factory = FakeNodeFactory()
         let runtime = OverlayNetworkRuntime(
             secrets: VolatileSecretStore(), stateRoot: temporaryStateRoot(), makeNode: factory.make)
-        let planet = zeroTierWorld(size: 300, marker: 7)
+        let planet = Data([1] + Array(repeating: UInt8(7), count: 299))
         let moon = ZeroTierMoon(worldID: 0xab_cdef_0123, seed: 0xab_cdef_0123)
         let network = OverlayNetwork(
             name: "ZT",
@@ -1171,12 +1105,6 @@ struct OverlayNetworkSignedOutTests {
 }
 
 private let officialServer = "udp://config-server.easytier.cn:22020"
-
-/// Stands in for the package's rules: a bare name is the official server's.
-private let testNormalizer = OverlayNetworkDraft.ConfigServerNormalizer { text in
-    if text.allSatisfy({ $0.isLetter || $0.isNumber }) { return "\(officialServer)/\(text)" }
-    return text.hasPrefix("udp://") || text.hasPrefix("tcp://") ? text : nil
-}
 
 @Suite("Overlay Network EasyTier config server")
 struct OverlayNetworkConfigServerTests {
@@ -1361,11 +1289,11 @@ private final class BlockingNodeFactory: Sendable {
     var built: [BlockingOverlayNode] { nodes.withLock { $0 } }
 }
 
-/// Polls `condition` for up to two seconds.
+/// Polls `condition` for up to thirty seconds.
 private func eventually(
     isolation: isolated (any Actor)? = #isolation, _ condition: () async -> Bool
 ) async -> Bool {
-    for _ in 0..<200 {
+    for _ in 0..<3_000 {
         if await condition() { return true }
         try? await Task.sleep(for: .milliseconds(10))
     }

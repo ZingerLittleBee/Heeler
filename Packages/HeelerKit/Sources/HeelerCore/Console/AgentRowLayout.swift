@@ -196,17 +196,9 @@ package struct AgentRowLayout: Codable, Equatable, Sendable {
     /// Where Heeler starts when a Host follows no plugin or has no plugin
     /// snapshot: two rows, `terminal_title_stripped` (with `host` on the right)
     /// then `workspace` (with `changes` on the right).
-    package static let hostWithoutPluginDefault = AgentRowLayout(rows: [
+    package static let consoleDefault = AgentRowLayout(rows: [
         [.init(.terminalTitleStripped)], [.init(.workspace)],
     ])
-    /// Fallback Console layout when a Host has no saved choice and no plugin
-    /// snapshot.
-    package static let consoleDefault = hostWithoutPluginDefault
-
-    /// Where the rows of a Host of `kind` that follows no plugin start.
-    package static func withoutPlugin(on kind: ServerKind?) -> AgentRowLayout {
-        hostWithoutPluginDefault
-    }
 
     package var rowGap: Int
     package var rows: [AgentRow]
@@ -434,15 +426,8 @@ package extension AgentRowLayout {
             let dim: Bool?
         }
 
-        private enum CodingKeys: String, CodingKey {
-            case rowGap = "row_gap"
-            case rows
-            case rowsByAgent = "rows_by_agent"
-            case trailing
-        }
-
         package init(from decoder: any Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
+            let container = try decoder.container(keyedBy: AgentRowLayout.CodingKeys.self)
             func convert(_ rows: [[Token]]) throws -> [AgentRow] {
                 guard rows.count <= AgentRowLayout.maximumRows else { throw AgentRowLayoutError.tooManyRows }
                 return try rows.map { row in

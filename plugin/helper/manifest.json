@@ -263,7 +263,7 @@
     },
     {
       "path": "tmux/foreground.js",
-      "sha256": "c53b7fa23c4528ff28341e8946bf496e00e780b3be55545e97745d315145fa9d"
+      "sha256": "d2c954d2026c233891b05a693d72ba2201d2fc9c690c9fb7f7f64fa0de4dbbf7"
     },
     {
       "path": "tmux/osc7501.js",

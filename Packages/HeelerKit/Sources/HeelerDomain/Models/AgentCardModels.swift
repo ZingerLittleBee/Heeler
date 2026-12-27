@@ -1,5 +1,4 @@
 import Foundation
-import HeelerExtensionCore
 import HeelerCore
 
 package struct AgentCardPresentation: Equatable, Sendable {
@@ -10,7 +9,6 @@ package struct AgentCardPresentation: Equatable, Sendable {
     package let isMarked: Bool
 
     package var headline: String { rows.first?.map(\.text).joined() ?? String(localized: "Agent") }
-    package var additionalRows: [String] { rows.dropFirst().map { $0.map(\.text).joined() } }
 
     package init(
         agent: ConsoleAgent, layout: AgentRowLayout = .heelerDefault, hiding: Set<AgentRowToken> = [],
@@ -93,24 +91,6 @@ package enum AgentTitleQualifier {
             self.title = title
             self.namesAgent = namesAgent
         }
-    }
-
-    package static func qualifiers(
-        for agents: [ConsoleAgent], shown: (ConsoleAgent) -> Shown
-    ) -> [ConsoleAgent.ID: String] {
-        let entries = agents.map {
-            (id: $0.id, shown: shown($0), program: AgentNotificationIdentity.kindLabel($0.agent.kind))
-        }
-        let programsByTitle = Dictionary(grouping: entries, by: \.shown.title)
-            .mapValues { Set($0.map(\.program)) }
-        var qualifiers: [ConsoleAgent.ID: String] = [:]
-        for entry in entries where !entry.shown.namesAgent {
-            guard let programs = programsByTitle[entry.shown.title], programs.count > 1 else {
-                continue
-            }
-            qualifiers[entry.id] = entry.program
-        }
-        return qualifiers
     }
 }
 

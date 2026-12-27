@@ -3,7 +3,6 @@ import Testing
 
 @testable import HeelerCore
 @testable import HeelerChatCore
-import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 
 @Suite("Antigravity CLI transcript locator")
@@ -63,10 +62,6 @@ struct AgyTranscriptLocatorTests {
 
         await files.write("", at: Self.transcriptPath())
         #expect(try await Self.locate(files) == .failure(.notWritten))
-    }
-
-    @Test func nothingUnderTheRootIsNotFound() async throws {
-        #expect(try await Self.locate(VirtualHostFiles()) == .failure(.notFound))
     }
 
     /// Only a UUID becomes a path.

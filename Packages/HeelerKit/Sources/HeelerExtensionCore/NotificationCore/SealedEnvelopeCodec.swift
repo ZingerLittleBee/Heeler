@@ -14,17 +14,8 @@ package enum SealedEnvelopeCodec {
     /// A parsed, validated v1 frame. Version, kid, nonce, and ciphertext
     /// have already been checked; GCM open is still the caller's job.
     package struct Frame: Equatable, Sendable {
-        package var version: Int
-        package var keyID: String
         package var nonce: Data
         package var sealed: Data
-
-        package init(version: Int, keyID: String, nonce: Data, sealed: Data) {
-            self.version = version
-            self.keyID = keyID
-            self.nonce = nonce
-            self.sealed = sealed
-        }
     }
 
     /// Derives the cleartext key id for a raw 32-byte key: the first 8 bytes
@@ -44,9 +35,6 @@ package enum SealedEnvelopeCodec {
         return kid
     }
 
-    /// Parses and validates the cleartext frame. Same checks and error
-    /// reasons `NotificationEnvelope.decrypt` historically performed, so
-    /// existing vectors stay byte-identical in their typed failures.
     package static func parse(_ envelope: Data) throws(NotificationEnvelopeError) -> Frame {
         let wire: WireEnvelope
         do {
@@ -75,7 +63,7 @@ package enum SealedEnvelopeCodec {
         else {
             throw .badEnvelope(reason: "ct must be base64url of ciphertext plus GCM tag")
         }
-        return Frame(version: foundVersion, keyID: kid, nonce: nonce, sealed: sealed)
+        return Frame(nonce: nonce, sealed: sealed)
     }
 
     /// Opens a frame with `key` under the caller-supplied AAD.

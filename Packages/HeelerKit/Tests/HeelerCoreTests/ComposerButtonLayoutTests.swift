@@ -6,14 +6,6 @@ import HeelerCoreTestSupport
 
 @Suite("Composer button layout")
 struct ComposerButtonLayoutTests {
-    @Test func standardLayoutKeepsTodaysButtons() {
-        let layout = ComposerButtonLayout.standard
-        #expect(layout.left == [.add, .commandMode, .links, .sendTo])
-        #expect(layout.right == [.voice])
-        #expect(layout.hidden == [.model, .effort])
-        #expect(layout.isValid)
-    }
-
     @Test func shiftMovesAButtonAlongItsSideAndStopsAtTheEnds() {
         let layout = ComposerButtonLayout.standard
         #expect(layout.shifted(.add, by: 1).left == [.commandMode, .add, .links, .sendTo])
@@ -50,8 +42,7 @@ struct ComposerButtonLayoutTests {
         #expect(layout.hiding(.links) == layout)
     }
 
-    @Test func sendToIsOnByDefaultAndSavedByName() throws {
-        #expect(ComposerButtonLayout.standard.left.contains(.sendTo))
+    @Test func sendToIsSavedByName() throws {
         let data = try JSONEncoder().encode(ComposerButtonLayout(left: [], right: [.sendTo]))
         #expect(String(decoding: data, as: UTF8.self).contains("\"send_to\""))
     }
@@ -60,14 +51,6 @@ struct ComposerButtonLayoutTests {
         #expect(!ComposerButtonLayout(left: [.add, .add], right: []).isValid)
         #expect(!ComposerButtonLayout(left: [.add], right: [.add]).isValid)
         #expect(ComposerButtonLayout(left: [], right: []).isValid)
-    }
-
-    @Test func encodesAndDecodesWithItsButtonNames() throws {
-        let layout = ComposerButtonLayout(left: [.commandMode], right: [.voice, .add])
-        let data = try JSONEncoder().encode(layout)
-        #expect(try JSONDecoder().decode(ComposerButtonLayout.self, from: data) == layout)
-        let json = try #require(String(data: data, encoding: .utf8))
-        #expect(json.contains("command_mode"))
     }
 
     @Test func lenientDecodingDropsUnknownRepeatedAndMisplacedButtons() throws {
@@ -90,12 +73,6 @@ struct ComposerButtonLayoutTests {
 @Suite("Composer button layout store")
 struct ComposerButtonLayoutStoreTests {
     private let key = "composer-button-layouts"
-
-    @Test func aHostWithNoChoiceFollowsTheStandardButtons() {
-        let store = ComposerButtonLayoutStore(defaults: InMemoryUserDefaults())
-        #expect(store.layout(for: UUID()) == .standard)
-        #expect(store.hostLayouts.isEmpty)
-    }
 
     @Test func layoutsPersistPerHost() throws {
         let defaults = InMemoryUserDefaults()

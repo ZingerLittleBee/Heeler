@@ -182,7 +182,8 @@ for (const route of expected) {
 for (const route of pages.keys()) {
   if (!expected.has(route)) failures.push(`unexpected page ${route} (not listed in src/guides.json)`);
 }
-for (const route of ['/releasing', '/native-windows-testing', '/zh/releasing', '/zh/native-windows-testing']) {
+const unpublishedGuides = ['releasing', 'native-windows-testing', 'herdr-core-testing', 'adhoc-install'];
+for (const route of ['', '/zh'].flatMap((prefix) => unpublishedGuides.map((slug) => `${prefix}/${slug}`))) {
   if (resolve(route) !== undefined) failures.push(`${route} must not be published`);
 }
 if (!existsSync(join(dist, 'api', 'search.json'))) failures.push('missing search index /api/search.json');

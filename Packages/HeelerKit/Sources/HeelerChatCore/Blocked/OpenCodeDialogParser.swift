@@ -282,38 +282,13 @@ package struct OpenCodeBlock {
         /// The fill just right of the bar.
         package let background: ScreenColor?
         package let row: ScreenRow
-
-        package init(
-            text: String,
-            indent: Int,
-            column: Int,
-            background: ScreenColor?,
-            row: ScreenRow
-        ) {
-            self.text = text
-            self.indent = indent
-            self.column = column
-            self.background = background
-            self.row = row
-        }
     }
 
     /// The lines between blank rows, the padding rows dropped.
     package var sections: [[Line]] { Self.sections(of: lines) }
 
     package static func sections(of lines: [Line]) -> [[Line]] {
-        var sections: [[Line]] = []
-        var current: [Line] = []
-        for line in lines {
-            if line.text.isEmpty {
-                if !current.isEmpty { sections.append(current) }
-                current = []
-            } else {
-                current.append(line)
-            }
-        }
-        if !current.isEmpty { sections.append(current) }
-        return sections
+        lines.split { $0.text.isEmpty }.map(Array.init)
     }
 
     /// `section` as the lines OpenCode drew: a row continues the one above
@@ -380,15 +355,5 @@ package struct OpenCodeBlock {
     private struct Bar: Equatable {
         let column: Int
         let style: ScreenStyle
-    }
-
-    package init(
-        rows: Range<Int>,
-        lines: [Line],
-        wrapColumn: Int
-    ) {
-        self.rows = rows
-        self.lines = lines
-        self.wrapColumn = wrapColumn
     }
 }

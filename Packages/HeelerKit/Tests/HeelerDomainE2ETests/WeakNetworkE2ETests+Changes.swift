@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 import HeelerCore
@@ -22,8 +23,8 @@ import HeelerDomainTestSupport
     E2ESuiteScope())
 struct WeakNetworkChangesE2ETests {
     /// A Checkout whose status overflows the status cap, and one file whose
-    /// patch overflows the Load More cap, read over loopback for reference and
-    /// then over the cellular-like profile, directly and behind the Jump Host.
+    /// patch overflows the Load More cap, read over the
+    /// cellular-like profile, directly and behind the Jump Host.
     /// The link's part of every read must finish inside the production git
     /// deadline: a read that overruns it shows no Changes at all. The Host's
     /// own git time is the runner's, not the link's, so it is left out of
@@ -47,23 +48,6 @@ struct WeakNetworkChangesE2ETests {
                 "seed failed: \(String(decoding: seeded.stderr, as: UTF8.self))")
             let topLevel = try #require(
                 Self.markedValue("TOP", in: seeded.stdout), "the seed printed no top level")
-            let loopbackRoutes = [
-                LinkRoute(label: "loopback-direct", settings: environment.directSettings()),
-                LinkRoute(label: "loopback-jump", settings: environment.jumpSettings()),
-            ]
-            try await fixture.control.reset()
-            try await withThrowingTaskGroup(of: Void.self) { group in
-                for (index, route) in loopbackRoutes.enumerated() {
-                    group.addTask {
-                        try await readLargeChanges(
-                            over: route,
-                            fixture: fixture,
-                            topLevel: topLevel,
-                            reportSizes: index == 0)
-                    }
-                }
-                try await group.waitForAll()
-            }
             let cellularRoutes = [
                 LinkRoute(label: "cellular-direct", settings: fixture.settings(), profile: .degraded),
                 LinkRoute(label: "cellular-jump", settings: fixture.jumpSettings(), profile: .degraded),
@@ -71,13 +55,13 @@ struct WeakNetworkChangesE2ETests {
             try await fixture.control.reset()
             try await fixture.control.apply(.degraded)
             try await withThrowingTaskGroup(of: Void.self) { group in
-                for route in cellularRoutes {
+                for (index, route) in cellularRoutes.enumerated() {
                     group.addTask {
                         try await readLargeChanges(
                             over: route,
                             fixture: fixture,
                             topLevel: topLevel,
-                            reportSizes: false)
+                            reportSizes: index == 0)
                     }
                 }
                 try await group.waitForAll()
@@ -119,11 +103,11 @@ struct WeakNetworkChangesE2ETests {
         settings.connectTimeout = .seconds(30)
         settings.gitExecTimeout = .seconds(3)
         let capturedSettings = settings
-        let dials = DialCounter()
+        let dials = Mutex(0)
         let session = EventsSession(
             subscriptions: [.global(.paneCreated)],
             connect: {
-                await dials.record()
+                dials.withLock { $0 += 1 }
                 return try await HeelerSSHTransport.connect(settings: capturedSettings)
             })
         let statuses = SessionStatusLog()
@@ -179,7 +163,7 @@ struct WeakNetworkChangesE2ETests {
                 try await Task.sleep(for: .milliseconds(25))
             }
             #expect(openExecs == 0, "the watchdog should have ended the git exec")
-            #expect(await dials.count == 1, "the Host was redialed")
+            #expect(dials.withLock { $0 } == 1, "the Host was redialed")
             #expect(await session.transportGeneration == generationBefore)
             #expect(try await fixture.control.stats().acceptedConnections == acceptedBefore)
             #expect(await !statuses.hasReconnected)
@@ -191,7 +175,7 @@ struct WeakNetworkChangesE2ETests {
                 echoed += String(decoding: chunk, as: UTF8.self)
             }
             #expect(try await session.withTransport { try await $0.ping() }.protocolVersion == 17)
-            #expect(await dials.count == 1)
+            #expect(dials.withLock { $0 } == 1)
 
             await terminal.end()
             await session.end()
@@ -448,12 +432,6 @@ struct WeakNetworkChangesE2ETests {
         let satisfied = await condition()
         #expect(satisfied, comment)
         return satisfied
-    }
-
-    private actor DialCounter {
-        private(set) var count = 0
-
-        func record() { count += 1 }
     }
 
     private actor SessionStatusLog {

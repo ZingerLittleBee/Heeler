@@ -89,14 +89,11 @@ package struct HerdrCoreFrame: Equatable, Sendable {
 /// is refused as soon as it is complete, before any of its payload is kept,
 /// and the refusal sticks: nothing after it can be trusted to be a frame.
 package struct HerdrCoreFrameDecoder {
-    private var buffer: Data
+    private var buffer = Data()
     private var head = 0
     private var failure: HerdrCoreFrameError?
 
-    /// `leftover` is what followed the plain `hello` line in the same read.
-    package init(leftover: Data = Data()) {
-        buffer = leftover
-    }
+    package init() {}
 
     package var bufferedByteCount: Int { buffer.count - head }
 

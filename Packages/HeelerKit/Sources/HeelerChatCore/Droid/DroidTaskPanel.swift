@@ -5,11 +5,6 @@ package enum DroidTaskPanel {
     package struct Process: Equatable {
         package var pid: String
         package var command: String
-
-        package init(pid: String, command: String) {
-            self.pid = pid
-            self.command = command
-        }
     }
 
     package enum ListEntry: Equatable {

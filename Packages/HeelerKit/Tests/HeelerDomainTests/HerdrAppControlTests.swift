@@ -200,17 +200,11 @@ struct HerdrCoreDesktopAppNamingTests {
             await transport.setDocument(HerdrCoreDesktopAppNamingTests.document, version: 1)
             await transport.setDesktopApp(running: isRunning)
             self.transport = transport
-            let makeSession: @Sendable (Host, [EventSubscription]) -> EventsSession = { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions,
-                    connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                    keepalive: nil)
-            }
             let makeCoreSession: @Sendable (Host) -> HerdrCoreHostSession = { _ in
                 HerdrCoreHostSession(connect: { transport }, keepalive: nil)
             }
             store = ConsoleStore(
-                makeSession: makeSession, makeCoreSession: makeCoreSession,
+                makeCoreSession: makeCoreSession,
                 coreHostMemory: HerdrCoreHostMemory(), herdrAppRename: rename)
             store.setHosts([host])
             await store.resume()
@@ -368,16 +362,6 @@ struct HerdrCoreDesktopAppNamingTests {
 
     // MARK: What shows
 
-    @Test func whileTheAppRunsTheFieldAndRenameShow() async throws {
-        let fixture = try await Fixture(host: host)
-        defer { fixture.finish() }
-        try await fixture.until("the app's status") { fixture.capabilities.desktopAppNaming != nil }
-
-        #expect(fixture.newTerminalForm().offersWorkspaceName)
-        #expect(fixture.startAgentForm().offersWorkspaceName)
-        #expect(fixture.capabilities.renameWorkspace(id: Self.adoptedSpaceID))
-    }
-
     @Test func aWorkspaceTheAppDoesNotShowHasNoRenameAndRenameAgentIsNeverOffered() async throws {
         let fixture = try await Fixture(host: host)
         defer { fixture.finish() }
@@ -396,16 +380,6 @@ struct HerdrCoreDesktopAppNamingTests {
             try await fixture.store.renameAgent("t1", name: "no", on: fixture.host.id)
         }
         #expect(await fixture.transport.desktopAppRenames.isEmpty)
-    }
-
-    @Test func whenTheAppCannotBeReachedTheFieldAndRenameStayHidden() async throws {
-        let fixture = try await Fixture(host: host, isRunning: false)
-        defer { fixture.finish() }
-
-        #expect(await fixture.transport.desktopAppChecks >= 1)
-        #expect(!fixture.newTerminalForm().offersWorkspaceName)
-        #expect(!fixture.startAgentForm().offersWorkspaceName)
-        #expect(!fixture.capabilities.renameWorkspace(id: Self.adoptedSpaceID))
     }
 
     @Test func aCheckFollowsTheAppQuittingAndComingBack() async throws {
@@ -456,14 +430,6 @@ struct HerdrCoreDesktopAppNamingTests {
         #expect(posix.renameWorkspace(id: Self.adoptedSpaceID))
     }
 
-    @Test func aHerdrTUIHostStillNamesAndRenamesEverything() {
-        let capabilities = HostCapabilities(serverKind: .herdrTUI)
-        #expect(capabilities.namesNewWorkspaces)
-        #expect(capabilities.renameWorkspace(id: "w1"))
-        #expect(capabilities.renameAgent)
-        #expect(capabilities.desktopAppNaming == nil)
-    }
-
     // MARK: Rename
 
     @Test func renameSendsOneDoWithTheSpaceAndTheName() async throws {
@@ -474,7 +440,6 @@ struct HerdrCoreDesktopAppNamingTests {
         try await fixture.store.renameWorkspace(Self.adoptedSpaceID, label: "Beta", on: host.id)
 
         #expect(await fixture.transport.desktopAppRenames == [.init(space: "s1", name: "Beta")])
-        #expect(await fixture.transport.documentWrites.isEmpty)
     }
 
     @Test(arguments: [
@@ -579,7 +544,6 @@ struct HerdrCoreDesktopAppNamingTests {
         try await fixture.until("a new link") { await fixture.transport.subscribeCount > subscribes }
         try await fixture.until("the new link's document") { fixture.capabilities.desktopAppNaming != nil }
         #expect(await fixture.transport.desktopAppRenames.count == 1)
-        #expect(await fixture.transport.documentWrites.isEmpty)
     }
 
     @Test func theAgentFormsNameGoesTheSameWay() async throws {

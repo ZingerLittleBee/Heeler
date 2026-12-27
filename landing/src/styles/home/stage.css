@@ -136,7 +136,7 @@
   /* physical screen swap: earlier screens sit above and behind, later ones wait below.
      Every screenshot carries a margin in its own edge colour (padding outside the screen box), so a light one
      never slides in over the black screen. The margins cover the screen in both resting poses, blur included. */
-  .dev .lp-phone-screen > img[data-screen] {
+  .dev .lp-phone-screen img[data-screen] {
     --mx: calc(4cqw + 18px); --my: calc(26cqw + 18px);
     inset: calc(var(--my) * -1) calc(var(--mx) * -1);
     width: calc(100% + 2 * var(--mx)); height: calc(100% + 2 * var(--my));
@@ -144,13 +144,13 @@
     /* leaving: stay opaque under the incoming screen until it has faded in, so the swap never dips through black */
     transition: opacity 0s linear 0.5s, transform 0.95s var(--ease-out-expo), filter 0.5s var(--ease-out);
   }
-  .dev .lp-phone-screen > img.is-on {
+  .dev .lp-phone-screen img.is-on {
     z-index: 1;
     transition: opacity 0.5s var(--ease-out), transform 0.95s var(--ease-out-expo), filter 0.5s var(--ease-out);
   }
-  .dev .lp-phone-screen > img:is([data-screen='chat'], [data-screen='live-terminal']) { background: #101010; }
+  .dev .lp-phone-screen img:is([data-screen='chat'], [data-screen='live-terminal']) { background: #101010; }
   /* the lock screen wallpaper differs on every edge: one gradient per side, the left and right ones over the top and bottom ones */
-  .dev .lp-phone-screen > img[data-screen='live-activity'] {
+  .dev .lp-phone-screen img[data-screen='live-activity'] {
     background:
       linear-gradient(#171729, #1c1b2c 10%, #393556 15%, #383658 20%, #262742 28%, #3a3d63 35%, #121321 40%, #0a0a11 50%, #07070c 65%, #050508) 0 var(--my) / 50% calc(100% - 2 * var(--my)) no-repeat,
       linear-gradient(#2e2f55, #3d3f6d 5%, #111121 10%, #090a10 15%, #171827 25%, #505377 35%, #242743 40%, #50567e 45%, #54607a 60%, #434f6a 75%, #363c58 90%, #1d2033) 100% var(--my) / 50% calc(100% - 2 * var(--my)) no-repeat,
@@ -158,8 +158,8 @@
       linear-gradient(90deg, #040408, #141623 50%, #1c2032) 0 100% / 100% 50% no-repeat;
   }
   /* -7% and 9% of the screen height (94.6cqw wide, 1320 by 2868) */
-  .dev .lp-phone-screen > img[data-p='a'] { transform: translate3d(0, -14.4cqw, 0) scale(0.93); filter: blur(5px); }
-  .dev .lp-phone-screen > img[data-p='b'] { transform: translate3d(0, 18.5cqw, 0) scale(0.95); }
+  .dev .lp-phone-screen img[data-p='a'] { transform: translate3d(0, -14.4cqw, 0) scale(0.93); filter: blur(5px); }
+  .dev .lp-phone-screen img[data-p='b'] { transform: translate3d(0, 18.5cqw, 0) scale(0.95); }
 
   /* hero toasts */
   .ts {
@@ -427,6 +427,13 @@
 
   /* reduced motion: no entrances, nothing in flight */
   .is-still & :is(.d1 .l > span, .hero-p, .bdg, .hero-n, .dv-in, .lp-phone, .ts) { animation: none; }
+
+  @media (min-height: 2400px) {
+    .anc { top: 680px; }
+    .hero { min-height: max(680px, calc(160px + var(--pw) * 2.2)); }
+    .dev { top: calc(76px + var(--pw) * 1.055); }
+    :is(.d1 .l > span, .hero-p, .bdg, .hero-n, .dv-in, .lp-phone, .ts) { animation: none; }
+  }
 
   /* Without an initialized stage nothing measures the hero copy, so where the stage stacks the phone and story steps follow the hero in flow. */
   @media (max-width: 559px), (max-width: 899px) and (orientation: portrait) {

@@ -106,14 +106,6 @@ package final class HerdrCoreChatViewer: HerdrCoreTypingSeat {
     package struct Size: Equatable {
         package let columns: Int
         package let rows: Int
-
-        package init(
-            columns: Int,
-            rows: Int
-        ) {
-            self.columns = columns
-            self.rows = rows
-        }
     }
 
     package private(set) var modes = TerminalModeTracker()
@@ -194,8 +186,10 @@ package final class HerdrCoreChatViewer: HerdrCoreTypingSeat {
 @MainActor
 package final class HerdrCoreChatTyping: CheckedChatTyping {
     /// Why nothing was typed, for the user: nothing left Heeler.
-    package struct Refusal: Error, Equatable {
+    package struct Refusal: LocalizedError, Equatable {
         package let message: String
+
+        package var errorDescription: String? { message }
 
         package init(
             message: String

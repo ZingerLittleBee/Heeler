@@ -222,8 +222,6 @@ package actor TmuxHostSession {
         waitSleep?.cancel()
     }
 
-    package var attachWaiterCount: Int { attachWaiters.count }
-
     private func awaitAttachTransport() async throws -> AttachTransport {
         let id = UUID()
         try Task.checkCancellation()

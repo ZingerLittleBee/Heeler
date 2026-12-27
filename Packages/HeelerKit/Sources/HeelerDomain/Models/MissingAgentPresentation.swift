@@ -22,7 +22,6 @@ package struct MissingAgentPresentation: Equatable {
     package let detail: String
     package let hostName: String?
     package let serverKind: ServerKind?
-    package let failure: TransportError?
     package let certificateProfileID: String?
     private let namesHost: Bool
 
@@ -71,11 +70,6 @@ package struct MissingAgentPresentation: Equatable {
         }
         let hostStatus = hostStatuses[agentID.hostID]
         let standingFailure = hostStandingFailures[agentID.hostID]
-        failure = switch hostStatus {
-        case .failed(let failure): failure
-        case .connecting: standingFailure
-        default: nil
-        }
         switch hostStatus {
         case .suspended:
             cause = .hostSuspended

@@ -76,6 +76,8 @@ private struct BlockedDialogCard: View {
     @State private var pinnedChoicesHeight: CGFloat = 0
     @FocusState private var isTextFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     init(card: BlockedCard, store: BlockedCardStore, maxHeight: CGFloat, openTerminal: @escaping () -> Void) {
         self.card = card
@@ -120,13 +122,19 @@ private struct BlockedDialogCard: View {
                         } icon: {
                             Image(systemName: "arrow.triangle.branch")
                         }
+                        .labelStyle(BlockedCardLabelStyle())
                         .font(.footnote.weight(.medium))
                         .foregroundStyle(.secondary)
                     }
                     content
+                    ForEach(Array(dialog.subject.permissionReasons.enumerated()), id: \.offset) { @Sendable _, reason in
+                        MainActorContent {
+                            BlockedCardNotice(text: reason)
+                        }
+                    }
                     // A note takes the answers' place: its buttons send
                     // the same answers with it.
-                    if !isAddingNote {
+                    if !isAddingNote, !pinsAnswers {
                         choices
                     }
                 }
@@ -136,6 +144,13 @@ private struct BlockedDialogCard: View {
                 trustChoices
                     .disabled(!isReady)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedChoicesHeight = $0 }
+            }
+            if let autoBlock = store.autoBlock {
+                BlockedCountdownRow(deadline: autoBlock)
+            }
+            if pinsAnswers {
+                choices
+                    .disabled(!isReady)
             }
             // Below the scrolling part, so a field stays in view over the
             // keyboard it raises.
@@ -178,6 +193,11 @@ private struct BlockedDialogCard: View {
         pinsChoices ? max(maxHeight - pinnedChoicesHeight - 10, 96) : maxHeight
     }
 
+    private var pinsAnswers: Bool {
+        dialog.kind.isClaudePermission && dialog.kind != .claudePlan && verticalSizeClass != .compact
+            && !dynamicTypeSize.isAccessibilitySize && !isAddingNote
+    }
+
     /// Esc, named for what it does when no option sends it. While an answer
     /// is unconfirmed the options wait, decline too, so Esc shows as the
     /// way out; it says Stop then, rather than repeat the declining option.
@@ -218,7 +238,8 @@ private struct BlockedDialogCard: View {
             if let description = card.request?.detail ?? subject.commandDescription {
                 BlockedCardText(description)
             }
-            BlockedCodeBox(text: card.request?.summary ?? subject.command ?? "", isCommand: true)
+            let shown = subject.commandRows.isEmpty ? subject.command ?? "" : subject.commandRows.joined(separator: "\n")
+            BlockedCodeBox(text: card.request?.summary ?? shown, isCommand: true)
         case .codexExec:
             if let reason = subject.reason {
                 BlockedCardText(reason)
@@ -260,7 +281,7 @@ private struct BlockedDialogCard: View {
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                 }
-                BlockedPathText(subject.question ?? dialog.title)
+                BlockedPathText(card.questionText)
                     .font(.body.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
                 if case .text(_, _, _, let rangeHint?, _) = subject.ompFieldKind {
@@ -396,11 +417,6 @@ private struct BlockedDialogCard: View {
 
     // MARK: Choices
 
-    /// Matches the planners: Claude's page with a `Next` button, and
-    /// Antigravity CLI's answers with check boxes. Oh My Pi's stay in the
-    /// terminal.
-    private var isMultiSelect: Bool { dialog.isMultiSelect }
-
     /// What sends a multi-select page's answers: Claude's button, or
     /// Antigravity CLI's Enter, which turns to the next question until the
     /// last. Also what sends the answer chosen beside its preview: Claude's
@@ -418,7 +434,7 @@ private struct BlockedDialogCard: View {
     }
 
     private var writeInWithSelection: DialogOption? {
-        guard [.claudeQuestion, .agyQuestion, .ompQuestion].contains(dialog.kind), isMultiSelect else { return nil }
+        guard [.claudeQuestion, .agyQuestion, .ompQuestion].contains(dialog.kind), dialog.isMultiSelect else { return nil }
         return dialog.options.first { $0.role == .otherText && $0.input != nil }
     }
 
@@ -527,7 +543,7 @@ private struct BlockedDialogCard: View {
                 .disabled(dialog.answersHeld)
         } else if dialog.kind == .ompQuestion, case .text = dialog.subject.ompFieldKind {
             EmptyView()
-        } else if isMultiSelect {
+        } else if dialog.isMultiSelect {
             optionRows(dialog.options.filter { $0.role == .answer }) { option in
                 BlockedOptionRow(
                     label: option.label, detail: option.detail ?? askedDetail(option),
@@ -875,7 +891,7 @@ private struct BlockedDialogCard: View {
                         placeholder: String(localized: "Type your own answer"), text: $text, isFocused: $isTextFocused)
                     selectionButton(writing: hasText ? text : nil)
                 }
-            } else if !isMultiSelect,
+            } else if !dialog.isMultiSelect,
                 let field = dialog.options.first(where: { $0.role == .otherText && $0.input != nil })
             {
                 HStack(spacing: 8) {
@@ -985,7 +1001,7 @@ private struct BlockedDialogCard: View {
                 selectionButton(writing: hasText ? text : nil)
             }
             .disabled(dialog.answersHeld)
-        } else if !isMultiSelect,
+        } else if !dialog.isMultiSelect,
             let field = dialog.options.first(where: { $0.role == .otherText && $0.input != nil })
         {
             HStack(spacing: 8) {
@@ -1092,6 +1108,7 @@ private struct BlockedDialogCard: View {
                 isTextFocused = true
             } label: {
                 Label("Add a Note", systemImage: "text.bubble")
+                    .labelStyle(BlockedCardLabelStyle())
                     .frame(minHeight: 44)
                     .contentShape(.rect)
             }
@@ -1190,6 +1207,7 @@ private struct BlockedCollapsedBar: View {
                         icon
                         title
                     }
+                    countdown
                     HStack(spacing: 10) {
                         buttons
                     }
@@ -1198,9 +1216,14 @@ private struct BlockedCollapsedBar: View {
             } else {
                 HStack(spacing: 10) {
                     icon
-                    title
-                        .lineLimit(1)
-                    Spacer(minLength: 8)
+                    HStack(spacing: 6) {
+                        title
+                            .lineLimit(1)
+                        countdown
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                    Spacer(minLength: 0)
                     // Only the title gives way on a narrow screen.
                     buttons
                         .lineLimit(1)
@@ -1218,6 +1241,13 @@ private struct BlockedCollapsedBar: View {
     private var title: some View {
         Text(verbatim: dialog?.cardTitle ?? String(localized: "Waiting for Input"))
             .font(.subheadline.weight(.semibold))
+    }
+
+    @ViewBuilder
+    private var countdown: some View {
+        if let autoBlock = store.autoBlock {
+            BlockedCollapsedCountdown(deadline: autoBlock)
+        }
     }
 
     @ViewBuilder
@@ -1364,14 +1394,49 @@ enum BlockedCardStyle {
 /// the title beside it.
 struct BlockedCardSymbol: View {
     let name: String
+
+    var body: some View {
+        BlockedCardSymbolColumn {
+            Image(systemName: name)
+                .font(.body.weight(.medium))
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+struct BlockedCardSymbolColumn<Symbol: View>: View {
+    @ViewBuilder let symbol: Symbol
     @ScaledMetric(relativeTo: .body) private var width: CGFloat = 22
 
     var body: some View {
-        Image(systemName: name)
-            .font(.body.weight(.medium))
-            .foregroundStyle(.secondary)
-            .frame(width: width)
-            .accessibilityHidden(true)
+        symbol.frame(width: width)
+    }
+}
+
+struct BlockedCardLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            BlockedCardSymbolColumn { configuration.icon }
+            configuration.title
+        }
+    }
+}
+
+private struct BlockedCardNotice: View {
+    let text: String
+
+    var body: some View {
+        Label {
+            Text(verbatim: text)
+                .foregroundStyle(.secondary)
+        } icon: {
+            Image(systemName: "exclamationmark.circle")
+                .foregroundStyle(BlockedCardStyle.caution)
+        }
+        .labelStyle(BlockedCardLabelStyle())
+        .font(.footnote)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -1445,16 +1510,8 @@ struct BlockedCardFooter: View {
         if notice != nil || hasControls {
             VStack(alignment: .leading, spacing: 8) {
                 if let notice {
-                    Label {
-                        Text(verbatim: notice)
-                            .foregroundStyle(.secondary)
-                    } icon: {
-                        Image(systemName: "exclamationmark.circle")
-                            .foregroundStyle(BlockedCardStyle.caution)
-                    }
-                    .font(.footnote)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("chat.blocked-card.notice")
+                    BlockedCardNotice(text: notice)
+                        .accessibilityIdentifier("chat.blocked-card.notice")
                 }
                 if hasControls {
                     HStack(spacing: 16) {
@@ -1788,7 +1845,7 @@ struct BlockedCodeBox: View {
     var isCommand = false
 
     var body: some View {
-        ChatTerminalText(text: text, isCommand: isCommand, lineLimit: 6)
+        ChatTerminalText(text: text, isCommand: isCommand, foldedLines: 6)
     }
 }
 

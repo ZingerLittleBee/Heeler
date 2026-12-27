@@ -361,17 +361,13 @@ extension TailcatAddressInfo {
     init?(json: Data) {
         struct Payload: Decodable {
             let presharedKey: Bool
-            let regionID: Int?
-            let relays: [String]
 
             enum CodingKeys: String, CodingKey {
                 case presharedKey = "preshared_key"
-                case regionID = "region_id"
-                case relays
             }
         }
         guard let payload = try? JSONDecoder().decode(Payload.self, from: json) else { return nil }
-        self.init(hasPresharedKey: payload.presharedKey, regionID: payload.regionID, relays: payload.relays)
+        self.init(hasPresharedKey: payload.presharedKey)
     }
 }
 

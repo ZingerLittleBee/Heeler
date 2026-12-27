@@ -27,16 +27,6 @@ package enum ChatTimelineProjection {
             default: return false
             }
         }
-
-        package init(
-            rowIDs: Set<ChatRowID>,
-            shownIDs: [ChatRowID],
-            turnHeader: ChatRowID? = nil
-        ) {
-            self.rowIDs = rowIDs
-            self.shownIDs = shownIDs
-            self.turnHeader = turnHeader
-        }
     }
 
     package struct Output: Sendable {
@@ -45,16 +35,6 @@ package enum ChatTimelineProjection {
         /// Each folded row, by the shown header that holds it.
         package var owners: [ChatRowID: ChatRowID]
         package var trajectories: [Trajectory] = []
-
-        package init(
-            rows: [ChatRow],
-            owners: [ChatRowID: ChatRowID],
-            trajectories: [Trajectory] = []
-        ) {
-            self.rows = rows
-            self.owners = owners
-            self.trajectories = trajectories
-        }
     }
 
     package final class Cache {
@@ -64,36 +44,12 @@ package enum ChatTimelineProjection {
             package let foldsFinishedTurns: Bool
             package let isLive: Bool
             package let openHeaders: Set<ChatRowID>
-
-            package init(
-                segmentDigest: Int,
-                folds: Bool,
-                foldsFinishedTurns: Bool,
-                isLive: Bool,
-                openHeaders: Set<ChatRowID>
-            ) {
-                self.segmentDigest = segmentDigest
-                self.folds = folds
-                self.foldsFinishedTurns = foldsFinishedTurns
-                self.isLive = isLive
-                self.openHeaders = openHeaders
-            }
         }
 
         package struct Entry {
             package let rows: [ChatRow]
             package let owners: [(ChatRowID, ChatRowID)]
             package let trajectory: Trajectory
-
-            package init(
-                rows: [ChatRow],
-                owners: [(ChatRowID, ChatRowID)],
-                trajectory: Trajectory
-            ) {
-                self.rows = rows
-                self.owners = owners
-                self.trajectory = trajectory
-            }
         }
 
         private var entries: [ChatRowID: (key: Key, entry: Entry)] = [:]
@@ -593,7 +549,7 @@ package enum ChatTimelineProjection {
                 let isOpen = open.contains(id)
                 let header = ChatTurnHeader(state: .worked(segment.duration), isOpen: isOpen, stepCount: folded.count)
                 output.rows.append(
-                    ChatRow(id: id, content: .turnHeader(header), revision: revision(header), topSpacing: 0))
+                    ChatRow(id: id, content: .turnHeader(header), revision: header.hashValue, topSpacing: 0))
                 if isOpen {
                     emitGrouped(
                         Array(body[..<fold.answer.lowerBound]), skipping: { keptIDs.contains($0.id) },
@@ -614,7 +570,7 @@ package enum ChatTimelineProjection {
         if phase == .running, let start = segment.record?.startedAt {
             let header = ChatTurnHeader(state: .working(since: start), isOpen: false, stepCount: 0)
             output.rows.append(
-                ChatRow(id: .liveTurn, content: .turnHeader(header), revision: revision(header), topSpacing: 0))
+                ChatRow(id: .liveTurn, content: .turnHeader(header), revision: header.hashValue, topSpacing: 0))
         }
         if let finished, !finishedFollowsReply, let reply = answer(in: body) {
             emitGrouped(
@@ -644,10 +600,8 @@ package enum ChatTimelineProjection {
             guard !swarm.shown.passedTo.isEmpty else { return nil }
             row = ChatSwarmRow(subject: .passed(members: swarm.shown.passedTo), round: swarm.shown.passedRound)
         }
-        var hasher = Hasher()
-        hasher.combine(row)
         return ChatRow(
-            id: .swarm(record.firstEntryID, kind), content: .swarm(row), revision: hasher.finalize(), topSpacing: 0)
+            id: .swarm(record.firstEntryID, kind), content: .swarm(row), revision: row.hashValue, topSpacing: 0)
     }
 
     /// Keep collaboration updates together even when other tasks interleave.
@@ -847,15 +801,11 @@ package enum ChatTimelineProjection {
         }
     }
 
-    private static func revision(_ header: ChatTurnHeader) -> Int {
-        var hasher = Hasher()
-        hasher.combine(header)
-        return hasher.finalize()
-    }
-
     // MARK: Rows
 
-    private static let failedStatuses: Set<ChatToolActivity.Status> = [.failed, .declined, .interrupted, .notCompleted]
+    private static let failedStatuses: Set<ChatToolActivity.Status> = [
+        .failed, .declined, .blockedByClaude, .interrupted, .notCompleted,
+    ]
 
     /// Rows that open a turn and show above its fold.
     private static func holdsHead(_ row: ChatRow) -> Bool {

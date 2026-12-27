@@ -304,10 +304,6 @@ package enum TmuxKeyReader {
         /// Where a bracketed paste's text begins; reading stops there.
         private(set) var pasteAt: Int?
 
-        init(bytes: [UInt8]) {
-            self.bytes = bytes
-        }
-
         /// The next input; `.some(nil)` for bytes that held none; nil at the
         /// end, or at the start of a paste.
         mutating func next() -> TmuxInput?? {

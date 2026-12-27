@@ -30,9 +30,6 @@ enum AppAppearanceOption: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// The app-wide light/dark override, applied once at the root view. Everything
-/// downstream — including the terminal surfaces, which resolve their theme
-/// against `\.colorScheme` — follows from that single `preferredColorScheme`.
 @MainActor
 @Observable
 final class AppAppearanceSettings {

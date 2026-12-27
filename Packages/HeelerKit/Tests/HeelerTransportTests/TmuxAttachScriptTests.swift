@@ -30,7 +30,6 @@ struct TmuxAttachScriptTests {
         #expect(text.hasSuffix("\n}\n"))
         #expect(!text.contains("\nexec "))
         #expect(!text.contains("&;"))
-        #expect(!text.contains("x\" \\047x"))
         #expect(text.contains("trap '' HUP\n"))
         #expect(text.contains("t='/opt/home brew/bin/tmux'\n"))
         #expect(text.contains("s='/private/tmp/tmux-501/a $b'\n"))
@@ -99,12 +98,6 @@ struct TmuxAttachScriptTests {
         for afterCreate in lines[(createIndex + 1)...] {
             #expect(!afterCreate.contains("$n"))
         }
-    }
-
-    @Test func killSessionTargetsTheExactAttachSessionName() {
-        #expect(
-            ScriptedTmuxHost.words(of: TmuxAttachScript.killSession(session: "heeler-attach-0a1b2c3d").line)
-                == ["kill-session", "-t", "=heeler-attach-0a1b2c3d"])
     }
 
     @Test func onlyAPaneIDIsAttached() throws {

@@ -526,7 +526,6 @@ private struct OverlayKindPicker: View {
         .accessibilityLabel("Type")
     }
 
-    /// The kinds in rows of `count`.
     static func rows(of count: Int) -> [[OverlayKind]] {
         let kinds = OverlayKind.allCases
         return stride(from: 0, to: kinds.count, by: count).map {

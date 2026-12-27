@@ -5,12 +5,11 @@ import HeelerDomain
 struct ChatSwarmGlyph: View {
     let kind: ChatSwarmGlyphKind
     var spins = false
-    var size: CGFloat = 16
     var ink: Color? = nil
     @ScaledMetric(relativeTo: .subheadline) private var percent: CGFloat = 100
 
     private var side: CGFloat {
-        size * max(percent / 100, 1)
+        16 * max(percent / 100, 1)
     }
 
     var body: some View {
@@ -54,7 +53,7 @@ struct ChatSwarmGlyph: View {
     }
 
     private func arc(_ color: Color) -> some View {
-        ChatBackgroundWorkSpinningArc(size: side * 15 / 16, lineWidth: 2)
+        ChatBackgroundWorkSpinningArc(size: side * 15 / 16, lineWidth: 2, ink: UIColor(color))
             .equatable()
             .foregroundStyle(color)
     }

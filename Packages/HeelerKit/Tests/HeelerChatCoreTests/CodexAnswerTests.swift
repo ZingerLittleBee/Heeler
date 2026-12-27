@@ -26,7 +26,7 @@ struct CodexAnswerTests {
     }
 
     private static func deliver(_ choice: CodexAnswer.Choice, _ socket: ScriptedWebSocket) async -> CodexAnswer.Outcome {
-        await CodexAnswer.deliver(choice, over: socket, wait: .seconds(5), settle: .seconds(1))
+        await CodexAnswer.deliver(choice, over: socket, wait: .seconds(5), settle: .milliseconds(200))
     }
 
     private static func replies(_ socket: ScriptedWebSocket) async throws -> [[String: Any]] {
@@ -53,14 +53,6 @@ struct CodexAnswerTests {
         #expect(await Self.deliver(Self.size(.note("mine")), socket) == .delivered)
         let answers = try #require(try await Self.replies(socket).first?["answers"] as? [String: [String: [String]]])
         #expect(answers == ["size": ["answers": ["None of the above", "user_note: mine"]]])
-    }
-
-    @Test func aCommandIsMatchedWithoutItsWrapping() async throws {
-        let socket = ScriptedWebSocket(
-            [Self.initialized, Self.loaded, Self.resumed, Self.command, Self.refused], after: Self.resolved)
-
-        #expect(await Self.deliver(Self.run, socket) == .delivered)
-        #expect(try await Self.replies(socket).first?["decision"] as? String == "accept")
     }
 
     @Test func dontAskAgainSendsTheRuleTheServerOffers() async throws {

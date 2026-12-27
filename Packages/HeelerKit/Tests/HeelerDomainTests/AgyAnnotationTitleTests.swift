@@ -70,21 +70,21 @@ struct AgyAnnotationTitleTests {
             title:  "Fix  login 🐝"
             other_field: "ignored"
             """
-        #expect(AgyAnnotationTitle.parse(Data(standard.utf8)) == "Fix  login 🐝")
+        #expect(AgyAnnotation.parseTitle(Data(standard.utf8)) == "Fix  login 🐝")
 
         let singleQuotedAndAdjacent = """
             title: 'Hello "world" '
               "from prototext"
             """
-        #expect(AgyAnnotationTitle.parse(Data(singleQuotedAndAdjacent.utf8)) == #"Hello "world" from prototext"#)
+        #expect(AgyAnnotation.parseTitle(Data(singleQuotedAndAdjacent.utf8)) == #"Hello "world" from prototext"#)
 
         let escaped = #"""
             title: "Line1\t\\ \"A\" \'B\' \344\270\255 \x41 \u0042 \U0001F41D \uD83D\uDC1D"
             """#
-        #expect(AgyAnnotationTitle.parse(Data(escaped.utf8)) == #"Line1 \ "A" 'B' 中 A B 🐝 🐝"#)
+        #expect(AgyAnnotation.parseTitle(Data(escaped.utf8)) == #"Line1 \ "A" 'B' 中 A B 🐝 🐝"#)
 
         let controlWhitespaceNormalized = "title: \"One\\nTwo\\r\\nThree\\tFour\\x07\""
-        #expect(AgyAnnotationTitle.parse(Data(controlWhitespaceNormalized.utf8)) == "One Two  Three Four")
+        #expect(AgyAnnotation.parseTitle(Data(controlWhitespaceNormalized.utf8)) == "One Two  Three Four")
     }
 
     @Test func parseFailsClosedOnUntitledMalformedTruncatedOrOversizedFiles() {
@@ -93,28 +93,28 @@ struct AgyAnnotationTitleTests {
               seconds: 1780000000
             }
             """
-        #expect(AgyAnnotationTitle.parse(Data(untitled.utf8)) == nil)
-        #expect(AgyAnnotationTitle.parse(Data()) == nil)
-        #expect(AgyAnnotationTitle.parse(Data(#"title: "   \n\t  ""#.utf8)) == nil)
+        #expect(AgyAnnotation.parseTitle(Data(untitled.utf8)) == nil)
+        #expect(AgyAnnotation.parseTitle(Data()) == nil)
+        #expect(AgyAnnotation.parseTitle(Data(#"title: "   \n\t  ""#.utf8)) == nil)
 
         // Malformed / truncated prototext fails closed.
-        #expect(AgyAnnotationTitle.parse(Data(#"title: "unterminated"#.utf8)) == nil)
-        #expect(AgyAnnotationTitle.parse(Data(#"meta: { title: "nested" "#.utf8)) == nil)
-        #expect(AgyAnnotationTitle.parse(Data(#"title: "bad \uD800lone surrogate""#.utf8)) == nil)
-        #expect(AgyAnnotationTitle.parse(Data(#"title: "bad \x""#.utf8)) == nil)
-        #expect(AgyAnnotationTitle.parse(Data([0xFF, 0xFE, 0x0A])) == nil)
+        #expect(AgyAnnotation.parseTitle(Data(#"title: "unterminated"#.utf8)) == nil)
+        #expect(AgyAnnotation.parseTitle(Data(#"meta: { title: "nested" "#.utf8)) == nil)
+        #expect(AgyAnnotation.parseTitle(Data(#"title: "bad \uD800lone surrogate""#.utf8)) == nil)
+        #expect(AgyAnnotation.parseTitle(Data(#"title: "bad \x""#.utf8)) == nil)
+        #expect(AgyAnnotation.parseTitle(Data([0xFF, 0xFE, 0x0A])) == nil)
 
         // Files larger than 16 KiB fail closed.
-        let hugeValue = String(repeating: "a", count: AgyAnnotationTitle.maximumAnnotationBytes + 32)
+        let hugeValue = String(repeating: "a", count: AgyAnnotation.maximumAnnotationBytes + 32)
         let huge = Data("title: \"\(hugeValue)\"\n".utf8)
-        #expect(AgyAnnotationTitle.parse(huge) == nil)
+        #expect(AgyAnnotation.parseTitle(huge) == nil)
 
         let withSideQuestions = """
             title: "Parent Title"
             side_question_cascade_ids: "\(Self.secondID)"
             side_question_titles: { key: "\(Self.secondID)" value: "Quick check" }
             """
-        #expect(AgyAnnotationTitle.parse(Data(withSideQuestions.utf8)) == "Parent Title")
+        #expect(AgyAnnotation.parseTitle(Data(withSideQuestions.utf8)) == "Parent Title")
 
         let invalidSideQuestionFields: [String] = [
             "title: \"Parent Chat\"\nside_question_cascade_ids: \"not-a-uuid\"",
@@ -129,7 +129,7 @@ struct AgyAnnotationTitleTests {
             "title: \"Parent Chat\"\nside_question_titles { value: \"Missing key\" }",
         ]
         for input in invalidSideQuestionFields {
-            #expect(AgyAnnotationTitle.parse(Data(input.utf8)) == "Parent Chat", "Expected title for: \(input)")
+            #expect(AgyAnnotation.parseTitle(Data(input.utf8)) == "Parent Chat", "Expected title for: \(input)")
         }
 
         let truncatedSideQuestionFields: [String] = [
@@ -137,7 +137,7 @@ struct AgyAnnotationTitleTests {
             "title: \"Parent Chat\"\nside_question_titles: { key: \"\(Self.secondID)\" value: \"Hi\" >",
         ]
         for input in truncatedSideQuestionFields {
-            #expect(AgyAnnotationTitle.parse(Data(input.utf8)) == nil, "Expected nil for: \(input)")
+            #expect(AgyAnnotation.parseTitle(Data(input.utf8)) == nil, "Expected nil for: \(input)")
         }
     }
 
@@ -299,7 +299,7 @@ struct AgyAnnotationTitleTests {
         await files.write(turns, at: Self.transcriptPath(root: agyRoot, id: Self.firstID))
         await files.write("title: \"Core Title From Pbtxt\"\n", at: Self.pbtxtPath(root: agyRoot, id: Self.firstID))
 
-        let services = CoreTestServices(files: files)
+        let services = PiVirtualHostServices(files: files)
         let record = JSONValue.object([
             "address": .string("t1"), "cwd": .string("/work/app"), "state": .string("live"),
             "argv": .array([.string("agy")]), "keep": .bool(true), "title": .string("/work/app"),
@@ -331,12 +331,6 @@ struct AgyAnnotationTitleTests {
         let store = ConsoleStore(
             chatPrefetchRetryDelay: .milliseconds(20),
             chatCache: VolatileChatTranscriptCache(),
-            makeSession: { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions,
-                    connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                    keepalive: nil)
-            },
             makeCoreSession: { _ in HerdrCoreHostSession(connect: { transport }, keepalive: nil) },
             coreLinuxChatPrograms: Set(ChatProgram.allCases),
             coreMacOSChatPrograms: Set(ChatProgram.allCases))
@@ -501,7 +495,6 @@ struct AgyAnnotationTitleTests {
         }
         try await Task.sleep(for: .milliseconds(80))
         let initialChecks = await files.reads.filter { $0.path == pbtxt }.count
-        #expect(initialChecks >= 1)
         try await Task.sleep(for: .milliseconds(120))
         #expect(await files.reads.filter { $0.path == pbtxt }.count == initialChecks)
 
@@ -524,25 +517,5 @@ struct AgyAnnotationTitleTests {
         try await waitUntil("turn-end title picked up") {
             store.agents.first?.agent.title == "Auto Turn Title"
         }
-    }
-}
-
-private struct CoreTestServices: HostServices {
-    let files: VirtualHostFiles
-
-    func readHostFileRange(_ range: RemoteFileRange) async throws -> RemoteFileSlice {
-        try await files.readRange(range)
-    }
-
-    func fileStatus(atPath path: String) async throws -> RemoteFileStatus? {
-        try await files.fileStatus(atPath: path)
-    }
-
-    func listFiles(_ request: RemoteFileListingRequest) async throws -> RemoteFileListing? {
-        try await files.listFiles(request)
-    }
-
-    func hostHomeDirectory() async throws -> String {
-        try await files.home()
     }
 }

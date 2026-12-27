@@ -117,9 +117,8 @@ class Driver:
     """One framed connection: calls on channel 0, a line stream on the events
     channel, and whatever else arrives kept in order."""
 
-    def __init__(self, path, clean):
+    def __init__(self, path):
         self.connection = capture.Connection(path, timeout=20.0)
-        self.clean = clean
         self.next_id = 100
         self.events_channel = None
         self.holding_credit = False
@@ -146,10 +145,9 @@ class Driver:
                 self.send(channel, CREDIT, struct.pack("<I", len(payload)))
         return channel, kind, payload
 
-    def call(self, method, params=None, identifier=None):
+    def call(self, method, params, identifier=None):
         identifier = identifier or str(self.next_id)
         self.next_id += 1
-        params = params if params is not None else {}
         self.send(0, DATA, capture.request(identifier, method, params))
         while True:
             channel, _, payload = self.pump()
@@ -158,7 +156,7 @@ class Driver:
                 if reply.get("id") == identifier:
                     return reply, payload
 
-    def result(self, method, params=None):
+    def result(self, method, params):
         reply, _ = self.call(method, params)
         if "result" not in reply:
             raise ScenarioError(f"{method} failed: {reply.get('error')}")
@@ -255,7 +253,7 @@ def run_scenario(root, version_source):
         return {"name": name, "source": source(how), "bytes": capture.frame(channel, kind, payload).hex()}
 
     cases = {"frames": [], "exchanges": [], "errors": [], "events": [], "eventFrames": []}
-    driver = Driver(socket_path, clean_line)
+    driver = Driver(socket_path)
     hello = {"jsonrpc": "2.0", "id": "hello", "method": "hello", "params": {"generation": 1, "framed": True}}
     driver.connection.send((capture.compact(hello) + "\n").encode())
     hello_raw = driver.connection.read_line()
@@ -605,13 +603,11 @@ def run_scenario(root, version_source):
 def merge(old, cases, version):
     """The new file: captured cases replace those of the same name, new ones follow.
     Every case has to come from this run; any other refuses the whole file."""
-    captured_names = {"hello"}
     merged = dict(old)
     merged["hello"] = cases["hello"]
     missing = []
     for section in ("frames", "exchanges", "errors", "events", "eventFrames"):
         by_name = {case["name"]: case for case in cases[section]}
-        captured_names |= set(by_name)
         missing += [case["name"] for case in old[section] if case["name"] not in by_name]
         kept = [by_name.pop(case["name"]) for case in old[section] if case["name"] in by_name]
         merged[section] = kept + list(by_name.values())

@@ -111,7 +111,7 @@ package actor FakeCoreSocket: HeelerSSHAPIChannel, WindowsTerminalExecChannel {
 
     /// Returns once a write has begun and is being held.
     package func waitForHeldWrite() async {
-        while writesReachedHold == 0 { await waitForChange() }
+        while writesReachedHold == 0, await changed() {}
     }
 
     // MARK: What the client wrote
@@ -119,7 +119,7 @@ package actor FakeCoreSocket: HeelerSSHAPIChannel, WindowsTerminalExecChannel {
     package func nextWrittenLine() async -> Data {
         while true {
             if let plainLine { return plainLine }
-            await waitForChange()
+            guard await changed() else { return Data() }
         }
     }
 
@@ -136,7 +136,7 @@ package actor FakeCoreSocket: HeelerSSHAPIChannel, WindowsTerminalExecChannel {
                     request["params"] ?? .null
                 )
             }
-            await waitForChange()
+            guard await changed() else { return ("", "", .null) }
         }
     }
 
@@ -157,7 +157,7 @@ package actor FakeCoreSocket: HeelerSSHAPIChannel, WindowsTerminalExecChannel {
     package func waitForFrame(channel: UInt32, kind: HerdrCoreFrameKind) async -> HerdrCoreFrame {
         while true {
             if let frame = frames(channel: channel, kind: kind).first { return frame }
-            await waitForChange()
+            guard await changed() else { return HerdrCoreFrame(channel: channel, kind: kind, payload: Data()) }
         }
     }
 
@@ -168,15 +168,15 @@ package actor FakeCoreSocket: HeelerSSHAPIChannel, WindowsTerminalExecChannel {
 
     /// Returns once `count` DATA frames have reached the wire on `channel`.
     package func waitForData(channel: UInt32, count: Int) async {
-        while frames(channel: channel, kind: .data).count < count { await waitForChange() }
+        while frames(channel: channel, kind: .data).count < count, await changed() {}
     }
 
     package func waitForCredit(channel: UInt32, total: Int) async {
-        while creditTotal(channel: channel) < total { await waitForChange() }
+        while creditTotal(channel: channel) < total, await changed() {}
     }
 
     package func waitUntilClosed() async {
-        while !isClosed { await waitForChange() }
+        while !isClosed, await changed() {}
     }
 
     // MARK: Reply builders
@@ -263,6 +263,15 @@ package actor FakeCoreSocket: HeelerSSHAPIChannel, WindowsTerminalExecChannel {
 
     private func waitForChange() async {
         await withCheckedContinuation { changeWaiters.append($0) }
+    }
+
+    private func changed() async -> Bool {
+        await withTaskCancellationHandler {
+            await waitForChange()
+        } onCancel: {
+            Task { await self.signalChange() }
+        }
+        return !Task.isCancelled
     }
 
     private func signalChange() {
