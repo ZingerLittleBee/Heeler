@@ -1315,6 +1315,7 @@ package final class ConsoleListPresentationStore {
     package private(set) var mode: ConsoleListPresentationMode
     package private(set) var scope: ConsoleListScope
     package private(set) var workspaceMode: ConsoleWorkspaceListMode
+    package let workspaceGroups: ConsoleWorkspaceGroupStore
     private var collapsedHostIDs: Set<Host.ID>
     private var collapsedWorkspaceIDs: Set<ConsoleWorkspaceSection.ID>
     // UserDefaults is documented thread-safe; Sendable modulo that promise.
@@ -1322,6 +1323,7 @@ package final class ConsoleListPresentationStore {
 
     package init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        workspaceGroups = ConsoleWorkspaceGroupStore(defaults: defaults)
         mode =
             defaults.string(forKey: Self.modeDefaultsKey)
             .flatMap(ConsoleListPresentationMode.init(rawValue:)) ?? .flat

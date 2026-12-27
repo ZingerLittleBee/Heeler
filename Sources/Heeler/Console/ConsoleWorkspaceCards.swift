@@ -1079,3 +1079,689 @@ private struct ConsoleFoldTurn: ViewModifier {
             .animation(reduceMotion ? nil : .snappy, value: isCollapsed)
     }
 }
+
+struct ConsoleWorkspaceGroupHeaderView: View {
+    let name: String
+    let isCollapsed: Bool
+    let countText: String?
+    var statusItems: [ConsoleHostAgentStatusCount] = []
+    var runningBadgeText: String? = nil
+    let accessibilityValue: String
+    let onToggle: () -> Void
+
+    var body: some View {
+        Button(action: onToggle) {
+            HStack(spacing: 8) {
+                Image(systemName: isCollapsed ? "folder" : "folder.fill")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Text(verbatim: name)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                if isCollapsed, !statusItems.isEmpty {
+                    ConsoleHostStatusCountPills(items: statusItems)
+                        .accessibilityHidden(true)
+                }
+                if isCollapsed, let runningBadgeText {
+                    TerminalRunningBadge(text: runningBadgeText, isCommand: false)
+                        .fixedSize()
+                }
+                Spacer(minLength: 0)
+                if let countText {
+                    Text(verbatim: countText)
+                        .font(.caption.weight(.medium))
+                        .monospacedDigit()
+                        .foregroundStyle(.tertiary)
+                }
+                Image(systemName: "chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .modifier(ConsoleFoldTurn(isCollapsed: isCollapsed))
+                    .frame(width: 12, alignment: .center)
+            }
+            .frame(minHeight: 36)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: name))
+        .accessibilityValue(accessibilityValue)
+        .accessibilityHint(
+            isCollapsed
+                ? String(localized: "Expands this Workspace Group.")
+                : String(localized: "Collapses this Workspace Group."))
+        .accessibilityAddTraits(.isHeader)
+        .textCase(nil)
+    }
+}
+
+struct ConsoleWorkspaceUngroupedHeaderView: View {
+    var body: some View {
+        Text("Ungrouped")
+            .font(.footnote.weight(.medium))
+            .foregroundStyle(.tertiary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 4)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+struct ConsoleWorkspaceGroupHeaderContextMenu: View {
+    let groupID: ConsoleWorkspaceGroup.ID
+    let hostIDs: [Host.ID]
+    let store: ConsoleWorkspaceGroupStore
+    let onOpenSheet: (ConsoleWorkspaceGroupsSheetRequest) -> Void
+
+    var body: some View {
+        Button("Edit Group…", systemImage: "pencil") {
+            onOpenSheet(.edit(groupID: groupID, hostIDs: hostIDs))
+        }
+        Button("Manage Groups…", systemImage: "slider.horizontal.3") {
+            onOpenSheet(.manage(hostIDs: hostIDs))
+        }
+        Divider()
+        Button("Delete Group", systemImage: "trash", role: .destructive) {
+            store.deleteGroup(groupID)
+        }
+    }
+}
+
+struct ConsoleWorkspaceGroupAssignmentMenu: View {
+    let hostIDs: [Host.ID]
+    let memberIDs: [ConsoleWorkspaceSection.ID]
+    let workspaceTitle: String
+    let workspaceSubtitle: String?
+    let store: ConsoleWorkspaceGroupStore
+    let onOpenSheet: (ConsoleWorkspaceGroupsSheetRequest) -> Void
+
+    var body: some View {
+        let hostGroups = store.groups(for: hostIDs)
+        let current = store.group(containing: memberIDs, on: hostIDs)
+        Menu("Workspace Group", systemImage: "folder") {
+            ForEach(hostGroups) { @Sendable group in
+                MainActorContent {
+                    let isSelected = current?.id == group.id
+                    Button {
+                        if isSelected {
+                            store.remove(memberIDs, fromGroupsOn: hostIDs)
+                        } else {
+                            store.assign(memberIDs, to: group.id, hostIDs: hostIDs)
+                        }
+                    } label: {
+                        if isSelected {
+                            Label {
+                                Text(verbatim: group.name)
+                            } icon: {
+                                Image(systemName: "checkmark")
+                            }
+                        } else {
+                            Text(verbatim: group.name)
+                        }
+                    }
+                }
+            }
+            if current != nil {
+                Button("Remove from Group", systemImage: "folder.badge.minus") {
+                    store.remove(memberIDs, fromGroupsOn: hostIDs)
+                }
+            }
+            if !hostGroups.isEmpty {
+                Divider()
+            }
+            Button("New Group…", systemImage: "folder.badge.plus") {
+                let choice = ConsoleWorkspaceGroupChoice(
+                    id: memberIDs.first ?? ConsoleWorkspaceSection.ID(hostID: hostIDs.first ?? UUID(), workspaceID: ""),
+                    title: workspaceTitle,
+                    subtitle: workspaceSubtitle,
+                    memberIDs: memberIDs)
+                onOpenSheet(.create(hostIDs: hostIDs, preselectedWorkspace: choice))
+            }
+            if !hostGroups.isEmpty {
+                Button("Manage Groups…", systemImage: "slider.horizontal.3") {
+                    onOpenSheet(.manage(hostIDs: hostIDs))
+                }
+            }
+        }
+    }
+}
+
+struct ConsoleWorkspaceGroupsSheetRequest: Identifiable, Equatable {
+    enum Mode: Equatable {
+        case manage(hostIDs: [Host.ID]?)
+        case create(hostIDs: [Host.ID], preselectedWorkspace: ConsoleWorkspaceGroupChoice?)
+        case edit(groupID: ConsoleWorkspaceGroup.ID, hostIDs: [Host.ID])
+    }
+
+    let id = UUID()
+    let mode: Mode
+
+    static func manage(hostIDs: [Host.ID]? = nil) -> Self {
+        Self(mode: .manage(hostIDs: hostIDs))
+    }
+
+    static func create(
+        hostIDs: [Host.ID],
+        preselectedWorkspace: ConsoleWorkspaceGroupChoice? = nil
+    ) -> Self {
+        Self(mode: .create(hostIDs: hostIDs, preselectedWorkspace: preselectedWorkspace))
+    }
+
+    static func edit(groupID: ConsoleWorkspaceGroup.ID, hostIDs: [Host.ID]) -> Self {
+        Self(mode: .edit(groupID: groupID, hostIDs: hostIDs))
+    }
+}
+
+struct ConsoleWorkspaceGroupsSheet: View {
+    let request: ConsoleWorkspaceGroupsSheetRequest
+    let hosts: [HostMachine]
+    let console: ConsoleStore
+    let store: ConsoleWorkspaceGroupStore
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            switch request.mode {
+            case .manage(let scopedHostIDs):
+                ManageWorkspaceGroupsView(
+                    hosts: scopedHosts(for: scopedHostIDs),
+                    console: console,
+                    store: store,
+                    onDone: { dismiss() })
+            case .create(let hostIDs, let preselected):
+                CreateWorkspaceGroupView(
+                    hosts: hosts,
+                    initialHostIDs: hostIDs,
+                    preselectedWorkspace: preselected,
+                    console: console,
+                    store: store,
+                    onDone: { dismiss() })
+            case .edit(let groupID, let hostIDs):
+                if let group = store.group(with: groupID) {
+                    EditWorkspaceGroupView(
+                        group: group,
+                        hostName: hostName(for: hostIDs),
+                        hostIDs: hostIDs,
+                        console: console,
+                        store: store,
+                        showsDoneButton: true,
+                        onDeleted: { dismiss() },
+                        onDone: { dismiss() })
+                } else {
+                    ContentUnavailableView("Group Not Found", systemImage: "folder")
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Done") { dismiss() }
+                            }
+                        }
+                }
+            }
+        }
+    }
+
+    private func scopedHosts(for hostIDs: [Host.ID]?) -> [HostMachine] {
+        guard let hostIDs, !hostIDs.isEmpty else { return hosts }
+        let set = Set(hostIDs)
+        let matching = hosts.filter { machine in
+            machine.members.contains { set.contains($0.id) }
+        }
+        return matching.isEmpty ? hosts : matching
+    }
+
+    private func hostName(for hostIDs: [Host.ID]) -> String {
+        let set = Set(hostIDs)
+        return hosts.first { $0.members.contains { set.contains($0.id) } }?.name
+            ?? String(localized: "Host")
+    }
+}
+
+private func activeWorkspaceGroupServerIDs(of host: HostMachine) -> [Host.ID] {
+    let active = host.servers.map(\.id)
+    return active.isEmpty ? host.members.map(\.id) : active
+}
+
+private struct ManageWorkspaceGroupsView: View {
+    let hosts: [HostMachine]
+    let console: ConsoleStore
+    let store: ConsoleWorkspaceGroupStore
+    let onDone: () -> Void
+
+    @State private var creatingForHost: HostMachine?
+
+    var body: some View {
+        List {
+            if hosts.isEmpty {
+                ContentUnavailableView(
+                    "No Hosts",
+                    systemImage: "server.rack",
+                    description: Text("Add a Host before creating Workspace groups."))
+            } else {
+                ForEach(hosts) { @Sendable host in
+                    MainActorContent {
+                        let hostIDs = activeWorkspaceGroupServerIDs(of: host)
+                        let hostGroups = store.groups(for: hostIDs)
+                        let hostChoices = hostGroups.isEmpty
+                            ? []
+                            : ConsoleWorkspaceGroupChoice.choices(for: hostIDs, console: console)
+                        Section {
+                            if hostGroups.isEmpty {
+                                Text("No Workspace groups yet.")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                ForEach(hostGroups) { @Sendable group in
+                                    MainActorContent {
+                                        NavigationLink {
+                                            EditWorkspaceGroupView(
+                                                group: group,
+                                                hostName: host.name,
+                                                hostIDs: hostIDs,
+                                                console: console,
+                                                store: store,
+                                                showsDoneButton: false)
+                                        } label: {
+                                            HStack(spacing: 10) {
+                                                Image(systemName: "folder")
+                                                    .foregroundStyle(.secondary)
+                                                Text(verbatim: group.name)
+                                                    .lineLimit(1)
+                                                Spacer(minLength: 8)
+                                                let assignedCount = assignedChoiceCount(
+                                                    for: group, on: hostIDs, choices: hostChoices)
+                                                if assignedCount > 0 {
+                                                    Text("\(assignedCount)")
+                                                        .font(.subheadline)
+                                                        .monospacedDigit()
+                                                        .foregroundStyle(.secondary)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                .onDelete { offsets in
+                                    for index in offsets where hostGroups.indices.contains(index) {
+                                        store.deleteGroup(hostGroups[index].id)
+                                    }
+                                }
+                                .onMove { source, destination in
+                                    store.moveGroups(on: hostIDs, fromOffsets: source, toOffset: destination)
+                                }
+                            }
+                            Button {
+                                creatingForHost = host
+                            } label: {
+                                Label("New Group", systemImage: "folder.badge.plus")
+                            }
+                        } header: {
+                            Label {
+                                Text(verbatim: host.name)
+                            } icon: {
+                                Image(systemName: host.icon.symbolName)
+                            }
+                            .textCase(nil)
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Workspace Groups")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !store.groups.isEmpty {
+                ToolbarItem(placement: .topBarLeading) {
+                    EditButton()
+                }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done", action: onDone)
+            }
+        }
+        .sheet(item: $creatingForHost) { host in
+            NavigationStack {
+                CreateWorkspaceGroupView(
+                    hosts: [host],
+                    initialHostIDs: activeWorkspaceGroupServerIDs(of: host),
+                    preselectedWorkspace: nil,
+                    console: console,
+                    store: store,
+                    onDone: { creatingForHost = nil })
+            }
+        }
+    }
+
+    private func assignedChoiceCount(
+        for group: ConsoleWorkspaceGroup,
+        on hostIDs: [Host.ID],
+        choices: [ConsoleWorkspaceGroupChoice]
+    ) -> Int {
+        let coveredIDs = Set(choices.flatMap(\.memberIDs))
+        let liveMatched = choices.count { choice in
+            store.group(containing: choice.memberIDs, on: hostIDs)?.id == group.id
+        }
+        let offlineMatched = group.workspaceIDs.count { id in
+            !coveredIDs.contains(id) && !PinnedWorkspacesStore.isRepositoryKey(id.workspaceID)
+        }
+        return liveMatched + offlineMatched
+    }
+}
+
+private struct CreateWorkspaceGroupView: View {
+    let hosts: [HostMachine]
+    let initialHostIDs: [Host.ID]
+    let preselectedWorkspace: ConsoleWorkspaceGroupChoice?
+    let console: ConsoleStore
+    let store: ConsoleWorkspaceGroupStore
+    let onDone: () -> Void
+
+    @State private var name = ""
+    @State private var selectedHostConnection: HostMachine.Connection?
+    @State private var selectedChoiceIDs: Set<ConsoleWorkspaceSection.ID>
+    @FocusState private var isNameFocused: Bool
+
+    init(
+        hosts: [HostMachine],
+        initialHostIDs: [Host.ID],
+        preselectedWorkspace: ConsoleWorkspaceGroupChoice?,
+        console: ConsoleStore,
+        store: ConsoleWorkspaceGroupStore,
+        onDone: @escaping () -> Void
+    ) {
+        self.hosts = hosts
+        self.initialHostIDs = initialHostIDs
+        self.preselectedWorkspace = preselectedWorkspace
+        self.console = console
+        self.store = store
+        self.onDone = onDone
+        let initialConnection: HostMachine.Connection? =
+            if !initialHostIDs.isEmpty {
+                hosts.first { host in
+                    host.members.contains { initialHostIDs.contains($0.id) }
+                }?.id ?? hosts.first?.id
+            } else {
+                hosts.first?.id
+            }
+        let resolvedHostIDs = Self.resolvedHostIDs(
+            selectedHostConnection: initialConnection,
+            initialHostIDs: initialHostIDs,
+            hosts: hosts)
+        let initialAvailable = ConsoleWorkspaceGroupChoice.resolvingAvailableChoices(
+            ConsoleWorkspaceGroupChoice.choices(for: resolvedHostIDs, console: console),
+            preselected: preselectedWorkspace)
+        _selectedHostConnection = State(initialValue: initialConnection)
+        _selectedChoiceIDs = State(
+            initialValue: initialAvailable.preselectedID.map { [$0] } ?? [])
+    }
+
+    private static func resolvedHostIDs(
+        selectedHostConnection: HostMachine.Connection?,
+        initialHostIDs: [Host.ID],
+        hosts: [HostMachine]
+    ) -> [Host.ID] {
+        if let connection = selectedHostConnection,
+            let host = hosts.first(where: { $0.id == connection })
+        {
+            return activeWorkspaceGroupServerIDs(of: host)
+        }
+        if !initialHostIDs.isEmpty {
+            return initialHostIDs
+        }
+        if let first = hosts.first {
+            return activeWorkspaceGroupServerIDs(of: first)
+        }
+        return []
+    }
+
+    private var activeHostIDs: [Host.ID] {
+        Self.resolvedHostIDs(
+            selectedHostConnection: selectedHostConnection,
+            initialHostIDs: initialHostIDs,
+            hosts: hosts)
+    }
+
+    private var availableChoices: [ConsoleWorkspaceGroupChoice] {
+        ConsoleWorkspaceGroupChoice.resolvingAvailableChoices(
+            ConsoleWorkspaceGroupChoice.choices(for: activeHostIDs, console: console),
+            preselected: preselectedWorkspace
+        ).choices
+    }
+
+    private var canCreate: Bool {
+        ConsoleWorkspaceGroup.normalizedName(name) != nil && !activeHostIDs.isEmpty
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("Group name", text: $name)
+                    .focused($isNameFocused)
+                    .submitLabel(.done)
+                    .onSubmit {
+                        if canCreate { create() }
+                    }
+            } footer: {
+                Text("Organizes Workspaces under this Host in Agents and Terminals.")
+            }
+
+            if initialHostIDs.isEmpty, hosts.count > 1 {
+                Section("Host") {
+                    Picker("Host", selection: $selectedHostConnection) {
+                        ForEach(hosts) { @Sendable host in
+                            Label {
+                                Text(verbatim: host.name)
+                            } icon: {
+                                Image(systemName: host.icon.symbolName)
+                            }
+                            .tag(Optional(host.id))
+                        }
+                    }
+                }
+            }
+
+            let choices = availableChoices
+            if !choices.isEmpty {
+                Section("Workspaces") {
+                    ForEach(choices) { @Sendable choice in
+                        MainActorContent {
+                            let isSelected = selectedChoiceIDs.contains(choice.id)
+                            Button {
+                                if !selectedChoiceIDs.insert(choice.id).inserted {
+                                    selectedChoiceIDs.remove(choice.id)
+                                }
+                            } label: {
+                                HStack(spacing: 12) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(verbatim: choice.title)
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                        if let subtitle = choice.subtitle, !subtitle.isEmpty {
+                                            Text(verbatim: subtitle)
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                                .truncationMode(.middle)
+                                        }
+                                    }
+                                    Spacer(minLength: 8)
+                                    if isSelected {
+                                        Image(systemName: "checkmark")
+                                            .font(.body.weight(.semibold))
+                                            .foregroundStyle(.tint)
+                                    }
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("New Group")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel", action: onDone)
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Create", action: create)
+                    .disabled(!canCreate)
+            }
+        }
+        .onAppear {
+            isNameFocused = true
+        }
+        .onChange(of: selectedHostConnection) { old, next in
+            if old != nil, old != next {
+                selectedChoiceIDs.removeAll()
+            }
+        }
+    }
+
+    private func create() {
+        let selectedMemberGroups = availableChoices
+            .filter { selectedChoiceIDs.contains($0.id) }
+            .map(\.memberIDs)
+        guard store.createGroup(
+            name: name,
+            hostIDs: activeHostIDs,
+            memberGroups: selectedMemberGroups) != nil
+        else { return }
+        onDone()
+    }
+}
+
+private struct EditWorkspaceGroupView: View {
+    let group: ConsoleWorkspaceGroup
+    let hostName: String
+    let hostIDs: [Host.ID]
+    let console: ConsoleStore
+    let store: ConsoleWorkspaceGroupStore
+    var showsDoneButton: Bool
+    var onDeleted: (() -> Void)? = nil
+    var onDone: (() -> Void)? = nil
+
+    @State private var name: String
+    @Environment(\.dismiss) private var dismiss
+
+    init(
+        group: ConsoleWorkspaceGroup,
+        hostName: String,
+        hostIDs: [Host.ID],
+        console: ConsoleStore,
+        store: ConsoleWorkspaceGroupStore,
+        showsDoneButton: Bool,
+        onDeleted: (() -> Void)? = nil,
+        onDone: (() -> Void)? = nil
+    ) {
+        self.group = group
+        self.hostName = hostName
+        self.hostIDs = hostIDs
+        self.console = console
+        self.store = store
+        self.showsDoneButton = showsDoneButton
+        self.onDeleted = onDeleted
+        self.onDone = onDone
+        _name = State(initialValue: group.name)
+    }
+
+    var body: some View {
+        let choices = ConsoleWorkspaceGroupChoice.choices(for: hostIDs, console: console)
+        Form {
+            Section {
+                TextField("Group name", text: $name)
+                    .submitLabel(.done)
+                    .onSubmit(commitRename)
+            } header: {
+                Text(verbatim: hostName)
+                    .textCase(nil)
+            }
+
+            Section("Workspaces") {
+                if choices.isEmpty {
+                    Text("No active Workspaces on this Host.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(choices) { @Sendable choice in
+                        MainActorContent {
+                            let assignedGroup = store.group(containing: choice.memberIDs, on: hostIDs)
+                            let isInThisGroup = assignedGroup?.id == group.id
+                            Button {
+                                if isInThisGroup {
+                                    store.remove(choice.memberIDs, fromGroupsOn: hostIDs)
+                                } else {
+                                    store.assign(choice.memberIDs, to: group.id, hostIDs: hostIDs)
+                                }
+                            } label: {
+                                HStack(spacing: 12) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(verbatim: choice.title)
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                        if let other = assignedGroup, other.id != group.id {
+                                            Text("In \(other.name)")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                        } else if let subtitle = choice.subtitle, !subtitle.isEmpty {
+                                            Text(verbatim: subtitle)
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                                .truncationMode(.middle)
+                                        }
+                                    }
+                                    Spacer(minLength: 8)
+                                    if isInThisGroup {
+                                        Image(systemName: "checkmark")
+                                            .font(.body.weight(.semibold))
+                                            .foregroundStyle(.tint)
+                                    }
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+
+            Section {
+                Button("Delete Group", role: .destructive) {
+                    store.deleteGroup(group.id)
+                    if let onDeleted {
+                        onDeleted()
+                    } else {
+                        dismiss()
+                    }
+                }
+            } footer: {
+                Text("Deleting a group leaves its Workspaces ungrouped.")
+            }
+        }
+        .navigationTitle("Edit Group")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if showsDoneButton {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        commitRename()
+                        if let onDone {
+                            onDone()
+                        } else {
+                            dismiss()
+                        }
+                    }
+                }
+            }
+        }
+        .onDisappear(perform: commitRename)
+    }
+
+    private func commitRename() {
+        _ = store.renameGroup(group.id, to: name)
+    }
+}
