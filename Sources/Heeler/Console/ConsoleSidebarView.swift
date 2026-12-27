@@ -967,8 +967,10 @@ extension ConsoleView {
                     }
                 }
                 Section {
-                    Button("New Group…", systemImage: "folder.badge.plus") {
+                    Button {
                         ui.workspaceGroupRequest = .new()
+                    } label: {
+                        ConsoleNewGroupLabel()
                     }
                 }
             } label: {

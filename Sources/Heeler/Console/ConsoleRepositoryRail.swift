@@ -563,6 +563,14 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
                                 .modifier(ConsoleRailPlacement(spot: block.spot, expansion: expansion))
                         }
                     }
+                    if drop == .newGroup, let spot = layout.spot(of: .newGroup) {
+                        ConsoleRailBlock(
+                            height: ConsoleRailLayout.pitch + 3, isTarget: true, expansion: expansion)
+                            .modifier(
+                                ConsoleRailPlacement(
+                                    spot: .init(closed: spot.closed - 2, rise: spot.rise), expansion: expansion))
+                            .transition(.opacity)
+                    }
                     if isSidebarColumn {
                         tabFill(in: layout, .black).blendMode(.destinationOut)
                     }
@@ -705,16 +713,7 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
                     title: String(localized: "New Group"), name: String(localized: "New Group…"),
                     isSelected: false, isQuiet: true, expansion: expansion
                 ) {
-                    Image(systemName: "folder.badge.plus")
-                        .font(.system(size: 19))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 44, height: 44)
-                        .background {
-                            if drop == .newGroup {
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .strokeBorder(Color.accentColor, lineWidth: 2)
-                            }
-                        }
+                    ConsoleRailNewGroupIcon()
                 }
             }
             .buttonStyle(ConsoleRailCellStyle())
@@ -990,6 +989,38 @@ private struct ConsoleRailFolderIcon: View {
         .frame(width: 35, height: 35, alignment: .topLeading)
         .frame(width: 44, height: 44)
         .background(ConsoleRepositoryColors.tile, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+private struct ConsoleRailNewGroupIcon: View {
+    private static let slot: CGFloat = 14
+    private static let gap: CGFloat = 3.5
+
+    var body: some View {
+        VStack(spacing: Self.gap) {
+            HStack(spacing: Self.gap) {
+                emptySlot
+                emptySlot
+            }
+            HStack(spacing: Self.gap) {
+                emptySlot
+                Image(systemName: "plus")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: Self.slot, height: Self.slot)
+            }
+        }
+        .frame(width: 44, height: 44)
+        .background {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color(uiColor: .tertiaryLabel), lineWidth: 1.5)
+        }
+    }
+
+    private var emptySlot: some View {
+        RoundedRectangle(cornerRadius: Self.slot * 0.27, style: .continuous)
+            .fill(ConsoleRepositoryColors.tile)
+            .frame(width: Self.slot, height: Self.slot)
     }
 }
 

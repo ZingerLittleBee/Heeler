@@ -236,7 +236,7 @@ struct ConsoleWorkspaceGroupAssignmentMenu: View {
         if groups.isEmpty {
             newGroupButton
         } else {
-            Menu("Move to Group", systemImage: "folder") {
+            Menu("Move to Group", systemImage: "square.grid.2x2") {
                 Picker(
                     "Move to Group",
                     selection: Binding(get: { current?.id }, set: { move(to: $0) })
@@ -257,8 +257,10 @@ struct ConsoleWorkspaceGroupAssignmentMenu: View {
     }
 
     private var newGroupButton: some View {
-        Button("New Group…", systemImage: "folder.badge.plus") {
+        Button {
             onOpen(ConsoleWorkspaceGroupRequest(subject: .new(members: memberIDs.prefix(1).map { $0 })))
+        } label: {
+            ConsoleNewGroupLabel()
         }
     }
 
@@ -267,4 +269,36 @@ struct ConsoleWorkspaceGroupAssignmentMenu: View {
             store.place(memberIDs, in: id, hostIDs: hostIDs)
         }
     }
+}
+
+struct ConsoleNewGroupLabel: View {
+    var body: some View {
+        Label {
+            Text("New Group…")
+        } icon: {
+            Image(uiImage: Self.glyph)
+        }
+    }
+
+    private static let side: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 18.5 : 22
+
+    private static let glyph = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { context in
+        context.cgContext.scaleBy(x: side / 22, y: side / 22)
+        UIColor.black.setStroke()
+        for corner in [CGPoint(x: 2, y: 2), CGPoint(x: 12.4, y: 2), CGPoint(x: 2, y: 12.4)] {
+            let slot = UIBezierPath(
+                roundedRect: CGRect(origin: corner, size: CGSize(width: 7.6, height: 7.6)), cornerRadius: 2)
+            slot.lineWidth = 1.6
+            slot.stroke()
+        }
+        let plus = UIBezierPath()
+        plus.move(to: CGPoint(x: 16.2, y: 12.8))
+        plus.addLine(to: CGPoint(x: 16.2, y: 19.6))
+        plus.move(to: CGPoint(x: 12.8, y: 16.2))
+        plus.addLine(to: CGPoint(x: 19.6, y: 16.2))
+        plus.lineWidth = 1.8
+        plus.lineCapStyle = .round
+        plus.stroke()
+    }
+    .withRenderingMode(.alwaysTemplate)
 }
