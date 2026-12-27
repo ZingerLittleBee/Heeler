@@ -358,10 +358,10 @@ extension HostCapabilities {
 
     /// What Chat on a native Windows core Host can ever open (ADR 0034). Antigravity CLI
     /// stays without it.
-    package static let windowsCoreChatCandidates: Set<ChatProgram> = [.claude, .codex, .grok, .pi, .omp, .opencode]
+    package static let windowsCoreChatCandidates: Set<ChatProgram> = [.claude, .codex, .grok, .pi, .omp, .droid, .opencode]
 
-    /// The programs whose Chat a native Windows core Host opens, each but Codex CLI and
-    /// OpenCode once the owner's check of it on a Windows machine passed and was recorded in
+    /// The programs whose Chat a native Windows core Host opens, each but Codex CLI, OpenCode
+    /// and Droid once the owner's check of it on a Windows machine passed and was recorded in
     /// the native Windows acceptance checklist (`docs/guides/native-windows-testing.md`).
     /// Codex CLI is here on what 0.180.0 held open on one machine, Windows build 26100, on
     /// 2026-12-27: its thread-writer lock, then its rollout. OpenCode is here on what
@@ -374,7 +374,7 @@ extension HostCapabilities {
     /// Pi 18.13.3 with a profile and without, whose Sends from Chat had found no input
     /// box under the profile's band (`π-hwa > `).
     package static let confirmedWindowsCoreChatPrograms: Set<ChatProgram> = [
-        .claude, .codex, .grok, .pi, .omp, .opencode,
+        .claude, .codex, .grok, .pi, .omp, .droid, .opencode,
     ]
 
     package static let confirmedLinuxCoreChatPrograms: Set<ChatProgram> = [.claude, .codex, .grok, .pi, .omp, .agy, .droid, .devin, .opencode, .amp]
@@ -388,7 +388,7 @@ extension HostCapabilities {
     /// process start in the local account registry (rex-chat-parity.md).
     package static let rexChatPrograms: Set<ChatProgram> = [.claude, .codex, .grok, .pi, .omp, .agy, .droid, .devin, .opencode, .amp]
 
-    package static let rexWindowsChatPrograms: Set<ChatProgram> = [.claude, .codex, .grok, .pi, .omp, .opencode]
+    package static let rexWindowsChatPrograms: Set<ChatProgram> = [.claude, .codex, .grok, .pi, .omp, .droid, .opencode]
 
     /// The programs a macOS core Host binds exactly, each from reads the macOS
     /// recordings saw it through (ADR 0034, `host-evidence/macos`, and for Antigravity
