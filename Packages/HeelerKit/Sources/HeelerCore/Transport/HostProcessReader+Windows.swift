@@ -153,7 +153,7 @@ package extension HostProcessReader {
         IntPtr p=OpenProcess(0x440,false,pid);var all=kind<0||p==IntPtr.Zero?null:Handles(p);if(all==null)return null;
         var l=Array.FindAll(all,e=>e[1]==kind);var o=new HashSet<string>();int at=0;
         while(at<l.Length){int cur=at;bool done=false;var w=new Thread(()=>{var q=new StringBuilder(4096);for(;cur<l.Length;cur++){IntPtr d;if(!DuplicateHandle(p,(IntPtr)l[cur][0],me,out d,0,false,2))continue;int c=GetFileType(d)==1?GetFinalPathNameByHandle(d,q,4096,0):0;if(c>0&&c<4096)lock(o)o.Add(q.ToString());CloseHandle(d);}done=true;});w.IsBackground=true;w.Start();
-        int seen=-1;while(!w.Join(150)){if(cur==seen)break;seen=cur;}
+        int seen=-1,idle=0;while(!w.Join(150)){if(cur!=seen){seen=cur;idle=0;}else if(++idle>3)break;}
         if(done)break;if(++stuck>8)return null;at=cur+1;}
         lock(o){if(o.Count>\(openFileCap))return null;var a=new string[o.Count];o.CopyTo(a);return a;}}
         """
