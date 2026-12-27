@@ -818,6 +818,11 @@ package enum RemoteHostPath {
             .last.map(String.init) ?? path
     }
 
+    package static func trimmingWindowsSeparators(_ path: String) -> String {
+        guard let root = windowsRoot(of: path) else { return path }
+        return String(trimmingSeparators(in: path, after: root.end, windows: true))
+    }
+
     private struct WindowsRoot {
         let end: String.Index
         let separator: Character

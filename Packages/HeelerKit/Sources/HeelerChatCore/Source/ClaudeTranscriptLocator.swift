@@ -310,7 +310,8 @@ package struct ClaudeTranscriptLocator: Sendable {
     package static func plan(directories: [String]) -> Plan {
         var keys: [String] = []
         var prefixes: [String] = []
-        for directory in directories where directory.hasPrefix("/") || RemoteHostPath.isWindowsAbsolute(directory) {
+        for directory in directories.map(RemoteHostPath.trimmingWindowsSeparators)
+        where directory.hasPrefix("/") || RemoteHostPath.isWindowsAbsolute(directory) {
             for key in [
                 ClaudeProjectKey.key(forDirectory: directory),
                 ClaudeProjectKey.unnormalizedKey(forDirectory: directory),
