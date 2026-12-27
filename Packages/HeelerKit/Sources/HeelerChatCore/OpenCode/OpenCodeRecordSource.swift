@@ -63,7 +63,7 @@ package struct OpenCodeRecordSource: ChatTranscriptSource {
     /// The event counter at the last newer read.
     private var eventSeq: Int64?
     /// The rows held, by `seq`: every row from `lowSeq` to `highSeq`.
-    private var held: Set<Int64> = []
+    private var held: [Int64: String] = [:]
     /// The held rows that can still change.
     private var openRows: Set<Int64> = []
     private var lowSeq: Int64?
@@ -136,6 +136,7 @@ package struct OpenCodeRecordSource: ChatTranscriptSource {
             // Over budget, rows deleted from the window, or too many open
             // rows to name: read the tail instead.
             guard !records.overflow, records.windowCount == cursor.knownInWindow,
+                records.rows.allSatisfy({ held[$0.seq, default: $0.id] == $0.id }),
                 openRows.count <= OpenCodeProbe.openRowLimit
             else { return try await startOver(files) }
             eventSeq = records.eventSeq
@@ -247,7 +248,7 @@ package struct OpenCodeRecordSource: ChatTranscriptSource {
                 isOpen = true
                 eventSeq = records.eventSeq
                 firstSeq = records.firstSeq
-                held = []
+                held = [:]
                 openRows = []
                 lowSeq = nil
                 highSeq = nil
@@ -279,7 +280,7 @@ package struct OpenCodeRecordSource: ChatTranscriptSource {
     // MARK: State
 
     private mutating func hold(_ row: OpenCodeRowLine, isNewer: Bool) {
-        held.insert(row.seq)
+        held[row.seq] = row.id
         if row.isFinal {
             openRows.remove(row.seq)
         } else {
