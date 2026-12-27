@@ -1504,7 +1504,10 @@ package actor HeelerSSHTransport: Transport {
                     try await client.readFileIfPresent(at: path, timeout: timeout)
                 }
                 if let result { return .answered(result) }
-            } catch TransportError.hostFileUnreadable(let status) where !Self.retiresSFTPChannel(forStatus: status) {}
+            } catch TransportError.hostFileUnreadable {
+            } catch TransportError.hostFileTimedOut {
+                return .pending
+            }
             guard ContinuousClock.now < deadline else { return .pending }
             try await Task.sleep(for: .milliseconds(150))
         }
