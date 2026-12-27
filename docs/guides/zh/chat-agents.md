@@ -65,7 +65,7 @@ Pi 和 Oh My Pi 通过放在其扩展目录（例如 `~/.pi/agent/extensions`）
 - **Herdr TUI：** 安装 Herdr 的 `pi` 或 `omp` 集成（`herdr integration install pi` / `omp`）。
 - **macOS 和 Linux 上的 Herdr Core、Tmux 和 Rex：** 安装 [Host Helper](host-helper.md) 会自动把 `heeler-session.js` 放入所有 Pi 和 Oh My Pi 扩展目录。
 - **未装 Host Helper（macOS/Linux Rex）或原生 Windows（Herdr Core 和 Rex）：** 打开 Agent 的 Chat，轻点 **Add Heeler's Extension…**，确认检测到的目录后轻点 **Add to This Folder**（Windows 上为 **Add to … Folders**），然后重启 Agent 以加载扩展。未装扩展时，Oh My Pi 仍会在发送首条消息后绑定对话。
-- **模型与推理强度切换：** 在 **Settings > Composer Buttons** 中开启 **Model** 和 **Effort** 按钮后，只要 macOS 或 Linux Host 安装了 `heeler-session.js`（经 Host Helper 安装，或在 macOS/Linux Rex 上通过 **Add Heeler's Extension…** 安装），即可在 Pi 和 Oh My Pi 中切换模型和推理强度。仅运行 Herdr TUI 且未装 `heeler-session.js` 的 Host 无法使用这两个按钮；在原生 Windows 上，该扩展仅负责会话绑定。
+- **模型与推理强度切换：** 在 **Settings > Composer Buttons** 中开启 **Model** 和 **Effort** 按钮后，只要 Host 安装了 `heeler-session.js`（经 Host Helper 安装，或在 macOS/Linux Rex 与原生 Windows Herdr Core 上通过 **Add Heeler's Extension…** 安装），即可在 Pi 和 Oh My Pi 中切换模型和推理强度。仅运行 Herdr TUI 且未装 `heeler-session.js` 的 Host 无法使用这两个按钮。如果在原生 Windows 上按钮提示更新扩展，请删除扩展目录中的 `heeler-session.js`，重启 Agent，然后重新添加扩展。
 - **提示卡片：** Pi 的文件夹信任提示有交互卡片；安装了 `heeler-session.js` 时，`@juicesharp/rpiv-ask-user-question` 提问插件也会显示卡片。其他 Pi 提示只显示可按的键。
 
 <details>
