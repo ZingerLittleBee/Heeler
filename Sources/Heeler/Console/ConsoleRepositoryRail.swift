@@ -40,6 +40,24 @@ struct ConsoleRepositoryOpaqueFill: View {
     }
 }
 
+private struct ConsoleRailSurface: View {
+    var isOnPane = false
+    var isInBlock = false
+
+    @Environment(\.isSidebarColumn) private var isSidebarColumn
+
+    var body: some View {
+        Group {
+            if isSidebarColumn {
+                ConsoleRepositoryOpaqueFill(isOnPane: isOnPane)
+            } else {
+                isOnPane ? ConsoleRepositoryColors.pane : ConsoleRepositoryColors.shelf
+            }
+        }
+        .overlay(isInBlock && !isOnPane ? ConsoleRepositoryColors.block : .clear)
+    }
+}
+
 struct ConsoleRepositoryIconView: View {
     let entry: ConsoleWorkspaceEntry
     let side: CGFloat
@@ -67,7 +85,7 @@ struct ConsoleRepositoryIconView: View {
                     .font(.system(size: side * 0.46, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .frame(width: side, height: side)
-                    .background(ConsoleRepositoryColors.tile)
+                    .background(ConsoleRepositoryColors.tile, in: shape)
             }
         }
         .frame(width: side, height: side)
@@ -370,18 +388,13 @@ private struct ConsoleRailBand: View {
     nonisolated static func height(at progress: CGFloat) -> CGFloat { 20 + 8 * progress }
 
     var body: some View {
-        Group {
-            if isSidebarColumn {
-                ConsoleRepositoryOpaqueFill(isOnPane: false)
-            } else {
-                ConsoleRepositoryColors.shelf
-            }
-        }
-        .overlay(ConsoleRepositoryColors.block.opacity(1 - expansion.ramp(0, 0.35)))
-        .frame(
-            width: expansion.leadingInset + expansion.width + (isSidebarColumn ? 0 : ConsoleRailJoint.cornerHeight),
-            height: Self.height(at: expansion.progress))
-        .offset(x: -expansion.leadingInset, y: Self.top)
+        ConsoleRailSurface()
+            .overlay(ConsoleRepositoryColors.block.opacity(1 - expansion.ramp(0, 0.35)))
+            .frame(
+                width: expansion.leadingInset + expansion.width
+                    + (isSidebarColumn ? 0 : ConsoleRailJoint.cornerHeight),
+                height: Self.height(at: expansion.progress))
+            .offset(x: -expansion.leadingInset, y: Self.top)
     }
 }
 
@@ -684,8 +697,8 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
             .accessibilityIdentifier("console.workspace.all")
         case .folder(let folder, let hostIDs):
             folderCell(folder, hostIDs: hostIDs)
-        case .entry(let entry, _):
-            entryCell(entry)
+        case .entry(let entry, let groupID):
+            entryCell(entry, isGrouped: groupID != nil)
         case .newGroup:
             Button { onOpenGroup(.new()) } label: {
                 ConsoleRailCellLabel(
@@ -710,7 +723,7 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
         }
     }
 
-    private func entryCell(_ entry: ConsoleWorkspaceEntry) -> some View {
+    private func entryCell(_ entry: ConsoleWorkspaceEntry, isGrouped: Bool) -> some View {
         let isSelected = entry.id == selected
         let isTarget = drop == .entry(entry.id)
         let isAvailable = drop == nil || dragged.map { id in
@@ -720,7 +733,8 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
             ConsoleRailCellLabel(
                 title: entry.title, name: entry.title, detail: entry.places.contentSummary,
                 isSelected: isSelected, isPinned: entry.isPinned, isDimmed: entry.link == .offline,
-                status: entry.isOnline ? entry.urgentStatus : nil, expansion: expansion
+                status: entry.isOnline ? entry.urgentStatus : nil,
+                surface: ConsoleRailSurface(isOnPane: isSelected, isInBlock: isGrouped), expansion: expansion
             ) {
                 ConsoleRepositoryIconView(entry: entry, side: 44, console: console)
                     .opacity(entry.link == .offline ? 0.45 : 1)
@@ -730,7 +744,8 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
         }
         .buttonStyle(ConsoleRailCellStyle())
         .hoverEffect(.highlight)
-        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .contentShape(
+            .contextMenuPreview, ConsoleRailLift(isOpen: expansion.isOpen, isSelected: isSelected))
         .contextMenu {
             entryMenu(entry)
         }
@@ -765,14 +780,15 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
             ConsoleRailCellLabel(
                 title: folder.name, name: folder.name,
                 detail: folder.isCollapsed ? folder.entries.map(\.title).joined(separator: ", ") : nil,
-                isSelected: false, isCollapsed: folder.isCollapsed, status: status, expansion: expansion
+                isSelected: false, isCollapsed: folder.isCollapsed, status: status,
+                surface: ConsoleRailSurface(isInBlock: true), expansion: expansion
             ) {
                 ConsoleRailFolderIcon(entries: folder.entries, console: console)
             }
         }
         .buttonStyle(ConsoleRailCellStyle())
         .hoverEffect(.highlight)
-        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .contentShape(.contextMenuPreview, ConsoleRailLift(isOpen: expansion.isOpen, isSelected: false))
         .contextMenu {
             folderMenu(folder.id, hostIDs)
         }
@@ -831,6 +847,35 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
     }
 }
 
+private enum ConsoleRailIconSpot {
+    static let side: CGFloat = 54
+    static let openScale: CGFloat = 0.88
+    static let openY: CGFloat = 5
+
+    static func closedScale(isSelected: Bool) -> CGFloat { isSelected ? openScale : 0.82 }
+    static func closedY(isSelected: Bool) -> CGFloat { isSelected ? openY : -1 }
+}
+
+private struct ConsoleRailLift: Shape {
+    let isOpen: Bool
+    let isSelected: Bool
+
+    func path(in rect: CGRect) -> Path {
+        guard !isOpen else {
+            return Path(
+                roundedRect: rect.inset(by: UIEdgeInsets(top: 2, left: 4, bottom: 2, right: 10)),
+                cornerRadius: 18, style: .continuous)
+        }
+        let side = ConsoleRailIconSpot.side * ConsoleRailIconSpot.closedScale(isSelected: isSelected)
+        let center = CGPoint(
+            x: ConsoleRailLayout.width / 2,
+            y: ConsoleRailIconSpot.closedY(isSelected: isSelected) + ConsoleRailIconSpot.side / 2)
+        return Path(
+            roundedRect: CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side),
+            cornerRadius: side * 0.306, style: .continuous)
+    }
+}
+
 private struct ConsoleRailCellLabel<Icon: View>: View {
     let title: String
     let name: String
@@ -841,6 +886,7 @@ private struct ConsoleRailCellLabel<Icon: View>: View {
     var isQuiet = false
     var isCollapsed: Bool?
     var status: AgentStatus?
+    var surface: ConsoleRailSurface?
     let expansion: ConsoleRailExpansion
     @ViewBuilder let icon: () -> Icon
 
@@ -850,11 +896,17 @@ private struct ConsoleRailCellLabel<Icon: View>: View {
         ZStack(alignment: .topLeading) {
             ZStack {
                 icon()
-                ConsoleRepositoryRing(status: status, side: 54)
+                    .background { surface?.clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)) }
+                ConsoleRepositoryRing(status: status, side: ConsoleRailIconSpot.side)
             }
-            .frame(width: 54, height: 54)
-            .scaleEffect(expansion.between(isSelected ? 0.88 : 0.82, 0.88))
-            .offset(x: (ConsoleRailLayout.width - 54) / 2, y: expansion.between(isSelected ? 5 : -1, 5))
+            .frame(width: ConsoleRailIconSpot.side, height: ConsoleRailIconSpot.side)
+            .scaleEffect(
+                expansion.between(
+                    ConsoleRailIconSpot.closedScale(isSelected: isSelected), ConsoleRailIconSpot.openScale))
+            .offset(
+                x: (ConsoleRailLayout.width - ConsoleRailIconSpot.side) / 2,
+                y: expansion.between(
+                    ConsoleRailIconSpot.closedY(isSelected: isSelected), ConsoleRailIconSpot.openY))
             Text(verbatim: title)
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(.secondary)
