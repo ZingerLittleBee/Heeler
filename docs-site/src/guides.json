@@ -6,36 +6,45 @@
         "en": "Get started",
         "zh": "快速开始"
       },
-      "guides": ["pairing"]
+      "guides": ["pairing", "add-a-host-manually"]
     },
     {
       "title": {
         "en": "Backends",
         "zh": "后端配置"
       },
-      "guides": ["herdr-tui", "herdr-core", "tmux", "rex", "host-helper", "windows-setup", "selinux"]
+      "guides": ["herdr-tui", "herdr-core", "tmux", "rex", "host-helper", "windows-setup"]
     },
     {
       "title": {
         "en": "Remote access",
         "zh": "远程连接"
       },
-      "guides": ["overlay-networks", "tailscale", "zerotier", "easytier", "tailcat", "cloudflare-tunnel", "vps-jump-host-setup", "vps-jump-host", "host-routes"]
+      "guides": ["overlay-networks", "tailscale", "tailscale-without-mac-vpn", "zerotier", "easytier", "tailcat", "cloudflare-tunnel", "vps-jump-host-setup", "host-routes"]
     },
     {
       "title": {
         "en": "Daily use",
         "zh": "日常使用"
       },
-      "guides": ["agents-and-terminals", "chat", "chat-troubleshooting", "notifications", "voice-input", "usage", "updates"]
+      "guides": ["agents-and-terminals", "chat", "notifications", "voice-input", "usage"]
+    },
+    {
+      "title": {
+        "en": "Reference",
+        "zh": "参考与排错"
+      },
+      "guides": ["chat-agents", "chat-troubleshooting", "selinux", "vps-jump-host", "updates"]
     }
   ],
   "sidebarTitles": {
     "en": {
       "index": "Introduction",
       "pairing": "Pair by scanning",
+      "add-a-host-manually": "Add a Host manually",
       "overlay-networks": "Overview",
       "tailscale": "Tailscale",
+      "tailscale-without-mac-vpn": "Tailscale without Mac VPN",
       "zerotier": "ZeroTier",
       "easytier": "EasyTier",
       "tailcat": "tailcat",
@@ -53,7 +62,8 @@
       "selinux": "Fedora/RHEL SELinux",
       "agents-and-terminals": "Agents and Terminals",
       "chat": "Chat with an Agent",
-      "chat-troubleshooting": "Troubleshooting",
+      "chat-agents": "Chat agent support",
+      "chat-troubleshooting": "Chat troubleshooting",
       "notifications": "Agent Notifications",
       "voice-input": "Use Voice Input",
       "usage": "Usage and widgets"
@@ -61,8 +71,10 @@
     "zh": {
       "index": "简介",
       "pairing": "扫码配对",
+      "add-a-host-manually": "手动添加 Host",
       "overlay-networks": "概览",
       "tailscale": "Tailscale",
+      "tailscale-without-mac-vpn": "Tailscale（Mac 免 VPN）",
       "zerotier": "ZeroTier",
       "easytier": "EasyTier",
       "tailcat": "tailcat",
@@ -80,7 +92,8 @@
       "selinux": "SELinux（Fedora/RHEL）",
       "agents-and-terminals": "Agents 与 Terminals",
       "chat": "在 Chat 中使用 Agent",
-      "chat-troubleshooting": "疑难排解",
+      "chat-agents": "Chat 支持的 Agent",
+      "chat-troubleshooting": "Chat 疑难排解",
       "notifications": "Agent 通知",
       "voice-input": "使用 Voice Input",
       "usage": "Usage 与小组件"
@@ -96,6 +109,10 @@
         "seoTitle": "Pair iPhone with Herdr, Tmux or Rex by QR Code",
         "seoDescription": "Scan a one-time QR code to add a Mac or Linux Host to Heeler on iPhone or iPad, SSH key and fingerprint included. For Herdr TUI, Herdr Core, Tmux and Rex."
       },
+      "add-a-host-manually": {
+        "seoTitle": "Add a Mac, Linux, or Windows Host Manually",
+        "seoDescription": "Prepare a Host, add it manually in Heeler over SSH, trust its fingerprint, and pick Herdr TUI, Herdr Core, Tmux, or Rex servers."
+      },
       "overlay-networks": {
         "seoTitle": "Remote SSH from iPhone: Tailscale, ZeroTier",
         "seoDescription": "Reach your Mac, Linux, or Windows Host from iPhone or iPad with Tailscale, ZeroTier, EasyTier, or tailcat. Heeler joins the network with no VPN app."
@@ -103,6 +120,10 @@
       "tailscale": {
         "seoTitle": "SSH over Tailscale from iPhone, No VPN App",
         "seoDescription": "Heeler runs a built-in Tailscale node and joins your tailnet itself, so iPhone and iPad need no Tailscale app or iOS VPN slot. Works with Mac, Linux, Windows."
+      },
+      "tailscale-without-mac-vpn": {
+        "seoTitle": "Run Tailscale Without a macOS VPN Profile",
+        "seoDescription": "Run Homebrew userspace tailscaled with a LaunchAgent on macOS so Heeler reaches your Mac over Tailscale without installing a macOS VPN profile."
       },
       "zerotier": {
         "seoTitle": "SSH over ZeroTier from iPhone, No VPN App",
@@ -164,6 +185,10 @@
         "seoTitle": "Claude Code & Codex Chat on iPhone and iPad",
         "seoDescription": "Read and answer Claude Code, Codex and other coding agents in native Chat on iPhone and iPad: send prompts, stop turns, and tap to answer a Blocked Agent."
       },
+      "chat-agents": {
+        "seoTitle": "Chat Support by Agent: Claude Code, Codex",
+        "seoDescription": "Compatibility and per-agent setup for Heeler native Chat: Claude Code, Codex, Pi, Oh My Pi, Devin CLI, Droid, Antigravity CLI, Amp, OpenCode, and Grok Build."
+      },
       "chat-troubleshooting": {
         "seoTitle": "Fix Heeler Chat Issues (Claude Code, Codex)",
         "seoDescription": "Fix common Heeler Chat problems: no Show Chat, Waiting for Conversation, Codex started without --no-daemon, Can't Tell the Conversation, and SFTP for uploads."
@@ -198,6 +223,10 @@
         "seoTitle": "iPhone 扫码配对 Herdr、Tmux 与 Rex 主机",
         "seoDescription": "扫描一次性二维码，把 Mac 或 Linux 主机添加到 iPhone 或 iPad 上的 Heeler，SSH 密钥与指纹自动配好，支持 Herdr TUI、Herdr Core、Tmux 与 Rex。"
       },
+      "add-a-host-manually": {
+        "seoTitle": "手动添加 Mac、Linux 或 Windows 主机",
+        "seoDescription": "开启 SSH 并手动添加主机到 Heeler，核对指纹后选择 Herdr TUI、Herdr Core、Tmux 或 Rex 服务端。"
+      },
       "overlay-networks": {
         "seoTitle": "异地组网：在外用 iPhone 远程 SSH 连接主机",
         "seoDescription": "用 Heeler 内置的 Tailscale、ZeroTier、EasyTier 或 tailcat，在外用 iPhone 经 SSH 连接主机，手机免装 VPN。"
@@ -205,6 +234,10 @@
       "tailscale": {
         "seoTitle": "Tailscale 远程连接主机：iPhone 免装 VPN",
         "seoDescription": "Heeler 内置 Tailscale 节点，iPhone 无需安装 VPN 即可直连 Mac、Linux 或 Windows 主机。"
+      },
+      "tailscale-without-mac-vpn": {
+        "seoTitle": "在 Mac 上免装 VPN 配置运行 Tailscale",
+        "seoDescription": "在 Mac 上用 Homebrew 用户态 tailscaled 配合 LaunchAgent 运行 Tailscale，免装系统 VPN 配置。"
       },
       "zerotier": {
         "seoTitle": "ZeroTier 异地组网连接主机：iPhone 免 VPN",
@@ -266,6 +299,10 @@
         "seoTitle": "手机用原生 Chat 操作 Claude Code、Codex",
         "seoDescription": "在 iPhone 和 iPad 的原生 Chat 中阅读并回复 Claude Code、Codex 等编程 Agent：发送提示、停止运行，Agent 处于 Blocked 时点按钮回答。"
       },
+      "chat-agents": {
+        "seoTitle": "各 Agent 的 Chat 支持与配置说明",
+        "seoDescription": "Heeler 原生 Chat 对 Claude Code、Codex、Pi、Devin CLI、Droid 等 10 款 Agent 的配置说明。"
+      },
       "chat-troubleshooting": {
         "seoTitle": "Chat 疑难排解：Codex --no-daemon 等问题",
         "seoDescription": "解决 Heeler Chat 常见问题：没有 Show Chat、一直等待对话、Codex 未带 --no-daemon 启动、无法识别当前对话，以及 SFTP 不可用。"
@@ -295,8 +332,10 @@
   "icons": {
     "index": "BookOpen",
     "pairing": "ScanQrCode",
+    "add-a-host-manually": "CirclePlus",
     "overlay-networks": "Compass",
     "tailscale": "Waypoints",
+    "tailscale-without-mac-vpn": "Laptop",
     "zerotier": "Orbit",
     "easytier": "Network",
     "tailcat": "Cable",
@@ -314,6 +353,7 @@
     "selinux": "ShieldAlert",
     "agents-and-terminals": "LayoutList",
     "chat": "MessagesSquare",
+    "chat-agents": "Bot",
     "chat-troubleshooting": "MessageSquareWarning",
     "notifications": "Bell",
     "voice-input": "Mic",

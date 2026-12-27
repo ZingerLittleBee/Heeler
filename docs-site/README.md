@@ -190,11 +190,13 @@ repository root.
 
 ### Published guides
 
-`pairing`, `herdr-tui`, `herdr-core`, `tmux`, `rex`, `host-helper`,
-`windows-setup`, `selinux`, `overlay-networks`, `tailscale`, `zerotier`,
-`easytier`, `tailcat`, `cloudflare-tunnel`, `vps-jump-host-setup`,
-`vps-jump-host`, `host-routes`, `agents-and-terminals`, `chat`,
-`chat-troubleshooting`, `notifications`, `voice-input`, `usage`, and `updates`.
+`pairing`, `add-a-host-manually`, `herdr-tui`, `herdr-core`, `tmux`, `rex`,
+`host-helper`, `windows-setup`, `overlay-networks`, `tailscale`,
+`tailscale-without-mac-vpn`, `zerotier`, `easytier`, `tailcat`,
+`cloudflare-tunnel`, `vps-jump-host-setup`, `host-routes`,
+`agents-and-terminals`, `chat`, `notifications`, `voice-input`, `usage`,
+`chat-agents`, `chat-troubleshooting`, `selinux`, `vps-jump-host`, and
+`updates`.
 Maintainer documents in `docs/guides/` (`releasing.md`,
 `native-windows-testing.md`, `herdr-core-testing.md`, `adhoc-install.md`), ADRs, and everything
 else under `docs/` stay GitHub-only; links to them point at GitHub.
@@ -213,7 +215,9 @@ else under `docs/` stay GitHub-only; links to them point at GitHub.
    single-line sidebar labels under `sidebarTitles` (`en` and `zh`) if the H1
    is long.
 4. Add `<GuideCard slug="<slug>">One sentence.</GuideCard>` to its section in
-   both `content/index.mdx` and `content/zh/index.mdx`.
+   both `content/index.mdx` and `content/zh/index.mdx`. Sidebar-only sub-guides
+   (such as `tailscale-without-mac-vpn`) may omit homepage `<GuideCard>`
+   entries.
 5. When editing an existing English guide, update `docs/guides/zh/<slug>.md`
    and bump the commit SHA in its top `<!-- Translated from ... -->` comment.
    To inspect what changed since a translation was last synced, compare the
