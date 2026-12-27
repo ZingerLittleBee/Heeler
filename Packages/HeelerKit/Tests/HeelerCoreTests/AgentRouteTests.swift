@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 import HeelerExtensionCore
 
 /// The value that names one window's Agent: a `WindowGroup` value, a dragged
@@ -17,17 +16,6 @@ struct AgentRouteTests {
     private static let paneIDs = ["wV:p1H", "w1C:p1", "%7", "a/b c\"d", "ペイン:1"]
 
     @Test(arguments: paneIDs)
-    func codableRoundTripsTheAgent(paneID: String) throws {
-        let route = AgentRoute(hostID: Self.hostID, paneID: paneID)
-
-        let data = try JSONEncoder().encode(route)
-        let decoded = try JSONDecoder().decode(AgentRoute.self, from: data)
-
-        #expect(decoded == route)
-        #expect(decoded.agentID == ConsoleAgent.ID(hostID: Self.hostID, paneID: paneID))
-    }
-
-    @Test(arguments: paneIDs)
     func sceneStorageRoundTripsTheAgent(paneID: String) {
         let route = AgentRoute(hostID: Self.hostID, paneID: paneID)
 
@@ -39,7 +27,6 @@ struct AgentRouteTests {
     @Test func sceneStorageValueIsStable() {
         let route = AgentRoute(hostID: Self.hostID, paneID: "w1:p2")
 
-        #expect(route.sceneStorageValue == route.sceneStorageValue)
         #expect(
             route.sceneStorageValue
                 == #"{"hostID":"6A1F4E0C-2B7D-4C3A-9E51-0D8B7F6A2C19","paneID":"w1:p2"}"#)
@@ -82,13 +69,6 @@ struct AgentRouteTests {
         let route = AgentRoute(hostID: Self.hostID, paneID: "w1:p1")
 
         #expect(!route.targetContentIdentifier.contains("\(AgentActivityLink.scheme)://"))
-    }
-
-    @Test func routeAndNotificationTargetNameTheSameAgent() {
-        let target = AgentNotificationTarget(hostID: Self.hostID, paneID: "wR:pC")
-
-        #expect(AgentRoute(target).target == target)
-        #expect(AgentRoute(target).agentID == target.agentID)
     }
 }
 

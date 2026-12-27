@@ -6,10 +6,12 @@ package final class UnsentTextStore {
     package struct Kept: Equatable, Codable {
         package var text: String
         package var selection: NSRange?
+        package var mentions: [ComposerMention]?
 
-        package init(text: String, selection: NSRange? = nil) {
+        package init(text: String, selection: NSRange? = nil, mentions: [ComposerMention]? = nil) {
             self.text = text
             self.selection = selection
+            self.mentions = mentions
         }
     }
 
@@ -34,6 +36,7 @@ package final class UnsentTextStore {
         let place: Place
         let text: String
         let selection: NSRange?
+        var mentions: [ComposerMention]? = nil
         let edited: Date
     }
 
@@ -116,7 +119,7 @@ package final class UnsentTextStore {
         let records = entries.map { key, entry in
             Record(
                 hostID: key.agent.hostID, paneID: key.agent.paneID, place: key.place, text: entry.kept.text,
-                selection: entry.kept.selection, edited: entry.edited)
+                selection: entry.kept.selection, mentions: entry.kept.mentions, edited: entry.edited)
         }
         let data: Data?
         if records.isEmpty {
@@ -254,7 +257,7 @@ package final class UnsentTextStore {
             }
             let agent = ConsoleAgent.ID(hostID: record.hostID, paneID: record.paneID)
             entries[Key(agent: agent, place: record.place)] = Entry(
-                kept: Kept(text: record.text, selection: record.selection), edited: record.edited)
+                kept: Kept(text: record.text, selection: record.selection, mentions: record.mentions), edited: record.edited)
         }
         if dropped { didChange() }
     }

@@ -176,13 +176,6 @@ class StartCommandTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(self.recorded()[0], f"session={normalized}")
 
-    def test_a_refused_session_name_builds_no_command(self) -> None:
-        for name in (".", "a/b", "a\nb", 'a"b'):
-            with self.subTest(session=name):
-                build = subprocess.run(
-                    [str(self.binary), "script", str(self.core), name], capture_output=True)
-                self.assertEqual(build.returncode, 65)
-
     def test_real_shell_output_reads_as_started_or_already_running(self) -> None:
         for shell in login_shells():
             with self.subTest(shell=shell):

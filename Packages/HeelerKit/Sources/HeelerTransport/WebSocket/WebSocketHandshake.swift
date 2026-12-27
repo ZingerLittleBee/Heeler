@@ -103,16 +103,6 @@ package struct WebSocketHandshake: Sendable {
     private static func isVisibleASCII(_ text: String) -> Bool {
         !text.isEmpty && text.utf8.allSatisfy { (0x21...0x7E).contains($0) }
     }
-
-    package init(
-        key: String,
-        subprotocol: String?,
-        request: Data
-    ) {
-        self.key = key
-        self.subprotocol = subprotocol
-        self.request = request
-    }
 }
 
 /// How an upgrade answer failed RFC 6455 or asked for something not offered.

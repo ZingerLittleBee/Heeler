@@ -8,6 +8,14 @@ import HeelerDomain
 /// git.
 struct ChangesView: View {
     let store: ChangesStore
+
+    var body: some View {
+        ChangesScreen(store: store)
+    }
+}
+
+private struct ChangesScreen: View {
+    let store: ChangesStore
     /// A pull shows the system's own indicator; the bar's is for the rest.
     @State private var isPulling = false
     @State private var segment: ChangesSegment = .changes
@@ -16,7 +24,6 @@ struct ChangesView: View {
     /// leave the screen rather than running on for a store nobody shows.
     @State private var retry: Task<Void, Never>?
     @Environment(\.changesScreenPresence) private var presence
-    @Environment(\.fileDiffTheme) private var fileDiffTheme
 
     var body: some View {
         content
@@ -38,7 +45,7 @@ struct ChangesView: View {
                     // covers it, as one screen.
                     .task { await store.followAgentStatus() }
                     .modifier(ChangesScreenAppearance(presence: presence))
-                    .wearsTheme(fileDiffTheme ?? .system)
+                    .wearsTheme(presence?.fileDiffTheme ?? .system)
             }
             .navigationDestination(item: commitRoute) { route in
                 CommitDetailView(store: route.store, changes: store)
@@ -91,7 +98,7 @@ struct ChangesView: View {
             if historyShown, case .loaded(let changes) = store.phase {
                 CommitHistoryList(
                     store: store, changes: changes, isPulling: $isPulling,
-                    openLatestCommit: { openLatestCommit(changes) })
+                    openLatestCommit: { store.history.openLatest(of: changes) })
                     .opacity(showsHistory ? 1 : 0)
                     .allowsHitTesting(showsHistory)
                     .accessibilityHidden(!showsHistory)
@@ -103,10 +110,6 @@ struct ChangesView: View {
         Binding(
             get: { store.history.opened.map(ChangesRoute.init) },
             set: { if $0 == nil { store.history.closeOpened() } })
-    }
-
-    private func openLatestCommit(_ changes: CheckoutChanges) {
-        store.history.openLatest(of: changes)
     }
 
     /// The system's Back from a diff closes it.
@@ -127,7 +130,7 @@ struct ChangesView: View {
                 Section {
                     ChangesHeader(
                         changes: changes, freshness: store.freshness,
-                        openLatestCommit: { openLatestCommit(changes) })
+                        openLatestCommit: { store.history.openLatest(of: changes) })
                 }
                 if changes.isClean {
                     Section {
@@ -452,16 +455,48 @@ struct ChangesRoute<Store: AnyObject>: Hashable {
 
 /// Told when a Changes screen, the list or a diff, comes or goes, so the
 /// screen that pushed them knows whether any is on show.
-struct ChangesScreenPresence {
-    let appeared: @MainActor () -> Void
-    let disappeared: @MainActor () -> Void
+@MainActor
+final class ChangesScreenPresence {
+    /// What an open file diff wears; Chat sets its own theme, other ways in
+    /// leave the system's.
+    let fileDiffTheme: ThemeColors?
+    fileprivate(set) var appeared: @MainActor () -> Void
+    fileprivate(set) var disappeared: @MainActor () -> Void
+
+    fileprivate init(
+        fileDiffTheme: ThemeColors?,
+        appeared: @escaping @MainActor () -> Void,
+        disappeared: @escaping @MainActor () -> Void
+    ) {
+        self.fileDiffTheme = fileDiffTheme
+        self.appeared = appeared
+        self.disappeared = disappeared
+    }
+}
+
+@MainActor
+final class ChangesScreenPresenceHolder {
+    private var held: ChangesScreenPresence?
+
+    func presence(
+        fileDiffTheme: ThemeColors?,
+        appeared: @escaping @MainActor () -> Void,
+        disappeared: @escaping @MainActor () -> Void
+    ) -> ChangesScreenPresence {
+        if let held, held.fileDiffTheme == fileDiffTheme {
+            held.appeared = appeared
+            held.disappeared = disappeared
+            return held
+        }
+        let made = ChangesScreenPresence(
+            fileDiffTheme: fileDiffTheme, appeared: appeared, disappeared: disappeared)
+        held = made
+        return made
+    }
 }
 
 extension EnvironmentValues {
     @Entry var changesScreenPresence: ChangesScreenPresence? = nil
-    /// What an open file diff wears; Chat sets its own theme, other ways in
-    /// leave the system's.
-    @Entry var fileDiffTheme: ThemeColors? = nil
 }
 
 struct ChangesScreenAppearance: ViewModifier {

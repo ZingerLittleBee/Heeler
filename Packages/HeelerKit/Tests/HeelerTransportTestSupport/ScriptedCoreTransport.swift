@@ -1,6 +1,5 @@
 import Foundation
 import Testing
-import os
 
 import HeelerCore
 import HeelerChatCore
@@ -55,7 +54,6 @@ package actor ScriptedCoreServices: HostServices {
     private let home: String?
     private let platform: HostPlatform
     private var failure: (any Error)?
-    private var gate: ScriptedTransportCallGate?
 
     private let listings: [String: RemoteDirectoryListing]
 
@@ -120,15 +118,9 @@ package actor ScriptedCoreServices: HostServices {
         self.roots = roots
     }
 
-    /// Holds each ask, after it is recorded, until `gate` opens.
-    package func hold(using gate: ScriptedTransportCallGate?) {
-        self.gate = gate
-    }
-
     package func checkouts(for directories: [String]) async throws -> [String: HostCheckout] {
         #expect(directories.count <= GitProbe.checkoutRootsPerCall)
         checkoutCalls.append(directories)
-        if let gate { await gate.waitUntilOpen() }
         if let failure { throw failure }
         // `runGitScript` refuses native Windows. Its own read is the core transport's.
         if platform == .nativeWindows {
@@ -180,15 +172,8 @@ package actor ScriptedCoreTransport: HerdrCoreTransport {
     }
 
     package nonisolated let routeID: UUID? = nil
-    private nonisolated let services: any HostServices
-    /// Each borrow of the Host's exec and SFTP services, from anything above.
-    private let borrows = OSAllocatedUnfairLock(initialState: 0)
-    package nonisolated var hostServicesBorrows: Int { borrows.withLock { $0 } }
-    package nonisolated var hostServices: any HostServices {
-        borrows.withLock { $0 += 1 }
-        return services
-    }
-    private nonisolated let helper: ScriptedHelperHost
+    package nonisolated let hostServices: any HostServices
+    private nonisolated let helper = ScriptedHelperHost()
     package nonisolated var hostHelperHost: any HostHelperHost { helper }
 
     private var coreID: String
@@ -207,8 +192,6 @@ package actor ScriptedCoreTransport: HerdrCoreTransport {
     package private(set) var isClosed = false
     /// The name of each document read.
     package private(set) var documentReads: [String] = []
-    /// No code path writes a document. A write also fails the test that made it.
-    package private(set) var documentWrites: [JSONValue] = []
     /// The exact params of every `terminal.run`, oldest first.
     package private(set) var runs: [JSONValue] = []
     /// How many of `runs` asked for a Template's long deadline.
@@ -270,13 +253,11 @@ package actor ScriptedCoreTransport: HerdrCoreTransport {
 
     package init(
         coreID: String = "c1", subscribeResults: [JSONValue],
-        services: any HostServices = ScriptedCoreServices(),
-        helper: ScriptedHelperHost = ScriptedHelperHost()
+        services: any HostServices = ScriptedCoreServices()
     ) {
         self.coreID = coreID
         self.subscribeResults = subscribeResults
-        self.services = services
-        self.helper = helper
+        hostServices = services
     }
 
     package var isConnected: Bool { !isClosed }
@@ -410,7 +391,7 @@ package actor ScriptedCoreTransport: HerdrCoreTransport {
     }
 
     package func checkouts(for directories: [String]) async throws -> [String: HostCheckout] {
-        try await services.checkouts(for: directories)
+        try await hostServices.checkouts(for: directories)
     }
 
     package func call(_ method: String, params: JSONValue, isMutation: Bool) async throws -> JSONValue {
@@ -442,7 +423,6 @@ package actor ScriptedCoreTransport: HerdrCoreTransport {
             if let documentGate { await documentGate.waitUntilOpen() }
             return answer
         case "doc.set":
-            documentWrites.append(params)
             Issue.record("A code path wrote a document: \(params)")
             throw TransportError.hostFeatureUnavailable(feature: method)
         case "templates.list":
@@ -764,8 +744,18 @@ package actor ScriptedCoreTransport: HerdrCoreTransport {
     }
 
     package func waitForSubscribe(count: Int) async {
-        while subscribeCount < count {
-            await withCheckedContinuation { subscribeWaiters.append($0) }
+        while subscribeCount < count, !Task.isCancelled {
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { subscribeWaiters.append($0) }
+            } onCancel: {
+                Task { await self.resumeSubscribeWaiters() }
+            }
         }
+    }
+
+    private func resumeSubscribeWaiters() {
+        let waiters = subscribeWaiters
+        subscribeWaiters = []
+        for waiter in waiters { waiter.resume() }
     }
 }

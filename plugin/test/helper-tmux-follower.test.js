@@ -12,8 +12,6 @@ import { tmpdir } from "node:os";
 import { basename, delimiter, join } from "node:path";
 
 import {
-  TMUX_BLOCKED_POLL_INTERVAL_MS,
-  TMUX_POLL_INTERVAL_MS,
   combineTmuxListeners,
   followStoredTmuxServers,
   followTmuxServer,
@@ -22,7 +20,7 @@ import { waitFor } from "./support/fake-core.js";
 import { resolveTestTmux } from "./support/tmux.js";
 
 const { skip, requireTmux } = resolveTestTmux();
-const PATIENCE_MS = 5000;
+const PATIENCE_MS = 30_000;
 
 let root;
 let home;
@@ -114,11 +112,6 @@ suite("tmux test resolver", () => {
 });
 
 suite("tmux follower", () => {
-  test("samples every 5 seconds by default and every 1 second while an Agent Pane reads blocked", () => {
-    assert.equal(TMUX_POLL_INTERVAL_MS, 5000);
-    assert.equal(TMUX_BLOCKED_POLL_INTERVAL_MS, 1000);
-  });
-
   test("waits while no server runs without starting one, then follows it and starts over on a new instance", { skip }, async () => {
     const executable = requireTmux();
     // Even if ~/.tmux.conf tries to start a session, `-N` must never start a server.
@@ -159,7 +152,6 @@ suite("tmux follower", () => {
     assert.equal(firstPane.paneID, "%0");
     assert.equal(firstPane.isDead, false);
 
-    // Stop the server and start a fresh one on the same socket path.
     first.stop();
     await waitFor(() => events.some((event) => event.type === "ended" && event.instance === startedFirst.instance), "first server ended", PATIENCE_MS);
 

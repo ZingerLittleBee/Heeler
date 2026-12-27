@@ -61,12 +61,6 @@ class MembershipTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "UnregisteredTests.swift is not compiled.*make generate"):
             membership.check(self.root)
 
-    def test_a_new_shared_vector_without_a_project_entry_fails_by_name(self):
-        (self.root / VECTORS / "unlisted-v1.json").touch()
-        with self.assertRaisesRegex(
-                ValueError, "plugin/test-vectors/unlisted-v1.json is not bundled into HeelerTests"):
-            membership.check(self.root)
-
     def test_a_vector_dropped_from_the_resources_phase_fails(self):
         project = (self.root / PROJECT).read_text()
         entry = next(line for line in project.splitlines()

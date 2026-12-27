@@ -19,61 +19,21 @@ package struct PiHostEvidence: Decodable {
         package let start: String
         package let environment: [String: String]
         package let files: [String]
-
-        package init(
-            pid: Int,
-            parent: Int,
-            name: String,
-            start: String,
-            environment: [String: String],
-            files: [String]
-        ) {
-            self.pid = pid
-            self.parent = parent
-            self.name = name
-            self.start = start
-            self.environment = environment
-            self.files = files
-        }
     }
 
     package struct Scene: Decodable {
         package let name: String
         package let processes: [Process]
-
-        package init(
-            name: String,
-            processes: [Process]
-        ) {
-            self.name = name
-            self.processes = processes
-        }
     }
 
     package struct Breadcrumb: Decodable {
         package let name: String
         package let text: String
-
-        package init(
-            name: String,
-            text: String
-        ) {
-            self.name = name
-            self.text = text
-        }
     }
 
     package struct Breadcrumbs: Decodable {
         package let terminal: String
         package let states: [Breadcrumb]
-
-        package init(
-            terminal: String,
-            states: [Breadcrumb]
-        ) {
-            self.terminal = terminal
-            self.states = states
-        }
     }
 
     package let scenes: [Scene]
@@ -85,23 +45,9 @@ package struct PiHostEvidence: Decodable {
         package struct Header: Decodable {
             package let id: String
             package let cwd: String
-
-            package init(
-                id: String,
-                cwd: String
-            ) {
-                self.id = id
-                self.cwd = cwd
-            }
         }
 
         package let header: Header
-
-        package init(
-            header: Header
-        ) {
-            self.header = header
-        }
     }
 
     package func sessionFile(id: String) -> String? {
@@ -147,17 +93,5 @@ package struct PiHostEvidence: Decodable {
         if let argv { fields["argv"] = .array(argv.map(JSONValue.string)) }
         fields["foreground"] = try data(ofType: "foreground") { $0["pid"] == .number(Double(pid)) }
         return try JSONDecoder().decode(HerdrCoreTerminalRecord.self, from: JSONEncoder().encode(JSONValue.object(fields)))
-    }
-
-    package init(
-        scenes: [Scene],
-        launchId: String?,
-        breadcrumbs: Breadcrumbs?,
-        sessionFiles: [String: SessionFile]
-    ) {
-        self.scenes = scenes
-        self.launchId = launchId
-        self.breadcrumbs = breadcrumbs
-        self.sessionFiles = sessionFiles
     }
 }

@@ -104,7 +104,7 @@ package final class HostAccountsStore {
     /// The Host's home folder, once asked for: directories show it as `~`.
     package private(set) var hostHome: String?
 
-    @ObservationIgnored private let onHost: HostOperation?
+    @ObservationIgnored private let onHost: HostOperation
     /// Serializes the Account file's read, edit and replace. Hosts that
     /// share a plugin config directory share the file, so the Console
     /// passes one gate for every Host, as for the registration file.
@@ -114,25 +114,13 @@ package final class HostAccountsStore {
     @ObservationIgnored package var didChange: (@MainActor () -> Void)?
 
     package init(
-        hostID: Host.ID, onHost: HostOperation?, fileGate: GitExecGate = GitExecGate(),
+        hostID: Host.ID, onHost: @escaping HostOperation, fileGate: GitExecGate = GitExecGate(),
         usage: @escaping @MainActor () -> AgentUsageStore? = { nil }
     ) {
         self.hostID = hostID
         self.onHost = onHost
         self.fileGate = fileGate
         self.usage = usage
-    }
-
-    package convenience init(
-        hostID: Host.ID, transports: any NotificationTransportProvider,
-        usage: @escaping @MainActor () -> AgentUsageStore? = { nil }
-    ) {
-        self.init(
-            hostID: hostID,
-            onHost: { operation in
-                try await transports.withNotificationTransport(for: hostID) { try await operation($0) }
-            },
-            usage: usage)
     }
 
     // MARK: Reading
@@ -322,10 +310,9 @@ package final class HostAccountsStore {
     /// A remote directory browser over this Host's connection, for Choose
     /// Another Directory…: it starts in the home folder and lists symbolic
     /// links to directories too, since a harness reads a directory by the
-    /// path it is given. nil without a connection.
-    package func directoryBrowser() -> RemoteDirectoryBrowser? {
-        guard onHost != nil else { return nil }
-        return RemoteDirectoryBrowser(
+    /// path it is given.
+    package func directoryBrowser() -> RemoteDirectoryBrowser {
+        RemoteDirectoryBrowser(
             resolveHome: { [weak self] in
                 guard let self else { throw CancellationError() }
                 let home = try await self.onHostValue { try await $0.hostHomeDirectory() }
@@ -376,7 +363,6 @@ package final class HostAccountsStore {
     private func onHostValue<Value: Sendable>(
         _ operation: @escaping @Sendable (any HostServices & HostNotificationFiles) async throws -> Value
     ) async throws -> Value {
-        guard let onHost else { throw TransportError.hostFeatureUnavailable(feature: String(localized: "Accounts")) }
         let result = OSAllocatedUnfairLock<Value?>(initialState: nil)
         try await onHost { transport in
             let value = try await operation(transport)
@@ -405,7 +391,6 @@ package final class HostAccountsStore {
         _ change: Change, checking: (directory: String, kind: SupportedAgentKind)? = nil,
         _ edit: @escaping @Sendable (inout UsageAccountFile, String?) throws -> Void
     ) async throws {
-        guard let onHost else { throw TransportError.hostFeatureUnavailable(feature: String(localized: "Accounts")) }
         guard pendingChanges.insert(change).inserted else { throw AgentAccountError.busy }
         defer { pendingChanges.remove(change) }
         let kind = Self.kind(of: change)

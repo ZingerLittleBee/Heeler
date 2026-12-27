@@ -96,32 +96,6 @@ package struct AgentUsageScope: Equatable {
             }
             return isRefreshingLimits
         }
-
-        package init(
-            id: Host.ID,
-            name: String,
-            report: AgentUsageReport,
-            refreshFailure: String?,
-            isRetryingRefresh: Bool,
-            isConnected: Bool,
-            readsOverHostHelper: Bool,
-            pluginVersion: PluginVersion?,
-            last30Days: AgentUsageReport.Summary,
-            isLoading: Bool,
-            isShowingCachedData: Bool
-        ) {
-            self.id = id
-            self.name = name
-            self.report = report
-            self.refreshFailure = refreshFailure
-            self.isRetryingRefresh = isRetryingRefresh
-            self.isConnected = isConnected
-            self.readsOverHostHelper = readsOverHostHelper
-            self.pluginVersion = pluginVersion
-            self.last30Days = last30Days
-            self.isLoading = isLoading
-            self.isShowingCachedData = isShowingCachedData
-        }
     }
 
     /// A Host the scope leaves out, and why.
@@ -132,30 +106,12 @@ package struct AgentUsageScope: Equatable {
 
         /// The short line the Host shows in place of its figures.
         package var reason: String { exclusion.reason }
-
-        package init(
-            id: Host.ID,
-            name: String,
-            exclusion: AgentUsageExclusion
-        ) {
-            self.id = id
-            self.name = name
-            self.exclusion = exclusion
-        }
     }
 
     package struct ProgramPart: Equatable, Identifiable, Sendable {
         package let program: String
         package let summary: AgentUsageReport.Summary
         package var id: String { program }
-
-        package init(
-            program: String,
-            summary: AgentUsageReport.Summary
-        ) {
-            self.program = program
-            self.summary = summary
-        }
     }
 
     package struct DirectoryUsage: Equatable, Identifiable, Sendable {
@@ -166,44 +122,6 @@ package struct AgentUsageScope: Equatable {
         package let parts: [ProgramPart]
         package let paths: [DirectoryUsage]
         package let summary: AgentUsageReport.Summary
-
-        package init(
-            hostID: Host.ID,
-            hostName: String,
-            path: String,
-            parts: [ProgramPart],
-            paths: [DirectoryUsage] = []
-        ) {
-            self.id = "\(hostID)\u{0}\(path)"
-            self.hostID = hostID
-            self.hostName = hostName
-            self.path = path
-            self.parts = parts
-            self.paths = paths
-            var accumulator = SummaryAccumulator()
-            for part in parts {
-                accumulator.add(part.summary)
-            }
-            self.summary = accumulator.summary
-        }
-
-        fileprivate init(
-            id: String,
-            hostID: Host.ID,
-            hostName: String,
-            path: String,
-            parts: [ProgramPart],
-            paths: [DirectoryUsage],
-            summary: AgentUsageReport.Summary
-        ) {
-            self.id = id
-            self.hostID = hostID
-            self.hostName = hostName
-            self.path = path
-            self.parts = parts
-            self.paths = paths
-            self.summary = summary
-        }
     }
 
     package struct ModelUsage: Equatable, Identifiable, Sendable {
@@ -300,16 +218,6 @@ package struct AgentUsageScope: Equatable {
         var hasPriced = false
         var unpricedTokens: Int64 = 0
         var isEmpty = true
-
-        mutating func add(_ part: AgentUsageReport.Part) {
-            isEmpty = false
-            total += part.totalTokens
-            if let estimated = part.estimatedCostUSD {
-                cost += estimated
-                hasPriced = true
-            }
-            unpricedTokens += part.unpricedTokens
-        }
 
         mutating func add(_ summary: AgentUsageReport.Summary) {
             isEmpty = false
@@ -622,18 +530,6 @@ package struct AgentUsageScope: Equatable {
                 }
             }
             .sorted { $0.chatName.localizedCaseInsensitiveCompare($1.chatName) == .orderedAscending }
-    }
-
-    package func displayName(for program: String) -> String {
-        if let found = programs.first(where: { $0.program == program }) {
-            return found.displayName
-        }
-        for host in included {
-            if let found = host.programs.first(where: { $0.program == program }) {
-                return found.displayName
-            }
-        }
-        return AgentUsageReport.Program.displayName(for: program)
     }
 
     package var timeZones: [String] {
@@ -961,16 +857,6 @@ package struct AgentUsageScope: Equatable {
         /// nil when its Token Usage could not be read; zero when it has
         /// none recorded yet.
         package let summary: AgentUsageReport.Summary?
-
-        package init(
-            id: String,
-            name: String,
-            summary: AgentUsageReport.Summary?
-        ) {
-            self.id = id
-            self.name = name
-            self.summary = summary
-        }
     }
 
     /// The readable Accounts that make up `program` for a range, in Account
@@ -1092,14 +978,6 @@ package struct AgentUsageScope: Equatable {
 
 extension AgentUsageReport.Tokens {
     package static let zero = Self(input: 0, cacheRead: 0, cacheWrite: 0, output: 0, reasoning: 0, total: 0)
-
-    package static func sum(_ tokens: [Self]) -> Self {
-        tokens.reduce(.zero) { sum, next in
-            Self(input: sum.input + next.input, cacheRead: sum.cacheRead + next.cacheRead,
-                cacheWrite: sum.cacheWrite + next.cacheWrite, output: sum.output + next.output,
-                reasoning: sum.reasoning + next.reasoning, total: sum.total + next.total)
-        }
-    }
 }
 
 package enum AgentUsagePeriod: Hashable, Sendable {
@@ -1140,14 +1018,6 @@ extension AgentUsageReport.Program.TokenUsage {
         case .day(let date):
             hasDailyBreakdowns ? daily?.first { $0.date == date }?.models ?? [] : nil
         }
-    }
-}
-
-extension AgentUsageReport.Part {
-    package var summary: AgentUsageReport.Summary {
-        .init(
-            tokens: .init(input: 0, cacheRead: 0, cacheWrite: 0, output: 0, reasoning: 0, total: totalTokens),
-            estimatedCostUSD: estimatedCostUSD, unpricedTokens: unpricedTokens)
     }
 }
 

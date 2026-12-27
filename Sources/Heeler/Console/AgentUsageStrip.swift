@@ -28,17 +28,16 @@ struct AgentUsageStrip: View {
         if hasContent || isReserved {
             HStack(spacing: 12) {
                 if let model {
-                    item(systemImage: "cpu", text: model, isProminent: false)
+                    item(systemImage: "cpu", text: model)
                 }
                 if let contextText {
-                    item(systemImage: "rectangle.stack", text: contextText, isProminent: false)
+                    item(systemImage: "rectangle.stack", text: contextText)
                 }
                 if let costText {
-                    item(
-                        systemImage: "dollarsign.circle", text: costText, isProminent: false)
+                    item(systemImage: "dollarsign.circle", text: costText)
                 }
                 if let rateText {
-                    item(systemImage: "speedometer", text: rateText, isProminent: false)
+                    item(systemImage: "speedometer", text: rateText)
                 }
                 Spacer(minLength: 0)
             }
@@ -76,14 +75,14 @@ struct AgentUsageStrip: View {
 
     /// The glyph names the figure; the value carries the weight, because it is
     /// what the user is reading the strip for.
-    private func item(systemImage: String, text: String, isProminent: Bool) -> some View {
+    private func item(systemImage: String, text: String) -> some View {
         HStack(spacing: 4) {
             Image(systemName: systemImage)
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(palette.foreground.opacity(0.45))
             Text(text)
-                .font(.system(size: 11, weight: isProminent ? .semibold : .medium))
-                .foregroundStyle(palette.foreground.opacity(isProminent ? 1 : 0.7))
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(palette.foreground.opacity(0.7))
                 .monospacedDigit()
                 .lineLimit(1)
         }

@@ -1,7 +1,6 @@
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 /// The expected text is what Claude Code 2.1.319's input box showed for
 /// the paste, with each `[Image #N]` back as its path: most shapes were

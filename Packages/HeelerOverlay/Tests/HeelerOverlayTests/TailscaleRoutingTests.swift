@@ -209,39 +209,33 @@ private final class RoutingTailscaleNative: TailscaleNative, @unchecked Sendable
 
     /// Whether each of the next status reads succeeds; later ones do.
     var plannedReads: [Bool] {
-        get { locked { planned } }
-        set { locked { planned = newValue } }
+        get { lock.withLock { planned } }
+        set { lock.withLock { planned = newValue } }
     }
 
     /// Statuses the next reads report instead of the fixed one.
     var plannedStatuses: [TailscaleStatus] {
-        get { locked { statuses } }
-        set { locked { statuses = newValue } }
+        get { lock.withLock { statuses } }
+        set { lock.withLock { statuses = newValue } }
     }
 
-    var dialed: [String] { locked { addresses } }
+    var dialed: [String] { lock.withLock { addresses } }
 
     func createAndStart(_ configuration: TailscaleConfiguration) -> Result<Int32, OverlayError> { .success(1) }
     func close(_ handle: Int32) {}
-    func status(_ handle: Int32) -> TailscaleStatus? {
-        locked {
+    func status(_ handle: Int32, includePeers: Bool) -> TailscaleStatus? {
+        lock.withLock {
             guard planned.isEmpty || planned.removeFirst() else { return nil }
             return statuses.isEmpty ? fixedStatus : statuses.removeFirst()
         }
     }
 
-    func dial(_ handle: Int32, address: String) -> Result<Int32, OverlayError> {
-        locked { addresses.append(address) }
+    func dial(_ handle: Int32, address: String, timeoutMilliseconds: UInt32) -> Result<Int32, OverlayError> {
+        lock.withLock { addresses.append(address) }
         return .failure(.dialFailed("native"))
     }
 
     func logout(_ configuration: TailscaleConfiguration, timeoutMilliseconds: Int32) -> Result<Void, OverlayError> {
         .success(())
-    }
-
-    private func locked<T>(_ body: () -> T) -> T {
-        lock.lock()
-        defer { lock.unlock() }
-        return body()
     }
 }

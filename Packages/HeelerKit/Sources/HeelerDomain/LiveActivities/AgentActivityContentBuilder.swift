@@ -69,11 +69,10 @@ package enum AgentActivityContentBuilder {
 
     /// Seals `desire` under the Host's Notification Key. Degrades in contract
     /// order when `ct` exceeds the budget: drop titles and names, then
-    /// configured rows, then empty `agents`. Tests can pin the nonce.
+    /// configured rows, then empty `agents`.
     package static func content(
         for desire: AgentActivityDesire,
-        key: Data,
-        nonce: Data? = nil
+        key: Data
     ) -> AgentActivityAttributes.ContentState? {
         var candidates = [desire]
         var withoutTitles = desire
@@ -98,8 +97,7 @@ package enum AgentActivityContentBuilder {
         for candidate in candidates {
             guard let sealed = try? AgentActivityEnvelope.seal(
                 AgentActivityDetails(hostName: candidate.hostName, agents: candidate.agents),
-                using: key,
-                nonce: nonce),
+                using: key),
                 let envelope = try? JSONDecoder().decode(
                     AgentActivityAttributes.ContentState.Envelope.self, from: sealed)
             else { continue }
@@ -109,21 +107,6 @@ package enum AgentActivityContentBuilder {
             }
         }
         return nil
-    }
-
-    /// Convenience: desire + seal, or nil when there is nothing to show.
-    package static func make(
-        agents: [ConsoleAgent],
-        hostName: String,
-        key: Data,
-        nonce: Data? = nil,
-        pinnedPaneIDs: [String] = [],
-        layout: AgentRowLayout? = nil
-    ) -> AgentActivityAttributes.ContentState? {
-        guard let desire = desire(
-            from: agents, hostName: hostName, pinnedPaneIDs: pinnedPaneIDs, layout: layout)
-        else { return nil }
-        return content(for: desire, key: key, nonce: nonce)
     }
 
     private static func isEligible(_ status: AgentStatus) -> Bool {

@@ -34,28 +34,6 @@ package struct ChatFollowRecord: Codable, Equatable, Sendable {
     package func isExpired(at now: Date) -> Bool {
         now.timeIntervalSince(recordedAt) >= Self.lifetime || now < recordedAt
     }
-
-    package init(
-        kind: Kind,
-        hostID: Host.ID,
-        paneID: String,
-        terminalID: String,
-        program: ChatProgram,
-        reported: String?,
-        follows: String,
-        processGroupID: Int,
-        recordedAt: Date
-    ) {
-        self.kind = kind
-        self.hostID = hostID
-        self.paneID = paneID
-        self.terminalID = terminalID
-        self.program = program
-        self.reported = reported
-        self.follows = follows
-        self.processGroupID = processGroupID
-        self.recordedAt = recordedAt
-    }
 }
 
 @MainActor
@@ -64,15 +42,13 @@ package final class ChatFollowRecordStore {
     package static let maxEntries = 64
 
     private nonisolated(unsafe) let defaults: UserDefaults?
-    package let now: () -> Date
     private var isLoaded = false
     private var pendingRetainedHosts: Set<Host.ID>?
     private var records: [ConsoleAgent.ID: ChatFollowRecord] = [:]
     private var unlisted: Set<ConsoleAgent.ID> = []
 
-    package init(defaults: UserDefaults? = nil, now: @escaping () -> Date = { Date() }) {
+    package init(defaults: UserDefaults? = nil) {
         self.defaults = defaults
-        self.now = now
     }
 
     private func ensureLoaded() {
@@ -82,7 +58,7 @@ package final class ChatFollowRecordStore {
         if let defaults, let data = defaults.data(forKey: Self.defaultsKey),
             let decoded = try? JSONDecoder().decode([ChatFollowRecord].self, from: data)
         {
-            let current = now()
+            let current = Date()
             for record in decoded where !record.isExpired(at: current) {
                 if let kept = records[record.agentID], kept.recordedAt >= record.recordedAt { continue }
                 records[record.agentID] = record
@@ -116,13 +92,13 @@ package final class ChatFollowRecordStore {
 
     package func record(for id: ConsoleAgent.ID) -> ChatFollowRecord? {
         ensureLoaded()
-        guard let record = records[id], !record.isExpired(at: now()) else { return nil }
+        guard let record = records[id], !record.isExpired(at: Date()) else { return nil }
         return record
     }
 
     package func records(on hostID: Host.ID) -> [ChatFollowRecord] {
         ensureLoaded()
-        let current = now()
+        let current = Date()
         return records.values.filter { $0.hostID == hostID && !$0.isExpired(at: current) }
     }
 
@@ -167,7 +143,7 @@ package final class ChatFollowRecordStore {
 
     package func retain(on hostID: Host.ID, agents: [String: Agent]) {
         ensureLoaded()
-        let current = now()
+        let current = Date()
         var changed = false
         for (id, record) in records where id.hostID == hostID {
             let keeps: Bool

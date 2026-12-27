@@ -98,12 +98,10 @@ package final class AgentRowLayoutStore {
     }
 
     package func resolvedLayout(
-        for hostID: Host.ID, pluginSnapshot: AgentRowLayoutSnapshot?, followsPlugin: Bool = true,
-        withoutPlugin: AgentRowLayout = .hostWithoutPluginDefault
+        for hostID: Host.ID, pluginSnapshot: AgentRowLayoutSnapshot?, followsPlugin: Bool = true
     ) -> AgentRowLayout {
         AgentRowLayoutResolver.resolve(
-            hostLayout: hostLayouts[hostID], pluginSnapshot: pluginSnapshot, followsPlugin: followsPlugin,
-            withoutPlugin: withoutPlugin)
+            hostLayout: hostLayouts[hostID], pluginSnapshot: pluginSnapshot, followsPlugin: followsPlugin)
     }
 
     private func persist(hostLayouts: [Host.ID: AgentRowLayout]) throws {

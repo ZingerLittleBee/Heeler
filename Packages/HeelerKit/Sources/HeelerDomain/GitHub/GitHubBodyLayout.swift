@@ -33,18 +33,6 @@ package enum GitHubBody {
             case .video: return String(localized: "Video")
             }
         }
-
-        package init(
-            id: Int,
-            media: GitHubMedia,
-            alt: String,
-            link: URL?
-        ) {
-            self.id = id
-            self.media = media
-            self.alt = alt
-            self.link = link
-        }
     }
 
     /// Pictures and videos on lines of their own: side by side while they
@@ -53,16 +41,6 @@ package enum GitHubBody {
         package let items: [Item]
         package let listDepth: Int
         package let quoteDepth: Int
-
-        package init(
-            items: [Item],
-            listDepth: Int,
-            quoteDepth: Int
-        ) {
-            self.items = items
-            self.listDepth = listDepth
-            self.quoteDepth = quoteDepth
-        }
     }
 
     /// A table some of whose cells hold pictures or videos.
@@ -85,18 +63,6 @@ package enum GitHubBody {
         package let rows: [[Cell]]
         package let listDepth: Int
         package let quoteDepth: Int
-
-        package init(
-            columns: [ChatMarkdownBlock.Table.Alignment],
-            rows: [[Cell]],
-            listDepth: Int,
-            quoteDepth: Int
-        ) {
-            self.columns = columns
-            self.rows = rows
-            self.listDepth = listDepth
-            self.quoteDepth = quoteDepth
-        }
     }
 
     package enum Element: Sendable, Equatable {
@@ -110,14 +76,6 @@ package enum GitHubBody {
         /// The pictures and videos text links to, by the path its link
         /// carries (`ChatImageLink.PathAttribute`).
         package let linkedItems: [String: Item]
-
-        package init(
-            elements: [Element],
-            linkedItems: [String: Item]
-        ) {
-            self.elements = elements
-            self.linkedItems = linkedItems
-        }
     }
 
     package static func layout(markdown: String, media: [GitHubMedia]) -> Layout {
@@ -242,18 +200,6 @@ extension GitHubBody {
         package let original: String
         package let alt: String
         package let keys: [String]
-
-        package init(
-            kind: Kind,
-            original: String,
-            alt: String,
-            keys: [String]
-        ) {
-            self.kind = kind
-            self.original = original
-            self.alt = alt
-            self.keys = keys
-        }
     }
 
     /// Placeholders: a private-use character pair around the reference's
@@ -696,19 +642,8 @@ extension GitHubBody {
         }
 
         private static func lines(of content: AttributedString) -> [AttributedString] {
-            var lines: [AttributedString] = []
-            var start = content.startIndex
-            var index = content.startIndex
-            while index < content.endIndex {
-                let next = content.characters.index(after: index)
-                if content.characters[index] == "\n" {
-                    lines.append(AttributedString(content[start..<index]))
-                    start = next
-                }
-                index = next
-            }
-            lines.append(AttributedString(content[start..<content.endIndex]))
-            return lines
+            content.characters.split(separator: "\n", omittingEmptySubsequences: false)
+                .map { AttributedString(content[$0.startIndex..<$0.endIndex]) }
         }
 
         private static func trimmingBlankLines(_ lines: [AttributedString]) -> [AttributedString] {

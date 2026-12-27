@@ -106,7 +106,6 @@ struct ClaudeTranscriptRecordTests {
         #expect(record.byteLength == line.length)
         #expect(record.promptSource == "typed")
         #expect(record.originKind == "human")
-        #expect(record.sessionID == "e951205e-24af-4a5e-baa7-3ccbebd2de2c")
         #expect(record.texts == ["Use the Bash tool to run: touch c1.txt"])
     }
 

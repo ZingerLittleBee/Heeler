@@ -259,8 +259,6 @@ package final class VolcengineStreamRecognizer: VoiceStreamRecognizer {
         self.connect = connect
     }
 
-    /// Recording starts once the service has accepted the request, about
-    /// 150 ms after the tap.
     package func start(onText: @escaping @MainActor (VoiceHeard) -> Void) async throws -> VoiceAudioSink {
         let socket = try await VolcengineConnection.open(
             .stream, endpoint: endpoint, apiKey: apiKey, keywords: keywords, connect: connect)

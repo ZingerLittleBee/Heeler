@@ -302,34 +302,11 @@ extension HostRouteDraft {
 }
 
 extension HostDraft {
-    /// Which address a peer chosen from the primary route's Overlay Network
-    /// fills.
-    var overlayPeerTarget: OverlayPeerTarget {
-        primaryRoute.overlayPeerTarget
-    }
-
-    /// The address a peer chosen for the primary route fills.
-    var overlayPeerAddress: String {
-        primaryRoute.overlayPeerAddress
-    }
-
-    /// Fills the first hop's address of the route `routeID` (the primary
-    /// route by default) from `candidate`, and a blank Host name with the
-    /// peer's name when the peer is the Host itself.
     mutating func applyOverlayPeer(
         _ candidate: OverlayPeerCandidate, style: OverlayPeerCandidate.AddressStyle = .ipAddress,
-        toRoute routeID: HostRouteDraft.ID? = nil
+        toRoute routeID: HostRouteDraft.ID
     ) {
-        if routeID == nil, routes.isEmpty {
-            routes = [HostRouteDraft()]
-        }
-        let index =
-            if let routeID {
-                routes.firstIndex { $0.id == routeID }
-            } else {
-                routes.indices.first
-            }
-        guard let index else { return }
+        guard let index = routes.firstIndex(where: { $0.id == routeID }) else { return }
         let target = routes[index].overlayPeerTarget
         routes[index].applyOverlayPeer(candidate, style: style)
         if target == .host, candidate.address(style) != nil,
@@ -342,12 +319,11 @@ extension HostDraft {
     /// A new Host on `networkID` reaching `candidate`, as Settings' Add
     /// Host… on a peer prefills it.
     init(
-        overlayPeer candidate: OverlayPeerCandidate, networkID: UUID,
-        style: OverlayPeerCandidate.AddressStyle = .ipAddress
+        overlayPeer candidate: OverlayPeerCandidate, networkID: UUID
     ) {
         self.init()
-        overlayNetworkID = networkID
-        applyOverlayPeer(candidate, style: style)
+        primaryRoute.overlayNetworkID = networkID
+        applyOverlayPeer(candidate, toRoute: primaryRoute.id)
     }
 }
 
@@ -387,7 +363,7 @@ final class OverlayPeerPickerModel {
         case cancelled
     }
 
-    typealias Loader = @MainActor (_ startIfNeeded: Bool) async throws -> [OverlayPeer]
+    typealias Loader = @MainActor () async throws -> [OverlayPeer]
 
     private(set) var phase = Phase.loading
     @ObservationIgnored private let loader: Loader
@@ -424,7 +400,7 @@ final class OverlayPeerPickerModel {
 
     private func performLoad() async {
         do {
-            let peers = try await loader(true)
+            let peers = try await loader()
             guard !Task.isCancelled else { return }
             phase = .loaded(OverlayPeerList.candidates(from: peers))
         } catch let error as TransportError {
@@ -449,10 +425,10 @@ extension OverlayPeerPickerModel {
     /// The live loader: the store's runtime starts the node and reports its
     /// peers, then the store refreshes so Settings shows the same status.
     convenience init(store: OverlayNetworkStore, networkID: OverlayNetwork.ID) {
-        self.init { [store] startIfNeeded in
+        self.init { [store] in
             do {
                 let peers = try await store.runtime.peers(
-                    networkID: networkID, startIfNeeded: startIfNeeded)
+                    networkID: networkID)
                 await store.refreshStatus(networkID)
                 return peers
             } catch {

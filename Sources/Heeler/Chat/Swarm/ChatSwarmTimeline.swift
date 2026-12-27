@@ -8,10 +8,6 @@ struct ChatSwarmListStyle: Equatable {
     var theme: ThemeColors
     var textSize: DynamicTypeSize
     var font: ChatFontOption
-    var contentInsets = UIEdgeInsets.zero
-    var textInset = ChatSwarmMetrics.layerEdge * 2
-    var maximumWidth = ChatSwarmMetrics.listMaximumWidth
-    var indicatorInset = ChatSwarmMetrics.sideReach
 }
 
 struct ChatSwarmListPins {
@@ -56,7 +52,6 @@ struct ChatSwarmListView<ItemID: Hashable & Sendable, Payload: Sendable, RowCont
     let chrome: ChatSwarmListChrome
     let jumpRequest: Int
     let hooks: ChatSwarmListHooks<ItemID, Payload>
-    let accessibilityIdentifier: String
     @ViewBuilder let rowContent: @MainActor (ChatSwarmListItem<ItemID, Payload>) -> RowContent
 
     func makeCoordinator() -> Coordinator {
@@ -69,7 +64,6 @@ struct ChatSwarmListView<ItemID: Hashable & Sendable, Payload: Sendable, RowCont
             heights: heights,
             chrome: chrome,
             hooks: hooks,
-            accessibilityIdentifier: accessibilityIdentifier,
             rowContent: rowContent)
         controller.pinsFooters = pinsFooters
         controller.update(list, style: style)
@@ -144,7 +138,6 @@ final class ChatSwarmListController<ItemID: Hashable & Sendable, Payload: Sendab
     }
 
     private let chrome: ChatSwarmListChrome
-    private let listAccessibilityIdentifier: String
     private let layout: ChatSwarmCollectionLayout<ItemID, Payload>
     private let headerBar = ChatSwarmListBar()
     private let footerBar = ChatSwarmListBar()
@@ -167,12 +160,9 @@ final class ChatSwarmListController<ItemID: Hashable & Sendable, Payload: Sendab
     private var isReporting = false
     private var bandedCells: [ChatSwarmHostingCell<ItemID>] = []
 
-    var isFollowing: Bool { latch.isFollowing }
-    var timeline: UICollectionView { collectionView }
-
     var naturalHeight: CGFloat {
         guard let list, !list.items.isEmpty else { return 0 }
-        return (layout.geometry.totalHeight + style.contentInsets.top + style.contentInsets.bottom).rounded(.up)
+        return layout.geometry.totalHeight.rounded(.up)
     }
 
     init(
@@ -180,13 +170,11 @@ final class ChatSwarmListController<ItemID: Hashable & Sendable, Payload: Sendab
         heights: ChatSwarmHeightStore<ItemID>,
         chrome: ChatSwarmListChrome,
         hooks: ChatSwarmListHooks<ItemID, Payload>,
-        accessibilityIdentifier: String,
         rowContent: @escaping @MainActor (Item) -> RowContent
     ) {
         self.style = style
         self.chrome = chrome
         self.hooks = hooks
-        self.listAccessibilityIdentifier = accessibilityIdentifier
         self.rowContent = rowContent
         self.layout = ChatSwarmCollectionLayout(heights: heights)
         super.init(nibName: nil, bundle: nil)
@@ -200,12 +188,13 @@ final class ChatSwarmListController<ItemID: Hashable & Sendable, Payload: Sendab
     override func loadView() {
         collectionView.backgroundColor = .clear
         collectionView.contentInsetAdjustmentBehavior = .never
+        collectionView.verticalScrollIndicatorInsets.right = ChatSwarmMetrics.sideReach
         collectionView.alwaysBounceVertical = false
         collectionView.allowsSelection = false
         collectionView.keyboardDismissMode = .none
         collectionView.scrollsToTop = false
         collectionView.selfSizingInvalidation = .enabledIncludingConstraints
-        collectionView.accessibilityIdentifier = listAccessibilityIdentifier
+        collectionView.accessibilityIdentifier = "chat.swarm.messages.list"
         collectionView.delegate = self
         collectionView.willResize = { [weak self] in self?.willResize() }
         collectionView.didLayout = { [weak self] resized in self?.didLayout(resized: resized) }
@@ -223,8 +212,6 @@ final class ChatSwarmListController<ItemID: Hashable & Sendable, Payload: Sendab
         }
         layout.isFollowing = { [weak self] in self?.latch.isFollowing ?? true }
         layout.isPastEnd = { [weak self] in self?.isHeldPastEnd ?? false }
-        layout.textInset = style.textInset
-        layout.maximumWidth = style.maximumWidth
 
         let registration = UICollectionView.CellRegistration<ChatSwarmHostingCell<ItemID>, ItemID> {
             [weak self] cell, _, id in
@@ -282,7 +269,7 @@ final class ChatSwarmListController<ItemID: Hashable & Sendable, Payload: Sendab
         layoutRows()
         let end = endOffset
         if end - collectionView.contentOffset.y > 2 * collectionView.bounds.height {
-            setOffset(max(startOffset, end - collectionView.bounds.height))
+            setOffset(max(0, end - collectionView.bounds.height))
             layoutRows()
         }
         animateToEnd(reachesFar: true)
@@ -296,7 +283,7 @@ final class ChatSwarmListController<ItemID: Hashable & Sendable, Payload: Sendab
             content
                 .modifier(ChatFontDesign())
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: style.maximumWidth)
+                .frame(maxWidth: ChatSwarmMetrics.listMaximumWidth)
                 .frame(maxWidth: .infinity)
                 .environment(\.themeColors, style.theme)
                 .id(id)
@@ -314,17 +301,6 @@ final class ChatSwarmListController<ItemID: Hashable & Sendable, Payload: Sendab
         }
         if !traitOverrides.contains(ChatFontTrait.self) || traitOverrides.chatFont != style.font {
             traitOverrides.chatFont = style.font
-        }
-        if collectionView.contentInset != style.contentInsets {
-            collectionView.contentInset = style.contentInsets
-        }
-        if collectionView.verticalScrollIndicatorInsets.right != style.indicatorInset {
-            collectionView.verticalScrollIndicatorInsets.right = style.indicatorInset
-        }
-        if layout.textInset != style.textInset || layout.maximumWidth != style.maximumWidth {
-            layout.textInset = style.textInset
-            layout.maximumWidth = style.maximumWidth
-            layout.invalidateLayout()
         }
     }
 
@@ -391,7 +367,7 @@ final class ChatSwarmListController<ItemID: Hashable & Sendable, Payload: Sendab
         let disclosure = list.disclosure?.nonce == previous.disclosure?.nonce ? nil : list.disclosure
 
         if let disclosure, let index = previous.index[disclosure.id], list.index[disclosure.id] != nil {
-            let distance = layout.geometry.minY(at: index) - visibleTop
+            let distance = layout.geometry.minY(at: index) - collectionView.contentOffset.y
             isJumping = false
             latch.disclosureSettled(isAtEnd: false)
             place = Place(
@@ -460,13 +436,9 @@ final class ChatSwarmListController<ItemID: Hashable & Sendable, Payload: Sendab
         }
     }
 
-    private var startOffset: CGFloat { -style.contentInsets.top }
-
     private var endOffset: CGFloat {
-        max(startOffset, layout.geometry.totalHeight + style.contentInsets.bottom - collectionView.bounds.height)
+        max(0, layout.geometry.totalHeight - collectionView.bounds.height)
     }
-
-    private var visibleTop: CGFloat { collectionView.contentOffset.y + style.contentInsets.top }
 
     private var isAtEnd: Bool {
         ChatFollowLatch.isAtEnd(offset: collectionView.contentOffset.y, maxOffset: endOffset)
@@ -490,11 +462,11 @@ final class ChatSwarmListController<ItemID: Hashable & Sendable, Payload: Sendab
             return
         }
         guard let place, let id = place.id, let index = list.index[id] else {
-            if !latch.isUserScrolling { setOffset(min(max(collectionView.contentOffset.y, startOffset), endOffset)) }
+            if !latch.isUserScrolling { setOffset(min(max(collectionView.contentOffset.y, 0), endOffset)) }
             return
         }
-        let target = layout.geometry.minY(at: index) - place.distance - style.contentInsets.top
-        setOffset(min(max(target, startOffset), endOffset))
+        let target = layout.geometry.minY(at: index) - place.distance
+        setOffset(min(max(target, 0), endOffset))
     }
 
     private func layoutRows() {
@@ -525,7 +497,7 @@ final class ChatSwarmListController<ItemID: Hashable & Sendable, Payload: Sendab
 
     private func capturePlace(in list: List) -> Place? {
         guard let shown = self.list, collectionView.bounds.height > 0 else { return nil }
-        let top = visibleTop
+        let top = collectionView.contentOffset.y
         let bottom = collectionView.contentOffset.y + collectionView.bounds.height
         let geometry = layout.geometry
         guard let reading = geometry.readingAnchor(visibleTop: top, visibleBottom: bottom) else { return nil }
@@ -554,7 +526,7 @@ final class ChatSwarmListController<ItemID: Hashable & Sendable, Payload: Sendab
     }
 
     private var isHeldPastStart: Bool {
-        latch.isUserScrolling && collectionView.contentOffset.y < startOffset - 0.5
+        latch.isUserScrolling && collectionView.contentOffset.y < -0.5
     }
 
     private func holdsUpdate(isSameGeneration: Bool) -> Bool {
@@ -641,7 +613,7 @@ final class ChatSwarmListController<ItemID: Hashable & Sendable, Payload: Sendab
         }
         let geometry = layout.geometry
         let width = collectionView.bounds.width
-        let top = visibleTop
+        let top = collectionView.contentOffset.y
         let bottom = collectionView.contentOffset.y + collectionView.bounds.height
         var bands: [Int: ClosedRange<CGFloat>] = [:]
         var showsHeader = false
@@ -715,7 +687,7 @@ final class ChatSwarmListController<ItemID: Hashable & Sendable, Payload: Sendab
             version: list.version,
             height: naturalHeight,
             isAtEnd: latch.isFollowing || isAtEnd,
-            isScrolled: collectionView.contentOffset.y - startOffset > 1,
+            isScrolled: collectionView.contentOffset.y > 1,
             hasMoreBelow: distance > 1,
             pinsHeader: !headerBar.isHidden,
             footerHeight: footerBar.isHidden ? 0 : footerBar.fittedHeight)
@@ -997,8 +969,6 @@ final class ChatSwarmCollectionLayout<ItemID: Hashable & Sendable, Payload: Send
     var isFollowing: () -> Bool = { true }
     var isPastEnd: () -> Bool = { false }
     var updateAnchor: (id: ItemID, distance: CGFloat)?
-    var textInset: CGFloat = 0
-    var maximumWidth: CGFloat = .greatestFiniteMagnitude
 
     private(set) var geometry = ChatTimelineGeometry()
     private let store: ChatSwarmHeightStore<ItemID>
@@ -1028,7 +998,7 @@ final class ChatSwarmCollectionLayout<ItemID: Hashable & Sendable, Payload: Send
         let width = max(0, collectionView.bounds.width)
         let traits = collectionView.traitCollection
         let category = "\(traits.preferredContentSizeCategory.rawValue)|\(traits.chatFont.rawValue)"
-        let textWidth = max(0, min(width, maximumWidth) - textInset)
+        let textWidth = max(0, min(width, ChatSwarmMetrics.listMaximumWidth) - ChatSwarmMetrics.layerEdge * 2)
         if width != self.width || category != self.category || textWidth != self.textWidth {
             self.width = width
             self.category = category
@@ -1046,7 +1016,6 @@ final class ChatSwarmCollectionLayout<ItemID: Hashable & Sendable, Payload: Send
             shown = nil
         }
         updateRows(count: collectionView.numberOfSections > 0 ? collectionView.numberOfItems(inSection: 0) : 0)
-        geometry.visibleHeight = 0
     }
 
     private func updateRows(count: Int) {

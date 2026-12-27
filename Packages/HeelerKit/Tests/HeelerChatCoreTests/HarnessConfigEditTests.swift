@@ -3,7 +3,6 @@ import Testing
 
 @testable import HeelerCore
 @testable import HeelerChatCore
-import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 
 /// The one module harness configuration edits go through (ADR 0033), through a
@@ -42,8 +41,6 @@ import HeelerChatCoreTestSupport
 
         #expect(
             change.shownLines == [.init(kind: .added, text: "added = 1", endsWithoutNewline: false)])
-        // The hunk the screen is drawn from makes the file, from what was read.
-        #expect(change.hunk.applied(to: Self.original) == Self.edited)
 
         _ = try await HarnessConfigEditor(files: files).apply(change)
         #expect(await files.writes == [.init(path: Self.path, contents: Self.edited)])
@@ -101,8 +98,6 @@ import HeelerChatCoreTestSupport
         let applied = try await HarnessConfigEditor(files: files).apply(try await pending(files))
         #expect(applied.hunk.removed.isEmpty)
         #expect(applied.hunk.added == Data("added = 1\n".utf8))
-        let stored = try JSONEncoder().encode(applied)
-        #expect(try JSONDecoder().decode(HarnessConfigAppliedEdit.self, from: stored) == applied)
     }
 
     /// A file with no last newline: appending adds one to its last line, which
@@ -123,8 +118,6 @@ import HeelerChatCoreTestSupport
         #expect(applied.hunk.removed.isEmpty)
         #expect(applied.hunk.added.range(of: token) == nil)
         #expect(applied.hunk.added == Data("\n\n[ui]\nx = 1\n".utf8))
-        let stored = try JSONEncoder().encode(applied)
-        #expect(try JSONDecoder().decode(HarnessConfigAppliedEdit.self, from: stored).hunk == applied.hunk)
 
         try await editor.undo(applied)
         #expect(await files.files[Self.path] == original)

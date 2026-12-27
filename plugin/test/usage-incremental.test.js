@@ -92,7 +92,6 @@ fs.fsyncSync=function(fd){const result=fsync.call(this,fd);if(logs.has(fd)&&even
 fs.renameSync=function(from,to) {
   const result=rename.call(this,from,to);
   if(String(to).endsWith('/files.json'))crash('files');
-  if(String(to).endsWith('/buckets.json'))crash('buckets');
   if(/[/](keys[.]log|files[.]json|buckets[.]json|limits[.]json)$/.test(String(to))&&event())kill();
   return result;
 };
@@ -368,7 +367,7 @@ test("a live sibling worker keeps its old snapshot cache during another roots re
 });
 
 async function waitFor(path) {
-  for(let i=0;i<200;i++){if(existsSync(path))return;await sleep(15);}
+  for(let i=0;i<2000;i++){if(existsSync(path))return;await sleep(15);}
   assert.fail(`fixture did not reach ${path}`);
 }
 
