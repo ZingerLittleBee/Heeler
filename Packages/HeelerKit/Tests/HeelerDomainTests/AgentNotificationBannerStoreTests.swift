@@ -32,6 +32,7 @@ struct AgentNotificationBannerStoreTests {
         var triggers: [UUID: NotificationTriggerPreferences] = [:]
         var soundCount = 0
         var isSoundEnabled = true
+        var isBannerEnabled = true
     }
 
     private let world = World()
@@ -47,7 +48,8 @@ struct AgentNotificationBannerStoreTests {
             presentedAgent: { world.presentedAgent },
             triggers: { world.triggers[$0] },
             playSound: { world.soundCount += 1 },
-            isSoundEnabled: { world.isSoundEnabled })
+            isSoundEnabled: { world.isSoundEnabled },
+            isBannerEnabled: { world.isBannerEnabled })
     }
 
     private func agent(
@@ -114,6 +116,37 @@ struct AgentNotificationBannerStoreTests {
             store.banner != nil
         }
         #expect(world.soundCount == 0)
+    }
+
+    @Test func noBannerOrSoundWhenBannersAreOff() async throws {
+        world.triggers[hostID] = NotificationTriggerPreferences()
+        world.isBannerEnabled = false
+        let store = makeStore()
+        store.agentsDidChange([agent("wV:p1", .working)])
+
+        store.agentsDidChange([agent("wV:p1", .blocked)])
+
+        try await waitPastHold()
+        #expect(store.banner == nil)
+        #expect(world.soundCount == 0)
+    }
+
+    @Test func bannersResumeForTheNextTransitionWhenTurnedBackOn() async throws {
+        world.triggers[hostID] = NotificationTriggerPreferences()
+        world.isBannerEnabled = false
+        let store = makeStore()
+        store.agentsDidChange([agent("wV:p1", .working)])
+        store.agentsDidChange([agent("wV:p1", .blocked)])
+        try await waitPastHold()
+        #expect(store.banner == nil)
+
+        world.isBannerEnabled = true
+        store.agentsDidChange([agent("wV:p1", .working)])
+        store.agentsDidChange([agent("wV:p1", .done)])
+
+        try await waitUntil("the banner should show again once banners are back on") {
+            store.banner != nil
+        }
     }
 
     /// The banner shares the push renderer, so a known workspace leads the

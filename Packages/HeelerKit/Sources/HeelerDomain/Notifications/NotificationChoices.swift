@@ -31,6 +31,7 @@ package final class NotificationChoices {
         var liveActivity = false
         var detailedAlerts = false
         var bannerSound: Bool?
+        var inAppBanners: Bool?
         var offIDs: Set<UUID> = []
         var knownIDs: Set<UUID> = []
     }
@@ -83,6 +84,7 @@ package final class NotificationChoices {
     package var liveActivity: Bool { stored.liveActivity }
     package var detailedAlerts: Bool { stored.detailedAlerts }
     package var bannerSound: Bool { stored.bannerSound ?? true }
+    package var inAppBanners: Bool { stored.inAppBanners ?? true }
 
     package var triggers: NotificationTriggerPreferences {
         NotificationTriggerPreferences(blocked: true, done: done)
@@ -106,6 +108,8 @@ package final class NotificationChoices {
     package func setDetailedAlerts(_ on: Bool) { update { $0.detailedAlerts = on } }
 
     package func setBannerSound(_ on: Bool) { update { $0.bannerSound = on } }
+
+    package func setInAppBanners(_ on: Bool) { update { $0.inAppBanners = on } }
 
     package func setIncluded(_ on: Bool, for ids: some Sequence<Host.ID>) {
         update {

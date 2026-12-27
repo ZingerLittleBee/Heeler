@@ -43970,6 +43970,28 @@
         }
       }
     },
+    "In-App Banners" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリ内バナー"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "应用内横幅"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 內橫幅"
+          }
+        }
+      }
+    },
     "Includes unpriced tokens" : {
       "localizations" : {
         "ja" : {
@@ -101609,6 +101631,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Windows 設定指南"
+          }
+        }
+      }
+    },
+    "With In-App Banners off, Heeler shows no alert while it is open. Live Activity and alerts in the background are unchanged." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリ内バナーをオフにすると、Heeler を開いている間はアラートを表示しません。ライブアクティビティとバックグラウンドでのアラートは変わりません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭应用内横幅后，Heeler 打开时不显示任何提醒。实时活动和后台提醒不受影响。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉 App 內橫幅後，Heeler 開啟時不顯示任何提醒。即時動態和背景提醒不受影響。"
           }
         }
       }

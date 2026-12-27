@@ -43,9 +43,15 @@ struct NotificationSettingsView: View {
                         isOn: Binding(get: { choices.liveActivity }, set: { choices.setLiveActivity($0) }))
                         .accessibilityIdentifier("settings.notifications.liveActivity")
                     Toggle(
-                        "In-App Banner Sound",
-                        isOn: Binding(get: { choices.bannerSound }, set: { choices.setBannerSound($0) }))
-                        .accessibilityIdentifier("settings.notifications.bannerSound")
+                        "In-App Banners",
+                        isOn: Binding(get: { choices.inAppBanners }, set: { choices.setInAppBanners($0) }))
+                        .accessibilityIdentifier("settings.notifications.inAppBanners")
+                    if choices.inAppBanners {
+                        Toggle(
+                            "In-App Banner Sound",
+                            isOn: Binding(get: { choices.bannerSound }, set: { choices.setBannerSound($0) }))
+                            .accessibilityIdentifier("settings.notifications.bannerSound")
+                    }
                     if offersDetailedAlerts {
                         Toggle(
                             "Detailed Alerts",
@@ -55,6 +61,9 @@ struct NotificationSettingsView: View {
                 } footer: {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(NotificationPrivacyCopy.liveActivityFooter)
+                        if !choices.inAppBanners {
+                            Text("With In-App Banners off, Heeler shows no alert while it is open. Live Activity and alerts in the background are unchanged.")
+                        }
                         if choices.liveActivity, !liveActivities.areActivitiesEnabled {
                             Text(NotificationPrivacyCopy.liveActivityDisabledHint)
                         }

@@ -55,6 +55,7 @@ package final class AgentNotificationBannerStore {
         @MainActor (Host.ID) -> NotificationTriggerPreferences?
     @ObservationIgnored private let playSound: @MainActor () -> Void
     @ObservationIgnored private let isSoundEnabled: @MainActor () -> Bool
+    @ObservationIgnored private let isBannerEnabled: @MainActor () -> Bool
     @ObservationIgnored private let rexRecipient: @MainActor (ConsoleAgent.ID) -> RexBannerRecipient?
     @ObservationIgnored private let verifyRexRecipient: @MainActor (ConsoleAgent.ID, RexBannerRecipient) async -> Bool
 
@@ -74,6 +75,7 @@ package final class AgentNotificationBannerStore {
         triggers: @escaping @MainActor (Host.ID) -> NotificationTriggerPreferences?,
         playSound: @escaping @MainActor () -> Void = { AudioServicesPlayAlertSound(1007) },
         isSoundEnabled: @escaping @MainActor () -> Bool = { true },
+        isBannerEnabled: @escaping @MainActor () -> Bool = { true },
         rexRecipient: @escaping @MainActor (ConsoleAgent.ID) -> RexBannerRecipient? = { _ in nil },
         verifyRexRecipient: @escaping @MainActor (ConsoleAgent.ID, RexBannerRecipient) async -> Bool = { _, _ in false }
     ) {
@@ -83,6 +85,7 @@ package final class AgentNotificationBannerStore {
         self.triggers = triggers
         self.playSound = playSound
         self.isSoundEnabled = isSoundEnabled
+        self.isBannerEnabled = isBannerEnabled
         self.rexRecipient = rexRecipient
         self.verifyRexRecipient = verifyRexRecipient
     }
@@ -182,6 +185,7 @@ package final class AgentNotificationBannerStore {
     /// The held transition fires: apply the presentation-time gates, then
     /// show the banner with the push renderer's exact copy.
     private func present(_ agent: ConsoleAgent, status: AgentStatus) {
+        guard isBannerEnabled() else { return }
         let recipient = rexRecipients[agent.id]
         if agent.backend == .rex {
             guard isRexForeground, let recipient, rexRecipient(agent.id) == recipient else { return }
