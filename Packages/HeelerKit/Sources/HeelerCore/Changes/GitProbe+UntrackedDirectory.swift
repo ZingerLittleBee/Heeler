@@ -72,7 +72,6 @@ package extension GitProbe {
         paths.sort { $0.lexicographicallyPrecedes($1) }
         let shown = displayLimit > 0 ? Array(paths.prefix(displayLimit)) : []
         return UntrackedDirectoryListing(
-            directory: directory,
             entries: shown.map {
                 ChangedFile(path: $0, originalPath: nil, kind: .untracked, staging: nil)
             },
@@ -91,8 +90,6 @@ package extension GitProbe {
             record[record.startIndex] == UInt8(ascii: "?"),
             record[record.startIndex + 1] == UInt8(ascii: " ")
         else { return nil }
-        let path = record.dropFirst(2)
-        guard !path.isEmpty else { return nil }
-        return Data(path)
+        return Data(record.dropFirst(2))
     }
 }

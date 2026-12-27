@@ -44,7 +44,7 @@ struct ConsoleSheetPresentationModifier: ViewModifier {
         switch presentation {
         case .form:
             if fitsContent {
-                content.modifier(ConsoleFittedFormModifier(presentation: presentation))
+                content.modifier(ConsoleFittedFormModifier())
             } else {
                 content.presentationSizing(.form)
             }
@@ -60,24 +60,16 @@ struct ConsoleSheetPresentationModifier: ViewModifier {
 /// keeps the destination's own sizing. Its pages report their height with
 /// `consoleSheetPage()`.
 struct ConsoleFittedFormModifier: ViewModifier {
-    let presentation: ConsoleSheetPresentation
-
     @State private var fit = ConsoleSheetFit()
 
-    @ViewBuilder
     func body(content: Content) -> some View {
-        switch presentation {
-        case .form:
-            content
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
-                    fit.contentLaidOut($0)
-                }
-                .frame(idealHeight: fit.height)
-                .environment(fit)
-                .presentationSizing(ContentFittedFormSizing())
-        case .inheritedSheet:
-            content
-        }
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                fit.contentLaidOut($0)
+            }
+            .frame(idealHeight: fit.height)
+            .environment(fit)
+            .presentationSizing(ContentFittedFormSizing())
     }
 }
 
@@ -100,7 +92,7 @@ struct ConsoleStatusSheetPresentationModifier: ViewModifier {
         switch presentation {
         case .form:
             content
-                .modifier(ConsoleFittedFormModifier(presentation: presentation))
+                .modifier(ConsoleFittedFormModifier())
                 .presentationBackground(Self.formBackground)
         case .inheritedSheet:
             if let detent {

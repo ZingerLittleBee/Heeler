@@ -171,7 +171,7 @@ languages, so keep following them in new guides and translations:
   combinations in bold or code (**Control-C**) become `<kbd>`, and bold menu
   paths such as **Settings > General** get chevrons.
 - **Tables.** "Field | Value" (`字段 | 值`) tables and the other header rows
-  listed in `FIELD_TABLE_HEADERS` get a form-values layout; a table of
+  listed in `fieldTables` get a form-values layout; a table of
   screenshots becomes a gallery.
 - **Screenshots and `<details>`.** A screenshot link opens the image in a
   lightbox instead of leaving the page, and `<details>` looks like

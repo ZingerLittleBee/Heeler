@@ -24,7 +24,9 @@ struct PreSendGateTests {
             .noComposer("Open this conversation in the terminal first."),
         ])
     func holds(state: InputBoxState) {
-        #expect(PreSendGate.check(state, activity: .idle) == .hold(state))
+        for activity in [ChatAgentActivity.idle, .working, .unknown] {
+            #expect(PreSendGate.check(state, activity: activity) == .hold(state))
+        }
         #expect(PreSendGate.check(state, activity: .blocked) == .holdBlocked)
     }
 
@@ -80,7 +82,9 @@ struct DeliveryCheckTests {
             .noComposer("Open this conversation in the terminal first."),
         ])
     func unconfirmed(state: InputBoxState) {
-        #expect(DeliveryCheck.verdict(state, activity: .idle) == .unconfirmed)
+        for activity in [ChatAgentActivity.idle, .working] {
+            #expect(DeliveryCheck.verdict(state, activity: activity) == .unconfirmed)
+        }
     }
 
     /// Whitespace doesn't count: the box wraps a long message across rows,

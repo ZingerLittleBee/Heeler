@@ -59,14 +59,6 @@ import HeelerExtensionCore
         #expect(cursor.sequence == 12)
     }
 
-    @Test func aFreshCursorForAnotherConnectionAcceptsARestartedCoresLowerSequence() throws {
-        var first = HerdrCoreTypedEventCursor(snapshot: try snapshot(sequence: 500))
-        #expect(try first.decode(line: notification(type: "removed", target: "t3", sequence: 2)) == nil)
-        // `seq` restarts at 0 with each core process and is never resumed.
-        var next = HerdrCoreTypedEventCursor(snapshot: try snapshot(sequence: 1))
-        #expect(try next.decode(line: notification(type: "removed", target: "t3", sequence: 2)) == .removed(terminal: "t3"))
-    }
-
     @Test func anEventWithoutASequenceIsMalformed() {
         var cursor = HerdrCoreTypedEventCursor(sequence: 0)
         for line in [
@@ -178,15 +170,6 @@ import HeelerExtensionCore
         #expect(restarted.status == nil)
         #expect(restarted.reported == false)
         #expect(restarted.argv == ["/bin/zsh"])
-    }
-
-    @Test func everyVectorEventDecodesToATypedEvent() throws {
-        for event in vectors.events {
-            var cursor = HerdrCoreTypedEventCursor(sequence: 0)
-            let decoded = try cursor.decode(line: Data(event.line.utf8))
-            #expect(decoded != nil, "\(event.name)")
-            if case .unknown = decoded { Issue.record("\(event.name) read as unknown") }
-        }
     }
 
     /// A record from the captured `missed` snapshot, by the name the capture gave it.

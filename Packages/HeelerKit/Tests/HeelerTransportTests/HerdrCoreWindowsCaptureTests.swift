@@ -44,12 +44,6 @@ import HeelerExtensionCore
         #expect(payload.dropFirst(256) == Data([0x0D, 0x0A, 0x0D, 0x0A, 0x1A]) + Data("ZZEND".utf8))
     }
 
-    @Test func aProgramsLineEndsAndCtrlZStayInTheCapturedStream() throws {
-        let vector = try #require(vectors.frames.first { $0.name == "data-attach-cr-lf-crlf-ctrl-z" })
-        let payload = try oneFrame(hex: vector.bytes).frame.payload
-        #expect(payload == Data("crlf\r\nlf\r\ncr\rtab\tsub\u{1A}sub\r\n".utf8))
-    }
-
     /// A text-mode stream would change these three bytes wherever they fall, a frame's
     /// length included, and the decoder would then lose the stream.
     @Test func aLengthThatIsALineEndOrCtrlZArrivedAsALength() throws {

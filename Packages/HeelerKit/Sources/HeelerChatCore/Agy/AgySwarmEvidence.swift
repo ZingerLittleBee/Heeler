@@ -87,12 +87,10 @@ package struct AgySwarmEvidence: Equatable, Sendable {
 
 package struct AgySwarmMemberDigest: Equatable, Sendable {
     package struct Command: Equatable, Sendable {
-        package var id: String
         package var label: String
         package var startedAt: Date?
 
-        package init(id: String, label: String, startedAt: Date?) {
-            self.id = id
+        package init(label: String, startedAt: Date?) {
             self.label = label
             self.startedAt = startedAt
         }
@@ -129,7 +127,6 @@ package struct AgySwarmMemberDigest: Equatable, Sendable {
 
     package var isCaughtUp = false
     package var hasSteps = false
-    package var hasWorked = false
     package var lastStepAt: Date?
     package var lastWorkAt: Date?
     package var activity: String?
@@ -182,13 +179,11 @@ package struct AgySwarmCoordinatorDigest: Equatable, Sendable {
     }
 
     package struct Addition: Equatable, Sendable {
-        package var step: Int
         package var date: Date?
         package var member: String
         package var isFork: Bool
 
-        package init(step: Int, date: Date?, member: String, isFork: Bool) {
-            self.step = step
+        package init(date: Date?, member: String, isFork: Bool) {
             self.date = date
             self.member = member
             self.isFork = isFork

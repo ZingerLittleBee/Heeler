@@ -522,9 +522,9 @@ private struct GitHubMediaTableView: View {
         let cell = table.rows[row].indices.contains(column)
             ? table.rows[row][column] : GitHubBody.MediaTable.Cell(text: AttributedString(), items: [])
         let font: Font = row == 0 ? .subheadline.weight(.semibold) : .subheadline
-        return VStack(alignment: horizontalAlignment(column), spacing: 6) {
+        return VStack(alignment: alignment(column).horizontal, spacing: 6) {
             if !cell.text.characters.isEmpty {
-                Text(ChatMarkdownView.styled(cell.text, in: font))
+                Text(ChatMarkdown.styled(cell.text, in: font))
                     .font(font)
                     .multilineTextAlignment(textAlignment(column))
             }
@@ -548,14 +548,6 @@ private struct GitHubMediaTableView: View {
         case .left: .topLeading
         case .center: .top
         case .right: .topTrailing
-        }
-    }
-
-    private func horizontalAlignment(_ column: Int) -> HorizontalAlignment {
-        switch table.columns[column] {
-        case .left: .leading
-        case .center: .center
-        case .right: .trailing
         }
     }
 

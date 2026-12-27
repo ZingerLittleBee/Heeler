@@ -54,8 +54,6 @@ if args[:4] == ["xcresulttool", "get", "test-results", "summary"]:
     print(json.dumps(config["summary"]))
 elif args[:4] == ["xcresulttool", "get", "test-results", "tests"]:
     print(json.dumps(config["tests"]))
-elif args == ["--find", "xcresulttool"]:
-    print("/Applications/FakeXcode.app/usr/bin/xcresulttool")
 elif args[:2] == ["simctl", "spawn"] and args[3] == "defaults":
     prefs_path = root / "preferences.plist"
     prefs = plistlib.loads(prefs_path.read_bytes())
@@ -136,7 +134,6 @@ class ProcessBoundaryTests(unittest.TestCase):
         self.env = {**os.environ, "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
                     "FAKE_HOST_ROOT": str(self.root), "TEST_FLAGS": "", "TEST_SELECTOR": "",
                     "PYTHONDONTWRITEBYTECODE": "1"}
-        self.env.pop("HEELER_SIMULATOR_ACCESSIBILITY_MANAGED", None)
         self.base_arguments = ["-destination", "platform=iOS Simulator,id=owned-device",
                                "-derivedDataPath", str(self.root / "derived")]
 
@@ -249,8 +246,8 @@ class ProcessBoundaryTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("Requested selector", result.stderr)
 
-    def test_managed_accessibility_and_unfiltered_runs_skip_redundant_host_calls(self):
-        self.env["HEELER_SIMULATOR_ACCESSIBILITY_MANAGED"] = "1"
+    def test_device_and_unfiltered_runs_skip_redundant_host_calls(self):
+        self.base_arguments[1] = "platform=iOS,id=owned-device"
         result = self.run_wrapper(action="test-without-building")
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = self.calls()

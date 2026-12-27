@@ -261,8 +261,4 @@ package struct AgyDialogPlanner {
     private static let noteFieldOpen = DialogPlanError.unsupported(
         String(
             localized: "Antigravity CLI's note field is open, so a digit would be typed into it. Answer in the terminal."))
-
-    package init(dialog: BlockedDialog) {
-        self.dialog = dialog
-    }
 }

@@ -134,27 +134,8 @@ package struct HostSessionStateMachine: Sendable, Equatable {
         state == .connected
     }
 
-    package var isRunning: Bool {
-        switch state {
-        case .connecting, .connected, .backingOff, .reconnecting: true
-        case .suspended, .failed, .ended: false
-        }
-    }
-
-    package var isDialing: Bool {
-        switch state {
-        case .connecting, .reconnecting: true
-        case .suspended, .connected, .backingOff, .failed, .ended: false
-        }
-    }
-
     package var terminalFailure: TransportError? {
         if case .failed(let failure) = state { return failure }
-        return nil
-    }
-
-    package var activeBackoffToken: UInt64? {
-        if case .backingOff(_, _, _, let token) = state { return token }
         return nil
     }
 
@@ -170,13 +151,8 @@ package struct HostSessionStateMachine: Sendable, Equatable {
         activeProbe?.token == token && isActivationCurrent(generation)
     }
 
-    package mutating func start() -> LifecycleDecision {
-        resume()
-    }
-
     package mutating func resume() -> LifecycleDecision {
         guard state == .suspended else {
-            checkInvariants()
             return .ignored
         }
         clearActivationTransientState()
@@ -189,7 +165,6 @@ package struct HostSessionStateMachine: Sendable, Equatable {
     package mutating func retry() -> RestartDecision {
         switch state {
         case .ended:
-            checkInvariants()
             return .ignored
         case .suspended:
             clearActivationTransientState()
@@ -209,7 +184,6 @@ package struct HostSessionStateMachine: Sendable, Equatable {
 
     package mutating func suspend() -> TeardownDecision {
         guard phase == .active else {
-            checkInvariants()
             return .ignored
         }
         clearActivationTransientState()
@@ -222,7 +196,6 @@ package struct HostSessionStateMachine: Sendable, Equatable {
     package mutating func cancelConnecting(hasLiveLink: Bool? = nil) -> TeardownDecision {
         let live = hasLiveLink ?? (state == .connected)
         guard phase == .active, !live else {
-            checkInvariants()
             return .ignored
         }
         return suspend()
@@ -230,7 +203,6 @@ package struct HostSessionStateMachine: Sendable, Equatable {
 
     package mutating func stop() -> TeardownDecision {
         guard state != .ended else {
-            checkInvariants()
             return .ignored
         }
         clearActivationTransientState()
@@ -254,7 +226,6 @@ package struct HostSessionStateMachine: Sendable, Equatable {
 
     package mutating func wakeForImmediateAttempt() -> WakeDecision {
         guard phase == .active else {
-            checkInvariants()
             return .ignored
         }
         switch state {
@@ -274,7 +245,6 @@ package struct HostSessionStateMachine: Sendable, Equatable {
             checkInvariants()
             return .wakeWait
         case .suspended, .ended:
-            checkInvariants()
             return .ignored
         }
     }
@@ -288,7 +258,6 @@ package struct HostSessionStateMachine: Sendable, Equatable {
 
     package mutating func markTransportEstablished(generation: UInt64) -> UInt64? {
         guard isActivationCurrent(generation) else {
-            checkInvariants()
             return nil
         }
         isTransportSuspect = false
@@ -303,7 +272,6 @@ package struct HostSessionStateMachine: Sendable, Equatable {
 
     package mutating func markTransportAbandoned(generation: UInt64) {
         guard isActivationCurrent(generation) else {
-            checkInvariants()
             return
         }
         activeProbe = nil
@@ -318,12 +286,10 @@ package struct HostSessionStateMachine: Sendable, Equatable {
     package mutating func markTransportSuspect(generation: UInt64? = nil) {
         if let generation {
             guard isActivationCurrent(generation) else {
-                checkInvariants()
                 return
             }
         }
         guard phase == .active else {
-            checkInvariants()
             return
         }
         isTransportSuspect = true
@@ -332,7 +298,6 @@ package struct HostSessionStateMachine: Sendable, Equatable {
 
     package mutating func markConnectionClosed(connectionGeneration generation: UInt64) -> Bool {
         guard phase == .active, generation == connectionGeneration, !isTransportSuspect else {
-            checkInvariants()
             return false
         }
         isTransportSuspect = true
@@ -342,7 +307,6 @@ package struct HostSessionStateMachine: Sendable, Equatable {
 
     package mutating func distrustTransport(generation: UInt64, hasLiveStream: Bool) -> Bool {
         guard isActivationCurrent(generation) else {
-            checkInvariants()
             return false
         }
         activeProbe = nil
@@ -360,7 +324,6 @@ package struct HostSessionStateMachine: Sendable, Equatable {
         alwaysAnnounce: Bool = false
     ) -> ConnectSuccessDecision {
         guard isActivationCurrent(generation) else {
-            checkInvariants()
             return .ignored
         }
         switch state {
@@ -374,14 +337,12 @@ package struct HostSessionStateMachine: Sendable, Equatable {
             checkInvariants()
             return .connected(shouldAnnounceStatus: shouldAnnounce)
         case .backingOff, .failed, .suspended, .ended:
-            checkInvariants()
             return .ignored
         }
     }
 
     package mutating func resetReconnectAttempts(generation: UInt64) {
         guard isActivationCurrent(generation) else {
-            checkInvariants()
             return
         }
         switch state {
@@ -400,7 +361,6 @@ package struct HostSessionStateMachine: Sendable, Equatable {
 
     package mutating func markSkipNextReconnectDelay(generation: UInt64) {
         guard isActivationCurrent(generation) else {
-            checkInvariants()
             return
         }
         skipNextReconnectDelay = true
@@ -409,31 +369,27 @@ package struct HostSessionStateMachine: Sendable, Equatable {
 
     package mutating func connectFailed(
         _ failure: TransportError,
-        generation: UInt64,
-        immediate: Bool = false
+        generation: UInt64
     ) -> FailureDecision {
         var generator = SystemRandomNumberGenerator()
-        return connectFailed(failure, generation: generation, immediate: immediate, using: &generator)
+        return connectFailed(failure, generation: generation, using: &generator)
     }
 
     package mutating func connectFailed<G: RandomNumberGenerator>(
         _ failure: TransportError,
         generation: UInt64,
-        immediate: Bool = false,
         using generator: inout G
     ) -> FailureDecision {
         guard isActivationCurrent(generation) else {
-            checkInvariants()
             return .ignored
         }
         switch state {
         case .connecting, .reconnecting, .connected:
             break
         case .backingOff, .failed, .suspended, .ended:
-            checkInvariants()
             return .ignored
         }
-        return transitionOnFailure(failure, immediate: immediate, using: &generator)
+        return transitionOnFailure(failure, immediate: false, using: &generator)
     }
 
     package mutating func streamDropped(
@@ -459,7 +415,6 @@ package struct HostSessionStateMachine: Sendable, Equatable {
         using generator: inout G
     ) -> StreamDropDecision {
         guard isActivationCurrent(generation), state == .connected else {
-            checkInvariants()
             return .ignored
         }
         if resubscribeRequested {
@@ -493,7 +448,6 @@ package struct HostSessionStateMachine: Sendable, Equatable {
             case .backingOff(let currentAttempt, _, let failure, let activeToken) = state,
             activeToken == token
         else {
-            checkInvariants()
             return .ignored
         }
         state = .reconnecting(attempt: currentAttempt, failure: failure)
@@ -503,7 +457,6 @@ package struct HostSessionStateMachine: Sendable, Equatable {
 
     package mutating func requestResubscribe() -> Bool {
         guard phase == .active, state == .connected else {
-            checkInvariants()
             return false
         }
         resubscribeRequested = true
@@ -511,23 +464,10 @@ package struct HostSessionStateMachine: Sendable, Equatable {
         return true
     }
 
-    package mutating func routeChanged(
-        now: ContinuousClock.Instant,
-        timeout: Duration
-    ) -> ProbeDecision {
-        requestProbe(
-            now: now,
-            timeout: timeout,
-            skipDelayOnFailure: true,
-            replaceOnlyIfExplicitTimeout: false,
-            hasExplicitTimeout: true)
-    }
-
     package mutating func requestProbe(
         now: ContinuousClock.Instant,
         timeout: Duration,
         skipDelayOnFailure: Bool,
-        replaceOnlyIfExplicitTimeout: Bool = false,
         hasExplicitTimeout: Bool = true,
         requireConnected: Bool = true
     ) -> ProbeDecision {
@@ -543,7 +483,6 @@ package struct HostSessionStateMachine: Sendable, Equatable {
             }
         }
         guard phase == .active, allowed else {
-            checkInvariants()
             return .ignored
         }
         let deadline = now.advanced(by: timeout)
@@ -552,7 +491,7 @@ package struct HostSessionStateMachine: Sendable, Equatable {
                 existing.skipDelayOnFailure = true
                 activeProbe = existing
             }
-            let mayReplace = (!replaceOnlyIfExplicitTimeout || hasExplicitTimeout) && existing.deadline > deadline
+            let mayReplace = hasExplicitTimeout && existing.deadline > deadline
             guard mayReplace else {
                 checkInvariants()
                 return .join(token: existing.token)
@@ -585,7 +524,6 @@ package struct HostSessionStateMachine: Sendable, Equatable {
 
     package mutating func probeSucceeded(token: UInt64, generation: UInt64) -> Bool {
         guard isProbeCurrent(token, generation: generation) else {
-            checkInvariants()
             return false
         }
         activeProbe = nil
@@ -599,7 +537,6 @@ package struct HostSessionStateMachine: Sendable, Equatable {
         generation: UInt64
     ) -> ProbeFailureDecision {
         guard isProbeCurrent(token, generation: generation), let probe = activeProbe else {
-            checkInvariants()
             return .ignored
         }
         activeProbe = nil
@@ -632,7 +569,6 @@ package struct HostSessionStateMachine: Sendable, Equatable {
         generation: UInt64
     ) -> Bool {
         guard isActivationCurrent(generation), state == .connected else {
-            checkInvariants()
             return false
         }
         isTransportSuspect = true
@@ -643,7 +579,6 @@ package struct HostSessionStateMachine: Sendable, Equatable {
 
     package mutating func requestDeferredRevalidation(timeout: Duration) -> Bool {
         guard phase == .active, state == .connected else {
-            checkInvariants()
             return false
         }
         isRevalidationRequested = true

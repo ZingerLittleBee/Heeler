@@ -47,7 +47,6 @@ import shlex
 import shutil
 import subprocess
 import sys
-import time
 
 
 def load(name, path):
@@ -92,19 +91,19 @@ def exec_tmpdir(root):
     return root / "x"
 
 
-def socket_directory(tmpdir, uid=None):
+def socket_directory(tmpdir):
     """Where tmux puts a named socket under a TMUX_TMPDIR."""
-    return Path(tmpdir) / f"tmux-{os.getuid() if uid is None else uid}"
+    return Path(tmpdir) / f"tmux-{os.getuid()}"
 
 
-def user_socket_directories(uid=None):
+def user_socket_directories():
     """The directories a tmux of the user's own listens in. Never touched."""
-    uid = os.getuid() if uid is None else uid
+    uid = os.getuid()
     return {Path(f"/tmp/tmux-{uid}"), Path(f"/private/tmp/tmux-{uid}"), Path(f"/tmp/tmux-{uid}").resolve()}
 
 
-def longest_socket_path(root, uid=None):
-    return len(str(socket_directory(login_tmpdir(root), uid))) + len("/") + SOCKET_NAME_LENGTH
+def longest_socket_path(root):
+    return len(str(socket_directory(login_tmpdir(root)))) + len("/") + SOCKET_NAME_LENGTH
 
 
 def is_inside(path, directory):
@@ -112,7 +111,7 @@ def is_inside(path, directory):
     return path == directory or directory in path.parents
 
 
-def socket_directory_refusal(directory, root, uid=None):
+def socket_directory_refusal(directory, root):
     """Why a resolved socket directory cannot be used, None when it can.
 
     It has to be the fixture's own: inside the root, and nowhere a tmux of the
@@ -122,7 +121,7 @@ def socket_directory_refusal(directory, root, uid=None):
         return f"the socket directory resolved to {directory!r}, not an absolute path"
     resolved = Path(os.path.realpath(directory))
     if any(is_inside(candidate, user) for candidate in (Path(directory), resolved)
-           for user in user_socket_directories(uid)):
+           for user in user_socket_directories()):
         return f"the socket directory {directory} is the user's own tmux directory"
     if not is_inside(resolved, Path(os.path.realpath(root))):
         return f"the socket directory {directory} is outside the fixture root {root}"
@@ -267,13 +266,12 @@ def session_facts(root, state, through_login_shell):
     return facts
 
 
-def resolution_refusal(root, login, bare, uid=None):
+def resolution_refusal(root, login, bare):
     """Why this fixture cannot run with what its sessions resolve, None when it can."""
     if login["home"] != str(root / "home") or bare["home"] != str(root / "home"):
         return f"a session's home is {login['home']!r}, not the fixture's"
     for label, facts, expected in (("login shell", login, login_tmpdir(root)), ("exec", bare, exec_tmpdir(root))):
-        refusal = socket_directory_refusal(str(socket_directory(facts["tmpdir"], uid)) if facts["tmpdir"] else "",
-                                           root, uid)
+        refusal = socket_directory_refusal(str(socket_directory(facts["tmpdir"])) if facts["tmpdir"] else "", root)
         if refusal:
             return f"through the {label}, {refusal}"
         if Path(os.path.realpath(facts["tmpdir"])) != Path(os.path.realpath(expected)):
@@ -397,7 +395,7 @@ def start_fixture(args, root):
 
     backend.prepare_root(root)
     (root / FIXTURE_MARKER).write_text("Created by scripts/fixtures/tmux-ssh.py\n")
-    state = backend.State(root=str(root), user=backend.current_user(), herdr="", sessions=[], started_at=time.time())
+    state = backend.State(root=str(root), user=backend.current_user(), herdr="", sessions=[])
     backend.save_state(state)
     for directory in (tmux_directory(root), first_directory(root)):
         directory.mkdir(parents=True)

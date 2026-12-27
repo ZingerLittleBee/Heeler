@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 struct TerminalMouseReportingTests {
     @Test func sgrEncodingSeparatesWheelDirections() {
@@ -34,7 +33,6 @@ struct TerminalMouseReportingTests {
         // 5px = 2.5pt at 2x, 8px = 8/3pt at 3x. Leftover space past the last
         // whole cell stays on the right and bottom, so the origin is fixed.
         let at2x = TerminalGridPointMapper(
-            viewSize: CGSize(width: 84, height: 90),
             cellSize: CGSize(width: 10, height: 20),
             columns: 8,
             rows: 4,
@@ -49,7 +47,6 @@ struct TerminalMouseReportingTests {
         #expect(at2x.cell(at: CGPoint(x: 999, y: 999)).map(Pair.init) == Pair(8, 4))
 
         let at3x = TerminalGridPointMapper(
-            viewSize: CGSize(width: 84, height: 90),
             cellSize: CGSize(width: 10, height: 20),
             columns: 8,
             rows: 4,
@@ -59,7 +56,6 @@ struct TerminalMouseReportingTests {
 
     @Test func gridMapperRejectsAnUnmeasuredGrid() {
         let mapper = TerminalGridPointMapper(
-            viewSize: CGSize(width: 390, height: 720),
             cellSize: .zero,
             columns: 80,
             rows: 24,

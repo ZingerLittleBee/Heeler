@@ -401,16 +401,12 @@ package final class HostStore {
         isProtectedDataAvailable = { true }
         catalogHosts = volatileHosts
         hosts = volatileHosts
-        sortOrder = .manual
-        manualOrder = []
         catalogEntries = volatileHosts.filter { KindCatalog($0.serverKind) == nil }
             .map(PersistedHosts.Entry.known)
         for catalog in KindCatalog.allCases {
             kindCatalogEntries[catalog] = volatileHosts.filter { $0.serverKind == catalog.kind }
                 .map(PersistedHosts.Entry.known)
         }
-        catalogLoadError = nil
-        isAwaitingProtectedData = false
         labelServersAndRefreshHosts()
     }
 

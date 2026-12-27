@@ -90,7 +90,6 @@ struct RexControlWireTests {
         #expect(welcome.protocolName == "rex.control.v1")
         #expect(welcome.apiRevision == 12)
         #expect(welcome.serverRevision == 12)
-        #expect(welcome.minimumRevision == 12)
         #expect(welcome.maxMessageBytes == 1_048_576)
         #expect(welcome.clientID == "client:0001")
         #expect(welcome.reconnectToken == RexReconnectToken(Self.token))

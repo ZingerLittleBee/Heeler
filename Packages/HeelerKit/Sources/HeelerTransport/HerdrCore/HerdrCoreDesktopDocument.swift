@@ -16,16 +16,6 @@ package struct HerdrCoreDesktopDocument: Equatable, Sendable {
         package let name: String
         /// Its Terminals in the tree's order. Labels, not this, place a Terminal.
         package let terminals: [String]
-
-        package init(
-            id: String,
-            name: String,
-            terminals: [String]
-        ) {
-            self.id = id
-            self.name = name
-            self.terminals = terminals
-        }
     }
 
     package struct Space: Equatable, Sendable {
@@ -34,18 +24,6 @@ package struct HerdrCoreDesktopDocument: Equatable, Sendable {
         package let name: String
         package let folder: String
         package let tabs: [Tab]
-
-        package init(
-            id: String,
-            name: String,
-            folder: String,
-            tabs: [Tab]
-        ) {
-            self.id = id
-            self.name = name
-            self.folder = folder
-            self.tabs = tabs
-        }
     }
 
     package let spaces: [Space]
@@ -79,12 +57,6 @@ package struct HerdrCoreDesktopDocument: Equatable, Sendable {
         if let terminal = node["content"]?["terminal"]?.stringValue { return [terminal] }
         return elements(node["children"]).flatMap(terminals)
     }
-
-    package init(
-        spaces: [Space]
-    ) {
-        self.spaces = spaces
-    }
 }
 
 /// What `doc.get` answers. A name never written reads as version 0 and a null
@@ -92,14 +64,6 @@ package struct HerdrCoreDesktopDocument: Equatable, Sendable {
 package struct HerdrCoreDesktopDocumentRead: Equatable, Sendable {
     package let document: HerdrCoreDesktopDocument?
     package let version: Int
-
-    package init(
-        document: HerdrCoreDesktopDocument?,
-        version: Int
-    ) {
-        self.document = document
-        self.version = version
-    }
 }
 
 extension HerdrCoreTransport {

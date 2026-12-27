@@ -15,8 +15,7 @@ import CoreGraphics
 /// changes, the jump animation) arrive as scroll events outside a session, so
 /// they can turn following on but never off.
 package struct ChatFollowLatch: Sendable, Equatable {
-    /// How far above the end, in points, still counts as at the end. The
-    /// Monitor's pinned threshold used the same value.
+    /// How far above the end, in points, still counts as at the end.
     package static let endTolerance: CGFloat = 24
 
     package private(set) var isFollowing = true

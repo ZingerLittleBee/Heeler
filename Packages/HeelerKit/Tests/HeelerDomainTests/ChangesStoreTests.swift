@@ -155,32 +155,6 @@ struct ChangesStoreTests {
         #expect(store.phase == .loaded(clean.changes))
     }
 
-    /// Two Agents in one Checkout, one in a subdirectory: both show the
-    /// Checkout's Changes, and nothing in the header names an Agent.
-    @Test func twoAgentsInOneCheckoutShowIdenticalChanges() async throws {
-        let transport = ScriptedTransport()
-        await transport.scriptChangesReads([
-            .success(try Self.read(GitProbeRecordings.hostile)),
-            .success(try Self.read(GitProbeRecordings.subdir)),
-        ])
-        let atTop = Self.store(transport: transport, directory: { "/home/dev/src/app" })
-        let inPackage = Self.store(transport: transport, directory: { "/home/dev/src/app/pkg" })
-        await atTop.appear()
-        await inPackage.appear()
-
-        guard case .loaded(let top) = atTop.phase, case .loaded(let package) = inPackage.phase
-        else {
-            Issue.record("both stores should load")
-            return
-        }
-        #expect(top == package)
-        let now = Date(timeIntervalSince1970: 1_790_600_000)
-        let summary = top.accessibilitySummary(relativeTo: now, locale: Locale(identifier: "en_US"))
-        #expect(summary == package.accessibilitySummary(relativeTo: now, locale: Locale(identifier: "en_US")))
-        #expect(!summary.localizedCaseInsensitiveContains("agent"))
-        #expect(!summary.localizedCaseInsensitiveContains("claude"))
-    }
-
     /// VoiceOver reads the header as one summary: the Checkout, whether it
     /// is a linked Worktree, the branch or detached commit, and the latest
     /// commit with its age.

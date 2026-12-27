@@ -5,20 +5,18 @@ import UIKit
 /// one out: a title where it has one, the rows on one rounded ground, and
 /// a footnote under them.
 struct ChatSheetSection<Content: View>: View {
-    var title: String? = nil
+    let title: String
     var footer: String? = nil
     @ViewBuilder let content: Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let title {
-                Text(verbatim: title)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, ChatSheetStyle.titleInset)
-                    .padding(.bottom, 7)
-                    .accessibilityAddTraits(.isHeader)
-            }
+            Text(verbatim: title)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, ChatSheetStyle.titleInset)
+                .padding(.bottom, 7)
+                .accessibilityAddTraits(.isHeader)
             VStack(alignment: .leading, spacing: 0) {
                 content
             }

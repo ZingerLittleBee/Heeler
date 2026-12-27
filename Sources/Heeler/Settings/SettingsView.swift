@@ -138,23 +138,11 @@ struct SettingsView: View {
     /// Rows in the About section, in display order. The body iterates this
     /// list; the Acknowledgements entry is a navigation destination, not a
     /// static label, and its id is `acknowledgementsRouteID`.
+    static let aboutRows: [AboutRow] =
+        [.version, .setupGuide, .documentation, .starOnGitHub, .acknowledgements, .privacyPolicy]
+
     static let gitHubFooter =
         String(localized: "Shows the pull requests and issues that the gh command on your Hosts reads. Turn off to hide the GitHub tab and remove the lists saved on this device.")
-
-    static var aboutRows: [AboutRow] {
-        var rows: [AboutRow] = [.version, .setupGuide]
-        if documentationURL != nil {
-            rows.append(.documentation)
-        }
-        if repositoryURL != nil {
-            rows.append(.starOnGitHub)
-        }
-        rows.append(.acknowledgements)
-        if NotificationPrivacyCopy.privacyPolicyURL != nil {
-            rows.append(.privacyPolicy)
-        }
-        return rows
-    }
 
     /// One About-section row. Enum cases are identity: a decoy string label is
     /// not `.acknowledgements`.
@@ -348,9 +336,7 @@ struct SettingsView: View {
             } header: {
                 Text("About")
             } footer: {
-                if Self.repositoryURL != nil {
-                    Text("Heeler is free and open source. If it helps you, a star on GitHub means a lot.")
-                }
+                Text("Heeler is free and open source. If it helps you, a star on GitHub means a lot.")
             }
         }
         .readableColumnPage()

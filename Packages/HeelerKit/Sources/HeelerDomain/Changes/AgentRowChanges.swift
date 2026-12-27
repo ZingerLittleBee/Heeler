@@ -206,13 +206,11 @@ package final class AgentRowChanges {
             return
         }
         guard let entry = entry(for: agent, adoptsSiblings: true) else { return }
-        seedEntryIfNeeded(entry, for: agent.id)
         startFollowing(entry, for: agent.id)
     }
 
     private func activateVisibleRow(_ agent: ConsoleAgent, isFirstVisible: Bool = true) {
         guard let entry = entry(for: agent, adoptsSiblings: true) else { return }
-        seedEntryIfNeeded(entry, for: agent.id)
         if followings[agent.id] == nil {
             startFollowing(entry, for: agent.id)
         } else if isFirstVisible {
@@ -252,7 +250,6 @@ package final class AgentRowChanges {
             entry.store.stopFollowingForRowTotals()
             entries[id] = nil
             unseededStoreIDs.remove(id)
-            deferredAppearances[id] = nil
             if branchesByAgent[id] != nil {
                 branchesByAgent[id] = nil
             }
@@ -260,7 +257,6 @@ package final class AgentRowChanges {
         for id in Array(deferredAppearances.keys) where !isCurrent(id) {
             deferredAppearances[id] = nil
         }
-        unseededStoreIDs = unseededStoreIDs.filter(isCurrent)
         let activeHosts = Set(entries.keys.map(\.hostID))
         for hostID in Array(deferredForegroundHosts.keys) where !activeHosts.contains(hostID) {
             deferredForegroundHosts.removeValue(forKey: hostID)?.cancel()

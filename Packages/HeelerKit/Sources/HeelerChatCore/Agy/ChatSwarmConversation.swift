@@ -6,12 +6,6 @@ package struct ChatSwarmConversation: Equatable, Sendable {
         package var author: String
         package var isAgent: Bool
         package var date: Date?
-
-        package init(author: String, isAgent: Bool, date: Date?) {
-            self.author = author
-            self.isAgent = isAgent
-            self.date = date
-        }
     }
 
     private struct Arrival {
@@ -35,16 +29,6 @@ package struct ChatSwarmConversation: Equatable, Sendable {
     package var received: [ChatEntryID: Received]
     package var reachesStart: Bool
     package var hasSteps: Bool
-
-    package init(
-        entries: [ChatEntry] = [], received: [ChatEntryID: Received] = [:], reachesStart: Bool = true,
-        hasSteps: Bool = false
-    ) {
-        self.entries = entries
-        self.received = received
-        self.reachesStart = reachesStart
-        self.hasSteps = hasSteps
-    }
 
     package static func entryID(ofPost post: Int) -> ChatEntryID {
         ChatEntryID("swarm:post:\(post)")

@@ -1,6 +1,6 @@
 # Voice Input App Store screenshot
 
-`compose_voice.py` renders "Just Say It." as the second image of all three
+`compose_voice.py` renders "Just Say It." as the third image of all three
 screenshot slots:
 
 | Slot | Export | Size |

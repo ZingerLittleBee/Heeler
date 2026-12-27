@@ -464,7 +464,6 @@ private struct HeelerSSHTestEnvironment: Sendable {
     let stallEndpoint: SSHEndpoint?
     let certEndpoint: SSHEndpoint?
     let userCertificate: String?
-    let streamLocalSocketPath: String?
     let username: String
     let deviceKey: Curve25519.Signing.PrivateKey
     let passwordFixture: PasswordFixture?
@@ -480,10 +479,7 @@ private struct HeelerSSHTestEnvironment: Sendable {
 
     /// The whole fixture arrives as one base64 JSON blob from
     /// `scripts/run-ci-ios-tests.sh`; there is deliberately no per-variable
-    /// fallback. The scheme forwards its test-environment allow-list as empty
-    /// strings when the invoking shell has not exported them, so a fallback
-    /// assembled out of individual variables could never see a Device Key seed
-    /// and was unreachable.
+    /// fallback.
     static let current: HeelerSSHTestEnvironment? = {
         let environment = ProcessInfo.processInfo.environment
         guard
@@ -511,7 +507,6 @@ private struct HeelerSSHTestEnvironment: Sendable {
                     SSHEndpoint(host: configuration.host, port: $0)
                 },
                 userCertificate: configuration.userCertificate,
-                streamLocalSocketPath: configuration.streamLocalSocketPath,
                 username: configuration.username,
                 deviceKey: deviceKey,
                 passwordFixture: configuration.passwordFixture.map {
@@ -581,7 +576,6 @@ private struct HeelerSSHTestConfiguration: Decodable {
     let stallPort: UInt16?
     let certPort: UInt16?
     let userCertificate: String?
-    let streamLocalSocketPath: String?
     let username: String
     let deviceKeySeed: String
     let passwordFixture: PasswordFixture?

@@ -310,11 +310,6 @@ package enum ChatImageLink {
         return result
     }
 
-    /// The paths `content` marks, each once, in reading order.
-    package static func paths(in content: AttributedString) -> [String] {
-        references(in: content).map(\.path)
-    }
-
     // MARK: Opening
 
     private static let scheme = "heeler-chat-image"
@@ -342,11 +337,6 @@ package enum ChatImageLink {
         else { return nil }
         let title = items.first(where: { $0.name == "title" })?.value
         return Reference(path: path, title: title?.isEmpty == true ? nil : title)
-    }
-
-    /// The path a link from `url(for:)` opens; nil for every other link.
-    package static func path(opening url: URL) -> String? {
-        opening(url)?.path
     }
 
     // MARK: Staged Numbering

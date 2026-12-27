@@ -29,9 +29,6 @@ ALLOWED_HEELER_SSH_PREFIXES = (
     "Sources/Heeler/Transport/",
     "Packages/HeelerKit/Sources/HeelerTransport/",
 )
-ALLOWED_HEELER_SSH_FILES = frozenset({
-    "Sources/Heeler/Pairing/SSHPairingConnector.swift",
-})
 
 PEM_PRIVATE_KEY_RE = re.compile(r"BEGIN\s+[A-Z0-9 ]*PRIVATE\s+KEY")
 USER_DEFAULTS_SECRET_RE = re.compile(
@@ -42,9 +39,6 @@ USER_DEFAULTS_SECRET_RE = re.compile(
 UI_HOSTING_RE = re.compile(
     r"\b(?:UIWindow\s*\(|UIHostingController\s*\(|makeConfiguredTerminal\b)"
 )
-ALLOWED_UI_HOSTING_TEST_FILES = frozenset({
-    "Tests/HeelerTests/BlockedCardStoreTests.swift",
-})
 
 SUITE_USERDEFAULTS_RE = re.compile(
     r"\b(?:UserDefaults(?:\s*\.\s*init)?|super\s*\.\s*init)\s*\(\s*suiteName\s*:"
@@ -325,7 +319,7 @@ def check_ssh_layer_boundary(root: Path) -> list[Violation]:
             continue
         for path in sorted(scan_root.rglob("*.swift")):
             rel = path.relative_to(root).as_posix()
-            if rel in ALLOWED_HEELER_SSH_FILES or rel.startswith(ALLOWED_HEELER_SSH_PREFIXES):
+            if rel.startswith(ALLOWED_HEELER_SSH_PREFIXES):
                 continue
             raw = path.read_text(encoding="utf-8", errors="replace")
             if "HeelerSSH" not in raw:
@@ -569,9 +563,6 @@ def check_no_ui_hosting_in_unit_tests(root: Path) -> list[Violation]:
     if not tests_dir.is_dir():
         return violations
     for path in sorted(tests_dir.rglob("*.swift")):
-        rel = path.relative_to(root).as_posix()
-        if rel in ALLOWED_UI_HOSTING_TEST_FILES:
-            continue
         raw = path.read_text(encoding="utf-8", errors="replace")
         cleaned = strip_swift_comments_and_strings(raw)
         for match in UI_HOSTING_RE.finditer(cleaned):
