@@ -422,9 +422,8 @@ package actor HeelerSSHTransport: Transport {
     /// A herdr-core or Rex Host's connection, whose Chat also reads on native
     /// Windows.
     private let readsChatFilesOnWindows: Bool
-    /// A Rex Host's connection, whose Chat reads a native Windows Host's
-    /// processes and home here, as a core's transport reads them for its own
-    /// Chat (ADR 0056).
+    /// A Rex Host's connection, whose attachments reach a native Windows Host
+    /// over SFTP alone (ADR 0056).
     private let servesRexHost: Bool
     package nonisolated let channelAdmission: SSHChannelAdmission
     private let environment = SharedAsyncOperation<RemoteHostEnvironment>(cachesSuccess: true)
@@ -5992,13 +5991,11 @@ extension HeelerSSHTransport: HerdrCoreHostConnection {
     }
 
     private func fetchProcesses(_ request: HostProcessReader.Request) async throws -> [String: HostProcessReader.Facts] {
-        let platform = try await hostPlatform()
-        if servesRexHost, platform == .nativeWindows {
+        if try await hostPlatform() == .nativeWindows {
             return try await HostProcessReader.readWindows(request) { [self] script in
                 try await runWindowsScript(script, for: .processRead)
             }
         }
-        guard platform == .posix else { return [:] }
         let nonce = HostProcessReader.makeNonce()
         let result = try await runBoundedScript(
             HostProcessReader.script(request, nonce: nonce), feature: String(localized: "Agent permission modes"),
