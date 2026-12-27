@@ -154,12 +154,6 @@ struct HerdrCoreChatTests {
             store = ConsoleStore(
                 prefetchesProcessBoundChats: false,
                 chatCache: cache,
-                makeSession: { _, subscriptions in
-                    EventsSession(
-                        subscriptions: subscriptions,
-                        connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                        keepalive: nil)
-                },
                 makeCoreSession: { _ in HerdrCoreHostSession(connect: { transport }, keepalive: nil) })
         }
 

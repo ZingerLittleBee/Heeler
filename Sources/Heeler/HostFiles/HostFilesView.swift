@@ -78,7 +78,6 @@ struct HostFilesView: View {
     }
 }
 
-/// One folder's page.
 private struct HostFolderPage: View {
     let browser: HostFilesBrowser
     @Bindable var folder: HostFolder

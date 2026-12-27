@@ -28,11 +28,6 @@ package enum GitHubListRead {
     package struct Answer: Sendable, Equatable {
         package let login: String
         package let pages: [GitHubSearchPage]
-
-        package init(login: String, pages: [GitHubSearchPage]) {
-            self.login = login
-            self.pages = pages
-        }
     }
 
     // MARK: Queries

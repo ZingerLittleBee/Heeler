@@ -69,17 +69,9 @@ package struct HostMachine: Identifiable, Hashable, Sendable {
                 address = route.address.trimmingCharacters(in: .whitespaces).lowercased()
                 port = route.port
                 overlayNetworkID = route.overlayNetworkID
-                // A blank jump address is no hop at all, whatever the fields
-                // beside it still hold.
-                if route.usesJumpHost {
-                    jumpAddress = route.jumpAddress.trimmingCharacters(in: .whitespaces).lowercased()
-                    jumpPort = route.jumpPort
-                    jumpUsername = route.jumpUsername.trimmingCharacters(in: .whitespaces)
-                } else {
-                    jumpAddress = ""
-                    jumpPort = 22
-                    jumpUsername = ""
-                }
+                jumpAddress = route.jumpAddress.trimmingCharacters(in: .whitespaces).lowercased()
+                jumpPort = route.jumpPort
+                jumpUsername = route.jumpUsername.trimmingCharacters(in: .whitespaces)
             }
         }
 

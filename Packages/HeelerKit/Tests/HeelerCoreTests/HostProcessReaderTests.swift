@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 /// What the reader's script may carry, and how recorded output parses.
 /// `scripts/test-host-process-reader.py` runs the script itself.
@@ -401,7 +400,7 @@ struct HostProcessReaderTests {
         }
     }
 
-    @Test(arguments: ["", "a b", "a'b", "$(id)", "a;b", "new\nline", "路径"])
+    @Test(arguments: ["", "a b", "a'b", "a\"b", "$(id)", "a;b", "new\nline", "路径"])
     func anArgumentThatIsNotAPlainWordIsRefused(word: String) {
         #expect(throws: HostProcessReader.Refusal.argument(word)) {
             _ = try HostProcessReader.script(

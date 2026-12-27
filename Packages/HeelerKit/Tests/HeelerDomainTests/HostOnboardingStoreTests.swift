@@ -111,7 +111,6 @@ struct HostOnboardingStoreTests {
     private static let current = HeelerPluginInstallation(
         version: HeelerPluginCompatibility.bundled.description)
 
-    /// Checks the Host, then runs its plugin notice's action.
     private func checkThenRunPluginAction(
         _ store: HostOnboardingStore
     ) async throws -> HeelerPluginPresentation.Notice.Action {
@@ -1327,7 +1326,6 @@ private final actor LauncherProbeTransport: Transport {
         detail: "LauncherProbeTransport scripts only the preflight")
 }
 
-/// Hands every connect the same scripted transport.
 private struct SingleTransportConnector: TransportConnector {
     let transport: LauncherProbeTransport
 

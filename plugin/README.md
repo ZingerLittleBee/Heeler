@@ -426,8 +426,9 @@ The command is this plugin's pairing screens and Enrollment entrypoint behind
 the modules the command loads, and `test/pair-cli-package.test.js` holds that
 list to the entry's import closure and its dependency ranges to this plugin's.
 The package has its own version, so releasing it does not change
-`PLUGIN_VERSION` or make the app ask Hosts to update the plugin. Release it
-with `make pair-cli` ([releasing guide](../docs/guides/releasing.md#publishing-heeler-pair)).
+`HeelerPluginCompatibility.bundled` or make the app ask Hosts to update the
+plugin. Release it with `make pair-cli`
+([releasing guide](../docs/guides/releasing.md#publishing-heeler-pair)).
 `pair-cli/` never reaches the `plugin` branch.
 
 ## Bootstrap Key lifecycle

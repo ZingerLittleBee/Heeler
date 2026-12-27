@@ -182,7 +182,7 @@ struct GitHubSendSheet: View {
             if let branch = checkout.branch { checkedOut[branch] = agent.displayPath(checkout.topLevel) }
             return StartAgentStore.GitHubLaunch.Checkout(
                 hostID: agent.hostID, workspaceID: agent.agent.workspaceID,
-                agentName: AgentTerminalView.displayTitle(for: agent),
+                agentName: AgentTerminalDisplayTitle.title(for: agent),
                 topLevel: checkout.topLevel, remote: remote.name, checkedOut: checkedOut)
         }
         let preset = checkouts.first { servers.contains($0.hostID) }
@@ -273,7 +273,7 @@ struct GitHubSendSheet: View {
     private func agentRow(_ target: GitHubSendTarget, message: String) -> some View {
         let agent = target.agent
         let kind = AgentKindMark(kind: agent.agent.kind)
-        let title = AgentTerminalView.displayTitle(for: agent)
+        let title = AgentTerminalDisplayTitle.title(for: agent)
         let detail = agent.directory.map(agent.displayPath) ?? kind.label
         let server = serverLabel(of: agent)
         let markText = target.mark.map { mark in
@@ -329,38 +329,5 @@ struct GitHubSendSheet: View {
         let host = store.request.host
         let servers = Set(console.gitHubSendTargets(on: host.records).map(\.hostID))
         return servers.count > 1 ? host.serverLabels[agent.hostID] : nil
-    }
-}
-
-/// Presents Send to Agent for a request from a pull request's or an issue's
-/// detail. It sits on the Console, as Hand Off does, so the Agent it opens
-/// can take the screen from the GitHub tab.
-struct GitHubSendSheetPresenter: ViewModifier {
-    @Binding var request: GitHubSendRequest?
-    let console: ConsoleStore
-    /// The Servers New Agent can start on.
-    let hosts: [Host]
-    /// The Agent whose Composer now holds the message, for the presenter to open.
-    let onSent: (ConsoleAgent.ID) -> Void
-
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-
-    func body(content: Content) -> some View {
-        content.sheet(item: $request) { request in
-            // Fixed at open: following a resize rebuilt the sheet, closing
-            // New Agent over it and forgetting the chosen ask.
-            ConsoleSheetContent(ConsoleSheetPresentation(horizontalSizeClass: horizontalSizeClass)) { presentation in
-                GitHubSendSheet(
-                    store: GitHubSendStore(
-                        request: request,
-                        readCheckouts: { [gitHub = console.gitHub] directories in
-                            await gitHub.readCheckouts(directories, on: request.host)
-                        },
-                        deliver: { [console] message, id in try await console.deliverDraft(message, to: id) }),
-                    gitHub: console.gitHub, console: console, hosts: hosts, onSent: onSent
-                )
-                .modifier(ConsoleSheetPresentationModifier(presentation: presentation))
-            }
-        }
     }
 }

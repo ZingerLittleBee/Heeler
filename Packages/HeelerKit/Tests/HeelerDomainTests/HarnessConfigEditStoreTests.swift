@@ -51,12 +51,6 @@ import HeelerExtensionCore
             ],
             services: files)
         let store = ConsoleStore(
-            makeSession: { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions,
-                    connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                    keepalive: nil)
-            },
             makeCoreSession: { _ in HerdrCoreHostSession(connect: { transport }, keepalive: nil) })
         store.setHosts([host])
         await store.resume()

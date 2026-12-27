@@ -4,8 +4,6 @@ import Foundation
 /// terminal showing the Pane needs beside its cells (ADR 0045). Positions are
 /// tmux's, from 0.
 package struct TmuxPaneModes: Equatable, Sendable {
-    package var paneID: String
-    package var windowID: String
     package var width: Int
     package var height: Int
     /// Lines of history above the screen.
@@ -45,8 +43,6 @@ package struct TmuxPaneModes: Equatable, Sendable {
         guard let width = number(2), let height = number(3), let historySize = number(4),
             let cursorX = number(5), let cursorY = number(6)
         else { return nil }
-        paneID = fields[0]
-        windowID = fields[1]
         self.width = width
         self.height = height
         self.historySize = historySize

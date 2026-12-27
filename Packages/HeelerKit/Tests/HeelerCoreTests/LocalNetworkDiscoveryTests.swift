@@ -3,7 +3,6 @@ import Network
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 @Suite("Local network discovery")
 struct LocalNetworkDiscoveryTests {
@@ -183,7 +182,7 @@ struct LocalMachinePickerTests {
         draft.applyDiscoveredMachine(resolved, toRoute: draft.routes[0].id)
 
         #expect(draft.address == "10.0.0.7")
-        #expect(draft.port == "2222")
+        #expect(draft.primaryRoute.port == "2222")
         #expect(draft.name == "Studio")
     }
 

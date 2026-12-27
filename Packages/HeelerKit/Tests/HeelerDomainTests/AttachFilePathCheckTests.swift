@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 import Testing
 
 import HeelerChatCore
@@ -102,18 +101,8 @@ struct AttachFilePathCheckTests {
         #expect(checked > 100)
     }
 
-    private final class Clock: Sendable {
-        private let state = Mutex<ContinuousClock.Instant>(ContinuousClock.now)
-
-        func callAsFunction() -> ContinuousClock.Instant { state.withLock { $0 } }
-
-        func advance(_ duration: Duration) {
-            state.withLock { $0 = $0.advanced(by: duration) }
-        }
-    }
-
     @MainActor
-    private func makeAttachStore(clock: Clock) -> AgentAttachStore {
+    private func makeAttachStore(clock: ManualClock) -> AgentAttachStore {
         AgentAttachStore(
             target: "w1:p1",
             paneTitle: "proj",
@@ -121,12 +110,12 @@ struct AttachFilePathCheckTests {
             isOnStage: { true },
             runTerminal: { _, _ in },
             closePane: {},
-            now: { clock() })
+            now: { clock.clock.now() })
     }
 
     @MainActor
     @Test func aFileWrittenAfterItsPathAppearedIsFoundOnTheScheduledRecheck() async {
-        let clock = Clock()
+        let clock = ManualClock()
         let store = makeAttachStore(clock: clock)
         let files = VirtualHostFiles()
         store.viewportTextDidChange("capture --out late/shot.png")
@@ -150,7 +139,7 @@ struct AttachFilePathCheckTests {
 
     @MainActor
     @Test func openingLinksForceRechecksUnsettledPathsImmediately() async {
-        let clock = Clock()
+        let clock = ManualClock()
         let store = makeAttachStore(clock: clock)
         let files = VirtualHostFiles()
         store.viewportTextDidChange("capture --out late/shot.png")

@@ -152,7 +152,7 @@ struct RexTransportTests {
         let transport = try await connect(host)
         let old = await transport.control
 
-        let link = try await transport.reconnectControl()
+        let link = try await transport.reconnectControl(resuming: true)
 
         #expect(link.resumed)
         #expect(link.clientID == old.clientID)

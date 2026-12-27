@@ -10,9 +10,7 @@ package struct LaunchHostChoice: Identifiable, Equatable, Sendable {
     package let servers: [Host]
 
     package static func grouped(_ hosts: [Host]) -> [Self] {
-        var seen: Set<Host.ID> = []
-        let unique = hosts.filter { seen.insert($0.id).inserted }
-        return HostMachine.grouped(unique).map { machine in
+        return HostMachine.grouped(hosts).map { machine in
             Self(
                 id: machine.id,
                 name: machine.members.compactMap(\.sharedHostName).first ?? machine.name,
@@ -22,16 +20,6 @@ package struct LaunchHostChoice: Identifiable, Equatable, Sendable {
 
     package static func serverLabel(for server: Host) -> String {
         server.serverKey?.label ?? server.serverKind.displayName
-    }
-
-    package init(
-        id: HostMachine.Connection,
-        name: String,
-        servers: [Host]
-    ) {
-        self.id = id
-        self.name = name
-        self.servers = servers
     }
 }
 
@@ -342,7 +330,7 @@ package final class StartAgentStore {
 
     package func recheckSelectedServerIfUnavailable() async {
         guard !selectedServerAvailability.isReady else { return }
-        await recheckUnavailableServers()
+        await beginRecheckUnavailableServers()?.value
     }
 
     @discardableResult
@@ -366,10 +354,6 @@ package final class StartAgentStore {
                 await dial.value
             }
         }
-    }
-
-    package func recheckUnavailableServers() async {
-        await beginRecheckUnavailableServers()?.value
     }
 
     package func retryServer(_ id: Host.ID) async {
@@ -1097,7 +1081,7 @@ package final class StartAgentStore {
     /// A Template goes through no shell, so it stays open when discovery failed.
     private var hasCompleteAgentChoice: Bool {
         if selectedTemplate != nil { return true }
-        return selectedAgentKind != nil && parsedArguments.isSuccess
+        return selectedAgentKind != nil && argumentErrorMessage == nil
             && agentDiscoveryState == .loaded
     }
 
@@ -1666,7 +1650,6 @@ package final class StartAgentStore {
     /// third-party keyboard. The editor itself disables these substitutions;
     /// this is a defensive parse-boundary fallback, never an edit-time write.
     package nonisolated static func normalizeSmartPunctuation(_ text: String) -> String {
-        guard text.contains(where: Self.isSmartPunctuation) else { return text }
         var result = ""
         result.reserveCapacity(text.count + 2)
         for character in text {
@@ -1684,15 +1667,6 @@ package final class StartAgentStore {
             }
         }
         return result
-    }
-
-    private nonisolated static func isSmartPunctuation(_ character: Character) -> Bool {
-        switch character {
-        case "\u{201C}", "\u{201D}", "\u{2018}", "\u{2019}", "\u{2014}", "\u{2013}":
-            true
-        default:
-            false
-        }
     }
 
     private static func nonEmptyTrimmed(_ value: String) -> String? {
@@ -1842,12 +1816,5 @@ extension StartAgentStore.LaunchOrigin {
             hostID: agent.hostID, workspaceID: agent.agent.workspaceID,
             cwd: console.launchDirectory(
                 ofWorkspace: agent.agent.workspaceID, asked: agent.agent.cwd, on: agent.hostID))
-    }
-}
-
-extension Result {
-    fileprivate var isSuccess: Bool {
-        if case .success = self { return true }
-        return false
     }
 }

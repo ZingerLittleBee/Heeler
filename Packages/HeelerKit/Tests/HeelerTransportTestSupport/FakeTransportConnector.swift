@@ -76,10 +76,6 @@ package final actor FakeTransport: Transport {
         throw TransportError.channelFailed(detail: "FakeTransport does not script file slices")
     }
 
-    package func modelContextWindow(selector: String) async throws -> Int? {
-        nil
-    }
-
     package func sessionSnapshot() async throws -> SessionSnapshot {
         SessionSnapshot(
             agents: [], layouts: [], panes: [], protocolVersion: 17, tabs: [],

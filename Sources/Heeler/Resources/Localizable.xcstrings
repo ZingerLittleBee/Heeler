@@ -5518,52 +5518,6 @@
         }
       }
     },
-    "%lld of %lld Host" : {
-      "comment" : "Usage widget coverage, total of one Host",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ホスト %2$lld 台中 %1$lld 台"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$lld / %2$lld 台主机"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld / %lld 台主機"
-          }
-        }
-      }
-    },
-    "%lld of %lld Hosts" : {
-      "comment" : "Usage widget coverage: Hosts that report out of all Hosts",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ホスト %2$lld 台中 %1$lld 台"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$lld / %2$lld 台主机"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld / %lld 台主機"
-          }
-        }
-      }
-    },
     "%lld of %lld agents done" : {
       "localizations" : {
         "ja" : {
@@ -6871,29 +6825,6 @@
         }
       }
     },
-    "/%@ is not in the menu. Pick a command from the menu, or open the terminal to run it." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "/%@ はメニューにありません。メニューからコマンドを選ぶか、ターミナルを開いて実行してください。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "/%@ 不在菜单中。请从菜单中选择命令，或打开终端运行。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選單中沒有 /%@。請從選單中選擇指令，或開啟終端機來執行。"
-          }
-        }
-      }
-    },
     "1 Agent" : {
       "localizations" : {
         "ja" : {
@@ -7817,28 +7748,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用獨立連線的 core 呼叫"
-          }
-        }
-      }
-    },
-    "A core started over SSH would run outside the desktop login session, so Heeler does not start one here. In a terminal on that machine, run:" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SSH 経由で起動したコアはデスクトップのログインセッションの外で動作するようになるため、Heeler はここで起動しません。そのマシンのターミナルで次を実行してください:"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "通过 SSH 启动的核心会在桌面登录会话之外运行，因此 Heeler 不会在此处启动它。请在该主机的终端中运行："
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "透過 SSH 啟動的 core 會在桌面登入工作階段之外執行，因此 Heeler 不會在此啟動。請在該機器的終端機中執行："
           }
         }
       }
@@ -8891,28 +8800,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "致謝"
-          }
-        }
-      }
-    },
-    "Active" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "稼働中"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "活跃"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "活躍"
           }
         }
       }
@@ -16926,16 +16813,6 @@
         }
       }
     },
-    "Can't Resume on This Host" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法在此主机上恢复"
-          }
-        }
-      }
-    },
     "Can't Show This Conversation" : {
       "localizations" : {
         "ja" : {
@@ -16954,28 +16831,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法顯示此對話"
-          }
-        }
-      }
-    },
-    "Can't Show This Side Question" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "この脇質問は表示できません"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法显示此附带问题"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無法顯示此附帶問題"
           }
         }
       }
@@ -18722,28 +18577,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已勾選"
-          }
-        }
-      }
-    },
-    "Checked servers bring their Agents into Heeler. The rest stay on this Host, switched off." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "チェックしたサーバーのエージェントが Heeler に表示されます。残りはオフのままこのホストに残ります。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "勾选的服务器会把其 Agent 带入 Heeler。其余的保留在此主机上，处于关闭状态。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "勾選的伺服器會把其 Agent 帶入 Heeler。其餘的會留在此主機上，維持關閉。"
           }
         }
       }
@@ -22165,29 +21998,6 @@
         }
       }
     },
-    "Composer" : {
-      "comment" : "Agent input mode segment",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "コンポーザー"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "输入框"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "輸入框"
-          }
-        }
-      }
-    },
     "Composer Buttons" : {
       "localizations" : {
         "ja" : {
@@ -22361,16 +22171,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请使用运行 Rex 的账户进行连接，或使用 rex server install 或 rex server start 为此账户启动个人 Rex 服务器。"
-          }
-        }
-      }
-    },
-    "Connect as the account that runs Rex." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请使用运行 Rex 的账户进行连接。"
           }
         }
       }
@@ -25627,28 +25427,6 @@
         }
       }
     },
-    "Couldn't reach %@" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ に到達できませんでした"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法连接到 %@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無法連線到 %@"
-          }
-        }
-      }
-    },
     "Couldn't reach %@. Rows unchanged." : {
       "comment" : "Sync from plugin failure. %@ is the Host name.",
       "localizations" : {
@@ -28119,28 +27897,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "直接連線會使用此裝置本身的網路連線。"
-          }
-        }
-      }
-    },
-    "Direct uses this device's own network connection. Add Tailscale, ZeroTier, EasyTier, or tailcat networks in Settings › Overlay Networks." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "「直接」はこのデバイス自身のネットワーク接続を使います。Tailscale、ZeroTier、EasyTier、tailcat のネットワークは「設定 › オーバーレイネットワーク」で追加してください。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“直连”使用此设备自身的网络连接。可在“设置”>“叠加网络”中添加 Tailscale、ZeroTier、EasyTier 或 tailcat 网络。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "直接連線會使用此裝置本身的網路連線。你可以在「設定 › 覆蓋網路」中加入 Tailscale、ZeroTier、EasyTier 或 tailcat 網路。"
           }
         }
       }
@@ -33568,28 +33324,6 @@
         }
       }
     },
-    "Folders that hold a sign-in or Transcripts. None counts until you add it." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "サインインやトランスクリプトを含むフォルダです。追加するまで、どのフォルダも数えられません。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "包含登录信息或会话记录的文件夹。添加前不会计入。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "存放登入資訊或對話記錄的資料夾。新增後才會計入。"
-          }
-        }
-      }
-    },
     "Follow OpenCode" : {
       "localizations" : {
         "ja" : {
@@ -34016,28 +33750,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 %lld 個資料夾中找到"
-          }
-        }
-      }
-    },
-    "Found on %@" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ で検出"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在 %@ 上找到"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在 %@ 上找到"
           }
         }
       }
@@ -36962,28 +36674,6 @@
         }
       }
     },
-    "Heeler can't find the Agent's input box on screen." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Heeler は画面内のエージェントの入力欄を見つけられません。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Heeler 在屏幕上找不到 Agent 的输入栏。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Heeler 在畫面上找不到 Agent 的輸入框。"
-          }
-        }
-      }
-    },
     "Heeler can't find the top of Antigravity CLI's dialog." : {
       "localizations" : {
         "zh-Hans" : {
@@ -37410,28 +37100,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Heeler 通过 SSH 连接到运行 Herdr TUI、Herdr Core、Tmux 或 Rex 的机器。"
-          }
-        }
-      }
-    },
-    "Heeler connects over SSH to a machine that runs Herdr, Tmux or Rex." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Heeler は Herdr、Tmux、または Rex を実行するマシンへ SSH 経由で接続します。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Heeler 通过 SSH 连接到运行 Herdr、Tmux 或 Rex 的机器。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Heeler 透過 SSH 連線到執行 Herdr、Tmux 或 Rex 的機器。"
           }
         }
       }
@@ -40810,28 +40478,6 @@
         }
       }
     },
-    "Herdr Install Guide" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Herdr インストールガイド"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Herdr 安装指南"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Herdr 安裝指南"
-          }
-        }
-      }
-    },
     "Herdr Launcher" : {
       "localizations" : {
         "ja" : {
@@ -43524,28 +43170,6 @@
         }
       }
     },
-    "ID: %@" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ID: %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ID：%@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ID：%@"
-          }
-        }
-      }
-    },
     "IDE context" : {
       "localizations" : {
         "ja" : {
@@ -44305,28 +43929,6 @@
         }
       }
     },
-    "In Hosts, tap Scan to Pair and point the camera at the code, then choose the machine's servers." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "「ホスト」で「スキャンしてペアリング」をタップし、カメラでコードをかざしてから、マシンのサーバーを選んでください。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在“主机”中，轻点“扫码配对”并将相机对准二维码，然后选择这台机器上的服务器。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在「主機」頁面中點一下「掃描以配對」，將相機對準代碼，然後選擇這台機器上的伺服器。"
-          }
-        }
-      }
-    },
     "In This App" : {
       "localizations" : {
         "ja" : {
@@ -44871,28 +44473,6 @@
         }
       }
     },
-    "Install Herdr" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Herdr をインストール"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "安装 Herdr"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "安裝 Herdr"
-          }
-        }
-      }
-    },
     "Install Herdr Core on the Host, then check again." : {
       "localizations" : {
         "ja" : {
@@ -45109,28 +44689,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请在主机上安装或启动服务器（Herdr、Tmux 或 Rex），然后重新扫描。"
-          }
-        }
-      }
-    },
-    "Install or start one on the Host, then scan again." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ホストでいずれかをインストールまたは起動してから、再スキャンしてください。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请在主机上安装或启动其中一种，然后重新扫描。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請在主機上安裝或啟動其中一種，然後重新掃描。"
           }
         }
       }
@@ -46462,29 +46020,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "金鑰 ID"
-          }
-        }
-      }
-    },
-    "Keyboard" : {
-      "comment" : "Agent input mode segment",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "キーボード"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "键盘"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "鍵盤"
           }
         }
       }
@@ -54048,28 +53583,6 @@
         }
       }
     },
-    "No servers yet" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "サーバーはまだありません"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暂无服务器"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "尚無伺服器"
-          }
-        }
-      }
-    },
     "No sign-in callback received." : {
       "localizations" : {
         "ja" : {
@@ -56690,50 +56203,6 @@
         }
       }
     },
-    "On a Mac, turn on Remote Login in System Settings › General › Sharing. On Linux, run the OpenSSH server." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mac では「システム設定 › 一般 › 共有」でリモートログインをオンにしてください。Linux では OpenSSH サーバーを動作させてください。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在 Mac 上，前往“系统设置”>“通用”>“共享”开启“远程登录”。在 Linux 上，运行 OpenSSH 服务器。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在 Mac 上，請到「系統設定」›「一般」›「共享」開啟「遠端登入」。在 Linux 上，請執行 OpenSSH 伺服器。"
-          }
-        }
-      }
-    },
-    "On a machine that runs Herdr Core or Tmux without Herdr, run this one instead." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Herdr がなく Herdr Core または Tmux を実行しているマシンでは、代わりにこのコマンドを実行してください。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "机器上没有 Herdr、只运行 Herdr Core 或 Tmux 时，改为运行这条命令。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "機器上沒有 Herdr、只執行 Herdr Core 或 Tmux 時，請改為執行這個指令。"
-          }
-        }
-      }
-    },
     "On a private network, an admin authorizes this node ID before it can join." : {
       "localizations" : {
         "ja" : {
@@ -59197,28 +58666,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在工作区 %2$@ 的新标签页中打开 %1$@。"
-          }
-        }
-      }
-    },
-    "Opens Agent actions" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "エージェントの操作を開きます"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打开 Agent 操作"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "開啟 Agent 動作"
           }
         }
       }
@@ -62808,28 +62255,6 @@
         }
       }
     },
-    "Point the camera at the code, then choose the machine's servers. The machine is added as a Host." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "カメラでコードをかざしてから、マシンのサーバーを選んでください。マシンがホストとして追加されます。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "将相机对准二维码，然后选择这台机器上的服务器，即可将该机器添加为主机。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請將相機對準代碼，然後選擇這台機器上的伺服器，這台機器會被加入為主機。"
-          }
-        }
-      }
-    },
     "Port" : {
       "localizations" : {
         "ja" : {
@@ -63663,28 +63088,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Principal"
-          }
-        }
-      }
-    },
-    "Principals: %@" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "プリンシパル: %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Principal：%@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Principal：%@"
           }
         }
       }
@@ -64682,28 +64085,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "受速率限制"
-          }
-        }
-      }
-    },
-    "Reach a Mac outside your local network through Tailscale, ZeroTier, EasyTier, or tailcat. Heeler joins on its own, without a VPN." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ローカルネットワークの外にある Mac へは、Tailscale、ZeroTier、EasyTier、tailcat 経由で接続します。Heeler は VPN なしで自動的に参加します。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "通过 Tailscale、ZeroTier、EasyTier 或 tailcat 连接局域网外的 Mac。Heeler 无需开启 VPN 即可自行加入网络。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "透過 Tailscale、ZeroTier、EasyTier 或 tailcat 連到區域網路以外的 Mac。Heeler 會自行加入，不需要 VPN。"
           }
         }
       }
@@ -70203,28 +69584,6 @@
         }
       }
     },
-    "Run these on the machine. The second command shows a QR code." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このマシンでこれらのコマンドを実行してください。2 つ目のコマンドは QR コードを表示します。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在机器上运行以下命令。第二条命令会显示二维码。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請在機器上執行這些指令。第二個指令會顯示 QR Code。"
-          }
-        }
-      }
-    },
     "Running" : {
       "comment" : "Background work that is still running",
       "localizations" : {
@@ -71357,28 +70716,6 @@
         }
       }
     },
-    "Scan It" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "スキャン"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "扫码"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "掃描"
-          }
-        }
-      }
-    },
     "Scan a Pairing Code" : {
       "localizations" : {
         "zh-Hans" : {
@@ -72433,16 +71770,6 @@
         }
       }
     },
-    "Send commands from the Antigravity terminal." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请从 Antigravity 终端发送命令。"
-          }
-        }
-      }
-    },
     "Send directly to the Agent" : {
       "comment" : "VoiceOver label of the button that takes the swarm member's chip out of the Composer",
       "localizations" : {
@@ -72619,16 +71946,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "傳送中…"
-          }
-        }
-      }
-    },
-    "Sends the command as typed, though Chat's menu doesn't offer it" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "即使“对话”菜单未提供此命令，也按输入原样发送"
           }
         }
       }
@@ -74173,28 +73490,6 @@
         }
       }
     },
-    "Show a Pairing Code" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ペアリングコードを表示"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "显示配对码"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "顯示配對碼"
-          }
-        }
-      }
-    },
     "Show a QR code with Node 20 or newer, or add the Host manually with its SSH address and login." : {
       "localizations" : {
         "zh-Hans" : {
@@ -75370,28 +74665,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "附帶問題"
-          }
-        }
-      }
-    },
-    "Side Question Dismissed" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "脇質問は閉じられました"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "附带问题已关闭"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "附帶問題已關閉"
           }
         }
       }
@@ -76865,16 +76138,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请在主机上启动 Rex，或在其 SSH 服务器中允许本地流转发（stream-local forwarding），然后重新检查。Heeler 不会启动 Rex。"
-          }
-        }
-      }
-    },
-    "Start Rex on the Host, then check again. Heeler does not start it." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请在主机上启动 Rex，然后重新检查。Heeler 不会代为启动。"
           }
         }
       }
@@ -84976,56 +84239,12 @@
         }
       }
     },
-    "The Host rejected the SSH certificate. Check that its sshd trusts your CA with TrustedUserCAKeys and that the certificate's principals include this Host's username, then run the checks again." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ホストが SSH 証明書を拒否しました。ホストの sshd が TrustedUserCAKeys で CA を信頼していること、および証明書のプリンシパルにこのホストのユーザー名が含まれていることを確認してから、再確認を実行してください。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "主机拒绝了 SSH 证书。请确认其 sshd 已通过 TrustedUserCAKeys 信任你的 CA，且证书的 Principal 包含此主机的用户名，然后重新运行检查。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "主機拒絕了 SSH 憑證。請確認其 sshd 已透過 TrustedUserCAKeys 信任你的 CA，且憑證的 Principal 包含此主機的使用者名稱，然後再次執行檢查。"
-          }
-        }
-      }
-    },
     "The Host rejected the SSH certificate. Check that its sshd trusts your CA with TrustedUserCAKeys and that the certificate's principals include this Host's username, then try again." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "主机拒绝了 SSH 证书。请确认其 sshd 已通过 TrustedUserCAKeys 信任你的 CA，且证书的 Principal 包含此主机的用户名，然后重试。"
-          }
-        }
-      }
-    },
-    "The Host rejected the device key. Copy this Host's key line into ~/.ssh/authorized_keys on the Host, or for an administrator account on Windows into C:\\ProgramData\\ssh\\administrators_authorized_keys, which only Administrators and SYSTEM may access, then run the checks again." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ホストはデバイス鍵を拒否しました。このホストの鍵行をホストの ~/.ssh/authorized_keys にコピーしてください。Windows の管理者アカウントの場合は C:\\ProgramData\\ssh\\administrators_authorized_keys にコピーし（アクセスできるのは Administrators と SYSTEM のみ）、再チェックを実行してください。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "主机拒绝了设备密钥。请将此主机的公钥行拷贝到主机的 ~/.ssh/authorized_keys 中（Windows 管理员账户则拷贝到仅允许 Administrators 和 SYSTEM 访问的 C:\\ProgramData\\ssh\\administrators_authorized_keys 中），然后重新运行检查。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "主機拒絕了裝置金鑰。請將此主機的金鑰行複製到主機上的 ~/.ssh/authorized_keys；Windows 系統管理員帳號則複製到 C:\\ProgramData\\ssh\\administrators_authorized_keys（僅限 Administrators 和 SYSTEM 存取），然後再次執行檢查。"
           }
         }
       }
@@ -85737,28 +84956,6 @@
         }
       }
     },
-    "The Jump Host rejected the Device Key. Add this Host's key line to ~/.ssh/authorized_keys there, then run the checks again." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ジャンプホストがデバイス鍵を拒否しました。このホストの鍵行をそちらの ~/.ssh/authorized_keys に追加し、再確認を実行してください。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "跳板机拒绝了设备密钥。请将此主机的公钥行添加到跳板机的 ~/.ssh/authorized_keys 中，然后重新运行检查。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "跳板主機拒絕了裝置金鑰。請將此主機的金鑰行加入該處的 ~/.ssh/authorized_keys，然後再次執行檢查。"
-          }
-        }
-      }
-    },
     "The Jump Host rejected the Device Key. Add this Host's key line to ~/.ssh/authorized_keys there, then try again." : {
       "localizations" : {
         "zh-Hans" : {
@@ -85769,56 +84966,12 @@
         }
       }
     },
-    "The Jump Host rejected the RSA Key. Register its public key on the Jump Host, then run the checks again." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ジャンプホストが RSA 鍵を拒否しました。公開鍵をジャンプホストに登録し、再確認を実行してください。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "跳板机拒绝了 RSA 密钥。请在跳板机上注册其公钥，然后重新运行检查。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "跳板主機拒絕了 RSA 金鑰。請在跳板主機上註冊其公開金鑰，然後再次執行檢查。"
-          }
-        }
-      }
-    },
     "The Jump Host rejected the RSA Key. Register its public key on the Jump Host, then try again." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "跳板机拒绝了 RSA 密钥。请在跳板机上注册其公钥，然后重试。"
-          }
-        }
-      }
-    },
-    "The Jump Host rejected the SSH certificate. Check that it trusts your CA with TrustedUserCAKeys and that the certificate's principals include its username, then run the checks again." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ジャンプホストが SSH 証明書を拒否しました。ジャンプホストが TrustedUserCAKeys で CA を信頼していること、および証明書のプリンシパルにそのユーザー名が含まれていることを確認してから、再確認を実行してください。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "跳板机拒绝了 SSH 证书。请确认它已通过 TrustedUserCAKeys 信任你的 CA，且证书的 Principal 包含其用户名，然后重新运行检查。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "跳板主機拒絕了 SSH 憑證。請確認它已透過 TrustedUserCAKeys 信任你的 CA，且憑證的 Principal 包含其使用者名稱，然後再次執行檢查。"
           }
         }
       }
@@ -85917,28 +85070,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "跳板主機的金鑰不受信任"
-          }
-        }
-      }
-    },
-    "The Jump Host's key was not confirmed. Run the checks again and confirm the fingerprint." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ジャンプホストの鍵が確認されませんでした。再確認を実行し、フィンガープリントを確認してください。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "跳板机密钥未确认。请重新运行检查并确认指纹。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "跳板主機的金鑰未確認。請再次執行檢查並確認指紋。"
           }
         }
       }
@@ -88111,28 +87242,6 @@
         }
       }
     },
-    "The host key was not confirmed. Run the checks again and confirm the fingerprint." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ホスト鍵が確認されませんでした。再確認を実行し、フィンガープリントを確認してください。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "主机密钥未确认。请重新运行检查并确认指纹。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "主機金鑰未確認。請再次執行檢查並確認指紋。"
-          }
-        }
-      }
-    },
     "The host key was not confirmed. Try again and confirm the fingerprint." : {
       "localizations" : {
         "zh-Hans" : {
@@ -88739,28 +87848,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "網路未及時回應。"
-          }
-        }
-      }
-    },
-    "The network is not connected" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ネットワークが接続されていません"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "网络未连接"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "網路未連線"
           }
         }
       }
@@ -89403,29 +88490,6 @@
         }
       }
     },
-    "The private temporary file is unavailable." : {
-      "comment" : "Detail of a connection error.",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "非公開の一時ファイルを利用できません。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "私有临时文件不可用。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "私有暫存檔無法使用。"
-          }
-        }
-      }
-    },
     "The program is not accepting a paste right now, so nothing was sent." : {
       "localizations" : {
         "ja" : {
@@ -90052,28 +89116,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用与你主机上相同的名称和密钥。节点地址用于让双方互相发现，例如 tcp://public.easytier.top:11010，每行一个。"
-          }
-        }
-      }
-    },
-    "The same name and secret as on your Mac. Peers are how the two find each other, such as tcp://public.easytier.top:11010, one per line." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "お使いの Mac と同じ名前とシークレットです。ピアは両者が出会うための手段で、1 行に 1 つずつ（例: tcp://public.easytier.top:11010）入力します。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用与你 Mac 上相同的名称和密钥。节点地址用于让双方互相发现，例如 tcp://public.easytier.top:11010，每行一个。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "與你 Mac 上相同的名稱和密鑰。節點用來讓兩者互相找到對方，例如 tcp://public.easytier.top:11010，每行一個。"
           }
         }
       }
@@ -92694,28 +91736,6 @@
         }
       }
     },
-    "This Host has neither sha256sum nor shasum, so Heeler cannot check the Host Helper's files." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このホストには sha256sum も shasum もないため、Heeler は Host Helper のファイルを検証できません。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此主机既没有 sha256sum 也没有 shasum，因此 Heeler 无法校验 Host Helper 的文件。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此主機沒有 sha256sum 也沒有 shasum，因此 Heeler 無法檢查 Host Helper 的檔案。"
-          }
-        }
-      }
-    },
     "This Host has no %@ conversations from the last %lld days." : {
       "localizations" : {
         "en" : {
@@ -95201,29 +94221,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此程式尚未回報狀態。"
-          }
-        }
-      }
-    },
-    "This program hasn't reported a status. It reports one from version %@, so an older version stays Unknown." : {
-      "comment" : "%@ is a version",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このプログラムはステータスを報告していません。ステータスはバージョン %@ から報告されるため、それより古いバージョンでは「不明」のままです。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此程序尚未报告状态。该程序从 %@ 版本起才支持报告状态，因此旧版本会一直显示为“未知”。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此程式尚未回報狀態。從版本 %@ 起才會回報，因此較舊的版本會維持「未知」。"
           }
         }
       }
@@ -99560,29 +98557,6 @@
         }
       }
     },
-    "Uploading the Host Helper" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Host Helper のアップロード"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "上传 Host Helper"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在上傳 Host Helper"
-          }
-        }
-      }
-    },
     "Upstream %@ was deleted" : {
       "localizations" : {
         "ja" : {
@@ -100479,16 +99453,6 @@
         }
       }
     },
-    "Use the Antigravity terminal for commands." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请使用 Antigravity 终端执行命令。"
-          }
-        }
-      }
-    },
     "Use the Tunnel's Address" : {
       "localizations" : {
         "ja" : {
@@ -100517,28 +99481,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请使用你主机上登录的同一账户。"
-          }
-        }
-      }
-    },
-    "Use the account your Mac is signed in with." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mac でサインイン中のアカウントを使ってください。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请使用你 Mac 上登录的同一账户。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請使用你的 Mac 所登入的帳號。"
           }
         }
       }
@@ -101078,28 +100020,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "版本"
-          }
-        }
-      }
-    },
-    "Version 0.7.5 or newer, with Node 20 or newer." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "バージョン 0.7.5 以降で、Node 20 以降が必要です。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "0.7.5 或更高版本，且需 Node 20 或更高版本。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "版本 0.7.5 或更新，並搭配 Node 20 或更新版本。"
           }
         }
       }
@@ -102881,50 +101801,6 @@
         }
       }
     },
-    "Windows Hosts are added by hand with their address and login." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Windows のホストは、アドレスとログイン情報で手動追加します。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Windows 主机需使用地址和登录信息手动添加。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Windows 主機需以位址和登入資訊手動新增。"
-          }
-        }
-      }
-    },
-    "Windows Hosts are added by hand: in Hosts, tap Add Host and enter the address and login." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Windows のホストは手動で追加します。「ホスト」で「ホストを追加」をタップし、アドレスとログイン情報を入力してください。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Windows 主机需手动添加：在“主机”中，轻点“添加主机”并输入地址和登录信息。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Windows 主機需手動新增：在「主機」中點「新增主機」，並輸入位址和登入資訊。"
-          }
-        }
-      }
-    },
     "Windows Hosts are added manually with their address and login." : {
       "localizations" : {
         "zh-Hans" : {
@@ -104299,52 +103175,6 @@
         }
       }
     },
-    "active — started" : {
-      "comment" : "Settings Live Activity status line",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "実行中 — 開始しました"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "活动中 — 已启动"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用中 — 已啟動"
-          }
-        }
-      }
-    },
-    "active — updated" : {
-      "comment" : "Settings Live Activity status line",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "実行中 — 更新しました"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "活动中 — 已更新"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用中 — 已更新"
-          }
-        }
-      }
-    },
     "agy restarted" : {
       "comment" : "agy is a program's name",
       "localizations" : {
@@ -105559,144 +104389,6 @@
         }
       }
     },
-    "idle — iOS has Live Activities disabled for Heeler" : {
-      "comment" : "Settings Live Activity status line",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "待機中 — iOS で Heeler のライブアクティビティが無効になっています"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "空闲 — iOS 已为 Heeler 禁用实时活动"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "閒置 — iOS 已為 Heeler 停用即時動態"
-          }
-        }
-      }
-    },
-    "idle — no Notification Key for this Host" : {
-      "comment" : "Settings Live Activity status line",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "待機中 — このホストの通知鍵がありません"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "空闲 — 此主机没有通知密钥"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "閒置 — 此主機沒有通知金鑰"
-          }
-        }
-      }
-    },
-    "idle — no push device token yet" : {
-      "comment" : "Settings Live Activity status line",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "待機中 — プッシュ通知用のデバイストークンがまだありません"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "空闲 — 尚无推送设备 Token"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "閒置 — 尚無推播裝置 Token"
-          }
-        }
-      }
-    },
-    "idle — no working, blocked, or done agents" : {
-      "comment" : "Settings Live Activity status line",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "待機中 — 作業中、対応待ち、完了のエージェントはありません"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "空闲 — 没有工作中、待处理或已完成的 Agent"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "閒置 — 沒有工作中、待處理或已完成的 Agent"
-          }
-        }
-      }
-    },
-    "idle — the per-Host toggle is off" : {
-      "comment" : "Settings Live Activity status line",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "待機中 — このホストの設定がオフです"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "空闲 — 此主机的开关已关闭"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "閒置 — 該主機的個別開關已關閉"
-          }
-        }
-      }
-    },
-    "idle — this device is not registered with the Host Helper" : {
-      "comment" : "Settings Live Activity status line",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "待機中 — このデバイスは Host Helper に登録されていません"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "空闲 — 此设备尚未向 Host Helper 注册"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "閒置 — 此裝置尚未向 Host Helper 註冊"
-          }
-        }
-      }
-    },
     "in %@" : {
       "comment" : "Time left until a Usage Limits window resets: in 2h 15m",
       "localizations" : {
@@ -105909,28 +104601,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "macOS"
-          }
-        }
-      }
-    },
-    "macOS / Linux" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "macOS / Linux"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "macOS / Linux"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "macOS / Linux"
           }
         }
       }
@@ -106493,29 +105163,6 @@
         }
       }
     },
-    "sealing the update failed" : {
-      "comment" : "Settings Live Activity status line",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "更新の暗号化に失敗しました"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "加密更新失败"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "密封更新失敗"
-          }
-        }
-      }
-    },
     "session %@" : {
       "comment" : "Part of a Hosts list row, after a middle dot. Argument: the herdr session name.",
       "localizations" : {
@@ -106602,29 +105249,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "socket %@"
-          }
-        }
-      }
-    },
-    "start failed — %@" : {
-      "comment" : "Settings Live Activity status line; the placeholder is ActivityKit's reason",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "開始に失敗 — %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "启动失败 — %@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "啟動失敗 — %@"
           }
         }
       }
@@ -107176,9 +105800,6 @@
           }
         }
       }
-    },
-    "•" : {
-      "shouldTranslate" : false
     },
     "… %lld more files changed" : {
       "comment" : "Under a command's changed files: files the list leaves out",

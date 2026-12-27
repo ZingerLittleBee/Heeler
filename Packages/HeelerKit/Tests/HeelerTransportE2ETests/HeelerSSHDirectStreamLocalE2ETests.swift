@@ -144,7 +144,6 @@ private struct DirectStreamLocalTestEnvironment: Decodable, Sendable {
     let socketPath: String
     let staleSocketPath: String
     let missingSocketPath: String
-    let countFilePath: String
 
     var endpoint: SSHEndpoint { SSHEndpoint(host: host, port: port) }
     var globalPolicyEndpoint: SSHEndpoint {
@@ -196,12 +195,6 @@ private struct DirectStreamLocalTestEnvironment: Decodable, Sendable {
             try? await connection.close(timeout: .seconds(2))
             throw error
         }
-    }
-
-    func connectionCount(using connection: SSHConnection) async throws -> Int {
-        let quotedPath = try #require(RemoteShellPath.quotedAbsolute(countFilePath))
-        let result = try await connection.execute("cat \(quotedPath)", timeout: .seconds(5))
-        return try #require(Int(String(decoding: result.stdout, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)))
     }
 
     func waitUntilHangRequestObserved(

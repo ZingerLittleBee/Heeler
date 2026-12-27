@@ -95,7 +95,6 @@ struct HerdrCoreSessionBinderTests {
             await table.add(process)
         }
 
-        /// Every path read, and how many of each kind of Host call a check cost.
         var reads: [String] {
             get async { await files.reads.map(\.path) }
         }

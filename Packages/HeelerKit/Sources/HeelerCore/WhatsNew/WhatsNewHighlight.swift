@@ -113,15 +113,4 @@ package struct WhatsNewHighlight: Identifiable, Equatable, Sendable {
                 relevance: .showsLiveActivities),
         ]
     }
-
-    package init(id: String, version: String, title: String, summary: String, steps: [String], media: WhatsNewMedia, action: WhatsNewAction?, relevance: Relevance) {
-        self.id = id
-        self.version = version
-        self.title = title
-        self.summary = summary
-        self.steps = steps
-        self.media = media
-        self.action = action
-        self.relevance = relevance
-    }
 }

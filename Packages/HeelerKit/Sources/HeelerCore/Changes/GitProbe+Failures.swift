@@ -15,7 +15,7 @@ package extension GitProbe {
 
     /// Git's C-locale diagnostics distinguish an absent directory from an
     /// inaccessible one. No ownership failure ever changes Host config.
-    static func classifyCommandFailure(_ section: Section) -> ChangesReadError {
+    static func failure(_ section: Section) -> ChangesReadError {
         if isGitMissing(section) { return .gitMissing }
         guard let line = section.firstMessageLine else {
             return .gitFailed(String(localized: "git exited with status \(section.status)."))

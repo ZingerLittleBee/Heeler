@@ -109,7 +109,7 @@ struct HostFormView: View {
                 .deleteDisabled(routeCount < 2)
             }
             .onDelete { draft.removeRoutes(atOffsets: $0) }
-            .onMove { draft.moveRoutes(fromOffsets: $0, toOffset: $1) }
+            .onMove { draft.routes.move(fromOffsets: $0, toOffset: $1) }
             if !isEditingRoutes {
                 addRouteButton
             }

@@ -844,12 +844,6 @@ struct RexAgentDetectionCacheTests {
             name: "Rex", address: "rex.example", username: "dev", serverKind: .rex,
             rexSocket: RexSocket(path: RexChatRig.socket))
         let store = ConsoleStore(
-            makeSession: { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions,
-                    connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                    keepalive: nil)
-            },
             makeRexSession: { _ in
                 RexHostSession(
                     storedSocket: host.rexSocket, connect: { try await dialer.dial($0, $1) },

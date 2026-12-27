@@ -4,10 +4,6 @@ import HeelerExtensionCore
 import HeelerCore
 import HeelerDomain
 
-
-
-
-
 extension EnvironmentValues {
     /// What removing a Host cleans up; see `HostRemovalDependencies`.
     @Entry var hostRemovalDependencies = HostRemovalDependencies()
@@ -404,7 +400,7 @@ struct HostListView: View {
                 updatesCard
                 ForEach(HostListEntry.grouped(entries)) { @Sendable section in
                     MainActorContent {
-                        let isCollapsed = isCollapsed(section.group)
+                        let isCollapsed = collapsedGroups.contains(section.group)
                         Section {
                             if !isCollapsed {
                                 ForEach(section.entries) { @Sendable entry in
@@ -542,14 +538,6 @@ struct HostListView: View {
         return HostSystemMetricsStore.targets(in: store.machines, statuses: connectionStatuses)
     }
 
-    /// Returns the Host's actionable certificate issue when its stored certificate
-    /// is expired, missing, or corrupt and can be renewed directly from the row.
-    private func actionableCertificateIssue(
-        for machine: HostMachine
-    ) -> ActionableSSHCertificateIssue? {
-        certProfileStore.actionableIssue(for: machine)
-    }
-
     /// Over the groups: the updates the Hosts wait on, and one button for all
     /// of them (ADR 0048). Gone once every Host is up to date.
     @ViewBuilder
@@ -600,10 +588,6 @@ struct HostListView: View {
         }
     }
 
-    private func isCollapsed(_ group: HostHealthGroup) -> Bool {
-        collapsedGroups.contains(group)
-    }
-
     private func toggle(_ group: HostHealthGroup) {
         withAnimation(reduceMotion ? nil : .snappy) {
             if !collapsedGroups.insert(group).inserted { collapsedGroups.remove(group) }
@@ -616,7 +600,7 @@ struct HostListView: View {
         let machine = entry.machine
         let records = machine.members.map(\.id)
         let stopped = entry.presentation.servers.filter(\.offersRetry)
-        let certIssue = stopped.isEmpty ? nil : actionableCertificateIssue(for: machine)
+        let certIssue = stopped.isEmpty ? nil : certProfileStore.actionableIssue(for: machine)
         let rowSourceID = "hosts.row.\(machine.representative.id.uuidString)"
         let isRetrying =
             certRenewal.renewingSourceID == rowSourceID
@@ -695,7 +679,7 @@ struct HostListView: View {
     /// Dials every Server of a Host that stopped — or renews its SSH certificate
     /// directly when the assigned Certificate Profile's certificate is expired or missing.
     private func retry(_ records: [Host.ID], machine: HostMachine, sourceID: String? = nil) {
-        if let certIssue = actionableCertificateIssue(for: machine) {
+        if let certIssue = certProfileStore.actionableIssue(for: machine) {
             certRenewal.startRenewal(for: certIssue.profile, sourceID: sourceID)
             return
         }
@@ -880,7 +864,7 @@ private struct ReturnToOrigin: ViewModifier {
 
 /// The Hosts list's groups (#316), by what each Host needs from the user and
 /// in that order: a stopped Host first, next to its Retry.
-enum HostHealthGroup: Int, CaseIterable, Comparable {
+enum HostHealthGroup: Int, CaseIterable {
     case cannotConnect
     case trying
     case connected
@@ -895,8 +879,6 @@ enum HostHealthGroup: Int, CaseIterable, Comparable {
         case .notConnected: String(localized: "Not Connected")
         }
     }
-
-    static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
 
     private static let collapsedKey = "host-list.collapsed-groups"
 
@@ -1114,16 +1096,6 @@ private struct HostRetryButton: View {
     })
 }
 
-/// A Host's connection state in a word or two: a connected Host's latency,
-/// or the state `HostRowPresentation` falls back on when there is no
 #Preview {
-    HostListView(store: HostStore(secrets: PreviewSecretStore()))
-}
-
-/// Keeps previews out of the real Keychain.
-private final class PreviewSecretStore: SecretStore {
-    func read(account: String) throws -> Data? { nil }
-    func readAll() throws -> [String: Data] { [:] }
-    func write(_ secret: Data, account: String) throws {}
-    func removeSecret(account: String) throws {}
+    HostListView(store: HostStore(secrets: VolatileSecretStore()))
 }

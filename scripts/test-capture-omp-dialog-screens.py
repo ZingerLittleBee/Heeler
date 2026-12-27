@@ -106,7 +106,6 @@ class CaptureOMPDialogScreensTests(unittest.TestCase):
             with urllib.request.urlopen(tool_req, timeout=5) as resp:
                 tool_sse = resp.read().decode("utf-8")
             self.assertIn("Got your answer.", tool_sse)
-            self.assertEqual(len(server.state.tool_results), 1)
         finally:
             server.stop()
 

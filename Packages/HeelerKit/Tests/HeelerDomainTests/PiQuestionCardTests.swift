@@ -202,12 +202,6 @@ struct PiQuestionCardTests {
         let store = ConsoleStore(
             prefetchesProcessBoundChats: false,
             chatCache: VolatileChatTranscriptCache(),
-            makeSession: { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions,
-                    connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                    keepalive: nil)
-            },
             makeTmuxSession: { candidate in
                 TmuxHostSession(
                     storedPaths: candidate.storedTmuxPaths,
@@ -257,12 +251,6 @@ struct PiQuestionCardTests {
         let store = ConsoleStore(
             prefetchesProcessBoundChats: false,
             chatCache: VolatileChatTranscriptCache(),
-            makeSession: { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions,
-                    connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                    keepalive: nil)
-            },
             makeCoreSession: { _ in HerdrCoreHostSession(connect: { transport }, keepalive: nil) },
             coreLinuxChatPrograms: [.claude, .pi, .omp])
         store.setHosts([host])

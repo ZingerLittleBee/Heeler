@@ -210,12 +210,6 @@ package final class HostFolder {
 package final class HostFilesBrowser: Identifiable {
     package struct Route: Hashable, Sendable {
         package let directory: String
-
-        package init(
-            directory: String
-        ) {
-            self.directory = directory
-        }
     }
 
     /// Where Files opened, and where Agent Directory returns.
