@@ -567,6 +567,7 @@ package final class HostFilePace {
     /// A piece asks the Host four things, and one of them carries the file:
     /// its status, its open, the read and its close.
     package static let requestsInPiece = 4
+    package static let fewestRequestsInPiece = 3
     package static let smallestInFlight = 64 << 10
     package static let queueTime: Duration = .milliseconds(15)
     package static let rampRoundTrips = 1.25
@@ -593,8 +594,9 @@ package final class HostFilePace {
 
     /// A piece of `bytes` arrived `elapsed` after it was asked for.
     package func piece(of bytes: Int, took elapsed: Duration) {
-        // No piece costs more before its bytes than a whole one took.
-        if let overhead, elapsed < overhead { self.overhead = elapsed }
+        if let overhead {
+            self.overhead = min(overhead, elapsed * Self.requestsInPiece / Self.fewestRequestsInPiece)
+        }
         // The end of a file, or a short one, says little of the link.
         guard bytes >= Self.smallestPiece else { return }
         // With no round trip measured, all of a piece's time is its bytes'.
