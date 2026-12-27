@@ -1743,7 +1743,7 @@ package actor HeelerSSHTransport: Transport {
 
     package func readHostFileRange(_ range: RemoteFileRange) async throws -> RemoteFileSlice {
         let timeout = requestTimeout
-        return try await withHostFileClient(path: range.path) { client, path in
+        return try await withHostFileClient(path: range.path, batched: { try await $0.read(range) }) { client, path in
             let slice = try await client.readFileRange(
                 at: path,
                 offset: range.offset,
@@ -1796,7 +1796,7 @@ package actor HeelerSSHTransport: Transport {
 
     package func fileStatus(atPath path: String) async throws -> RemoteFileStatus? {
         let timeout = requestTimeout
-        return try await withHostFileClient(path: path) { client, resolvedPath in
+        return try await withHostFileClient(path: path, batched: { try await $0.status(path) }) { client, resolvedPath in
             try await client.fileStatus(at: resolvedPath, timeout: timeout).map(RemoteFileStatus.init)
         }
     }
@@ -1834,7 +1834,9 @@ package actor HeelerSSHTransport: Transport {
             maximumEntries: request.maximumEntries,
             maximumScanned: request.maximumScanned,
             sortOrder: SSHSFTPEntrySortOrder(request.sortOrder))
-        return try await withHostFileClient(path: request.directory) { client, directory in
+        return try await withHostFileClient(
+            path: request.directory, batched: { try await $0.list(request.directory, matching: query) }
+        ) { client, directory in
             try await client.listEntries(at: directory, matching: query, timeout: timeout)
                 .map(RemoteFileListing.init)
         }
@@ -1880,9 +1882,12 @@ package actor HeelerSSHTransport: Transport {
     /// reader finishes. The idle release reclaims a healthy channel left open.
     private func withHostFileClient<Value: Sendable>(
         path: String,
+        batched read: @escaping @Sendable (HostReadBatch) async throws -> Value? = { _ in nil },
         _ operation: @escaping @Sendable (SSHSFTPClient, String) async throws -> Value
     ) async throws -> Value {
-        let erased = try await withHostFileClientErased(path: path) { client, resolvedPath in
+        let erased = try await withHostFileClientErased(
+            path: path, batched: { try await read($0).map(ErasedSendable.init) }
+        ) { client, resolvedPath in
             ErasedSendable(try await operation(client, resolvedPath))
         }
         return try erased.unwrap(as: Value.self)
@@ -1891,6 +1896,7 @@ package actor HeelerSSHTransport: Transport {
     @inline(never)
     private func withHostFileClientErased(
         path: String,
+        batched read: @escaping @Sendable (HostReadBatch) async throws -> ErasedSendable?,
         _ operation: @escaping @Sendable (SSHSFTPClient, String) async throws -> ErasedSendable
     ) async throws -> ErasedSendable {
         if !RemoteFilePath.isAcceptable(path) {
@@ -1912,6 +1918,7 @@ package actor HeelerSSHTransport: Transport {
         }
         let acquiredClientID = AcquiredSessionFileClientID()
         do {
+            if let answer = try await batched(read) { return answer }
             return try await AsyncDeadline.runErased(for: requestTimeout) {
                 try await self.runOnSessionFileClient(recordingIDInto: acquiredClientID) { client in
                     try await operation(client, resolvedPath)
@@ -4160,6 +4167,13 @@ package actor HeelerSSHTransport: Transport {
                     }
                 }
             }
+            if method == "agent.get" || method == "pane.process_info",
+                let response = try await self.batched({
+                    try await $0.exchange(Data(line.utf8), socketPath: socketPath)
+                })
+            {
+                return response
+            }
             let lease = try await self.channelAdmission.acquire(
                 .ordinaryForwarding,
                 priority: effectivePriority)
@@ -4670,7 +4684,8 @@ package actor HeelerSSHTransport: Transport {
     package func runBoundedScript(
         _ script: Data, feature: String, deadline: Duration, remoteSeconds: Int64,
         timeoutMarkerPrefix: String, timedOut: TransportError, lane: GitExecGate? = nil,
-        priority: SSHChannelAdmission.Priority = .normal, dispatched: (@Sendable () -> Void)? = nil
+        priority: SSHChannelAdmission.Priority = .normal, dispatched: (@Sendable () -> Void)? = nil,
+        batchSlot: String? = nil
     ) async throws -> GitExecResult {
         try await requirePOSIXHost(feature: feature)
         try requireConnected()
@@ -4678,6 +4693,14 @@ package actor HeelerSSHTransport: Transport {
         let isInteractive = effectivePriority == .interactive
         do {
             try Task.checkCancellation()
+            if let batchSlot,
+                let result = try await batched({
+                    try await $0.run(script, slot: batchSlot, seconds: remoteSeconds)
+                })
+            {
+                return result
+            }
+            try requireConnected()
             let timeoutMarker = "\(timeoutMarkerPrefix)\(UUID().uuidString)__"
             let input = Self.boundedScript(
                 script, remoteSeconds: remoteSeconds, timeoutMarker: timeoutMarker)
@@ -4862,6 +4885,27 @@ package actor HeelerSSHTransport: Transport {
                 throw await self.mapOperationError(error)
             }
         }
+    }
+
+    private func batched<Value: Sendable>(
+        _ read: @Sendable (HostReadBatch) async throws -> Value?
+    ) async throws -> Value? {
+        guard let batch = HostReadBatch.current, !transcriptSkimUnavailable,
+            await batch.serves(ObjectIdentifier(self), connect: { try await self.openHostReadChannel() })
+        else { return nil }
+        return try await read(batch)
+    }
+
+    private func openHostReadChannel() async throws -> any WindowsTerminalExecChannel {
+        async let files = fileStatus(atPath: "/")
+        let channel = try await openScriptLoop(HostReadBatch.script, interactive: true)
+        do {
+            _ = try await files
+        } catch {
+            try? await channel.close(timeout: .seconds(2))
+            throw error
+        }
+        return channel
     }
 
     private func withRequestDeadline<T: Sendable>(
@@ -5697,6 +5741,10 @@ extension HeelerSSHTransport: TmuxHostConnection {
     /// read: the script waits for that input to end, as it does when the
     /// channel closes. It holds an ordinary session slot until then (ADR 0045).
     package func openTmuxInventoryLoop(_ script: Data) async throws -> any WindowsTerminalExecChannel {
+        try await openScriptLoop(script, interactive: false)
+    }
+
+    private func openScriptLoop(_ script: Data, interactive: Bool) async throws -> any WindowsTerminalExecChannel {
         guard connected else {
             throw TransportError.sshUnreachable(detail: String(localized: "The SSH connection is closed."))
         }
@@ -5706,7 +5754,7 @@ extension HeelerSSHTransport: TmuxHostConnection {
                 return try await self.connection.openExec(
                     command: GitProbe.shellInvocation,
                     timeout: timeout,
-                    interactive: false)
+                    interactive: interactive)
             } catch {
                 throw await self.mapOperationError(error)
             }
@@ -6036,7 +6084,7 @@ extension HeelerSSHTransport: HerdrCoreHostConnection {
             HostProcessReader.script(request, nonce: nonce), feature: String(localized: "Agent permission modes"),
             deadline: .seconds(12), remoteSeconds: 8,
             timeoutMarkerPrefix: "__HEELER_PROCESS_READ_TIMEOUT_", timedOut: .hostFileTimedOut,
-            priority: .background)
+            priority: .background, batchSlot: "processes")
         guard result.exitStatus == 0 else { return [:] }
         return try HostProcessReader.parse(stdout: result.stdout, nonce: nonce, request: request)
     }
@@ -6063,12 +6111,13 @@ extension HeelerSSHTransport: HerdrCoreHostConnection {
         let result = try await runBoundedScript(
             HostTranscriptSkim.script(request), feature: String(localized: "Chat"),
             deadline: HostTranscriptSkim.deadline, remoteSeconds: HostTranscriptSkim.remoteSeconds,
-            timeoutMarkerPrefix: "__HEELER_CHAT_SKIM_TIMEOUT_", timedOut: .hostFileTimedOut)
+            timeoutMarkerPrefix: "__HEELER_CHAT_SKIM_TIMEOUT_", timedOut: .hostFileTimedOut, batchSlot: "skim")
         if result.exitStatus == HostTranscriptSkim.unavailableStatus {
             transcriptSkimUnavailable = true
             throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
         }
         guard result.exitStatus == 0 else { throw HostTranscriptSkim.Failure.unusable }
+        await HostReadBatch.current?.allowOpening()
         return try HostTranscriptSkim.parse(stdout: result.stdout, request: request)
     }
 
