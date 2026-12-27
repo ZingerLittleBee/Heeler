@@ -2564,8 +2564,10 @@ package actor HeelerSSHTransport: Transport {
         guard RemoteFilePath.isAcceptable(path) else {
             throw TransportError.invalidDirectoryPath(path: path)
         }
-        _ = try await hostFileEnvironment()
-        try await requirePOSIXHost(feature: String(localized: "Editing Host files"))
+        let onWindows = try await hostFileEnvironment().isWindows
+        if !(readsChatFilesOnWindows && onWindows) {
+            try await requirePOSIXHost(feature: String(localized: "Editing Host files"))
+        }
         do {
             try await withNotificationFileRequestDeadline {
                 guard await self.notificationConnectionIsAvailable() else {
@@ -2574,7 +2576,8 @@ package actor HeelerSSHTransport: Transport {
                 let operationID = UUID()
                 try await self.channelAdmission.withChannel(.ordinarySession) {
                     try await self.performHostTextFileReplace(
-                        path: path, expected: expected, contents: contents, operationID: operationID)
+                        path: path, expected: expected, contents: contents, operationID: operationID,
+                        keepsPermissions: !onWindows)
                 }
             }
         } catch let refusal as HostTextFileError {
@@ -2584,13 +2587,22 @@ package actor HeelerSSHTransport: Transport {
         }
     }
 
-    /// Over one bounded exec, the Helper's own tested steps. SFTP's mkdir and rmdir
-    /// can't tell a folder that is there, or holds something, from any other refusal.
+    /// On a POSIX Host, over one bounded exec, the Helper's own tested steps. SFTP's
+    /// mkdir and rmdir can't tell a folder that is there, or holds something, from any
+    /// other refusal.
     package func createHostFolder(path: String) async throws {
+        if readsChatFilesOnWindows, isWindowsHost { return try await makeDirectories(at: path) }
         try await runHostFolderStep(.makeFolders([path], privateFolder: path), path: path)
     }
 
     package func removeEmptyHostFolder(path: String) async throws {
+        if readsChatFilesOnWindows, isWindowsHost, let folder = WindowsStagePath.windowsPath(fromSFTP: path) {
+            _ = try await runWindowsCommand(
+                PowerShellCommand.encoded(
+                    "try { [IO.Directory]::Delete(\(PowerShellCommand.literal(folder))) } catch { }"),
+                for: .checkoutRead)
+            return
+        }
         try await runHostFolderStep(.removeEmptyFolders([path]), path: path)
     }
 
@@ -2606,7 +2618,7 @@ package actor HeelerSSHTransport: Transport {
     }
 
     private func performHostTextFileReplace(
-        path: String, expected: Data?, contents: Data?, operationID: UUID
+        path: String, expected: Data?, contents: Data?, operationID: UUID, keepsPermissions: Bool
     ) async throws {
         let sftp = try await openSFTP()
         notificationFileClients[operationID] = sftp
@@ -2637,7 +2649,9 @@ package actor HeelerSSHTransport: Transport {
                     try? await file.close(timeout: .seconds(2))
                     throw error
                 }
-                try await sftp.setPermissions(permissions, at: temporary, timeout: requestTimeout)
+                if keepsPermissions {
+                    try await sftp.setPermissions(permissions, at: temporary, timeout: requestTimeout)
+                }
                 let written = try await sftp.attributes(at: temporary, timeout: requestTimeout)
                 guard written.size == UInt64(contents.count) else {
                     throw TransportError.malformedResponse(String(localized: "The written file failed verification."))
@@ -6260,6 +6274,10 @@ extension HeelerSSHTransport: RexHostConnection, RexHostProjects {
 
     package func runOpenCodeVersionScript(_ script: Data) async throws -> GitExecResult {
         try await runAgentDiscovery(script)
+    }
+
+    package func runOpenCodeVersionCommand(_ command: String) async throws -> GitExecResult {
+        try await runWindowsCommand(command, for: .agentDiscovery)
     }
 }
 

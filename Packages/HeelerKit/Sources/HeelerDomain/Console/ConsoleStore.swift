@@ -6351,7 +6351,12 @@ package final class ConsoleStore {
         let version: String?
         let home: String
         let xdgConfigHome: String?
-        if let core = hostStates[hostID]?.projection as? HerdrCoreConsoleProjection {
+        if isNativeWindows(hostID), let core = hostStates[hostID]?.projection as? HerdrCoreConsoleProjection {
+            let context = try await core.windowsOpenCodeEditContext(paneID: paneID)
+            version = context.version
+            home = context.home
+            xdgConfigHome = context.xdgConfigHome
+        } else if let core = hostStates[hostID]?.projection as? HerdrCoreConsoleProjection {
             guard let foreground = core.foreground(of: paneID), let process = foreground.pid else {
                 throw HarnessConfigEditError.agentEnvironmentUnavailable
             }

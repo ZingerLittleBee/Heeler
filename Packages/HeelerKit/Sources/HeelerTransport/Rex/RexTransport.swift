@@ -191,6 +191,8 @@ package protocol RexHostExtensionPlacing: DroidChatHookHost, HarnessConfigFileAc
     func placeHeelersExtension(_ contents: Data, inFolder folder: String) async throws
 
     func runOpenCodeVersionScript(_ script: Data) async throws -> GitExecResult
+
+    func runOpenCodeVersionCommand(_ command: String) async throws -> GitExecResult
 }
 
 extension RexHostExtensionPlacing {
@@ -211,6 +213,10 @@ extension RexHostExtensionPlacing {
     }
 
     package func runOpenCodeVersionScript(_ script: Data) async throws -> GitExecResult {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Editing Host files"))
+    }
+
+    package func runOpenCodeVersionCommand(_ command: String) async throws -> GitExecResult {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Editing Host files"))
     }
 }
@@ -653,6 +659,10 @@ private struct RexExtensionPlacingOnly: RexHostExtensionPlacing {
 
     package func runOpenCodeVersionScript(_ script: Data) async throws -> GitExecResult {
         try await connection.runOpenCodeVersionScript(script)
+    }
+
+    package func runOpenCodeVersionCommand(_ command: String) async throws -> GitExecResult {
+        try await connection.runOpenCodeVersionCommand(command)
     }
 }
 
