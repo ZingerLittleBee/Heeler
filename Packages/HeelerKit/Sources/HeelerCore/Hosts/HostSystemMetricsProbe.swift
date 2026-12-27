@@ -5,10 +5,6 @@ package enum HostSystemMetricsProbe {
 
     private static let outputCap = 16_384
 
-    package static func makeNonce() -> String {
-        HostListeningPorts.makeNonce()
-    }
-
     package static func beginMarker(_ nonce: String) -> String { "__HEELER_METRICS_BEGIN_\(nonce)" }
     package static func endMarker(_ nonce: String) -> String { "__HEELER_METRICS_END_\(nonce)" }
 

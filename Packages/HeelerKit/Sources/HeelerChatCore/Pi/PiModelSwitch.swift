@@ -51,10 +51,6 @@ package enum PiModelSwitch {
         }
     }
 
-    package static func stem(for sessionID: String) -> String {
-        PiQuestionAnswer.stem(for: sessionID)
-    }
-
     private static func quoted(_ text: String) -> String {
         "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
@@ -62,7 +58,7 @@ package enum PiModelSwitch {
     package static func readScript(sessionID: String) -> Data {
         Data("""
             d="${HEELER_PI_MODELS_DIR:-$HOME/.heeler/pi-models}"
-            s=\(quoted(stem(for: sessionID)))
+            s=\(quoted(PiQuestionAnswer.stem(for: sessionID)))
             if [ -e "$d/$s.json" ]; then echo HEELER_PIM_STATE; cat "$d/$s.json"; echo; else echo HEELER_PIM_ABSENT; fi
 
             """.utf8)
@@ -72,7 +68,7 @@ package enum PiModelSwitch {
         let json = String(decoding: request.json, as: UTF8.self)
         return Data("""
             d="${HEELER_PI_MODELS_DIR:-$HOME/.heeler/pi-models}"
-            s=\(quoted(stem(for: sessionID)))
+            s=\(quoted(PiQuestionAnswer.stem(for: sessionID)))
             [ -e "$d/$s.json" ] || { echo HEELER_PIM_ABSENT; exit 0; }
             rm -f "$d/$s.result.json"
             printf '%s' \(quoted(json)) > "$d/$s.tmp" && mv "$d/$s.tmp" "$d/$s.switch.json" || { echo HEELER_PIM_ABSENT; exit 0; }

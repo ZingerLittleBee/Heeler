@@ -40,7 +40,7 @@ struct WeakNetworkE2ETests {
         do {
             try await AsyncDeadline.run(for: .seconds(45)) {
                 try await withThrowingTaskGroup(of: ServerInfo.self) { group in
-                    for _ in 0..<HeelerSSHTransport.maxConcurrentForwardingChannels {
+                    for _ in 0..<SSHChannelAdmission.Limits.production.ordinaryForwarding {
                         group.addTask { try await transport.ping() }
                     }
                     for try await server in group {

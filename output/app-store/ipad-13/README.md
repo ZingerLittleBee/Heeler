@@ -21,10 +21,10 @@ upload order, with the floating-window presentation first.
 `../servers/compose_servers.py` renders the Servers export and
 `../voice/compose_voice.py` the Voice Input export; their sources are in
 `../servers/` and `../voice/`. `compose_mockups.py` renders the other seven,
-and only those seven appear in `manifest.json`, `contact-sheet.jpg` and
-`index.html`. Neither the contact sheet nor the source captures belong in the
-upload set. The locally generated `../ipad-13-app-store.zip` contains only the
-exports and is excluded from Git.
+and only those seven appear in `manifest.json` and `contact-sheet.jpg`. Neither
+the contact sheet nor the source captures belong in the upload set. The locally
+generated `../ipad-13-app-store.zip` contains only the exports and is excluded
+from Git.
 
 ## Source preservation
 
@@ -37,8 +37,6 @@ exports and is excluded from Git.
 - `06-changes.png` was taken on 2026-12-07 from an app built at `e216e482f`.
   The other six were retaken on 2026-12-14 for 0.1.28 from an app built at
   `00b8cd82d` (build 83).
-- The captures are copied to `docs/images/*-ipad.png` for the README and to
-  `landing/src/assets/screens/*-ipad.png` for the landing page.
 - Source captures are copied unchanged. The renderer scales each 4:3 capture
   uniformly to 2112 × 1584, with a small rounded corner mask. It does not redraw,
   rearrange, stretch, or replace any application content.
@@ -55,8 +53,8 @@ localized variants have not been produced.
 ## Scope and verification
 
 All seven rendered PNGs and the contact sheet were visually inspected. The
-renderer checks source dimensions, equal scale on both axes, headline and
-subhead safe areas, and output dimensions/color mode. An independent `sips`
+renderer checks source dimensions, equal scale on both axes, and headline and
+subhead safe areas. An independent `sips`
 check confirmed 2752 × 2064 and `hasAlpha: no` for every export. No App Store
 Connect upload or product-page preview was performed.
 

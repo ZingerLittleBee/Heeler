@@ -215,7 +215,6 @@ struct RemoteDirectoryBrowserView: View {
                                 Label("New Folder", systemImage: "folder.badge.plus")
                             }
                             .textCase(nil)
-                            .disabled(browser.currentPath == nil || browser.isLoading)
                             .accessibilityIdentifier("directory-browser-new-folder")
                         }
                     }
@@ -501,7 +500,7 @@ private struct NewFolderSheet: View {
     private var destinationPreview: String? {
         guard let currentPath = browser.currentPath else { return nil }
         let target = (!trimmedName.isEmpty && validationError == nil)
-            ? RemoteDirectoryBrowser.childPath(currentPath, name: trimmedName)
+            ? RemoteHostPath.childPath(currentPath, name: trimmedName)
             : currentPath
         return RemoteHostPath.abbreviatingHome(target, home: home)
     }

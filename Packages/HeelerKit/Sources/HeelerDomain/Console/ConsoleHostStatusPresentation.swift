@@ -57,9 +57,6 @@ package struct ConsoleHostStatusPresentation: Equatable, Identifiable {
     package let hostName: String
     package let icon: HostIcon
     package let message: String
-    /// `message` for a row under the Host's own section header, which
-    /// already names it: a failure without the "studio: " before it.
-    package let sectionMessage: String
     package let systemImage: String
     package let severity: Severity
     package let navigates: Bool
@@ -74,7 +71,6 @@ package struct ConsoleHostStatusPresentation: Equatable, Identifiable {
     private let statusOverride: String?
 
     package var id: Host.ID { hostID }
-    package var isCritical: Bool { severity == .critical }
     /// A few words for a compact row: "Reconnecting…", "Can't connect", or "Certificate expired".
     package var status: String { statusOverride ?? condition.title }
 
@@ -98,8 +94,6 @@ package struct ConsoleHostStatusPresentation: Equatable, Identifiable {
         certificateProfileID = host.authMethod == .deviceKey ? host.certificateProfileID : nil
         let usesHerdrEndpoint = host.herdrEndpoint != nil
         let usesCertificate = host.authMethod == .deviceKey && host.certificateProfileID != nil
-        // What follows a "studio: " prefix, where the message has one.
-        var unprefixed: String?
         var resolvedStatusOverride: String?
         switch status {
         case .suspended:
@@ -113,8 +107,6 @@ package struct ConsoleHostStatusPresentation: Equatable, Identifiable {
                 (message, systemImage, severity, navigates) = Self.failed(
                     standingFailure, hostName: name,
                     usesHerdrEndpoint: usesHerdrEndpoint, usesCertificate: usesCertificate)
-                unprefixed = standingFailure.presentation(
-                    usesHerdrEndpoint: usesHerdrEndpoint, usesCertificate: usesCertificate).message
                 resolvedStatusOverride = Self.certificateStatus(for: standingFailure)
                 (tone, condition) = Self.cannotConnect
             } else {
@@ -136,15 +128,12 @@ package struct ConsoleHostStatusPresentation: Equatable, Identifiable {
             (message, systemImage, severity, navigates) = Self.failed(
                 failure, hostName: name, usesHerdrEndpoint: usesHerdrEndpoint,
                 usesCertificate: usesCertificate)
-            unprefixed = failure.presentation(
-                usesHerdrEndpoint: usesHerdrEndpoint, usesCertificate: usesCertificate).message
             resolvedStatusOverride = Self.certificateStatus(for: failure)
             (tone, condition) = Self.cannotConnect
         case .connected:
             if let syncError {
                 (message, systemImage, severity, navigates) = Self.syncError(
                     syncError, hostName: name)
-                unprefixed = syncError
                 (tone, condition) = Self.syncIssue
             } else if isAwaitingSnapshot {
                 let loadsTerminals = inventoryNoun == "Terminals"
@@ -162,14 +151,12 @@ package struct ConsoleHostStatusPresentation: Equatable, Identifiable {
             if let syncError {
                 (message, systemImage, severity, navigates) = Self.syncError(
                     syncError, hostName: name)
-                unprefixed = syncError
                 (tone, condition) = Self.syncIssue
             } else {
                 return nil
             }
         }
         statusOverride = resolvedStatusOverride
-        sectionMessage = unprefixed ?? message
     }
 
     private static let cannotConnect: (HostConnectionTone, Condition) = (.unavailable, .cannotConnect)
@@ -229,14 +216,12 @@ extension ConsoleHostStatusPresentation {
         statuses: [Host.ID: EventsSessionStatus],
         standingFailures: [Host.ID: TransportError],
         awaitingSnapshot: Set<Host.ID>,
-        syncErrors: [Host.ID: String],
-        inventoryNoun: String = "Agents"
+        syncErrors: [Host.ID: String]
     ) -> [ConsoleHostStatusPresentation] {
         ConsoleHostSectionGroup.grouping(hosts).compactMap {
             ranked(
                 $0, statuses: statuses, standingFailures: standingFailures,
-                awaitingSnapshot: awaitingSnapshot, syncErrors: syncErrors,
-                inventoryNoun: inventoryNoun
+                awaitingSnapshot: awaitingSnapshot, syncErrors: syncErrors
             ).first
         }
     }
@@ -396,24 +381,6 @@ package enum ConsoleAgentsSurface: Equatable {
     }
 }
 
-/// Where Host connection/readiness issues appear for Console list presentation
-/// modes: every Agents and Terminals presentation floats the compact corner
-/// status tile so Host recovery never pushes inventory rows down.
-package enum ConsoleHostIssuePlacement: Equatable {
-    /// Floating bottom-trailing tile over the list.
-    case floatingCorner
-    /// Inline rows under each Host's section header (unused once all modes float).
-    case sectionHeaders
-
-    package init(mode: ConsoleListPresentationMode) {
-        self = .floatingCorner
-    }
-
-    package init(mode: TerminalListPresentationMode) {
-        self = .floatingCorner
-    }
-}
-
 /// What the Agents list's bottom-trailing floating Host status tile shows in
 /// `.flat` and `.byWorkspace` presentations: expands briefly to name the Host
 /// or summary, then settles into a compact squircle tile with a bottom bar.
@@ -431,14 +398,6 @@ package struct ConsoleHostIssueCornerPresentation: Equatable, Sendable {
     package struct AttentionKey: Hashable, Sendable {
         package let hostID: Host.ID
         package let isStationaryProblem: Bool
-
-        package init(
-            hostID: Host.ID,
-            isStationaryProblem: Bool
-        ) {
-            self.hostID = hostID
-            self.isStationaryProblem = isStationaryProblem
-        }
     }
 
     package let issueCount: Int

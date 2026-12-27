@@ -98,12 +98,11 @@ struct DialogFingerprintTests {
         #expect(question(.placeholder("Type something.")) == question(.text("Medium")))
     }
 
-    @Test("The description is the digest's first twelve hex digits")
-    func description() throws {
+    @Test("The value is the full digest in lowercase hex")
+    func value() throws {
         let fingerprint = try fingerprint("claude-02-c1-bash-blocked")
         #expect(fingerprint.value.count == 64)
         #expect(fingerprint.value.allSatisfy { $0.isHexDigit && !$0.isUppercase })
-        #expect(fingerprint.description == String(fingerprint.value.prefix(12)))
     }
 
     @Test("The same dialog wrapped at another width keeps its fingerprint (synthetic)")

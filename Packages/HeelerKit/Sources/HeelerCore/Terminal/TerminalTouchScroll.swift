@@ -476,7 +476,5 @@ package struct TerminalTouchScrollAccumulator {
         return rows
     }
 
-    package init(remainder: CGFloat = 0) {
-        self.remainder = remainder
-    }
+    package init() {}
 }

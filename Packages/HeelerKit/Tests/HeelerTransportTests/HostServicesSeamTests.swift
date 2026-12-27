@@ -64,7 +64,8 @@ struct HostNotificationFilesSeamTests {
     @Test func agentUsageDeclinesAsAnUnavailableFeature() async {
         await #expect(throws: TransportError.hostFeatureUnavailable(feature: "Usage")) {
             _ = try await files.readAgentUsage(
-                timeZone: "UTC", claudeLimits: false, pluginRoot: "/home/dev/plugin")
+                timeZone: "UTC", claudeLimits: false, codexLimits: true, agyLimits: true,
+                pluginRoot: "/home/dev/plugin")
         }
     }
 }

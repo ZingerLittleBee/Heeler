@@ -180,12 +180,6 @@ struct HerdrCoreChatPickTests {
             store = ConsoleStore(
                 prefetchesProcessBoundChats: false,
                 chatCache: VolatileChatTranscriptCache(),
-                makeSession: { _, subscriptions in
-                    EventsSession(
-                        subscriptions: subscriptions,
-                        connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                        keepalive: nil)
-                },
                 makeCoreSession: { _ in HerdrCoreHostSession(connect: { transport }, keepalive: nil) },
                 coreLinuxChatPrograms: Set(ChatProgram.allCases),
                 chatTiming: timing,

@@ -43,7 +43,7 @@ final class ChatBubbleNotes {
         let key = FoldKey(id: id, length: text.utf8.count, width: width, typography: typography)
         if let known = folds[key] { return known }
         let meter = ChatMarkdownLineMeter(
-            typography: typography, textStyle: .body, width: width, hang: nil, scrollsCode: false)
+            typography: typography, textStyle: .body, width: width, hang: nil)
         let isLong = meter.lines(in: text, limit: Self.foldsOver + 1) > Self.foldsOver
         if folds.count > 240 { folds.removeAll(keepingCapacity: true) }
         folds[key] = isLong

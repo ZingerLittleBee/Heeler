@@ -8,12 +8,6 @@ package struct AttachFile: Equatable, Identifiable, Sendable {
     package let modified: Date?
 
     package var id: String { path }
-
-    package init(path: String, isDirectory: Bool = false, modified: Date? = nil) {
-        self.path = path
-        self.isDirectory = isDirectory
-        self.modified = modified
-    }
 }
 
 package enum AttachFilePathCheck {

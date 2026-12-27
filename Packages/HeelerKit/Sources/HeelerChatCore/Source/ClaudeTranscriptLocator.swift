@@ -3,18 +3,7 @@ import HeelerCore
 
 /// Where a Claude Code session's transcript lives on the Host.
 package struct ClaudeTranscriptLocation: Hashable, Sendable {
-    /// `<config>/projects/<key>`, which also holds the session's subagent
-    /// transcripts under `<session>/subagents/`.
-    package let projectDirectory: String
     package let transcriptPath: String
-    package let sessionID: String
-
-    /// A subagent's own transcript, by the `agentId` its launch reported.
-    package func subagentTranscriptPath(agentID: String) -> String? {
-        guard Self.isSafeComponent(agentID) else { return nil }
-        return RemoteFilePath.join(
-            projectDirectory, sessionID, "subagents", "agent-\(agentID).jsonl")
-    }
 
     /// `<session>/subagents/` beside the transcript at `transcriptPath`,
     /// where its Subagents and teammates keep their own transcripts.
@@ -83,16 +72,6 @@ package struct ClaudeTranscriptLocation: Hashable, Sendable {
             && text.unicodeScalars.allSatisfy {
                 CharacterSet.alphanumerics.contains($0) || $0 == "-" || $0 == "_"
             }
-    }
-
-    package init(
-        projectDirectory: String,
-        transcriptPath: String,
-        sessionID: String
-    ) {
-        self.projectDirectory = projectDirectory
-        self.transcriptPath = transcriptPath
-        self.sessionID = sessionID
     }
 }
 
@@ -167,8 +146,7 @@ package struct ClaudeTranscriptLocator: Sendable {
             guard let status = try await files.status(path), Self.isUsable(status) else { return nil }
             switch try await verify(path: path, sessionID: sessionID) {
             case true:
-                return ClaudeTranscriptLocation(
-                    projectDirectory: directory, transcriptPath: path, sessionID: sessionID)
+                return ClaudeTranscriptLocation(transcriptPath: path)
             case false:
                 sawMismatch = true
                 return nil

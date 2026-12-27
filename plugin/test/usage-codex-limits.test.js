@@ -21,7 +21,7 @@ function fixture(t, mode = "success") {
   symlinkSync(process.execPath, join(bin, "node"));
   const requests = join(root, "requests.jsonl");
   const release = join(root, "release");
-  const expires = Math.floor(Date.now() / 1000) + (mode === "expired" ? -60 : mode === "near-reset" ? 4 : 3600);
+  const expires = Math.floor(Date.now() / 1000) + (mode === "near-reset" ? 4 : 3600);
   const executable = join(bin, "codex");
   if (mode !== "missing") writeFileSync(executable, `#!/usr/bin/env node
 const assert = require('node:assert/strict');

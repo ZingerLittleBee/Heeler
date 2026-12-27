@@ -23,22 +23,6 @@ struct AgentUsageBackgroundRefresh {
     var defaults: UserDefaults = .standard
 
     init(
-        read: @escaping @Sendable (Host, _ claudeLimits: Bool) async -> AgentUsageStore.State?,
-        defaults: UserDefaults = .standard
-    ) {
-        readHost = { host, claudeLimits, _, _ in await read(host, claudeLimits) }
-        self.defaults = defaults
-    }
-
-    init(
-        readWithAgy: @escaping @Sendable (Host, _ claudeLimits: Bool, _ agyLimits: Bool) async -> AgentUsageStore.State?,
-        defaults: UserDefaults = .standard
-    ) {
-        readHost = { host, claudeLimits, _, agyLimits in await readWithAgy(host, claudeLimits, agyLimits) }
-        self.defaults = defaults
-    }
-
-    init(
         readWithLimits: @escaping @Sendable (
             Host, _ claudeLimits: Bool, _ codexLimits: Bool, _ agyLimits: Bool
         ) async -> AgentUsageStore.State?,
@@ -46,14 +30,6 @@ struct AgentUsageBackgroundRefresh {
     ) {
         readHost = readWithLimits
         self.defaults = defaults
-    }
-
-    /// One Host's reading, with its Usage Limits choices;
-    /// nil when the Host cannot be read in the background.
-    nonisolated func read(
-        _ host: Host, _ claudeLimits: Bool, _ codexLimits: Bool = true, _ agyLimits: Bool = true
-    ) async -> AgentUsageStore.State? {
-        await readHost(host, claudeLimits, codexLimits, agyLimits)
     }
 
     /// Asks iOS for the next run. It fails where background refresh is
@@ -128,7 +104,7 @@ struct AgentUsageBackgroundRefresh {
                 }
                 guard !Task.isCancelled,
                     let host = staleByID[hostID],
-                    let reading = Self.reading(of: host, from: landed, everyServerAnswered: true)
+                    let reading = Self.reading(of: host, from: landed)
                 else { continue }
                 readings[hostID] = reading
                 publisher.publish(stale.compactMap { readings[$0.id] }, updating: records)
@@ -149,18 +125,12 @@ struct AgentUsageBackgroundRefresh {
         let readAt: Date
     }
 
-    /// A Host's reading, once what its Servers answered settles it: the Server
-    /// `AgentUsageHost.chosen` picks among those that answered, by their place
-    /// among the Host's records. nil while that Server has no reading and
-    /// another is still out, so a Server that cannot report does not take the
-    /// Host's figures away before the others have answered.
     private static func reading(
-        of host: AgentUsageHost, from landed: [Int: Answer], everyServerAnswered: Bool
+        of host: AgentUsageHost, from landed: [Int: Answer]
     ) -> AgentUsageWidgetReading? {
         let answers = landed.sorted { $0.key < $1.key }.map(\.value)
         guard !answers.isEmpty else { return nil }
         let chosen = answers[AgentUsageHost.chosen(among: answers.map { ($0.state, $0.isConnected) })]
-        if case .available = chosen.state {} else if !everyServerAnswered { return nil }
         return AgentUsageWidgetReading(
             id: host.id, name: host.name, state: chosen.state, readAt: chosen.readAt,
             isConnected: chosen.isConnected, keepsLastReadings: true)

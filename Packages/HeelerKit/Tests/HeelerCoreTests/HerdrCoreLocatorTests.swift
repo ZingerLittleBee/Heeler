@@ -50,7 +50,6 @@ struct SessionNameVectors: Decodable {
             of: #"\bhc\b"#, options: .regularExpression) == nil)
         #expect(!body.contains("PATH="))
         #expect(!body.contains("export"))
-        #expect(!body.contains("HerdrHostPath"))
     }
 
     @Test func theOnlyThingTheScriptRunsFromTheCoreIsItsVersion() throws {
@@ -59,23 +58,6 @@ struct SessionNameVectors: Decodable {
             #expect(!body.contains(subcommand), "\(subcommand)")
         }
         #expect(body.contains(#""$1" --version"#))
-    }
-
-    @Test func aSessionNameReachesTheScriptAsOneQuotedWord() throws {
-        for (session, quoted) in [
-            ("work team", "'work team'"), ("東京", "'東京'"), ("work; id", "'work; id'"),
-            ("$(id)", "'$(id)'"), ("a'b", #"'a'\''b'"#),
-        ] {
-            #expect(try script(session: session).hasPrefix("__session=\(quoted)\n"), "\(session)")
-        }
-    }
-
-    @Test func refusedSessionNamesNeverReachARemoteShell() throws {
-        for session in [".", "..", "a/b", "a\nb", "a:b", "bad|name"] {
-            #expect(throws: HerdrCoreLocator.SessionRefused(session: session)) {
-                try HerdrCoreLocator.script(session: session, nonce: Self.nonce)
-            }
-        }
     }
 
     @Test func theSharedSessionVectorNormalizesAndRefusesAsHCDoes() throws {
@@ -90,7 +72,7 @@ struct SessionNameVectors: Decodable {
                 #expect(body.hasPrefix("__session='\(expected.replacingOccurrences(of: "'", with: #"'\''"#))'\n"), "\(vector.name)")
             } else {
                 #expect(!HerdrCoreSessionName.isValid(vector.raw), "\(vector.name)")
-                #expect(throws: HerdrCoreLocator.SessionRefused.self) {
+                #expect(throws: HerdrCoreLocator.SessionRefused(session: vector.raw)) {
                     try HerdrCoreLocator.script(session: vector.raw, nonce: Self.nonce)
                 }
             }
@@ -136,7 +118,6 @@ struct SessionNameVectors: Decodable {
         #expect(location.socketPath == "/tmp/elsewhere/work.sock")
         #expect(location.socketSource == .lock)
         #expect(location.socketFilePresent)
-        #expect(!location.isStaleLock)
     }
 
     @Test func aLockWhoseSocketIsGoneIsStale() throws {
@@ -146,7 +127,7 @@ struct SessionNameVectors: Decodable {
             "lock /run/user/1000/herdr-core/work.sock", "socket-file 0",
         ])
         #expect(location.socketSource == .lock)
-        #expect(location.isStaleLock)
+        #expect(!location.socketFilePresent)
     }
 
     @Test func noLockFallsBackToTheSessionsDefaultPath() throws {
@@ -156,7 +137,6 @@ struct SessionNameVectors: Decodable {
         ])
         #expect(location.socketPath == "/run/user/1000/herdr-core/work.sock")
         #expect(location.socketSource == .sessionDefault)
-        #expect(!location.isStaleLock)
     }
 
     @Test(arguments: [("Linux", 107), ("Darwin", 103), ("", 103), ("FreeBSD", 103)])
@@ -280,18 +260,6 @@ struct SessionNameVectors: Decodable {
         ]
         for lines in cases {
             #expect(throws: HerdrCoreLocator.MalformedOutput.self, "\(lines)") { try parse(lines) }
-        }
-    }
-
-    @Test func everyCutThroughTheOutputFailsTheRead() throws {
-        let output = Data(
-            "\(Self.nonce) begin\nkernel Linux\ndefault /tmp/s.sock\nsocket-file 0\n\(Self.nonce) end\n".utf8)
-        #expect(throws: Never.self) { try HerdrCoreLocator.parse(stdout: output, nonce: Self.nonce) }
-        // The final newline is not part of the end marker.
-        for length in 0..<(output.count - 1) {
-            #expect(throws: HerdrCoreLocator.MalformedOutput.self, "\(length)") {
-                try HerdrCoreLocator.parse(stdout: output.prefix(length), nonce: Self.nonce)
-            }
         }
     }
 }

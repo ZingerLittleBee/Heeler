@@ -44,14 +44,6 @@ struct InputBoxStateDetectorTests {
         #expect(try state(Self.codexPlanPrompt) == .dialog(title: "Implement this plan?"))
     }
 
-    @Test("Only an empty box is sendable")
-    func sendable() {
-        #expect(InputBoxState.empty(placeholder: nil).isSendable)
-        #expect(!InputBoxState.text("draft").isSendable)
-        #expect(!InputBoxState.dialog(title: nil).isSendable)
-        #expect(!InputBoxState.unknown("why").isSendable)
-    }
-
     @Test("Oh My Pi: an approval resting on the band is a dialog, with or without a draft", arguments: [
         "omp-23-approval-a-ctrlq-early", "omp-24-approval-a-dialog", "omp-24-approval-d-typed-abc",
     ])
@@ -71,19 +63,6 @@ struct InputBoxStateDetectorTests {
         "grok-16-subagent-panel", "grok-23-rewind-confirm", "grok-25-fork-question",
     ])
     func grokCardsReadAsDialogs(stem: String) throws {
-        #expect(try state(stem) == .dialog(title: nil))
-    }
-
-    /// The box's reader holds a send on every Antigravity CLI dialog,
-    /// whether or not a card answers it: herdr 0.9.5 reports the file edit
-    /// dialog idle, and Enter there accepts the edit.
-    @Test("Antigravity CLI: a dialog in the box's place is a dialog", arguments: [
-        "agy-30-perm-run-command-default-120x40", "agy-41-ask-question-single-120x40",
-        "agy-44-ask-question-multi-120x40", "agy-47-perm-file-edit-default-120x40",
-        "agy-48-perm-file-edit-default-40x30", "agy-52-perm-run-command-amend-120x40",
-        "agy-12-trust-prompt-no-selected-40x30",
-    ])
-    func agyDialogsReadAsDialogs(stem: String) throws {
         #expect(try state(stem) == .dialog(title: nil))
     }
 

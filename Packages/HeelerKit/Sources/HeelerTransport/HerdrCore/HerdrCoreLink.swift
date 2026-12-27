@@ -31,6 +31,7 @@ package actor HerdrCoreLink {
     private static let longFrameBytes = 1024 * 1024
     private static let maxWriteBatchBytes = 64 * 1024
     private static let closeTimeout: Duration = .seconds(2)
+    private static let creditFlushDelay: Duration = .milliseconds(50)
     private static let helloID = "hello"
 
     private enum Ending {
@@ -88,7 +89,6 @@ package actor HerdrCoreLink {
     private let channel: any HeelerSSHAPIChannel
     private let sleep: Sleep
     private let creditBatchThreshold: Int
-    private let creditFlushDelay: Duration
     private nonisolated let lastStreamActivityBox = Mutex<ContinuousClock.Instant?>(nil)
 
     package nonisolated var lastStreamActivity: ContinuousClock.Instant? {
@@ -122,27 +122,23 @@ package actor HerdrCoreLink {
     private init(
         channel: any HeelerSSHAPIChannel,
         sleep: @escaping Sleep,
-        creditBatchThreshold: Int,
-        creditFlushDelay: Duration
+        creditBatchThreshold: Int
     ) {
         self.channel = channel
         self.sleep = sleep
         self.creditBatchThreshold = creditBatchThreshold
-        self.creditFlushDelay = creditFlushDelay
     }
 
     package static func connect(
         over channel: any HeelerSSHAPIChannel,
         helloDeadline: Duration = .seconds(10),
         sleep: @escaping Sleep = { try await Task.sleep(for: $0) },
-        creditBatchThreshold: Int = 0,
-        creditFlushDelay: Duration = .milliseconds(50)
+        creditBatchThreshold: Int = 0
     ) async throws -> (link: HerdrCoreLink, info: HerdrCoreServerInfo) {
         let link = HerdrCoreLink(
             channel: channel,
             sleep: sleep,
-            creditBatchThreshold: creditBatchThreshold,
-            creditFlushDelay: creditFlushDelay)
+            creditBatchThreshold: creditBatchThreshold)
         do {
             return (link, try await link.handshake(deadline: helloDeadline))
         } catch {
@@ -183,14 +179,11 @@ package actor HerdrCoreLink {
         _ method: String,
         params: JSONValue,
         deadline: Duration,
-        isMutation: Bool = false,
-        creditsWhenConsumed: Bool = false,
-        highPriority: Bool = false
+        creditsWhenConsumed: Bool = false
     ) async throws -> (result: JSONValue, stream: HerdrCoreLinkStream) {
-        let effectiveHighPriority = highPriority || SSHOperationContext.priority == .interactive
         let reply = try await request(
-            method, params: params, deadline: deadline, isMutation: isMutation, opensStream: true,
-            creditsWhenConsumed: creditsWhenConsumed, highPriority: effectiveHighPriority)
+            method, params: params, deadline: deadline, isMutation: false, opensStream: true,
+            creditsWhenConsumed: creditsWhenConsumed, highPriority: SSHOperationContext.priority == .interactive)
         guard let channel = reply.streamChannel else {
             throw TransportError.malformedResponse(String(localized: "Herdr Core: \(method) named no channel."))
         }
@@ -430,7 +423,7 @@ package actor HerdrCoreLink {
         {
             flushCredit(channel: channel, state: &state)
         } else if state.creditFlushTask == nil {
-            let delay = creditFlushDelay
+            let delay = Self.creditFlushDelay
             state.creditFlushTask = Task { [weak self] in
                 do { try await Task.sleep(for: delay) } catch { return }
                 await self?.flushPendingCredit(channel: channel)

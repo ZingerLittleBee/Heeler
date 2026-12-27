@@ -3,24 +3,12 @@ import Testing
 
 @testable import HeelerCore
 @testable import HeelerChatCore
-import HeelerCoreTestSupport
-import HeelerChatCoreTestSupport
 
 /// The words the parsers and planners match stay the programs' own, in any
 /// language the app shows, and the text Heeler writes in their place picks
 /// one whole phrase per case instead of joining English pieces.
 @Suite("Chat parser localization")
 struct ChatParsersLocalizationTests {
-    private func observe(_ stem: String) throws -> DialogObservation {
-        DialogObservation(
-            screen: try ScreenFixture.screen(stem), program: ScreenFixture.program(stem), activity: .blocked)
-    }
-
-    private func dialog(_ stem: String) throws -> BlockedDialog {
-        let observation = try observe(stem)
-        return try #require(observation.result.dialog, "\(stem) parsed as \(observation.result)")
-    }
-
     /// A status Claude Code's task tools don't document gets the generic
     /// title rather than its raw token next to Heeler's words.
     @Test(

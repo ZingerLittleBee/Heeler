@@ -155,6 +155,12 @@ package struct TranscriptFollower: Sendable {
         framer = JSONLLineFramer(startOffset: 0, lineCap: limits.lineCap, prefixCap: limits.prefixCap)
     }
 
+    package static func reading(_ path: String, before end: UInt64, limits: Limits) -> TranscriptFollower {
+        var follower = TranscriptFollower(path: path, limits: limits)
+        follower.windowStart = end
+        return follower
+    }
+
     /// Whether lines older than the window remain on the Host.
     package var hasOlder: Bool { (windowStart ?? 0) > 0 }
 

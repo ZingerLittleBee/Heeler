@@ -3,13 +3,8 @@ import Foundation
 import Testing
 
 import HeelerCore
-import HeelerChatCore
-import HeelerTransport
 @testable import HeelerDomain
 import HeelerCoreTestSupport
-import HeelerChatCoreTestSupport
-import HeelerTransportTestSupport
-import HeelerDomainTestSupport
 
 @Suite("step-ca crypto, OIDC PKCE, and client")
 struct StepCACryptoAndOIDCTests {
@@ -50,16 +45,15 @@ struct StepCACryptoAndOIDCTests {
             type: "OIDC", name: "pocket-id",
             clientID: "cid", clientSecret: nil,
             configurationEndpoint: "https://id.example.com/.well-known/openid-configuration",
-            scopes: nil, domains: nil)
+            scopes: nil)
         let jwk = StepCAProvisioner(
             type: "JWK", name: "admin",
             clientID: nil, clientSecret: nil,
             configurationEndpoint: nil,
-            scopes: nil, domains: nil)
+            scopes: nil)
 
         // Auto selects OIDC
         #expect(try StepCAClient.selectOIDCProvisioner(from: [jwk, oidc], requestedName: "") == oidc)
-        // Explicit non-OIDC provisioner throws provisionerUnsupported
         #expect(throws: DeviceKeyCertificateRenewalError.provisionerUnsupported("admin")) {
             _ = try StepCAClient.selectOIDCProvisioner(from: [oidc, jwk], requestedName: "admin")
         }
@@ -97,13 +91,11 @@ struct StepCACryptoAndOIDCTests {
             #expect(err.localizedDescription.contains("state"))
         }
 
-        // Wrong host rejected
         let wrongHost = URL(string: "heeler://other-host?code=abc&state=expected")!
         #expect(throws: DeviceKeyCertificateRenewalError.self) {
             _ = try StepCAOIDCClient.extractAuthorizationCode(from: wrongHost, expectedState: "expected")
         }
 
-        // Valid callback extracts code
         let ok = URL(string: "heeler://oidc-callback?code=authcode123&state=expected")!
         #expect(try StepCAOIDCClient.extractAuthorizationCode(from: ok, expectedState: "expected") == "authcode123")
     }
@@ -125,7 +117,6 @@ struct StepCACryptoAndOIDCTests {
             now: now)
         #expect(hint == "alice@example.com")
 
-        // Nonce mismatch rejected
         #expect(throws: DeviceKeyCertificateRenewalError.self) {
             _ = try StepCAOIDCClient.validateIDToken(
                 validToken,
@@ -135,7 +126,6 @@ struct StepCACryptoAndOIDCTests {
                 now: now)
         }
 
-        // Expired token rejected
         let expiredToken = try Self.makeUnsignedJWT(payload: [
             "iss": "https://id.example.com",
             "aud": "my-client",
@@ -199,7 +189,7 @@ struct StepCACryptoAndOIDCTests {
             type: "OIDC", name: "pocket-id",
             clientID: "client-1", clientSecret: nil,
             configurationEndpoint: "https://id.example.com/.well-known/openid-configuration",
-            scopes: ["openid", "email"], domains: nil)
+            scopes: ["openid", "email"])
 
         let oidc = StepCAOIDCClient(http: mockHTTP)
         let result = try await oidc.authenticate(

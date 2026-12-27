@@ -1,20 +1,8 @@
 import Foundation
 import Synchronization
 
-import HeelerCore
-import HeelerChatCore
-import HeelerTransport
 import HeelerDomain
 import HeelerExtensionCore
-#if canImport(HeelerCoreTestSupport)
-import HeelerCoreTestSupport
-#endif
-#if canImport(HeelerChatCoreTestSupport)
-import HeelerChatCoreTestSupport
-#endif
-#if canImport(HeelerTransportTestSupport)
-import HeelerTransportTestSupport
-#endif
 
 /// ActivityKit stand-in for `HostLiveActivityCoordinator` tests: records
 /// request/update/end and lets the test push tokens and run-states.
@@ -22,6 +10,7 @@ import HeelerTransportTestSupport
 package final class FakeLiveActivityController: LiveActivityControlling {
     package var areEnabled = true
     package var requestError: (any Error)?
+    package private(set) var refusedRequests = 0
 
     package private(set) var requested: [AgentActivityAttributes.ContentState] = []
     package private(set) var requestedHandles: [LiveActivityHandle] = []
@@ -54,7 +43,6 @@ package final class FakeLiveActivityController: LiveActivityControlling {
     private struct Record {
         var id: String
         var hostID: UUID
-        var content: AgentActivityAttributes.ContentState?
         /// iOS keeps an ended activity on the Lock Screen for a while, and
         /// lists it as ended until then.
         var state: LiveActivityRunState = .active
@@ -96,8 +84,11 @@ package final class FakeLiveActivityController: LiveActivityControlling {
         attributes: AgentActivityAttributes,
         content: AgentActivityAttributes.ContentState
     ) throws -> LiveActivityHandle {
-        if let requestError { throw requestError }
-        guard areEnabled else { throw LiveActivityRequestError.requestFailed() }
+        if let requestError {
+            refusedRequests += 1
+            throw requestError
+        }
+        guard areEnabled else { throw LiveActivityRequestError.requestFailed }
         guard let hostID = UUID(uuidString: attributes.hostID) else {
             throw LiveActivityRequestError.invalidHostID
         }
@@ -106,13 +97,12 @@ package final class FakeLiveActivityController: LiveActivityControlling {
         requested.append(content)
         let handle = LiveActivityHandle(id: id, hostID: hostID)
         requestedHandles.append(handle)
-        records[id] = Record(id: id, hostID: hostID, content: content)
+        records[id] = Record(id: id, hostID: hostID)
         return handle
     }
 
     package func update(id: String, content: AgentActivityAttributes.ContentState, refreshesRelevance: Bool) {
         updates.append((id, content, refreshesRelevance))
-        records[id]?.content = content
     }
 
     package func end(

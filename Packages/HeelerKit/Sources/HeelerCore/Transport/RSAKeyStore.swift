@@ -74,10 +74,6 @@ package struct RSAKeyStore: Sendable {
         }
     }
 
-    package static func clearCache() {
-        cache.withLock { $0.removeAll() }
-    }
-
     private static func parseKey(_ stored: Data) throws -> RSAKey {
         guard let key = try? RSAKey(privateKeyDER: stored) else {
             throw RSAKeyStoreError.storedKeyCorrupt

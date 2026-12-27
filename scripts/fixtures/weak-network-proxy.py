@@ -96,8 +96,8 @@ class TokenBucket:
         self.available = float(bytes_per_second)
         self.updated_at = time.monotonic()
 
-    def consume(self, count: int, stopped: threading.Event | None = None,
-                superseded: Callable[[], bool] | None = None) -> bool:
+    def consume(self, count: int, stopped: threading.Event,
+                superseded: Callable[[], bool]) -> bool:
         """Takes `count` bytes of budget, waiting for the refill if needed.
 
         Returns False without taking any budget once `stopped` is set, or when
@@ -113,7 +113,7 @@ class TokenBucket:
         # interrupt. Today's profiles never ask for it; a future one might.
         ceiling = max(float(self.bytes_per_second), float(count))
         while True:
-            if stopped is not None and stopped.is_set():
+            if stopped.is_set():
                 return False
             now = time.monotonic()
             self.available = min(
@@ -124,14 +124,10 @@ class TokenBucket:
             if self.available >= count:
                 self.available -= count
                 return True
-            if superseded is not None and superseded():
+            if superseded():
                 return False
-            wait = (count - self.available) / self.bytes_per_second
-            if superseded is not None:
-                wait = min(wait, POLL_SECONDS)
-            if stopped is None:
-                time.sleep(wait)
-            elif stopped.wait(wait):
+            wait = min((count - self.available) / self.bytes_per_second, POLL_SECONDS)
+            if stopped.wait(wait):
                 return False
 
 
@@ -467,8 +463,6 @@ class Proxy:
                 while True:
                     try:
                         connection, _ = listener.accept()
-                    except BlockingIOError:
-                        break
                     except OSError:
                         break
                     try:
@@ -488,8 +482,6 @@ class Proxy:
                 self._read_control_client(clients, connection)
 
             for connection in writable:
-                if connection not in clients:
-                    continue
                 self._flush_control_client(clients, connection)
 
             if clients:
@@ -537,8 +529,6 @@ class Proxy:
         self, clients: dict[socket.socket, ControlClient], connection: socket.socket
     ) -> None:
         client = clients[connection]
-        if client.response is None:
-            return
         while client.sent < len(client.response):
             try:
                 count = connection.send(client.response[client.sent:])
@@ -559,13 +549,11 @@ class Proxy:
         connection: socket.socket,
         reason: str | None = None,
     ) -> None:
-        client = clients.pop(connection, None)
+        client = clients.pop(connection)
         try:
             connection.close()
         except OSError:
             pass
-        if client is None:
-            return
         elapsed = time.monotonic() - client.accepted_at
         if reason is not None or elapsed >= CONTROL_SLOW_SECONDS:
             report = {

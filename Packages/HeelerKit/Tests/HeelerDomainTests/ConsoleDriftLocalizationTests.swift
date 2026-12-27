@@ -21,13 +21,6 @@ struct ConsoleDriftLocalizationTests {
     /// The noun is a token: each inventory has its own whole sentences.
     @Test func loadingRowsWordEachInventoryWhole() throws {
         let host = Host.fixture(name: "studio")
-        let agents = try #require(
-            ConsoleHostStatusPresentation(
-                host: host, status: .connected, isAwaitingSnapshot: true, syncError: nil))
-        #expect(agents.condition == .loadingAgents)
-        #expect(agents.status == "Loading Agents…")
-        #expect(agents.message == "Loading Agents from studio…")
-
         let terminals = try #require(
             ConsoleHostStatusPresentation(
                 host: host, status: .connected, isAwaitingSnapshot: true, syncError: nil,

@@ -14,27 +14,15 @@ const encoder = new TextEncoder();
 
 /** @param {Uint8Array} bytes */
 function base64UrlEncode(bytes) {
-  let binary = "";
-  for (const byte of bytes) {
-    binary += String.fromCharCode(byte);
-  }
-  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+  return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 }
 
-/** Decode the PEM framing of a .p8 file to PKCS#8 DER bytes. */
 function pemToDer(pem) {
   const body = pem.replace(/-----(?:BEGIN|END) PRIVATE KEY-----/g, "").replace(/\s+/g, "");
   const binary = atob(body); // throws on invalid base64
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
+  return Uint8Array.from(binary, (c) => c.charCodeAt(0));
 }
 
-/**
- * A caching APNs JWT signer. One per relay instance.
- */
 export function createApnsSigner() {
   /** @type {{teamId: string, keyId: string, p8: string, jwt: string, issuedAtMs: number} | null} */
   let cached = null;

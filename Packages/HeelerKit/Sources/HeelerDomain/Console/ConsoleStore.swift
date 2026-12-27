@@ -14,14 +14,6 @@ package struct ConsoleOutcomeNotice: Identifiable, Equatable {
     package let id = UUID()
     package let title: String
     package let message: String
-
-    package init(
-        title: String,
-        message: String
-    ) {
-        self.title = title
-        self.message = message
-    }
 }
 
 @MainActor
@@ -715,8 +707,8 @@ package final class ConsoleStore {
     }
     @ObservationIgnored private var networkPausedHostIDs: Set<Host.ID> = []
     @ObservationIgnored private var foregroundResumingHostIDs: Set<Host.ID> = []
-    @ObservationIgnored private let weakNetworkGracePeriod: Duration
-    @ObservationIgnored private let initialConnectGracePeriod: Duration
+    private static let weakNetworkGracePeriod: Duration = .seconds(15)
+    private static let initialConnectGracePeriod: Duration = .seconds(3)
     @ObservationIgnored private var retainedLiveAgentsByHost: [Host.ID: [ConsoleAgent]] = [:]
     @ObservationIgnored private var recoveryGraceTasks: [Host.ID: Task<Void, Never>] = [:]
     @ObservationIgnored private var recoveryGraceExpiredHosts: Set<Host.ID> = []
@@ -800,12 +792,8 @@ package final class ConsoleStore {
         coreMacOSChatPrograms: Set<ChatProgram> = HostCapabilities.confirmedMacOSCoreChatPrograms,
         coreWindowsChatPrograms: Set<ChatProgram> = HostCapabilities.confirmedWindowsCoreChatPrograms,
         chatTiming: AgentChatStore.Timing = AgentChatStore.Timing(),
-        chatNow: @escaping @Sendable () -> Date = { Date() },
-        weakNetworkGracePeriod: Duration = .seconds(15),
-        initialConnectGracePeriod: Duration = .seconds(3)
+        chatNow: @escaping @Sendable () -> Date = { Date() }
     ) {
-        self.weakNetworkGracePeriod = weakNetworkGracePeriod
-        self.initialConnectGracePeriod = initialConnectGracePeriod
         self.coreLinuxChatPrograms = coreLinuxChatPrograms
         self.coreMacOSChatPrograms = coreMacOSChatPrograms
         self.coreWindowsChatPrograms = coreWindowsChatPrograms
@@ -1325,12 +1313,6 @@ package final class ConsoleStore {
     package func stopConnecting(_ machine: HostMachine) async {
         for server in machine.servers {
             await cancelHostConnection(server.id)
-        }
-    }
-
-    package func retryFailedHosts() async {
-        for projection in hostStates.values.map(\.projection) {
-            await projection.retry()
         }
     }
 
@@ -2559,7 +2541,7 @@ package final class ConsoleStore {
             let terminalID = projection.agentsByPane[id.paneID]?.agent.terminalID
         else { return }
         checkedFollowRecords.insert(id)
-        let recordedAt = followRecords.now()
+        let recordedAt = Date()
         Task { [weak self] in
             guard let info = try? await projection.processInfo(paneID: id.paneID),
                 let group = info.foregroundProcessGroupID, let self, self.hostStates[id.hostID]?.projection === projection
@@ -2577,7 +2559,7 @@ package final class ConsoleStore {
         guard let projection = hostStates[hostID]?.projection as? HostConsoleProjection else { return }
         let id = ConsoleAgent.ID(hostID: hostID, paneID: started.paneID)
         checkedFollowRecords.insert(id)
-        let recordedAt = followRecords.now()
+        let recordedAt = Date()
         let terminalID = started.terminalID
         Task { [weak self] in
             for attempt in 0..<10 {
@@ -4837,22 +4819,16 @@ package final class ConsoleStore {
     }
 
     /// A core, tmux or Rex Host follows no plugin, and starts from
-    /// `rowLayoutWithoutPlugin`.
+    /// `AgentRowLayout.consoleDefault`.
     package func rowLayout(for hostID: Host.ID) -> AgentRowLayout {
         rowLayouts.resolvedLayout(
             for: hostID, pluginSnapshot: effectiveSidebarSnapshot(for: hostID),
-            followsPlugin: followsSidebarPlugin(hostID), withoutPlugin: rowLayoutWithoutPlugin(for: hostID))
+            followsPlugin: followsSidebarPlugin(hostID))
     }
 
     package func followsSidebarPlugin(_ hostID: Host.ID) -> Bool {
         let kind = catalog.first { $0.id == hostID }?.serverKind
         return kind == nil || kind == .herdrTUI
-    }
-
-    /// Where the rows of a Host that follows no plugin start until it saves
-    /// its own, which Agent List Fields starts editing from too.
-    package func rowLayoutWithoutPlugin(for hostID: Host.ID) -> AgentRowLayout {
-        .withoutPlugin(on: catalog.first { $0.id == hostID }?.serverKind)
     }
 
     /// The fields this Host's Live Activity carries. Label fields are only for
@@ -4884,18 +4860,10 @@ package final class ConsoleStore {
         }
     }
 
-    package func invalidateHostIntegrationCaches(for hostID: Host.ID? = nil) {
+    package func invalidateHostIntegrationCaches(for hostID: Host.ID) {
         let cache = integrationReadCache
-        let machine = hostID.flatMap { id in
-            catalog.first(where: { $0.id == id }).map(HostMachine.Connection.init)
-        }
-        Task {
-            if let hostID {
-                await cache.invalidate(hostID: hostID, machine: machine)
-            } else {
-                await cache.invalidateAll()
-            }
-        }
+        let machine = catalog.first(where: { $0.id == hostID }).map(HostMachine.Connection.init)
+        Task { await cache.invalidate(hostID: hostID, machine: machine) }
     }
 
     package func invalidatePluginCache(for hostID: Host.ID) {
@@ -5177,15 +5145,11 @@ package final class ConsoleStore {
     }
 
     package func readsUsageOverHostHelper(_ host: AgentUsageHost) -> Bool {
-        Self.readsUsageOverHostHelper(usageRecord(of: host))
+        usageRecord(of: host).serverKind.usesHostHelper
     }
 
     package func claudeAccountsRequirement(for host: AgentUsageHost) -> String? {
         agentUsageStores[usageRecord(of: host).id]?.claudeAccountsRequirement
-    }
-
-    private static func readsUsageOverHostHelper(_ record: Host) -> Bool {
-        record.serverKind == .herdrCore || record.serverKind == .tmux || record.serverKind == .rex
     }
 
     package func agentUsageEntries(for records: [Host]) -> [AgentUsageHostEntry] {
@@ -5195,7 +5159,7 @@ package final class ConsoleStore {
             return AgentUsageHostEntry(
                 id: host.id, name: host.name, store: store,
                 isConnected: usageHasConnection(record, state: store.state),
-                readsOverHostHelper: Self.readsUsageOverHostHelper(record),
+                readsOverHostHelper: record.serverKind.usesHostHelper,
                 recordID: record.id,
                 servers: host.records.map { .init(id: $0.id, store: agentUsageStore(for: $0.id)) })
         }
@@ -5244,16 +5208,6 @@ package final class ConsoleStore {
         package let directory: String
         package let hostName: String
         package var id: String { directory }
-
-        package init(
-            name: String,
-            directory: String,
-            hostName: String
-        ) {
-            self.name = name
-            self.directory = directory
-            self.hostName = hostName
-        }
     }
 
     /// Loads every Host's Accounts, for a preset's Account picker.
@@ -5670,12 +5624,10 @@ package final class ConsoleStore {
                     if !isActive {
                         recoveryGraceTasks.removeValue(forKey: hostID)?.cancel()
                         nextGraceHosts.insert(hostID)
-                    } else if weakNetworkGracePeriod <= .zero {
-                        recoveryGraceExpiredHosts.insert(hostID)
                     } else {
                         nextGraceHosts.insert(hostID)
                         if recoveryGraceTasks[hostID] == nil {
-                            let delay = weakNetworkGracePeriod
+                            let delay = Self.weakNetworkGracePeriod
                             recoveryGraceTasks[hostID] = Task { [weak self] in
                                 try? await Task.sleep(for: delay)
                                 guard !Task.isCancelled, let self else { return }
@@ -5715,10 +5667,8 @@ package final class ConsoleStore {
                 if !initialConnectGraceExpiredHosts.contains(hostID) {
                     if !isActive {
                         initialConnectGraceTasks.removeValue(forKey: hostID)?.cancel()
-                    } else if initialConnectGracePeriod <= .zero {
-                        initialConnectGraceExpiredHosts.insert(hostID)
                     } else if initialConnectGraceTasks[hostID] == nil {
-                        let delay = initialConnectGracePeriod
+                        let delay = Self.initialConnectGracePeriod
                         initialConnectGraceTasks[hostID] = Task { [weak self] in
                             try? await Task.sleep(for: delay)
                             guard !Task.isCancelled, let self else { return }
@@ -5959,7 +5909,6 @@ package final class ConsoleStore {
         catalogHost(hostID)?.displayName
     }
 
-    /// Returns the Host's assigned SSH Certificate Profile ID, or `nil` for standard Device Key / other auth.
     package func certificateProfileID(for hostID: Host.ID) -> String? {
         guard let host = catalogHost(hostID), host.authMethod == .deviceKey else { return nil }
         return host.certificateProfileID
@@ -6998,12 +6947,6 @@ extension ConsoleStore: NotificationTransportProvider {
         }
     }
 
-    /// The server a tmux Host's socket answers with, while one does. Nil on any
-    /// other Host.
-    package func tmuxServer(on hostID: Host.ID) -> TmuxServerStatus? {
-        (hostStates[hostID]?.projection as? TmuxConsoleProjection)?.server
-    }
-
     /// Whether links to this Host's loopback interface open in a preview,
     /// and its menus list Ports. A native Windows machine waits for a test
     /// there, as its Files do.
@@ -7764,15 +7707,6 @@ private actor HostIntegrationReadCache {
         resolvedPlugins = resolvedPlugins.filter { !hostIDs.contains($0.key.hostID) }
         helperInFlight = helperInFlight.filter { $0.key.machine != machine }
         recentHelpers[machine] = nil
-    }
-
-    func invalidateAll() {
-        for hostID in Set(resolvedPlugins.keys.map(\.hostID)).union(pluginEpochs.keys) {
-            pluginEpochs[hostID, default: 0] &+= 1
-        }
-        resolvedPlugins.removeAll()
-        helperInFlight.removeAll()
-        recentHelpers.removeAll()
     }
 }
 
