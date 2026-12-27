@@ -1075,10 +1075,10 @@ struct AgentTerminalView: View {
 
     private var backHeaderActions: [AgentDetailHeaderAction] {
         var actions: [AgentDetailHeaderAction] = []
-        if workspaceDrawer != nil {
+        if let workspaceDrawer {
             actions.append(AgentDetailHeaderAction(
                 id: "terminals", title: "Overview", systemImage: "square.grid.2x2",
-                showsInRow: true
+                showsInRow: true, showsInHeader: true, layout: workspaceDrawer.layout
             ) {
                 openTerminalOverview()
             })

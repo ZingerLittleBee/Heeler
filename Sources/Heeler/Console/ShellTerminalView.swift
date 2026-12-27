@@ -627,6 +627,7 @@ struct ShellTerminalView: View {
     private var backHeaderActions: [AgentDetailHeaderAction] {
         Self.headerActions(
             showTerminals: workspaceDrawer == nil ? nil : { openTerminalOverview() },
+            layout: workspaceDrawer?.layout,
             showPorts: portPreview.flatMap { preview in
                 preview.isOffered
                     ? {
@@ -682,6 +683,7 @@ struct ShellTerminalView: View {
 
     static func headerActions(
         showTerminals: (() -> Void)?,
+        layout: PaneLayoutThumbnail? = nil,
         showPorts: (() -> Void)?,
         showChanges: (() -> Void)? = nil,
         showFiles: (() -> Void)? = nil,
@@ -697,7 +699,7 @@ struct ShellTerminalView: View {
         if let showTerminals {
             actions.append(AgentDetailHeaderAction(
                 id: "terminals", title: "Overview", systemImage: "square.grid.2x2",
-                showsInRow: true, perform: showTerminals))
+                showsInRow: true, showsInHeader: true, layout: layout, perform: showTerminals))
         }
         if let showChanges {
             actions.append(AgentDetailHeaderAction(

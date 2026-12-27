@@ -28,6 +28,10 @@ struct WorkspaceTerminalDrawer: View {
     /// drawer's space. The resting handle steps around them.
     var clearedSpans: [ClosedRange<CGFloat>] = []
 
+    var layout: PaneLayoutThumbnail {
+        PaneLayoutThumbnail(terminals: terminals, selectedPaneID: selectedPaneID, status: agentStatus)
+    }
+
     static let handleSize = CGSize(width: TerminalEdgeTabBackground.width, height: 68)
     /// The handle's hit area reaches past its visible edge into the terminal.
     static let handleHitWidth: CGFloat = 44

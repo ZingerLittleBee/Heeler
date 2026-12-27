@@ -33,6 +33,7 @@ package struct ConsoleTerminal: Identifiable, Equatable, Sendable {
     package var tabLabelIsAutomatic = false
     package var foregroundCommand: String?
     package var runningCommand: String?
+    package var tileFrame: CGRect?
 
     package init(
         hostID: Host.ID,

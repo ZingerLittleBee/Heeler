@@ -195,6 +195,34 @@ struct TerminalListPresentationTests {
         #expect(projection.shells(searchQuery: "/work/c").map(\.paneID) == ["c:p1"])
     }
 
+    @Test func theLayoutThumbnailDrawsTheCurrentTabAndCountsWhoWaitsElsewhere() {
+        let host = Host.fixture(name: "alpha")
+        func pane(_ workspaceID: String, _ paneID: String, x: Double?, agent: Bool = true) -> ConsoleTerminal {
+            var pane = makeShell(host: host, workspaceID: workspaceID, paneID: paneID, order: 0)
+            pane.tileFrame = x.map { CGRect(x: $0, y: 0, width: 0.5, height: 1) }
+            guard agent else { return pane }
+            var agentPane = ConsoleTerminal(
+                hostID: pane.hostID, hostName: pane.hostName, pane: pane.pane, workspaceLabel: nil, tabLabel: nil,
+                workspaceOrder: 0, tabPosition: 1, snapshotOrder: 0, snapshotAgentKind: "claude")
+            agentPane.tileFrame = pane.tileFrame
+            return agentPane
+        }
+        let panes = [
+            pane("a", "here", x: 0), pane("a", "beside", x: 0.5), pane("b", "elsewhere", x: 0),
+            pane("b", "shell", x: 0.5, agent: false),
+        ]
+        let thumbnail = PaneLayoutThumbnail(terminals: panes, selectedPaneID: "here") { _ in .done }
+        #expect(thumbnail.tiles.map(\.paneID) == ["here", "beside"])
+        #expect(thumbnail.tiles.map(\.isCurrent) == [true, false])
+        #expect(thumbnail.waitingCount == 2)
+
+        let quiet = PaneLayoutThumbnail(terminals: panes, selectedPaneID: "here") { _ in .working }
+        #expect(quiet.waitingCount == 0)
+        let unplaced = PaneLayoutThumbnail(
+            terminals: [pane("a", "here", x: nil), panes[1]], selectedPaneID: "here") { _ in .idle }
+        #expect(unplaced.tiles.isEmpty)
+    }
+
     @Test func overviewScopeSplitsAgentsFromTerminals() {
         let host = Host.fixture(name: "alpha")
         let shell = makeShell(host: host, workspaceID: "a", paneID: "a:p1", order: 0)

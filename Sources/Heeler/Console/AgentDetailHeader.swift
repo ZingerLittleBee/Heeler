@@ -93,11 +93,18 @@ struct AgentDetailHeader: View {
             ? barControlsWidth : max(trailingWidth, Self.controlSize)
     }
 
-    static let sharedCapsuleWidth = 2 * capsuleButtonWidth + 2 * capsuleInset
+    static let sharedCapsuleWidth = capsuleWidth(buttons: 2)
+
+    static func capsuleWidth(buttons: Int) -> CGFloat {
+        buttons > 1 ? CGFloat(buttons) * capsuleButtonWidth + 2 * capsuleInset : controlSize
+    }
+
+    private var leadingSlotWidth: CGFloat { min(slotWidth, Self.sharedCapsuleWidth) }
 
     /// As wide as `AgentDetailHeaderTrailingControls` draws in the bar.
     private var barControlsWidth: CGFloat {
-        surfaceSwitch == nil ? Self.controlSize : Self.sharedCapsuleWidth
+        Self.capsuleWidth(
+            buttons: 1 + (surfaceSwitch == nil ? 0 : 1) + actions.count(where: \.showsInHeader))
     }
 
     private var showsTitle: Bool { isExpanded || status != nil }
@@ -140,10 +147,10 @@ struct AgentDetailHeader: View {
         if controlPlacement != .verticalToolbar, isExpanded, let onBack {
             AgentDetailHeaderButton(title: "Back", systemImage: "chevron.left", action: onBack)
                 .headerGlass(in: .circle)
-                .frame(width: slotWidth, alignment: .leading)
+                .frame(width: leadingSlotWidth, alignment: .leading)
                 .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
         } else if trailingSlotWidth != nil {
-            Color.clear.frame(width: slotWidth)
+            Color.clear.frame(width: leadingSlotWidth)
         }
     }
 
@@ -619,6 +626,45 @@ struct AgentDetailHeaderBarControls: ToolbarContent {
     }
 }
 
+struct PaneLayoutGlyph: View {
+    let layout: PaneLayoutThumbnail
+    let tint: Color
+
+    private static let size = CGSize(width: 22, height: 17)
+    private static let gap: CGFloat = 1
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(layout.tiles, id: \.paneID) { @Sendable tile in
+                MainActorContent {
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill(tile.isCurrent ? AnyShapeStyle(tint) : AnyShapeStyle(.primary.opacity(0.3)))
+                        .frame(
+                            width: max(2, tile.frame.width * Self.size.width - 2 * Self.gap),
+                            height: max(2, tile.frame.height * Self.size.height - 2 * Self.gap))
+                        .offset(
+                            x: tile.frame.minX * Self.size.width + Self.gap,
+                            y: tile.frame.minY * Self.size.height + Self.gap)
+                }
+            }
+        }
+        .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
+    }
+}
+
+private struct PaneWaitingBadge: View {
+    let count: Int
+
+    var body: some View {
+        Text(verbatim: count > 9 ? "9+" : "\(count)")
+            .font(.system(size: 9, weight: .bold).monospacedDigit())
+            .foregroundStyle(.white)
+            .padding(.horizontal, 3)
+            .frame(minWidth: 14, minHeight: 14)
+            .background(.blue, in: .capsule)
+    }
+}
+
 struct AgentDetailHeaderTrailingControls: View {
     let palette: TerminalThemePalette
     @Binding var isExpanded: Bool
@@ -632,14 +678,20 @@ struct AgentDetailHeaderTrailingControls: View {
     static let glyphFont = Font.system(size: 17)
 
     var body: some View {
-        if let surfaceSwitch {
+        let shownActions = actions.filter(\.showsInHeader)
+        if surfaceSwitch != nil || !shownActions.isEmpty {
             HStack(spacing: 0) {
-                AgentDetailSurfaceButton(control: surfaceSwitch)
-                    .frame(
-                        width: AgentDetailHeader.capsuleButtonWidth,
-                        height: AgentDetailHeader.controlSize)
-                    .contentShape(.rect)
-                    .buttonStyle(.plain)
+                ForEach(shownActions) { @Sendable action in
+                    MainActorContent { headerButton(action) }
+                }
+                if let surfaceSwitch {
+                    AgentDetailSurfaceButton(control: surfaceSwitch)
+                        .frame(
+                            width: AgentDetailHeader.capsuleButtonWidth,
+                            height: AgentDetailHeader.controlSize)
+                        .contentShape(.rect)
+                        .buttonStyle(.plain)
+                }
                 moreMenu(width: AgentDetailHeader.capsuleButtonWidth)
             }
             .padding(.horizontal, AgentDetailHeader.capsuleInset)
@@ -652,7 +704,37 @@ struct AgentDetailHeaderTrailingControls: View {
         }
     }
 
+    private func headerButton(_ action: AgentDetailHeaderAction) -> some View {
+        Button(action: action.perform) {
+            Group {
+                if let layout = action.layout, !layout.tiles.isEmpty {
+                    PaneLayoutGlyph(layout: layout, tint: palette.accent)
+                } else {
+                    Image(systemName: action.systemImage)
+                        .font(Self.glyphFont)
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if let waiting = action.layout?.waitingCount, waiting > 0 {
+                    PaneWaitingBadge(count: waiting)
+                        .offset(x: 6, y: 6)
+                }
+            }
+            .frame(
+                width: AgentDetailHeader.capsuleButtonWidth,
+                height: AgentDetailHeader.controlSize)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .disabled(action.isDisabled)
+        .accessibilityLabel(action.title)
+        .accessibilityValue(
+            action.layout.map { $0.waitingCount > 0 ? String(localized: "\($0.waitingCount) waiting") : "" } ?? "")
+        .accessibilityIdentifier("agent-header-\(action.id)")
+    }
+
     private func moreMenu(width: CGFloat) -> some View {
+        let actions = actions.filter { !$0.showsInHeader }
         let key = AgentDetailHeaderMoreMenuKey(
             snapshot: AgentDetailHeaderMenuSnapshot(
                 backAction: backAction, actions: actions, agentActions: agentActions,
@@ -1007,6 +1089,8 @@ struct AgentDetailHeaderAction: Identifiable {
     let systemImage: String
     var subtitle: String?
     var showsInRow = false
+    var showsInHeader = false
+    var layout: PaneLayoutThumbnail?
     var isInTerminalMenu = false
     var role: ButtonRole?
     var isDisabled = false

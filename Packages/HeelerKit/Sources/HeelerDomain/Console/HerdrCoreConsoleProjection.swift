@@ -815,7 +815,9 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         // Every value comes from the rebuilt records: nothing is carried over.
         let agents = builder.agentRows(liveChange: { _ in nil })
         var rows = builder.terminalRows(agents: agents, liveChange: { _ in nil })
+        let frames = document?.terminalFrames ?? [:]
         for record in records where rows[record.address] != nil {
+            rows[record.address]?.tileFrame = frames[record.address]
             rows[record.address]?.isRestarting = record.isRestarting
             rows[record.address]?.gridColumns = record.columns
             rows[record.address]?.gridRows = record.rows

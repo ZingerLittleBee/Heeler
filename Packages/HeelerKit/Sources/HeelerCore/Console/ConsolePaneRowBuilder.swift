@@ -1,6 +1,7 @@
 /// Builds the Console's rows from one Host's inventory, in the snapshot shape
 /// every Server Kind fills (ADR 0032). Where the inventory lists an id twice,
 /// its first entry wins.
+import Foundation
 import HeelerExtensionCore
 
 package struct ConsolePaneRowBuilder {
@@ -91,6 +92,7 @@ package struct ConsolePaneRowBuilder {
         let workspacePositions = Dictionary(
             inventory.workspaces.enumerated().map { ($0.element.workspaceID, $0.offset) }
         ) { first, _ in first }
+        let frames = tileFrames
         var rows: [String: ConsoleTerminal] = [:]
         for (order, listedPane) in inventory.panes.enumerated() {
             let pane: PaneInfo
@@ -113,8 +115,23 @@ package struct ConsolePaneRowBuilder {
                 workspaceOrder: workspacePositions[pane.workspaceID] ?? Int.max,
                 tabPosition: tab.flatMap { tabPositions[$0.tabID] }, snapshotOrder: order,
                 snapshotAgentKind: agents[pane.paneID]?.agent.kind)
+            rows[pane.paneID]?.tileFrame = frames[pane.paneID]
         }
         return rows
+    }
+
+    private var tileFrames: [String: CGRect] {
+        inventory.layouts.reduce(into: [:]) { frames, layout in
+            let area = layout.area
+            guard area.width > 0, area.height > 0 else { return }
+            for pane in layout.panes {
+                frames[pane.paneID] = CGRect(
+                    x: Double(pane.rect.x - area.x) / Double(area.width),
+                    y: Double(pane.rect.y - area.y) / Double(area.height),
+                    width: Double(pane.rect.width) / Double(area.width),
+                    height: Double(pane.rect.height) / Double(area.height))
+            }
+        }
     }
 
     package static func launchDirectory(ofWorkspace workspaceID: String, in inventory: SessionSnapshot) -> String? {
