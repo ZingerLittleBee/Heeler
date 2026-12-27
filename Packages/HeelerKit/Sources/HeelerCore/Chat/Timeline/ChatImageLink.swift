@@ -455,10 +455,10 @@ package enum ChatImageLink {
         }
         if text.contains(":\\") {
             let windowsImagePattern =
-                #/[A-Za-z]:\\(?:[^\\\r\n"'<>|*?]+\\)*herdr-core\\(?:[^\\\r\n"'<>|*?]+\\)*files\\[^\\\r\n\s"'<>|*?]+\\image[^\\\r\n\s"'<>|*?]*\.(?:avif|bmp|gif|heic|heif|jpe?g|png|tiff?|webp)/#
+                #/[A-Za-z]:\\(?:[^\\:\r\n"'<>|*?]+\\)*(?:herdr-core\\(?:[^\\:\r\n"'<>|*?]+\\)*files\\[^\\:\r\n\s"'<>|*?]+|heeler(?:[.-][^\\:\r\n\s"'<>|*?]+)?\\stage-[^\\:\r\n\s"'<>|*?]+)\\image[^\\:\r\n\s"'<>|*?]*\.(?:avif|bmp|gif|heic|heif|jpe?g|png|tiff?|webp)/#
                 .ignoresCase()
             let windowsVideoPattern =
-                #/[A-Za-z]:\\(?:[^\\\r\n"'<>|*?]+\\)*herdr-core\\(?:[^\\\r\n"'<>|*?]+\\)*files\\[^\\\r\n\s"'<>|*?]+\\[^\\\r\n\s"'<>|*?]+\.(?:mp4|m4v|mov)/#
+                #/[A-Za-z]:\\(?:[^\\:\r\n"'<>|*?]+\\)*(?:herdr-core\\(?:[^\\:\r\n"'<>|*?]+\\)*files\\[^\\:\r\n\s"'<>|*?]+|heeler(?:[.-][^\\:\r\n\s"'<>|*?]+)?\\stage-[^\\:\r\n\s"'<>|*?]+)\\[^\\:\r\n\s"'<>|*?]+\.(?:mp4|m4v|mov)/#
                 .ignoresCase()
             for range in text.matches(of: windowsImagePattern).map(\.range)
                 + text.matches(of: windowsVideoPattern).map(\.range)
