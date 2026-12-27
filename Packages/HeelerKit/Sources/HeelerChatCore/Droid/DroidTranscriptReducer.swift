@@ -154,7 +154,7 @@ package struct DroidTranscriptReducer: ChatTranscriptReducer {
         var scripts = DroidScriptBackground()
         var currentTurn: String?
         var missingCall = false
-        let readsScripts = RemoteHostPath.hasWindowsRoot(directory ?? "")
+        let isOnWindows = RemoteHostPath.hasWindowsRoot(directory ?? "")
         for offset in records.keys.sorted() {
             guard let (record, length) = records[offset] else { continue }
             if record.type == "agent_turn_outcome" {
@@ -163,7 +163,8 @@ package struct DroidTranscriptReducer: ChatTranscriptReducer {
                     case "completed": transcript.turns[index].ending = .completed
                     case "cancelled", "permission_rejected": transcript.turns[index].ending = .interrupted
                     case "error", "failed", "model_provider_unreachable": transcript.turns[index].ending = .failed
-                    default: break
+                    case "spec_handoff" where isOnWindows: transcript.turns[index].ending = .completed
+                    default: if isOnWindows { transcript.turns[index].ending = .failed }
                     }
                 }
                 continue
@@ -226,7 +227,7 @@ package struct DroidTranscriptReducer: ChatTranscriptReducer {
                     case "Create", "Edit", "Update": use.input.filePath ?? arguments?.file_path
                     case "AskUser": arguments?.questionnaire ?? arguments?.questions?.text
                     case "ExitSpecMode": arguments?.plan
-                    case BlockedRequestMatch.droidScript where readsScripts: ""
+                    case BlockedRequestMatch.droidScript where isOnWindows: ""
                     default: nil
                     }
                     if let requestText {

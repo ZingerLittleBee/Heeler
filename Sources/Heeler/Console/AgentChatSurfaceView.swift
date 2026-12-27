@@ -1811,7 +1811,7 @@ struct AgentChatSurfaceView: View {
         var isReady = !conversation.transcript.entries.isEmpty || !pending.isEmpty || !chat.shellCommands.isEmpty
         if case .locating = conversation.phase {} else { isReady = true }
         let signals = ChatTurnSignals(
-            activity: ChatAgentActivity(chat.agent.status),
+            activity: chat.turnActivity,
             isBackgroundWorkRunning: chat.isBackgroundWorkRunningForTurns,
             foldsFinishedTurns: foldsFinishedTurns,
             isLive: ChatTurnSignals.isLive(hostStatus: console.hostStatuses[agent.hostID], conversation: conversation),

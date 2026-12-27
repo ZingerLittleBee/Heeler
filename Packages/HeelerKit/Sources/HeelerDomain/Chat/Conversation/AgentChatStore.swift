@@ -715,11 +715,23 @@ package final class AgentChatStore {
     }
 
     package var hasActivePinnedTurn: Bool { program.pinsComposerToSession && activeRecordedTurn != nil }
-    package var isWorkingWithoutStatus: Bool { isDroidWithoutStatus && hasActivePinnedTurn }
+    package var isWorkingWithoutStatus: Bool {
+        isDroidWithoutStatus && hasActivePinnedTurn && !lastTurnPredatesDroid
+    }
+    package var turnActivity: ChatAgentActivity {
+        isDroidWithoutStatus && lastTurnPredatesDroid ? .idle : ChatAgentActivity(agent.status)
+    }
 
     private var isDroidWithoutStatus: Bool {
         program == .droid && ChatAgentActivity(agent.status) == .unknown
             && !source.screen.holdsDialogsWhileUnknown && source.isOnNativeWindows()
+    }
+
+    private var lastTurnPredatesDroid: Bool {
+        guard let turnStart = conversation.transcript.turns.last?.startedAt,
+              let droidStart = displayedDroidTarget.flatMap({ HerdrCoreSessionBinder.date(ofWindowsFileTime: $0.start) })
+        else { return false }
+        return turnStart < droidStart
     }
 
     private var activeRecordedTurn: ChatEntryID? {
@@ -1321,7 +1333,7 @@ package final class AgentChatStore {
         var isReady = !transcript.entries.isEmpty
         if case .locating = conversation.phase {} else { isReady = true }
         let signals = ChatTurnSignals(
-            activity: ChatAgentActivity(agent.status),
+            activity: turnActivity,
             isBackgroundWorkRunning: isBackgroundWorkRunningForTurns,
             foldsFinishedTurns: foldsFinishedTurns,
             isLive: isHostConnected && !conversation.isFromCache,
@@ -5227,7 +5239,7 @@ package final class AgentChatStore {
 
     private var projectionContext: ChatProjectionContext {
         ChatProjectionContext(
-            activity: ChatAgentActivity(agent.status), skillNames: skillNames,
+            activity: turnActivity, skillNames: skillNames,
             requiresIndependentInputSession: source.requiresIndependentInputSession)
     }
 
