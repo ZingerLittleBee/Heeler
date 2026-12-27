@@ -145,6 +145,16 @@ struct ConsoleRailPan: UIGestureRecognizerRepresentable {
         func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             expansion.isOpen
                 || converter.convert(globalPoint: touch.location(in: nil)).x <= ConsoleRailLayout.width
+                || !Self.isOnRow(touch.view)
+        }
+
+        private static func isOnRow(_ view: UIView?) -> Bool {
+            var view = view
+            while let current = view {
+                if current is UICollectionReusableView { return true }
+                view = current.superview
+            }
+            return false
         }
 
         func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
