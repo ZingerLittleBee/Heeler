@@ -630,6 +630,7 @@ export default async function heelerSession(program) {
     return;
   }
   const socket = process.env.HC_TERMINAL_SOCKET;
+  reportStatusWithoutTerminalReply();
 
   let reported;
   const reportSession = (_event, context) => {
@@ -661,6 +662,10 @@ export default async function heelerSession(program) {
       reportQuestionBlocked(program, writeStatus);
     }
   }
+}
+
+function reportStatusWithoutTerminalReply() {
+  if (process.platform === "win32") process.env.PI_PROGRAM_STATUS ??= "1";
 }
 
 function wireQuestionBlocked(program, write, state) {
