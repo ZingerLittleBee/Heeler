@@ -361,11 +361,13 @@ struct ShellTerminalView: View {
             isFocused: $isComposerFocused,
             keyboardPresentation: keyboardPresentation,
             isKeysShown: keyboardMode == .controls,
+            isKeyboardUp: isKeyboardShown,
             notice: composerNotice,
             more: moreMenu,
             toggleKeys: {
                 setKeyboardMode(keyboardMode == .controls ? .text : .controls)
             },
+            toggleKeyboard: toggleKeyboard,
             useDirectInput: { setInputMode(.raw) },
             send: sendComposerDraft)
     }

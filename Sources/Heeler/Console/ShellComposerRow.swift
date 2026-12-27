@@ -9,9 +9,11 @@ struct ShellComposerRow: View {
     @Binding var isFocused: Bool
     let keyboardPresentation: AgentComposerKeyboardPresentation
     let isKeysShown: Bool
+    let isKeyboardUp: Bool
     let notice: String?
     let more: ShellTerminalMoreMenu
     let toggleKeys: () -> Void
+    let toggleKeyboard: () -> Void
     let useDirectInput: () -> Void
     let send: () -> Void
     @Environment(\.displayScale) private var displayScale
@@ -33,9 +35,6 @@ struct ShellComposerRow: View {
                     .accessibilityIdentifier("shellTerminal.composerNotice")
             }
             HStack(alignment: .bottom, spacing: 0) {
-                more
-                directInputButton
-                keysButton
                 field
                 AgentComposerSendButton(
                     isEnabled: presentation.canSend,
@@ -44,8 +43,9 @@ struct ShellComposerRow: View {
                     action: send)
                     .accessibilityIdentifier("shellTerminal.composerSend")
             }
+            .padding(.horizontal, 8)
+            strip
         }
-        .padding(.horizontal, 8)
         .background(alignment: .top) {
             Rectangle()
                 .fill(Color(uiColor: .separator))
@@ -55,6 +55,21 @@ struct ShellComposerRow: View {
         .onChange(of: presentation.isLockedForPassword) { _, locked in
             if locked { isFocused = false }
         }
+    }
+
+    private var strip: some View {
+        TerminalAgentSwitcherRow(
+            switcher: nil,
+            isKeyboardUp: isKeyboardUp,
+            toggleKeyboard: toggleKeyboard,
+            isToolsKeyboardPresented: isKeysShown,
+            switchKeyboard: isKeyboardUp ? toggleKeys : nil,
+            modeControl: .init(
+                systemImage: "rectangle.bottomhalf.inset.filled",
+                accessibilityLabel: AgentDirectInputPresentation.hideComposerAccessibilityLabel,
+                accessibilityHint: String(localized: "Goes back to typing straight into the terminal"),
+                action: useDirectInput),
+            leading: AnyView(more.padding(.leading, 8)))
     }
 
     private var field: some View {
@@ -104,39 +119,5 @@ struct ShellComposerRow: View {
         presentation.acceptsTyping
             ? String(localized: "Type a command…")
             : String(localized: "Password prompt: use Fill Password")
-    }
-
-    private var directInputButton: some View {
-        Button(action: useDirectInput) {
-            Image(systemName: "terminal")
-                .font(.system(size: ShellTerminalInputRow.glyphPointSize))
-                .foregroundStyle(Color(uiColor: .label))
-                .frame(
-                    width: InputChromeLayout.shellAccessoryButtonWidth,
-                    height: InputChromeLayout.shortcutRowHeight)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Use Direct Input")
-        .accessibilityHint("Goes back to typing straight into the terminal")
-        .accessibilityIdentifier("shellTerminal.composerDirectInput")
-    }
-
-    private var keysButton: some View {
-        Button(action: toggleKeys) {
-            Image(systemName: isKeysShown ? "keyboard" : "keyboard.badge.ellipsis")
-                .font(.system(size: ShellTerminalInputRow.glyphPointSize))
-                .foregroundStyle(Color(uiColor: .label))
-                .frame(
-                    width: InputChromeLayout.shellAccessoryButtonWidth,
-                    height: InputChromeLayout.shortcutRowHeight)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(isKeysShown ? String(localized: "Text") : String(localized: "Keys"))
-        .accessibilityHint(
-            isKeysShown
-                ? String(localized: "Brings back the text keyboard for the field")
-                : String(localized: "Shows the Keys keyboard: Esc, Tab, arrows and Ctrl keys"))
     }
 }

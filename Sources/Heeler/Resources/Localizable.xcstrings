@@ -16161,29 +16161,6 @@
         }
       }
     },
-    "Brings back the text keyboard for the field" : {
-      "comment" : "Accessibility hint of the terminal Composer's Keys button while the Keys keyboard shows",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "フィールド用のテキストキーボードに戻します"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "切换回输入框的文字键盘"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "切換回輸入框的文字鍵盤"
-          }
-        }
-      }
-    },
     "Browse Directories" : {
       "localizations" : {
         "ja" : {
@@ -74248,29 +74225,6 @@
         }
       }
     },
-    "Shows the Keys keyboard: Esc, Tab, arrows and Ctrl keys" : {
-      "comment" : "Accessibility hint of the terminal Composer's Keys button",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keys キーボードを表示します: Esc、Tab、矢印、Ctrl キー"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "显示按键键盘：Esc、Tab、方向键和 Ctrl 键"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "顯示按鍵鍵盤：Esc、Tab、方向鍵和 Ctrl 鍵"
-          }
-        }
-      }
-    },
     "Shows the details" : {
       "localizations" : {
         "ja" : {
@@ -99272,7 +99226,7 @@
       }
     },
     "Use Direct Input" : {
-      "comment" : "Menu item and button in a terminal: type straight into the terminal again",
+      "comment" : "Menu item in a terminal's More menu: type straight into the terminal again",
       "localizations" : {
         "ja" : {
           "stringUnit" : {

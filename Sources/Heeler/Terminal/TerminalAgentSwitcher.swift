@@ -1085,13 +1085,14 @@ struct TerminalAgentSwitcherModeControl {
 /// toggle pinned at the trailing edge — outside the scroll view, so the one
 /// control that summons the keyboard back can never scroll out of reach.
 struct TerminalAgentSwitcherRow: View {
-    let switcher: TerminalAgentSwitcher
+    let switcher: TerminalAgentSwitcher?
     let isKeyboardUp: Bool
     let toggleKeyboard: () -> Void
     var isToolsKeyboardPresented = false
     var switchKeyboard: (() -> Void)?
     /// Optional Hide Composer / Show Composer.
     var modeControl: TerminalAgentSwitcherModeControl?
+    var leading: AnyView?
     /// Matches `UIPasteControl`'s fixed glyph size in the row below. The
     /// optically smaller Composer symbol is corrected at its call site.
     private static let glyphPointSize: CGFloat = 12
@@ -1111,7 +1112,11 @@ struct TerminalAgentSwitcherRow: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            StripRepresentable(switcher: switcher, scroll: scroll)
+            if let leading {
+                leading.frame(maxWidth: .infinity, alignment: .leading)
+            } else if let switcher {
+                StripRepresentable(switcher: switcher, scroll: scroll)
+            }
             Rectangle()
                 .fill(Color(uiColor: .separator))
                 .frame(width: hairline, height: min(rowHeight - 16, max(20, rowHeight * 0.5)))
