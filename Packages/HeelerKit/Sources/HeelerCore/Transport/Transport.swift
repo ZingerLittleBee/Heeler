@@ -41,6 +41,8 @@ package protocol Transport: HostServices, HostNotificationFiles, AmpChatHost {
     /// Reads a Pane's recent terminal output for the Console card snippet.
     func readPane(_ params: PaneReadParams) async throws -> PaneReadResult
 
+    func readPanes(_ params: [PaneReadParams]) async throws -> [PaneReadResult?]?
+
     /// Reads an Agent's terminal output. Unlike `pane.read`, this preserves
     /// history semantics for alternate-screen Agents: history-capable sources
     /// fail honestly while the Agent is working instead of silently degrading
@@ -288,6 +290,10 @@ package extension Transport {
 
     func movePane(_ params: PaneMoveParams) async throws -> PaneMoveResponse {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Move to Workspace"))
+    }
+
+    func readPanes(_ params: [PaneReadParams]) async throws -> [PaneReadResult?]? {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Overview"))
     }
 
     func availableAgentKinds() async throws -> [SupportedAgentKind] {
@@ -616,12 +622,16 @@ package struct RemoteFileRange: Sendable, Equatable {
     package let path: String
     package let offset: UInt64
     package let maxBytes: Int
+    package let bytesInFlight: Int?
     package let skipFileSize: Bool
 
-    package init(path: String, offset: UInt64, maxBytes: Int, skipFileSize: Bool = false) {
+    package init(
+        path: String, offset: UInt64, maxBytes: Int, bytesInFlight: Int? = nil, skipFileSize: Bool = false
+    ) {
         self.path = path
         self.offset = offset
         self.maxBytes = maxBytes
+        self.bytesInFlight = bytesInFlight
         self.skipFileSize = skipFileSize
     }
 }
@@ -974,10 +984,9 @@ package struct Agent: Sendable, Equatable {
         self.terminalID = terminalID
         self.kind = kind
         self.name = name
-        self.title = Self.programTitle(title) ?? ""
-        let terminalTitle = Self.programTitle(terminalTitle)
+        self.title = title
         self.terminalTitle = terminalTitle
-        self.terminalTitleStripped = Self.programTitle(terminalTitleStripped)
+        self.terminalTitleStripped = terminalTitleStripped
             ?? terminalTitle.map(Self.strippedSidebarTitle)
         self.paneTitle = paneTitle
         self.agentSession = agentSession
@@ -1000,10 +1009,11 @@ package struct Agent: Sendable, Equatable {
         let tokens = info.tokens ?? [:]
         let declaration = OpenCodeDeclaration(agent: info.agent, tokens: tokens)
         let ownName = declaration.flatMap { $0.hasOwnName ? $0.agent : nil }
+        let titles = Self.programTitles(raw: info.terminalTitle, stripped: info.terminalTitleStripped)
         self.init(
             terminalID: info.terminalID,
             kind: declaration == nil ? info.agent ?? "unknown" : ChatProgram.opencode.rawValue,
-            title: Self.shownTitle(stripped: info.terminalTitleStripped, raw: info.terminalTitle),
+            title: Self.shownTitle(stripped: titles.stripped, raw: titles.raw),
             status: info.agentStatus,
             workspaceID: info.workspaceID,
             tabID: info.tabID,
@@ -1011,8 +1021,8 @@ package struct Agent: Sendable, Equatable {
             cwd: info.cwd ?? "",
             revision: info.revision,
             name: Self.nonEmpty(info.displayAgent) ?? Self.nonEmpty(info.name) ?? ownName,
-            terminalTitle: info.terminalTitle,
-            terminalTitleStripped: info.terminalTitleStripped,
+            terminalTitle: titles.raw,
+            terminalTitleStripped: titles.stripped,
             paneTitle: info.title,
             agentSession: info.agentSession ?? declaration?.agentSession,
             tokens: declaration == nil ? OpenCodeDeclaration.removed(from: tokens) : tokens,
@@ -1023,20 +1033,25 @@ package struct Agent: Sendable, Equatable {
     }
 
     package mutating func adoptTitles(of pane: PaneInfo) {
-        terminalTitle = Self.programTitle(pane.terminalTitle)
-        let stripped = Self.programTitle(pane.terminalTitleStripped)
-        title = Self.shownTitle(stripped: stripped, raw: terminalTitle)
-        terminalTitleStripped = stripped ?? terminalTitle.map(Self.strippedSidebarTitle)
+        let titles = Self.programTitles(raw: pane.terminalTitle, stripped: pane.terminalTitleStripped)
+        title = Self.shownTitle(stripped: titles.stripped, raw: titles.raw)
+        terminalTitle = titles.raw
+        terminalTitleStripped = titles.stripped ?? titles.raw.map(Self.strippedSidebarTitle)
         paneTitle = pane.title
     }
 
     package func withRawTerminalTitle(_ raw: String?) -> Agent {
         var copy = self
-        copy.terminalTitle = Self.programTitle(raw)
+        copy.terminalTitle = raw
         return copy
     }
 
-    private static func programTitle(_ title: String?) -> String? {
+    private static func programTitles(raw: String?, stripped: String?) -> (raw: String?, stripped: String?) {
+        guard let raw else { return (nil, stripped) }
+        return programTitle(raw).map { ($0, stripped) } ?? (nil, nil)
+    }
+
+    package static func programTitle(_ title: String?) -> String? {
         guard let title, title != "Windows PowerShell" else { return nil }
         let launched = title.components(separatedBy: " - ")[0]
         guard launched.lowercased().hasSuffix(".exe"), RemoteHostPath.isWindowsAbsolute(launched) else {
