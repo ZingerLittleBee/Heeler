@@ -58,26 +58,17 @@ package actor HostProcessReadCache {
 
     package func read(
         _ request: HostProcessReader.Request,
-        maxAge: Duration? = nil,
         fetch: @escaping @Sendable () async throws -> [String: HostProcessReader.Facts]
     ) async throws -> [String: HostProcessReader.Facts] {
         try Task.checkCancellation()
         let key = RequestKey(request)
         let cacheTTL = Self.defaultTTL(for: request)
-        let allowedAge: Duration?
-        if let maxAge {
-            allowedAge = maxAge > .zero ? maxAge : nil
-        } else {
-            allowedAge = cacheTTL
-        }
 
-        if let allowedAge, let entry = cached[key] {
-            if entry.storedAt.duration(to: .now) <= allowedAge {
+        if let cacheTTL, let entry = cached[key] {
+            if entry.storedAt.duration(to: .now) <= cacheTTL {
                 return entry.value
             }
-            if entry.storedAt.duration(to: .now) > entry.ttl {
-                cached.removeValue(forKey: key)
-            }
+            cached.removeValue(forKey: key)
         }
 
         let waiterID = UUID()
@@ -113,8 +104,8 @@ package actor HostProcessReadCache {
                     return
                 }
                 guard var entry = inFlight[key], entry.id == entryID else {
-                    if let cachedEntry = cached[key], let allowedAge,
-                        cachedEntry.storedAt.duration(to: .now) <= allowedAge
+                    if let cachedEntry = cached[key], let cacheTTL,
+                        cachedEntry.storedAt.duration(to: .now) <= cacheTTL
                     {
                         continuation.resume(returning: cachedEntry.value)
                     } else {

@@ -24,12 +24,12 @@ struct GrokTranscriptReducerTests {
     /// The transcript of `lines` read as a window that starts at the first
     /// of them, as a reader whose tail starts there feeds them.
     private static func transcript(
-        _ lines: [ChatLine], activity: ChatAgentActivity = .idle, windowStart: UInt64? = nil
+        _ lines: [ChatLine], activity: ChatAgentActivity = .idle
     ) -> ChatTranscript {
         var reducer = GrokTranscriptReducer(transcriptPath: path)
         reducer.append(lines)
         return reducer.transcript(
-            ChatProjectionContext(windowStart: windowStart ?? lines.first?.offset ?? 0, activity: activity))
+            ChatProjectionContext(windowStart: lines.first?.offset ?? 0, activity: activity))
     }
 
     private static func fixture(
@@ -46,7 +46,6 @@ struct GrokTranscriptReducerTests {
         entries.map(\.id.rawValue)
     }
 
-    /// Entries other than tool rows, which `GrokToolActivityTests` cover.
     private static func shown(_ transcript: ChatTranscript) -> [ChatEntry] {
         transcript.entries.filter {
             if case .tool = $0.content { false } else { true }

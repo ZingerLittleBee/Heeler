@@ -24,7 +24,7 @@ struct AgentListFieldsAddFieldSheet: View {
     private var slotFields: AgentRow { AgentLayoutTokensEditing.slotFields(destination.rowIndex, of: layout) }
     private var canAddField: Bool {
         editor.syncStates[destination.hostID] != .syncing
-            && AgentLayoutTokensEditing.canAddField(to: tokens, rows: rows, rowIndex: destination.rowIndex)
+            && AgentLayoutTokensEditing.canAddField(to: tokens, rowIndex: destination.rowIndex)
     }
     private var offer: AgentLayoutFieldOffer {
         AgentLayoutFieldOffer(

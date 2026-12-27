@@ -3,13 +3,9 @@ import Synchronization
 import Testing
 
 import HeelerCore
-import HeelerChatCore
-import HeelerTransport
 import HeelerDomain
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
-import HeelerTransportTestSupport
-import HeelerDomainTestSupport
 
 /// The store's notice that a terminal shows at a size another device set,
 /// and the size a shown terminal takes on its own (ADR 0053), over
@@ -168,13 +164,13 @@ struct TerminalSizeNoticeTests {
     }
 
     private func store(
-        _ remote: Remote, settle: Gate, sizes: Bool = true, viewed: Bool = true
+        _ remote: Remote, settle: Gate = Gate(open: true), sizes: Bool = true, viewed: Bool = true
     ) -> AttachTerminalStore {
         store(Runs([remote], asksOnOpen: false, opensAtOnce: true), settle: settle, sizes: sizes, viewed: viewed)
     }
 
     private func store(
-        _ runs: Runs, settle: Gate, sizes: Bool = true, viewed: Bool = true
+        _ runs: Runs, settle: Gate = Gate(open: true), sizes: Bool = true, viewed: Bool = true
     ) -> AttachTerminalStore {
         AttachTerminalStore(
             target: .terminal("session:studio/block:left"), isViewed: viewed,
@@ -244,9 +240,7 @@ struct TerminalSizeNoticeTests {
     /// sizes agree.
     @Test func itSaysNothingWhileTheSizeIsTheViews() async throws {
         let remote = Remote()
-        let settle = Gate()
-        settle.open()
-        let store = store(remote, settle: settle)
+        let store = store(remote)
         try await goLive(store, remote)
 
         for (server, owner) in [
@@ -278,9 +272,7 @@ struct TerminalSizeNoticeTests {
     /// size, and comes back when another device takes it again.
     @Test func itGoesAndComesBackWithTheSize() async throws {
         let remote = Remote()
-        let settle = Gate()
-        settle.open()
-        let store = store(remote, settle: settle)
+        let store = store(remote)
         try await goLive(store, remote)
 
         remote.report(server: Self.elsewhere, owner: Self.otherDevice, takenAway: 1)
@@ -304,9 +296,7 @@ struct TerminalSizeNoticeTests {
     /// comes back once another one takes it.
     @Test func dismissingKeepsItAwayUntilAnotherDeviceTakesTheSize() async throws {
         let remote = Remote()
-        let settle = Gate()
-        settle.open()
-        let store = store(remote, settle: settle)
+        let store = store(remote)
         try await goLive(store, remote)
 
         remote.report(server: Self.elsewhere, owner: Self.otherDevice, takenAway: 1)
@@ -328,9 +318,7 @@ struct TerminalSizeNoticeTests {
     /// not live.
     @Test func itGoesWithTheSession() async throws {
         let remote = Remote()
-        let settle = Gate()
-        settle.open()
-        let store = store(remote, settle: settle)
+        let store = store(remote)
         store.viewDidResize(cols: 80, rows: 24)
         remote.report(server: Self.elsewhere, owner: Self.otherDevice, takenAway: 1)
         try await settleDown()
@@ -351,9 +339,7 @@ struct TerminalSizeNoticeTests {
     func aTapTakesTheSizeOnce(_ outcome: TerminalSizeTake) async throws {
         let remote = Remote()
         remote.answer(outcome)
-        let settle = Gate()
-        settle.open()
-        let store = store(remote, settle: settle)
+        let store = store(remote)
         try await goLive(store, remote)
         remote.report(server: Self.elsewhere, owner: Self.otherDevice, takenAway: 1)
         try await waitUntil("the notice") { store.sizeNotice != nil }
@@ -386,9 +372,7 @@ struct TerminalSizeNoticeTests {
     /// coming back alone, with the scene never gone, is no new showing.
     @Test func leavingGivesItBackAndComingBackTakesItAgain() async throws {
         let remote = Remote()
-        let settle = Gate()
-        settle.open()
-        let store = store(remote, settle: settle)
+        let store = store(remote)
         try await goLive(store, remote)
         try await waitUntil("the showing's take") { remote.fits == 1 }
 
@@ -415,9 +399,7 @@ struct TerminalSizeNoticeTests {
         let remote = Remote()
         remote.openedTaking(.taken)
         let runs = Runs([remote], asksOnOpen: true, opensAtOnce: false)
-        let settle = Gate()
-        settle.open()
-        let store = store(runs, settle: settle)
+        let store = store(runs)
         store.viewDidResize(cols: 80, rows: 24)
         try await waitUntil("the runner's question") { runs.heard == [true] }
 
@@ -434,9 +416,7 @@ struct TerminalSizeNoticeTests {
     /// A Server Kind that sizes to the view has nothing to say or take.
     @Test func aServerThatSizesToTheViewHasNoNotice() async throws {
         let remote = Remote()
-        let settle = Gate()
-        settle.open()
-        let store = store(remote, settle: settle, sizes: false)
+        let store = store(remote, sizes: false)
         try await goLive(store, remote)
 
         remote.report(server: Self.elsewhere, owner: Self.otherDevice)
@@ -458,9 +438,7 @@ struct TerminalSizeNoticeTests {
     /// device's. Later sizes and reports in the showing take nothing more.
     @Test func showingItTakesTheSizeOnceWithoutANotice() async throws {
         let remote = Remote(fitsAtOnce: false)
-        let settle = Gate()
-        settle.open()
-        let store = store(remote, settle: settle)
+        let store = store(remote)
         try await goLive(store, remote)
         try await waitUntil("the showing's take") { remote.fits == 1 }
 
@@ -486,9 +464,7 @@ struct TerminalSizeNoticeTests {
         let remote = Remote()
         remote.openedTaking(.taken)
         let runs = Runs([remote], asksOnOpen: true, opensAtOnce: true)
-        let settle = Gate()
-        settle.open()
-        let store = store(runs, settle: settle)
+        let store = store(runs)
         try await goLive(store, remote)
         remote.report(server: Self.here, owner: Self.thisClient)
         try await waitUntil("the report") { store.sizeReport != nil }
@@ -508,9 +484,7 @@ struct TerminalSizeNoticeTests {
         let second = Remote()
         if asItOpened { first.openedTaking(outcome) } else { first.answerFit(outcome) }
         let runs = Runs([first, second], asksOnOpen: true, opensAtOnce: true)
-        let settle = Gate()
-        settle.open()
-        let store = store(runs, settle: settle)
+        let store = store(runs)
         try await goLive(store, first)
         first.report(server: Self.elsewhere, owner: Self.otherDevice)
         try await waitUntil("the notice") { store.sizeNotice?.phase == .offered }
@@ -539,9 +513,7 @@ struct TerminalSizeNoticeTests {
         let first = Remote()
         let second = Remote()
         let runs = Runs([first, second], asksOnOpen: true, opensAtOnce: true)
-        let settle = Gate()
-        settle.open()
-        let store = store(runs, settle: settle)
+        let store = store(runs)
         try await goLive(store, first)
         try await waitUntil("the showing's take") { first.fits == 1 }
 
@@ -572,9 +544,7 @@ struct TerminalSizeNoticeTests {
         let first = Remote()
         let second = Remote()
         let runs = Runs([first, second], asksOnOpen: true, opensAtOnce: true)
-        let settle = Gate()
-        settle.open()
-        let store = store(runs, settle: settle)
+        let store = store(runs)
         try await goLive(store, first)
         first.report(server: Self.elsewhere, owner: Self.otherDevice, takenAway: 1)
         try await waitUntil("the notice") { store.sizeNotice?.phase == .offered }
@@ -600,9 +570,7 @@ struct TerminalSizeNoticeTests {
     @Test func anOffScreenAttachTakesNothing() async throws {
         let remote = Remote()
         let runs = Runs([remote], asksOnOpen: true, opensAtOnce: true)
-        let settle = Gate()
-        settle.open()
-        let store = store(runs, settle: settle, viewed: false)
+        let store = store(runs, viewed: false)
         try await goLive(store, remote)
         remote.report(server: Self.elsewhere, owner: Self.otherDevice)
         try await settleDown()
@@ -624,9 +592,7 @@ struct TerminalSizeNoticeTests {
     /// that begins then takes the size again.
     @Test func aSceneInTheBackgroundShowsNoNotice() async throws {
         let remote = Remote()
-        let settle = Gate()
-        settle.open()
-        let store = store(remote, settle: settle)
+        let store = store(remote)
         try await goLive(store, remote)
         try await waitUntil("the showing's take") { remote.fits == 1 }
         remote.report(server: Self.here, owner: Self.thisClient)
@@ -690,9 +656,7 @@ struct TerminalSizeNoticeTests {
     @Test func aSceneInTheBackgroundTakesNothing() async throws {
         let remote = Remote()
         let runs = Runs([remote], asksOnOpen: true, opensAtOnce: true)
-        let settle = Gate()
-        settle.open()
-        let store = store(runs, settle: settle)
+        let store = store(runs)
         store.sceneDidEnterBackground()
         try await goLive(store, remote)
         try await settleDown()

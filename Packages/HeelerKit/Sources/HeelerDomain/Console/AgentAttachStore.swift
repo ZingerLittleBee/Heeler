@@ -48,18 +48,11 @@ package struct SystemAttachmentClipboard: AttachmentClipboard {
 
 package typealias AttachLinkOpener = @MainActor @Sendable (URL) async -> Bool
 
-package struct AttachLinkOpenFailure: Identifiable, Equatable {
+package struct AttachLinkOpenFailure: Equatable {
     package let link: AttachLink
 
-    package var id: String { link.id }
     package var message: String {
         String(localized: "The link to \(link.host) couldn't be opened. You can copy it instead.")
-    }
-
-    package init(
-        link: AttachLink
-    ) {
-        self.link = link
     }
 }
 
@@ -145,9 +138,6 @@ package final class AgentAttachStore {
     /// the replacement that actually publishes adopts it, or recovery is
     /// definitively abandoned off stage.
     package private(set) var pendingForegroundRecoveryTrace: AttachRestorationTrace?
-    /// Replacement pipelines published so far: a transition that lost
-    /// ownership must publish none.
-    package private(set) var publishedReplacementCount = 0
     #endif
 
     package init(
@@ -728,7 +718,6 @@ package final class AgentAttachStore {
             pendingForegroundRecoveryTrace = nil
         }
         terminal = replacement
-        publishedReplacementCount += 1
     }
 
     private func abortPendingForegroundRecoveryTrace() {

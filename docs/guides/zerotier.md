@@ -1,12 +1,12 @@
 # Connect Heeler through ZeroTier
 
-Use this guide to reach a Host (macOS, Linux, or Windows running Herdr TUI, Herdr Core, Tmux, or Rex) through a private ZeroTier network. The Host runs ZeroTier One; Heeler joins the network by itself, so the phone needs no ZeroTier app or VPN.
+Use this guide to reach a Host through a private ZeroTier network. The Host runs ZeroTier One; Heeler joins the network by itself, so the phone needs no ZeroTier app or VPN.
 
 You need a Heeler version with **Settings > Overlay Networks**.
 
 ## Before you start
 
-- Finish [Prepare the Host](overlay-networks.md#prepare-the-host): SSH, your chosen backend (Herdr TUI, Herdr Core, Tmux, or Rex), a sign-in method, and the Host's SSH fingerprint. (The step-by-step commands below show macOS; on Linux or Windows, install ZeroTier One from [zerotier.com/download](https://www.zerotier.com/download/) and run the same `zerotier-cli join` / authorization steps.)
+- Finish [Prepare the Host](add-a-host-manually.md#prepare-the-host): SSH, your chosen backend, a sign-in method, and the Host's SSH fingerprint. (The step-by-step commands below show macOS; on Linux or Windows, install ZeroTier One from [zerotier.com/download](https://www.zerotier.com/download/) and run the same `zerotier-cli join` and authorization steps.)
 - You need admin access to the Host and a ZeroTier Central account.
 - Keep the machine awake during setup.
 
@@ -14,14 +14,14 @@ ZeroTier shows several IDs. You need two: the 16-digit **network ID** for Heeler
 
 ## 1. Central: create a private network
 
-ZeroTier has two consoles. Accounts created after 5 November 2025 use [New Central](https://central.zerotier.com/); older accounts use [Legacy Central](https://my.zerotier.com/). Your browser's address bar shows which one you are in.
+In [New Central](https://central.zerotier.com/) (accounts created after 5 November 2025), use your default network or choose **Networks > New Network**. Keep the network private and keep automatic IPv4 addresses on. If its address range matches your home or office network, pick another range. Copy the 16-digit network ID. Later, you will authorize devices in **Member Devices** via **Actions > Authorize**.
 
-| Console | Create a network | Authorize a device |
-| --- | --- | --- |
-| New Central | Use your default network, or **Networks > New Network** | In **Member Devices**, find the node ID and choose **Actions > Authorize** |
-| Legacy Central | **Networks > Create A Network**, then open it | In **Members**, find the node ID under **Address** and check **Auth?** |
+<details>
+<summary>Using Legacy Central (older accounts at my.zerotier.com)</summary>
 
-Keep the network private and keep automatic IPv4 addresses on. If its address range matches your home or office network, pick another range. Copy the network ID.
+If your account uses [Legacy Central](https://my.zerotier.com/), choose **Networks > Create A Network**, open the network, keep it private with automatic IPv4 on, and copy the network ID. To authorize a device later, find its node ID under **Members > Address** and check **Auth?**.
+
+</details>
 
 ## 2. Mac: install ZeroTier One and join
 
@@ -75,6 +75,11 @@ Tap **Trust and Continue** only if the fingerprint matches, add the Host with th
 
 ## Troubleshooting
 
+Check these fixes for `NOT_FOUND`, `ACCESS_DENIED`, `PORT_ERROR`, missing IPv4 addresses, or SSH failures.
+
+<details>
+<summary>Show ZeroTier troubleshooting</summary>
+
 | Problem | What to do |
 | --- | --- |
 | **Add and Connect** stays grey | **Network ID** needs the 16-digit network ID, not a 10-digit node ID. Red text under **Advanced** means a Moon entry is incomplete. |
@@ -87,13 +92,27 @@ Tap **Trust and Continue** only if the fingerprint matches, add the Host with th
 | **No Members Yet** | Normal until Heeler has talked to another device. Connect the Host. |
 | The network stops after you leave Heeler | Expected, about 20 seconds after you leave. Hosts reconnect it when you return. |
 
+</details>
+
 ## Advanced: Planet and Moon settings
 
-Leave these empty for ZeroTier Central. If you run your own ZeroTier controller, use **Import Planet File…** and **Add Moon** with the files and IDs your operator gives you, and authorize Heeler there.
+Leave Planet and Moon empty for ZeroTier Central. Only add self-hosted root servers whose operators you trust: Heeler shares one root-server set across all ZeroTier networks it joins, combining configured roots with ZeroTier's own roots.
 
-**Privacy:** Heeler shares a set of root servers across all ZeroTier networks it has joined, combining their configured roots with ZeroTier's own roots. Address lookups and relayed traffic can use any of these roots. A self-hosted root may learn which ZeroTier addresses your device looks up for other networks, and ZeroTier's roots may learn those of your self-hosted network. Only add roots whose operators you trust; separate network entries do not isolate these lookups.
+<details>
+<summary>Show Planet and Moon setup and privacy notes</summary>
+
+If you run your own ZeroTier controller, use **Import Planet File…** and **Add Moon** under **Advanced** with the files and IDs your operator gives you, and authorize Heeler on that controller.
+
+**Privacy:** Address lookups and relayed traffic can use any configured root server. A self-hosted root may learn which ZeroTier addresses your device looks up for other networks, and ZeroTier's roots may learn those of your self-hosted network. Separate network entries do not isolate these lookups.
+
+</details>
 
 ## Stop using the network
+
+Disconnect, remove the network from Heeler, or leave it on the Mac and revoke authorization in Central.
+
+<details>
+<summary>Show disconnect and removal steps</summary>
 
 Turn off the network's switch to disconnect it; its settings stay. To remove it, move or remove its Hosts first, then delete the network. If you delete your last ZeroTier network, you'll need to authorize Heeler again the next time you add one.
 
@@ -104,5 +123,7 @@ sudo zerotier-cli leave YOUR_NETWORK_ID
 ```
 
 Disconnecting or deleting does not revoke access. To revoke it, deauthorize the device in Central.
+
+</details>
 
 Commands and console labels were checked against ZeroTier's [documentation](https://docs.zerotier.com/quickstart/) on 2026-10-09.

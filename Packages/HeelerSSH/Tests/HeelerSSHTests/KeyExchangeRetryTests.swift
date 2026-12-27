@@ -3,12 +3,6 @@ import Testing
 
 @testable import HeelerSSH
 
-/// The pinned libssh2 mis-encodes a hybrid ML-KEM shared secret whose leading
-/// byte is zero, so roughly one handshake in 256 fails with
-/// LIBSSH2_ERROR_KEY_EXCHANGE_FAILURE against a peer that is doing nothing
-/// wrong (#332). `SSHConnection` answers that with one redial, which is sound
-/// only because each handshake draws a fresh secret.
-///
 /// This suite owns the redial's bounds. The other half of the contract, that a
 /// failure reached outside key exchange is reported as it happened rather than
 /// dialled again, is covered by `SSHDiagnosticsTests.handshakeTimeoutNamesPhase`:

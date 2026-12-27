@@ -119,15 +119,5 @@ package struct RexTurnState: Codable, Equatable, Sendable {
         if let ended { seen = ended }
     }
 
-    package init(
-        last: Report? = nil,
-        ended: Mark? = nil,
-        seen: Mark? = nil,
-        hasReportedDone: Bool = false
-    ) {
-        self.last = last
-        self.ended = ended
-        self.seen = seen
-        self.hasReportedDone = hasReportedDone
-    }
+    package init() {}
 }

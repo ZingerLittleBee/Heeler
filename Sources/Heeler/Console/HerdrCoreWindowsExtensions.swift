@@ -2,8 +2,6 @@ import Foundation
 import SwiftUI
 import HeelerDomain
 
-
-
 /// Names each folder before anything is written.
 struct HeelersExtensionSheet: View {
     @State private var flow: HeelersExtensionFlow

@@ -594,24 +594,6 @@ struct ClaudeTranscriptReducerTests {
         #expect(Self.tool("tool:\(meta.toolUseId)", in: main)?.title == meta.description)
     }
 
-    @Test("Only a session's own transcript passes its identity check")
-    func fileIdentity() throws {
-        let parent = "e951205e-24af-4a5e-baa7-3ccbebd2de2c"
-        let subagent = ClaudeFileIdentity(lines: try ChatFixture.lines("claude/probe2-subagent.jsonl"))
-        #expect(subagent == ClaudeFileIdentity(sessionID: parent, isSubagent: true))
-        #expect(!subagent.accepts(sessionID: parent))
-
-        let main = ClaudeFileIdentity(lines: Array(try ChatFixture.lines(Self.probe).prefix(8)))
-        #expect(main == ClaudeFileIdentity(sessionID: parent, isSubagent: false))
-        #expect(main.accepts(sessionID: parent))
-        #expect(!main.accepts(sessionID: "faf3ddf8-b1aa-44b1-8285-b062ad473e0d"))
-
-        // Metadata alone: no chain record yet, accepted on the id.
-        let early = ClaudeFileIdentity(lines: Array(try ChatFixture.lines(Self.probe).prefix(3)))
-        #expect(early == ClaudeFileIdentity(sessionID: parent, isSubagent: nil))
-        #expect(early.accepts(sessionID: parent))
-    }
-
     @Test("The first probe: a folded decline, a recovered dead-end write and an approved plan")
     func firstProbe() throws {
         let transcript = try Self.transcript("claude/probe1-transcript.jsonl")

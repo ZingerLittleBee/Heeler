@@ -133,18 +133,6 @@ package struct ChatSessionNaming: Sendable {
     package var sessionID: @Sendable (String) -> String?
     /// Whether herdr may report an absolute `.jsonl` transcript path.
     package var acceptsTranscriptPath: Bool
-
-    package init(
-        source: String,
-        agent: String,
-        sessionID: @escaping @Sendable (String) -> String?,
-        acceptsTranscriptPath: Bool
-    ) {
-        self.source = source
-        self.agent = agent
-        self.sessionID = sessionID
-        self.acceptsTranscriptPath = acceptsTranscriptPath
-    }
 }
 
 package extension ChatProgram {

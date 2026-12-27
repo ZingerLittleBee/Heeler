@@ -159,9 +159,6 @@ final class OverlayNetworkStore {
     @ObservationIgnored private var signInResumeTask: Task<Void, Never>?
     /// The node ID of the device's ZeroTier identity in the Keychain.
     private(set) var zeroTierIdentityNodeID: String?
-    /// No identity could be created ahead of time (the generator failed,
-    /// or a node is minting its own); one appears after the first connect.
-    private(set) var zeroTierIdentityDeferred = false
 
     let runtime: OverlayNetworkRuntime
     // UserDefaults is documented thread-safe; Sendable modulo that promise.
@@ -326,7 +323,6 @@ final class OverlayNetworkStore {
             try secrets.removeSecret(account: OverlaySecretAccount.zeroTierIdentity)
             zeroTierIdentityGeneration &+= 1
             zeroTierIdentityNodeID = nil
-            zeroTierIdentityDeferred = false
         }
         statuses[id] = nil
         details[id] = nil
@@ -681,11 +677,9 @@ final class OverlayNetworkStore {
             let identity = try await runtime.ensureZeroTierIdentity()
             guard zeroTierIdentityGeneration == generation else { return }
             zeroTierIdentityNodeID = identity.flatMap(ZeroTierIdentity.nodeID(of:))
-            zeroTierIdentityDeferred = zeroTierIdentityNodeID == nil
         } catch {
             guard zeroTierIdentityGeneration == generation else { return }
             zeroTierIdentityNodeID = nil
-            zeroTierIdentityDeferred = true
         }
     }
 
@@ -703,7 +697,6 @@ final class OverlayNetworkStore {
         try secrets.removeSecret(account: OverlaySecretAccount.zeroTierIdentity)
         zeroTierIdentityGeneration &+= 1
         zeroTierIdentityNodeID = nil
-        zeroTierIdentityDeferred = false
     }
 
     /// Reads a planet chosen in Files for a network's form, checked like
@@ -794,7 +787,6 @@ final class OverlayNetworkStore {
             }
             if self.zeroTierIdentityGeneration == generation, self.zeroTierIdentityNodeID == nil, let nodeID {
                 self.zeroTierIdentityNodeID = nodeID
-                self.zeroTierIdentityDeferred = false
             }
         }
     }
@@ -805,7 +797,6 @@ final class OverlayNetworkStore {
             let nodeID = ZeroTierIdentity.nodeID(of: identity)
         {
             zeroTierIdentityNodeID = nodeID
-            zeroTierIdentityDeferred = false
         }
     }
 
@@ -819,7 +810,6 @@ final class OverlayNetworkStore {
         }.value
         if zeroTierIdentityGeneration == generation, zeroTierIdentityNodeID == nil, let nodeID {
             zeroTierIdentityNodeID = nodeID
-            zeroTierIdentityDeferred = false
         }
     }
 

@@ -2,9 +2,6 @@ import Foundation
 
 import HeelerCore
 import HeelerChatCore
-#if canImport(HeelerCoreTestSupport)
-import HeelerCoreTestSupport
-#endif
 
 /// A conversation read by query rather than from a file (ADR 0025), for the
 /// engine's tests of record sources. A `Store` holds the records as JSONL
@@ -32,15 +29,7 @@ package struct InMemoryRecordSource: ChatTranscriptSource {
         package var olderMaximumPage = 128
         package var olderSearch = 1_024
 
-        package init(
-            tail: Int = 64,
-            olderPage: Int = 32,
-            olderMaximumPage: Int = 128,
-            olderSearch: Int = 1_024
-        ) {
-            self.tail = tail
-            self.olderPage = olderPage
-            self.olderMaximumPage = olderMaximumPage
+        package init(olderSearch: Int = 1_024) {
             self.olderSearch = olderSearch
         }
     }
@@ -57,11 +46,6 @@ package struct InMemoryRecordSource: ChatTranscriptSource {
         package struct Contents: Sendable {
             package var records: Data
             package var generation: Int
-
-            package init(records: Data, generation: Int) {
-                self.records = records
-                self.generation = generation
-            }
         }
 
         package private(set) var calls: [Call] = []
@@ -115,12 +99,6 @@ package struct InMemoryRecordSource: ChatTranscriptSource {
     package private(set) var windowStart: UInt64?
     private var generation = 0
     private var olderSearchEnd: UInt64?
-
-    package init(store: Store, sessionID: String, limits: Limits = Limits()) {
-        self.store = store
-        self.sessionID = sessionID
-        self.limits = limits
-    }
 
     /// `NumberedChatReducer`'s adapter, reading `store` by query as the
     /// session `sessionID`; any other id makes no source.

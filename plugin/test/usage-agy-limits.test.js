@@ -33,7 +33,6 @@ touch "${root}/credential-access"\nexit 1\n`, { mode: 0o755 });
   if (herdr) {
     writeFileSync(join(bin, "herdr"), `#!/bin/sh
 printf '%s %s\\n' "$*" "\${HERDR_SOCKET_PATH:-none}" >> "${root}/herdr-invocations"
-[ -e "${root}/herdr-refuses" ] && exit 1
 HERDR_PLUGIN_CONFIG_DIR="${env.HERDR_PLUGIN_CONFIG_DIR}" "${process.execPath}" "${join(plugin, "src/usage-agy-action.js")}" </dev/null >/dev/null 2>&1 &
 exit 0
 `, { mode: 0o755 });
@@ -52,7 +51,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const root = ${JSON.stringify(root)};
 if (process.argv[2] === '--version') {
-  fs.appendFileSync(root + '/versions', 'checked\\n');
   const v = fs.existsSync(root + '/version') ? fs.readFileSync(root + '/version', 'utf8') : '1.1.11';
   process.stdout.write('agy ' + v + '\\n');
   process.exit(0);
@@ -67,10 +65,6 @@ if (m === 'signed-out') {
 if (m === 'error') {
   process.stdout.write(JSON.stringify({ status: 'ERROR', error: 'Upstream failure' }) + '\\n');
   process.exit(1);
-}
-if (m === 'malformed') {
-  process.stdout.write('not json\\n');
-  process.exit(0);
 }
 if (m === 'no-plan') {
   process.stdout.write(JSON.stringify({ status: 'SUCCESS', command: { name: 'usage', data: { groups: [] } } }) + '\\n');

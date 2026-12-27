@@ -98,7 +98,7 @@ package struct AgySwarmFollower: Sendable {
 
     package mutating func look(
         root: String, coordinatorID rawCoordinatorID: String, files: ChatHostFiles, limits: Limits = Limits(),
-        now: @Sendable () -> Date, isCancellation: (any Error) -> Bool
+        now: @Sendable () -> Date
     ) async -> AgySwarmEvidence? {
         guard let coordinatorID = ConversationReference.canonicalUUID(rawCoordinatorID),
             let directory = Self.swarmDirectory(in: root, coordinatorID: coordinatorID)
@@ -120,10 +120,9 @@ package struct AgySwarmFollower: Sendable {
                 }
             }
             outcome = try await read(
-                directory: directory, files: files, limits: limits, start: start, now: now,
-                isCancellation: isCancellation)
+                directory: directory, files: files, limits: limits, start: start, now: now)
         } catch {
-            if isCancellation(error) { return nil }
+            if HostFilesFailure.isCancellation(error) { return nil }
             outcome = .failed(isPermanent: Self.isRefusal(error))
         }
         let end = now()
@@ -185,8 +184,7 @@ package struct AgySwarmFollower: Sendable {
     }
 
     private mutating func read(
-        directory: String, files: ChatHostFiles, limits: Limits, start: Date, now: @Sendable () -> Date,
-        isCancellation: (any Error) -> Bool
+        directory: String, files: ChatHostFiles, limits: Limits, start: Date, now: @Sendable () -> Date
     ) async throws -> Outcome {
         if let scan = files.scanSwarm, nextScanAt.map({ start >= $0 }) ?? true {
             do {
@@ -195,7 +193,7 @@ package struct AgySwarmFollower: Sendable {
                 nextScanAt = nil
                 return outcome
             } catch {
-                if isCancellation(error) { return .stopped }
+                if HostFilesFailure.isCancellation(error) { return .stopped }
                 switch error {
                 case TransportError.hostFeatureUnavailable:
                     break
@@ -215,7 +213,7 @@ package struct AgySwarmFollower: Sendable {
             }
         }
         return try await tailAll(
-            directory: directory, files: files, limits: limits, now: now, isCancellation: isCancellation)
+            directory: directory, files: files, limits: limits, now: now)
     }
 
     private mutating func scanAll(
@@ -474,14 +472,13 @@ package struct AgySwarmFollower: Sendable {
     }
 
     private mutating func tailAll(
-        directory: String, files: ChatHostFiles, limits: Limits, now: @Sendable () -> Date,
-        isCancellation: (any Error) -> Bool
+        directory: String, files: ChatHostFiles, limits: Limits, now: @Sendable () -> Date
     ) async throws -> Outcome {
         var result = Scanned()
         do {
             try await tailRoster(RemoteFilePath.join(directory, "members.json"), files: files, now: now)
         } catch {
-            if isCancellation(error) { return .stopped }
+            if HostFilesFailure.isCancellation(error) { return .stopped }
             result.note(isPermanent: Self.isRefusal(error))
         }
         guard let record, record.hasRoster else { return .failed(isPermanent: result.trouble ?? false) }
@@ -493,11 +490,11 @@ package struct AgySwarmFollower: Sendable {
             do {
                 try await tail(feed, path: path, files: files, limits: limits, now: now)
             } catch {
-                if isCancellation(error) { return .stopped }
+                if HostFilesFailure.isCancellation(error) { return .stopped }
                 result.note(isPermanent: Self.isRefusal(error))
             }
         }
-        guard await tailMembers(files: files, limits: limits, now: now, isCancellation: isCancellation) else {
+        guard await tailMembers(files: files, limits: limits, now: now) else {
             return .stopped
         }
         return result.trouble.map { .failed(isPermanent: $0) } ?? .done
@@ -579,13 +576,13 @@ package struct AgySwarmFollower: Sendable {
     }
 
     private mutating func tailMembers(
-        files: ChatHostFiles, limits: Limits, now: @Sendable () -> Date, isCancellation: (any Error) -> Bool
+        files: ChatHostFiles, limits: Limits, now: @Sendable () -> Date
     ) async -> Bool {
         if var own = record?.own {
             do {
                 _ = try await tail(&own, files: files, limits: limits, now: now)
             } catch {
-                if isCancellation(error) { return false }
+                if HostFilesFailure.isCancellation(error) { return false }
                 own.noteFailure(isPermanent: Self.isRefusal(error))
             }
             record?.own = own
@@ -601,7 +598,7 @@ package struct AgySwarmFollower: Sendable {
                 do {
                     budget -= try await tail(&transcript, files: files, limits: limits, now: now)
                 } catch {
-                    if isCancellation(error) { return false }
+                    if HostFilesFailure.isCancellation(error) { return false }
                     transcript.noteFailure(isPermanent: Self.isRefusal(error))
                 }
                 record?.transcripts[followed.id] = transcript
@@ -676,8 +673,7 @@ package struct AgySwarmFollower: Sendable {
         let decoder = JSONDecoder()
         let steps = piece.lines.compactMap { AgyStep.decode($0, using: decoder) }
         transcript.apply(
-            steps.compactMap(AgySwarmDigestStep.init), reach: piece.isWhole ? .whole : .newer, cursor: piece.cursor,
-            startsMidway: piece.first > 0)
+            steps.compactMap(AgySwarmDigestStep.init), reach: piece.isWhole ? .whole : .newer, cursor: piece.cursor)
     }
 
     private mutating func noteChange(from previous: UInt32?, to modified: UInt32?, at date: Date) {

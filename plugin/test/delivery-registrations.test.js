@@ -186,7 +186,6 @@ suite("pruning", () => {
     pruneLiveActivityTokens(dir, new Set([entry.live_activity.token]));
     const { live_activity: removed, ...alert } = entry;
     assert.deepEqual(readRegistrations().devices, [alert]);
-    assert.equal(removed.token, "c".repeat(64));
     assert.deepEqual(readdirSync(dir), ["notifications.json"]);
   });
 

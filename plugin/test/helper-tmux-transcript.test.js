@@ -610,7 +610,6 @@ suite("tmux Claude Code transcript watcher", () => {
     server.run("set-option", "-p", "-t", pane, "@heeler-status", "state=idle:app=claude-code:turn=1:blocked=0");
 
     let clockMs = 0;
-    const sleeps = [];
     let pendingSleep = null;
     const waitForSleep = async () => {
       await waitFor(() => pendingSleep !== null, "follower entered sleep", PATIENCE_MS);
@@ -635,7 +634,6 @@ suite("tmux Claude Code transcript watcher", () => {
       { executable: server.executable, socket: server.socket },
       {
         sleep(ms) {
-          sleeps.push(ms);
           return new Promise((resolve) => {
             pendingSleep = { ms, wakeAt: clockMs + ms, resolve };
           });
@@ -687,7 +685,6 @@ suite("tmux Claude Code transcript watcher", () => {
     assert.equal(await waitForSleep(), 5000);
     const blockedRecoveryMs = clockMs - declineAt;
     assert.equal(blockedRecoveryMs, 1999);
-    assert.ok(blockedRecoveryMs <= 5000, `expected Blocked decline recovery <= 5000 ms, got ${blockedRecoveryMs} ms`);
     assert.equal(server.option(pane, "@heeler-status"), "state=idle:app=claude-code:turn=1:blocked=1");
     assert.equal(server.option(pane, "@heeler-ask"), "");
     assert.equal(downstream.at(-1)?.status, "state=idle:app=claude-code:turn=1:blocked=1");
@@ -713,7 +710,6 @@ suite("tmux Claude Code transcript watcher", () => {
     assert.equal(await waitForSleep(), 5000);
     const fastRecoveryMs = clockMs - fastDeclineAt;
     assert.equal(fastRecoveryMs, 5000);
-    assert.ok(fastRecoveryMs <= 5000);
     assert.equal(server.option(pane, "@heeler-status"), "state=idle:app=claude-code:turn=1:blocked=2");
 
     // Normal working turn where turn_duration lands before Stop: watcher schedules a 1000 ms settle check, and Stop within 1000 ms wins.

@@ -12,7 +12,7 @@ import HeelerDomainTestSupport
 import HeelerExtensionCore
 
 /// The virtual Host's files as a core transport's services read them.
-private struct PiVirtualHostServices: HostServices {
+struct PiVirtualHostServices: HostServices {
     let files: VirtualHostFiles
 
     func readHostFileRange(_ range: RemoteFileRange) async throws -> RemoteFileSlice {
@@ -33,8 +33,7 @@ private struct PiVirtualHostServices: HostServices {
 }
 
 /// Pi's and Oh My Pi's Chat on a Linux core Host, through `ConsoleStore` and the
-/// scripted core transport. Both stay off until the owner's signed-in check of each
-/// passes, so these turn them on through the store's own list.
+/// scripted core transport.
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct HerdrCorePiChatTests {
@@ -181,16 +180,6 @@ struct HerdrCorePiChatTests {
             if condition() { return }
             Issue.record("Timed out waiting for \(what)", sourceLocation: sourceLocation)
         }
-
-        func waitForChecks(_ count: Int, sourceLocation: SourceLocation = #_sourceLocation) async throws {
-            var budget = PollBudget(.seconds(20))
-            while budget.hasTimeLeft {
-                if await checks >= count { return }
-                try await budget.nextPoll()
-            }
-            if await checks >= count { return }
-            Issue.record("Timed out waiting for check \(count)", sourceLocation: sourceLocation)
-        }
     }
 
     private static func following(_ chat: AgentChatStore) -> String? {
@@ -223,15 +212,6 @@ struct HerdrCorePiChatTests {
 
         #expect(rig.store.chatProgram(for: try #require(rig.agent)) == nil)
         #expect(rig.store.chatStore(for: try #require(rig.agent), program: program) == nil)
-        rig.store.setHosts([])
-    }
-
-    /// Each program's Chat turns on by itself.
-    @Test func oneProgramsCheckPassingLeavesTheOtherOff() async throws {
-        let rig = Rig(host: host, program: .omp, record: Self.record(.omp), offered: [.claude, .pi])
-        try await rig.start()
-
-        #expect(rig.store.chatProgram(for: try #require(rig.agent)) == nil)
         rig.store.setHosts([])
     }
 

@@ -56,11 +56,6 @@ package enum ChatScreenSessionVerdict: Equatable, Sendable {
 package struct ChatSendWitnessMark: Equatable, Sendable {
     package var path: String
     package var size: UInt64
-
-    package init(path: String, size: UInt64) {
-        self.path = path
-        self.size = size
-    }
 }
 
 package enum ChatSendWitnessVerdict: Equatable, Sendable {
@@ -145,17 +140,14 @@ package struct ChatSessionConcern: Equatable, Sendable {
     /// How far the transcript had been read when it was raised: a prompt
     /// recorded at or after this offset is newer than the concern.
     package var promptFloor: UInt64
-    package var generation: Int
 
     package init(
         reason: String,
         raisedBy: UUID,
-        promptFloor: UInt64,
-        generation: Int
+        promptFloor: UInt64
     ) {
         self.reason = reason
         self.raisedBy = raisedBy
         self.promptFloor = promptFloor
-        self.generation = generation
     }
 }

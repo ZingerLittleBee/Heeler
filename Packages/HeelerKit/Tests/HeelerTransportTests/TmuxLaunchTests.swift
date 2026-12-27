@@ -744,17 +744,9 @@ struct TmuxLaunchTests {
         return argv[next]
     }
 
-    private enum ShellRoundTrip: Error, CustomStringConvertible {
+    private enum ShellRoundTrip: Error {
         case exit(Int32)
         case unquotablePath
         case missingExecutable
-
-        var description: String {
-            switch self {
-            case .exit(let code): "shell exited \(code)"
-            case .unquotablePath: "printer path is not a single safe word"
-            case .missingExecutable: "script is missing the tmux executable path"
-            }
-        }
     }
 }

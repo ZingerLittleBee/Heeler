@@ -136,7 +136,7 @@ struct TerminalListView: View {
             List(selection: $selection) {
                 let keys = makeTerminalRowKeys(
                     shells, showsTab: false, showsWorkspace: true,
-                    liftsCard: false, endsInNewTerminal: false)
+                    endsInNewTerminal: false)
                 ForEach(keys, id: \.terminal.id) { @Sendable key in
                     KeyedContent(key: key) {
                         terminalRow(
@@ -343,7 +343,7 @@ struct TerminalListView: View {
             let endsInNewTerminal = console.capabilities(for: workspace.id.hostID).startsTerminals
             let keys = makeTerminalRowKeys(
                 terminals, in: workspace, showsTab: terminals.count > 1,
-                liftsCard: true, endsInNewTerminal: endsInNewTerminal)
+                endsInNewTerminal: endsInNewTerminal)
             ForEach(keys, id: \.terminal.id) { @Sendable key in
                 KeyedContent(key: key) {
                     terminalRow(
@@ -392,7 +392,7 @@ struct TerminalListView: View {
     private func makeTerminalRowKeys(
         _ terminals: [ConsoleTerminal], in workspace: TerminalWorkspaceGroup? = nil,
         showsTab: Bool, showsWorkspace: Bool = false,
-        liftsCard: Bool, endsInNewTerminal: Bool
+        endsInNewTerminal: Bool
     ) -> [TerminalRowKey] {
         var capabilitiesByHost: [Host.ID: HostCapabilities] = [:]
         return terminals.enumerated().map { index, terminal in
@@ -409,7 +409,6 @@ struct TerminalListView: View {
                 ?? console.pins.isPinned(hostID: terminal.hostID, paneID: terminal.paneID)
             return TerminalRowKey(
                 terminal: terminal,
-                paneID: terminal.paneID,
                 workspaceID: terminal.workspaceID,
                 title: rowPresentation.title,
                 subtitle: rowPresentation.subtitle,
@@ -421,7 +420,6 @@ struct TerminalListView: View {
                 isRestarting: terminal.isRestarting,
                 runningCommand: terminal.runningCommand,
                 showsTab: showsTab,
-                liftsCard: liftsCard,
                 isFirst: edges.isFirst,
                 isLast: edges.isLast,
                 isSelected: isShownSelected(terminal),
@@ -548,7 +546,7 @@ struct TerminalListView: View {
         let endsInNewTerminal = console.capabilities(for: workspace.id.hostID).startsTerminals
         let keys = makeTerminalRowKeys(
             terminals, in: workspace, showsTab: terminals.count > 1,
-            liftsCard: false, endsInNewTerminal: endsInNewTerminal)
+            endsInNewTerminal: endsInNewTerminal)
         let cardShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         return VStack(alignment: .leading, spacing: 0) {
             workspaceHeader(workspace, showsHost: showsHost, nested: false)
@@ -650,7 +648,6 @@ struct TerminalListView: View {
         }
     }
 
-    /// A link to the Terminal's detail.
     private func terminalRowContent(
         _ terminal: ConsoleTerminal, isPinned: Bool, showsTab: Bool, showsWorkspace: Bool
     ) -> some View {
@@ -1188,7 +1185,6 @@ private final class HiddenTerminalListCache {
 
 private struct TerminalRowKey: Equatable, Sendable {
     let terminal: ConsoleTerminal
-    let paneID: String
     let workspaceID: String
     let title: String
     let subtitle: String
@@ -1200,7 +1196,6 @@ private struct TerminalRowKey: Equatable, Sendable {
     let isRestarting: Bool
     let runningCommand: String?
     let showsTab: Bool
-    let liftsCard: Bool
     let isFirst: Bool
     let isLast: Bool
     let isSelected: Bool
@@ -1212,7 +1207,6 @@ private struct TerminalRowKey: Equatable, Sendable {
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.terminal.id == rhs.terminal.id
-            && lhs.paneID == rhs.paneID
             && lhs.workspaceID == rhs.workspaceID
             && lhs.title == rhs.title
             && lhs.subtitle == rhs.subtitle
@@ -1224,7 +1218,6 @@ private struct TerminalRowKey: Equatable, Sendable {
             && lhs.isRestarting == rhs.isRestarting
             && lhs.runningCommand == rhs.runningCommand
             && lhs.showsTab == rhs.showsTab
-            && lhs.liftsCard == rhs.liftsCard
             && lhs.isFirst == rhs.isFirst
             && lhs.isLast == rhs.isLast
             && lhs.isSelected == rhs.isSelected

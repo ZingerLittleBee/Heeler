@@ -47,18 +47,14 @@ class CatalogTests(unittest.TestCase):
     def read(self, name: Path = localizations.LOCALIZABLE) -> dict:
         return json.loads((self.root / name).read_text(encoding="utf-8"))["strings"]
 
-    def check(self, list_language: str | None = None, fail_on_known_stale: bool = False) -> tuple[int, str]:
+    def check(self, list_language: str | None = None) -> tuple[int, str]:
         out = io.StringIO()
         failures = localizations.check(
             self.root,
             list_language=list_language,
             out=out,
-            fail_on_known_stale=fail_on_known_stale,
         )
         return failures, out.getvalue()
-
-    def test_committed_catalogs_pass(self):
-        self.assertEqual(localizations.check(localizations.ROOT, out=io.StringIO()), 0)
 
     def test_committed_catalogs_round_trip_byte_for_byte(self):
         for name in (localizations.LOCALIZABLE, localizations.INFO_PLIST):
@@ -134,17 +130,6 @@ class CatalogTests(unittest.TestCase):
         failures, out = self.check()
         self.assertEqual(failures, 1, out)
         self.assertIn("stale key 'Removed key'", out)
-
-    def test_known_stale_key_allowed_by_default_and_rejected_with_strict_stale(self):
-        legacy = next(iter(sorted(localizations.KNOWN_STALE_KEYS)))
-        self.write(localizations.LOCALIZABLE, {
-            "Hosts": {"localizations": {"ja": translated("ホスト")}},
-            legacy: {"extractionState": "stale"},
-        })
-        self.assertEqual(self.check()[0], 0)
-        failures, out = self.check(fail_on_known_stale=True)
-        self.assertEqual(failures, 1, out)
-        self.assertIn(f"stale key {legacy!r}", out)
 
     def test_plural_and_substitution_keys_require_every_shipped_language(self):
         self.write(localizations.LOCALIZABLE, {

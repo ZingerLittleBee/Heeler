@@ -44,17 +44,6 @@ struct SceneActivationTracker: Equatable, Sendable {
     }
 }
 
-/// Where one deep link lands.
-enum AgentDeepLinkDecision: Equatable, Sendable {
-    /// A window already shows the target: bring that window forward.
-    case activate(sceneID: UUID)
-    /// No window shows it: navigate this one, the key window.
-    case route(sceneID: UUID)
-    /// No window is connected yet (a killed-state launch); hold the link
-    /// until one is.
-    case awaitScene
-}
-
 /// The single-window rule for Agent Notification taps, Live Activity links,
 /// in-app banners, and dragged rows, as a pure decision. A deep link never
 /// opens a second window: an Agent already on screen is activated where it
@@ -65,18 +54,17 @@ enum AgentDeepLinkPolicy {
         target: ConsoleAgent.ID?,
         scenes: [AgentSceneState],
         preferredSceneID: UUID?
-    ) -> AgentDeepLinkDecision {
-        guard !scenes.isEmpty else { return .awaitScene }
+    ) -> UUID? {
         if let target,
             let presenting = presentingScene(
                 for: target, in: scenes, preferredSceneID: preferredSceneID)
         {
-            return .activate(sceneID: presenting)
+            return presenting
         }
         if let preferredSceneID, scenes.contains(where: { $0.id == preferredSceneID }) {
-            return .route(sceneID: preferredSceneID)
+            return preferredSceneID
         }
-        return keyScene(in: scenes).map { .route(sceneID: $0) } ?? .awaitScene
+        return keyScene(in: scenes)
     }
 
     /// The window already showing `agent`, preferring `preferredSceneID`
@@ -367,17 +355,16 @@ final class AgentSceneDirectory {
     /// is the window the link arrived through, when there is one — a banner
     /// tap, a URL opened into that window.
     func open(_ target: AgentNotificationTarget?, preferredSceneID: UUID? = nil, requiresKnownAgent: Bool = false) {
-        let decision = AgentDeepLinkPolicy.decide(
+        guard let sceneID = AgentDeepLinkPolicy.decide(
             target: target?.agentID, scenes: scenes, preferredSceneID: preferredSceneID)
-        switch decision {
-        case .awaitScene:
+        else {
             if !requiresKnownAgent { pendingOpen = .some(target) }
-        case .activate(let sceneID), .route(let sceneID):
-            guard let entry = entries[sceneID], entry.router.open(target, requiresKnownAgent: requiresKnownAgent) else { return }
-            pendingOpen = nil
-            reconcileTerminalOwnership()
-            entry.activate()
+            return
         }
+        guard let entry = entries[sceneID], entry.router.open(target, requiresKnownAgent: requiresKnownAgent) else { return }
+        pendingOpen = nil
+        reconcileTerminalOwnership()
+        entry.activate()
     }
 
     /// Brings forward the window already showing `agent`. False when none

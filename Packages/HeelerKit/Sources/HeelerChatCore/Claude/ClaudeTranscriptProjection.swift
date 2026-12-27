@@ -370,14 +370,9 @@ package enum ClaudeTranscriptProjection {
         originKind == nil || originKind == "human"
     }
 
-    private enum CachedDate: Sendable {
-        case valid(Date)
-        case invalid
-    }
-
     private static let isoFractionalStyle = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
     private static let isoPlainStyle = Date.ISO8601FormatStyle()
-    private static let dateCache = OSAllocatedUnfairLock<[String: CachedDate]>(initialState: [:])
+    private static let dateCache = OSAllocatedUnfairLock<[String: Date?]>(initialState: [:])
 
     /// A record's `timestamp`: ISO 8601 with milliseconds, on the Host's
     /// clock. Cached by timestamp string so repeated projections stay O(1)
@@ -385,20 +380,16 @@ package enum ClaudeTranscriptProjection {
     package static func date(_ timestamp: String?) -> Date? {
         guard let timestamp else { return nil }
         if let cached = dateCache.withLock({ $0[timestamp] }) {
-            switch cached {
-            case .valid(let date): return date
-            case .invalid: return nil
-            }
+            return cached
         }
         let parsed =
             (try? Date(timestamp, strategy: isoFractionalStyle))
             ?? (try? Date(timestamp, strategy: isoPlainStyle))
-        let entry: CachedDate = parsed.map(CachedDate.valid) ?? .invalid
         dateCache.withLock { cache in
             if cache.count >= 4_096 {
                 cache.removeAll(keepingCapacity: true)
             }
-            cache[timestamp] = entry
+            cache[timestamp] = parsed
         }
         return parsed
     }
@@ -1925,6 +1916,5 @@ private struct Builder {
 }
 
 package extension String {
-    /// Nil for an empty string.
     fileprivate var nonEmpty: String? { isEmpty ? nil : self }
 }

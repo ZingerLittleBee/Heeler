@@ -20,7 +20,6 @@ INLINE_CODE = re.compile(r"(`+)(?!`)([\s\S]*?)(?<!`)\1(?!`)")
 CODE_LINES = re.compile(r"L\d+(?:-L?\d+)?")
 EXTERNAL = re.compile(r"^[a-z][a-z0-9+.-]*:", re.IGNORECASE)
 MAKE_COMMAND = re.compile(r"(?:^|(?:&&|\|\||[;&|])\s*)make\s+([^\n;&|]+)")
-SCRIPTS_REF = re.compile(r"(?<![A-Za-z0-9_./~$-])(scripts/[A-Za-z0-9_./-]+)")
 
 KNOWN_REPO_ROOT_DIRS = frozenset({
     ".agents",
@@ -82,14 +81,7 @@ class Diagnostic:
     message: str
 
     def render(self, root: Path) -> str:
-        resolved_root = root.resolve()
-        source = self.source.resolve() if self.source.exists() else self.source
-        if source.is_relative_to(resolved_root):
-            rel = source.relative_to(resolved_root)
-        elif self.source.is_relative_to(root):
-            rel = self.source.relative_to(root)
-        else:
-            rel = self.source
+        rel = self.source.relative_to(root.resolve())
         return f"{rel.as_posix()}:{self.line}: {self.message}"
 
 
@@ -210,12 +202,6 @@ def parse_makefile_targets(root: Path) -> set[str] | None:
     for line in makefile.read_text(encoding="utf-8", errors="replace").splitlines():
         if not line or line[0].isspace() or line.startswith("#"):
             continue
-        phony = re.match(r"^\.PHONY\s*:\s*(.+)$", line)
-        if phony:
-            for item in phony.group(1).split():
-                if not item.startswith("$"):
-                    targets.add(item)
-            continue
         rule = re.match(r"^([A-Za-z0-9_./ -]+?)\s*:(?![=:])(.*)$", line)
         if not rule:
             continue
@@ -285,15 +271,6 @@ def check_inline_code_references(
                         problems.append(Diagnostic(source, lineno, f"unknown Makefile target: make {target}"))
                 break
 
-        seen_offsets: set[int] = set()
-        for ref_match in SCRIPTS_REF.finditer(raw_span):
-            offset = span_start + ref_match.start(1)
-            seen_offsets.add(offset)
-            lineno = masked.count("\n", 0, offset) + 1
-            diag = validate_repo_path(root, source, lineno, ref_match.group(1))
-            if diag is not None:
-                problems.append(diag)
-
         stripped = raw_span.strip()
         if stripped in REPO_ROOT_FILES:
             lineno = masked.count("\n", 0, span_start) + 1
@@ -304,8 +281,6 @@ def check_inline_code_references(
 
         for path_match in repo_dir_re.finditer(raw_span):
             offset = span_start + path_match.start(1)
-            if offset in seen_offsets:
-                continue
             lineno = masked.count("\n", 0, offset) + 1
             diag = validate_repo_path(root, source, lineno, path_match.group(1))
             if diag is not None:

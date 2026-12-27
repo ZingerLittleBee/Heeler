@@ -133,7 +133,6 @@ package final class EphemeralStepCAHTTPTransport: StepCAHTTPTransport {
     }
 }
 
-/// Async client for the `step-ca` HTTPS API (`/provisioners`, `/roots.pem`, `/root/<fp>`, `/1.0/ssh/sign`).
 /// `step-ca` provisioner entry returned by `GET /provisioners`.
 package struct StepCAProvisioner: Decodable, Sendable, Equatable {
     package let type: String
@@ -142,7 +141,6 @@ package struct StepCAProvisioner: Decodable, Sendable, Equatable {
     package let clientSecret: String?
     package let configurationEndpoint: String?
     package let scopes: [String]?
-    package let domains: [String]?
 }
 
 package struct StepCAProvisionersResponse: Decodable, Sendable {

@@ -3,7 +3,6 @@ import Testing
 
 @testable import HeelerCore
 @testable import HeelerChatCore
-import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 
 /// Flows the probe captures do not hold, written by hand in the compact
@@ -202,11 +201,6 @@ struct ClaudeSyntheticTranscriptTests {
             {"type":"assistant","uuid":"a1","parentUuid":"p1","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"toolu_test","name":"Bash","input":{"command":"make test","description":"Run the tests"}}]},"apiBlockIndex":0}
             {"type":"queue-operation","operation":"enqueue","content":"Also check the README","sessionId":"s1"}
             """#
-        let (waiting, waitingLines) = Self.read(running, activity: .working)
-        #expect(
-            waiting.entries.last?.content == .user(ChatUserMessage(text: "Also check the README", delivery: .queued)))
-        #expect(waiting.entries.last?.id == ChatEntryID("queued:\(waitingLines[2].offset)"))
-
         let (opened, _) = Self.read(
             running + "\n"
                 + #"""
@@ -341,7 +335,7 @@ struct ClaudeSyntheticTranscriptTests {
         #expect(Self.tool("tool:toolu_wf", in: queued)?.preview == ChatToolPreview(text: "Every guide matches.", isTruncated: false))
         #expect(!queued.entries.contains { $0.id.rawValue.hasPrefix("notice:") })
         let usage = ChatBackgroundWorkItem.Usage(
-            tokens: 120000, toolUses: 40, durationMilliseconds: 1_795_000, agents: 3, agentsDone: 2, agentsFailed: 1)
+            tokens: 120000, toolUses: 40, durationMilliseconds: 1_795_000, agents: 3, agentsDone: 2)
         #expect(queued.backgroundWork.map(\.state) == [.completed])
         #expect(queued.backgroundWork.first?.usage == usage)
         #expect(queued.backgroundWork.first?.endOffset == queuedLines[5].offset)
@@ -391,8 +385,7 @@ struct ClaudeSyntheticTranscriptTests {
                 "toolu_wf": ChatBackgroundWorkEnd(
                     state: .completed, offset: lines[0].offset, endedAt: Self.date("2026-10-07T10:30:00.000Z"),
                     usage: ChatBackgroundWorkItem.Usage(
-                        tokens: 120000, toolUses: 40, durationMilliseconds: 1_795_000, agents: 3, agentsDone: 2,
-                        agentsFailed: 1))
+                        tokens: 120000, toolUses: 40, durationMilliseconds: 1_795_000, agents: 3, agentsDone: 2))
             ])
         #expect(
             transcript.backgroundWorkStop

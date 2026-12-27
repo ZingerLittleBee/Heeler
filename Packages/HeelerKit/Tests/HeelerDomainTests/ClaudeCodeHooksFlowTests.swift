@@ -179,12 +179,6 @@ import HeelerDomainTestSupport
         await tmux.helper.seedFolder("\(dataHome)/heeler/host-helper", mode: 0o700)
 
         let console = ConsoleStore(
-            makeSession: { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions,
-                    connect: { throw TransportError.sshUnreachable(detail: "not under test") },
-                    keepalive: nil)
-            },
             connectTmux: { host in
                 await tmux.transport(socketName: host.tmuxSocketName, storedPaths: host.storedTmuxPaths)
             },
@@ -207,7 +201,7 @@ import HeelerDomainTestSupport
         #expect(console.hostStatuses[host.id] == .connected)
 
         let installer = HostHelperInstaller(
-            host: tmux, bundle: { HostHelperFixture.bundle() }, healthGap: {})
+            host: tmux, healthGap: {})
         _ = try await installer.install(
             over: try await installer.read(), bundle: HostHelperFixture.bundle(),
             tmuxPaths: ScriptedTmuxHost.paths())

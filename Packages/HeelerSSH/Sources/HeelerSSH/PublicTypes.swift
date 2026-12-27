@@ -130,8 +130,6 @@ public struct SSHSFTPAttributes: Sendable, Equatable {
     public let permissions: UInt32?
 }
 
-/// One entry of an SFTP directory listing. Only directories are surfaced;
-/// regular files never leave `SessionDriver`.
 public struct SSHSFTPDirectoryEntry: Sendable, Equatable, Hashable {
     public let name: String
     public let isDirectory: Bool

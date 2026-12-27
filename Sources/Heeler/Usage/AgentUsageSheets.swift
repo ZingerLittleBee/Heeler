@@ -23,16 +23,13 @@ struct AgentUsageLimitChip: Identifiable, Equatable {
     var isLoading: Bool = false
     var id: String { "\(hostID)\(cardID)" }
 
-    /// The program, and the Account when its Host has several.
-    var programTitle: String { AgentUsageProgramTitle.title(program: program, account: account) }
-
     /// The chip's two lines: the program over the window, or, when the
     /// scope has several Hosts, the Host over the program or Account and
     /// the window.
     func lines(showsHost: Bool) -> (top: String, bottom: String) {
         showsHost
             ? (hostName, "\(account ?? AgentUsageReport.Program.displayName(for: program)) · \(title)")
-            : (programTitle, title)
+            : (AgentUsageProgramTitle.title(program: program, account: account), title)
     }
 
     /// Live readings first, fullest first; Usage Limits stay per Host. A
@@ -83,7 +80,7 @@ struct AgentUsageLimitChip: Identifiable, Equatable {
             guard limits.state != "disabled" else { return nil }
             let live = (limits.windows ?? []).filter { window in
                 !window.expired && window.usedPercent != nil
-                    && AgentUsageLimitsView.date(window.resetsAt).map { $0 > now } != false
+                    && AgentUsageLimitsCopy.date(window.resetsAt).map { $0 > now } != false
             }
             let tightest = live.max { ($0.usedPercent ?? 0) < ($1.usedPercent ?? 0) }
             let isLive = limits.state == "ok" || limits.state == "throttled"
@@ -93,8 +90,8 @@ struct AgentUsageLimitChip: Identifiable, Equatable {
             let isLoading: Bool
             if let tightest, isLive {
                 percent = tightest.usedPercent
-                title = AgentUsageLimitsView.windowName(tightest, program: program)
-                resetsAt = AgentUsageLimitsView.date(tightest.resetsAt)
+                title = AgentUsageLimitsCopy.windowName(tightest, program: program)
+                resetsAt = AgentUsageLimitsCopy.date(tightest.resetsAt)
                 isLoading = false
             } else if (limits.state == "unavailable" && limits.reason == "notReadYet")
                 || (isRefreshing && !limits.isKnownUnavailable)
@@ -218,7 +215,6 @@ struct AgentUsageBreakdown: View, Equatable {
             && lhs.metric == rhs.metric
             && lhs.period == rhs.period
             && lhs.limit == rhs.limit
-            && lhs.directory == rhs.directory
     }
 
     enum Kind: String, CaseIterable, Identifiable, Sendable {
@@ -288,13 +284,6 @@ struct AgentUsageBreakdown: View, Equatable {
         let metric: AgentUsageMetric
         private let formattedCache = FormattedCache()
 
-        init(rows: [Row], total: Double, largest: Double, metric: AgentUsageMetric) {
-            self.rows = rows
-            self.total = total
-            self.largest = largest
-            self.metric = metric
-        }
-
         func formatted(for row: Row, locale: Locale) -> FormattedRow {
             let localeID = locale.identifier
             if let cached = formattedCache.entry(for: row.id, localeID: localeID) {
@@ -320,14 +309,12 @@ struct AgentUsageBreakdown: View, Equatable {
     let metric: AgentUsageMetric
     let period: AgentUsagePeriod
     var limit: Int?
-    var directory: String? = nil
-    var open: ((Row) -> Void)? = nil
     @Environment(\.locale) private var locale
     @Environment(\.calendar) private var calendar
 
     var body: some View {
         let summary = Self.rowSummary(
-            kind, in: scope, period: period, metric: metric, directory: directory,
+            kind, in: scope, period: period, metric: metric,
             locale: locale, calendar: calendar)
         let rows = summary.rows
         let shown = limit.map { Array(rows.prefix($0)) } ?? rows
@@ -371,13 +358,6 @@ struct AgentUsageBreakdown: View, Equatable {
         ).equatable()
         if !row.hasChildren {
             content
-        } else if let open {
-            Button {
-                open(row)
-            } label: {
-                content
-            }
-            .buttonStyle(.plain)
         } else {
             NavigationLink {
                 AgentUsageBreakdownPage(
@@ -448,16 +428,6 @@ struct AgentUsageBreakdown: View, Equatable {
         let isWindowsHome = first.count == 2 && first.hasSuffix(":") && components[1].lowercased() == "users"
         guard isPosixHome || isWindowsHome, !["Shared", "Public"].contains(components[2]) else { return nil }
         return 3
-    }
-
-    static func rows(
-        _ kind: Kind, in scope: AgentUsageScope, period: AgentUsagePeriod, metric: AgentUsageMetric,
-        directory: String? = nil, locale: Locale, calendar: Calendar
-    ) -> [Row] {
-        rowSummary(
-            kind, in: scope, period: period, metric: metric, directory: directory,
-            locale: locale, calendar: calendar
-        ).rows
     }
 
     @MainActor

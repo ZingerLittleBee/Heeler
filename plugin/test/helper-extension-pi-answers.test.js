@@ -48,10 +48,7 @@ async function until(check, what) {
   }
   assert.fail(`timed out: ${what}`);
 }
-const send = (stem, value) => {
-  writeFileSync(join(folder, `${stem}.json.tmp`), JSON.stringify(value));
-  writeFileSync(join(folder, `${stem}.json`), readFileSync(join(folder, `${stem}.json.tmp`)));
-};
+const send = (stem, value) => writeFileSync(join(folder, `${stem}.json`), JSON.stringify(value));
 const result = (stem) => JSON.parse(readFileSync(join(folder, `${stem}.result.json`), "utf8"));
 
 suite("answers for Pi's question add-on", () => {
