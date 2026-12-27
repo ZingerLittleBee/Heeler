@@ -461,6 +461,10 @@ package final class BlockedCardStore {
         program == .claude && activity == .idle && pendingRequests.contains { $0.toolName == "AskUserQuestion" }
     }
 
+    private var readsWorkingQuestion: Bool {
+        program == .claude && activity == .working && pendingRequests.contains { $0.toolName == "AskUserQuestion" }
+    }
+
     /// herdr 0.9.5 reports Antigravity CLI 1.5.3 idle, not Blocked, on its
     /// file edit and file creation dialogs, on a command's note field, on a
     /// question's `Your answer:` field, and on a multi-select page whose
@@ -515,7 +519,7 @@ package final class BlockedCardStore {
     private var readsScreen: Bool {
         if openPiQuestion != nil { return true }
         let canReadPending = activity != .unknown || (program == .devin && !io.holdsDialogsWhileUnknown)
-        return (program.pinsComposerToSession && !pendingRequests.isEmpty && canReadPending) || activity == .blocked || readsIdleQuestion || readsIdleGatedCall || readsIdleTrust || readsUnknownTrust
+        return (program.pinsComposerToSession && !pendingRequests.isEmpty && canReadPending) || activity == .blocked || readsIdleQuestion || readsWorkingQuestion || readsIdleGatedCall || readsIdleTrust || readsUnknownTrust
             || readsWorkingTrust || readsIdleOnce
     }
 
