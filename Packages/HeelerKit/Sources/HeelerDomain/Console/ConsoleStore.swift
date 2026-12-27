@@ -1960,7 +1960,13 @@ package final class ConsoleStore {
         return ANSIScreenDecoder.decode(text)
     }
 
-    package func readTerminalScreens(_ paneIDs: [String], on hostID: Host.ID) async -> [String: ANSIScreen]? {
+    package func readTerminalScreens(
+        _ paneIDs: [String], on hostID: Host.ID, leading: Int,
+        onLead: @escaping @MainActor @Sendable (String, ANSIScreen?) -> Void
+    ) async -> [String: ANSIScreen]? {
+        if let herdr = hostStates[hostID]?.projection as? HostConsoleProjection {
+            return await herdr.readTerminalScreens(paneIDs, leading: leading, onLead: onLead)
+        }
         guard let tmux = hostStates[hostID]?.projection as? TmuxConsoleProjection else { return nil }
         return try? await tmux.capturePaneScreens(paneIDs)
     }
@@ -2810,6 +2816,7 @@ package final class ConsoleStore {
                         path: range.path,
                         offset: range.offset,
                         maxBytes: Self.backgroundPrefetchReadChunk,
+                        bytesInFlight: range.bytesInFlight,
                         skipFileSize: range.skipFileSize)
                 }
                 return try await liveChatHostFiles(for: hostID).read(boundedRange)
@@ -4204,7 +4211,7 @@ package final class ConsoleStore {
                 case .herdrCore:
                     HerdrCoreConsoleProjection(
                         host: host, session: makeCoreSession(host), memory: coreHostMemory, pins: pins,
-                        workspacePins: workspacePins,
+                        workspacePins: workspacePins, rowLayouts: rowLayouts,
                         gitGate: gitGate, herdrAppRename: herdrAppRename,
                         chatTypingClock: coreSendClock,
                         isNativeWindows: { [weak self] in

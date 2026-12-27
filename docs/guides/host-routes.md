@@ -33,8 +33,6 @@ Open the Host from **Hosts**. **Routes** shows how Heeler reaches it, for all of
 - While Heeler is connecting, tap **Stop** to stop trying. The Host's Servers stay paused until you tap **Reconnect**.
 - When no route reached the Host, each route is marked **Failed** with its own reason, such as a timeout or an overlay network that isn't connected.
 
-A Server's own page holds that Server's checks, plugin and Host Helper. The connection is always shown here, on the Host's page.
-
 <a href="images/hosts/routes-in-use.png"><img src="images/hosts/routes-in-use.png" width="300" alt="Host page for Studio Mac with two Servers on and, under Routes, a Reconnect button, 127.0.0.1 marked In Use and 192.168.1.10 not in use"></a>
 
 Here the `127.0.0.1` **Direct** route is **In Use**, and the `192.168.1.10` **Direct** route is not selected. Tap the image to enlarge it.

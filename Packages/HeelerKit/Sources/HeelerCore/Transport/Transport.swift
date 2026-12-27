@@ -41,6 +41,8 @@ package protocol Transport: HostServices, HostNotificationFiles, AmpChatHost {
     /// Reads a Pane's recent terminal output for the Console card snippet.
     func readPane(_ params: PaneReadParams) async throws -> PaneReadResult
 
+    func readPanes(_ params: [PaneReadParams]) async throws -> [PaneReadResult?]?
+
     /// Reads an Agent's terminal output. Unlike `pane.read`, this preserves
     /// history semantics for alternate-screen Agents: history-capable sources
     /// fail honestly while the Agent is working instead of silently degrading
@@ -288,6 +290,10 @@ package extension Transport {
 
     func movePane(_ params: PaneMoveParams) async throws -> PaneMoveResponse {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Move to Workspace"))
+    }
+
+    func readPanes(_ params: [PaneReadParams]) async throws -> [PaneReadResult?]? {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Overview"))
     }
 
     func availableAgentKinds() async throws -> [SupportedAgentKind] {
@@ -616,12 +622,16 @@ package struct RemoteFileRange: Sendable, Equatable {
     package let path: String
     package let offset: UInt64
     package let maxBytes: Int
+    package let bytesInFlight: Int?
     package let skipFileSize: Bool
 
-    package init(path: String, offset: UInt64, maxBytes: Int, skipFileSize: Bool = false) {
+    package init(
+        path: String, offset: UInt64, maxBytes: Int, bytesInFlight: Int? = nil, skipFileSize: Bool = false
+    ) {
         self.path = path
         self.offset = offset
         self.maxBytes = maxBytes
+        self.bytesInFlight = bytesInFlight
         self.skipFileSize = skipFileSize
     }
 }

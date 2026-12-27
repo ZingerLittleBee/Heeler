@@ -152,7 +152,7 @@ package enum DialogRowScanner {
     /// like Claude, cuts words that cannot fit.
     package static func join(
         _ head: String, _ tail: String, wrap: TextWrapStyle, previousRow: ScreenRow, columns: Int,
-        boxColumn: Int
+        boxColumn: Int, boxRightColumn: Int? = nil
     ) -> String {
         let head = head.trimmingCharacters(in: .whitespaces)
         let tail = tail.trimmingCharacters(in: .whitespaces)
@@ -162,29 +162,75 @@ package enum DialogRowScanner {
             return head + tail
         }
         let endsWithBlank = previousRow.text.last.map(ScreenRow.isBlank) ?? false
-        let isOneToken = previousRow.trimmedText.split(whereSeparator: \.isWhitespace).filter { $0 != "│" }.count == 1
-        let reachesEdge = previousRow.contentWidth >= columns - 1
-            || (wrap == .claude && isOneToken && previousRow.contentWidth >= columns - 5)
+        let previousWords = previousRow.trimmedText.split(whereSeparator: \.isWhitespace).filter { $0 != "│" }
+        let isOneToken = previousWords.count == 1
+        let rightEdge = boxRightColumn ?? columns
+        let firstCharacterWidth = tail.first.map(TerminalCellWidth.width(of:)) ?? 1
+        let atBoxEdge =
+            if let boxRightColumn {
+                previousRow.contentWidth + firstCharacterWidth > boxRightColumn
+            } else {
+                previousRow.contentWidth >= columns - 1
+            }
+        let looseMargin = boxRightColumn == nil ? 5 : 3
+        let atLooseEdge = wrap == .claude && isOneToken && previousRow.contentWidth >= columns - looseMargin
         if wrap == .claude, endsWithBlank {
             return head + " " + tail
         }
-        // Chinese and Japanese run without spaces, so a row that wraps
-        // between two of their characters continues the same word.
         if let last = head.unicodeScalars.last, let first = tail.unicodeScalars.first,
             isUnspaced(last), isUnspaced(first)
         {
             return head + tail
         }
-        if reachesEdge {
-            let lastWord = head.split(separator: " ").last.map(String.init) ?? head
+        if atBoxEdge || atLooseEdge {
+            if wrap == .claude, let last = head.last, ",;".contains(last) {
+                return head + " " + tail
+            }
+            let lastWord =
+                previousWords.last.map(String.init) ?? head.split(separator: " ").last.map(String.init) ?? head
+            let fullLastWord = head.split(separator: " ").last.map(String.init) ?? lastWord
             let firstWord = tail.split(separator: " ").first.map(String.init) ?? tail
+            if wrap == .claude, endsWithCompleteFileExtension(fullLastWord, followedBy: firstWord) {
+                return head + " " + tail
+            }
             let combined = TerminalCellWidth.width(of: lastWord) + TerminalCellWidth.width(of: firstWord)
-            if combined > columns - boxColumn {
+            let boxWidth = (atBoxEdge ? rightEdge : columns) - boxColumn
+            if combined > boxWidth {
                 return head + tail
             }
         }
         return head + " " + tail
     }
+
+    private static func endsWithCompleteFileExtension(_ word: String, followedBy nextWord: String) -> Bool {
+        let trimmed = word.trimmingCharacters(in: CharacterSet(charactersIn: "\"'`)]}"))
+        guard trimmed.contains("/"),
+            let dot = trimmed.lastIndex(of: "."),
+            let slash = trimmed.lastIndex(of: "/"),
+            dot > trimmed.index(after: slash)
+        else { return false }
+        let ext = trimmed[trimmed.index(after: dot)...].lowercased()
+        guard completeFileExtensions.contains(ext) else { return false }
+        guard let first = nextWord.first, first != ".", first != "/", first != ":" else { return false }
+        let nextPrefix = String(nextWord.prefix { $0.isASCII && ($0.isLetter || $0.isNumber) }).lowercased()
+        if !nextPrefix.isEmpty, completeFileExtensions.contains(ext + nextPrefix) {
+            return false
+        }
+        return true
+    }
+
+    private static let completeFileExtensions: Set<String> = [
+        "md", "mdx", "txt", "rst", "tex", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
+        "json", "jsonl", "yaml", "yml", "toml", "xml", "plist", "ini", "cfg", "conf", "env", "lock",
+        "html", "htm", "css", "scss", "sass", "less", "svg", "png", "jpg", "jpeg", "gif", "webp", "ico",
+        "js", "jsx", "mjs", "cjs", "ts", "tsx", "vue", "svelte", "astro",
+        "swift", "py", "rb", "rs", "go", "java", "kt", "kts", "scala", "clj", "dart", "lua", "zig", "nix",
+        "cpp", "cxx", "cc", "hpp", "hxx", "hh", "cs", "php", "sh", "zsh", "bash", "fish", "ps1",
+        "sql", "csv", "tsv", "log", "diff", "patch", "graphql", "proto", "prisma", "tf", "hcl",
+        "xcodeproj", "xcworkspace", "pbxproj", "xcstrings", "strings", "storyboard", "xib",
+        "zip", "tar", "gz", "tgz", "bz2", "xz", "dmg", "ipa", "apk", "jar", "whl", "wasm",
+        "mp3", "mp4", "wav", "mov", "webm", "avi", "mkv", "bak", "tmp", "out", "err", "bin", "map",
+    ]
 
     /// Han, kana, CJK punctuation and fullwidth forms: scripts written
     /// without spaces between words. Hangul is left out, since Korean
