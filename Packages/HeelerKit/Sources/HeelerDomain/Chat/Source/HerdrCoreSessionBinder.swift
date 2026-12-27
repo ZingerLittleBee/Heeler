@@ -123,7 +123,7 @@ package struct HerdrCoreSessionBinder: Sendable {
         let bindsExactly = !isOnMacOS || macOSExactPrograms.contains(program)
         let isUnsampledLaunch = bindsExactly && record.foreground == nil && antigravityLaunch(in: record) != nil
         let cache = ProcessIdentityCache.current
-        let cacheKey = (bindsExactly && !isOnWindows && !isUnsampledLaunch)
+        let cacheKey = (bindsExactly && !isUnsampledLaunch)
             ? cache.flatMap { processKey(for: record, cache: $0) }
             : nil
         if let cache, let cacheKey, let cached = cache.lookupProcess(cacheKey) {
@@ -270,7 +270,7 @@ package struct HerdrCoreSessionBinder: Sendable {
         case .opencode:
             guard process.name == "opencode" else { return }
         case .pi, .omp:
-            guard piCacheable, process.name == program.rawValue else { return }
+            guard piCacheable, process.name == program.rawValue || isWindowsRuntime(process) else { return }
         case .droid:
             guard process.name == "droid",
                 case .value(let home)? = process.variables[Self.homeVariable],
@@ -296,8 +296,8 @@ package struct HerdrCoreSessionBinder: Sendable {
         tree: HerdrCoreTerminalProcesses,
         cache: ProcessIdentityCache
     ) {
-        guard pid == tree.root,
-            pid == String(key.foregroundPID),
+        guard pid == tree.root || isSupervisedOhMyPi(process, under: tree.root),
+            tree.root == String(key.foregroundPID),
             tree.rootIsForeground,
             tree.sharesScope(pid),
             let scope = tree.scope,

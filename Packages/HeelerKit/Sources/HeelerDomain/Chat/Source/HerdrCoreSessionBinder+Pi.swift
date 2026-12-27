@@ -186,6 +186,14 @@ extension HerdrCoreSessionBinder {
         } ?? found
     }
 
+    func isWindowsRuntime(_ process: HostProcessReader.Facts) -> Bool {
+        isOnWindows && process.name.map(Self.windowsRuntimes.contains) == true
+    }
+
+    func isSupervisedOhMyPi(_ process: HostProcessReader.Facts, under parent: String) -> Bool {
+        isOnWindows && program == .omp && process.parent == parent && Self.carries(Self.supervisedOhMyPi, process)
+    }
+
     /// The session file `<agent dir>/terminal-sessions/<tty>` names, when this
     /// process holds it open. A breadcrumb alone says nothing: it names a file before
     /// the file exists, and it outlives its process on a reused terminal name. The

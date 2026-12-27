@@ -1039,6 +1039,8 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         return details
     }
 
+    package var isOnWindows: Bool { HerdrCoreHostSystem(kernel: kernel) == .windows }
+
     private func chatBinder(
         at address: RexPaneAddress, details: RexTerminalDetails, program: ChatProgram,
         server activeServer: RexServerStatus
@@ -1059,8 +1061,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             hostSystem: HerdrCoreHostSystem(kernel: kernel),
             processScope: .rex(
                 sessionID: address.sessionID, blockID: address.blockID,
-                foregroundNames: Self.foregroundNames(
-                    details, onWindows: HerdrCoreHostSystem(kernel: kernel) == .windows),
+                foregroundNames: Self.foregroundNames(details, onWindows: isOnWindows),
                 foregroundArguments: RexAgentRule.arguments(of: details)))
     }
 
