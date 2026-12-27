@@ -131,6 +131,7 @@ struct ConsoleTabDock: View {
                         tab: tab, isCurrent: isCurrent, isExpanded: isExpanded,
                         badge: tab == .hosts ? badge : nil, showsDot: isCurrent && badge != nil)
                         .frame(width: itemWidth, height: itemHeight)
+                        .geometryGroup()
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(ConsoleTabDockButtonStyle())
@@ -194,8 +195,7 @@ private struct ConsoleTabDockLabel: View {
             Text(tab.title)
                 .font(.system(size: 10, weight: .semibold))
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .padding(.horizontal, 4)
+                .fixedSize()
                 .offset(y: isExpanded ? 14 : 6)
                 .opacity(isExpanded ? 1 : 0)
         }
