@@ -65,6 +65,7 @@ package struct AgentChatSource: Sendable {
     package var yieldToVisibleChat: (@MainActor @Sendable () async -> Void)? = nil
     /// Whether any Chat on this Host is currently visible on screen.
     package var hasVisibleChatOnHost: (@MainActor @Sendable () -> Bool)? = nil
+    package var isOnNativeWindows: @MainActor @Sendable () -> Bool = { false }
     package var yieldBeforeBackgroundPublish: (@MainActor @Sendable () async -> Void)? = nil
 
     package init(
@@ -714,6 +715,12 @@ package final class AgentChatStore {
     }
 
     package var hasActivePinnedTurn: Bool { program.pinsComposerToSession && activeRecordedTurn != nil }
+    package var isWorkingWithoutStatus: Bool { isDroidWithoutStatus && hasActivePinnedTurn }
+
+    private var isDroidWithoutStatus: Bool {
+        program == .droid && ChatAgentActivity(agent.status) == .unknown
+            && !source.screen.holdsDialogsWhileUnknown && source.isOnNativeWindows()
+    }
 
     private var activeRecordedTurn: ChatEntryID? {
         guard case .following = conversation.phase, !conversation.isFromCache, !conversation.hasUnreadRecords,
@@ -1121,6 +1128,7 @@ package final class AgentChatStore {
             }
         }
         if program == .droid {
+            blocked.readsRequestsWithoutStatus = { [weak self] in self?.isDroidWithoutStatus == true }
             blocked.droidCallStillOpen = { [weak self] request, session in
                 guard let self, followed?.sessionID == session, case .following(let file) = conversation.phase,
                       let offset = conversation.transcript.entries.first(where: { $0.id == request.entryID })?.sourceOffset,
@@ -2305,6 +2313,11 @@ package final class AgentChatStore {
         let checksProcess = source.sessionEvidence != nil
         let bindingReturned = !checksProcess && isAwaitingSession && staleSession == nil && reported != .noSession
         let previous = ChatAgentActivity(agent.status)
+        if program == .droid, next.terminalTitle != agent.terminalTitle,
+            next.terminalTitle?.hasPrefix("⛬") == true, source.isOnNativeWindows()
+        {
+            sessionEvidenceMayHaveChanged()
+        }
         agent = next
         lastAgentSnapshotAt = now()
         if statusChanged || sessionChanged || identityChanged {
@@ -3098,7 +3111,7 @@ package final class AgentChatStore {
     }
 
     private func pace(active: Duration) -> Duration {
-        if [.working, .blocked].contains(agent.status) { return active }
+        if [.working, .blocked].contains(agent.status) || isWorkingWithoutStatus { return active }
         if let lastActivity, now().timeIntervalSince(lastActivity) < timing.activeLinger {
             return active
         }
@@ -3415,7 +3428,7 @@ package final class AgentChatStore {
     /// bring the check that reads them.
     private func scheduleUnannouncedEvidenceCheck(after reason: ChatUnavailableReason) {
         let arrivesUnannounced = switch reason {
-        case .cannotTellSessionOnRex, .droidSessionUnconfirmed: true
+        case .cannotTellSessionOnRex, .droidSessionUnconfirmed, .cannotTellSessionOnWindows(.droid): true
         default: false
         }
         guard arrivesUnannounced, unannouncedEvidenceChecksTaken < timing.unannouncedEvidenceChecks.count

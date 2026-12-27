@@ -162,6 +162,7 @@ package final class BlockedCardStore {
     @ObservationIgnored package var captureSessionCheck: (@MainActor () -> RexSessionCheck?)?
     @ObservationIgnored package var agyConversation: (@MainActor () -> String?)?
     @ObservationIgnored package var isAwaitingRexSessionCheck: (@MainActor () -> Bool)?
+    @ObservationIgnored package var readsRequestsWithoutStatus: (@MainActor () -> Bool)?
     /// Rex's live, fully read record.
     @ObservationIgnored package var readRexRequests: (@MainActor () async -> [ChatPendingRequest]?)?
     @ObservationIgnored package var readRexRecordEnd: (@MainActor () async -> UInt64?)?
@@ -519,6 +520,7 @@ package final class BlockedCardStore {
     private var readsScreen: Bool {
         if openPiQuestion != nil { return true }
         let canReadPending = activity != .unknown || (program == .devin && !io.holdsDialogsWhileUnknown)
+            || readsRequestsWithoutStatus?() == true
         return (program.pinsComposerToSession && !pendingRequests.isEmpty && canReadPending) || activity == .blocked || readsIdleQuestion || readsWorkingQuestion || readsIdleGatedCall || readsIdleTrust || readsUnknownTrust
             || readsWorkingTrust || readsIdleOnce
     }

@@ -2363,7 +2363,7 @@ struct AgentChatSurfaceView: View {
     private var composerStatus: AgentStatus {
         if program == .devin, [.unknown, .idle, .done].contains(agent.agent.status),
            console.tmuxProjection(on: agent.hostID) != nil, chat?.hasActivePinnedTurn == true { return .working }
-        return agent.agent.status
+        return chat?.isWorkingWithoutStatus == true ? .working : agent.agent.status
     }
 
     private var composerChrome: some View {
@@ -3598,13 +3598,15 @@ struct AgentChatSurfaceView: View {
         }
     }
 
-    /// What a Stop guard reads: the screen, then herdr's status.
+    /// What a Stop guard reads: the screen, then the Agent's status.
     private var stopContext: @MainActor () async throws -> ChatStopContext {
         let readScreen = readAgentScreen
         let activity = agentActivity
+        let chat = chat
         return {
             let screen = try await readScreen()
-            return ChatStopContext(screen: screen, activity: activity())
+            return ChatStopContext(
+                screen: screen, activity: chat?.isWorkingWithoutStatus == true ? .working : activity())
         }
     }
 
@@ -4438,6 +4440,9 @@ private struct ComposerFollowWatch: ViewModifier {
         content.onChange(of: chat?.followGeneration, initial: true) { _, generation in
             guard let generation else { return }
             composer.conversationDidChange(to: generation)
+        }
+        .onChange(of: chat?.isWorkingWithoutStatus == true) { _, isWorking in
+            composer.agentStatusDidChange(isWorking ? .working : chat?.agent.status ?? .unknown)
         }
     }
 }
