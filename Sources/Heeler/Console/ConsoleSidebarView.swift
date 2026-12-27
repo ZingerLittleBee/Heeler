@@ -692,10 +692,6 @@ extension ConsoleView {
                 sidebarLists(showing: tab)
                     .environment(\.isSidebarColumn, presentation.usesRegularColumns)
                     .navigationTitle(tab.title)
-                    .navigationSplitViewColumnWidth(
-                        min: presentation.sidebarWidth.minimum,
-                        ideal: presentation.sidebarWidth.ideal,
-                        max: presentation.sidebarWidth.maximum)
                     .navigationBarTitleDisplayMode(usesSidebarNavigation ? .inline : .automatic)
                     .toolbar { toolbar(for: tab) }
                     .overlay {
@@ -712,6 +708,10 @@ extension ConsoleView {
                     .toolbar(removing: usesSidebarNavigation ? .sidebarToggle : nil)
                     .modifier(SplitColumnTheme(
                         colors: presentation.usesRegularColumns ? themeColors : nil, fill: \.raised))
+                    .navigationSplitViewColumnWidth(
+                        min: presentation.sidebarWidth.minimum,
+                        ideal: presentation.sidebarWidth.ideal,
+                        max: presentation.sidebarWidth.maximum)
             } detail: {
                 if tab == currentTab {
                     NavigationStack {
