@@ -56,7 +56,7 @@ final class ConsoleRailExpansion {
 @MainActor
 @Observable
 final class ConsoleRailJoint {
-    static let cornerHeight: CGFloat = 24
+    nonisolated static let cornerHeight: CGFloat = 24
 
     private(set) var tabY: CGFloat = 0
     private(set) var offset: CGFloat = 0
@@ -96,7 +96,13 @@ struct ConsoleRailWindow: Shape {
     }
 
     func path(in rect: CGRect) -> Path {
-        Path(CGRect(x: rect.minX - 1000, y: rect.minY - 1000, width: width + 1000, height: rect.height + 2000))
+        var path = Path(
+            CGRect(x: rect.minX - 1000, y: rect.minY - 1000, width: width + 1000, height: rect.height + 2000))
+        path.addRect(
+            CGRect(
+                x: rect.minX + width, y: rect.minY, width: ConsoleRailJoint.cornerHeight,
+                height: ConsoleRailJoint.cornerHeight))
+        return path
     }
 }
 
