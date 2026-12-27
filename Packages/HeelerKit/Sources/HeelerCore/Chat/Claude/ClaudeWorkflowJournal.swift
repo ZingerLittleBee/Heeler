@@ -14,8 +14,6 @@ package struct ClaudeWorkflowJournal: Sendable, Equatable {
 
     package private(set) var agents: [ChatWorkflowProgress.Agent] = []
     private var positions: [String: Int] = [:]
-    /// Lines that held no event this fold reads.
-    package private(set) var unreadableLines = 0
 
     package mutating func apply(_ lines: [ChatLine]) {
         for line in lines {
@@ -26,10 +24,7 @@ package struct ClaudeWorkflowJournal: Sendable, Equatable {
     private mutating func apply(_ line: ChatLine) {
         guard let data = line.isTruncated ? CodexJSONPrefix.repaired(line.data) : line.data,
             let event = try? JSONDecoder().decode(Event.self, from: data), let type = event.type
-        else {
-            unreadableLines += 1
-            return
-        }
+        else { return }
         let state: ChatWorkflowProgress.Agent.State
         switch type {
         case "started": state = .running
@@ -39,10 +34,7 @@ package struct ClaudeWorkflowJournal: Sendable, Equatable {
             // `launched`, and events this fold does not know.
             return
         }
-        guard let key = event.key, !key.isEmpty else {
-            unreadableLines += 1
-            return
-        }
+        guard let key = event.key, !key.isEmpty else { return }
         guard let position = positions[key] else {
             positions[key] = agents.count
             agents.append(ChatWorkflowProgress.Agent(id: key, label: event.label, phase: event.phase, state: state))

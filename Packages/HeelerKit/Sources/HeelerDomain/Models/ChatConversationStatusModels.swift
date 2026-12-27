@@ -184,17 +184,14 @@ extension ChatUnavailableReason {
         }
     }
 
-    package func guideURL(
-        launchNotice: ChatLaunchNotice?,
-        localization: String = Bundle.main.preferredLocalizations.first ?? "en"
-    ) -> URL? {
-        if let notice = self.launchNotice(launchNotice) { return notice.guideURL(localization: localization) }
+    package func guideURL(launchNotice: ChatLaunchNotice?) -> URL? {
+        if let notice = self.launchNotice(launchNotice) { return notice.guideURL() }
         switch self {
         case .codexSharedDaemon, .codexReportedElsewhere:
-            return ChatTroubleshootingGuide.url(for: .codexSharedServer, localization: localization)
+            return ChatTroubleshootingGuide.url(for: .codexSharedServer)
         case .cannotTellSession, .multipleSessions, .cannotTellSessionOnWindows, .cannotReadProcessesOnWindows,
             .extensionNotLoaded, .cannotTellSessionOnRex:
-            return ChatTroubleshootingGuide.url(for: .cannotTellConversation, localization: localization)
+            return ChatTroubleshootingGuide.url(for: .cannotTellConversation)
         default:
             return nil
         }
@@ -324,6 +321,8 @@ extension ChatSessionStoreProblem {
         switch self {
         case .noStore(let path):
             String(localized: "Heeler couldn't find OpenCode's database at \(path). Chat reads OpenCode's default database.")
+        case .noDeclaredStore(let path):
+            String(localized: "Heeler couldn't find OpenCode's database at \(path), where this Agent says it keeps it.")
         case .sessionMissing(let otherStores) where otherStores.isEmpty:
             String(localized: "OpenCode's database has no conversation with this id. If this OpenCode uses another database, such as one set with OPENCODE_DB, Chat can't read it.")
         case .sessionMissing(let otherStores):
@@ -563,11 +562,8 @@ package enum ChatTroubleshootingGuide {
         case cannotTellConversation
     }
 
-    package static func url(
-        for section: Section,
-        localization: String = Bundle.main.preferredLocalizations.first ?? "en"
-    ) -> URL? {
-        let isChinese = localization == "zh-Hans"
+    package static func url(for section: Section) -> URL? {
+        let isChinese = Bundle.main.preferredLocalizations.first == "zh-Hans"
         var url = URLComponents()
         url.scheme = "https"
         url.host = "docs.heelerapp.com"

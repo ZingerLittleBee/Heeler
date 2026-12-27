@@ -109,22 +109,12 @@ package enum VolcengineFrame {
 package struct VolcengineResult: Equatable, Sendable {
     package struct Utterance: Decodable, Equatable, Sendable {
         package let text: String
-        package let definite: Bool
+        /// A sentence still being heard may leave `definite` out.
+        package let definite: Bool?
 
         package init(text: String, definite: Bool) {
             self.text = text
             self.definite = definite
-        }
-
-        /// A sentence still being heard may leave `definite` out.
-        package init(from decoder: any Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            text = try container.decode(String.self, forKey: .text)
-            definite = try container.decodeIfPresent(Bool.self, forKey: .definite) ?? false
-        }
-
-        private enum CodingKeys: String, CodingKey {
-            case text, definite
         }
     }
 
@@ -146,7 +136,7 @@ package struct VolcengineResult: Equatable, Sendable {
 
     /// Leading settled sentences, then the rest, still being revised.
     package var heard: VoiceHeard {
-        let settled = utterances.prefix { $0.definite }
+        let settled = utterances.prefix { $0.definite == true }
         return VoiceHeard(
             settled: settled.map(\.text).joined(),
             revising: utterances.dropFirst(settled.count).map(\.text).joined())

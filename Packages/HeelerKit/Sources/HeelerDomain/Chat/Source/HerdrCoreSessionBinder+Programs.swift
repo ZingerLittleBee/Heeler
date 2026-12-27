@@ -43,7 +43,7 @@ extension HerdrCoreSessionBinder {
     }
 
     func readCodexRolloutRoots(_ rollouts: [CodexRolloutSegment]) async throws -> [CodexRolloutHead]? {
-        let cache = activeProcessIdentityCache
+        let cache = ProcessIdentityCache.current
         var roots: [CodexRolloutHead] = []
         var uncached: [CodexRolloutSegment] = []
         for rollout in rollouts {
@@ -52,12 +52,6 @@ extension HerdrCoreSessionBinder {
             } else {
                 uncached.append(rollout)
             }
-        }
-        if uncached.count == 1, let single = uncached.first {
-            guard let head = try await CodexRolloutHead.read(single, files: files) else { return nil }
-            cache?.storeCodexRolloutHead(head, forPath: single.path)
-            if head.isRoot { roots.append(head) }
-            return roots
         }
         if !uncached.isEmpty {
             let files = files
@@ -456,14 +450,6 @@ extension HerdrCoreSessionBinder {
     package struct AntigravityLock: Hashable {
         package let session: String
         package let root: String
-
-        package init(
-            session: String,
-            root: String
-        ) {
-            self.session = session
-            self.root = root
-        }
     }
 
     /// agy holds `<data root>/presence/<conversation id>.lock` under an exclusive

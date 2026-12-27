@@ -616,11 +616,13 @@ package struct RemoteFileRange: Sendable, Equatable {
     package let path: String
     package let offset: UInt64
     package let maxBytes: Int
+    package let skipFileSize: Bool
 
-    package init(path: String, offset: UInt64, maxBytes: Int) {
+    package init(path: String, offset: UInt64, maxBytes: Int, skipFileSize: Bool = false) {
         self.path = path
         self.offset = offset
         self.maxBytes = maxBytes
+        self.skipFileSize = skipFileSize
     }
 }
 
@@ -794,41 +796,6 @@ package enum RemoteHostPath {
         return String(path[..<end])
     }
 
-    /// A folder label that recognizes the Host's separators rather than the
-    /// local device's POSIX path conventions. Roots keep their useful name.
-    package static func middleTruncated(_ path: String, limit: Int = 26) -> String {
-        guard path.count > limit else { return path }
-        let separator: Character = windowsRoot(of: path)?.separator ?? "/"
-        var components = path.split(separator: separator, omittingEmptySubsequences: false).map(String.init)
-        guard components.count > 2, let last = components.popLast() else {
-            return "…" + path.suffix(max(limit - 1, 1))
-        }
-        let ellipsis = "\(separator)…\(separator)"
-        var head = [components.removeFirst()]
-        if head == [""], !components.isEmpty { head.append(components.removeFirst()) }
-        var tail = [last]
-        func joined(_ head: [String], _ tail: [String]) -> String {
-            head.joined(separator: String(separator)) + ellipsis + tail.joined(separator: String(separator))
-        }
-        guard joined(head, tail).count <= limit else {
-            let lastOnly = "…\(separator)" + last
-            return lastOnly.count <= limit ? lastOnly : "…" + path.suffix(max(limit - 1, 1))
-        }
-        while !components.isEmpty {
-            let withTail = joined(head, [components.last ?? ""] + tail)
-            let withHead = joined(head + [components.first ?? ""], tail)
-            if tail.count <= head.count || withHead.count > limit, withTail.count <= limit {
-                tail.insert(components.removeLast(), at: 0)
-            } else if withHead.count <= limit {
-                head.append(components.removeFirst())
-            } else {
-                break
-            }
-        }
-        if components.isEmpty { return path }
-        return joined(head, tail)
-    }
-
     package static func abbreviatingHome(_ path: String, home: String?) -> String {
         guard var home, !home.isEmpty else { return path }
         while home.count > 1, let last = home.last, last == "/" || last == "\\" { home.removeLast() }
@@ -840,6 +807,8 @@ package enum RemoteHostPath {
         return "~" + path.dropFirst(home.count)
     }
 
+    /// A folder label that recognizes the Host's separators rather than the
+    /// local device's POSIX path conventions. Roots keep their useful name.
     package static func lastComponent(of path: String) -> String {
         let root = windowsRoot(of: path)
         let rootEnd = root?.end ?? (path.hasPrefix("/") ? path.index(after: path.startIndex) : path.startIndex)
@@ -966,6 +935,12 @@ package struct Agent: Sendable, Equatable {
     /// otherwise the detected kind.
     package var displayName: String { name ?? kind }
 
+    package var openCodeDeclaration: OpenCodeDeclaration? {
+        OpenCodeDeclaration(agent: tokens[OpenCodeDeclaration.agentToken], tokens: tokens)
+    }
+
+    package var reportedKind: String { openCodeDeclaration?.agent ?? kind }
+
     package init(
         terminalID: String, kind: String, title: String, status: AgentStatus,
         workspaceID: String, tabID: String, paneID: String, cwd: String, revision: Int,
@@ -1001,9 +976,12 @@ package struct Agent: Sendable, Equatable {
     /// fields degrade instead of failing: herdr's API has no stability
     /// guarantee, and a missing title must not drop the Agent from the list.
     package init(_ info: AgentInfo) {
+        let tokens = info.tokens ?? [:]
+        let declaration = OpenCodeDeclaration(agent: info.agent, tokens: tokens)
+        let ownName = declaration.flatMap { $0.hasOwnName ? $0.agent : nil }
         self.init(
             terminalID: info.terminalID,
-            kind: info.agent ?? "unknown",
+            kind: declaration == nil ? info.agent ?? "unknown" : ChatProgram.opencode.rawValue,
             title: Self.shownTitle(stripped: info.terminalTitleStripped, raw: info.terminalTitle),
             status: info.agentStatus,
             workspaceID: info.workspaceID,
@@ -1011,12 +989,12 @@ package struct Agent: Sendable, Equatable {
             paneID: info.paneID,
             cwd: info.cwd ?? "",
             revision: info.revision,
-            name: Self.nonEmpty(info.displayAgent) ?? Self.nonEmpty(info.name),
+            name: Self.nonEmpty(info.displayAgent) ?? Self.nonEmpty(info.name) ?? ownName,
             terminalTitle: info.terminalTitle,
             terminalTitleStripped: info.terminalTitleStripped,
             paneTitle: info.title,
-            agentSession: info.agentSession,
-            tokens: info.tokens ?? [:],
+            agentSession: info.agentSession ?? declaration?.agentSession,
+            tokens: declaration == nil ? OpenCodeDeclaration.removed(from: tokens) : tokens,
             stateLabels: info.stateLabels ?? [:],
             stateChangeSeq: info.stateChangeSeq,
             foregroundCwd: info.foregroundCwd

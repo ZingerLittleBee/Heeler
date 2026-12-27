@@ -10,10 +10,6 @@ struct ChatTimelineActions {
     var loadOlder: @MainActor () -> Void = {}
     /// Whether `loadOlder` can start a Host read right now.
     var canLoadOlder: @MainActor () -> Bool = { true }
-    /// Haptic feedback when holding Jump to Top triggers loading earlier history.
-    var topJumpLoadFeedback: @MainActor () -> Void = {
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-    }
     /// The list asks for earlier history by itself while its rows do not
     /// fill the screen.
     var loadOlderAutomatically: @MainActor () -> Void = {}
@@ -26,6 +22,7 @@ struct ChatTimelineActions {
     /// Shown in an expanded tool row whose output was never read.
     var missingOutputText: String = String(localized: "Output is available when connected.")
     var loadImage: ChatImagePreviewController.Loader = { _ in throw ChatImagePreviewError.unavailable }
+    var findImage: ChatImageFinder?
     /// Files preview, also used for staged videos on Hosts without Files browsing.
     var previewFile: (@MainActor (String, String?) -> Void)?
     var offersFiles = false
@@ -40,6 +37,7 @@ struct ChatTimelineActions {
     /// An earlier user message lies above the reading viewport.
     var previousMessageAvailabilityChanged: @MainActor (Bool) -> Void = { _ in }
     var pinnedPromptChanged: @MainActor (ChatRow?) -> Void = { _ in }
+    var openSwarm: @MainActor (ChatSwarmPanelState.Target) -> Void = { _ in }
 }
 
 /// Hands a row's interactions back to the controller that owns the list.
@@ -65,6 +63,7 @@ struct ChatRowActions {
     var previewFile: (@MainActor (String, String?) -> Void)?
     /// Opens a link to the Host's loopback interface; false when it is not one.
     var openHostLink: @MainActor (URL) -> Bool = { _ in false }
+    var openSwarm: @MainActor (ChatSwarmPanelState.Target) -> Void = { _ in }
 }
 
 /// A pull past the timeline's top, as the Load Earlier row shows it.
@@ -301,14 +300,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         let revision: Int
     }
 
-    /// How many times a row was built into a cell, for tests.
-    private(set) var cellBuilds = 0
-    /// Whether the list follows its end, for tests.
-    var isFollowing: Bool { latch.isFollowing }
-    /// What the Load Earlier row shows of a pull, for tests.
-    var olderPullPhase: ChatOlderPull.Phase { olderPull.phase }
     var timeline: ChatCollectionView { collectionView }
-    var geometry: ChatTimelineGeometry { layout.geometry }
     var canCollapseTrajectory: Bool { collapseTarget != nil }
     private var canLoadOlderHistory: Bool {
         guard actions.canLoadOlder() else { return false }
@@ -382,6 +374,10 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
 
     /// The rows' breathing room inside the list's edges.
     private static let contentInsets = UIEdgeInsets(top: 8, left: 0, bottom: 12, right: 0)
+    private static let liveTurnSlideDuration: CFTimeInterval = 0.3
+    private static let liveTurnSlideLimit: CGFloat = 200
+    private static let liveTurnSlideKey = "chat.live-turn-slide"
+    private var liveTurnSlide: CABasicAnimation?
 
     override func loadView() {
         collectionView.backgroundColor = .clear
@@ -434,7 +430,6 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
             [weak self] cell, _, id in
             guard let self, let row = rowsByID[id] else { return }
             PerfTrace.count("chat.cell.configure")
-            cellBuilds += 1
             cell.rowID = id
             let isExpanded = expanded.contains(id)
             let files = expandedFiles[id] ?? []
@@ -510,7 +505,8 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
                 self?.previewImage(path, title: title, thumbnail: thumbnail)
             },
             previewFile: actions.offersFiles ? actions.previewFile : nil,
-            openHostLink: { [weak self] link in self?.actions.openHostLink(link) ?? false })
+            openHostLink: { [weak self] link in self?.actions.openHostLink(link) ?? false },
+            openSwarm: { [weak self] target in self?.actions.openSwarm(target) })
     }
 
     private func previewImage(_ path: String, title: String? = nil, thumbnail: UIImage?) {
@@ -518,9 +514,19 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
             actions.previewFile?(path, title)
             return
         }
-        ChatImagePreviewController(
-            path: path, displayTitle: title, placeholder: thumbnail, loadImage: actions.loadImage)
-            .present(from: self)
+        guard ChatImageCandidates.searches(path), let find = actions.findImage else {
+            ChatImagePreviewController(
+                path: path, displayTitle: title, placeholder: thumbnail, loadImage: actions.loadImage)
+                .present(from: self)
+            return
+        }
+        let sheet = UIHostingController(
+            rootView: ChatImageOpenSheet(
+                written: path, title: title, find: find, loadImage: actions.loadImage,
+                thumbnails: actions.thumbnails))
+        sheet.modalPresentationStyle = .pageSheet
+        sheet.sheetPresentationController?.detents = [.large()]
+        present(sheet, animated: true)
     }
 
     // MARK: Updates
@@ -587,6 +593,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
             pendingTopJumpLoad = nil
             topJumpHoldSawFailure = false
             activeMessageJumpTarget = nil
+            liveTurnSlide = nil
             latch.reset()
             noteFollowing()
             if let model = timelineModel,
@@ -648,7 +655,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         openHeaders = openHeaders.filter { header in
             switch header {
             case .turn(let id), .group(let id), .liveGroup(let id): allRows[.entry(id)] != nil
-            case .liveTurn, .entry, .pending, .olderHistory: false
+            case .liveTurn, .entry, .pending, .olderHistory, .swarm: false
             }
         }
         let previousShownIDs = dataSource.snapshot().itemIdentifiers
@@ -656,6 +663,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
             anchor: anchor,
             oldRows: oldRows,
             previousOpenLiveGroups: previousOpenLiveGroups)
+        let slideOrigins = liveTurnSlideOrigins(for: anchor, shown: previousShownIDs)
         let changed = PerfTrace.span("chat.apply.changed") { changedRows(since: oldRows, in: snapshot) }
         PerfTrace.count("chat.apply.changed-rows", changed.count)
         // The layout still holds the shown rows' last heights.
@@ -727,6 +735,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
                     }
                 }
             }
+            slideInLiveTurn(from: slideOrigins)
         }
         redrawResizedRows(changed, heightsBefore: heightsBefore)
         if var pending = pendingTopJumpLoad {
@@ -782,6 +791,51 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
             return false
         }
         return true
+    }
+
+    private func liveTurnSlideOrigins(for anchor: ScrollAnchor, shown: [ChatRowID]) -> [(id: ChatRowID, y: CGFloat)] {
+        guard case .end = anchor, rowsByID[.liveTurn] != nil, layout.index(of: .liveTurn) == nil, !isJumpAnimating,
+            collectionView.window != nil, !UIAccessibility.isReduceMotionEnabled,
+            !collectionView.isTracking, !collectionView.isDecelerating
+        else { return [] }
+        let offset = collectionView.contentOffset.y
+        return shown.suffix(3).reversed().compactMap { id in
+            layout.index(of: id).map { (id, layout.geometry.minY(at: $0) - offset) }
+        }
+    }
+
+    private func slideInLiveTurn(from origins: [(id: ChatRowID, y: CGFloat)]) {
+        guard let path = dataSource?.indexPath(for: .liveTurn),
+            let origin = origins.first(where: { layout.index(of: $0.id) != nil }),
+            let index = layout.index(of: origin.id)
+        else { return }
+        let shift = origin.y - (layout.geometry.minY(at: index) - collectionView.contentOffset.y)
+        guard shift > 0.5, shift <= Self.liveTurnSlideLimit else { return }
+        let slide = CABasicAnimation(keyPath: "position.y")
+        slide.isAdditive = true
+        slide.fromValue = shift
+        slide.toValue = 0
+        slide.duration = Self.liveTurnSlideDuration
+        slide.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        liveTurnSlide = slide
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self] in
+            guard let self, liveTurnSlide === slide else { return }
+            liveTurnSlide = nil
+        }
+        for cell in collectionView.visibleCells {
+            cell.layer.add(slide, forKey: Self.liveTurnSlideKey)
+        }
+        if let header = collectionView.cellForItem(at: path) {
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0
+            fade.toValue = 1
+            fade.duration = slide.duration
+            fade.timingFunction = slide.timingFunction
+            header.layer.add(fade, forKey: nil)
+        }
+        CATransaction.commit()
+        slide.beginTime = collectionView.layer.convertTime(CACurrentMediaTime(), from: nil)
     }
 
     private func rowHeights(_ ids: [ChatRowID]) -> [ChatRowID: CGFloat] {
@@ -1058,6 +1112,13 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         loadViewIfNeeded()
         guard layout.trailingReserve != width else { return }
         layout.trailingReserve = width
+        collectionView.setNeedsLayout()
+    }
+
+    func setRestsAtTop(_ restsAtTop: Bool) {
+        loadViewIfNeeded()
+        guard layout.restsAtTop != restsAtTop else { return }
+        layout.restsAtTop = restsAtTop
         collectionView.setNeedsLayout()
     }
 
@@ -1595,7 +1656,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         pendingTopJumpLoad = PendingTopJumpLoad(firstContentRowBefore: firstBuilt)
         olderPull.phase = .requested
         olderRequestHasShown = false
-        actions.topJumpLoadFeedback()
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         actions.loadOlder()
     }
 
@@ -1846,11 +1907,6 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         }
     }
 
-    /// Whether a changed file's diff is open, for tests.
-    func isFileExpanded(_ id: ChatRowID, path: String) -> Bool {
-        expandedFiles[id]?.contains(path) == true
-    }
-
     /// Applies a change to what a row shows open, reads what it now needs,
     /// and lays the row out again in place.
     private func disclose(_ id: ChatRowID, expanding: Bool, _ change: () -> Void) {
@@ -1870,11 +1926,6 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
             restore(anchor)
         }
         finishDisclosure(expanding: expanding)
-    }
-
-    /// Whether a turn or group header is open, for tests.
-    func isOpen(_ id: ChatRowID) -> Bool {
-        openHeaders.contains(id)
     }
 
     /// Opens or closes a turn or group header. The rows it holds come and
@@ -2240,6 +2291,16 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
     }
 
     // MARK: Cells
+
+    func collectionView(
+        _ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath
+    ) {
+        guard let liveTurnSlide else { return }
+        let running = collectionView.visibleCells.lazy
+            .compactMap { $0.layer.animation(forKey: Self.liveTurnSlideKey) }
+            .first { $0.beginTime > 0 }
+        cell.layer.add(running ?? liveTurnSlide, forKey: Self.liveTurnSlideKey)
+    }
 
     /// UIKit keeps the cell of a row the list dropped, hidden, for reuse,
     /// with the row still in it, and the automation tree UI tests read

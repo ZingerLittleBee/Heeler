@@ -24,14 +24,6 @@ package struct LinuxHostFixture: Sendable {
         package let username: String
         /// The account's login shell, named for the test's own labels.
         package let loginShell: String
-
-        package init(
-            username: String,
-            loginShell: String
-        ) {
-            self.username = username
-            self.loginShell = loginShell
-        }
     }
 
     package let host: String
@@ -69,17 +61,5 @@ package struct LinuxHostFixture: Sendable {
         package let port: UInt16
         package let accounts: [Account]
         package let deviceKeySeed: String
-    }
-
-    package init(
-        host: String,
-        port: UInt16,
-        accounts: [Account],
-        deviceKey: Curve25519.Signing.PrivateKey
-    ) {
-        self.host = host
-        self.port = port
-        self.accounts = accounts
-        self.deviceKey = deviceKey
     }
 }

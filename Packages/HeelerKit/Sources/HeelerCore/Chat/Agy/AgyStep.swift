@@ -53,29 +53,27 @@ package struct AgyStep: Sendable {
     package struct Media: Sendable {
         package let mimeType: String?
         package let uri: String?
-
-        package init(mimeType: String?, uri: String?) {
-            self.mimeType = mimeType
-            self.uri = uri
-        }
     }
 
     package struct SystemMessage: Equatable, Sendable {
         package let timestamp: Date?
         package let sender: String?
         package let text: String
-
-        package init(timestamp: Date?, sender: String?, text: String) {
-            self.timestamp = timestamp
-            self.sender = sender
-            self.text = text
-        }
     }
 
     package let offset: UInt64
     package let length: Int
     package let isTruncated: Bool
-    package let isShortened: Bool
+    package let shortenedKeys: Set<String>?
+    package var isShortened: Bool { shortenedKeys != nil }
+    package var isContentShortened: Bool {
+        guard let shortenedKeys else { return false }
+        return shortenedKeys.contains("content") || shortenedKeys.contains(HostTranscriptSkim.unknownKey)
+    }
+    package var isThinkingShortened: Bool {
+        guard let shortenedKeys else { return false }
+        return shortenedKeys.contains("thinking") || shortenedKeys.contains(HostTranscriptSkim.unknownKey)
+    }
     package let stepIndex: Int?
     package let kind: Kind
     package let status: Status
@@ -152,11 +150,11 @@ package struct AgyStep: Sendable {
             }
         }
         return AgyStep(
-            offset: line.offset, length: line.length, isTruncated: line.isTruncated,
+            offset: line.offset, length: line.length, isTruncated: line.isTruncated, shortenedKeys: line.shortenedKeys,
             stepIndex: integer(value["step_index"]), kind: kind(type), status: status(value["status"]?.stringValue),
             createdAt: value["created_at"]?.stringValue.flatMap(date), model: value["model"]?.stringValue,
             content: value["content"]?.stringValue, thinking: value["thinking"]?.stringValue, calls: calls,
-            error: value["error"]?.stringValue, media: media, isShortened: line.shortenedKeys != nil)
+            error: value["error"]?.stringValue, media: media)
     }
 
     private static func kind(_ type: String) -> Kind {
@@ -201,7 +199,7 @@ package struct AgyStep: Sendable {
         guard let content else { return nil }
         guard let open = content.range(of: "<USER_REQUEST>") else {
             let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
-            return text.isEmpty ? nil : (text, !isTruncated)
+            return text.isEmpty ? nil : (text, !isTruncated && !isContentShortened)
         }
         let body = content[open.upperBound...]
         guard let close = body.range(of: "</USER_REQUEST>") else {
@@ -298,22 +296,5 @@ package struct AgyStep: Sendable {
         guard let start = header.range(of: key) else { return nil }
         let token = header[start.upperBound...].prefix { !$0.isWhitespace }
         return token.isEmpty ? nil : String(token)
-    }
-
-    package init(offset: UInt64, length: Int, isTruncated: Bool, stepIndex: Int?, kind: Kind, status: Status, createdAt: Date?, model: String?, content: String?, thinking: String?, calls: [Call], error: String?, media: [Media], isShortened: Bool = false) {
-        self.offset = offset
-        self.length = length
-        self.isTruncated = isTruncated
-        self.isShortened = isShortened
-        self.stepIndex = stepIndex
-        self.kind = kind
-        self.status = status
-        self.createdAt = createdAt
-        self.model = model
-        self.content = content
-        self.thinking = thinking
-        self.calls = calls
-        self.error = error
-        self.media = media
     }
 }

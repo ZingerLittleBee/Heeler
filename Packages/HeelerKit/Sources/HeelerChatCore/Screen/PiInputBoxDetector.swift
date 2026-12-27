@@ -7,7 +7,10 @@ import HeelerCore
 /// guessing Enter's role.
 package enum PiInputBoxDetector {
     package static func detect(_ screen: ANSIScreen, program: ChatProgram) -> InputBoxState {
-        if program == .omp, let band = ompBand(screen) { return band }
+        if program == .omp {
+            if let band = ompBand(screen) { return band }
+            if isOMPBtwHistoryOverlay(screen) { return .overlay("BTW history") }
+        }
         let rows = screen.rows
         // Prefer the last editor on screen; rules in a tool's output above
         // it must never be mistaken for the input box.
@@ -19,7 +22,7 @@ package enum PiInputBoxDetector {
             var top = bottom - 1
             while top >= 0, bottom - top <= 12 {
                 let start = rows[top].trimmedText
-                if (isRule && (rule(start) || (program == .pi && piWorkingRule(start))))
+                if (isRule && (rule(start) || (program == .pi && piWorkingRule(rows[top], above: rows[bottom]))))
                     || (isBox && start.hasPrefix("╭") && start.hasSuffix("╮"))
                 {
                     break
@@ -35,15 +38,19 @@ package enum PiInputBoxDetector {
             }
             guard hasCursor else { continue }
             if program == .pi {
-                guard let stats = rows.indices.dropFirst(bottom + 1).first(where: { piStats(rows[$0].trimmedText) })
-                else {
-                    return .unknown(String(localized: "Pi's footer is not recognized. Continue in the Agent terminal."))
+                let widgets = rows.indices.dropFirst(bottom + 1).filter { piWidgetRow(rows[$0]) }
+                let below = rows.indices.dropFirst(bottom + 1).filter { widgets.count != 1 || $0 != widgets[0] }
+                if let selected = below.first(where: { piSelectedRow(rows[$0].trimmedText) }) {
+                    return .overlay(rows[selected].trimmedText)
                 }
-                let firstBelow = rows[bottom + 1].trimmedText
-                if stats > bottom + 2
-                    || (stats == bottom + 2 && (firstBelow.hasPrefix("→ ") || firstBelow.hasPrefix("❯ ")))
-                {
-                    return .overlay(firstBelow)
+                if let stats = below.firstIndex(where: { piStats(rows[$0].trimmedText) }) {
+                    if stats > 1 { return .overlay(rows[below[0]].trimmedText) }
+                } else if top > 0, piStatusRow(rows[top - 1]) {
+                    if let extra = below.first(where: { !rows[$0].isBlank }) {
+                        return .overlay(rows[extra].trimmedText)
+                    }
+                } else {
+                    return .unknown(String(localized: "Pi's footer is not recognized. Continue in the Agent terminal."))
                 }
             } else {
                 // Every nonblank row below OMP's editors is footer chrome.
@@ -58,8 +65,8 @@ package enum PiInputBoxDetector {
                 }
             }
             var text: [String] = []
-            for row in input {
-                var value = row.text
+            for (offset, row) in input.enumerated() {
+                var value = program == .pi && offset == 0 ? piWithoutPromptMarker(row).text : row.text
                 if isBox {
                     let trimmed = value.trimmingCharacters(in: .whitespaces)
                     guard trimmed.hasPrefix("│") || trimmed.hasPrefix("╰") else {
@@ -105,7 +112,7 @@ package enum PiInputBoxDetector {
         let header = band.trimmedText
         guard ompIdleBand(header) || ompSpinnerBand(header) else { return nil }
         if prompt > 1, rows[prompt - 2].trimmedText.hasSuffix("╯"),
-            !ChatSideQuestionCard.isOMPCard(endingAt: prompt - 2, in: rows)
+            OmpSideQuestionCard.card(endingAt: prompt - 2, in: rows.map(\.trimmedText)) == nil
         {
             return .overlay(rows[prompt - 2].trimmedText)
         }
@@ -139,6 +146,13 @@ package enum PiInputBoxDetector {
     package static func isOMPStatusBand(_ row: ScreenRow) -> Bool {
         row.text.contains("─") && row.text.range(of: #"\d{1,3}%"#, options: .regularExpression) != nil
             && row.runs.contains { $0.style.background != nil }
+    }
+
+    private static func isOMPBtwHistoryOverlay(_ screen: ANSIScreen) -> Bool {
+        let nonBlank = screen.rows.map(\.trimmedText).filter { !$0.isEmpty }
+        guard let first = nonBlank.first, let last = nonBlank.last else { return false }
+        return first.hasPrefix("╭─ BTW history") && first.hasSuffix("╮")
+            && last.hasPrefix("╰") && last.hasSuffix("╯")
     }
 
     private static func ompIdleBand(_ header: String) -> Bool {
@@ -184,23 +198,71 @@ package enum PiInputBoxDetector {
 
     private static let ompHintIcons: Set<Character> = ["\u{F0636}", "\u{F0312}", "\u{21E7}", "\u{21E5}"]
 
+    private static func piGauge(_ text: String) -> Bool {
+        text.range(of: #"(?:\d+(?:\.\d+)?%|\?)\s*/\s*\d+(?:\.\d+)?[kKmM]?"#, options: .regularExpression) != nil
+            || text.range(
+                of: #"\d+(?:\.\d+)?[kKmM]?\s*/\s*\d+(?:\.\d+)?[kKmM]?\s*\(\d+(?:\.\d+)?%\)"#,
+                options: .regularExpression) != nil
+            || text.range(of: #"[▱▰░▒▓█]{6,}\s*\d+(?:\.\d+)?%"#, options: .regularExpression) != nil
+    }
+
     private static func piStats(_ text: String) -> Bool {
-        if text.range(of: #"(?:\d+(?:\.\d+)?%|\?)\s*/\s*\d+(?:\.\d+)?[kM]?"#, options: .regularExpression) != nil {
-            return true
-        }
+        if piGauge(text) { return true }
         guard text.hasSuffix("..."), let first = text.first else { return false }
         return first.isNumber || "↑↓RWC$?".contains(first)
+    }
+
+    private static func piStatusRow(_ row: ScreenRow) -> Bool {
+        piStyled(row)
+            && row.trimmedText.range(
+                of: #"\d+(?:\.\d+)?[kKmM]?\s*/\s*\d+(?:\.\d+)?[kKmM]?\s*\(\d+(?:\.\d+)?%\)"#,
+                options: .regularExpression) != nil
+    }
+
+    private static func piStyled(_ row: ScreenRow) -> Bool {
+        row.runs.contains { !$0.text.allSatisfy(ScreenRow.isBlank) && ($0.style.foreground != nil || $0.style.isDim) }
+    }
+
+    private static func piWidgetRow(_ row: ScreenRow) -> Bool {
+        row.trimmedText.hasPrefix("↳ ") && piStyled(row)
+    }
+
+    private static func piSelectedRow(_ text: String) -> Bool {
+        text.hasPrefix("→ ") || text.hasPrefix("❯ ")
+    }
+
+    private static func piWithoutPromptMarker(_ row: ScreenRow) -> ScreenRow {
+        guard let index = row.runs.firstIndex(where: { !$0.text.allSatisfy(ScreenRow.isBlank) }),
+            index + 1 < row.runs.count
+        else { return row }
+        let run = row.runs[index]
+        let next = row.runs[index + 1]
+        let isMarker = (run.text == ">" && run.column == 1) || (run.text == "❯" && run.column <= 1)
+        guard isMarker, run.style.foreground != nil || run.style.isDim, !run.style.isReverse,
+            next.text.first.map(ScreenRow.isBlank) == true, !next.style.isReverse, next.style != run.style
+        else { return row }
+        var runs = row.runs
+        runs.remove(at: index)
+        return ScreenRow(index: row.index, runs: runs)
     }
 
     private static func rule(_ text: String) -> Bool {
         text.count >= 10 && text.allSatisfy { $0 == "─" }
     }
 
-    /// Pi's top rule while a turn runs, `── ⠸ Working ───`: a braille
-    /// spinner and a label set into it, which extensions may reword. Enter
-    /// then steers the turn. A scrolled editor's `↑ N more` rule is not
-    /// one, so a draft too long to show never reads as empty.
-    private static func piWorkingRule(_ text: String) -> Bool {
-        text.range(of: "^──+ [\u{2800}-\u{28FF}] .+ ─+$", options: .regularExpression) != nil
+    private static func piExtent(_ row: ScreenRow) -> ClosedRange<Int>? {
+        guard let first = row.runs.first(where: { !$0.text.allSatisfy(ScreenRow.isBlank) }),
+            let last = row.runs.last(where: { !$0.text.allSatisfy(ScreenRow.isBlank) })
+        else { return nil }
+        let lower = first.column + first.text.prefix(while: ScreenRow.isBlank).count
+        let upper = last.endColumn - last.text.reversed().prefix(while: ScreenRow.isBlank).count
+        return lower...upper
+    }
+
+    private static func piWorkingRule(_ row: ScreenRow, above bottom: ScreenRow) -> Bool {
+        guard row.trimmedText.range(of: "^──+ [^\\s─↑↓←→0-9A-Za-z] .+ ─+$", options: .regularExpression) != nil,
+            let span = piExtent(row), let base = piExtent(bottom)
+        else { return false }
+        return span.lowerBound == base.lowerBound && abs(span.upperBound - base.upperBound) <= 2
     }
 }

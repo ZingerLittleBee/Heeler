@@ -1,7 +1,6 @@
 # Set Up Remote Access Through a VPS
 
-Follow this guide when a Host (macOS or Linux running Herdr TUI, Herdr Core, Tmux, or Rex) is behind NAT and Heeler
-cannot reach it directly. The step-by-step commands below use macOS (with `launchd`); on Linux, use OpenSSH and a `systemd` user/system service in place of Steps 1 and 12.
+Follow this guide when a Host is behind NAT and Heeler cannot reach it directly. The step-by-step commands below use macOS (with `launchd`); on Linux, use OpenSSH and a `systemd` service in place of Steps 1 and 12. For Windows Hosts, see [Windows setup](windows-setup.md).
 
 The resulting connection path is:
 
@@ -9,27 +8,22 @@ The resulting connection path is:
 iPhone -> VPS public SSH port -> VPS 127.0.0.1:2222 -> Mac SSH port 22
 ```
 
-The VPS exposes only its normal SSH service. Port `2222` remains on the VPS
-loopback interface and is never opened in a public firewall.
+The VPS exposes only its normal SSH service. Port `2222` remains on the VPS loopback interface and is never opened in a public firewall.
 
-For design rationale, threat boundaries, key rotation, and a full migration
-runbook, see [VPS Jump Host and Reverse-Tunnel Deployment](vps-jump-host.md).
+For architecture, threat boundaries, key rotation, and the full migration runbook, see [VPS Jump Host and Reverse-Tunnel Deployment](vps-jump-host.md).
 
 ## Before You Start
 
 You need:
 
 - an iPhone or iPad with Heeler installed;
-- a Mac or Linux Host with SSH and your backend (Herdr TUI, Herdr Core, Tmux, or Rex) installed;
-- administrator access to a maintained Debian or Ubuntu VPS;
-- the VPS public IP address;
-- the VPS SSH service port, normally `22`;
-- a recovery path to the VPS, such as the provider console.
+- a Mac or Linux Host with SSH and your backend ready: see [Prepare the Host](add-a-host-manually.md#prepare-the-host);
+- administrator access to a maintained Debian or Ubuntu VPS, plus a recovery path such as the provider console;
+- the VPS public IP address and SSH service port (normally `22`).
 
-Keep the current VPS administrator session open until the restricted accounts
-have passed validation.
+Keep the current VPS administrator session open until the restricted accounts have passed validation.
 
-Choose values for these placeholders:
+Choose values for these placeholders and replace them before running any command:
 
 | Placeholder | Example | Meaning |
 |---|---|---|
@@ -39,23 +33,13 @@ Choose values for these placeholders:
 | `MAC_USER` | `alice` | macOS login account |
 | `TUNNEL_PORT` | `2222` | VPS loopback port for this Mac |
 
-Replace uppercase placeholders before running a command. Do not paste commands
-containing unresolved placeholders.
-
 If several Macs share one VPS, give each Mac a different `TUNNEL_PORT`.
 
 ## Step 1: Enable Remote Login on the Mac
 
 **Run on: macOS**
 
-Open:
-
-```text
-System Settings -> General -> Sharing -> Remote Login
-```
-
-Turn on Remote Login and allow only the Mac account Heeler should use.
-Full Disk Access is not required by this network setup.
+Open **System Settings > General > Sharing > Remote Login**, turn it on, and allow only the Mac account Heeler should use. Full Disk Access is not required.
 
 Confirm the SSH listener:
 
@@ -75,8 +59,7 @@ Do not continue until this succeeds.
 
 **Run on: macOS**
 
-This key keeps the reverse tunnel alive. It must not be reused for administrator
-or interactive login.
+This key keeps the reverse tunnel alive. Never reuse it for administrator or interactive login.
 
 ```bash
 ssh-keygen \
@@ -87,17 +70,6 @@ ssh-keygen \
   -C VPS_NAME-tunnel
 ```
 
-For example, when `VPS_NAME` is `work-vps`:
-
-```bash
-ssh-keygen \
-  -t ed25519 \
-  -a 100 \
-  -N '' \
-  -f ~/.ssh/work-vps-tunnel \
-  -C work-vps-tunnel
-```
-
 Display the public key and fingerprint:
 
 ```bash
@@ -105,36 +77,25 @@ cat ~/.ssh/VPS_NAME-tunnel.pub
 ssh-keygen -lf ~/.ssh/VPS_NAME-tunnel.pub
 ```
 
-Copy the public-key line. Never copy or upload the file without `.pub`.
-
-Checkpoint:
-
-- [ ] The private key is mode `600`.
-- [ ] The public key starts with `ssh-ed25519`.
-- [ ] The public key has a recorded SHA-256 fingerprint.
+Copy the public-key line (`ssh-ed25519 ...`). Never copy or upload the private key file without `.pub`.
 
 ## Step 3: Copy the Heeler Device Key
 
 **Run on: iOS**
 
-In Heeler, open **Hosts** and tap **+**. Under **Authentication**, keep **Device
-Key** selected and tap **Copy authorized_keys Line**. It looks like:
+In Heeler, open **Hosts** and tap **+**. Under **Authentication**, keep **Device Key** selected and tap **Copy authorized_keys Line**. It looks like:
 
 ```text
 ssh-ed25519 AAAA... heeler
 ```
 
-The private key remains in the iOS Keychain. Only the public line is copied.
-
-Record this line as `DEVICE_PUBLIC_KEY`. It must be authorized on both the VPS
-Jump account and the Mac account.
+The private key stays in the iOS Keychain. Record this public line as `DEVICE_PUBLIC_KEY`; it must be authorized on both the VPS Jump account and the Mac account.
 
 ## Step 4: Authorize the Device Key on the Mac
 
 **Run on: macOS**
 
-Replace `DEVICE_PUBLIC_KEY` with the complete public-key line copied from
-Heeler:
+Replace `DEVICE_PUBLIC_KEY` with the complete line copied from Heeler:
 
 ```bash
 DEVICE_KEY='DEVICE_PUBLIC_KEY'
@@ -147,14 +108,8 @@ grep -qxF "$DEVICE_ENTRY" ~/.ssh/authorized_keys 2>/dev/null \
 chmod 600 ~/.ssh/authorized_keys
 ```
 
-These options keep the PTY, exec, and SFTP features Heeler needs while
-disabling agent and X11 forwarding.
-
-Do not add `no-port-forwarding` here. OpenSSH applies it to stream-local
-forwarding as well as TCP, and Heeler reaches the Herdr API socket through
-`direct-streamlocal` channels (ADR 0011). With that option, preflight fails at
-the Herdr socket even though SSH authentication succeeds. It would add little
-protection anyway, because this key can already run commands on the Mac.
+> [!IMPORTANT]
+> Do not add `no-port-forwarding` here. OpenSSH applies it to Unix-socket forwarding as well as TCP, which blocks Herdr TUI, Herdr Core, and Rex even though SSH login succeeds.
 
 Checkpoint:
 
@@ -162,7 +117,7 @@ Checkpoint:
 grep -F "$DEVICE_KEY" ~/.ssh/authorized_keys
 ```
 
-The command must print exactly one matching authorized-key line.
+The command must print one matching authorized-key line.
 
 ## Step 5: Create the Restricted VPS Accounts
 
@@ -175,47 +130,29 @@ id -u herdr-tunnel >/dev/null 2>&1 \
 id -u herdr-jump >/dev/null 2>&1 \
   || sudo adduser --disabled-password --gecos '' herdr-jump
 
-sudo install -d -m 700 \
-  -o herdr-tunnel \
-  -g herdr-tunnel \
-  /home/herdr-tunnel/.ssh
-
-sudo install -d -m 700 \
-  -o herdr-jump \
-  -g herdr-jump \
-  /home/herdr-jump/.ssh
+sudo install -d -m 700 -o herdr-tunnel -g herdr-tunnel /home/herdr-tunnel/.ssh
+sudo install -d -m 700 -o herdr-jump -g herdr-jump /home/herdr-jump/.ssh
 ```
 
-If an account already exists, inspect it instead of blindly recreating it:
-
-```bash
-getent passwd herdr-tunnel
-getent passwd herdr-jump
-```
-
-The accounts have no password. The SSH policy added later prevents shell and
-subsystem sessions while still permitting the one required forwarding mode.
+If either account already exists, inspect it with `getent passwd herdr-tunnel herdr-jump` instead of recreating it.
 
 ## Step 6: Install the Restricted Public Keys on the VPS
 
 **Run on: VPS**
 
-First install the Mac tunnel public key. Replace `TUNNEL_PUBLIC_KEY` with the
-complete contents of `~/.ssh/VPS_NAME-tunnel.pub`:
+Append the Mac tunnel public key (replace `TUNNEL_PUBLIC_KEY` with the contents of `~/.ssh/VPS_NAME-tunnel.pub`, and change `2222` if this Mac uses another port):
 
 ```bash
 TUNNEL_PORT='2222'
 TUNNEL_KEY='TUNNEL_PUBLIC_KEY'
 TUNNEL_ENTRY="restrict,port-forwarding,permitlisten=\"127.0.0.1:${TUNNEL_PORT}\" $TUNNEL_KEY"
 
-printf '%s\n' "$TUNNEL_ENTRY" \
-  | sudo tee /home/herdr-tunnel/.ssh/authorized_keys >/dev/null
+sudo grep -qxF "$TUNNEL_ENTRY" /home/herdr-tunnel/.ssh/authorized_keys 2>/dev/null \
+  || printf '%s\n' "$TUNNEL_ENTRY" \
+  | sudo tee -a /home/herdr-tunnel/.ssh/authorized_keys >/dev/null
 ```
 
-Replace `2222` before running the block if this Mac uses another loopback port.
-
-Now append the Heeler Device Key. Replace `DEVICE_PUBLIC_KEY` and
-change `2222` if needed:
+Now append the Heeler Device Key (replace `DEVICE_PUBLIC_KEY` and `2222` if needed):
 
 ```bash
 TUNNEL_PORT='2222'
@@ -227,7 +164,9 @@ sudo grep -qxF "$DEVICE_ENTRY" /home/herdr-jump/.ssh/authorized_keys 2>/dev/null
   | sudo tee -a /home/herdr-jump/.ssh/authorized_keys >/dev/null
 ```
 
-Apply ownership and permissions:
+If one Device Key reaches multiple Macs on this VPS, list every Mac's port on that key's line in `/home/herdr-jump/.ssh/authorized_keys` (for example `restrict,port-forwarding,permitopen="127.0.0.1:2222",permitopen="127.0.0.1:2223" DEVICE_PUBLIC_KEY`).
+
+Apply ownership and permissions, then inspect both files:
 
 ```bash
 sudo chown -R herdr-tunnel:herdr-tunnel /home/herdr-tunnel/.ssh
@@ -237,20 +176,12 @@ sudo chmod 600 /home/herdr-tunnel/.ssh/authorized_keys
 sudo chown -R herdr-jump:herdr-jump /home/herdr-jump/.ssh
 sudo chmod 700 /home/herdr-jump/.ssh
 sudo chmod 600 /home/herdr-jump/.ssh/authorized_keys
-```
 
-Inspect both files:
-
-```bash
 sudo cat /home/herdr-tunnel/.ssh/authorized_keys
 sudo cat /home/herdr-jump/.ssh/authorized_keys
 ```
 
-Checkpoint:
-
-- [ ] The tunnel line contains `permitlisten="127.0.0.1:TUNNEL_PORT"`.
-- [ ] The Device Key line contains `permitopen="127.0.0.1:TUNNEL_PORT"`.
-- [ ] Neither file contains a private key.
+Confirm the tunnel line has `permitlisten="127.0.0.1:TUNNEL_PORT"`, the Device Key line has `permitopen="127.0.0.1:TUNNEL_PORT"`, and neither file contains a private key.
 
 ## Step 7: Restrict Both VPS Accounts in OpenSSH
 
@@ -259,12 +190,10 @@ Checkpoint:
 Confirm the main SSH configuration includes drop-ins:
 
 ```bash
-grep -nE '^[[:space:]]*Include[[:space:]]+.*/sshd_config\.d/' \
-  /etc/ssh/sshd_config
+grep -nE '^[[:space:]]*Include[[:space:]]+.*/sshd_config\.d/' /etc/ssh/sshd_config
 ```
 
-If there is no matching line, stop and consult the VPS distribution
-documentation before continuing.
+If there is no matching line, stop and check how your VPS distribution loads `sshd_config` drop-ins before continuing.
 
 Create `/etc/ssh/sshd_config.d/60-herdr-forwarding.conf`:
 
@@ -314,48 +243,29 @@ Match User herdr-jump
 Match all
 ```
 
-Validate before reloading:
+If several Macs share this VPS, list all of their loopback ports separated by spaces in both `PermitListen` and `PermitOpen` (for example `PermitListen 127.0.0.1:2222 127.0.0.1:2223` and `PermitOpen 127.0.0.1:2222 127.0.0.1:2223`). Each key's `authorized_keys` line still restricts it to its own port.
+
+Validate syntax, check the effective restrictions, and reload:
 
 ```bash
 sudo /usr/sbin/sshd -t
-```
 
-No output means the syntax is valid. Do not reload if this command reports an
-error.
-
-Inspect the effective restrictions:
-
-```bash
-sudo /usr/sbin/sshd -T \
-  -C user=herdr-tunnel,host=localhost,addr=127.0.0.1 \
+sudo /usr/sbin/sshd -T -C user=herdr-tunnel,host=localhost,addr=127.0.0.1 \
   | grep -E 'allowtcpforwarding|permitlisten|permitopen|gatewayports|maxsessions'
 
-sudo /usr/sbin/sshd -T \
-  -C user=herdr-jump,host=localhost,addr=127.0.0.1 \
+sudo /usr/sbin/sshd -T -C user=herdr-jump,host=localhost,addr=127.0.0.1 \
   | grep -E 'allowtcpforwarding|permitlisten|permitopen|gatewayports|maxsessions'
-```
 
-Reload on Debian or Ubuntu:
-
-```bash
 sudo systemctl reload ssh
 ```
 
-Some distributions name the service `sshd`.
-
-Open a second administrator connection before closing the first one.
+Do not reload if `sshd -t` prints any error. Some distributions name the service `sshd`. Open a second administrator connection before closing the first one.
 
 ## Step 8: Configure the VPS Firewall
 
 **Run on: VPS provider console and VPS**
 
-Allow inbound TCP only for the VPS SSH service port:
-
-```text
-VPS_SSH_PORT
-```
-
-Do not create a public rule for `TUNNEL_PORT`.
+Allow inbound TCP only for `VPS_SSH_PORT`. Never create a public rule for `TUNNEL_PORT`.
 
 Inspect the host firewall without enabling or replacing it blindly:
 
@@ -364,18 +274,16 @@ sudo ufw status verbose
 sudo nft list ruleset
 ```
 
-The exact firewall tool depends on the distribution and provider. The required
-result is:
+The required result is:
 
 ```text
 Public: VPS_SSH_PORT
 Private loopback only: TUNNEL_PORT
 ```
 
-Preserve deliberate rules for unrelated services already hosted on the VPS.
-This guide requires no additional public port beyond the selected SSH port.
+Preserve deliberate rules for any unrelated services already hosted on the VPS.
 
-## Step 9: Verify the VPS Host Key
+## Step 9: Verify and Trust the VPS Host Key
 
 **Run first on: VPS**
 
@@ -383,18 +291,26 @@ This guide requires no additional public port beyond the selected SSH port.
 sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 ```
 
-Record the SHA-256 fingerprint through the provider console or the trusted
-administrator session.
+Record the SHA-256 fingerprint through the provider console or your trusted administrator session.
 
 **Then run on: macOS**
 
+Fetch the VPS host key and print its fingerprint:
+
 ```bash
-ssh-keyscan -T 10 -t ed25519 -p VPS_SSH_PORT VPS_PUBLIC_IP 2>/dev/null \
-  | ssh-keygen -lf -
+KEY="$(ssh-keyscan -T 10 -t ed25519 -p VPS_SSH_PORT VPS_PUBLIC_IP 2>/dev/null)"
+printf '%s\n' "$KEY" | ssh-keygen -lf -
 ```
 
-The fingerprints must match exactly. `ssh-keyscan` alone is discovery, not
-authentication. Stop if the fingerprints differ.
+The fingerprints must match exactly. `ssh-keyscan` alone is discovery, not authentication. Stop if the fingerprints differ.
+
+Only after confirming an exact match, save the verified key to `~/.ssh/known_hosts` (required because Step 10 enables `StrictHostKeyChecking yes` and `BatchMode yes`):
+
+```bash
+mkdir -p ~/.ssh && chmod 700 ~/.ssh
+printf '%s\n' "$KEY" >> ~/.ssh/known_hosts
+chmod 600 ~/.ssh/known_hosts
+```
 
 ## Step 10: Add the Mac SSH Tunnel Alias
 
@@ -423,7 +339,7 @@ ssh -G VPS_NAME-tunnel \
   | grep -E '^(hostname|user|port|identityfile|stricthostkeychecking) '
 ```
 
-Every value must point to the new VPS and dedicated tunnel identity.
+Every value must point to the VPS and dedicated tunnel identity.
 
 ## Step 11: Test the Reverse Tunnel Manually
 
@@ -456,19 +372,13 @@ It must not show:
 [::]:TUNNEL_PORT
 ```
 
-Stop the interactive tunnel with `Control-C` after this checkpoint passes.
+Stop the interactive tunnel with **Control-C** after this checkpoint passes.
 
 ## Step 12: Install the Persistent macOS LaunchAgent
 
 **Run on: macOS**
 
-Create:
-
-```text
-~/Library/LaunchAgents/dev.herdr.VPS_NAME-reverse-ssh.plist
-```
-
-Use this template, replacing `MAC_USER`, `VPS_NAME`, and `TUNNEL_PORT`:
+Create `~/Library/LaunchAgents/dev.herdr.VPS_NAME-reverse-ssh.plist`, replacing `MAC_USER`, `VPS_NAME`, and `TUNNEL_PORT`:
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -501,7 +411,7 @@ Use this template, replacing `MAC_USER`, `VPS_NAME`, and `TUNNEL_PORT`:
 </plist>
 ```
 
-Validate and load:
+Validate, load, and check the service and error log:
 
 ```bash
 PLIST=~/Library/LaunchAgents/dev.herdr.VPS_NAME-reverse-ssh.plist
@@ -511,6 +421,7 @@ plutil -lint "$PLIST"
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
 launchctl kickstart -k "gui/$(id -u)/$LABEL"
 launchctl print "gui/$(id -u)/$LABEL"
+tail -n 50 ~/Library/Logs/VPS_NAME-reverse-ssh.error.log
 ```
 
 Expected state:
@@ -519,16 +430,7 @@ Expected state:
 state = running
 ```
 
-Check the error log:
-
-```bash
-tail -n 50 ~/Library/Logs/VPS_NAME-reverse-ssh.error.log
-```
-
-An empty error log is expected.
-
-This user LaunchAgent starts after the Mac user logs in. It does not run at the
-pre-login FileVault screen.
+The error log should be empty. This user LaunchAgent starts after the Mac user logs in (not at the pre-login FileVault screen).
 
 ## Step 13: Add the Host in Heeler
 
@@ -546,47 +448,22 @@ In **Hosts**, tap **+**, tap **More Options** to enter the tunnel and Jump Host 
 | Jump Host user (in More Options) | `herdr-jump` |
 | Authentication | `Device Key` |
 
-The Jump Host port and user fields appear under More Options only after Jump
-Host address is filled in. If Jump Host user is left blank, Heeler reuses the
-Host user, and the VPS rejects it as an unknown account.
+The Jump Host port and user fields appear under **More Options** only after **Jump Host address** is filled in. Leaving **Jump Host user** blank makes Heeler reuse the Host user, which the VPS rejects.
 
-Tap **Connect**.
+Tap **Connect**. Heeler presents two independent host-key confirmations, one after the other: first the VPS Jump Host key, then the Mac host key reached through the reverse tunnel. Verify each fingerprint against its own system before tapping **Trust and Continue**.
 
-Heeler presents two independent host-key confirmations, one after the other:
+On the last step, leave the Servers you want checked (**Herdr TUI**, **Herdr Core**, **Tmux**, or **Rex**; named sessions appear as **Herdr TUI · name** or **Herdr Core · name**), name the Host if you like, and add it. Open the Host, tap a Server to confirm **Preflight** passes, check that Agents or Terminals load, and run `pwd` in a **New Terminal**.
 
-1. the VPS Jump Host key;
-2. the Mac host key reached through the reverse tunnel.
-
-Confirm each fingerprint through its trusted system. Do not assume that
-trusting the VPS also trusts the Mac.
-
-On the last step, leave **Herdr TUI** checked (the default session at
-`~/.config/herdr/herdr.sock`; a named session that runs is listed as
-**Herdr TUI · name**), name the Host if you like, and add it. Open the Host
-and tap **Herdr TUI** for its **Preflight** checks.
-
-Successful preflight must verify:
-
-- Jump Host authentication;
-- Mac authentication;
-- Herdr socket reachability;
-- protocol compatibility.
-
-Open an Agent through Attach to complete functional acceptance.
+To pair this Jump Host route with a home LAN address or overlay network so Heeler picks whichever connects first, see [Reach a Host on several routes](host-routes.md).
 
 ## Step 14: Prove Automatic Recovery
 
 **Run on: macOS**
 
-Find the managed tunnel process:
+Find and terminate only the managed tunnel process:
 
 ```bash
 ps -axo pid=,command= | grep '[s]sh .*VPS_NAME-tunnel'
-```
-
-Terminate only that PID:
-
-```bash
 kill TUNNEL_PROCESS_PID
 ```
 
@@ -596,22 +473,13 @@ Wait a few seconds, then inspect the LaunchAgent:
 launchctl print "gui/$(id -u)/dev.herdr.VPS_NAME-reverse-ssh"
 ```
 
-It must show a new PID and `state = running`.
-
-In Heeler, tap **Run Checks Again** next to **Preflight** on the Server's page,
-or open an Agent. A
-restarted process without a working app connection is not sufficient proof.
+It must show a new PID and `state = running`. In Heeler, tap **Run Checks Again** next to **Preflight** on the Server's page and confirm Agents or Terminals load or a **New Terminal** works.
 
 ## Step 15: Harden Mac Authentication
 
 **Run on: macOS, only after Device Key access works**
 
-The VPS root user and every approved Jump Host key can reach the Mac SSH
-listener through the loopback tunnel. If macOS still offers password or
-keyboard-interactive authentication, those parties can attempt the Mac
-password.
-
-Check the advertised methods without entering a password:
+Because VPS root and any approved Jump Host key can reach the loopback tunnel, check whether macOS still advertises password login:
 
 ```bash
 ssh \
@@ -621,8 +489,7 @@ ssh \
   MAC_USER@127.0.0.1 true
 ```
 
-If the error lists `password` or `keyboard-interactive`, consider changing the
-Mac SSH server to:
+If the error lists `password` or `keyboard-interactive`, consider setting macOS SSH to:
 
 ```sshconfig
 PasswordAuthentication no
@@ -630,67 +497,62 @@ KbdInteractiveAuthentication no
 PubkeyAuthentication yes
 ```
 
-Do this only while physically at the Mac and only after proving Device Key
-access and an independent recovery path. Validate the SSH configuration before
-restarting Remote Login.
+Do this only while physically at the Mac, after proving Device Key access and an independent recovery path, and validate the SSH configuration before restarting Remote Login.
 
 ## Final Acceptance Checklist
+
+Verify every security boundary, LaunchAgent restart, and Heeler preflight check before relying on the tunnel.
+
+<details>
+<summary>Show acceptance checklist</summary>
 
 - [ ] Mac Remote Login is enabled for the intended account.
 - [ ] The Mac tunnel uses a dedicated key.
 - [ ] The iOS Device Key is authorized on both the VPS and Mac.
-- [ ] The VPS has separate tunnel and Jump accounts.
-- [ ] Both VPS accounts reject shell, password, PTY, and unrelated forwarding.
+- [ ] The VPS has separate tunnel and Jump accounts that reject shell, password, PTY, and unrelated forwarding.
 - [ ] The provider firewall exposes only the VPS SSH service port.
 - [ ] The VPS listener is exactly `127.0.0.1:TUNNEL_PORT`.
-- [ ] VPS and Mac host-key fingerprints were independently verified.
-- [ ] The LaunchAgent reports `state = running`.
-- [ ] Killing the tunnel process produces a new PID.
-- [ ] Heeler preflight succeeds.
-- [ ] An Agent opens successfully through Attach.
+- [ ] VPS and Mac host-key fingerprints were independently verified, and the VPS host key is in `~/.ssh/known_hosts`.
+- [ ] The LaunchAgent reports `state = running`, and killing the tunnel process produces a new PID.
+- [ ] Heeler preflight succeeds, Agents or Terminals load, and a **New Terminal** works through the Jump Host.
+
+</details>
 
 ## Troubleshooting
+
+Check these boundary-by-boundary fixes for Device Key rejections, `remote port forwarding failed`, missing loopback listeners, or host-key changes.
+
+<details>
+<summary>Show VPS Jump Host troubleshooting</summary>
 
 | Symptom | Likely boundary | Check |
 |---|---|---|
 | Jump Host rejects the Device Key | iOS -> VPS | Device Key line in `/home/herdr-jump/.ssh/authorized_keys` |
-| `remote port forwarding failed` | Mac -> VPS tunnel | Existing listener, `PermitListen`, tunnel account key |
-| VPS shows no `TUNNEL_PORT` listener | Mac -> VPS tunnel | LaunchAgent state and error log |
+| `Host key verification failed` on the Mac | Mac -> VPS tunnel | Verify the VPS fingerprint and append the key to `~/.ssh/known_hosts` (Step 9) |
+| `remote port forwarding failed` | Mac -> VPS tunnel | Existing listener, `PermitListen` (including all ports for multi-Mac), tunnel account key |
+| VPS shows no `TUNNEL_PORT` listener | Mac -> VPS tunnel | LaunchAgent state and `VPS_NAME-reverse-ssh.error.log` |
 | VPS shows `0.0.0.0:TUNNEL_PORT` | VPS security policy | Stop the tunnel; restore `GatewayPorts no` and explicit loopback binding |
 | Mac asks for a password | VPS -> Mac | Device Key missing from the Mac or wrong Mac user |
 | Mac host key changed | Inner SSH trust | Verify the Mac host key locally before accepting |
 | VPS host key changed | Outer SSH trust | Verify through the provider console before accepting |
-| App reaches Mac but not Herdr | Mac application layer | Herdr status, socket path, and `AllowStreamLocalForwarding` |
+| App reaches Host but not the backend | Host application layer | Check the Server's failing preflight check, confirm the backend is running, and make sure `no-port-forwarding` was not added to the Mac's `authorized_keys` |
+
+</details>
 
 ## Automate Additional Desktop Clients
 
-After the VPS and reverse tunnel are working, do not repeat the complete
-15-step deployment for every additional Mac. Two repository scripts automate
-the client-specific work while preserving a separate, independently revocable
-key for every computer.
+To grant other Macs SSH access through this tunnel with separate revocable keys, use the repository's two helper scripts (`scripts/configure-vps-ssh-client.sh` and `scripts/manage-vps-ssh-client.sh`).
 
-The automation deliberately remains a two-party approval flow:
+<details>
+<summary>Show multi-Mac desktop client automation scripts</summary>
 
-1. the new client creates its private key locally;
-2. an administrator enrolls only its public key from the Mac being exposed.
+The automation uses a two-party approval flow: the new client generates its own private key locally, and an administrator enrolls only its public key from the Mac being exposed.
 
-This avoids copying a VPS administrator private key or a shared client private
-key onto every computer.
+**One-time administrator prerequisite (run on the Mac being exposed)**
 
-### One-time administrator prerequisite
+Make sure this Mac can reach a VPS administrator SSH destination (such as `vps-admin` or `admin@VPS_PUBLIC_IP`) whose host key is already verified. The remote administrator must be root or have non-interactive `sudo` access.
 
-**Run on: the Mac being exposed**
-
-Make sure this Mac can reach a VPS administrator SSH destination whose host key
-has already been verified. It may be a configured alias such as `vps-admin` or
-an explicit destination such as `admin@VPS_PUBLIC_IP`.
-
-The remote administrator must be root or have non-interactive `sudo` access.
-The enrollment script refuses an unknown or changed VPS host key.
-
-### Configure a new Mac client
-
-**Run on: the new client Mac, from a checkout of this repository**
+**Configure a new Mac client (run on the new client Mac from a checkout of this repository)**
 
 ```bash
 scripts/configure-vps-ssh-client.sh \
@@ -702,27 +564,11 @@ scripts/configure-vps-ssh-client.sh \
   --tunnel-port TUNNEL_PORT
 ```
 
-The script:
+The script creates `~/.ssh/VPS_NAME-client` (prompting for a passphrase; use `--no-passphrase` only for unattended clients), installs managed `VPS_NAME-jump` and `VPS_NAME-mac` SSH aliases, validates the SSH config, prints the public-key fingerprint, and copies only the public key to the clipboard. Transfer the public key to the administrator and compare its fingerprint before approval.
 
-- creates `~/.ssh/VPS_NAME-client` if it does not exist;
-- prompts for a key passphrase;
-- installs managed `VPS_NAME-jump` and `VPS_NAME-mac` SSH aliases;
-- validates the generated OpenSSH configuration;
-- prints the public-key fingerprint;
-- copies only the public key to the macOS clipboard.
+**Approve the client once (run on the Mac being exposed from a checkout of this repository)**
 
-Use `--no-passphrase` only when the client cannot use an interactive
-passphrase. The private key never needs to leave the new client.
-
-Transfer the printed public key to the administrator through a trusted channel.
-The public key is not a secret, but its fingerprint should still be compared
-before approval.
-
-### Approve the client once
-
-**Run on: the Mac being exposed, from a checkout of this repository**
-
-If Universal Clipboard transferred the public key:
+With Universal Clipboard:
 
 ```bash
 pbpaste | scripts/manage-vps-ssh-client.sh add \
@@ -731,7 +577,7 @@ pbpaste | scripts/manage-vps-ssh-client.sh add \
   --tunnel-port TUNNEL_PORT
 ```
 
-Otherwise save the public key as a `.pub` file and run:
+Or from a `.pub` file:
 
 ```bash
 scripts/manage-vps-ssh-client.sh add \
@@ -741,35 +587,19 @@ scripts/manage-vps-ssh-client.sh add \
   --public-key-file NEW_CLIENT_PUBLIC_KEY_FILE
 ```
 
-This one command:
+This installs the restricted forwarding-only entry on the VPS Jump account first, then the restricted exec-capable entry on the target Mac, preserving unrelated keys and enforcing file permissions.
 
-1. replaces any duplicate or unrestricted occurrence of the key on the VPS
-   Jump account with a forwarding-only entry;
-2. replaces any duplicate or unrestricted occurrence on the target Mac with
-   an exec-capable entry that disables agent and X11 forwarding;
-3. preserves unrelated authorized keys on both systems;
-4. enforces the expected file ownership and permissions.
-
-The VPS update completes before the target Mac file is replaced. If the VPS
-step fails, the target Mac authorization remains unchanged.
-
-### Connect and verify
-
-**Run on: the new client Mac**
+**Connect and verify (run on the new client Mac)**
 
 ```bash
 ssh VPS_NAME-mac
 ```
 
-OpenSSH asks about two host keys on the first connection. Compare the VPS
-fingerprint through its provider console and the target Mac fingerprint
-through System Settings or a local command before accepting either one.
+Verify both host-key fingerprints on the first connection before accepting.
 
-### Revoke one client
+**Revoke one client (run on the Mac being exposed)**
 
-**Run on: the Mac being exposed**
-
-Keep the old public key or export it before deleting the client private key:
+Keep or export the old public key before deleting the client private key:
 
 ```bash
 scripts/manage-vps-ssh-client.sh revoke \
@@ -779,21 +609,22 @@ scripts/manage-vps-ssh-client.sh revoke \
   --public-key-file OLD_CLIENT_PUBLIC_KEY_FILE
 ```
 
-Revocation removes the matching key from both authorization points. Other
-clients continue to work.
+</details>
 
 ## Adding Another VPS
 
-Do not edit the working path in place:
+Always stage a new VPS in parallel instead of overwriting a working tunnel; see [Adding or Migrating to a New VPS](vps-jump-host.md#adding-or-migrating-to-a-new-vps) for the full cutover and rollback procedure.
+
+<details>
+<summary>Show quick cutover summary</summary>
 
 1. Create a fresh tunnel key for the new VPS.
-2. Configure new restricted accounts and a new VPS host key.
+2. Configure new restricted accounts and verify and save the new VPS host key.
 3. Add the existing Device Key public line to the new Jump account.
 4. Create new Mac aliases and a second LaunchAgent.
 5. Validate the new loopback listener and automatic recovery.
-6. In Heeler, open the Host's route (or add a new route), change only the Jump Host fields, and tap **Save** on the Host.
-7. Test **Preflight** and Attach.
+6. In Heeler, open the Host's route (or add a new route), update only the Jump Host fields, and tap **Save**.
+7. Test **Preflight**, confirm Agents or Terminals load, and open a **New Terminal**.
 8. Stop and remove the old path only after the new path works.
 
-See [Adding or Migrating to a New VPS](vps-jump-host.md#adding-or-migrating-to-a-new-vps)
-for the full staged cutover and rollback procedure.
+</details>

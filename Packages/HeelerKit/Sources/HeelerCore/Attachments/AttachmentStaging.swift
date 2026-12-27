@@ -143,15 +143,13 @@ package struct WindowsStageUpload {
     /// path that is no drive path each throw their own error; any other
     /// failure is the Files' own.
     package mutating func stage(
-        _ filename: String, byteCount: Int64, home: String, files: Files,
-        suffix: @Sendable () -> String = { WindowsStagePath.randomSuffix() },
-        stageID: @Sendable () -> String = { UUID().uuidString.lowercased() }
+        _ filename: String, byteCount: Int64, home: String, files: Files
     ) async throws -> String {
         var current = parent
         var stageDirectory = ""
         for attempt in 0..<2 {
             if current == nil {
-                let made = WindowsStagePath.parentDirectory(home: home, suffix: suffix())
+                let made = WindowsStagePath.parentDirectory(home: home, suffix: WindowsStagePath.randomSuffix())
                 do {
                     try await files.makeDirectory(made)
                 } catch {
@@ -160,7 +158,7 @@ package struct WindowsStageUpload {
                 current = made
             }
             guard let folder = current else { throw AttachmentStagingError.remoteTemporaryDirectoryFailed }
-            stageDirectory = "\(folder)/stage-\(stageID())"
+            stageDirectory = "\(folder)/stage-\(UUID().uuidString.lowercased())"
             do {
                 try await files.makeDirectory(stageDirectory)
                 parent = folder

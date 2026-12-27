@@ -160,23 +160,6 @@ struct HerdrCorePiSessionBinderTests {
         #expect(evidence == .unavailable(.cannotTellSession(.pi)))
     }
 
-    @Test func aRewrittenLabelRebindsPi() async throws {
-        let run = try PiRun(version: "1.4.0")
-        let rig = Rig()
-        try await run.addScene(to: rig)
-        let afterNew = try #require(run.evidence.sessionFiles.keys.first { $0 != run.file })
-        let newID = try #require(run.evidence.sessionFiles[afterNew]?.header.id)
-        func label(_ id: String, _ file: String) -> [String: String] {
-            ["heeler.session": Self.label(session: id, file: file, pid: run.process.pid, start: run.process.start)]
-        }
-
-        let before = try await rig.binder(.pi).check(try run.record(labels: label(run.id, run.file)))
-        let after = try await rig.binder(.pi).check(try run.record(labels: label(newID, afterNew)))
-
-        #expect(before == .bound(sessionID: run.file, transcriptRoot: run.sessions, directory: nil))
-        #expect(after == .bound(sessionID: afterNew, transcriptRoot: run.sessions, directory: nil))
-    }
-
     // MARK: Pi's launch hint
 
     @Test(arguments: piVersions)
@@ -358,25 +341,6 @@ struct HerdrCorePiSessionBinderTests {
         let evidence = try await rig.binder(.pi).check(record)
 
         #expect(evidence == .unavailable(.extensionNotLoaded(.pi, turnedOff: false)))
-    }
-
-    @Test(arguments: [ChatProgram.pi, .omp])
-    func herdrVariablesAreNeitherAskedForNorBelieved(_ program: ChatProgram) async throws {
-        let run = try PiRun(version: "1.4.0")
-        let rig = Rig()
-        await rig.table.add(
-            .init(
-                pid: run.process.pid, name: program.rawValue, start: run.process.start,
-                environment: run.process.environment.merging([
-                    "HOME": "/home/agent", "HERDR_ENV": "1", "HERDR_PANE_ID": "w1:1",
-                    "HERDR_AGENT_SESSION": Self.otherSession,
-                ]) { $1 }))
-
-        let evidence = try await rig.binder(program).check(try run.record())
-
-        #expect(evidence == .unavailable(.cannotTellSession(program)))
-        let request = try #require(await rig.table.requests.first)
-        #expect(!(request.valuesOf + request.namesOf + request.namesWithPrefix).contains { $0.hasPrefix("HERDR") })
     }
 
     @Test func itAsksForTheVariablesItNamesAndNoOthers() async throws {

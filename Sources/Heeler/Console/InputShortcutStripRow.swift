@@ -109,7 +109,9 @@ struct InputShortcutStripRow<Accessory: View>: View {
                 .font(.system(size: 12, weight: .semibold))
         } else if let title = key.title {
             Text(title)
-                .font(.caption.weight(.medium))
+                .font(.system(size: 12, weight: .medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
     }
 }
@@ -118,6 +120,6 @@ extension View {
     /// The shortcut row's key-cap frame, shared with accessories so they
     /// line up with the keys.
     func inputShortcutKeyCap() -> some View {
-        frame(maxWidth: .infinity, minHeight: 30)
+        frame(maxWidth: .infinity, minHeight: 30, maxHeight: 30)
     }
 }

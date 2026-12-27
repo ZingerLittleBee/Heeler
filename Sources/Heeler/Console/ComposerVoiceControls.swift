@@ -8,12 +8,13 @@ import HeelerDomain
 /// text is on its way it waits; the recording bar's Cancel ends those.
 struct ComposerVoiceButton: View {
     let voice: ComposerVoiceInput
+    let session: VoiceInputSession
     let tint: Color
-    let action: () -> Void
+    let openSetup: () -> Void
 
     var body: some View {
         let activeTint = voice.isRecording ? Color(uiColor: .systemRed) : tint
-        Button(action: action) {
+        Button(action: toggle) {
             ZStack {
                 switch voice.phase {
                 case .starting, .transcribing, .downloadingModel:
@@ -40,6 +41,18 @@ struct ComposerVoiceButton: View {
         .accessibilityValue(accessibilityValue)
         .accessibilityHint(accessibilityHint)
         .accessibilityIdentifier("composer.voice")
+    }
+
+    private func toggle() {
+        let wasResting = !voice.isBusy
+        if voice.isRecording {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }
+        if session.toggle(voice) == .needsSetup {
+            openSetup()
+        } else if wasResting, voice.phase == .starting {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        }
     }
 
     private var isWaiting: Bool {
@@ -201,5 +214,32 @@ struct ComposerVoiceFailureRow: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("composer.voice-failure")
+    }
+}
+
+struct ComposerVoiceCover: ViewModifier {
+    let isCovered: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(isCovered ? 0 : 1)
+            .allowsHitTesting(!isCovered)
+            .accessibilityHidden(isCovered)
+    }
+}
+
+struct ComposerVoiceSetupSheet: ViewModifier {
+    @Binding var isPresented: Bool
+    @Environment(VoiceInputSession.self) private var voiceInput: VoiceInputSession?
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: $isPresented) {
+                if let voiceInput {
+                    NavigationStack {
+                        VoiceInputSettingsView(settings: voiceInput.settings, isSheet: true)
+                    }
+                }
+            }
     }
 }

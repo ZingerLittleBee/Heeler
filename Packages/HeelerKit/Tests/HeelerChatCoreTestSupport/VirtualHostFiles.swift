@@ -2,9 +2,6 @@ import Foundation
 
 import HeelerCore
 import HeelerChatCore
-#if canImport(HeelerCoreTestSupport)
-import HeelerCoreTestSupport
-#endif
 
 /// A path-keyed Host file system with the SFTP semantics Chat relies on:
 /// stat follows symlinks and reports nil for a missing path, listings report
@@ -198,7 +195,12 @@ package actor VirtualHostFiles {
         }
         let start = Int(range.offset)
         let count = min(range.maxBytes, readLimit ?? .max, data.count - start)
-        return RemoteFileSlice(data: data.subdata(in: start..<(start + count)), length: length)
+        let reportedLength = range.skipFileSize && count == range.maxBytes
+            ? range.offset + UInt64(count)
+            : length
+        return RemoteFileSlice(
+            data: data.subdata(in: start..<(start + count)),
+            length: reportedLength)
     }
 
     package func clearRecords() {

@@ -2,14 +2,19 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
+import platform
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 SPEC = Path(__file__).resolve().parent / "sim-driver" / "project.yml"
+CACHE = Path.home() / "Library" / "Caches" / "HeelerBuild" / "sim-driver"
 INSTALLED = ("dev.bybee.simdriver.Driver.xctrunner", "dev.bybee.simdriver.Stub")
 COMMANDS = """commands for send (points; SpringBoard-rooted unless noted):
   tap X Y                     tap, logged to DIR/taps.log
@@ -19,6 +24,8 @@ COMMANDS = """commands for send (points; SpringBoard-rooted unless noted):
   type TEXT | typefile PATH   type into the focused field
   tapb LABEL | tapt LABEL     tap a button | any element by label or identifier, logged at its center
   waittap LABEL X Y           tap X Y once button LABEL exists and is enabled (15 s cap)
+  wait SECONDS LABEL          go on as soon as any element has this label or identifier, fail after SECONDS
+  gone SECONDS LABEL          go on as soon as no element has it, fail after SECONDS
   dump                        write the app's accessibility tree to DIR/dump.txt
   home | lock | activate | land | port | sleep SECONDS   lock presses the side button: locks, or wakes the Lock Screen
 
@@ -39,6 +46,49 @@ def driver_pid(directory: Path) -> int | None:
     return int(file.read_text()) if file.exists() else None
 
 
+def build_key() -> str:
+    xcode = subprocess.run(["xcodebuild", "-version"], capture_output=True, check=True).stdout
+    digest = hashlib.sha256(xcode + platform.machine().encode())
+    for file in sorted(path for path in SPEC.parent.rglob("*") if path.is_file()):
+        content = file.read_bytes()
+        digest.update(f"{file.relative_to(SPEC.parent)} {len(content)}\n".encode() + content)
+    return digest.hexdigest()[:16]
+
+
+def test_run(products: Path) -> Path | None:
+    return next(iter(sorted(products.glob("*.xctestrun"))), None)
+
+
+def built_driver(directory: Path) -> Path:
+    products = CACHE / build_key()
+    cached = test_run(products)
+    if cached:
+        return cached
+    CACHE.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix="staging-", dir=CACHE))
+    try:
+        subprocess.run(["xcodegen", "generate", "--quiet", "--spec", str(SPEC), "--project", str(staging)], check=True)
+        with open(directory / "build.log", "w") as log:
+            built = subprocess.run(
+                ["xcodebuild", "build-for-testing", "-project", str(staging / "SimDriver.xcodeproj"),
+                 "-scheme", "Driver", "-destination", "generic/platform=iOS Simulator",
+                 "-derivedDataPath", str(staging / "dd"), f"ARCHS={platform.machine()}"],
+                stdout=log, stderr=subprocess.STDOUT)
+        if built.returncode:
+            raise SystemExit(f"The driver did not build; see {directory / 'build.log'}")
+        try:
+            (staging / "dd" / "Build" / "Products").rename(products)
+        except OSError:
+            if test_run(products) is None:
+                raise
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    built_run = test_run(products)
+    if built_run is None:
+        raise SystemExit(f"The driver build left no test run in {products}")
+    return built_run
+
+
 def start(args: argparse.Namespace) -> None:
     directory = Path(args.dir).resolve()
     directory.mkdir(parents=True, exist_ok=True)
@@ -47,18 +97,14 @@ def start(args: argparse.Namespace) -> None:
         raise SystemExit(f"A driver already runs from {directory}; stop it first")
     for name in ("cmd", "ack", "ready", "dump.txt"):
         (directory / name).unlink(missing_ok=True)
-    subprocess.run(["xcodegen", "generate", "--quiet", "--spec", str(SPEC), "--project", str(directory)], check=True)
-    common = ["-project", str(directory / "SimDriver.xcodeproj"), "-scheme", "Driver",
-              "-destination", f"platform=iOS Simulator,id={args.udid}", "-derivedDataPath", str(directory / "dd")]
-    with open(directory / "build.log", "w") as log:
-        built = subprocess.run(["xcodebuild", "build-for-testing", *common], stdout=log, stderr=subprocess.STDOUT)
-    if built.returncode:
-        raise SystemExit(f"The driver did not build; see {directory / 'build.log'}")
+    driver = built_driver(directory)
     env = {**os.environ, "TEST_RUNNER_DRIVER_DIR": str(directory), "TEST_RUNNER_DRIVER_APP": args.app,
            "TEST_RUNNER_DRIVER_ACTIVATE": "0" if args.no_activate else "1"}
     with open(directory / "driver.log", "w") as log:
         process = subprocess.Popen(
-            ["xcodebuild", "test-without-building", *common, "-test-timeouts-enabled", "NO",
+            ["xcodebuild", "test-without-building", "-xctestrun", str(driver),
+             "-destination", f"platform=iOS Simulator,id={args.udid}", "-derivedDataPath", str(directory / "dd"),
+             "-test-timeouts-enabled", "NO",
              "-collect-test-diagnostics", "never"],
             env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     (directory / "driver.pid").write_text(str(process.pid))

@@ -6,14 +6,16 @@ struct DiagnosticsExportTransferable: Transferable, Sendable {
     let appMetadata: DiagnosticsExportBundle.AppMetadata
     let ringBuffer: DiagnosticsRingBuffer
     let metricStore: MetricKitPayloadStore
+    let latencyStore: HostLatencySampleStore
 
     static var transferRepresentation: some TransferRepresentation {
         DataRepresentation(exportedContentType: .json) { item in
             let bundle = DiagnosticsExportBundle.capture(
                 ringBuffer: item.ringBuffer,
                 metricStore: item.metricStore,
+                latencyStore: item.latencyStore,
                 app: item.appMetadata)
-            return try bundle.encodeJSON(prettyPrinted: true)
+            return try bundle.encodeJSON()
         }
         .suggestedFileName { _ in
             DiagnosticsExportBundle.suggestedFilename()
@@ -28,31 +30,26 @@ final class DiagnosticsSettingsModel {
     private(set) var sshDroppedCount: UInt64 = 0
     private(set) var metricPayloadCount = 0
     private(set) var metricTotalBytes = 0
+    private(set) var latencySampleCount = 0
     private(set) var recentEvents: [SSHDiagnosticEvent] = []
     private(set) var isRefreshing = false
 
-    @ObservationIgnored private let ringBuffer: DiagnosticsRingBuffer
-    @ObservationIgnored private let metricStore: MetricKitPayloadStore
+    @ObservationIgnored private let ringBuffer = DiagnosticsRingBuffer.shared
+    @ObservationIgnored private let metricStore = MetricKitPayloadStore.shared
+    @ObservationIgnored private let latencyStore = HostLatencySampleStore.shared
 
     private static let previewLimit = 25
 
-    init(
-        ringBuffer: DiagnosticsRingBuffer = .shared,
-        metricStore: MetricKitPayloadStore = .shared
-    ) {
-        self.ringBuffer = ringBuffer
-        self.metricStore = metricStore
-    }
-
     var hasData: Bool {
-        sshEventCount > 0 || metricPayloadCount > 0
+        sshEventCount > 0 || metricPayloadCount > 0 || latencySampleCount > 0
     }
 
     func makeExportItem() -> DiagnosticsExportTransferable {
         DiagnosticsExportTransferable(
             appMetadata: DiagnosticsExportBundle.AppMetadata.current(),
             ringBuffer: ringBuffer,
-            metricStore: metricStore)
+            metricStore: metricStore,
+            latencyStore: latencyStore)
     }
 
     func refresh() async {
@@ -68,11 +65,13 @@ final class DiagnosticsSettingsModel {
         sshDroppedCount = dropped
         metricPayloadCount = stats.count
         metricTotalBytes = stats.totalBytes
+        latencySampleCount = latencyStore.snapshot().count
         recentEvents = Array(events.suffix(Self.previewLimit).reversed())
     }
 
     func clear() async {
         ringBuffer.clear()
+        latencyStore.clear()
         let metricStore = self.metricStore
         await Task.detached(priority: .utility) {
             metricStore.clear()
@@ -82,18 +81,8 @@ final class DiagnosticsSettingsModel {
 }
 
 struct DiagnosticsSettingsView: View {
-    @State private var model: DiagnosticsSettingsModel
+    @State private var model = DiagnosticsSettingsModel()
     @State private var confirmsClear = false
-
-    init(
-        ringBuffer: DiagnosticsRingBuffer = .shared,
-        metricStore: MetricKitPayloadStore = .shared
-    ) {
-        _model = State(
-            initialValue: DiagnosticsSettingsModel(
-                ringBuffer: ringBuffer,
-                metricStore: metricStore))
-    }
 
     var body: some View {
         Form {
@@ -108,6 +97,11 @@ struct DiagnosticsSettingsView: View {
                         .monospacedDigit()
                 }
                 .accessibilityIdentifier("settings.diagnostics.metricCount")
+                LabeledContent("Latency Samples") {
+                    Text("\(model.latencySampleCount)")
+                        .monospacedDigit()
+                }
+                .accessibilityIdentifier("settings.diagnostics.latencyCount")
                 LabeledContent("Local Storage") {
                     Text(Int64(model.metricTotalBytes).formatted(.byteCount(style: .file)))
                         .monospacedDigit()
@@ -143,10 +137,10 @@ struct DiagnosticsSettingsView: View {
                         Task { await model.clear() }
                     }
                 } message: {
-                    Text("Removes captured SSH events and local MetricKit reports from this device.")
+                    Text("Removes captured SSH events, latency samples, and local MetricKit reports from this device.")
                 }
             } footer: {
-                Text("Exports a single redacted JSON report containing app version details, recent SSH failure diagnostics, and saved MetricKit reports.")
+                Text("Exports a single redacted JSON report containing app version details, recent SSH failure diagnostics, Host latency samples, and saved MetricKit reports.")
             }
 
             Section {

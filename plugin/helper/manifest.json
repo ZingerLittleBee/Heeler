@@ -1,9 +1,9 @@
 {
-  "version": "0.5.26",
+  "version": "0.5.28",
   "files": [
     {
       "path": "core/agent-rule.js",
-      "sha256": "9d2db83b79aff10b36a1bf0c1ed6136201b7d8fc23af56d35318a862769e2bb6"
+      "sha256": "17f18c033e248e777b79b7ca5df8c33d8a46045eedbdc5184f27ba3bf807bacc"
     },
     {
       "path": "core/client.js",
@@ -43,7 +43,7 @@
     },
     {
       "path": "extensions/heeler-session.js",
-      "sha256": "3e6665c460cb6ab802307f72bb651a8526355744f16df4349b35a2ee0e2cee86"
+      "sha256": "dee8a56e609c4ddf47943ccfaece2224a57cc00705f4812cbf38c732e193ef13"
     },
     {
       "path": "extensions/opencode/index.js",
@@ -67,7 +67,7 @@
     },
     {
       "path": "notifications/notifier.js",
-      "sha256": "65b251944bb591a3f136313407ab6a6c8a68e7ff40825cf3be52ee98e505cfd2"
+      "sha256": "49a8ee5b1cc5771cd8ab76c3090c4f742f5eeff779b554116d67535241fac56f"
     },
     {
       "path": "notifications/seen-marks.js",
@@ -91,7 +91,7 @@
     },
     {
       "path": "rex/turn-state.js",
-      "sha256": "869128d0cb03f34ebccdc3afbbf98c208cc09a6c4e35c80589b49a8ced8b70be"
+      "sha256": "44dc61d95b93c9f969fa7ae0403adae0b9b7e989518e81234e06b48126364ed1"
     },
     {
       "path": "rex/websocket.js",
@@ -223,7 +223,7 @@
     },
     {
       "path": "shared/usage/pricing.json",
-      "sha256": "6d48eaaeaff9ef461191c1dec980901df4d6cf6c567bf96adb0900c520df53dd"
+      "sha256": "dca45e880d50478e9e7bc4656a75e180739a059b1b0373b12e71fede5b44781c"
     },
     {
       "path": "shared/usage/process-environment.js",
@@ -263,7 +263,7 @@
     },
     {
       "path": "tmux/foreground.js",
-      "sha256": "c53b7fa23c4528ff28341e8946bf496e00e780b3be55545e97745d315145fa9d"
+      "sha256": "d2c954d2026c233891b05a693d72ba2201d2fc9c690c9fb7f7f64fa0de4dbbf7"
     },
     {
       "path": "tmux/osc7501.js",
@@ -335,7 +335,7 @@
     },
     {
       "path": "version.json",
-      "sha256": "40c42dee15e4934639a10addf6828848b455bdfef6b0ba09e6e208123d3160c9"
+      "sha256": "0a98dd3746cd31bd64dc8f70a620fc3836a97aec32e08c53cba7949eb3623b38"
     }
   ]
 }

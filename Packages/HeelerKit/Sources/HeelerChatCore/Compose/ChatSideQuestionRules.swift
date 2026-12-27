@@ -4,7 +4,7 @@ import HeelerCore
 package enum ChatSideQuestionRules {
     package static let command = "/btw"
     package static let recordedQuestionCap = 4000
-    package static let answerCap = 32000
+    package static let genericFailure = String(localized: "The side question failed.")
     package static let stuckInterval: TimeInterval = AgySwarmParser.stuckInterval
 
     package static func supports(_ program: ChatProgram) -> Bool {
@@ -55,23 +55,6 @@ package enum ChatSideQuestionRules {
         text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
-    package static func recorded(_ question: String) -> String {
-        capped(question, maxLength: recordedQuestionCap)
-    }
-
-    package static func answer(_ text: String?) -> String? {
-        guard let text else { return nil }
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        return capped(trimmed, maxLength: answerCap)
-    }
-
-    package static func capped(_ text: String, maxLength: Int) -> String {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.count > maxLength else { return trimmed }
-        return String(trimmed.prefix(maxLength - 1)) + "…"
-    }
-
     package static func matches(_ asked: String, _ recorded: String) -> Bool {
         let lhs = normalized(ChatSendRules.removingInvisibles(asked))
         let rhs = normalized(ChatSendRules.removingInvisibles(recorded))
@@ -88,15 +71,37 @@ package enum ChatSideQuestionRules {
         if shownText.hasSuffix("…") {
             return askedText.hasPrefix(String(shownText.dropLast()))
         }
+        if shownText.hasSuffix("...") {
+            return askedText.hasPrefix(String(shownText.dropLast(3)))
+        }
         return shownText == askedText || askedText.hasPrefix(shownText)
     }
 
-    package static func typedRefusal(_ trimmed: String, program: ChatProgram) -> ComposerRefusal? {
+    package enum Availability: Equatable, Sendable {
+        case available
+        case awaitingFirstMessage
+        case unavailable
+    }
+
+    package static func typedRefusal(
+        _ trimmed: String,
+        program: ChatProgram,
+        availability: Availability = .available
+    ) -> ComposerRefusal? {
         guard hasCommand(program) else { return nil }
         let name = trimmed.dropFirst().prefix { !$0.isWhitespace }
         guard trimmed.hasPrefix("/"), name.lowercased() == "btw" else { return nil }
         if supports(program) {
-            return .invalidText(String(localized: "Ask this in Side Chat instead."))
+            switch availability {
+            case .available:
+                return .invalidText(String(localized: "Ask this in Side Chat instead."))
+            case .awaitingFirstMessage:
+                return .invalidText(
+                    String(localized: "Side Chat opens after the first message. Send one first, or ask in the terminal.")
+                )
+            case .unavailable:
+                return .invalidText(String(localized: "Side Chat isn't available right now. Ask in the terminal."))
+            }
         }
         return .invalidText(String(localized: "Chat can't follow \(program.chatName) side questions yet. Ask in the terminal."))
     }

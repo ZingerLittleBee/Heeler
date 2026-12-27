@@ -14,14 +14,6 @@ package struct ConsoleOutcomeNotice: Identifiable, Equatable {
     package let id = UUID()
     package let title: String
     package let message: String
-
-    package init(
-        title: String,
-        message: String
-    ) {
-        self.title = title
-        self.message = message
-    }
 }
 
 @MainActor
@@ -59,6 +51,7 @@ package final class ConsoleStore {
     package private(set) var terminals: [ConsoleTerminal] = []
     /// See `sceneDidEnd`.
     @ObservationIgnored private var endedScenes: Set<UUID> = []
+    @ObservationIgnored private var piModelSwitchers: [ConsoleAgent.ID: PiModelSwitcher] = [:]
     @ObservationIgnored private var closingAgentIDs: Set<ConsoleAgent.ID> = []
     private struct AgentViewer {
         let agent: ConsoleAgent.ID
@@ -588,6 +581,8 @@ package final class ConsoleStore {
     /// Shared with the Console list: a pin toggle must re-sort `agents` in
     /// the same turn, so the store lives here rather than only on the view.
     package let pins: PinnedAgentsStore
+    package let workspacePins: PinnedWorkspacesStore
+    package let bookmarks: BookmarkedConversationStore
     package let rowLayouts: AgentRowLayoutStore
     package let composerButtons: ComposerButtonLayoutStore
     @ObservationIgnored package let followRecords: ChatFollowRecordStore
@@ -712,8 +707,8 @@ package final class ConsoleStore {
     }
     @ObservationIgnored private var networkPausedHostIDs: Set<Host.ID> = []
     @ObservationIgnored private var foregroundResumingHostIDs: Set<Host.ID> = []
-    @ObservationIgnored private let weakNetworkGracePeriod: Duration
-    @ObservationIgnored private let initialConnectGracePeriod: Duration
+    private static let weakNetworkGracePeriod: Duration = .seconds(15)
+    private static let initialConnectGracePeriod: Duration = .seconds(3)
     @ObservationIgnored private var retainedLiveAgentsByHost: [Host.ID: [ConsoleAgent]] = [:]
     @ObservationIgnored private var recoveryGraceTasks: [Host.ID: Task<Void, Never>] = [:]
     @ObservationIgnored private var recoveryGraceExpiredHosts: Set<Host.ID> = []
@@ -751,6 +746,8 @@ package final class ConsoleStore {
         chatPrefetchRetryDelay: Duration = .seconds(5),
         prefetchesProcessBoundChats: Bool = true,
         pins: PinnedAgentsStore = PinnedAgentsStore(),
+        workspacePins: PinnedWorkspacesStore = PinnedWorkspacesStore(),
+        bookmarks: BookmarkedConversationStore = BookmarkedConversationStore(),
         rowLayouts: AgentRowLayoutStore = AgentRowLayoutStore(),
         composerButtons: ComposerButtonLayoutStore = ComposerButtonLayoutStore(),
         followRecords: ChatFollowRecordStore = ChatFollowRecordStore(),
@@ -795,12 +792,8 @@ package final class ConsoleStore {
         coreMacOSChatPrograms: Set<ChatProgram> = HostCapabilities.confirmedMacOSCoreChatPrograms,
         coreWindowsChatPrograms: Set<ChatProgram> = HostCapabilities.confirmedWindowsCoreChatPrograms,
         chatTiming: AgentChatStore.Timing = AgentChatStore.Timing(),
-        chatNow: @escaping @Sendable () -> Date = { Date() },
-        weakNetworkGracePeriod: Duration = .seconds(15),
-        initialConnectGracePeriod: Duration = .seconds(3)
+        chatNow: @escaping @Sendable () -> Date = { Date() }
     ) {
-        self.weakNetworkGracePeriod = weakNetworkGracePeriod
-        self.initialConnectGracePeriod = initialConnectGracePeriod
         self.coreLinuxChatPrograms = coreLinuxChatPrograms
         self.coreMacOSChatPrograms = coreMacOSChatPrograms
         self.coreWindowsChatPrograms = coreWindowsChatPrograms
@@ -835,6 +828,8 @@ package final class ConsoleStore {
         self.chatPrefetchRetryDelay = chatPrefetchRetryDelay
         self.prefetchesProcessBoundChats = prefetchesProcessBoundChats
         self.pins = pins
+        self.workspacePins = workspacePins
+        self.bookmarks = bookmarks
         self.rowLayouts = rowLayouts
         self.composerButtons = composerButtons
         self.followRecords = followRecords
@@ -870,6 +865,10 @@ package final class ConsoleStore {
     package func togglePin(hostID: Host.ID, paneID: String) {
         pins.togglePin(hostID: hostID, paneID: paneID)
         rebuild()
+    }
+
+    package func toggleWorkspacePin(hostID: Host.ID, primaryKey: String, aliasKeys: [String] = []) {
+        workspacePins.togglePin(hostID: hostID, primaryKey: primaryKey, aliasKeys: aliasKeys)
     }
 
     /// Aligns Host projections with the catalog. Editing a Host replaces its
@@ -995,6 +994,7 @@ package final class ConsoleStore {
     /// Removes on-device caches owned by a Host explicitly removed by the user.
     package func forgetRemovedHost(_ hostID: Host.ID) async {
         followRecords.removeHost(hostID)
+        workspacePins.removePins(hostID: hostID)
         let previous = chatCacheRetention
         let task = Task { [chatCache, hostFileCache] in
             await previous?.value
@@ -1167,6 +1167,7 @@ package final class ConsoleStore {
         rowLayouts.reloadIfAwaitingProtectedData()
         composerButtons.reloadIfAwaitingProtectedData()
         pins.reloadIfAwaitingProtectedData()
+        workspacePins.reloadIfAwaitingProtectedData()
     }
 
     package func saveUnsentText() {
@@ -1312,12 +1313,6 @@ package final class ConsoleStore {
     package func stopConnecting(_ machine: HostMachine) async {
         for server in machine.servers {
             await cancelHostConnection(server.id)
-        }
-    }
-
-    package func retryFailedHosts() async {
-        for projection in hostStates.values.map(\.projection) {
-            await projection.retry()
         }
     }
 
@@ -1629,6 +1624,25 @@ package final class ConsoleStore {
             await rex.verifyBannerRecipient(captured, for: id.paneID)
         else { return false }
         return hostStates[id.hostID]?.projection === rex
+    }
+
+    package func runAgentMessage(_ script: Data, on hostID: Host.ID) async throws -> String {
+        try await projection(for: hostID).withHostServices { try await $0.runAgentMessage(script) }
+    }
+
+    package func piModelSwitcher(for agent: ConsoleAgent, sessionID: String) -> PiModelSwitcher {
+        if let existing = piModelSwitchers[agent.id], existing.sessionID == sessionID { return existing }
+        let hostID = agent.hostID
+        let switcher = PiModelSwitcher(sessionID: sessionID) { [weak self] script in
+            guard let self else { throw CancellationError() }
+            return try await self.runPiModelBridge(script, on: hostID)
+        }
+        piModelSwitchers[agent.id] = switcher
+        return switcher
+    }
+
+    package func runPiModelBridge(_ script: Data, on hostID: Host.ID) async throws -> String {
+        try await projection(for: hostID).withHostServices { try await $0.runPiModelBridge(script) }
     }
 
     private func projection(for hostID: Host.ID) throws -> any ConsoleHostProjection {
@@ -2164,6 +2178,10 @@ package final class ConsoleStore {
         chatStores[id]
     }
 
+    package func isPrefetchingChat(on hostID: Host.ID) -> Bool {
+        chatPrefetchTasks[hostID] != nil
+    }
+
     package func chatStore(for agent: ConsoleAgent, program: ChatProgram) -> AgentChatStore? {
         let capabilities = capabilities(for: agent.hostID)
         let savedChat = isSavedChat(agent.id)
@@ -2249,6 +2267,60 @@ package final class ConsoleStore {
         }
         if let typing = hostProjection.checkedChatTyping(at: paneID) {
             source.screen = typing.blockedScreen
+        }
+        if program == .agy, !(hostProjection is RexConsoleProjection) {
+            let projection = hostProjection
+            source.screen.answerAgy = { [weak self] request, conversation in
+                guard let self else { throw TransportError.cancelled }
+                if await self.hostPlatforms[hostID] == .nativeWindows { return .absent }
+                let info = try? await self.projection(for: hostID).processInfo(paneID: paneID)
+                let pids = info?.foregroundProcesses?.map(\.pid) ?? []
+                guard !pids.isEmpty else { return .absent }
+                let script = AgyAnswer.deliveryScript(
+                    processIDs: pids, request: request, conversation: conversation)
+                let output: String
+                do {
+                    output = try await projection.withHostServices { try await $0.runPiQuestionAnswer(script) }
+                } catch TransportError.hostFeatureUnavailable {
+                    return .absent
+                }
+                return AgyAnswer.outcome(stdout: output)
+            }
+        }
+        if program == .agy {
+            source.memberApprovals = .live(
+                canAnswer: hostProjection.answersAgyMembers,
+                processIDs: { [weak self] in
+                    guard let self else { throw TransportError.cancelled }
+                    if await self.hostPlatforms[hostID] == .nativeWindows {
+                        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+                    }
+                    return try await self.projection(for: hostID).agyProcessIDs(paneID: paneID)
+                },
+                run: { [weak self] script, isAnswer in
+                    guard let self else { throw TransportError.cancelled }
+                    return try await self.projection(for: hostID).runAgyMemberScript(script, isAnswer: isAnswer)
+                })
+        }
+        if program == .claude, hostProjection is HostConsoleProjection {
+            let projection = hostProjection
+            let availability = ClaudeAnswer.Availability()
+            source.screen.prepareClaudeAnswer = { [weak self] choice, request in
+                guard let self, await !availability.skips else { return nil }
+                let info = try await self.projection(for: hostID).processInfo(paneID: paneID)
+                let pids = info.foregroundProcesses?.map(\.pid) ?? []
+                guard !pids.isEmpty else { return nil }
+                let listing = ClaudeAnswer.listScript(processIDs: pids)
+                let output = try await projection.withHostServices { try await $0.runPiQuestionAnswer(listing) }
+                if ClaudeAnswer.isOff(stdout: output) { await availability.noteOff() }
+                guard let decision = ClaudeAnswer.decision(choice, for: request, among: ClaudeAnswer.waiting(stdout: output))
+                else { return nil }
+                let script = ClaudeAnswer.deliveryScript(name: decision.name, payload: decision.payload)
+                return {
+                    ClaudeAnswer.outcome(
+                        stdout: try await projection.withHostServices { try await $0.runPiQuestionAnswer(script) })
+                }
+            }
         }
         if program == .codex, hostProjection is HostConsoleProjection {
             source.screen.answerCodex = { [weak self] choice in
@@ -2439,6 +2511,7 @@ package final class ConsoleStore {
         let store = AgentChatStore(
             agentID: agent.id, agent: rawAgent, program: program, source: source,
             timing: chatTiming, now: chatNow)
+        store.workspaceRoot = agent.checkoutPath
         let agentID = agent.id
         store.blocked.unsentAnswers = unsentText.text(of: agentID)
         store.blocked.onRecoverUnsentAnswer = { [weak self] text in
@@ -2468,7 +2541,7 @@ package final class ConsoleStore {
             let terminalID = projection.agentsByPane[id.paneID]?.agent.terminalID
         else { return }
         checkedFollowRecords.insert(id)
-        let recordedAt = followRecords.now()
+        let recordedAt = Date()
         Task { [weak self] in
             guard let info = try? await projection.processInfo(paneID: id.paneID),
                 let group = info.foregroundProcessGroupID, let self, self.hostStates[id.hostID]?.projection === projection
@@ -2486,7 +2559,7 @@ package final class ConsoleStore {
         guard let projection = hostStates[hostID]?.projection as? HostConsoleProjection else { return }
         let id = ConsoleAgent.ID(hostID: hostID, paneID: started.paneID)
         checkedFollowRecords.insert(id)
-        let recordedAt = followRecords.now()
+        let recordedAt = Date()
         let terminalID = started.terminalID
         Task { [weak self] in
             for attempt in 0..<10 {
@@ -2736,7 +2809,8 @@ package final class ConsoleStore {
                     boundedRange = RemoteFileRange(
                         path: range.path,
                         offset: range.offset,
-                        maxBytes: Self.backgroundPrefetchReadChunk)
+                        maxBytes: Self.backgroundPrefetchReadChunk,
+                        skipFileSize: range.skipFileSize)
                 }
                 return try await liveChatHostFiles(for: hostID).read(boundedRange)
             },
@@ -2752,6 +2826,10 @@ package final class ConsoleStore {
                 guard let self else { throw TransportError.cancelled }
                 guard let queryOpenCode = try await liveChatHostFiles(for: hostID).queryOpenCode else {
                     throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+                }
+                var query = query
+                if let agentID {
+                    query.database = await declaredOpenCodeDatabase(of: agentID)
                 }
                 return try await queryOpenCode(query)
             },
@@ -2778,6 +2856,14 @@ package final class ConsoleStore {
             }
             return try await skim(request)
         }
+        files.scanSwarm = { [weak self] request in
+            try Task.checkCancellation()
+            guard let self else { throw TransportError.cancelled }
+            guard let scan = try await liveChatHostFiles(for: hostID).scanSwarm else {
+                throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+            }
+            return try await scan(request)
+        }
         files.readHeadAndTail = { [weak self] path, headBytes, tailBytes, expectedSize in
             try Task.checkCancellation()
             guard let self else { throw TransportError.cancelled }
@@ -2790,6 +2876,10 @@ package final class ConsoleStore {
         claudeTaskRoots[hostID] = roots
         files.claudeTaskRoots = roots
         return files
+    }
+
+    private func declaredOpenCodeDatabase(of agentID: ConsoleAgent.ID) -> String? {
+        hostStates[agentID.hostID]?.projection.agentsByPane[agentID.paneID]?.agent.openCodeDeclaration?.database
     }
 
     private func liveChatHostFiles(for hostID: Host.ID) throws -> ChatHostFiles {
@@ -3457,6 +3547,9 @@ package final class ConsoleStore {
 
     private func listsConversationsInResume(of agent: ConsoleAgent) -> Bool {
         guard let program = ChatProgram(rawValue: agent.agent.kind) else { return false }
+        if let declaration = agent.agent.openCodeDeclaration, declaration.hasOwnName || declaration.database != nil {
+            return false
+        }
         return capabilities(for: agent.hostID).startsAgents && readsConversations(of: program, on: agent.hostID)
     }
 
@@ -3524,6 +3617,7 @@ package final class ConsoleStore {
         } else {
             try await projection.closePane(terminal.paneID)
         }
+        pins.removePin(hostID: terminal.hostID, paneID: terminal.paneID)
         await terminalConnections.remove(
             hostID: terminal.hostID,
             identity: ShellTerminalIdentity(
@@ -4110,6 +4204,7 @@ package final class ConsoleStore {
                 case .herdrCore:
                     HerdrCoreConsoleProjection(
                         host: host, session: makeCoreSession(host), memory: coreHostMemory, pins: pins,
+                        workspacePins: workspacePins,
                         gitGate: gitGate, herdrAppRename: herdrAppRename,
                         chatTypingClock: coreSendClock,
                         isNativeWindows: { [weak self] in
@@ -4124,6 +4219,7 @@ package final class ConsoleStore {
                 case .tmux:
                     TmuxConsoleProjection(
                         host: host, session: makeTmuxSession(host), memory: coreHostMemory, pins: pins,
+                        workspacePins: workspacePins,
                         gitGate: gitGate,
                         sendClock: coreSendClock,
                         onPathsResolved: { [weak self, id = host.id] paths in
@@ -4137,6 +4233,7 @@ package final class ConsoleStore {
                 case .rex:
                     RexConsoleProjection(
                         host: host, session: makeRexSession(host), memory: coreHostMemory, pins: pins,
+                        workspacePins: workspacePins,
                         gitGate: gitGate,
                         onSeenMarksChanged: { [weak self, id = host.id] core, marks in
                             self?.onCoreSeenMarksChanged?(id, core, marks)
@@ -4587,7 +4684,7 @@ package final class ConsoleStore {
                 !departedIDs.contains(id),
                 !panesAwaitingForeground.contains(id),
                 !shownIDs.contains(id),
-                !session.composer.hasUnsentDraft
+                !session.hasUnsentDraft
             else { continue }
             session.end()
             composerSessions[id] = nil
@@ -4721,22 +4818,16 @@ package final class ConsoleStore {
     }
 
     /// A core, tmux or Rex Host follows no plugin, and starts from
-    /// `rowLayoutWithoutPlugin`.
+    /// `AgentRowLayout.consoleDefault`.
     package func rowLayout(for hostID: Host.ID) -> AgentRowLayout {
         rowLayouts.resolvedLayout(
             for: hostID, pluginSnapshot: effectiveSidebarSnapshot(for: hostID),
-            followsPlugin: followsSidebarPlugin(hostID), withoutPlugin: rowLayoutWithoutPlugin(for: hostID))
+            followsPlugin: followsSidebarPlugin(hostID))
     }
 
     package func followsSidebarPlugin(_ hostID: Host.ID) -> Bool {
         let kind = catalog.first { $0.id == hostID }?.serverKind
         return kind == nil || kind == .herdrTUI
-    }
-
-    /// Where the rows of a Host that follows no plugin start until it saves
-    /// its own, which Agent List Fields starts editing from too.
-    package func rowLayoutWithoutPlugin(for hostID: Host.ID) -> AgentRowLayout {
-        .withoutPlugin(on: catalog.first { $0.id == hostID }?.serverKind)
     }
 
     /// The fields this Host's Live Activity carries. Label fields are only for
@@ -4768,18 +4859,10 @@ package final class ConsoleStore {
         }
     }
 
-    package func invalidateHostIntegrationCaches(for hostID: Host.ID? = nil) {
+    package func invalidateHostIntegrationCaches(for hostID: Host.ID) {
         let cache = integrationReadCache
-        let machine = hostID.flatMap { id in
-            catalog.first(where: { $0.id == id }).map(HostMachine.Connection.init)
-        }
-        Task {
-            if let hostID {
-                await cache.invalidate(hostID: hostID, machine: machine)
-            } else {
-                await cache.invalidateAll()
-            }
-        }
+        let machine = catalog.first(where: { $0.id == hostID }).map(HostMachine.Connection.init)
+        Task { await cache.invalidate(hostID: hostID, machine: machine) }
     }
 
     package func invalidatePluginCache(for hostID: Host.ID) {
@@ -5061,15 +5144,11 @@ package final class ConsoleStore {
     }
 
     package func readsUsageOverHostHelper(_ host: AgentUsageHost) -> Bool {
-        Self.readsUsageOverHostHelper(usageRecord(of: host))
+        usageRecord(of: host).serverKind.usesHostHelper
     }
 
     package func claudeAccountsRequirement(for host: AgentUsageHost) -> String? {
         agentUsageStores[usageRecord(of: host).id]?.claudeAccountsRequirement
-    }
-
-    private static func readsUsageOverHostHelper(_ record: Host) -> Bool {
-        record.serverKind == .herdrCore || record.serverKind == .tmux || record.serverKind == .rex
     }
 
     package func agentUsageEntries(for records: [Host]) -> [AgentUsageHostEntry] {
@@ -5079,7 +5158,7 @@ package final class ConsoleStore {
             return AgentUsageHostEntry(
                 id: host.id, name: host.name, store: store,
                 isConnected: usageHasConnection(record, state: store.state),
-                readsOverHostHelper: Self.readsUsageOverHostHelper(record),
+                readsOverHostHelper: record.serverKind.usesHostHelper,
                 recordID: record.id,
                 servers: host.records.map { .init(id: $0.id, store: agentUsageStore(for: $0.id)) })
         }
@@ -5128,16 +5207,6 @@ package final class ConsoleStore {
         package let directory: String
         package let hostName: String
         package var id: String { directory }
-
-        package init(
-            name: String,
-            directory: String,
-            hostName: String
-        ) {
-            self.name = name
-            self.directory = directory
-            self.hostName = hostName
-        }
     }
 
     /// Loads every Host's Accounts, for a preset's Account picker.
@@ -5554,12 +5623,10 @@ package final class ConsoleStore {
                     if !isActive {
                         recoveryGraceTasks.removeValue(forKey: hostID)?.cancel()
                         nextGraceHosts.insert(hostID)
-                    } else if weakNetworkGracePeriod <= .zero {
-                        recoveryGraceExpiredHosts.insert(hostID)
                     } else {
                         nextGraceHosts.insert(hostID)
                         if recoveryGraceTasks[hostID] == nil {
-                            let delay = weakNetworkGracePeriod
+                            let delay = Self.weakNetworkGracePeriod
                             recoveryGraceTasks[hostID] = Task { [weak self] in
                                 try? await Task.sleep(for: delay)
                                 guard !Task.isCancelled, let self else { return }
@@ -5599,10 +5666,8 @@ package final class ConsoleStore {
                 if !initialConnectGraceExpiredHosts.contains(hostID) {
                     if !isActive {
                         initialConnectGraceTasks.removeValue(forKey: hostID)?.cancel()
-                    } else if initialConnectGracePeriod <= .zero {
-                        initialConnectGraceExpiredHosts.insert(hostID)
                     } else if initialConnectGraceTasks[hostID] == nil {
-                        let delay = initialConnectGracePeriod
+                        let delay = Self.initialConnectGracePeriod
                         initialConnectGraceTasks[hostID] = Task { [weak self] in
                             try? await Task.sleep(for: delay)
                             guard !Task.isCancelled, let self else { return }
@@ -5843,7 +5908,6 @@ package final class ConsoleStore {
         catalogHost(hostID)?.displayName
     }
 
-    /// Returns the Host's assigned SSH Certificate Profile ID, or `nil` for standard Device Key / other auth.
     package func certificateProfileID(for hostID: Host.ID) -> String? {
         guard let host = catalogHost(hostID), host.authMethod == .deviceKey else { return nil }
         return host.certificateProfileID
@@ -6118,6 +6182,29 @@ package final class ConsoleStore {
             place: { [weak self] in
                 guard let self else { throw TransportError.cancelled }
                 _ = try await tmux(of: self).placeClaudeCodeHooks()
+            })
+    }
+
+    package func claudeAnswerHooksFlow(on hostID: Host.ID) -> ClaudeCodeHooksFlow {
+        let services: @MainActor @Sendable () async throws -> any HostServices = { [weak self] in
+            guard let self else { throw TransportError.cancelled }
+            return try await self.harnessEditServices(on: hostID)
+        }
+        return ClaudeCodeHooksFlow(
+            purpose: .answers,
+            services: services,
+            locate: {
+                let output = try await services().runPiQuestionAnswer(Data("printf '%s' \"$HOME\"\n".utf8))
+                guard output.hasPrefix("/") else {
+                    throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+                }
+                return HostHelperProbe.Locations(home: output, dataHome: output, configHome: output)
+            },
+            place: {
+                let check = "[ -r \"$HOME/\(ClaudeAnswer.folder)/hook.sh\" ] && echo yes\n"
+                guard try await services().runPiQuestionAnswer(Data(check.utf8)).hasPrefix("yes") else {
+                    throw ClaudeAnswerHooks.ScriptMissing()
+                }
             })
     }
 
@@ -6859,12 +6946,6 @@ extension ConsoleStore: NotificationTransportProvider {
         }
     }
 
-    /// The server a tmux Host's socket answers with, while one does. Nil on any
-    /// other Host.
-    package func tmuxServer(on hostID: Host.ID) -> TmuxServerStatus? {
-        (hostStates[hostID]?.projection as? TmuxConsoleProjection)?.server
-    }
-
     /// Whether links to this Host's loopback interface open in a preview,
     /// and its menus list Ports. A native Windows machine waits for a test
     /// there, as its Files do.
@@ -7439,6 +7520,31 @@ extension ConsoleStore: GitHubHostAccess {
 }
 
 extension ConsoleStore {
+    package func bookmarkableConversation(of agent: ConsoleAgent) async -> ResumableConversation? {
+        guard let id = await conversationHolders(on: agent.hostID).first(where: { $0.value.id == agent.id })?.key,
+            let separator = id.firstIndex(of: ":"),
+            let program = ResumableProgram(rawValue: String(id[..<separator]))
+        else { return nil }
+        return ResumableConversation(
+            program: program, sessionID: String(id[id.index(after: separator)...]), directory: agent.directory)
+    }
+
+    @discardableResult
+    package func bookmarkConversation(of agent: ConsoleAgent) async -> Bool {
+        guard let host = hostStates[agent.hostID]?.projection.host,
+            let conversation = await bookmarkableConversation(of: agent)
+        else {
+            outcomeNotices.append(
+                ConsoleOutcomeNotice(
+                    title: String(localized: "Couldn't Bookmark"),
+                    message: String(
+                        localized: "Heeler can't tell which conversation this Agent is in yet. Try again once it has answered.")))
+            return false
+        }
+        bookmarks.add(conversation, on: HostMachine.Connection(host))
+        return true
+    }
+
     package func chatTranscriptAdapter(for program: ChatProgram) -> ChatTranscriptAdapter? {
         chatAdapter(program)
     }
@@ -7600,15 +7706,6 @@ private actor HostIntegrationReadCache {
         resolvedPlugins = resolvedPlugins.filter { !hostIDs.contains($0.key.hostID) }
         helperInFlight = helperInFlight.filter { $0.key.machine != machine }
         recentHelpers[machine] = nil
-    }
-
-    func invalidateAll() {
-        for hostID in Set(resolvedPlugins.keys.map(\.hostID)).union(pluginEpochs.keys) {
-            pluginEpochs[hostID, default: 0] &+= 1
-        }
-        resolvedPlugins.removeAll()
-        helperInFlight.removeAll()
-        recentHelpers.removeAll()
     }
 }
 

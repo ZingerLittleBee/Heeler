@@ -2,129 +2,202 @@ import Foundation
 import HeelerCore
 
 package struct GrokSideQuestionFollower: Sendable {
-    package static let fileName = "btw_history.jsonl"
-
     package struct Limits: Sendable, Equatable {
-        package var journal = WorkflowJournalFollower.Limits(
-            lineCap: 1 << 20, prefixCap: 16 << 10, maximumBytes: 16 << 20)
-        package var callBudget = 1 << 20
-        package var idleInterval: TimeInterval = 10
+        package var journalFollower = WorkflowJournalFollower.Limits(
+            lineCap: 256 << 10, prefixCap: 16 << 10, maximumBytes: 16 << 20)
+        package var callBudget = 256 << 10
+        package var activeInterval: TimeInterval = 2
+        package var inactiveInterval: TimeInterval = 10
         package var backoff: [TimeInterval] = [2, 4, 8, 16, 30]
-
-        package init(
-            journal: WorkflowJournalFollower.Limits = WorkflowJournalFollower.Limits(
-                lineCap: 1 << 20, prefixCap: 16 << 10, maximumBytes: 16 << 20),
-            callBudget: Int = 1 << 20,
-            idleInterval: TimeInterval = 10,
-            backoff: [TimeInterval] = [2, 4, 8, 16, 30]
-        ) {
-            self.journal = journal
-            self.callBudget = callBudget
-            self.idleInterval = idleInterval
-            self.backoff = backoff
-        }
     }
 
     private struct Record: Decodable {
-        var btwSessionId: String?
-        var question: String?
-        var answer: String?
-        var success: Bool?
+        let btwSessionId: String?
+        let parentSessionId: String?
+        let question: String?
+        let answer: String?
+        let success: Bool?
+        let error: String?
     }
 
-    private var journal: WorkflowJournalFollower?
+    private static let questionCap = ChatSideQuestionRules.recordedQuestionCap
+    private static let replyCap = 32000
+
+    private let limits = Limits()
+    private var trackedPath: String?
+    private var trackedSessionID: String?
+    private var follower: WorkflowJournalFollower?
     private var observations: [ChatSideQuestionObservation] = []
-    private var nextLook: Date?
+    private var seenIDs: Set<String> = []
     private var failures = 0
+    private var backoffUntil: Date?
+    private var lastLookDate: Date?
+    private var lastPollDate: Date?
+    private var wakeRequested = false
+    private var hasCaughtUpOnce = false
     private var isUnreadable = false
 
     package init() {}
 
-    package static func path(ofTranscript transcript: String) -> String {
-        let directory = transcript.split(separator: "/", omittingEmptySubsequences: false).dropLast()
-            .joined(separator: "/")
-        return RemoteFilePath.join(directory, fileName)
-    }
-
     package mutating func wake() {
-        nextLook = nil
+        if failures == 0 {
+            wakeRequested = true
+            lastLookDate = nil
+        }
     }
 
     package mutating func reset() {
-        journal = nil
+        trackedPath = nil
+        trackedSessionID = nil
+        follower = nil
         observations = []
-        nextLook = nil
+        seenIDs = []
         failures = 0
+        backoffUntil = nil
+        lastLookDate = nil
+        lastPollDate = nil
+        wakeRequested = false
+        hasCaughtUpOnce = false
         isUnreadable = false
     }
 
-    package func snapshot(isLive: Bool) -> ChatSideQuestionSnapshot? {
-        observations.isEmpty ? nil : ChatSideQuestionSnapshot(observations: observations, isLive: isLive)
-    }
-
     package mutating func poll(
-        transcript: String,
+        transcriptPath: String,
+        sessionID: String,
         files: ChatHostFiles,
-        limits: Limits = Limits(),
         expectingActivity: Bool = false,
-        at date: Date,
-        isCancellation: (any Error) -> Bool
-    ) async -> ChatSideQuestionSnapshot? {
-        let path = Self.path(ofTranscript: transcript)
-        if journal?.path != path {
+        at date: Date
+    ) async -> ChatSideQuestionPoll {
+        let historyPath = GrokTranscriptLocator.btwHistoryPath(forTranscript: transcriptPath)
+        let normalizedSessionID = sessionID.lowercased()
+        if trackedPath != historyPath || trackedSessionID != normalizedSessionID {
             reset()
-            journal = WorkflowJournalFollower(path: path, limits: limits.journal)
+            trackedPath = historyPath
+            trackedSessionID = normalizedSessionID
         }
-        guard RemoteFilePath.isAcceptable(path), !isUnreadable, var follower = journal else {
+        guard RemoteFilePath.isAcceptable(historyPath), !isUnreadable else {
             return snapshot(isLive: true)
         }
-        if !expectingActivity, let nextLook, date < nextLook {
+
+        let clockAdvanced = lastPollDate.map { date > $0 } ?? false
+        lastPollDate = date
+
+        if let backoffUntil, date < backoffUntil {
             return snapshot(isLive: true)
         }
+        if !wakeRequested, hasCaughtUpOnce, clockAdvanced, let lastLookDate {
+            let interval = expectingActivity ? limits.activeInterval : limits.inactiveInterval
+            if date < lastLookDate.addingTimeInterval(interval) {
+                return snapshot(isLive: true)
+            }
+        }
+        wakeRequested = false
+
+        var current = follower ?? WorkflowJournalFollower(path: historyPath, limits: limits.journalFollower)
         do {
-            switch try await follower.poll(files, budget: limits.callBudget) {
+            let change = try await current.poll(files, budget: limits.callBudget)
+            follower = current
+            failures = 0
+            backoffUntil = nil
+            switch change {
             case .unchanged:
-                break
+                if current.isCaughtUp {
+                    hasCaughtUpOnce = true
+                    lastLookDate = date
+                }
             case .appended(let lines):
-                observations.append(contentsOf: Self.observations(in: lines))
+                apply(lines, sessionID: normalizedSessionID)
+                if current.isCaughtUp {
+                    hasCaughtUpOnce = true
+                    lastLookDate = date
+                } else {
+                    lastLookDate = nil
+                }
             case .restarted(let lines):
-                observations = Self.observations(in: lines)
-            case .missing:
                 observations = []
+                seenIDs = []
+                apply(lines, sessionID: normalizedSessionID)
+                if current.isCaughtUp {
+                    hasCaughtUpOnce = true
+                    lastLookDate = date
+                } else {
+                    lastLookDate = nil
+                }
+            case .missing:
+                follower = nil
+                observations = []
+                seenIDs = []
+                hasCaughtUpOnce = true
+                lastLookDate = date
             case .tooLarge:
                 isUnreadable = true
+                lastLookDate = date
             }
-            journal = follower
-            failures = 0
-            nextLook = follower.isCaughtUp ? date.addingTimeInterval(limits.idleInterval) : nil
         } catch {
-            if isCancellation(error) { return snapshot(isLive: true) }
+            if HostFilesFailure.isCancellation(error) { return snapshot(isLive: true) }
             if case .hostFileUnreadable? = error as? TransportError {
                 isUnreadable = true
             } else {
-                nextLook = date.addingTimeInterval(limits.backoff[min(failures, limits.backoff.count - 1)])
-                failures += 1
+                backOff(at: date)
             }
         }
+
         return snapshot(isLive: true)
     }
 
-    private static func observations(in lines: [ChatLine]) -> [ChatSideQuestionObservation] {
-        lines.compactMap { line in
-            guard let record = try? JSONDecoder().decode(Record.self, from: line.data),
-                let question = record.question.map(ChatSideQuestionRules.recorded), !question.isEmpty
-            else { return nil }
-            let id = record.btwSessionId.flatMap { $0.isEmpty ? nil : $0 } ?? "line-\(line.offset)"
-            let answer = ChatSideQuestionRules.answer(record.answer)
-            let phase: ChatSideQuestionObservation.Phase
-            if record.success == true, let answer {
-                phase = .answered(answer)
-            } else {
-                phase = .failed(answer ?? failure)
+    package func snapshot(isLive: Bool) -> ChatSideQuestionPoll {
+        ChatSideQuestionPoll(observations: observations, isLive: isLive)
+    }
+
+    private mutating func apply(_ lines: [ChatLine], sessionID: String) {
+        let decoder = JSONDecoder()
+        for line in lines where !line.isTruncated {
+            guard let record = try? decoder.decode(Record.self, from: line.data) else { continue }
+            guard let id = Self.trimmedNonEmpty(record.btwSessionId) else { continue }
+            if let parent = Self.trimmedNonEmpty(record.parentSessionId), parent.lowercased() != sessionID {
+                continue
             }
-            return ChatSideQuestionObservation(id: id, question: question, phase: phase)
+            guard seenIDs.insert(id).inserted else { continue }
+
+            let question = Self.trimmedNonEmpty(record.question).map {
+                Self.capped($0, maxLength: Self.questionCap)
+            }
+            let nonEmptyAnswer = Self.trimmedNonEmpty(record.answer)
+            let nonEmptyError = Self.trimmedNonEmpty(record.error)
+            let phase: ChatSideQuestionObservation.Phase
+            if record.success == false {
+                let reason = nonEmptyError ?? nonEmptyAnswer ?? ChatSideQuestionRules.genericFailure
+                phase = .failed(Self.capped(reason, maxLength: Self.questionCap))
+            } else if let answer = nonEmptyAnswer {
+                phase = .answered(Self.capped(answer, maxLength: Self.replyCap))
+            } else if let error = nonEmptyError {
+                phase = .failed(Self.capped(error, maxLength: Self.questionCap))
+            } else {
+                phase = .ended
+            }
+            observations.append(
+                ChatSideQuestionObservation(
+                    id: id,
+                    question: question,
+                    phase: phase,
+                    finishedAt: nil))
         }
     }
 
-    private static let failure = String(localized: "Grok Build couldn't answer the side question.")
+    private mutating func backOff(at date: Date) {
+        let delay = limits.backoff.isEmpty ? 0 : limits.backoff[min(failures, limits.backoff.count - 1)]
+        failures += 1
+        backoffUntil = date.addingTimeInterval(delay)
+    }
+
+    private static func trimmedNonEmpty(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private static func capped(_ text: String, maxLength: Int) -> String {
+        guard text.count > maxLength else { return text }
+        return String(text.prefix(maxLength - 1)) + "…"
+    }
 }

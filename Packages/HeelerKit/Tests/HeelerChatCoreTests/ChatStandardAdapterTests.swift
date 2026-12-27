@@ -100,7 +100,7 @@ struct ChatStandardAdapterTests {
         try #require(windowStart - session.promptOffset > UInt64(bound))
 
         var automatic = await engine.loadOlder(context: context, automatic: true)
-        while automatic.older == .loading {
+        while automatic.older == .loading, !Task.isCancelled {
             automatic = await engine.loadOlder(context: context, automatic: true)
         }
 
@@ -109,7 +109,7 @@ struct ChatStandardAdapterTests {
         #expect(!automatic.transcript.turns.map(\.firstEntryID).contains(LongClaudeTurn.prompt))
 
         var user = await engine.loadOlder(context: context)
-        while user.older == .loading {
+        while user.older == .loading, !Task.isCancelled {
             user = await engine.loadOlder(context: context)
         }
 
@@ -173,6 +173,66 @@ struct ChatStandardAdapterTests {
         #expect(!expected.entries.isEmpty)
         #expect(snapshot.transcript.entries == expected.entries)
         #expect(snapshot.transcript.turns == expected.turns)
+    }
+
+    @Test func agyReducerSurfacesTruncationNoticeForShortenedProseButNotMediaOnlyStripping() throws {
+        var reducer = AgyTranscriptReducer()
+
+        let mediaUserJSON =
+            #"{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>\nCheck screenshot\n</USER_REQUEST>","media":[{"mime_type":"image/png","data":""}]}"#
+        let mediaUserLine = ChatLine(
+            offset: 0, length: mediaUserJSON.utf8.count + 4096, data: Data(mediaUserJSON.utf8), shortenedKeys: ["data"])
+
+        let mediaReplyJSON =
+            #"{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","content":"Looks **clean**."}"#
+        let mediaReplyLine = ChatLine(
+            offset: 5_000, length: mediaReplyJSON.utf8.count + 4096, data: Data(mediaReplyJSON.utf8), shortenedKeys: ["data"])
+
+        let cutUserJSON =
+            #"{"step_index":2,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>\nLong prompt cut mid-sen"}"#
+        let cutUserLine = ChatLine(
+            offset: 10_000, length: 4_000, data: Data(cutUserJSON.utf8), shortenedKeys: ["content"])
+
+        let cutReplyJSON =
+            #"{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","content":"Here is the fix:\n```swift\nlet x = 1"}"#
+        let cutReplyLine = ChatLine(
+            offset: 15_000, length: 4_000, data: Data(cutReplyJSON.utf8), shortenedKeys: ["content"])
+
+        reducer.append([mediaUserLine, mediaReplyLine, cutUserLine, cutReplyLine])
+        let transcript = reducer.transcript(ChatProjectionContext(activity: .idle))
+
+        #expect(transcript.recordedPrompts.map(\.text) == ["Check screenshot"])
+        #expect(transcript.entries.contains {
+            $0.id == ChatEntryID("agy:0") && $0.content == .user(ChatUserMessage(text: "Check screenshot", imageCount: 1))
+        })
+        #expect(!transcript.entries.contains { $0.id == ChatEntryID("agy:0:truncated") })
+        #expect(transcript.entries.contains {
+            $0.id == ChatEntryID("agy:1:text") && $0.content == .assistant(ChatAssistantMessage(text: "Looks **clean**."))
+        })
+        #expect(!transcript.entries.contains { $0.id == ChatEntryID("agy:1:truncated") })
+
+        #expect(transcript.entries.contains {
+            $0.id == ChatEntryID("agy:2") && $0.content == .user(ChatUserMessage(text: "Long prompt cut mid-sen…"))
+        })
+        #expect(transcript.entries.contains {
+            if case .notice(let notice) = $0.content {
+                return $0.id == ChatEntryID("agy:2:truncated") && notice.kind == .system
+            }
+            return false
+        })
+
+        let cutReplyEntry = try #require(transcript.entries.first { $0.id == ChatEntryID("agy:3:text") })
+        if case .assistant(let message) = cutReplyEntry.content {
+            #expect(message.text == "Here is the fix:\n```swift\nlet x = 1\n```\n\n…")
+        } else {
+            Issue.record("expected assistant entry for shortened planner response")
+        }
+        #expect(transcript.entries.contains {
+            if case .notice(let notice) = $0.content {
+                return $0.id == ChatEntryID("agy:3:truncated") && notice.kind == .system
+            }
+            return false
+        })
     }
 
     @Test func eachProgramComparesEchoesTheWayItRecordsPrompts() throws {

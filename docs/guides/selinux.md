@@ -1,39 +1,62 @@
 # SELinux on a Fedora or RHEL Host
 
-On Fedora, RHEL, CentOS Stream, AlmaLinux, and Rocky Linux, SELinux can block SSH
-from opening Herdr's socket. Heeler then reports that it cannot open the socket
-even though Herdr is running. This guide shows how to confirm the denial and
-allow it.
+Allow SSH `direct-streamlocal` socket forwarding under enforcing SELinux on Fedora, RHEL, CentOS Stream, AlmaLinux, and Rocky Linux.
 
-## Symptom
+Enforcing SELinux can block Heeler from opening the Unix socket for **Herdr TUI**, **Herdr Core**, or **Rex** (**[Tmux](tmux.md)** uses SSH `exec` and is unaffected), even while the backend is running.
 
-The connection checks fail at **Herdr server running** with:
+## Confirm and allow
 
-> Could not open the Herdr socket at /home/&lt;user&gt;/.config/herdr/herdr.sock.
-> Start Herdr on the Host, or enable SSH stream-local forwarding and run the
-> checks again.
-
-The hint names two causes that are not the problem here: Herdr is running, and
-the OpenSSH default already allows stream-local forwarding.
-
-## Confirm it is SELinux
-
-Check that SELinux is enforcing and that the socket is live:
+Check that SELinux is `Enforcing` and the backend socket is `LISTEN`:
 
 ```bash
 getenforce
-herdr status
-ss -xl | grep herdr.sock
+ss -xl | grep -E 'herdr\.sock|herdr-core|rex'
 ```
 
-`getenforce` prints `Enforcing`, and the socket shows as `LISTEN`. Then look for
-a recent denial:
+Inspect recent AVC denials (`sudo ausearch -m AVC -ts recent`), then let `audit2allow` build and install a policy module from your own audit log. This works for Herdr TUI (`config_home_t`), Herdr Core, and Rex across Fedora, RHEL 9, RHEL 10, and their rebuilds:
 
 ```bash
-journalctl --since "10 min ago" | grep -i 'avc.*herdr.sock'
+sudo dnf install policycoreutils-python-utils
+sudo ausearch -m AVC -ts recent | sudo audit2allow -M heeler_sshd_streamlocal
+sudo semodule -i heeler_sshd_streamlocal.pp
 ```
 
-On Fedora 44 a matching entry looks like this:
+Run **Run Checks Again** in Heeler afterwards. The module survives reboots and backend updates without disabling SELinux or weakening file permissions.
+
+## Verify and undo
+
+Verify that the module is loaded and no new AVC socket denials appear after retrying checks:
+
+```bash
+sudo semodule -l | grep -E 'heeler_sshd_streamlocal|herdr_sshd_streamlocal'
+journalctl --since "2 min ago" | grep -iE 'avc.*(sock_file|unix_stream_socket|herdr\.sock|server\.sock)'
+```
+
+To remove the module later (use `herdr_sshd_streamlocal` if you installed the hand-written module below):
+
+```bash
+sudo semodule -r heeler_sshd_streamlocal
+```
+
+Existing panes keep running; new socket connections are denied again.
+
+## Background and manual module
+
+Why SELinux blocks `sshd-session` (`sshd_session_t`) from connecting to `config_home_t` or runtime sockets, per-backend socket paths, sample AVC output, and an optional hand-written `.te` module for Herdr TUI on Fedora and RHEL 10.
+
+<details>
+<summary>Why this happens, backend socket table, and sample AVC denial</summary>
+
+Heeler reaches Linux Herdr TUI, Herdr Core, and Rex through an SSH `direct-streamlocal` channel, so `sshd` itself calls `connect()` on the Unix socket. Even though your SSH account owns the socket, SELinux targeted policy denies `sshd`'s worker domain `write` access on user socket labels (such as `config_home_t` under `~/.config`).
+
+| Backend | Unix socket path | SELinux impact |
+| --- | --- | --- |
+| [Herdr TUI](herdr-tui.md) | `~/.config/herdr/herdr.sock` (or `~/.config/herdr/sessions/<name>/herdr.sock`) | Affected (`config_home_t`, verified) |
+| [Herdr Core](herdr-core.md) | `/run/user/<uid>/herdr-core/*.sock` | May be affected; use `audit2allow` |
+| [Rex](rex.md) | `/run/user/<uid>/rex/server.sock` or `~/.local/state/rex/run/server.sock` | May be affected; use `audit2allow` |
+| [Tmux](tmux.md) | None (uses SSH `exec`) | Unaffected |
+
+Sample AVC denial on Fedora 44 with Herdr TUI (`journalctl --since "10 min ago" | grep -iE 'avc.*(sock_file|unix_stream_socket|herdr\.sock|server\.sock)'`):
 
 ```text
 avc: denied { write } for comm="sshd-session" name="herdr.sock"
@@ -42,48 +65,14 @@ avc: denied { write } for comm="sshd-session" name="herdr.sock"
 sshd-session: error: connect to /home/<user>/.config/herdr/herdr.sock port -2 failed: Permission denied
 ```
 
-The target is `config_home_t` and the class is `sock_file` on every distribution.
-The source domain in `scontext` is not: Fedora and RHEL 10 report
-`sshd_session_t`, while RHEL 9 and its rebuilds ship an older policy that does
-not define that type. Do not copy a domain out of this guide; let the denial in
-your own log name it, and see [Allow it](#allow-it).
+macOS, Windows, Debian/Ubuntu (AppArmor), and Hosts where `getenforce` prints `Disabled` or `Permissive` need no change.
 
-## Why this happens
+</details>
 
-Heeler does not run a shell command to reach Herdr. It asks SSH for a
-**direct-streamlocal** channel, so `sshd` itself calls `connect()` on Herdr's
-socket: `~/.config/herdr/herdr.sock` for the default session, or
-`~/.config/herdr/sessions/<name>/herdr.sock` for a named one.
+<details>
+<summary>Fedora and RHEL 10 only: write the Herdr TUI .te module by hand</summary>
 
-That sshd worker can only connect to sockets its SELinux domain is allowed to
-write. Files under `~/.config` are labelled `config_home_t`, and the targeted
-policy grants the SSH session no write access to those sockets. Connecting to a
-Unix socket needs `write` on the socket file, so the kernel denies it.
-
-This is not a file-permission problem. The socket is owned by the same account
-the SSH session signs in as, which is why the login and every other SSH request
-succeed and only the socket open fails.
-
-## Allow it
-
-The reliable fix is to let `audit2allow` turn the denial in your own audit log
-into a policy module. It reads the source domain out of the AVC, so the same
-commands work on Fedora, RHEL 9, RHEL 10, and their rebuilds.
-
-```bash
-sudo dnf install policycoreutils-python-utils
-sudo ausearch -m AVC -ts recent | sudo audit2allow -M herdr_sshd_streamlocal
-sudo semodule -i herdr_sshd_streamlocal.pp
-```
-
-Run the connection checks in Heeler again afterwards.
-
-### Fedora and RHEL 10 only: write the module by hand
-
-If you would rather not install `policycoreutils-python-utils`, write the module
-explicitly. This version names `sshd_session_t`, which exists in Fedora and RHEL
-10 but not in RHEL 9 or its rebuilds, where it fails to install with
-`type sshd_session_t is not defined`. Use the `audit2allow` path there instead.
+Applies only to Herdr TUI under `~/.config/herdr` (`config_home_t`) on Fedora and RHEL 10, where `sshd_session_t` exists (on RHEL 9 and rebuilds, `sshd_session_t` is undefined; use `audit2allow` above instead, which also handles Herdr Core and Rex):
 
 ```bash
 sudo dnf install checkpolicy policycoreutils
@@ -97,7 +86,7 @@ require {
     class sock_file write;
 }
 
-# Let an SSH session connect to herdr's Unix socket under ~/.config/herdr.
+# Let an SSH session connect to Herdr TUI's Unix socket under ~/.config/herdr.
 allow sshd_session_t config_home_t:sock_file write;
 EOF
 
@@ -106,34 +95,4 @@ semodule_package -o herdr-sshd-selinux.pp -m herdr-sshd-selinux.mod
 sudo semodule -i herdr-sshd-selinux.pp
 ```
 
-Neither module disables SELinux or grants shell access: the SSH session still
-needs the same account and file permissions.
-
-## Verify
-
-```bash
-sudo semodule -l | grep herdr_sshd_streamlocal
-journalctl --since "2 min ago" | grep herdr.sock
-```
-
-The first command prints the module. After you retry the checks, the second
-prints nothing; denials from before the install stay in older journal entries.
-
-## Undo
-
-```bash
-sudo semodule -r herdr_sshd_streamlocal
-```
-
-Connections made after the removal are denied again. Existing panes are not
-affected.
-
-## Scope
-
-- The rule covers `config_home_t`, the label SELinux gives to `~/.config`. A
-  Herdr socket moved somewhere else would need its own label and rule.
-- macOS Hosts, and Linux Hosts without SELinux (Debian, Ubuntu with AppArmor,
-  or Fedora with SELinux disabled), need no change. `getenforce` printing
-  `Disabled` or `Permissive` means this guide does not apply.
-- The module survives reboots and Herdr updates. Reinstall it after a
-  distribution upgrade only if the denial returns.
+</details>

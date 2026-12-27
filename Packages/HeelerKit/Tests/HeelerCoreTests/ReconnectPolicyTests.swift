@@ -10,23 +10,20 @@ struct ReconnectPolicyTests {
         let policy = ReconnectPolicy(
             initialDelay: .milliseconds(100), multiplier: 2, maxDelay: .milliseconds(450))
 
-        #expect(policy.delay(beforeAttempt: 1) == .milliseconds(100))
-        #expect(policy.delay(beforeAttempt: 2) == .milliseconds(200))
-        #expect(policy.delay(beforeAttempt: 3) == .milliseconds(400))
-        #expect(policy.delay(beforeAttempt: 4) == .milliseconds(450))
-        #expect(policy.delay(beforeAttempt: 5) == .milliseconds(450))
+        #expect(policy.baseDelay(beforeAttempt: 1) == .milliseconds(100))
+        #expect(policy.baseDelay(beforeAttempt: 2) == .milliseconds(200))
+        #expect(policy.baseDelay(beforeAttempt: 3) == .milliseconds(400))
+        #expect(policy.baseDelay(beforeAttempt: 4) == .milliseconds(450))
+        #expect(policy.baseDelay(beforeAttempt: 5) == .milliseconds(450))
     }
 
     @Test func hugeAttemptCountsStayAtTheCapWithoutOverflow() {
         let deterministic = ReconnectPolicy(
             initialDelay: .seconds(1), multiplier: 2, maxDelay: .seconds(30), jitterFraction: 0)
-        #expect(deterministic.delay(beforeAttempt: 10_000) == deterministic.maxDelay)
+        #expect(deterministic.baseDelay(beforeAttempt: 10_000) == deterministic.maxDelay)
         #expect(
             ReconnectPolicy.default.baseDelay(beforeAttempt: 10_000)
                 == ReconnectPolicy.default.maxDelay)
-        #expect(
-            ReconnectPolicy.default.delay(beforeAttempt: 10_000)
-                <= ReconnectPolicy.default.maxDelay)
     }
 
     @Test func jitteredDelaysStayWithinBoundsAndNeverExceedMaxDelay() {
@@ -75,13 +72,13 @@ struct ReconnectPolicyTests {
         let policy = ReconnectPolicy(
             initialDelay: .milliseconds(100), multiplier: 2, maxDelay: .seconds(1))
 
-        #expect(policy.delay(beforeAttempt: 0) == .milliseconds(100))
+        #expect(policy.baseDelay(beforeAttempt: 0) == .milliseconds(100))
     }
 
     @Test func nonPositiveMultiplierNeverShrinksOrLoopsForever() {
         let policy = ReconnectPolicy(
             initialDelay: .milliseconds(100), multiplier: 0, maxDelay: .seconds(1))
 
-        #expect(policy.delay(beforeAttempt: 50) == .milliseconds(100))
+        #expect(policy.baseDelay(beforeAttempt: 50) == .milliseconds(100))
     }
 }

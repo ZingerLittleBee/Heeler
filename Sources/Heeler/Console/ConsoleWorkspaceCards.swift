@@ -68,22 +68,10 @@ struct ConsoleWorkspaceCardRow: ViewModifier {
     /// Whether the row is at least the list's shortest row, centered in it
     /// as the list would center it; a summary fits its content instead.
     var fillsShortestRow = true
-    private var iconWidth = CardIconWidth()
+    var iconWidth = CardIconWidth()
     @Environment(\.displayScale) private var displayScale
     @Environment(\.isSidebarColumn) private var isSidebarColumn
     @Environment(\.workspaceCardMinRowHeight) private var minRowHeight
-
-    init(
-        placed: ConsoleWorkspaceCard.Placed, indent: Indent, top: CGFloat, bottom: CGFloat,
-        isSelected: Bool = false, fillsShortestRow: Bool = true
-    ) {
-        self.placed = placed
-        self.indent = indent
-        self.top = top
-        self.bottom = bottom
-        self.isSelected = isSelected
-        self.fillsShortestRow = fillsShortestRow
-    }
 
     private typealias Metrics = ConsoleWorkspaceCardMetrics
 
@@ -144,15 +132,11 @@ struct ConsoleFoldReveal: ViewModifier {
             .opacity(isHidden || isLeaving ? 0 : 1)
             .offset(y: isHidden && !reduceMotion ? -10 : 0)
             .onAppear {
-                guard isRevealing else {
+                guard isRevealing, !reduceMotion else {
                     isPlaced = true
                     return
                 }
-                if reduceMotion {
-                    isPlaced = true
-                } else {
-                    withAnimation(.snappy(duration: 0.35).delay(delay)) { isPlaced = true }
-                }
+                withAnimation(.snappy(duration: 0.35).delay(delay)) { isPlaced = true }
             }
     }
 }
@@ -243,6 +227,7 @@ struct ConsoleWorkspaceCardHeader: View {
     let title: String
     let subtitle: String
     let checkouts: [ConsoleCheckoutSummary]
+    var isPinned = false
     let onToggle: () -> Void
     var iconColumn = CardIconWidth()
 
@@ -252,9 +237,18 @@ struct ConsoleWorkspaceCardHeader: View {
             HStack(alignment: .firstTextBaseline, spacing: iconColumn.spacing) {
                 ConsoleWorkspaceCardIcon(systemName: ConsoleWorkspaceCardIcon.folder)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.primary)
+                    HStack(spacing: 4) {
+                        Text(verbatim: title)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.primary)
+                        if isPinned {
+                            Image(systemName: "pin.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                                .layoutPriority(1)
+                                .accessibilityHidden(true)
+                        }
+                    }
                     if compactSubtitle != subtitle {
                         ViewThatFits(in: .horizontal) {
                             Text(verbatim: subtitle)
@@ -320,7 +314,10 @@ struct ConsoleWorkspaceCardHeader: View {
     /// Collapsed, the summary's lines as well, which the eye reads off the
     /// row below.
     private var accessibilityValue: String {
-        ([card.accessibilityValue] + checkouts.map(\.accessibilityText)).joined(separator: "; ")
+        let head = [isPinned ? String(localized: "Pinned") : nil, card.accessibilityValue]
+            .compactMap { $0 }
+            .joined(separator: ", ")
+        return ([head] + checkouts.map(\.accessibilityText)).joined(separator: "; ")
     }
 }
 

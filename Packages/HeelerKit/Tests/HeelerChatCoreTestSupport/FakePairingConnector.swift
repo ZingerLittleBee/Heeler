@@ -1,10 +1,6 @@
 import Foundation
 
 import HeelerCore
-import HeelerChatCore
-#if canImport(HeelerCoreTestSupport)
-import HeelerCoreTestSupport
-#endif
 
 /// Scripted `PairingConnector` for store tests: replays the real client's
 /// step callbacks up to a scripted outcome, no SSH. Outcomes are consumed

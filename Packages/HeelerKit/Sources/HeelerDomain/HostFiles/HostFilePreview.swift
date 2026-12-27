@@ -32,16 +32,6 @@ package final class HostFilePreview: Identifiable {
         package let portion: TextPortion
         /// Markdown that fits, laid out; nil for anything else.
         package let markdown: [ChatMarkdownBlock]?
-
-        package init(
-            text: String,
-            portion: TextPortion,
-            markdown: [ChatMarkdownBlock]?
-        ) {
-            self.text = text
-            self.portion = portion
-            self.markdown = markdown
-        }
     }
 
     package enum Phase: Equatable {
@@ -70,20 +60,13 @@ package final class HostFilePreview: Identifiable {
         package let id = UUID()
         package let url: URL
         package let export: Export
-
-        package init(
-            url: URL,
-            export: Export
-        ) {
-            self.url = url
-            self.export = export
-        }
     }
 
     package private(set) var path: String
     /// Chat resolves the written path on open, so home lookup failures use
     /// the same failure view and retry action as the file read itself.
     @ObservationIgnored private var resolvePath: (() async throws -> String)?
+    @ObservationIgnored private let openFolder: (@MainActor (String) -> Void)?
     package let name: String
     /// Optional short display title (such as `Video #1` when opened from a Chat
     /// staged video link) shown in the navigation bar while keeping `name` for
@@ -133,14 +116,18 @@ package final class HostFilePreview: Identifiable {
     @ObservationIgnored private var wholeText: Data?
     @ObservationIgnored private var isDiscarded = false
     @ObservationIgnored private var loadGeneration: UInt64 = 0
+    private var waitsForStatus = false
+    @ObservationIgnored private var openedBeforeShowing = false
 
     package init(
         path: String, name: String, displayTitle: String? = nil, size: UInt64?, modified: Date?,
         files: ChatHostFiles, hostID: Host.ID, openedBy opener: String, cache: HostFileCache,
-        pace: HostFilePace, resolvePath: (() async throws -> String)? = nil
+        pace: HostFilePace, resolvePath: (() async throws -> String)? = nil,
+        openFolder: (@MainActor (String) -> Void)? = nil
     ) {
         self.path = path
         self.resolvePath = resolvePath
+        self.openFolder = openFolder
         self.name = name
         self.displayTitle = displayTitle
         self.size = size
@@ -171,6 +158,28 @@ package final class HostFilePreview: Identifiable {
     package var rendersHTML: Bool {
         guard kind == .html, let size else { return false }
         return size > 0 && size <= Self.copyLimit
+    }
+
+    package var isReadyToShow: Bool {
+        !waitsForStatus || phase != .loading
+    }
+
+    package func openBeforeShowing(waitingAtMost limit: Duration) {
+        waitsForStatus = true
+        openedBeforeShowing = true
+        open()
+        Task { [weak self] in
+            try? await Task.sleep(for: limit)
+            self?.waitsForStatus = false
+        }
+    }
+
+    package func pageAppeared() {
+        if openedBeforeShowing {
+            openedBeforeShowing = false
+        } else {
+            open()
+        }
     }
 
     /// The page showed, or Try Again was tapped.
@@ -313,6 +322,11 @@ package final class HostFilePreview: Identifiable {
             }
             pace.roundTrip(took: asked.duration(to: .now))
             guard isCurrentLoad(generation) else { return }
+            if status.kind == .directory, let openFolder {
+                openFolder(path)
+                return
+            }
+            waitsForStatus = false
             guard status.kind == .regular, let size = status.size else {
                 phase = .failed(String(localized: "This is not a file Files can open."))
                 return

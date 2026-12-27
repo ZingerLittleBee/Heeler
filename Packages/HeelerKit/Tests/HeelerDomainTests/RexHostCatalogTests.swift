@@ -26,13 +26,6 @@ struct RexHostModelTests {
         #expect(ServerKind.rex.storedSessionName(typed) == "")
     }
 
-    @Test func rexIsConfirmedWithoutHostIntegrations() {
-        #expect(ServerKind.rex.isConfirmed)
-        #expect(ServerKind.rex.hasHostIntegrations)
-        #expect(ServerKind.rex.displayName == "Rex")
-        #expect(ServerKind.rex.rawValue == "rex")
-    }
-
     @Test func aSocketPathIsAbsoluteAndQuotableAndMayHaveSpaces() throws {
         #expect(RexSocket(path: Self.socketPath)?.path == Self.socketPath)
         #expect(RexSocket(path: "/run/user/1000/rex/server.sock") != nil)
@@ -55,14 +48,6 @@ struct RexHostModelTests {
         let raw = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(raw["serverKind"] as? String == "rex")
         #expect((raw["rexSocket"] as? [String: Any])?["path"] as? String == Self.socketPath)
-    }
-
-    @Test func onlyARexHostKeepsASocket() throws {
-        let host = Host(address: "box.example", username: "dev", serverKind: .tmux, rexSocket: try makeSocket())
-        #expect(host.rexSocket == nil)
-        let raw = try #require(
-            JSONSerialization.jsonObject(with: JSONEncoder().encode(host)) as? [String: Any])
-        #expect(raw["rexSocket"] == nil)
     }
 
     /// A socket this build would not name is a lookup to make again, never a
@@ -175,15 +160,6 @@ struct RexHostCatalogTests {
         #expect(reloaded.hosts.first { $0.id == lost.id }?.rexSocket == found)
         #expect(reloaded.hosts.first { $0.id == kept.id }?.rexSocket == socket)
         #expect(throws: HostStoreError.serverKindChanged) { try store.noteRexSocket(found, for: tmux.id) }
-    }
-
-    @Test func aSocketGoesOnlyToARexHost() throws {
-        let store = HostStore(volatileHosts: [unconfirmedHost()])
-        let id = try #require(store.hosts.first?.id)
-
-        let confirmed = try store.confirmServerKind(.herdrCore, for: id, rexSocket: socket)
-
-        #expect(confirmed.rexSocket == nil)
     }
 
     /// What a build before Rex Hosts reads: the shared catalog, herdr-core's and

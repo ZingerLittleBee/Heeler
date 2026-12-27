@@ -289,8 +289,8 @@ class Device:
     def draw(self, canvas: Image.Image, frame: Image.Image, zoom: float, top: float) -> None:
         height = DEVICE_FIT * zoom
         s = height / self.body[1]
-        self.rgb.paste(GLASS, (*self.origin, self.origin[0] + frame.width, self.origin[1] + frame.height))
-        self.rgb.paste(frame, self.origin, self.screen_mask)
+        rgb = self.rgb.copy()
+        rgb.paste(frame, self.origin, self.screen_mask)
         shadow_size = (round(self.shadow.width * self.shade * s), round(self.shadow.height * self.shade * s))
         canvas.paste((0, 0, 0), (round(DEVICE_X - shadow_size[0] / 2),
                                  round(top + height / 2 - shadow_size[1] / 2 + 0.03 * height)),
@@ -300,7 +300,7 @@ class Device:
         ix1, iy1 = min(W, math.floor(x0 + self.rgb.width * s)), min(H, math.floor(y0 + self.rgb.height * s))
         source = ((ix0 - x0) / s, (iy0 - y0) / s, (ix1 - x0) / s, (iy1 - y0) / s)
         size = (ix1 - ix0, iy1 - iy0)
-        canvas.paste(self.rgb.resize(size, Image.LANCZOS, box=source), (ix0, iy0),
+        canvas.paste(rgb.resize(size, Image.LANCZOS, box=source), (ix0, iy0),
                      self.alpha.resize(size, Image.LANCZOS, box=source))
 
 
@@ -409,7 +409,6 @@ def check_drops(
     drops: list[tuple[float, float]],
     count: int,
     fetch_frame,
-    fps: int = FPS,
     level: int = DROP_DIFF_LEVEL,
     max_pixels: int = DROP_MAX_DIFF_PIXELS,
 ) -> list[str]:
@@ -426,13 +425,13 @@ def check_drops(
         if prev_end is not None and start < prev_end:
             errors.append(f"drop [{start:.3f}, {end:.3f}]: overlaps previous drop ending at {prev_end:.3f}")
             continue
-        if int(round(end * fps)) >= count:
+        if int(round(end * FPS)) >= count:
             errors.append(
-                f"drop [{start:.3f}, {end:.3f}]: end frame {int(round(end * fps))} is outside clip ({count} frames)"
+                f"drop [{start:.3f}, {end:.3f}]: end frame {int(round(end * FPS))} is outside clip ({count} frames)"
             )
             continue
         prev_end = end
-        before_idx, after_idx = drop_frame_pair(start, end, count, fps=fps)
+        before_idx, after_idx = drop_frame_pair(start, end, count)
         changed = drop_diff_pixels(fetch_frame(before_idx), fetch_frame(after_idx), level=level)
         if changed >= max_pixels:
             errors.append(
@@ -550,13 +549,6 @@ class Composition:
     def grab(self, clip_index: int) -> Image.Image:
         return grab_frame(self.clip, self.size, clip_index)
 
-    def check_drops(
-        self,
-        level: int = DROP_DIFF_LEVEL,
-        max_pixels: int = DROP_MAX_DIFF_PIXELS,
-    ) -> list[str]:
-        return check_drops(self.drops, self.count, self.grab, fps=FPS, level=level, max_pixels=max_pixels)
-
 
 def check_spec_drops(
     path: str,
@@ -574,7 +566,6 @@ def check_spec_drops(
         drops,
         count,
         lambda index: grab_frame(clip, size, index),
-        fps=FPS,
         level=level,
         max_pixels=max_pixels,
     )
@@ -594,7 +585,7 @@ def check_cmd(args: argparse.Namespace) -> None:
 def render(args: argparse.Namespace) -> None:
     comp = Composition(args.spec)
     if not getattr(args, "allow_drop_diff", False):
-        errors = comp.check_drops()
+        errors = check_drops(comp.drops, comp.count, comp.grab)
         if errors:
             sys.exit("\n".join(errors))
     spec = comp.spec

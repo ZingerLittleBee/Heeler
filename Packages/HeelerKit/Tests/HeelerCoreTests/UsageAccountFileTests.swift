@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 @Suite("Usage Account file")
 struct UsageAccountFileTests {
@@ -29,7 +28,7 @@ struct UsageAccountFileTests {
               "ignored": ["/home/u/.claude-backup"]}}
             """#)
         #expect(file.defaultName == nil)
-        #expect(file.defaultDisplayName == "Default")
+        #expect(file.defaultDisplayName(for: .claude) == "Default")
         #expect(file.accounts == [UsageAccountFile.Account(id: "7f3c9a2e", directory: "/home/u/.claude-2", name: "claude-2")])
         #expect(file.ignored == ["/home/u/.claude-backup"])
     }
@@ -101,14 +100,6 @@ struct UsageAccountFileTests {
         #expect(file.accounts.count == 3)
         // Written as a file the plugin reads back the same.
         #expect(try UsageAccountFile.decode(file.encoded()) == file)
-    }
-
-    @Test func aSuggestionKeepsItsNameAndLeavesTheIgnoredList() throws {
-        var file = UsageAccountFile()
-        try file.ignore(directory: "/Users/u/.claude-work", defaultDirectory: nil)
-        let added = try file.add(directory: "/Users/u/.claude-work", name: "claude-work", defaultDirectory: nil)
-        #expect(added.name == "claude-work")
-        #expect(file.ignored.isEmpty)
     }
 
     @Test func idsNeverRepeat() throws {

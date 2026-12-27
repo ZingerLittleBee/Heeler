@@ -42,6 +42,15 @@ final class ChatTimelineLayout: UICollectionViewLayout {
         }
     }
 
+    var restsAtTop: Bool {
+        get { geometry.restsAtTop }
+        set {
+            guard geometry.restsAtTop != newValue else { return }
+            geometry.restsAtTop = newValue
+            invalidateLayout()
+        }
+    }
+
     /// The row an update keeps where it shows, and how far under the content
     /// offset its top edge is. Rows arriving above the reader move
     /// everything under them. The collection view asks where its offset goes

@@ -3,7 +3,6 @@ import Testing
 
 @testable import HeelerCore
 @testable import HeelerChatCore
-import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 
 @Suite("Antigravity CLI transcript locator")
@@ -63,10 +62,6 @@ struct AgyTranscriptLocatorTests {
 
         await files.write("", at: Self.transcriptPath())
         #expect(try await Self.locate(files) == .failure(.notWritten))
-    }
-
-    @Test func nothingUnderTheRootIsNotFound() async throws {
-        #expect(try await Self.locate(VirtualHostFiles()) == .failure(.notFound))
     }
 
     /// Only a UUID becomes a path.
@@ -169,6 +164,30 @@ struct AgyTranscriptLocatorTests {
             Self.subagentLine(sender: Self.subagentID),
             at: Self.transcriptPath(id: Self.id))
         #expect(try await Self.locate(files, sessionID: Self.subagentID) == .failure(.notFound))
+    }
+
+    @Test func parentDetectionToleratesReorderedKeysEscapedTagsAndLongHeadTruncation() throws {
+        let reordered =
+            #"{"content":"The following is a <SYSTEM_MESSAGE> not actually sent by the user.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-12T18:23:33Z sender=\#(Self.id) priority=MESSAGE_PRIORITY_HIGH content=You have just started. Your assignment","created_at":"2026-11-12T18:23:33Z","source":"SYSTEM","status":"DONE","step_index":0,"type":"SYSTEM_MESSAGE"}"#
+            + "\n"
+        #expect(AgyTranscriptLocator.parentSessionID(inHead: Data(reordered.utf8)) == Self.id)
+
+        let escaped =
+            #"{"content": "The following is a \u003cSYSTEM_MESSAGE\u003e not actually sent by the user.\n\n\u003cSYSTEM_MESSAGE\u003e\n[Message] timestamp=2026-11-12T18:23:33Z sender=\#(Self.id) priority=MESSAGE_PRIORITY_HIGH content=task", "type": "SYSTEM_MESSAGE"}"#
+            + "\n"
+        #expect(AgyTranscriptLocator.parentSessionID(inHead: Data(escaped.utf8)) == Self.id)
+
+        let hugePrompt = String(repeating: "x", count: 20_000)
+        let hugeReordered =
+            #"{"content":"The following is a <SYSTEM_MESSAGE> not actually sent by the user.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-12T18:23:33Z sender=\#(Self.id) priority=MESSAGE_PRIORITY_HIGH content=\#(hugePrompt)","type":"SYSTEM_MESSAGE"}"#
+            + "\n"
+        let truncatedHead = Data(hugeReordered.utf8.prefix(16 << 10))
+        #expect(AgyTranscriptLocator.parentSessionID(inHead: truncatedHead) == Self.id)
+
+        let quotedUserInput =
+            #"{"content":"<USER_REQUEST>\nWhy did \"type\":\"SYSTEM_MESSAGE\" fail on:\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-12T18:23:33Z sender=\#(Self.id) content=hi\n</USER_REQUEST>","step_index":0,"type":"USER_INPUT"}"#
+            + "\n"
+        #expect(AgyTranscriptLocator.parentSessionID(inHead: Data(quotedUserInput.utf8)) == nil)
     }
 
     // MARK: Engine

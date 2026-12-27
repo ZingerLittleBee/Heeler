@@ -12,11 +12,8 @@ import Foundation
 ///
 /// `HOME` reads from `USERPROFILE`, the home these programs use on Windows. Only one
 /// process's own memory is read, and a process another account owns reads as
-/// unavailable. Nothing here has run on a Windows machine (herdr compatibility).
+/// unavailable.
 package extension HostProcessReader {
-    /// What `cmd.exe` takes, and OpenSSH starts an exec through the account's shell.
-    static let windowsCommandLimit = PowerShellCommand.windowsCommandLimit
-
     static func windowsCommand(_ request: Request, nonce: String) throws -> String {
         for pid in request.pids where !isProcessID(pid) { throw Refusal.pid(pid) }
         guard request.pids.count <= processCap else { throw Refusal.tooManyProcesses(request.pids.count) }
@@ -52,7 +49,7 @@ package extension HostProcessReader {
         .joined(separator: "\n")
         .replacingOccurrences(of: windowsBeginPlaceholder, with: beginMarker(nonce))
         let command = PowerShellCommand.encoded(script)
-        guard command.utf8.count <= windowsCommandLimit else {
+        guard command.utf8.count <= PowerShellCommand.windowsCommandLimit else {
             throw Refusal.tooManyProcesses(request.pids.count)
         }
         return command

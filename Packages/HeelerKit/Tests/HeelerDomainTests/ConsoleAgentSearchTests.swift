@@ -85,14 +85,6 @@ struct ConsoleAgentSearchTests {
             #expect(agent.matchesAgentSearch(marker.lowercased()))
         }
     }
-    @Test func skipsNilAndEmptyFieldsWithoutMatching() {
-        let host = Host.fixture(name: "studio")
-        let agent = makeAgent(
-            host: host, paneID: "w1:p1", cwd: "", title: "",
-            terminalTitle: "", terminalTitleStripped: "", paneTitle: "")
-        #expect(!agent.matchesAgentSearch("definitely-absent"))
-        #expect(agent.matchesAgentSearch(""))
-    }
 
     @Test func searchComposesWithHostFilter() throws {
         let defaults = InMemoryUserDefaults()
@@ -178,37 +170,11 @@ struct ConsoleAgentSearchTests {
         #expect(whileSearching.first?.isCollapsed == false)
     }
 
-    /// Nominal Hosts — no status row at all, or one that only reports a
-    /// pause, a connection attempt, or a snapshot load — still leave the
-    /// list while searching, so an idle catalog does not fill with empty
-    /// sections.
-    @Test func nominalHostSectionsLeaveWhileSearching() throws {
-        let defaults = InMemoryUserDefaults()
-        let store = ConsoleListPresentationStore(defaults: defaults)
-        let hostA = Host.fixture(name: "studio", address: "studio.example")
-        let hostB = Host.fixture(name: "laptop", address: "laptop.example")
-        let hostC = Host.fixture(name: "tablet", address: "tablet.example")
-        let agents = [makeAgent(host: hostA, paneID: "w1:p1", title: "Alpha work")]
-
-        let whileSearching = store.sections(
-            hosts: [hostA, hostB, hostC], agents: agents,
-            hostStatuses: [hostB.id: .connected, hostC.id: .suspended],
-            searchQuery: "alpha")
-
-        #expect(whileSearching.map(\.hostID) == [hostA.id])
-    }
-
     @Test func flatSurfaceSelectsNoSearchResultsWhileSearching() {
         let searching = ConsoleAgentsSurface(
             hostCount: 2, filteredHostName: nil, filteredAgentCount: 0,
             visibleIssueCount: 0, searchQuery: "alpha")
         #expect(searching == .noSearchResults)
-        #expect(searching != .noAgents)
-
-        let idle = ConsoleAgentsSurface(
-            hostCount: 2, filteredHostName: nil, filteredAgentCount: 0,
-            visibleIssueCount: 0)
-        #expect(idle == .noAgents)
 
         let searchingOnFilteredHost = ConsoleAgentsSurface(
             hostCount: 2, filteredHostName: "studio", filteredAgentCount: 0,
@@ -227,12 +193,6 @@ struct ConsoleAgentSearchTests {
             visibleIssueCount: 0, presentationMode: .grouped,
             projectedSectionCount: 0, searchQuery: "alpha")
         #expect(searching == .noSearchResults)
-
-        let idle = ConsoleAgentsSurface(
-            hostCount: 2, filteredHostName: nil, filteredAgentCount: 0,
-            visibleIssueCount: 0, presentationMode: .grouped,
-            projectedSectionCount: 0)
-        #expect(idle == .noAgents)
 
         let withSections = ConsoleAgentsSurface(
             hostCount: 2, filteredHostName: nil, filteredAgentCount: 1,

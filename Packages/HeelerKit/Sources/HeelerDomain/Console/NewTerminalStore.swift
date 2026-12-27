@@ -92,7 +92,6 @@ package final class NewTerminalStore {
     package private(set) var state: State = .editing
 
     private var pickedWorkspaceID: String?
-    private var isCreating = false
     private let workspacesProvider: (Host.ID) -> [ConsoleWorkspace]
     private let directory: (Host.ID, String) -> String?
     private let remoteHome: (Host.ID) async throws -> String
@@ -106,7 +105,6 @@ package final class NewTerminalStore {
     package init(
         hosts: [Host],
         initialHostID: Host.ID? = nil,
-        initialWorkspaceID: String? = nil,
         workspaces: @escaping (Host.ID) -> [ConsoleWorkspace],
         directory: @escaping (Host.ID, String) -> String?,
         remoteHome: @escaping (Host.ID) async throws -> String,
@@ -130,7 +128,6 @@ package final class NewTerminalStore {
         selectedHostID =
             initialHostID.flatMap { id in hosts.contains { $0.id == id } ? id : nil }
             ?? (hostChoices.count == 1 ? hostChoices.first?.servers.first?.id : nil)
-        pickedWorkspaceID = initialWorkspaceID
         directories.connection = selectedHostConnection
     }
 
@@ -140,7 +137,10 @@ package final class NewTerminalStore {
         return workspacesProvider(selectedHostID).sorted { $0.order < $1.order }
     }
 
-    /// Whether the form asks for Workspace and tab names.
+    package func openingDirectory(ofWorkspace workspaceID: String) -> String? {
+        selectedHostID.flatMap { directory($0, workspaceID) }
+    }
+
     package var offersWorkspaceAndTabNames: Bool {
         selectedHostID.map(offersTabNames) ?? true
     }
@@ -181,9 +181,7 @@ package final class NewTerminalStore {
     }
 
     package func submit() async {
-        guard canSubmit, !isCreating, let hostID = selectedHostID else { return }
-        isCreating = true
-        defer { isCreating = false }
+        guard canSubmit, let hostID = selectedHostID else { return }
         state = .creating
         do {
             let destination = try await destination(on: hostID)

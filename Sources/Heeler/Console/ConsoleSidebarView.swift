@@ -41,8 +41,8 @@ struct ConsoleTabSidebarFooter: View {
 struct ConsoleHostsTabView: View {
     let deps: ConsoleDependencies
     let ui: ConsoleViewState
-    let settingsUnderHosts: Bool
-    let selectTab: (ConsoleTab) -> Void
+    var settingsUnderHosts = false
+    var selectTab: (ConsoleTab) -> Void = { _ in }
     let onOpenUsage: (Host.ID) -> Void
     let onOpenHostFromSettings: (Host.ID, Bool) -> Void
     let onReconnectHost: @MainActor @Sendable (Host.ID) async -> Void
@@ -611,7 +611,6 @@ extension ConsoleView {
         NavigationStack {
             sidebarLists(showing: tab)
                 .environment(\.isSidebarColumn, false)
-                .environment(\.consoleListShowsDisclosure, true)
                 .navigationTitle(tab.title)
                 .navigationBarTitleDisplayMode(.automatic)
                 .toolbar { toolbar(for: tab) }
@@ -634,6 +633,7 @@ extension ConsoleView {
                                 ConsoleDetailDepartureProbe(
                                     tab: tab,
                                     request: detailDeparture,
+                                    onDepart: { detailWillDepart(alongside: $0, in: $1) },
                                     onLeaveForList: { detailWillLeaveForList(in: tab) }
                                 )
                                     .frame(width: 0, height: 0)
@@ -664,7 +664,6 @@ extension ConsoleView {
             ) {
                 sidebarLists(showing: tab)
                     .environment(\.isSidebarColumn, presentation.usesRegularColumns)
-                    .environment(\.consoleListShowsDisclosure, !presentation.usesRegularColumns)
                     .navigationTitle(tab.title)
                     .navigationSplitViewColumnWidth(
                         min: presentation.sidebarWidth.minimum,
@@ -723,6 +722,7 @@ extension ConsoleView {
                                     ConsoleDetailDepartureProbe(
                                         tab: tab,
                                         request: detailDeparture,
+                                        onDepart: { detailWillDepart(alongside: $0, in: $1) },
                                         onLeaveForList: { detailWillLeaveForList(in: tab) }
                                     )
                                         .frame(width: 0, height: 0)
@@ -982,6 +982,13 @@ extension ConsoleView {
         }
     }
 
+    func overviewButton(for tab: ConsoleTab) -> some View {
+        Button("Overview", systemImage: "square.grid.2x2") {
+            ui.homeOverview = HomeOverviewEntry(tab: tab, visit: TerminalOverviewVisit())
+        }
+        .accessibilityIdentifier("console.overview")
+    }
+
     @ToolbarContentBuilder
     func toolbar(for tab: ConsoleTab) -> some ToolbarContent {
         if usesSidebarNavigation {
@@ -1004,6 +1011,10 @@ extension ConsoleView {
                 presentationMenu(for: tab)
                     .hoverEffect(.highlight)
                     .accessibilityIdentifier(Self.listPresentationItemID)
+            }
+            ToolbarItem(placement: usesFullScreenPush ? .topBarLeading : .primaryAction) {
+                overviewButton(for: tab)
+                    .hoverEffect(.highlight)
             }
         }
         if usesSidebarNavigation {
@@ -1043,6 +1054,7 @@ extension ConsoleView {
             if !hosts.consoleHosts.isEmpty {
                 presentingFilterChoices(presentationMenu(for: tab), for: tab, when: foldsListFilters)
                     .roundPointerHighlight()
+                overviewButton(for: tab).roundPointerHighlight()
                 newItemButton(for: tab)
             }
         }
@@ -1092,6 +1104,7 @@ extension ConsoleView {
             }
             if !hosts.consoleHosts.isEmpty {
                 presentationMenu(for: tab).roundPointerHighlight()
+                overviewButton(for: tab).roundPointerHighlight()
             }
         }
         .labelStyle(.iconOnly)

@@ -13,8 +13,15 @@ private actor ScriptedFolders {
     private var waiting: [String: [CheckedContinuation<Void, Never>]] = [:]
     private(set) var listed: [String] = []
     private var answers: [String: Int] = [:]
+    private(set) var created: [String] = []
 
     func answered(_ path: String) -> Int { answers[path] ?? 0 }
+
+    func create(_ path: String) {
+        created.append(path)
+        listings[path] = RemoteDirectoryListing(directories: [], truncated: false)
+        failures[path] = nil
+    }
 
     init(_ listings: [String: [String]]) {
         self.listings = listings.mapValues { RemoteDirectoryListing(directories: $0, truncated: false) }
@@ -174,5 +181,47 @@ struct RemoteDirectoryBrowserTests {
         #expect(browser.directories == ["app"])
         #expect(!browser.isLoading)
         #expect(browser.errorMessage == nil)
+    }
+
+    @Test func creatingAFolderMakesItOnTheHostAndOpensIt() async throws {
+        let folders = ScriptedFolders(["/home/dev": ["code"]])
+        let browser = RemoteDirectoryBrowser(
+            resolveHome: { "/home/dev" },
+            list: { try await folders.list($0) },
+            makeDirectory: { await folders.create($0) })
+        browser.start()
+        try await waitUntil("the home listing") { browser.directories == ["code"] }
+
+        let error = await browser.createFolder(named: " scratch ")
+        #expect(error == nil)
+        #expect(await folders.created == ["/home/dev/scratch"])
+        try await waitUntil("the new folder opens") {
+            browser.currentPath == "/home/dev/scratch" && !browser.isLoading
+        }
+        #expect(browser.directories.isEmpty)
+    }
+
+    @Test func creatingAFolderRefusesBadNamesAndShowsAHostFailure() async throws {
+        let folders = ScriptedFolders(["/home/dev": ["code"]])
+        let browser = RemoteDirectoryBrowser(
+            resolveHome: { "/home/dev" },
+            list: { try await folders.list($0) },
+            makeDirectory: { path in
+                if path == "/home/dev/taken" {
+                    throw TransportError.invalidDirectoryPath(path: path)
+                }
+                await folders.create(path)
+            })
+        browser.start()
+        try await waitUntil("the home listing") { browser.directories == ["code"] }
+
+        #expect(await browser.createFolder(named: "  ") != nil)
+        #expect(await browser.createFolder(named: "a/b") != nil)
+        #expect(await browser.createFolder(named: "..") != nil)
+        #expect(await folders.created.isEmpty)
+
+        let failure = await browser.createFolder(named: "taken")
+        #expect(failure != nil)
+        #expect(browser.currentPath == "/home/dev")
     }
 }

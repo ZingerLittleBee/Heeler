@@ -502,6 +502,38 @@ class AgyTests(ScanTestCase):
             self.assertFalse(entries[missing]["transcript"])
         self.for_each_shell(check)
 
+    def test_sends_leading_system_messages_regardless_of_key_order(self) -> None:
+        preamble = "The following is a <SYSTEM_MESSAGE> not actually sent by the user.\n\n<SYSTEM_MESSAGE>\n"
+        reordered = {"content": preamble + "[Message] sender=x content=" + "s" * 6000, "type": "SYSTEM_MESSAGE"}
+        escaped = (
+            '{"content": "The following is a \\u003cSYSTEM_MESSAGE\\u003e not actually sent by the user.'
+            '\\n\\n\\u003cSYSTEM_MESSAGE\\u003e\\n[Message] sender=x content=' + "e" * 20000 + '", "type": "SYSTEM_MESSAGE"}'
+        )
+        reordered_user = {"content": "<USER_REQUEST>hello</USER_REQUEST>", "type": "USER_INPUT"}
+        short_reordered = '{"content":"<SYSTEM_MESSAGE>\\n[Message] sender=x","type" : "SYSTEM_MESSAGE"}'
+        subagent = self.conversation(1, transcript=[reordered, reordered_user, reordered])
+        escaped_subagent = str(uuid.uuid4())
+        self.write(self.agy / "conversations" / f"{escaped_subagent}.db", b"SQLite format 3\x00", 2)
+        self.write(
+            self.agy / "brain" / escaped_subagent / ".system_generated/logs/transcript_full.jsonl",
+            escaped + "\n",
+        )
+        short_subagent = str(uuid.uuid4())
+        self.write(self.agy / "conversations" / f"{short_subagent}.db", b"SQLite format 3\x00", 3)
+        self.write(
+            self.agy / "brain" / short_subagent / ".system_generated/logs/transcript_full.jsonl",
+            short_reordered + "\n",
+        )
+        top = self.conversation(4, transcript=[reordered_user, reordered])
+
+        def check(shell: list[str]) -> None:
+            entries = {entry["name"]: entry for entry in self.entries(self.scan(shell), "agy")}
+            self.assertEqual(entries[subagent]["lines"], [compact(reordered)[:4096]])
+            self.assertEqual(entries[escaped_subagent]["lines"], [escaped[:4096]])
+            self.assertEqual(entries[short_subagent]["lines"], [short_reordered])
+            self.assertEqual(entries[top]["lines"], [])
+        self.for_each_shell(check)
+
     def test_sends_the_annotation_or_says_it_is_too_large(self) -> None:
         contents = 'title:"Plan 路径"\n'.encode()
         titled = self.conversation(1, annotation=contents)

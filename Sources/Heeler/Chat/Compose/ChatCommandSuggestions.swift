@@ -6,50 +6,21 @@ import HeelerChatCore
 /// nothing; an unavailable one stays visible but cannot be picked.
 struct ChatCommandSuggestions: View {
     let commands: [ChatCommand]
+    let showsTitle: Bool
     let onSelect: (ChatCommand) -> Void
     let onDismiss: () -> Void
-    /// Sized to the rows so one match does not reserve the whole cap.
-    @State private var listHeight: CGFloat = Self.maximumListHeight
-
-    private static let maximumListHeight: CGFloat = 176
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Text("Commands")
-                    .font(.caption.weight(.semibold))
-                    .textCase(.uppercase)
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-                Button {
-                    onDismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 28, height: 28)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Dismiss Commands")
-            }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(commands) { @Sendable command in
-                        MainActorContent {
-                            row(for: command)
-                        }
-                    }
-                }
-                .onGeometryChange(for: CGFloat.self) { proxy in
-                    proxy.size.height
-                } action: { height in
-                    listHeight = height
+        ComposerSuggestionList(
+            title: "Commands", dismissLabel: "Dismiss Commands", showsTitle: showsTitle, onDismiss: onDismiss
+        ) {
+            EmptyView()
+        } rows: {
+            ForEach(commands) { @Sendable command in
+                MainActorContent {
+                    row(for: command)
                 }
             }
-            .frame(height: min(listHeight, Self.maximumListHeight))
-            .scrollBounceBehavior(.basedOnSize)
-            Divider()
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Commands")
@@ -74,6 +45,7 @@ struct ChatCommandSuggestions: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
             .padding(.vertical, 7)
             .contentShape(.rect)
         }

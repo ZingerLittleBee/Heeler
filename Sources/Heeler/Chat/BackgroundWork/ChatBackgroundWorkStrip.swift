@@ -25,8 +25,7 @@ struct ChatBackgroundWorkStrip: View {
     /// Opens the sheet at a row's id, or at no row.
     let open: (String?) -> Void
     /// The Agent's Swarm, which leads the strip.
-    var swarm: AgySwarmSnapshot? = nil
-    var openSwarm: () -> Void = {}
+    var swarm: ChatSwarmStrip? = nil
     var steps: ChatStepList? = nil
     var isStepsRunning = false
     var isStepsFolded = false
@@ -40,6 +39,17 @@ struct ChatBackgroundWorkStrip: View {
     @Environment(\.locale) private var locale
     @Environment(\.calendar) private var calendar
     @Environment(\.themeColors) private var themeColors
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState(resetTransaction: Transaction(animation: ChatPanelMotion.spring)) private var linePull: CGFloat = 0
+
+    private var showsLine: Bool { swarm?.showsLine ?? false }
+
+    private var standsApart: Bool { swarm?.isPanelShown ?? false }
+
+    private var showsOtherRows: Bool {
+        guard showsSteps || showsWork || conversationStatus != nil || sideNote != nil else { return false }
+        return !(standsApart && isCondensed)
+    }
 
     private var showsSteps: Bool {
         steps.map { !$0.steps.isEmpty } ?? false
@@ -53,60 +63,102 @@ struct ChatBackgroundWorkStrip: View {
     private var isFoldable: Bool { showsWork && work.rows.count > 1 }
 
     var body: some View {
-        if swarm != nil || showsSteps || showsWork || conversationStatus != nil || sideNote != nil {
-            let shape = RoundedRectangle(cornerRadius: isCondensed ? 14 : 16, style: .continuous)
-            VStack(spacing: 0) {
-                if let swarm {
-                    // Folded work takes the Swarm to its one line with it.
-                    ChatSwarmLiveBar(
-                        swarm: swarm, isCondensed: isCondensed || (isFoldable && isFolded), open: openSwarm)
-                }
-                if let steps, showsSteps {
-                    ChatStepsSection(
-                        steps: steps,
-                        isActivelyRunning: isStepsRunning,
-                        isLed: swarm != nil,
-                        isCondensed: isCondensed,
-                        isFolded: isStepsFolded,
-                        toggleFold: toggleStepsFold,
-                        openSheet: openSteps)
-                }
-                if showsWork {
-                    // Only a running row's time moves, so only then does it tick.
-                    if presentation(at: .now).ticks {
-                        TimelineView(.periodic(from: .now, by: 1)) { context in
-                            content(presentation(at: context.date))
-                        }
-                    } else {
-                        content(presentation(at: .now))
-                    }
-                }
-                if let conversationStatus {
-                    ChatConversationStatusRow(
-                        status: conversationStatus, isCondensed: isCondensed,
-                        isDivided: swarm != nil || showsSteps || showsWork)
-                }
-                if let sideNote {
-                    ChatSideNoteRow(
-                        note: sideNote, isCondensed: isCondensed,
-                        isDivided: swarm != nil || showsSteps || showsWork || conversationStatus != nil,
-                        isAnswering: isAnsweringSideNote, answer: answerSideNote)
+        VStack(spacing: 0) {
+            if let swarm, swarm.isPanelShown {
+                Color.clear
+                    .frame(height: swarm.stage.clearance(isCondensed: isCondensed))
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                if swarm.stage.showsNote {
+                    ChatSwarmNote(strip: swarm)
+                        .padding(.horizontal, 12)
+                        .padding(.top, 4)
+                        .transition(.opacity)
                 }
             }
-            .clipShape(shape)
-            // Glass in the theme's background, as the Composer's card under
-            // it is: the conversation scrolling beneath shows through both.
-            .themeGlass(in: shape, theme: themeColors)
-            // The strip grows up from the Composer, so what it holds keeps
-            // to its top edge: a row that comes or goes rides under the
-            // line over it, not across it.
-            .geometryGroup()
-            // A row is a finger tall at least, and never squeezed to that.
-            .fixedSize(horizontal: false, vertical: true)
-            // The Composer card's inset, so the edges line up.
-            .padding(.horizontal, 12)
-            .padding(.top, 4)
+            if showsLine || showsOtherRows {
+                card
+                    .padding(.horizontal, 12)
+                    .padding(.top, standsApart ? swarm?.stage.otherRowsMargin ?? 4 : 4)
+                    .offset(y: linePull)
+                    .transition(.opacity)
+            }
         }
+        .onChange(of: swarm.map { _ in showsOtherRows }, initial: true) { _, shows in
+            guard let shows, let stage = swarm?.stage, stage.showsOtherRows != shows else { return }
+            withAnimation(standsApart && !reduceMotion ? ChatPanelMotion.spring : nil) {
+                stage.showsOtherRows = shows
+            }
+        }
+    }
+
+    private var card: some View {
+        let shape = RoundedRectangle(cornerRadius: isCondensed ? 14 : 16, style: .continuous)
+        return VStack(spacing: 0) {
+            if let swarm, showsLine {
+                ChatSwarmLineRow(strip: swarm, isCondensed: isCondensed)
+                    .highPriorityGesture(pullUp(swarm))
+                    .transition(.opacity)
+            }
+            if showsOtherRows {
+                otherRows
+            }
+        }
+        .clipShape(shape)
+        // Glass in the theme's background, as the Composer's card under
+        // it is: the conversation scrolling beneath shows through both.
+        .themeGlass(in: shape, theme: themeColors)
+        // The strip grows up from the Composer, so what it holds keeps
+        // to its top edge: a row that comes or goes rides under the
+        // line over it, not across it.
+        .geometryGroup()
+        // A row is a finger tall at least, and never squeezed to that.
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder
+    private var otherRows: some View {
+        if let steps, showsSteps {
+            ChatStepsSection(
+                steps: steps,
+                isActivelyRunning: isStepsRunning,
+                isLed: showsLine,
+                isCondensed: isCondensed,
+                isFolded: isStepsFolded,
+                toggleFold: toggleStepsFold,
+                openSheet: openSteps)
+        }
+        if showsWork {
+            // Only a running row's time moves, so only then does it tick.
+            if presentation(at: .now).ticks {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    content(presentation(at: context.date))
+                }
+            } else {
+                content(presentation(at: .now))
+            }
+        }
+        if let conversationStatus {
+            ChatConversationStatusRow(
+                status: conversationStatus, isCondensed: isCondensed,
+                isDivided: showsLine || showsSteps || showsWork)
+        }
+        if let sideNote {
+            ChatSideNoteRow(
+                note: sideNote, isCondensed: isCondensed,
+                isDivided: showsLine || showsSteps || showsWork || conversationStatus != nil,
+                isAnswering: isAnsweringSideNote, answer: answerSideNote)
+        }
+    }
+
+    private func pullUp(_ swarm: ChatSwarmStrip) -> some Gesture {
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .updating($linePull) { value, pull, _ in
+                pull = min(4, max(-26, value.translation.height * 0.3))
+            }
+            .onEnded { value in
+                if value.translation.height + value.velocity.height * 0.16 < -40 { swarm.open() }
+            }
     }
 
     private func presentation(at now: Date) -> ChatBackgroundWorkPresentation {
@@ -118,7 +170,7 @@ struct ChatBackgroundWorkStrip: View {
     /// it stands for them. The line keeps its place across the fold, so
     /// folding moves the rows and not the line.
     private func content(_ presentation: ChatBackgroundWorkPresentation) -> some View {
-        let isLed = swarm != nil || showsSteps
+        let isLed = showsLine || showsSteps
         let role: ChatBackgroundWorkSummaryLine.Role? =
             isCondensed ? .opensSheet : !isFoldable ? nil : isFolded ? .unfolds : .folds
         return VStack(spacing: 0) {
@@ -141,7 +193,7 @@ enum ChatBackgroundWorkStyle {
     static let foldedDefaultsKey = "chat.background-work-folded"
     static let hint = String(localized: "Shows all background work.")
     /// How far a strip row stands in from the strip's edge.
-    static let rowInset: CGFloat = 14
+    static let rowInset: CGFloat = 18
     /// Between a row's glyph and its text.
     static let glyphSpacing: CGFloat = 10
     /// A strip row's glyph column, before Dynamic Type scales it.
@@ -369,7 +421,6 @@ struct ChatStripChevron: View {
 
 private struct ChatBackgroundWorkRows: View {
     let presentation: ChatBackgroundWorkPresentation
-    /// Whether the Swarm's row stands over these.
     let isLed: Bool
     let open: (String?) -> Void
 
@@ -517,7 +568,6 @@ private struct ChatBackgroundWorkSummaryLine: View {
 
     let summary: ChatBackgroundWorkPresentation.Summary
     let role: Role
-    /// Whether the Swarm's line stands over this one.
     let isLed: Bool
     let action: () -> Void
 
@@ -596,52 +646,42 @@ private struct ChatBackgroundWorkSummaryLine: View {
 struct ChatBackgroundWorkSpinningArc: View, Equatable {
     var size: CGFloat = 13
     var lineWidth: CGFloat = 2
+    let ink: UIColor
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.size == rhs.size && lhs.lineWidth == rhs.lineWidth
+        lhs.size == rhs.size && lhs.lineWidth == rhs.lineWidth && lhs.ink == rhs.ink
     }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
-    @State private var isSpinning = false
-
-    private var shouldSpin: Bool {
-        !reduceMotion && scenePhase == .active
-    }
+    @Environment(\.isSidebarListShown) private var isSidebarListShown
 
     var body: some View {
         ZStack {
             Circle()
                 .stroke(lineWidth: lineWidth)
                 .opacity(0.24)
-            Circle()
-                .trim(from: 0, to: 0.28)
-                .stroke(style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                .rotationEffect(.degrees(reduceMotion ? -45 : (isSpinning ? 360 : 0)))
-                .animation(
-                    isSpinning
-                        ? .linear(duration: 1.1).repeatForever(autoreverses: false)
-                        : .default,
-                    value: isSpinning)
+            if reduceMotion {
+                Circle()
+                    .trim(from: 0, to: 0.28)
+                    .stroke(style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    .rotationEffect(.degrees(-45))
+            } else {
+                Color.clear.overlay {
+                    SpinningArcLayerView(
+                        lineWidth: lineWidth,
+                        strokeColor: ink,
+                        startAngle: 0,
+                        trimFraction: 0.28,
+                        period: 1.1,
+                        isSpinning: scenePhase == .active && isSidebarListShown)
+                        .frame(width: size + lineWidth, height: size + lineWidth)
+                }
+            }
         }
         .frame(width: size, height: size)
         .geometryGroup()
         .accessibilityHidden(true)
-        .onAppear {
-            if shouldSpin, !isSpinning {
-                isSpinning = true
-            }
-        }
-        .onDisappear {
-            if isSpinning {
-                isSpinning = false
-            }
-        }
-        .onChange(of: shouldSpin) { _, active in
-            if isSpinning != active {
-                isSpinning = active
-            }
-        }
     }
 }
 
@@ -681,7 +721,7 @@ struct ChatBackgroundWorkGlyph: View {
         Group {
             switch status {
             case .running:
-                ChatBackgroundWorkSpinningArc(size: size.arc, lineWidth: 2)
+                ChatBackgroundWorkSpinningArc(size: size.arc, lineWidth: 2, ink: AgentStatusPalette.yellowInk)
                     .equatable()
                     // Sits on the line as a symbol does, not on its foot.
                     .alignmentGuide(.firstTextBaseline) { $0[.bottom] - size.arc * 0.16 }

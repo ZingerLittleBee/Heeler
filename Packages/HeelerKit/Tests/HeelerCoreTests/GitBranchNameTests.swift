@@ -1,7 +1,6 @@
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 /// Client-side branch validation for the new-worktree launch (#97): a
 /// `git check-ref-format --branch` subset, so the form can give decent copy

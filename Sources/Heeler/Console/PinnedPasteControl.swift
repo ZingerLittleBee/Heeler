@@ -78,6 +78,7 @@ final class PinnedPasteView: UIView {
                 guard let text = UIPasteboard.general.string, !text.isEmpty else { return }
                 self?.onPaste(text)
             })
+        control.traitOverrides.preferredContentSizeCategory = .large
         control.translatesAutoresizingMaskIntoConstraints = false
         addSubview(control)
         NSLayoutConstraint.activate([

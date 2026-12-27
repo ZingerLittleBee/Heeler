@@ -3,10 +3,6 @@ import Foundation
 package struct PiDialogPlanner {
     package let dialog: BlockedDialog
 
-    package init(dialog: BlockedDialog) {
-        self.dialog = dialog
-    }
-
     package func plan(_ action: DialogAction) throws(DialogPlanError) -> DialogActionPlan {
         switch dialog.kind {
         case .piWorkspaceTrust:

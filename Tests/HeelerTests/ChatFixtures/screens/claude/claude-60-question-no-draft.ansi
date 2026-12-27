@@ -1,0 +1,40 @@
+
+[38;5;174m ▐[48;5;16m▛███▛█[39m[49m   [1mClaude Code[0m [38;5;248mv2.1.353[39m
+[38;5;174m▝▜[48;5;16m█████[49m█▀[39m  [38;5;248mHaiku 5.5 · API Usage Billing[39m
+[38;5;174m ▝▝   ▝▝ [39m  [38;5;248m~/projects/a[39m
+
+
+[38;5;248m[48;5;236m❯ [38;5;231mAsk me a colour question[39m
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[49m────────────────────────────────────────────────────────────────────────────────────────────────────
+  [1mAsk[0m[38;5;248m · [39mPick
+
+  Which color do you pick?
+  [38;5;153m❯[39m [38;5;248m1.[39m [38;5;153mRed[39m
+       [38;5;248mChoose Red[39m
+    [38;5;248m2.[39m Green
+       [38;5;248mChoose Green[39m
+    [38;5;248m3.[39m Blue
+       [38;5;248mChoose Blue[39m
+    [38;5;248m4. Type something else[39m
+
+  [38;5;248m↑/↓ to navigate · enter to select · esc to cancel[39m

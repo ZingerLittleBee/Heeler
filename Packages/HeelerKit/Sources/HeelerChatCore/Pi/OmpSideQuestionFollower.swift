@@ -2,198 +2,317 @@ import Foundation
 import HeelerCore
 
 package struct OmpSideQuestionFollower: Sendable {
-    package static let directoryName = "btw-history"
-    package static let stuckInterval = ChatSideQuestionRules.stuckInterval
-
     package struct Limits: Sendable, Equatable {
-        package var maximumEntries = 64
-        package var recordMaxBytes = 1 << 20
-        package var callBudget = 1 << 20
-        package var recordsPerCall = 8
+        package var maximumEntries = 200
+        package var maxFileBytes = 512 << 10
+        package var callBudget = 256 << 10
+        package var readsPerCall = 16
         package var activeInterval: TimeInterval = 2
         package var idleInterval: TimeInterval = 10
         package var backoff: [TimeInterval] = [2, 4, 8, 16, 30]
+    }
 
-        package init(
-            maximumEntries: Int = 64,
-            recordMaxBytes: Int = 1 << 20,
-            callBudget: Int = 1 << 20,
-            recordsPerCall: Int = 8,
-            activeInterval: TimeInterval = 2,
-            idleInterval: TimeInterval = 10,
-            backoff: [TimeInterval] = [2, 4, 8, 16, 30]
-        ) {
-            self.maximumEntries = maximumEntries
-            self.recordMaxBytes = recordMaxBytes
-            self.callBudget = callBudget
-            self.recordsPerCall = recordsPerCall
-            self.activeInterval = activeInterval
-            self.idleInterval = idleInterval
-            self.backoff = backoff
+    private struct StatFingerprint: Equatable, Sendable {
+        var size: UInt64?
+        var modificationTime: UInt32?
+    }
+
+    private struct Record: Decodable, Equatable, Sendable {
+        struct FollowUp: Decodable, Equatable, Sendable {
+            var question: String
+            var answer: String
+            var status: String
+            var updatedAt: Double
+            var error: String?
+        }
+
+        var id: String
+        var question: String
+        var answer: String
+        var status: String
+        var createdAt: Double
+        var updatedAt: Double
+        var error: String?
+        var followUps: [FollowUp]?
+
+        var hasRunningTurn: Bool {
+            if status == "running" { return true }
+            return followUps?.contains { $0.status == "running" } == true
         }
     }
 
-    private struct Record: Decodable {
-        var id: String?
-        var question: String?
-        var answer: String?
-        var status: String?
-        var error: String?
-        var createdAt: Double?
-        var updatedAt: Double?
+    private struct CachedEntry: Sendable {
+        var record: Record
+        var settledStat: StatFingerprint?
     }
 
-    private struct Followed: Sendable {
-        var status: RemoteFileStatus
-        var createdAt: Double
-        var updatedAt: Date?
-        var observation: ChatSideQuestionObservation?
-        var isRunning: Bool
-        var isUnreadable = false
-    }
-
-    private var directory: String?
-    private var records: [String: Followed] = [:]
-    private var nextLook: Date?
+    private let limits = Limits()
+    private var trackedTranscriptPath: String?
+    private var entries: [String: CachedEntry] = [:]
+    private var unreadableFiles: [String: StatFingerprint] = [:]
     private var failures = 0
+    private var nextRetryDate: Date?
+    private var lastListDate: Date?
+    private var lastPollDate: Date?
 
     package init() {}
 
-    package static func directory(ofTranscript transcript: String) -> String {
-        let base = transcript.hasSuffix(".jsonl") ? String(transcript.dropLast(".jsonl".count)) : transcript
-        return RemoteFilePath.join(base, directoryName)
-    }
-
     package mutating func wake() {
-        nextLook = nil
+        if failures == 0 {
+            lastListDate = nil
+            nextRetryDate = nil
+        }
+        for name in entries.keys where entries[name]?.record.hasRunningTurn == true {
+            entries[name]?.settledStat = nil
+        }
     }
 
     package mutating func reset() {
-        directory = nil
-        records = [:]
-        nextLook = nil
+        trackedTranscriptPath = nil
+        entries = [:]
+        unreadableFiles = [:]
         failures = 0
+        nextRetryDate = nil
+        lastListDate = nil
+        lastPollDate = nil
     }
 
-    package func snapshot(isLive: Bool, at date: Date) -> ChatSideQuestionSnapshot? {
-        let observations = records.values
-            .filter { $0.observation != nil }
-            .sorted { $0.createdAt < $1.createdAt }
-            .compactMap { followed -> ChatSideQuestionObservation? in
-                guard var observation = followed.observation else { return nil }
-                if observation.phase == .answering, !isLive
-                    || followed.updatedAt.map({ date.timeIntervalSince($0) >= Self.stuckInterval }) == true
-                {
-                    observation.phase = .ended
-                }
-                return observation
-            }
-        return observations.isEmpty ? nil : ChatSideQuestionSnapshot(observations: observations, isLive: isLive)
+    package static func historyDirectory(forTranscript path: String) -> String? {
+        guard path.hasSuffix(".jsonl") else { return nil }
+        let stem = String(path.dropLast(".jsonl".count))
+        let directory = RemoteFilePath.join(stem, "btw-history")
+        return RemoteFilePath.isAcceptable(directory) ? directory : nil
     }
 
     package mutating func poll(
-        transcript: String,
+        transcriptPath: String,
         files: ChatHostFiles,
-        limits: Limits = Limits(),
         expectingActivity: Bool = false,
-        at date: Date,
-        isCancellation: (any Error) -> Bool
-    ) async -> ChatSideQuestionSnapshot? {
-        let folder = Self.directory(ofTranscript: transcript)
-        if directory != folder {
+        at date: Date
+    ) async -> ChatSideQuestionPoll {
+        if trackedTranscriptPath != transcriptPath {
             reset()
-            directory = folder
+            trackedTranscriptPath = transcriptPath
         }
-        guard RemoteFilePath.isAcceptable(folder) else { return snapshot(isLive: true, at: date) }
-        if !expectingActivity, let nextLook, date < nextLook {
+        guard let directory = Self.historyDirectory(forTranscript: transcriptPath) else {
+            entries = [:]
+            unreadableFiles = [:]
+            return ChatSideQuestionPoll(observations: [], isLive: true)
+        }
+
+        let clockAdvanced = lastPollDate.map { date > $0 } ?? false
+        lastPollDate = date
+
+        if let nextRetryDate, date < nextRetryDate {
             return snapshot(isLive: true, at: date)
         }
-        do {
-            guard
-                let listing = try await files.list(
-                    RemoteFileListingRequest(
-                        directory: folder, kinds: [.regular], namePrefix: "entry-", nameSuffixes: [".json"],
-                        maximumEntries: limits.maximumEntries, sortOrder: .newestModifiedFirst))
-            else {
-                records = [:]
-                failures = 0
-                nextLook = date.addingTimeInterval(limits.idleInterval)
-                return nil
-            }
-            let listed = Dictionary(
-                listing.entries.map { ($0.name, $0.status) }, uniquingKeysWith: { first, _ in first })
-            if !listing.truncated, !listing.scanIncomplete {
-                records = records.filter { listed[$0.key] != nil }
-            }
-            let due = listing.entries.filter { entry in
-                guard let followed = records[entry.name] else { return true }
-                return !followed.isUnreadable && (followed.status != entry.status || followed.isRunning)
-            }
-            var budget = limits.callBudget
-            for entry in due.prefix(limits.recordsPerCall) where budget > 0 {
-                let path = RemoteFilePath.join(folder, entry.name)
-                let size = Int(entry.status.size ?? UInt64(limits.recordMaxBytes))
-                guard size <= limits.recordMaxBytes else {
-                    records[entry.name] = Followed(
-                        status: entry.status, createdAt: 0, observation: nil, isRunning: false, isUnreadable: true)
-                    continue
-                }
-                guard
-                    let data = try await files.read(
-                        path: path, from: 0, to: UInt64(limits.recordMaxBytes), chunk: 64 << 10)
-                else {
-                    records[entry.name] = nil
-                    continue
-                }
-                budget -= data.count
-                guard let record = try? JSONDecoder().decode(Record.self, from: data) else {
-                    if records[entry.name] == nil {
-                        records[entry.name] = Followed(
-                            status: entry.status, createdAt: 0, observation: nil, isRunning: true)
-                    }
-                    continue
-                }
-                records[entry.name] = Self.followed(record, name: entry.name, status: entry.status)
-            }
-            failures = 0
-            let isActive = expectingActivity || records.values.contains { $0.isRunning && !$0.isUnreadable }
-            nextLook = date.addingTimeInterval(isActive ? limits.activeInterval : limits.idleInterval)
-        } catch {
-            if isCancellation(error) { return snapshot(isLive: true, at: date) }
-            nextLook = date.addingTimeInterval(limits.backoff[min(failures, limits.backoff.count - 1)])
-            failures += 1
+        let hasRunning = entries.values.contains { $0.record.hasRunningTurn }
+        let interval = (expectingActivity || hasRunning) ? limits.activeInterval : limits.idleInterval
+        if failures == 0, clockAdvanced, let lastListDate, date.timeIntervalSince(lastListDate) < interval {
+            return snapshot(isLive: true, at: date)
         }
+
+        do {
+            let listing = try await files.list(
+                RemoteFileListingRequest(
+                    directory: directory,
+                    kinds: [.regular],
+                    namePrefix: "entry-",
+                    nameSuffixes: [".json"],
+                    maximumEntries: limits.maximumEntries,
+                    sortOrder: .newestModifiedFirst))
+            failures = 0
+            nextRetryDate = nil
+            lastListDate = date
+
+            guard let listing else {
+                entries = [:]
+                unreadableFiles = [:]
+                return ChatSideQuestionPoll(observations: [], isLive: true)
+            }
+
+            let matching = listing.entries.filter {
+                $0.name.hasPrefix("entry-") && $0.name.hasSuffix(".json")
+            }
+            if !listing.truncated, !listing.scanIncomplete {
+                let present = Set(matching.map(\.name))
+                entries = entries.filter { present.contains($0.key) }
+                unreadableFiles = unreadableFiles.filter { present.contains($0.key) }
+            }
+
+            var remainingBytes = limits.callBudget
+            var remainingReads = limits.readsPerCall
+
+            for file in matching {
+                guard remainingReads > 0, remainingBytes > 0 else { break }
+                let fingerprint = StatFingerprint(
+                    size: file.status.size, modificationTime: file.status.modificationTime)
+                let settled = Self.isStatSettled(file.status, at: date)
+
+                if let badStat = unreadableFiles[file.name], badStat == fingerprint, settled {
+                    continue
+                }
+                if let cached = entries[file.name],
+                    !cached.record.hasRunningTurn,
+                    cached.settledStat == fingerprint
+                {
+                    continue
+                }
+                if let size = file.status.size, size > UInt64(limits.maxFileBytes) {
+                    entries.removeValue(forKey: file.name)
+                    unreadableFiles[file.name] = settled ? fingerprint : nil
+                    continue
+                }
+
+                let filePath = RemoteFilePath.join(directory, file.name)
+                guard RemoteFilePath.isAcceptable(filePath) else { continue }
+
+                remainingReads -= 1
+                let slice: RemoteFileSlice
+                do {
+                    slice = try await files.read(
+                        RemoteFileRange(path: filePath, offset: 0, maxBytes: limits.maxFileBytes + 1))
+                } catch {
+                    if HostFilesFailure.isCancellation(error) { return snapshot(isLive: true, at: date) }
+                    if case .hostFileUnreadable? = error as? TransportError {
+                        entries.removeValue(forKey: file.name)
+                        unreadableFiles[file.name] = settled ? fingerprint : nil
+                        continue
+                    }
+                    throw error
+                }
+
+                remainingBytes -= min(remainingBytes, slice.data.count)
+                guard let length = slice.length else {
+                    entries.removeValue(forKey: file.name)
+                    unreadableFiles.removeValue(forKey: file.name)
+                    continue
+                }
+                if length > UInt64(limits.maxFileBytes) {
+                    entries.removeValue(forKey: file.name)
+                    unreadableFiles[file.name] = settled ? fingerprint : nil
+                    continue
+                }
+                guard UInt64(slice.data.count) == length else { continue }
+                guard let decoded = try? JSONDecoder().decode(Record.self, from: slice.data),
+                    "entry-\(decoded.id).json" == file.name
+                else {
+                    continue
+                }
+                unreadableFiles.removeValue(forKey: file.name)
+                entries[file.name] = CachedEntry(
+                    record: decoded,
+                    settledStat: (!decoded.hasRunningTurn && settled) ? fingerprint : nil)
+            }
+        } catch {
+            if HostFilesFailure.isCancellation(error) { return snapshot(isLive: true, at: date) }
+            Self.backOff(
+                failures: &failures, nextRetryDate: &nextRetryDate,
+                delays: limits.backoff, at: date)
+        }
+
         return snapshot(isLive: true, at: date)
     }
 
-    private static func followed(_ record: Record, name: String, status: RemoteFileStatus) -> Followed {
-        let createdAt = record.createdAt ?? Double(status.modificationTime ?? 0) * 1000
-        let updatedAt = (record.updatedAt ?? record.createdAt).map { Date(timeIntervalSince1970: $0 / 1000) }
-        let id = record.id.flatMap { $0.isEmpty ? nil : $0 }
-            ?? String(name.dropFirst("entry-".count).dropLast(".json".count))
-        guard let question = record.question.map(ChatSideQuestionRules.recorded), !question.isEmpty else {
-            return Followed(status: status, createdAt: createdAt, observation: nil, isRunning: false)
+    package func snapshot(isLive: Bool, at date: Date) -> ChatSideQuestionPoll {
+        let sorted = entries.values.map(\.record).sorted { lhs, rhs in
+            if lhs.createdAt != rhs.createdAt {
+                return lhs.createdAt < rhs.createdAt
+            }
+            return lhs.id < rhs.id
         }
-        let answer = ChatSideQuestionRules.answer(record.answer)
-        let phase: ChatSideQuestionObservation.Phase
-        var finishedAt: Date?
-        switch record.status {
-        case "running":
-            phase = .answering
-        case "complete":
-            phase = answer.map { .answered($0) } ?? .failed(failure)
-            finishedAt = updatedAt
-        case "cancelled", "interrupted":
-            phase = .cancelled
-        default:
-            phase = .failed(ChatSideQuestionRules.answer(record.error) ?? failure)
+        var observations: [ChatSideQuestionObservation] = []
+        observations.reserveCapacity(sorted.count)
+        for record in sorted {
+            observations.append(
+                ChatSideQuestionObservation(
+                    id: record.id,
+                    question: Self.question(record.question),
+                    phase: Self.phase(
+                        status: record.status,
+                        answer: record.answer,
+                        error: record.error,
+                        isRunning: isLive && !Self.isStuck(since: record.updatedAt, at: date)),
+                    finishedAt: Self.date(fromMilliseconds: record.updatedAt)))
+            if let followUps = record.followUps {
+                for (index, followUp) in followUps.enumerated() {
+                    observations.append(
+                        ChatSideQuestionObservation(
+                            id: "\(record.id)#\(index)",
+                            question: Self.question(followUp.question),
+                            phase: Self.phase(
+                                status: followUp.status,
+                                answer: followUp.answer,
+                                error: followUp.error,
+                                isRunning: isLive && !Self.isStuck(since: followUp.updatedAt, at: date)),
+                            finishedAt: Self.date(fromMilliseconds: followUp.updatedAt)))
+                }
+            }
         }
-        return Followed(
-            status: status, createdAt: createdAt, updatedAt: updatedAt,
-            observation: ChatSideQuestionObservation(
-                id: id, question: question, phase: phase, finishedAt: finishedAt),
-            isRunning: record.status == "running")
+        return ChatSideQuestionPoll(observations: observations, isLive: isLive)
     }
 
-    private static let failure = String(localized: "Oh My Pi couldn't answer the side question.")
+    private static let replyCap = 32_000
+
+    private static func phase(
+        status: String,
+        answer: String,
+        error: String?,
+        isRunning: Bool
+    ) -> ChatSideQuestionObservation.Phase {
+        switch status {
+        case "running":
+            return isRunning ? .answering : .ended
+        case "complete":
+            let text = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { return .ended }
+            return .answered(capped(text, maxLength: replyCap))
+        case "cancelled", "interrupted":
+            return .cancelled
+        case "error":
+            let trimmed = error?.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let trimmed, !trimmed.isEmpty {
+                return .failed(capped(trimmed, maxLength: ChatSideQuestionRules.recordedQuestionCap))
+            }
+            return .failed(ChatSideQuestionRules.genericFailure)
+        default:
+            return .ended
+        }
+    }
+
+    private static func isStuck(since milliseconds: Double, at date: Date) -> Bool {
+        self.date(fromMilliseconds: milliseconds).map {
+            date.timeIntervalSince($0) >= ChatSideQuestionRules.stuckInterval
+        } ?? false
+    }
+
+    private static func question(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return capped(trimmed, maxLength: ChatSideQuestionRules.recordedQuestionCap)
+    }
+
+    private static func capped(_ text: String, maxLength: Int) -> String {
+        guard text.count > maxLength else { return text }
+        return String(text.prefix(maxLength - 1)) + "…"
+    }
+
+    private static func date(fromMilliseconds ms: Double) -> Date? {
+        guard ms.isFinite, ms > 0 else { return nil }
+        return Date(timeIntervalSince1970: ms / 1000)
+    }
+
+    private static func isStatSettled(_ status: RemoteFileStatus, at date: Date) -> Bool {
+        guard let mtime = status.modificationTime else { return false }
+        let nowSeconds = max(0, Int64(date.timeIntervalSince1970))
+        return Int64(mtime) + 2 <= nowSeconds
+    }
+
+    private static func backOff(
+        failures: inout Int, nextRetryDate: inout Date?, delays: [TimeInterval], at date: Date
+    ) {
+        let delay = delays.isEmpty ? 0 : delays[min(failures, delays.count - 1)]
+        failures += 1
+        nextRetryDate = date.addingTimeInterval(delay)
+    }
 }

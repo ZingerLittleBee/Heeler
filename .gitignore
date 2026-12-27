@@ -19,10 +19,8 @@ plugin/node_modules/
 # Push Relay (Cloudflare Worker): local secrets and wrangler state.
 # The APNs .p8 is a deploy-time secret and must never land in the repo.
 relay/.dev.vars
-relay/.wrangler/
 relay/node_modules/
 adhoc-host/node_modules/
-adhoc-host/.wrangler/
 adhoc-host/.dev.vars
 .wrangler/
 *.p8
@@ -46,3 +44,7 @@ __pycache__/
 
 # Lefthook per-developer overrides
 lefthook-local.yml
+
+# Per-contributor signing overrides (CONTRIBUTING.md).
+Configs/Local.xcconfig
+ci_scripts/testflight.generated.xcconfig

@@ -264,7 +264,7 @@ struct NewHostWizardView: View {
                 }
                 .padding(.vertical, 2)
 
-                if isAuthenticationFailure(failure) {
+                if HostFailureCopy.isAuthenticationFailure(failure) {
                     if wizard.draft.authMethod == .deviceKey, let keyLine = devicePublicKeyLine {
                         Button {
                             UIPasteboard.general.string = keyLine
@@ -697,10 +697,6 @@ struct NewHostWizardView: View {
         try? dependencies.credentials.deviceKey().authorizedKeysLine(comment: "heeler")
     }
 
-    private func isAuthenticationFailure(_ failure: HostServerScanner.Failure) -> Bool {
-        HostFailureCopy.isAuthenticationFailure(failure)
-    }
-
     private func dismissKeyboard() {
         focusedField = nil
         isPasswordFocused = false
@@ -843,6 +839,7 @@ private struct KeyboardDismissTapInstaller: UIViewRepresentable {
 
     func makeUIView(context: Context) -> ProbeView {
         let view = ProbeView()
+        view.isUserInteractionEnabled = false
         let coordinator = context.coordinator
         view.onAttach = { [weak coordinator] probe in
             coordinator?.attachIfNeeded(from: probe)
@@ -862,16 +859,6 @@ private struct KeyboardDismissTapInstaller: UIViewRepresentable {
 
     final class ProbeView: UIView {
         var onAttach: ((UIView) -> Void)?
-
-        override init(frame: CGRect) {
-            super.init(frame: frame)
-            isUserInteractionEnabled = false
-            backgroundColor = .clear
-        }
-
-        required init?(coder: NSCoder) {
-            nil
-        }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()

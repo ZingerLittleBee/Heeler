@@ -32,31 +32,61 @@ enum ChatTerminalBlockStyle {
 struct ChatTerminalText: View {
     let text: String
     var isCommand = false
-    var isSmall = false
-    var lineLimit: Int? = nil
-    var cornerRadius: CGFloat = 10
-    /// Off where a long press is the row's own, as in a list whose rows
-    /// offer Copy.
-    var isSelectable = true
+    var foldedLines: Int? = nil
+    @State private var isFoldable = false
+    @State private var isOpen = false
 
     var body: some View {
-        ChatTerminalBlock(cornerRadius: cornerRadius) {
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                if isCommand {
-                    Text(verbatim: "$ ")
-                        .foregroundStyle(ChatTerminalBlockStyle.prompt)
-                        .accessibilityHidden(true)
+        ChatTerminalBlock {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    if isCommand {
+                        Text(verbatim: "$ ")
+                            .foregroundStyle(ChatTerminalBlockStyle.prompt)
+                            .accessibilityHidden(true)
+                    }
+                    if let foldedLines {
+                        content
+                            .lineLimit(isOpen ? nil : foldedLines)
+                            .modifier(
+                                ChatTextTruncationProbe(
+                                    text: shown, font: font, isCode: true, lineLimit: foldedLines,
+                                    isTruncated: $isFoldable))
+                    } else {
+                        content
+                    }
                 }
-                Text(verbatim: shown)
-                    .lineLimit(lineLimit)
-                    .terminalTextSelection(isSelectable)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                .font(font)
+                .padding(.horizontal, 12)
+                .padding(.top, verticalPadding)
+                .padding(.bottom, isFoldable ? 0 : verticalPadding)
+                if isFoldable { foldButton }
             }
-            .font(.system(isSmall ? .caption : .footnote, design: .monospaced))
-            .padding(.horizontal, 12)
-            .padding(.vertical, isSmall ? 8 : 10)
         }
     }
+
+    private var content: some View {
+        Text(verbatim: shown)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var foldButton: some View {
+        Button {
+            isOpen.toggle()
+        } label: {
+            (isOpen ? Text("Show less") : Text("Show all"))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var font: Font { .system(.footnote, design: .monospaced) }
+    private var verticalPadding: CGFloat { 10 }
 
     /// A command that already carries its prompt shows one `$`.
     private var shown: String {
@@ -79,12 +109,9 @@ struct ChatTerminalChangeLines: View {
 
     let lines: [String]
     let marks: Marks
-    var isSmall = false
-    var cornerRadius: CGFloat = 10
-    var isSelectable = true
 
     var body: some View {
-        ChatTerminalBlock(cornerRadius: cornerRadius) {
+        ChatTerminalBlock {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(lines.prefix(Self.lineLimit).enumerated()), id: \.offset) { @Sendable _, line in
                     MainActorContent {
@@ -107,9 +134,9 @@ struct ChatTerminalChangeLines: View {
                         .padding(.top, 4)
                 }
             }
-            .font(.system(isSmall ? .caption : .footnote, design: .monospaced))
-            .terminalTextSelection(isSelectable)
-            .padding(.vertical, isSmall ? 8 : 10)
+            .font(.system(.footnote, design: .monospaced))
+            .textSelection(.enabled)
+            .padding(.vertical, 10)
         }
     }
 
@@ -126,17 +153,6 @@ struct ChatTerminalChangeLines: View {
         case "+": return .green.opacity(0.22)
         case "-": return .red.opacity(0.24)
         default: return .clear
-        }
-    }
-}
-
-extension View {
-    @ViewBuilder
-    fileprivate func terminalTextSelection(_ isSelectable: Bool) -> some View {
-        if isSelectable {
-            textSelection(.enabled)
-        } else {
-            self
         }
     }
 }

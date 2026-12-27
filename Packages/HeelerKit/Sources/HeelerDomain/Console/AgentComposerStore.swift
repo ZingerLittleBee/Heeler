@@ -23,6 +23,10 @@ package protocol ComposerDraftOperations: AnyObject {
         operationID: UInt64,
         preview: ComposerImageAttachment.Preview,
         progress: AttachmentStageProgress)
+    func imageStagingDidUpdatePreview(
+        operationID: UInt64,
+        fileURL: URL,
+        preview: ComposerImageAttachment.Preview)
     func imageStagingDidProgress(operationID: UInt64, progress: AttachmentStageProgress)
     func imageStagingDidComplete(
         operationID: UInt64,
@@ -47,6 +51,11 @@ extension ComposerDraftOperations {
         operationID: UInt64,
         preview: ComposerImageAttachment.Preview,
         progress: AttachmentStageProgress
+    ) {}
+    package func imageStagingDidUpdatePreview(
+        operationID: UInt64,
+        fileURL: URL,
+        preview: ComposerImageAttachment.Preview
     ) {}
     package func imageStagingDidProgress(operationID: UInt64, progress: AttachmentStageProgress) {}
     package func imageStagingDidComplete(
@@ -83,6 +92,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
         package var isSideQuestion: Bool = false
         fileprivate var droidSessionID: String? = nil
         fileprivate var shownOwnerAtSend: String? = nil
+        fileprivate var member: String? = nil
         fileprivate let draftText: String
         fileprivate var stagedImages: [ComposerImageAttachment]
         fileprivate(set) var agentWasWorkingAtSend: Bool
@@ -109,7 +119,6 @@ package final class AgentComposerStore: ComposerDraftOperations {
 
     package enum AgentProgress: Equatable {
         case acknowledged
-        case agentBusy
         case working
         case done
     }
@@ -130,7 +139,31 @@ package final class AgentComposerStore: ComposerDraftOperations {
         case outcomeUnknown
     }
 
+    package enum Recipient: Equatable, Sendable {
+        case agent(SendToTarget)
+        case member(String)
+
+        package var member: String? {
+            if case .member(let name) = self { return name }
+            return nil
+        }
+
+        package var agent: SendToTarget? {
+            if case .agent(let target) = self { return target }
+            return nil
+        }
+    }
+
+    package struct ChatSend: Equatable, Sendable {
+        package let id: UUID
+        package let member: String?
+    }
+
     package private(set) var messages: [Message] = []
+    package private(set) var lastChatSend: ChatSend?
+    package private(set) var isCheckingSendToAgent = false
+    package var recipient: Recipient?
+    package private(set) var mentions: [ComposerMention] = []
     package private(set) var draft = "" {
         didSet {
             if draft != oldValue {
@@ -148,7 +181,17 @@ package final class AgentComposerStore: ComposerDraftOperations {
         var text: String
         var selection: NSRange
         var attachments: [ComposerImageAttachment]
+        var recipient: Recipient? = nil
     }
+
+    @ObservationIgnored private var stashedDraft: StoredDraft? {
+        didSet { keepUnsentDrafts() }
+    }
+    private var prefilledText: String?
+    package private(set) var inputFocusRequests = 0
+    @ObservationIgnored private var isSendingOverStash = false
+    @ObservationIgnored private var sendHeldUntil: ContinuousClock.Instant?
+    private static let sendHoldAfterRestore: Duration = .milliseconds(500)
 
     @ObservationIgnored private var parkedDrafts: [String: StoredDraft] = [:] {
         didSet { keepUnsentDrafts() }
@@ -160,8 +203,6 @@ package final class AgentComposerStore: ComposerDraftOperations {
     private var draftForeground: String?
     private var tracksDraftSession = false
 
-    package func droidDraftMatches(_ foreground: String?) -> Bool { draftMatches(foreground) }
-
     package func draftMatches(_ foreground: String?) -> Bool {
         foreground != nil && foreground == draftOwner && foreground == draftForeground
     }
@@ -171,10 +212,6 @@ package final class AgentComposerStore: ComposerDraftOperations {
     /// settle on that draft before parking it.
     private var draftProgram: ChatProgram = .droid
 
-    package func bindDroidDraft(to session: String?, program: ChatProgram? = nil) {
-        bindChatDraft(to: session, program: program)
-    }
-
     package func bindChatDraft(to session: String?, program: ChatProgram? = nil) {
         if let program { draftProgram = program }
         tracksDraftSession = true
@@ -183,6 +220,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
         if let old = draftOwner {
             guard !hasPendingAttachments else { return }
             if isCommandMode { setCommandMode(false) }
+            leavePrefill()
             if !draft.isEmpty || !imageAttachments.isEmpty {
                 parkedDrafts[old] = .init(text: draft, selection: draftSelection, attachments: imageAttachments)
             }
@@ -202,12 +240,12 @@ package final class AgentComposerStore: ComposerDraftOperations {
     /// same checked delivery path without taking text or files from Chat.
     package func sendDroidRevision(_ revision: BlockedCardStore.DroidRevision, policy: ComposerDeliveryPolicy,
                            readScreen: @escaping @MainActor () async throws -> ANSIScreen) async -> Bool {
-        guard !revision.isSending, !revision.outcomeUnknown, droidDraftMatches(revision.session),
+        guard !revision.isSending, !revision.outcomeUnknown, draftMatches(revision.session),
               !revision.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         revision.isSending = true
         defer { revision.isSending = false }
         let sender = AgentComposerStore(target: target, initialStatus: agentStatus, checkedSend: checkedSend, prompt: prompt)
-        sender.bindDroidDraft(to: revision.session, program: draftProgram)
+        sender.bindChatDraft(to: revision.session, program: draftProgram)
         sender.replaceDraft(with: revision.text)
         var delivery = policy
         delivery.requiresSpec = true
@@ -215,7 +253,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
             delivery.droidScreen = readScreen
         }
         delivery.prependingPreflight { _ in
-            guard self.droidDraftMatches(revision.session) else {
+            guard self.draftMatches(revision.session) else {
                 return .inputNotReady(String(localized: "Open this proposal’s empty message field in the terminal."))
             }
             return nil
@@ -276,10 +314,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
     /// Voice Input for this draft (ADR 0036). Send waits while it records
     /// or transcribes, so the text always has a draft to land in.
     package let voice: ComposerVoiceInput
-    /// How the recorder's Send delivers the draft once the text lands: the
-    /// policy of the surface and window whose Send was tapped, since the
-    /// same Composer can be open on another surface or in another window.
-    @ObservationIgnored private var voiceSendPolicy: ComposerDeliveryPolicy?
+    @ObservationIgnored private var voiceSend: (@MainActor () async -> Void)?
     /// Bumped when On Device's Stop has landed its text; the view puts the
     /// caret in the input.
     package private(set) var voiceFocusRequests = 0
@@ -289,12 +324,6 @@ package final class AgentComposerStore: ComposerDraftOperations {
     package private(set) var isWorkingInBackgroundOnly = false
     private var statusRevision: UInt64 = 0
     private let statusUpdates: AsyncStream<ConsoleStore.AgentStatusUpdate>?
-    /// Pace and budget for waiting out a fresh Agent's launch on
-    /// `agent_not_ready`; the defaults mirror the transport's
-    /// shell-readiness wait (`startAgentAwaitingShell`). Tests inject
-    /// smaller values so the wait itself stays under test.
-    private let agentNotReadyRetryDelay: Duration
-    private let agentNotReadyRetryBudget: Duration
     private let prompt: @Sendable (AgentPromptParams) async throws -> Agent
     /// How this Host's projection delivers instead of `prompt`, when it checks
     /// Send itself (ADR 0035).
@@ -316,6 +345,12 @@ package final class AgentComposerStore: ComposerDraftOperations {
     private var queuedFileSelections: [any FileSelection] = []
     /// Maps active `ComposerStagingStore` operation ids to attachment ids.
     @ObservationIgnored private var activeImageOperations: [UInt64: UUID] = [:]
+    @ObservationIgnored private var prefetchWork: [UUID: Task<ComposerStagingStore.PreparedPayload, any Error>] = [:]
+    @ObservationIgnored private var prefetchWatchers: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var prefetchedPayloads: [UUID: Result<ComposerStagingStore.PreparedPayload, any Error>] = [:]
+    @ObservationIgnored private var claimedPrefetchIDs: Set<UUID> = []
+    @ObservationIgnored private let retainedPrefetchURLs = OSAllocatedUnfairLock(initialState: Set<URL>())
+    private static let maximumPrefetchCount = 1
     /// Identifies the queued attachment currently entering `staging.begin(_:)`.
     @ObservationIgnored private var startingQueuedAttachmentID: UUID?
     /// Set by ``abandonDroppedImagesForTeardown()`` so leave/cancel events
@@ -335,8 +370,6 @@ package final class AgentComposerStore: ComposerDraftOperations {
         target: String,
         initialStatus: AgentStatus = .idle,
         statusUpdates: AsyncStream<ConsoleStore.AgentStatusUpdate>? = nil,
-        agentNotReadyRetryDelay: Duration = AgentComposerStore.defaultAgentNotReadyRetryDelay,
-        agentNotReadyRetryBudget: Duration = AgentComposerStore.defaultAgentNotReadyRetryBudget,
         stop: AgentComposerStopStore = AgentComposerStopStore(),
         checkedSend: (any CheckedComposerSend)? = nil,
         voice: ComposerVoiceInput = ComposerVoiceInput(),
@@ -349,8 +382,6 @@ package final class AgentComposerStore: ComposerDraftOperations {
         self.stop = stop
         self.checkedSend = checkedSend
         self.voice = voice
-        self.agentNotReadyRetryDelay = agentNotReadyRetryDelay
-        self.agentNotReadyRetryBudget = agentNotReadyRetryBudget
         self.prompt = prompt
         voice.onTranscript = { [weak self] in self?.insertVoiceTextIfReady() }
         restoreUnsentDrafts(from: unsent)
@@ -362,6 +393,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
         for (owner, kept) in unsent.drafts() {
             let end = NSRange(location: (kept.text as NSString).length, length: 0)
             let selection = Self.clamped(kept.selection ?? end, to: kept.text)
+            for mention in kept.mentions ?? [] { remember(mention) }
             if let owner {
                 parkedDrafts[owner] = .init(text: kept.text, selection: selection, attachments: [])
             } else {
@@ -375,15 +407,22 @@ package final class AgentComposerStore: ComposerDraftOperations {
         guard let unsent else { return }
         var drafts: [String?: UnsentTextStore.Kept] = [:]
         for (owner, parked) in parkedDrafts {
-            drafts[owner] = .init(text: parked.text, selection: parked.selection)
+            drafts[owner] = kept(parked.text, selection: parked.selection)
         }
-        if isCommandMode {
+        if let stashedDraft {
+            drafts[draftOwner] = kept(stashedDraft.text, selection: stashedDraft.selection)
+        } else if isCommandMode {
             let chat = savedChatDraft ?? (text: "", selection: NSRange(location: 0, length: 0))
-            drafts[draftOwner] = .init(text: chat.text, selection: chat.selection)
+            drafts[draftOwner] = kept(chat.text, selection: chat.selection)
         } else {
-            drafts[draftOwner] = .init(text: draft, selection: draftSelection)
+            drafts[draftOwner] = kept(draft, selection: draftSelection)
         }
         unsent.keepDrafts(drafts)
+    }
+
+    private func kept(_ text: String, selection: NSRange) -> UnsentTextStore.Kept {
+        let present = mentions.present(in: text)
+        return .init(text: text, selection: selection, mentions: present.isEmpty ? nil : present)
     }
 
     /// The shell-readiness wait in `HeelerSSHTransport.startAgentAwaitingShell`
@@ -396,6 +435,12 @@ package final class AgentComposerStore: ComposerDraftOperations {
 
     deinit {
         statusTask?.cancel()
+        for watcher in prefetchWatchers.values {
+            watcher.cancel()
+        }
+        for work in prefetchWork.values {
+            Self.cancelAndCleanupPrefetch(work)
+        }
         let urls = retainedPreviewURLs.withLock { urls -> Set<URL> in
             let copy = urls
             urls.removeAll()
@@ -406,7 +451,12 @@ package final class AgentComposerStore: ComposerDraftOperations {
             urls.removeAll()
             return copy
         }
-        for url in urls.union(inboxURLs) {
+        let prefetchURLs = retainedPrefetchURLs.withLock { urls -> Set<URL> in
+            let copy = urls
+            urls.removeAll()
+            return copy
+        }
+        for url in urls.union(inboxURLs).union(prefetchURLs) {
             try? FileManager.default.removeItem(at: url)
         }
     }
@@ -425,14 +475,11 @@ package final class AgentComposerStore: ComposerDraftOperations {
         hasPendingImages || staging?.activeBusyMedium != nil || !queuedFileSelections.isEmpty
     }
 
-    package var hasPendingDroppedImages: Bool {
-        hasPendingImages
-    }
-
     package var hasUnsentDraft: Bool {
         !draft.isEmpty
             || !(savedChatDraft?.text.isEmpty ?? true)
             || !(savedCommandDraft?.text.isEmpty ?? true)
+            || stashedDraft != nil
             || !imageAttachments.isEmpty
             || !parkedDrafts.isEmpty
             || !queuedImageSelections.isEmpty
@@ -447,7 +494,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
     /// The text Send delivers: typed prose plus any ready staged image paths.
     package var composedDraft: String {
         if isCommandMode { return draft }
-        return Self.composePrompt(draft: draft, imagePaths: readyImagePaths)
+        return Self.composePrompt(draft: mentions.expanded(in: draft), imagePaths: readyImagePaths)
     }
 
     package static func composePrompt(draft: String, imagePaths: [String]) -> String {
@@ -465,8 +512,47 @@ package final class AgentComposerStore: ComposerDraftOperations {
             return acceptsDelivery
                 && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
-        return acceptsDelivery && !hasPendingAttachments && !voice.blocksSend
-            && (!readyImagePaths.isEmpty || draft.contains(where: { !$0.isWhitespace }))
+        return acceptsDelivery && isDraftReady
+    }
+
+    package var hasDraftContent: Bool {
+        !readyImagePaths.isEmpty || draft.contains(where: { !$0.isWhitespace })
+    }
+
+    package var isDraftReady: Bool {
+        hasDraftContent && !hasPendingAttachments && !voice.blocksSend
+    }
+
+    package struct TakenDraft {
+        fileprivate let text: String
+        fileprivate let attachments: [ComposerImageAttachment]
+    }
+
+    package func takeDraft() -> TakenDraft {
+        let taken = TakenDraft(text: draft, attachments: imageAttachments)
+        draft = ""
+        draftSelection = NSRange(location: 0, length: 0)
+        imageAttachments = []
+        return taken
+    }
+
+    package func returnDraft(_ taken: TakenDraft) {
+        prependToDraft(taken.text, attachments: taken.attachments)
+    }
+
+    package func discardDraft(_ taken: TakenDraft) {
+        for attachment in taken.attachments {
+            releaseLocalPreviewIfUnreferenced(attachment.preview)
+        }
+    }
+
+    private func prependToDraft(_ text: String, attachments: [ComposerImageAttachment]) {
+        if !attachments.isEmpty {
+            imageAttachments.insert(contentsOf: attachments, at: 0)
+        }
+        guard !text.isEmpty else { return }
+        draft = draft.isEmpty ? text : "\(text)\n\(draft)"
+        draftSelection = NSRange(location: (draft as NSString).length, length: 0)
     }
 
     package var sendAccessibilityHint: String {
@@ -541,6 +627,156 @@ package final class AgentComposerStore: ComposerDraftOperations {
         draftSelection = NSRange(location: (text as NSString).length, length: 0)
     }
 
+    package var isPrefillUntouched: Bool {
+        guard let prefilledText else { return false }
+        return !isCommandMode && draft == prefilledText && imageAttachments.isEmpty
+    }
+
+    package var isSendHeld: Bool {
+        guard let sendHeldUntil else { return false }
+        return ContinuousClock.now < sendHeldUntil
+    }
+
+    package func prefill(_ text: String, member: String?) {
+        guard !voice.blocksSend, !hasPendingAttachments else {
+            notice = ComposerNotice(
+                refusal: .inputNotReady(sendAccessibilityHint), route: .chat, conversation: nil, retried: nil)
+            return
+        }
+        setCommandMode(false)
+        if !isPrefillUntouched, !draft.isEmpty || !imageAttachments.isEmpty {
+            if var stashed = stashedDraft {
+                stashed.text = [stashed.text, draft].filter { !$0.isEmpty }.joined(separator: "\n")
+                stashed.selection = NSRange(location: (stashed.text as NSString).length, length: 0)
+                stashed.attachments += imageAttachments
+                stashedDraft = stashed
+            } else {
+                stashedDraft = StoredDraft(
+                    text: draft, selection: draftSelection, attachments: imageAttachments, recipient: recipient)
+            }
+            imageAttachments = []
+        }
+        recipient = member.map(Recipient.member)
+        prefilledText = text
+        replaceDraft(with: text)
+        inputFocusRequests += 1
+    }
+
+    package func withdrawPrefill() {
+        guard isPrefillUntouched, !isSendingOverStash else { return }
+        draft = ""
+        draftSelection = NSRange(location: 0, length: 0)
+        settleRecipient()
+    }
+
+    private func resumePrefill(_ text: String?) {
+        guard let text, !isCommandMode, draft == text else { return }
+        prefilledText = text
+    }
+
+    package func address(_ member: String) {
+        guard !isCommandMode, draft.isEmpty, stashedDraft == nil,
+            recipient?.agent == nil, recipient?.member != member
+        else { return }
+        recipient = .member(member)
+    }
+
+    package func settleRecipient() {
+        guard draft.isEmpty, imageAttachments.isEmpty, !isCommandMode, !voice.blocksSend, !isSendingOverStash
+        else { return }
+        prefilledText = nil
+        if stashedDraft != nil {
+            restoreStashedDraft()
+        } else if recipient?.member != nil {
+            recipient = nil
+        }
+    }
+
+    package var agentRecipient: SendToTarget? {
+        isCommandMode ? nil : recipient?.agent
+    }
+
+    package struct RecipientDraft {
+        package let text: String
+        fileprivate let typed: String
+        fileprivate let attachments: [ComposerImageAttachment]
+        fileprivate let owner: String?
+    }
+
+    package func draftForRecipient() -> RecipientDraft? {
+        guard !isCommandMode, canSend, !isSendHeld else { return nil }
+        return RecipientDraft(
+            text: composedDraft.trimmingCharacters(in: .whitespacesAndNewlines),
+            typed: draft, attachments: imageAttachments, owner: draftOwner)
+    }
+
+    package func didSend(_ sent: RecipientDraft, to target: SendToTarget) {
+        if recipient?.agent?.id == target.id { recipient = nil }
+        let sentIDs = Set(sent.attachments.map(\.id))
+        if let owner = sent.owner, owner != draftOwner {
+            if var kept = parkedDrafts[owner] {
+                kept.text = Self.remainder(of: kept.text, after: sent.typed)
+                kept.selection = NSRange(location: (kept.text as NSString).length, length: 0)
+                kept.attachments.removeAll { sentIDs.contains($0.id) }
+                parkedDrafts[owner] = kept.text.isEmpty && kept.attachments.isEmpty ? nil : kept
+            }
+        } else {
+            imageAttachments.removeAll { sentIDs.contains($0.id) }
+            if isCommandMode {
+                if let saved = savedChatDraft {
+                    let left = Self.remainder(of: saved.text, after: sent.typed)
+                    savedChatDraft = (left, NSRange(location: (left as NSString).length, length: 0))
+                    keepUnsentDrafts()
+                }
+            } else {
+                let left = Self.remainder(of: draft, after: sent.typed)
+                if left != draft { replaceDraft(with: left) }
+            }
+            settleRecipient()
+        }
+        for attachment in sent.attachments {
+            releaseLocalPreviewIfUnreferenced(attachment.preview)
+        }
+    }
+
+    private static func remainder(of draft: String, after sent: String) -> String {
+        guard draft.hasPrefix(sent) else { return draft }
+        return String(draft.dropFirst(sent.count).drop(while: \.isWhitespace))
+    }
+
+    private func restoreStashedDraft() {
+        guard let stashed = stashedDraft else { return }
+        draft = stashed.text
+        draftSelection = Self.clamped(stashed.selection, to: stashed.text)
+        imageAttachments = stashed.attachments
+        recipient = stashed.recipient
+        stashedDraft = nil
+        sendHeldUntil = ContinuousClock.now.advanced(by: Self.sendHoldAfterRestore)
+    }
+
+    private func leavePrefill() {
+        if isPrefillUntouched {
+            draft = ""
+            draftSelection = NSRange(location: 0, length: 0)
+        }
+        prefilledText = nil
+        if let stashed = stashedDraft {
+            let written = draft
+            imageAttachments.append(contentsOf: stashed.attachments)
+            draft = [written, stashed.text].filter { !$0.isEmpty }.joined(separator: "\n")
+            draftSelection = NSRange(location: (draft as NSString).length, length: 0)
+            recipient = stashed.recipient
+            stashedDraft = nil
+        }
+        if recipient?.member != nil { recipient = nil }
+    }
+
+    private static func addressed(_ text: String, to member: String) -> String {
+        String(
+            localized: "To \(member): \(text)",
+            comment: "Message to the Agent that it passes on to a member of its swarm: member name, message")
+    }
+
     package func recoverUnsentAnswer(_ text: String) {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         if isCommandMode {
@@ -578,12 +814,6 @@ package final class AgentComposerStore: ComposerDraftOperations {
         return " \(path) "
     }
 
-    package func setDraftSelection(_ range: NSRange) {
-        let clamped = Self.clamped(range, to: draft)
-        guard draftSelection != clamped else { return }
-        draftSelection = clamped
-    }
-
     /// Typing and selection changes from the Composer text view. Unlike
     /// ``replaceDraft(with:)``, this keeps the view's caret.
     package func applyEditorDraft(_ text: String, selection: NSRange) {
@@ -603,19 +833,23 @@ package final class AgentComposerStore: ComposerDraftOperations {
     /// The recorder's Send: stops recording, and once the text lands sends
     /// the draft through `policy`, the Send of the surface it was tapped on.
     package func sendVoice(using session: VoiceInputSession, policy: ComposerDeliveryPolicy) {
-        voiceSendPolicy = policy
+        sendVoice(using: session) { [weak self] in _ = await self?.send(policy: policy) }
+    }
+
+    package func sendVoice(using session: VoiceInputSession, deliver: @escaping @MainActor () async -> Void) {
+        voiceSend = deliver
         session.stop(voice, sending: true)
     }
 
     private func insertVoiceTextIfReady() {
         guard !isEditorComposing, let landed = voice.takeDraftText() else { return }
-        let sendPolicy = voiceSendPolicy
-        voiceSendPolicy = nil
+        let deliver = voiceSend
+        voiceSend = nil
         if !landed.text.isEmpty {
             insertVoiceText(landed.text)
         }
-        if landed.sends, let sendPolicy {
-            Task { await send(policy: sendPolicy) }
+        if landed.sends, let deliver {
+            Task { await deliver() }
         } else if voice.streams, !landed.text.isEmpty {
             voiceFocusRequests += 1
         }
@@ -695,8 +929,10 @@ package final class AgentComposerStore: ComposerDraftOperations {
                 }
                 video.discard()
             }
+            discardPrefetch(for: id)
             let removed = imageAttachments.remove(at: index)
             releaseLocalPreviewIfUnreferenced(removed.preview)
+            prefetchQueuedAttachmentsIfNeeded()
         case .preparing, .uploading:
             if let staging {
                 staging.perform(.cancel)
@@ -744,15 +980,32 @@ package final class AgentComposerStore: ComposerDraftOperations {
         queuedVideoSelections.removeAll()
         let abandonedFiles = queuedFileSelections
         queuedFileSelections.removeAll()
+        discardAllPrefetches()
         for file in abandonedVideos + abandonedFiles {
             if let cleanupURL = file.cleanupURL {
                 _ = retainedInboxURLs.withLock { $0.remove(cleanupURL) }
             }
             file.discard()
         }
+        for operationID in activeImageOperations.keys {
+            staging?.cancelVideoPreview(for: operationID)
+        }
         activeImageOperations.removeAll()
         startingQueuedAttachmentID = nil
         imageAttachments.removeAll { $0.phase.isPending }
+    }
+
+    package func suspendPrefetches() {
+        let watchers = Array(prefetchWatchers.values)
+        prefetchWatchers.removeAll()
+        for watcher in watchers {
+            watcher.cancel()
+        }
+        let works = Array(prefetchWork.values)
+        prefetchWork.removeAll()
+        for work in works {
+            Self.cancelAndCleanupPrefetch(work)
+        }
     }
 
     /// Called once the staging's leave has finished: later uploads may start.
@@ -770,6 +1023,17 @@ package final class AgentComposerStore: ComposerDraftOperations {
         draft.removeLast(token.count)
         draft.append(text)
         draftSelection = NSRange(location: (draft as NSString).length, length: 0)
+    }
+
+    package func mention(_ mention: ComposerMention, replacing token: String) {
+        guard !token.isEmpty, draft.hasSuffix(token) else { return }
+        remember(mention)
+        replaceTrailingToken(token, with: mention.token + " ")
+    }
+
+    private func remember(_ mention: ComposerMention) {
+        mentions.removeAll { $0.label == mention.label }
+        mentions.append(mention)
     }
 
     package func open() {
@@ -792,6 +1056,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
         statusTask = nil
         voice.cancel()
         abandonDroppedImagesForTeardown()
+        staging?.cancelAllVideoPreviews()
     }
 
     /// The already-open Attach PTY writer owned by Agent detail. Blocked
@@ -802,6 +1067,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
 
     @discardableResult
     package func send(policy: ComposerDeliveryPolicy = .terminal) async -> SendResult {
+        guard !isSendHeld else { return .ignored }
         let result = await SSHOperationContext.withInteractive {
             await HerdrCoreSendLeaseContext.withLease {
                 await sendDraft(policy: policy)
@@ -839,9 +1105,11 @@ package final class AgentComposerStore: ComposerDraftOperations {
         if !commandMode, let opensPicker = policy.opensPicker, opensPicker(draft) {
             draft = ""
             draftSelection = NSRange(location: 0, length: 0)
+            settleRecipient()
             return .ignored
         }
-        let promptText = composedDraft
+        let member = commandMode ? nil : recipient?.member
+        let promptText = member.map { Self.addressed(composedDraft, to: $0) } ?? composedDraft
         if let refusal = policy.validate(promptText) { return .refused(refusal) }
         let message = Message(
             id: UUID(),
@@ -851,6 +1119,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
             isCommandMode: commandMode,
             droidSessionID: draftOwner,
             shownOwnerAtSend: policy.shownDraftOwner?(),
+            member: member,
             draftText: draft,
             stagedImages: commandMode ? [] : imageAttachments,
             agentWasWorkingAtSend: agentStatus == .working,
@@ -858,22 +1127,37 @@ package final class AgentComposerStore: ComposerDraftOperations {
             observedWorkingAfterSend: false,
             tracksAgentProgress: true,
             state: .sending)
+        let prefilled = prefilledText
         draft = ""
         draftSelection = NSRange(location: 0, length: 0)
         if !commandMode {
             imageAttachments = []
+            prefilledText = nil
+            if member != nil { recipient = nil }
+            isSendingOverStash = stashedDraft != nil
         }
         stop.holdAfterSend()
         messages.append(message)
+        isCheckingSendToAgent = member == nil
         var policy = policy
-        if let refusal = await policy.prepare(message.text, for: message.droidSessionID) {
+        let refusal = await policy.prepare(message.text, for: message.droidSessionID)
+        isCheckingSendToAgent = false
+        if let refusal {
+            isSendingOverStash = false
             returnRefused(message.id, policy: policy)
+            resumePrefill(prefilled)
             return .refused(refusal)
         }
+        lastChatSend = ChatSend(id: message.id, member: member)
         let result = await deliver(message.id, policy: policy)
         if commandMode, result == .deliveredViaPrompt || result == .submittedViaAttach {
             finishCommandModeDelivery()
         }
+        if !commandMode {
+            isSendingOverStash = false
+            if stashedDraft != nil { settleRecipient() }
+        }
+        if case .refused = result { resumePrefill(prefilled) }
         return result
     }
 
@@ -1072,13 +1356,16 @@ package final class AgentComposerStore: ComposerDraftOperations {
             parkedDrafts[owner] = kept
             return
         }
-        if !removed.stagedImages.isEmpty {
-            imageAttachments.insert(contentsOf: removed.stagedImages, at: 0)
+        let isDraftFree = draft.isEmpty && imageAttachments.isEmpty
+        if let member = removed.member, !isDraftFree {
+            prependToDraft(Self.addressed(removed.draftText, to: member), attachments: removed.stagedImages)
+            return
         }
-        let text = removed.draftText
-        if !text.isEmpty {
-            draft = draft.isEmpty ? text : "\(text)\n\(draft)"
-            draftSelection = NSRange(location: (draft as NSString).length, length: 0)
+        prependToDraft(removed.draftText, attachments: removed.stagedImages)
+        if let member = removed.member {
+            recipient = .member(member)
+        } else if isDraftFree, recipient?.member != nil {
+            recipient = nil
         }
     }
 
@@ -1309,15 +1596,15 @@ package final class AgentComposerStore: ComposerDraftOperations {
     private func promptWaitingOutLaunch(
         _ params: AgentPromptParams
     ) async throws -> Agent {
-        let deadline = ContinuousClock.now + agentNotReadyRetryBudget
+        let deadline = ContinuousClock.now + Self.defaultAgentNotReadyRetryBudget
         while true {
             do {
                 return try await prompt(params)
             } catch let error where Self.isAgentNotReady(error) {
-                guard ContinuousClock.now + agentNotReadyRetryDelay < deadline else {
+                guard ContinuousClock.now + Self.defaultAgentNotReadyRetryDelay < deadline else {
                     throw error
                 }
-                try await Task.sleep(for: agentNotReadyRetryDelay)
+                try await Task.sleep(for: Self.defaultAgentNotReadyRetryDelay)
             }
         }
     }
@@ -1394,7 +1681,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
             // working-to-done pair can therefore arrive as Done alone.
             return .done
         }
-        return message.agentWasWorkingAtSend ? .agentBusy : .acknowledged
+        return .acknowledged
     }
 
     private static let missingAttachMessage =
@@ -1435,6 +1722,44 @@ package final class AgentComposerStore: ComposerDraftOperations {
         imageAttachments[index].phase = .uploading(progress)
     }
 
+    package func imageStagingDidUpdatePreview(
+        operationID: UInt64,
+        fileURL: URL,
+        preview: ComposerImageAttachment.Preview
+    ) {
+        if let attachmentID = activeImageOperations[operationID],
+            let index = imageAttachments.firstIndex(where: { $0.id == attachmentID })
+        {
+            imageAttachments[index].preview = preview
+            return
+        }
+        if let index = imageAttachments.firstIndex(where: { $0.preview?.fileURL == fileURL }) {
+            imageAttachments[index].preview = preview
+            return
+        }
+        for owner in parkedDrafts.keys {
+            guard var parked = parkedDrafts[owner] else { continue }
+            var changed = false
+            for index in parked.attachments.indices where parked.attachments[index].preview?.fileURL == fileURL {
+                parked.attachments[index].preview = preview
+                changed = true
+            }
+            if changed {
+                parkedDrafts[owner] = parked
+            }
+        }
+        if let index = stashedDraft?.attachments.firstIndex(where: { $0.preview?.fileURL == fileURL }) {
+            stashedDraft?.attachments[index].preview = preview
+        }
+        for messageIndex in messages.indices {
+            for attachmentIndex in messages[messageIndex].stagedImages.indices
+                where messages[messageIndex].stagedImages[attachmentIndex].preview?.fileURL == fileURL
+            {
+                messages[messageIndex].stagedImages[attachmentIndex].preview = preview
+            }
+        }
+    }
+
     package func imageStagingDidProgress(operationID: UInt64, progress: AttachmentStageProgress) {
         guard let attachmentID = activeImageOperations[operationID],
             let index = imageAttachments.firstIndex(where: { $0.id == attachmentID })
@@ -1451,6 +1776,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
         if let attachmentID = activeImageOperations.removeValue(forKey: operationID),
             let index = imageAttachments.firstIndex(where: { $0.id == attachmentID })
         {
+            claimedPrefetchIDs.remove(attachmentID)
             if let preview {
                 imageAttachments[index].preview = preview
             }
@@ -1480,6 +1806,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
             return
         }
         activeImageOperations[operationID] = nil
+        claimedPrefetchIDs.remove(attachmentID)
         let removed = imageAttachments.remove(at: index)
         releaseLocalPreviewIfUnreferenced(removed.preview)
     }
@@ -1488,6 +1815,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
         if let attachmentID = activeImageOperations.removeValue(forKey: operationID),
             let index = imageAttachments.firstIndex(where: { $0.id == attachmentID })
         {
+            claimedPrefetchIDs.remove(attachmentID)
             let removed = imageAttachments.remove(at: index)
             releaseLocalPreviewIfUnreferenced(removed.preview)
         }
@@ -1497,6 +1825,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
         if let attachmentID = activeImageOperations.removeValue(forKey: operationID),
             let index = imageAttachments.firstIndex(where: { $0.id == attachmentID })
         {
+            claimedPrefetchIDs.remove(attachmentID)
             let removed = imageAttachments.remove(at: index)
             releaseLocalPreviewIfUnreferenced(removed.preview)
         }
@@ -1528,18 +1857,74 @@ package final class AgentComposerStore: ComposerDraftOperations {
 
     private func startNextQueuedImageIfNeeded() {
         guard let staging, !isTearingDownImages else { return }
-        guard activeImageOperations.isEmpty else { return }
+        guard activeImageOperations.isEmpty else {
+            prefetchQueuedAttachmentsIfNeeded()
+            return
+        }
         switch staging.state {
         case .idle, .completed:
             break
-        case .failed, .backgroundInterrupted, .preparing, .uploading:
+        case .failed, .backgroundInterrupted:
+            return
+        case .preparing, .uploading:
+            prefetchQueuedAttachmentsIfNeeded()
             return
         }
         if let next = imageAttachments.first(where: { $0.phase == .queued }) {
+            let medium: ComposerStagingStore.Medium = next.kind == .image ? .image : .file
+            if let result = prefetchedPayloads.removeValue(forKey: next.id) {
+                if case .success(let payload) = result {
+                    _ = retainedPrefetchURLs.withLock { $0.remove(payload.fileURL) }
+                }
+                startingQueuedAttachmentID = next.id
+                if staging.beginPrefetched(
+                    result,
+                    medium: medium,
+                    pillKind: next.kind,
+                    insertPathIntoComposer: false) == nil
+                {
+                    startingQueuedAttachmentID = nil
+                    prefetchedPayloads[next.id] = result
+                    if case .success(let payload) = result {
+                        _ = retainedPrefetchURLs.withLock { $0.insert(payload.fileURL) }
+                    }
+                } else if case .success = result {
+                    prefetchQueuedAttachmentsIfNeeded()
+                }
+                return
+            }
+            if let work = prefetchWork.removeValue(forKey: next.id) {
+                prefetchWatchers.removeValue(forKey: next.id)?.cancel()
+                claimedPrefetchIDs.insert(next.id)
+                let claimedVideoCleanupURL = queuedVideoSelections[next.id]?.cleanupURL
+                if let claimedVideoCleanupURL {
+                    _ = retainedInboxURLs.withLock { $0.remove(claimedVideoCleanupURL) }
+                }
+                startingQueuedAttachmentID = next.id
+                if staging.beginPrefetching(
+                    work,
+                    medium: medium,
+                    pillKind: next.kind,
+                    insertPathIntoComposer: false) == nil
+                {
+                    claimedPrefetchIDs.remove(next.id)
+                    startingQueuedAttachmentID = nil
+                    if let claimedVideoCleanupURL {
+                        _ = retainedInboxURLs.withLock { $0.insert(claimedVideoCleanupURL) }
+                    }
+                    prefetchWork[next.id] = work
+                    prefetchWatchers[next.id] = makePrefetchWatcher(id: next.id, work: work)
+                } else {
+                    prefetchQueuedAttachmentsIfNeeded()
+                }
+                return
+            }
             if let selection = queuedImageSelections[next.id] {
                 startingQueuedAttachmentID = next.id
                 if staging.begin(.photo(selection), insertPathIntoComposer: false) == nil {
                     startingQueuedAttachmentID = nil
+                } else {
+                    prefetchQueuedAttachmentsIfNeeded()
                 }
                 return
             }
@@ -1553,6 +1938,8 @@ package final class AgentComposerStore: ComposerDraftOperations {
                     if let cleanupURL = video.cleanupURL {
                         _ = retainedInboxURLs.withLock { $0.insert(cleanupURL) }
                     }
+                } else {
+                    prefetchQueuedAttachmentsIfNeeded()
                 }
                 return
             }
@@ -1564,6 +1951,142 @@ package final class AgentComposerStore: ComposerDraftOperations {
             }
             if staging.begin(.fileSelection(nextFile)) == nil {
                 nextFile.discard()
+            }
+        }
+    }
+
+    private func prefetchQueuedAttachmentsIfNeeded() {
+        guard let staging, !isTearingDownImages else { return }
+        switch staging.state {
+        case .idle, .completed, .preparing, .uploading:
+            break
+        case .failed, .backgroundInterrupted:
+            return
+        }
+        var activeOrReadyCount = prefetchWork.count + prefetchedPayloads.count
+        guard activeOrReadyCount < Self.maximumPrefetchCount else { return }
+
+        for attachment in imageAttachments where attachment.phase == .queued {
+            guard activeOrReadyCount < Self.maximumPrefetchCount else { break }
+            let id = attachment.id
+            guard prefetchWork[id] == nil, prefetchedPayloads[id] == nil else { continue }
+
+            let source: ComposerStagingStore.Source
+            if let imageSelection = queuedImageSelections[id] {
+                source = .photo(imageSelection)
+            } else if let videoSelection = queuedVideoSelections[id], videoSelection.cleanupURL == nil {
+                source = .fileSelection(videoSelection)
+            } else {
+                continue
+            }
+
+            let work = staging.startPrefetch(source)
+            prefetchWork[id] = work
+            prefetchWatchers[id] = makePrefetchWatcher(id: id, work: work)
+            activeOrReadyCount += 1
+        }
+    }
+
+    private func makePrefetchWatcher(
+        id: UUID,
+        work: Task<ComposerStagingStore.PreparedPayload, any Error>
+    ) -> Task<Void, Never> {
+        Task { [weak self] in
+            let result = await work.result
+            guard !Task.isCancelled else { return }
+            guard let self else {
+                if case .success(let payload) = result {
+                    try? payload.remove()
+                }
+                return
+            }
+            self.prefetchDidFinish(id: id, result: result)
+        }
+    }
+
+    private func prefetchDidFinish(
+        id: UUID,
+        result: Result<ComposerStagingStore.PreparedPayload, any Error>
+    ) {
+        guard !Task.isCancelled else { return }
+        if claimedPrefetchIDs.remove(id) != nil {
+            prefetchWatchers.removeValue(forKey: id)
+            return
+        }
+        prefetchWatchers.removeValue(forKey: id)
+        guard prefetchWork.removeValue(forKey: id) != nil else {
+            return
+        }
+        guard !isTearingDownImages,
+            let index = imageAttachments.firstIndex(where: { $0.id == id && $0.phase == .queued })
+        else {
+            if case .success(let payload) = result {
+                try? payload.remove()
+            }
+            return
+        }
+        if case .failure(let error) = result, error is CancellationError {
+            return
+        }
+        queuedImageSelections[id] = nil
+        if let video = queuedVideoSelections.removeValue(forKey: id),
+            let cleanupURL = video.cleanupURL
+        {
+            _ = retainedInboxURLs.withLock { $0.remove(cleanupURL) }
+        }
+        prefetchedPayloads[id] = result
+        if case .success(let payload) = result {
+            let fileURL = payload.fileURL
+            _ = retainedPrefetchURLs.withLock { $0.insert(fileURL) }
+            if imageAttachments[index].kind == .image, let preview = payload.imagePreview {
+                imageAttachments[index].preview = preview
+            }
+        }
+    }
+
+    private func discardPrefetch(for id: UUID) {
+        prefetchWatchers.removeValue(forKey: id)?.cancel()
+        if let work = prefetchWork.removeValue(forKey: id) {
+            Self.cancelAndCleanupPrefetch(work)
+        }
+        if let result = prefetchedPayloads.removeValue(forKey: id),
+            case .success(let payload) = result
+        {
+            _ = retainedPrefetchURLs.withLock { $0.remove(payload.fileURL) }
+            try? payload.remove()
+        }
+        claimedPrefetchIDs.remove(id)
+    }
+
+    private func discardAllPrefetches() {
+        let watchers = Array(prefetchWatchers.values)
+        prefetchWatchers.removeAll()
+        for watcher in watchers {
+            watcher.cancel()
+        }
+        let works = Array(prefetchWork.values)
+        prefetchWork.removeAll()
+        for work in works {
+            Self.cancelAndCleanupPrefetch(work)
+        }
+        let results = Array(prefetchedPayloads.values)
+        prefetchedPayloads.removeAll()
+        for result in results {
+            if case .success(let payload) = result {
+                _ = retainedPrefetchURLs.withLock { $0.remove(payload.fileURL) }
+                try? payload.remove()
+            }
+        }
+        claimedPrefetchIDs.removeAll()
+    }
+
+    private nonisolated static func cancelAndCleanupPrefetch(
+        _ work: Task<ComposerStagingStore.PreparedPayload, any Error>
+    ) {
+        work.cancel()
+        Task.detached(priority: .utility) {
+            if case .success(let payload) = await work.result {
+                try? payload.remove()
             }
         }
     }
@@ -1587,10 +2110,12 @@ package final class AgentComposerStore: ComposerDraftOperations {
         let url = preview.fileURL
         let stillReferencedInDraft = imageAttachments.contains { $0.preview?.fileURL == url }
             || parkedDrafts.values.contains { $0.attachments.contains { $0.preview?.fileURL == url } }
+            || (stashedDraft?.attachments.contains { $0.preview?.fileURL == url } ?? false)
         let stillReferencedInMessages = messages.contains { message in
             message.stagedImages.contains { $0.preview?.fileURL == url }
         }
         guard !stillReferencedInDraft, !stillReferencedInMessages else { return }
+        staging?.cancelVideoPreview(for: url)
         let removedFromTracking = retainedPreviewURLs.withLock { $0.remove(url) != nil }
         if removedFromTracking {
             preview.removeLocalFile()
@@ -1628,5 +2153,6 @@ extension AgentComposerSession {
     package func end() {
         leaveStaging()
         composer.end()
+        sideQuestion.end()
     }
 }

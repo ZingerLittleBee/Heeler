@@ -123,19 +123,6 @@ package enum RexDataRefusal: Sendable, Equatable {
         default: self = .other(reason)
         }
     }
-
-    package var reason: UInt8 {
-        switch self {
-        case .unknownCredential: 1
-        case .alreadyConnected: 2
-        case .streamUnavailable: 3
-        case .limitReached: 4
-        case .malformedHandshake: 5
-        case .serverFailed: 6
-        case .wrongSubprotocol: 7
-        case .other(let reason): reason
-        }
-    }
 }
 
 /// The handshake messages as bytes.

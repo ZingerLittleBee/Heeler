@@ -1,9 +1,11 @@
 import Darwin
-import Dispatch
 import Foundation
 import Synchronization
 
 enum SocketConnector {
+    static let defaultNotSentLowatBytes: Int32 = 24 * 1_024
+    static let bulkNotSentLowatBytes: Int32 = 256 * 1_024
+
     enum ConnectionState: Sendable {
         case connected
         case inProgress
@@ -70,7 +72,7 @@ enum SocketConnector {
                         &keepCount,
                         socklen_t(MemoryLayout<Int32>.size))
                     #if canImport(Darwin)
-                    var notSentLowat: Int32 = 24 * 1_024
+                    var notSentLowat: Int32 = SocketConnector.defaultNotSentLowatBytes
                     _ = setsockopt(
                         descriptor,
                         IPPROTO_TCP,
@@ -132,19 +134,6 @@ enum SocketConnector {
             resolver: DNSServiceAddressResolver(),
             operations: .live(),
             useAddressCache: true)
-    }
-
-    static func connect(
-        to endpoint: SSHEndpoint,
-        until deadline: ContinuousClock.Instant,
-        resolver: any SocketAddressResolving,
-        makeSocket: @escaping @Sendable (Int32, Int32, Int32) -> Int32
-    ) async throws -> Int32 {
-        try await connect(
-            to: endpoint,
-            until: deadline,
-            resolver: resolver,
-            operations: .live(makeSocket: makeSocket))
     }
 
     static let happyEyeballsStagger: Duration = .milliseconds(250)
@@ -214,8 +203,6 @@ enum SocketConnector {
         private let stagger: Duration
         private var nextIndex = 0
         private var inFlightCount = 0
-        private var failureCount = 0
-        private var lastError: SSHError = .connectionFailed
         private var isDecided = false
         private var tasks: [Task<Void, Never>] = []
         private var staggerTask: Task<Void, Never>?
@@ -301,10 +288,8 @@ enum SocketConnector {
         private func failed(_ error: SSHError) {
             guard !isDecided else { return }
             inFlightCount -= 1
-            failureCount += 1
-            lastError = error
-            if failureCount == addresses.count {
-                decide(.failed(lastError))
+            if inFlightCount == 0, nextIndex == addresses.count {
+                decide(.failed(error))
             } else if inFlightCount == 0, nextIndex < addresses.count {
                 // Every active candidate failed fast (e.g. ECONNREFUSED); start
                 // the next address immediately instead of waiting out stagger.

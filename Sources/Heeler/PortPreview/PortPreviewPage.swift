@@ -134,10 +134,11 @@ final class PortPreviewPage: NSObject {
         webView.goForward()
     }
 
-    /// What the page shows now, as a PNG.
     func snapshot() async -> Data? {
-        let image = try? await webView.takeSnapshot(configuration: nil)
-        return image?.pngData()
+        guard let image = try? await webView.takeSnapshot(configuration: nil) else { return nil }
+        return await Task.detached(priority: .userInitiated) {
+            image.pngData()
+        }.value
     }
 
     /// Stops the page: the preview is closing.

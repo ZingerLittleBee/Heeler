@@ -74,6 +74,7 @@ final class HeelerAppModel {
         sceneDirectory: AgentSceneDirectory,
         hostStore: HostStore = HostStore(),
         console: ConsoleStore = ConsoleStore(
+            bookmarks: BookmarkedConversationStore(defaults: .standard),
             followRecords: ChatFollowRecordStore(defaults: .standard),
             chatCache: FileChatTranscriptCache(), hostFileCache: HostFileCache(),
             usageWidgets: AgentUsageWidgetPublisher(),
@@ -193,6 +194,9 @@ final class HeelerAppModel {
             presentedAgent: { [weak sceneDirectory] in sceneDirectory?.keyScenePresentedAgent },
             triggers: { [weak notificationPreferences] in
                 notificationPreferences?.confirmedTriggers(for: $0) ?? notificationPreferences?.rexBannerTriggers(for: $0)
+            },
+            isSoundEnabled: { [weak notificationPreferences] in
+                notificationPreferences?.choices?.bannerSound ?? true
             },
             rexRecipient: { [weak console] in console?.rexBannerRecipient(for: $0) },
             verifyRexRecipient: { [weak console] id, captured in
@@ -438,6 +442,7 @@ final class HeelerAppModel {
         bannerStore.setRexForeground(phase == .active, agents: console.agents)
         switch phase {
         case .active:
+            HostLatencySampleStore.shared.didBecomeActive()
             protectedDataDidBecomeAvailable()
             SSHCertificateProfileStore.shared.refreshForForeground()
             console.prepareForForegroundActivation()
@@ -450,6 +455,7 @@ final class HeelerAppModel {
         case .inactive:
             console.saveUnsentText()
         case .background:
+            HostLatencySampleStore.shared.didEnterBackground()
             console.saveUnsentText()
             console.flushCoreHostMemory()
             console.cancelForegroundActivationPreparation()
@@ -466,7 +472,6 @@ final class HeelerAppModel {
     /// went stale and asks for the next run.
     func refreshUsageInBackground() async {
         protectedDataDidBecomeAvailable()
-        guard !hostStore.isCatalogUnavailable else { return }
         guard await scheduleUsageRefresh(), let publisher = console.usageWidgets else { return }
         await AgentUsageBackgroundRefresh.live().run(
             hosts: hostStore.integratedHosts, publisher: publisher, isUsageEnabled: { console.isUsageEnabled })
@@ -528,7 +533,6 @@ final class HeelerAppModel {
                 }
                 try? await Task.sleep(for: Self.hostUpdatesConnectSettleDelay)
                 await console.yieldToActiveAgentListScroll()
-                guard !Task.isCancelled else { return }
                 hostUpdates.reachabilityDidChange()
                 let reachable = arrived.filter { console.canReachNotificationFiles($0) }
                 guard !reachable.isEmpty else { return }
@@ -568,7 +572,6 @@ final class HeelerAppModel {
                 }
                 try? await Task.sleep(for: Self.notificationRegistrationConnectSettleDelay)
                 await console.yieldToActiveAgentListScroll()
-                guard !Task.isCancelled else { return }
                 let reachable = changed.filter { console.canReachNotificationFiles($0) }
                 guard !reachable.isEmpty else { return }
                 await self.notificationPreferences.refresh(reachable)
@@ -594,7 +597,6 @@ final class HeelerAppModel {
                 for id in reachable {
                     await console.yieldToForegroundChatLoad(on: id)
                 }
-                guard !Task.isCancelled else { return }
                 let stillReachable = reachable.filter { console.canReachNotificationFiles($0) }
                 guard !stillReachable.isEmpty else { return }
                 await self.notificationPreferences.refreshForDeviceToken(stillReachable)

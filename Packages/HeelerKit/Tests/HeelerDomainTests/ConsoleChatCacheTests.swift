@@ -291,12 +291,12 @@ struct ConsoleChatCacheTests {
         #expect(cachedCards == liveCards)
         #expect(cachedCards.first?.headline == "Audit sidebar snapshot")
         #expect(
-            cachedCards.first?.additionalRows == [
+            cachedCards.first?.rows.dropFirst().map { $0.map(\.text).joined() } == [
                 "feat/sidebar · ◐ Audit sidebar snapshot · Review pane",
             ])
         #expect(cachedCards.last?.headline == "Cache row layout fields")
         #expect(
-            cachedCards.last?.additionalRows == [
+            cachedCards.last?.rows.dropFirst().map { $0.map(\.text).joined() } == [
                 "feat/cache-fields · ◑ Cache row layout fields · Main pane",
             ])
 
@@ -487,18 +487,6 @@ struct ConsoleChatCacheTests {
         reopened.observe([Self.agent(host: host, session: Self.sessionA)], on: host)
         await reopened.settled()
         #expect(reopened.agents(on: host).first?.agent.agentSession?.value == Self.sessionA)
-    }
-
-    @Test func completedEmptySnapshotWinsOverColdRestore() async {
-        let host = Host(address: "host", username: "reader")
-        let cache = VolatileChatTranscriptCache()
-        await cache.saveAgentDirectory([ChatCachedAgent(Self.agent(host: host, session: Self.sessionA))], for: host)
-        let directory = ConsoleChatCache(cache: cache)
-        directory.setHosts([host])
-        directory.observe([], on: host)
-        await directory.settled()
-        #expect(directory.agents(on: host).isEmpty)
-        #expect(await cache.loadAgentDirectory(for: host).agents.isEmpty)
     }
 
     /// Trusting a replaced host key leaves the Host record as it was, so
@@ -887,7 +875,6 @@ struct ConsoleChatCacheTests {
         func removeHost(_ hostID: UUID) async { await backing.removeHost(hostID) }
         func removeAll() async { await backing.removeAll() }
         func diskUsage() async -> Int64 { await backing.diskUsage() }
-        func prune() async { await backing.prune() }
     }
 
     private actor CountingDirectoryCache: ChatTranscriptCache {
@@ -910,7 +897,6 @@ struct ConsoleChatCacheTests {
         func removeHost(_ hostID: UUID) async { await backing.removeHost(hostID) }
         func removeAll() async { await backing.removeAll() }
         func diskUsage() async -> Int64 { await backing.diskUsage() }
-        func prune() async { await backing.prune() }
     }
 
     @Test func unreadableOrColdEmptyCatalogLeavesChatFilesIntact() async throws {

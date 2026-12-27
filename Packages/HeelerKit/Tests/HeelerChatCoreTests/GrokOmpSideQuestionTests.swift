@@ -147,28 +147,28 @@ struct GrokOmpSideQuestionTests {
         var follower = GrokSideQuestionFollower()
         #expect(
             await follower.poll(
-                transcript: Self.grokTranscript, files: files.hostFiles(), at: Self.start,
-                isCancellation: { _ in false }) == nil)
+                transcriptPath: Self.grokTranscript, sessionID: "s1", files: files.hostFiles(), at: Self.start
+            ).observations.isEmpty)
 
         await files.write(Self.grokRecord("btw-1", "Why  slow?", "Disk."), at: Self.grokHistory)
         let first = await follower.poll(
-            transcript: Self.grokTranscript, files: files.hostFiles(), expectingActivity: true,
-            at: Self.start.addingTimeInterval(1), isCancellation: { _ in false })
-        #expect(first?.observations == [.init(id: "btw-1", question: "Why  slow?", phase: .answered("Disk."))])
-        #expect(first?.holdsActivePace == false)
+            transcriptPath: Self.grokTranscript, sessionID: "s1", files: files.hostFiles(), expectingActivity: true,
+            at: Self.start.addingTimeInterval(3))
+        #expect(first.observations == [.init(id: "btw-1", question: "Why  slow?", phase: .answered("Disk."))])
+        #expect(first.holdsActivePace == false)
 
         await files.append(Self.grokRecord("btw-2", "Again?", "", success: false), to: Self.grokHistory)
         let idle = await follower.poll(
-            transcript: Self.grokTranscript, files: files.hostFiles(), at: Self.start.addingTimeInterval(2),
-            isCancellation: { _ in false })
-        #expect(idle?.observations.count == 1)
+            transcriptPath: Self.grokTranscript, sessionID: "s1", files: files.hostFiles(),
+            at: Self.start.addingTimeInterval(4))
+        #expect(idle.observations.count == 1)
 
         let woken = await follower.poll(
-            transcript: Self.grokTranscript, files: files.hostFiles(), expectingActivity: true,
-            at: Self.start.addingTimeInterval(3), isCancellation: { _ in false })
+            transcriptPath: Self.grokTranscript, sessionID: "s1", files: files.hostFiles(), expectingActivity: true,
+            at: Self.start.addingTimeInterval(6))
         #expect(
-            woken?.observations.map(\.phase) == [
-                .answered("Disk."), .failed("Grok Build couldn't answer the side question."),
+            woken.observations.map(\.phase) == [
+                .answered("Disk."), .failed(ChatSideQuestionRules.genericFailure),
             ])
     }
 
@@ -197,10 +197,9 @@ struct GrokOmpSideQuestionTests {
         await files.write(Self.ompRecord("a", "Why?", status: "running"), at: path)
 
         let running = await follower.poll(
-            transcript: Self.ompTranscript, files: files.hostFiles(), at: Self.start.addingTimeInterval(1),
-            isCancellation: { _ in false })
-        #expect(running?.observations.map(\.phase) == [.answering])
-        #expect(running?.holdsActivePace == true)
+            transcriptPath: Self.ompTranscript, files: files.hostFiles(), at: Self.start.addingTimeInterval(1))
+        #expect(running.observations.map(\.phase) == [.answering])
+        #expect(running.holdsActivePace == true)
 
         await files.write(
             Self.ompRecord("a", "Why?", status: "complete", answer: "Because.", updatedAt: Self.start.addingTimeInterval(3)),
@@ -213,12 +212,11 @@ struct GrokOmpSideQuestionTests {
                 "c", "Fail?", status: "error", error: "Rate limited.", createdAt: Self.start.addingTimeInterval(5)),
             at: "\(Self.ompDirectory)/entry-c.json")
         let ended = await follower.poll(
-            transcript: Self.ompTranscript, files: files.hostFiles(), at: Self.start.addingTimeInterval(3),
-            isCancellation: { _ in false })
-        #expect(ended?.observations.map(\.id) == ["a", "b", "c"])
-        #expect(ended?.observations.map(\.phase) == [.answered("Because."), .cancelled, .failed("Rate limited.")])
-        #expect(ended?.observations.first?.finishedAt == Self.start.addingTimeInterval(3))
-        #expect(ended?.holdsActivePace == false)
+            transcriptPath: Self.ompTranscript, files: files.hostFiles(), at: Self.start.addingTimeInterval(3))
+        #expect(ended.observations.map(\.id) == ["a", "b", "c"])
+        #expect(ended.observations.map(\.phase) == [.answered("Because."), .cancelled, .failed("Rate limited.")])
+        #expect(ended.observations.first?.finishedAt == Self.start.addingTimeInterval(3))
+        #expect(ended.holdsActivePace == false)
     }
 
     @Test func anOmpSideQuestionRunningPastTenMinutesHasEnded() async {
@@ -227,10 +225,10 @@ struct GrokOmpSideQuestionTests {
         await files.write(Self.ompRecord("a", "Why?", status: "running"), at: "\(Self.ompDirectory)/entry-a.json")
 
         let stuck = await follower.poll(
-            transcript: Self.ompTranscript, files: files.hostFiles(),
-            at: Self.start.addingTimeInterval(OmpSideQuestionFollower.stuckInterval), isCancellation: { _ in false })
+            transcriptPath: Self.ompTranscript, files: files.hostFiles(),
+            at: Self.start.addingTimeInterval(ChatSideQuestionRules.stuckInterval))
 
-        #expect(stuck?.observations.map(\.phase) == [.ended])
+        #expect(stuck.observations.map(\.phase) == [.ended])
     }
 
     @Test func aCancelledObservationCancelsTheQuestionAskedInChat() {

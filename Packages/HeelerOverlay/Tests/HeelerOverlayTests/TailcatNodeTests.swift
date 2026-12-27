@@ -183,10 +183,10 @@ struct TailcatNodeTests {
     @Test func addressesDescribeThemselvesWithoutTheNetwork() {
         #expect(
             TailcatAddress.info(TailcatFixture.relayRegion)
-                == TailcatAddressInfo(hasPresharedKey: true, regionID: 1, relays: []))
+                == TailcatAddressInfo(hasPresharedKey: true))
         #expect(
             TailcatAddress.info("  " + TailcatFixture.ownRelay + "\n")
-                == TailcatAddressInfo(hasPresharedKey: true, regionID: nil, relays: ["relay.invalid"]))
+                == TailcatAddressInfo(hasPresharedKey: true))
         #expect(TailcatAddress.info("tc-not-an-address") == nil)
         #expect(TailcatAddress.info("") == nil)
     }
@@ -248,31 +248,31 @@ private final class FakeTailcatNative: TailcatNative, @unchecked Sendable {
     /// Ports `tailcat serve` exposes.
     private let served: Set<UInt16> = [22]
 
-    var opened: Int { locked { opens } }
-    var closed: Int { locked { closes } }
-    var openHandles: Set<Int32> { locked { open } }
-    var dialledPorts: [UInt16] { locked { ports } }
+    var opened: Int { lock.withLock { opens } }
+    var closed: Int { lock.withLock { closes } }
+    var openHandles: Set<Int32> { lock.withLock { open } }
+    var dialledPorts: [UInt16] { lock.withLock { ports } }
 
     /// Whether the server is there at all.
     var answers: Bool {
-        get { locked { isAnswering } }
-        set { locked { isAnswering = newValue } }
+        get { lock.withLock { isAnswering } }
+        set { lock.withLock { isAnswering = newValue } }
     }
 
     /// A failure every ping reports at once.
     var pingError: String? {
-        get { locked { pingFailure } }
-        set { locked { pingFailure = newValue } }
+        get { lock.withLock { pingFailure } }
+        set { lock.withLock { pingFailure = newValue } }
     }
 
     /// The server restarted: clients registered before are never answered.
     func forgetOpenClients() {
-        locked { forgotten.formUnion(open) }
+        lock.withLock { forgotten.formUnion(open) }
     }
 
     func open(address: String) -> Result<Int32, OverlayError> {
         .success(
-            locked {
+            lock.withLock {
                 let handle = next
                 next += 1
                 open.insert(handle)
@@ -283,25 +283,25 @@ private final class FakeTailcatNative: TailcatNative, @unchecked Sendable {
 
     func ping(_ handle: Int32, timeoutMilliseconds: UInt32) -> Result<TailcatPath, TailcatFailure> {
         if let pingError { return .failure(.failed(pingError)) }
-        guard locked({ open.contains(handle) }) else { return .failure(.closed) }
-        if locked({ isAnswering && !forgotten.contains(handle) }) {
+        guard lock.withLock({ open.contains(handle) }) else { return .failure(.closed) }
+        if lock.withLock({ isAnswering && !forgotten.contains(handle) }) {
             return .success(TailcatPath(latency: .milliseconds(12), isDirect: true))
         }
         return .failure(waitOut(handle, timeoutMilliseconds))
     }
 
     func dial(_ handle: Int32, port: UInt16, timeoutMilliseconds: UInt32) -> Result<Int32, TailcatFailure> {
-        guard locked({ open.contains(handle) }) else { return .failure(.closed) }
-        locked { ports.append(port) }
+        guard lock.withLock({ open.contains(handle) }) else { return .failure(.closed) }
+        lock.withLock { ports.append(port) }
         guard served.contains(port) else { return .failure(waitOut(handle, timeoutMilliseconds)) }
         var pair: [Int32] = [-1, -1]
         guard socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else { return .failure(.failed("socketpair")) }
-        locked { peers.append(pair[1]) }
+        lock.withLock { peers.append(pair[1]) }
         return .success(pair[0])
     }
 
     func close(_ handle: Int32) {
-        locked {
+        lock.withLock {
             if open.remove(handle) != nil { closes += 1 }
         }
     }
@@ -314,15 +314,9 @@ private final class FakeTailcatNative: TailcatNative, @unchecked Sendable {
     private func waitOut(_ handle: Int32, _ milliseconds: UInt32) -> TailcatFailure {
         let deadline = ContinuousClock.now.advanced(by: .milliseconds(Int(milliseconds)))
         while ContinuousClock.now < deadline {
-            guard locked({ open.contains(handle) }) else { return .closed }
+            guard lock.withLock({ open.contains(handle) }) else { return .closed }
             usleep(5_000)
         }
         return .timedOut
-    }
-
-    private func locked<T>(_ body: () -> T) -> T {
-        lock.lock()
-        defer { lock.unlock() }
-        return body()
     }
 }

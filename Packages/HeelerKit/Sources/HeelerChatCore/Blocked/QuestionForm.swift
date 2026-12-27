@@ -49,6 +49,7 @@ package struct QuestionForm: Equatable, Sendable {
             self.init(program: card.dialog.program, questions: request.questions, takesData: true)
             return
         }
+        guard !card.dialog.answersHeldByDraft else { return nil }
         guard let request = card.request, request.questions.count > (card.dialog.kind == .piQuestion ? 0 : 1),
             request.questions.allSatisfy({ !$0.options.isEmpty })
         else { return nil }
@@ -163,16 +164,6 @@ package struct QuestionForm: Equatable, Sendable {
         }
         flush()
         return steps
-    }
-
-    package func batchKeys(for answers: [QuestionFormAnswer]) -> [String]? {
-        guard let steps = batchSteps(for: answers) else { return nil }
-        var keys: [String] = []
-        for step in steps {
-            guard case .keys(let more) = step else { return nil }
-            keys += more
-        }
-        return keys
     }
 
     /// Whether `dialog` is the page asking question `index`, with the

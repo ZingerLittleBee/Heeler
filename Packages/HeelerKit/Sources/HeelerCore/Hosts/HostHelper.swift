@@ -6,7 +6,7 @@ package enum HostHelperCompatibility {
     /// `plugin/helper/version.json` when this app was built. The shared
     /// `plugin/test-vectors/host-helper-version-v1.json` pins both sides, so a
     /// Helper release must update this constant too.
-    package static let bundled = PluginVersion(0, 5, 26)
+    package static let bundled = PluginVersion(0, 5, 28)
     /// The first Helper that sends Agent Notifications.
     package static let firstWithNotifications = PluginVersion(0, 4, 0)
     /// The first Helper that drives a Live Activity through the Push Relay.
@@ -43,8 +43,7 @@ package struct HostHelperManifest: Codable, Sendable, Equatable {
     }
 }
 
-/// The Helper's files as the app carries them, a folder resource of the bundle.
-package struct HostHelperBundle: Sendable, Equatable {
+package struct HostHelperBundle: Sendable {
     package static let resourceName = "helper"
     package static let archiveExtension = "zlib"
 
@@ -70,10 +69,6 @@ package struct HostHelperBundle: Sendable, Equatable {
         self.manifestData = manifestData
         self.files = files
         self.compressedArchive = compressedArchive
-    }
-
-    package static func == (lhs: HostHelperBundle, rhs: HostHelperBundle) -> Bool {
-        lhs.manifest == rhs.manifest && lhs.manifestData == rhs.manifestData && lhs.files == rhs.files
     }
 
     package func encodedCompressedArchive() throws -> Data {
@@ -173,26 +168,11 @@ package struct HostHelperBundle: Sendable, Equatable {
             files: files,
             compressedArchive: compressed)
     }
-
-    /// The subfolders the files sit in, relative to the Helper's root.
-    package var folders: [String] {
-        var folders = Set<String>()
-        for path in files.keys {
-            var parent = (path as NSString).deletingLastPathComponent
-            while !parent.isEmpty {
-                folders.insert(parent)
-                parent = (parent as NSString).deletingLastPathComponent
-            }
-        }
-        return folders.sorted()
-    }
 }
 
 /// Where everything of the Helper's sits on a Host. Notification and Usage files
 /// live in `directory`, whose `app` folder alone gets replaced.
 package struct HostHelperLayout: Sendable, Equatable {
-    package static let recordFileName = HostHelperScript.recordFileName
-
     package let directory: String
     package let manager: HostHelperServiceManager
     package let unitDirectory: String
@@ -206,7 +186,7 @@ package struct HostHelperLayout: Sendable, Equatable {
     }
 
     package var app: String { "\(directory)/\(HostHelperScript.appFolderName)" }
-    package var record: String { "\(directory)/\(Self.recordFileName)" }
+    package var record: String { "\(directory)/\(HostHelperScript.recordFileName)" }
     package var unit: String { "\(unitDirectory)/\(HostHelperScript.unitName)" }
     package var main: String { "\(app)/main.js" }
     package var unitWantsDirectory: String { "\(unitDirectory)/default.target.wants" }
@@ -492,10 +472,6 @@ package struct HostHelperReading: Sendable, Equatable {
         HostHelperPresentation(status, canRepair: installAction != nil)
     }
 
-    package var notificationStanding: HostHelperNotificationStanding {
-        notificationStanding(for: .herdrCore)
-    }
-
     package func notificationStanding(for serverKind: ServerKind) -> HostHelperNotificationStanding {
         HostHelperNotificationStanding(self, serverKind: serverKind)
     }
@@ -655,7 +631,6 @@ package enum HostHelperError: Error, Equatable {
     case unsupportedPlatform
     case unreadableHost
     case extensionFoldersUnreadable
-    case noHashTool
     case verificationFailed
     case stepFailed(step: String, detail: String)
     case lingerRefused(user: String, detail: String)
@@ -674,8 +649,6 @@ package enum HostHelperError: Error, Equatable {
             String(localized: "Could not read this Host's answer about the Host Helper.")
         case .extensionFoldersUnreadable:
             String(localized: "Heeler could not find where this Host's Pi and Oh My Pi load extensions from.")
-        case .noHashTool:
-            String(localized: "This Host has neither sha256sum nor shasum, so Heeler cannot check the Host Helper's files.")
         case .verificationFailed:
             String(localized: "The Host Helper's files did not match after the upload, so it was not put in place.")
         case .stepFailed(let step, let detail):
