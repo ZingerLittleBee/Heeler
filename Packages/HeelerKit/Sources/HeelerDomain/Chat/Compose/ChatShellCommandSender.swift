@@ -134,8 +134,6 @@ package enum ChatShellCommandSender {
             })
         } catch let refusal as HerdrCoreChatTyping.Refusal {
             return .refused(Self.refusalBeforePaste(refusal.message))
-        } catch TransportError.coreMutationOutcomeUnknown {
-            return .outcomeUnknown
         } catch {
             return .outcomeUnknown
         }

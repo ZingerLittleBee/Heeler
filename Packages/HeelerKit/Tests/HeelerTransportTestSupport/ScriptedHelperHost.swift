@@ -14,7 +14,7 @@ import HeelerChatCoreTestSupport
 /// A Linux Host, or with `macOS` a Mac, for the Host Helper, without SSH or a
 /// shell: an in-memory file tree and a scripted systemd or launchd. It acts on
 /// each script's step, as the real scripts do in
-/// `scripts/test-host-helper-scripts.py`, and keeps every script's text and every
+/// `scripts/test-host-helper-scripts.py`, and keeps every
 /// file write, in order, for tests to read.
 package actor ScriptedHelperHost: HostHelperHost {
     package struct File: Equatable, Sendable {
@@ -32,9 +32,6 @@ package actor ScriptedHelperHost: HostHelperHost {
 
     package struct Failure: Error, Equatable { package init() {} }
     package static let home = "/home/me"
-    package static let helperDirectory = "/home/me/.local/share/heeler/host-helper"
-    package static let unit = "/home/me/.config/systemd/user/heeler-host-helper.service"
-    package static let unitLink = "/home/me/.config/systemd/user/default.target.wants/heeler-host-helper.service"
     package static let node = "/home/me/.volta/tools/node/22.1.0/bin/node"
 
     package static let macHome = "/Users/me"
@@ -98,25 +95,15 @@ package actor ScriptedHelperHost: HostHelperHost {
     /// The Node.js the service names has gone. Setting the service up again with
     /// the Host's current Node.js clears it.
     package var serviceNodeGone = false
-    /// The Node.js a session's record names has gone, which only the Helper's next
-    /// connection to that session's core rewrites. Meanwhile the service's own
-    /// Node.js, unless ``serviceNodeGone``, runs the query.
-    package var recordNodeGone = false
 
-    /// What the Helper's Usage query prints, per session or tmux socket.
-    private var usageAnswers: [String: Data] = [:]
-    private var tmuxUsageAnswers: [String: Data] = [:]
     private var customHome: String?
 
     package private(set) var files: [String: File] = [:]
     package private(set) var folders: [String: UInt32] = [:]
     /// Every step, in order.
     package private(set) var steps: [HostHelperScript.Step] = []
-    /// Every script's text, in order.
-    package private(set) var scripts: [String] = []
     /// Every file write, in order, with what directory it kept private.
     package private(set) var writes: [(path: String, privateDirectory: String?)] = []
-    package private(set) var reads: [String] = []
     /// Steps and writes as one list, for order checks.
     package private(set) var journal: [String] = []
 
@@ -171,19 +158,12 @@ package actor ScriptedHelperHost: HostHelperHost {
 
     package func clearLog() {
         steps = []
-        scripts = []
         writes = []
-        reads = []
         journal = []
     }
 
     package func removeFile(_ path: String) {
         files[path] = nil
-    }
-
-    /// The folder and everything in it, as someone deleting it by hand.
-    package func removeFolder(_ path: String) {
-        removeTree(path)
     }
 
     /// A new connection, once the Host can be reached again.
@@ -202,24 +182,6 @@ package actor ScriptedHelperHost: HostHelperHost {
     package func seedFile(_ path: String, _ contents: Data, mode: UInt32 = 0o600) {
         seedFolder((path as NSString).deletingLastPathComponent)
         files[path] = File(contents: contents, mode: mode)
-    }
-
-    /// The files a Usage read looks for in an installed Helper.
-    package func installApp(usage: Bool = true) {
-        seedFile("\(helperDirectory)/app/main.js", Data())
-        if usage { seedFile("\(helperDirectory)/app/usage-query.js", Data()) }
-    }
-
-    /// What the Helper has for a session once it has recorded its core.
-    package func seedUsage(_ report: Data, session: String) {
-        seedFile("\(helperDirectory)/sessions/\(session)/runtime-node", Data((Self.node + "\n").utf8))
-        usageAnswers[session] = report
-    }
-
-    /// What the Helper has for a tmux socket once it has recorded its server.
-    package func seedTmuxUsage(_ report: Data, socket: String) {
-        seedFile("\(helperDirectory)/tmux/\(socket)/runtime-node", Data((Self.node + "\n").utf8))
-        tmuxUsageAnswers[socket] = report
     }
 
     /// Everything under a folder, for tests of what an install left.
@@ -254,7 +216,6 @@ package actor ScriptedHelperHost: HostHelperHost {
     }
 
     package func readHostHelperFile(at path: String, privateDirectory: String) async throws -> Data? {
-        reads.append(path)
         journal.append("read \(path)")
         if linkDown { throw Self.droppedLink }
         guard folders[privateDirectory] != nil else { throw Failure() }
@@ -281,7 +242,6 @@ package actor ScriptedHelperHost: HostHelperHost {
 
     package func runHostHelperScript(_ script: HostHelperScript) async throws -> GitExecResult {
         steps.append(script.step)
-        scripts.append(script.text)
         journal.append(Self.describe(script.step))
         if linkDown { throw Self.droppedLink }
         var lines: [String] = []
@@ -389,7 +349,7 @@ package actor ScriptedHelperHost: HostHelperHost {
         case .refreshRexSocket(let socketPath):
             refreshRexSocket(socketPath: socketPath)
         }
-        if let afterBootout, isStoppedByBootout(script.step) {
+        if let afterBootout, case .bootOutAndRemove = script.step, !agentLoaded {
             self.afterBootout = nil
             await afterBootout()
         }
@@ -398,7 +358,6 @@ package actor ScriptedHelperHost: HostHelperHost {
     }
 
     package func runHostHelperBinaryScript(_ script: HostHelperBinaryScript, input: Data) async throws -> GitExecResult {
-        scripts.append(script.command)
         journal.append("fastInstall")
         if linkDown { throw Self.droppedLink }
         func frame(_ lines: [String], _ status: Int32 = 0, _ stderr: String = "") -> GitExecResult {
@@ -655,7 +614,6 @@ package actor ScriptedHelperHost: HostHelperHost {
             if !stoppedAlready && isLoaded {
                 journal.append("launchctl bootout \(Self.macService)")
                 _ = applyLaunchctl(["bootout", Self.macService])
-                stoppedAlready = true
             }
             writes.append((logFile, directory))
             journal.append("write \(logFile)")
@@ -736,29 +694,15 @@ package actor ScriptedHelperHost: HostHelperHost {
         }
     }
 
-    private func isStoppedByBootout(_ step: HostHelperScript.Step) -> Bool {
-        switch step {
-        case .launchctl(let arguments): arguments.first == "bootout" && !agentLoaded
-        case .bootOutAndRemove: !agentLoaded
-        default: false
-        }
-    }
-
     /// Acts as the Usage script does: it checks the Helper's files, makes the
-    /// session's folder, and has no report without the record's Node.js path.
+    /// session's folder, and has no report.
     private func usageBody(session: String) -> String {
         let directory = helperDirectory
         guard files["\(directory)/app/main.js"] != nil else { return "helper-absent" }
         guard files["\(directory)/app/usage-query.js"] != nil else { return "helper-outdated" }
         folders["\(directory)/sessions"] = 0o700
         folders["\(directory)/sessions/\(session)"] = 0o700
-        let missing = #"{"version":1,"runtime":"missing"}"#
-        if recordNodeGone, files["\(directory)/sessions/\(session)/runtime-node"] != nil, serviceNodeGone {
-            return "helper-node-gone"
-        }
-        guard files["\(directory)/sessions/\(session)/runtime-node"] != nil, let report = usageAnswers[session]
-        else { return missing }
-        return String(decoding: report, as: UTF8.self)
+        return #"{"version":1,"runtime":"missing"}"#
     }
 
     private func tmuxUsageBody(socket: String, storedPaths: String?) -> String {
@@ -768,13 +712,7 @@ package actor ScriptedHelperHost: HostHelperHost {
         if let storedPaths, !storedPaths.isEmpty {
             storeTmuxPaths(storedPaths, socket: socket)
         }
-        let missing = #"{"version":1,"runtime":"missing"}"#
-        if recordNodeGone, files["\(directory)/tmux/\(socket)/runtime-node"] != nil {
-            return serviceNodeGone ? "helper-node-gone" : missing
-        }
-        guard files["\(directory)/tmux/\(socket)/runtime-node"] != nil, let report = tmuxUsageAnswers[socket]
-        else { return missing }
-        return String(decoding: report, as: UTF8.self)
+        return #"{"version":1,"runtime":"missing"}"#
     }
 
     private func refreshTmuxPaths(socket: String, storedPaths: String) {
@@ -804,13 +742,7 @@ package actor ScriptedHelperHost: HostHelperHost {
         if let socketPath, !socketPath.isEmpty {
             storeRexSocket(socketPath)
         }
-        let missing = #"{"version":1,"runtime":"missing"}"#
-        if recordNodeGone, files["\(directory)/rex/runtime-node"] != nil {
-            return serviceNodeGone ? "helper-node-gone" : missing
-        }
-        guard files["\(directory)/rex/runtime-node"] != nil, let report = usageAnswers["rex"]
-        else { return missing }
-        return String(decoding: report, as: UTF8.self)
+        return #"{"version":1,"runtime":"missing"}"#
     }
 
     private func refreshRexSocket(socketPath: String) {

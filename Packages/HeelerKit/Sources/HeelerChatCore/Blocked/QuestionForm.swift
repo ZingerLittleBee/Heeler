@@ -166,16 +166,6 @@ package struct QuestionForm: Equatable, Sendable {
         return steps
     }
 
-    package func batchKeys(for answers: [QuestionFormAnswer]) -> [String]? {
-        guard let steps = batchSteps(for: answers) else { return nil }
-        var keys: [String] = []
-        for step in steps {
-            guard case .keys(let more) = step else { return nil }
-            keys += more
-        }
-        return keys
-    }
-
     /// Whether `dialog` is the page asking question `index`, with the
     /// options the call lists.
     package func page(_ dialog: BlockedDialog, shows index: Int) -> Bool {

@@ -3,7 +3,6 @@ import Testing
 
 @testable import HeelerCore
 @testable import HeelerChatCore
-import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 
 @MainActor
@@ -62,14 +61,14 @@ struct TerminalRetentionBudgetTests {
         let key = TerminalRetentionBudget.Key(hostID: UUID(), terminalID: "one")
         let first = UUID()
         let second = UUID()
-        let visibility = TerminalRetentionVisibilityProbe()
+        var isVisible = true
         var ended = false
-        try await budget.admit(key: key, ownerID: first, isVisible: { visibility.isVisible }) { ended = true }
+        try await budget.admit(key: key, ownerID: first, isVisible: { isVisible }) { ended = true }
         await #expect(throws: TerminalRetentionBudget.Failure.self) {
             try await budget.admit(key: key, ownerID: second, isVisible: { true }, onEvict: {})
         }
         #expect(!ended)
-        visibility.isVisible = false
+        isVisible = false
         try await budget.admit(key: key, ownerID: second, isVisible: { true }, onEvict: {})
         #expect(ended)
     }
@@ -122,9 +121,4 @@ struct TerminalRetentionBudgetTests {
         #expect(evicted == ["one", "two"])
     }
 
-}
-
-@MainActor
-private final class TerminalRetentionVisibilityProbe {
-    var isVisible = true
 }

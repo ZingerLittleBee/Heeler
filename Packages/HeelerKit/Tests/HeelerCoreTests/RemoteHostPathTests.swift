@@ -1,7 +1,6 @@
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 @Suite("Remote Host paths")
 struct RemoteHostPathTests {

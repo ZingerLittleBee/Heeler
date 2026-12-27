@@ -4,165 +4,6 @@ import HeelerCore
 import HeelerChatCore
 import HeelerDomain
 
-/// Stable in-process seam for exercising Agent-detail behavior without relying
-/// on hosted SwiftUI accessibility. iOS 26 does not materialize those elements
-/// without an assistive client; button wiring remains UI-test coverage.
-@MainActor
-final class AgentTerminalInteractionProbe {
-    private var switchAgentAction: ((ConsoleAgent.ID) -> Void)?
-    private var selectInputModeAction: ((AgentInputMode) -> Void)?
-    private var sendQuickKeyAction: ((AgentQuickKey) -> Void)?
-    private var toggleDirectKeyboardAction: (() -> Void)?
-    private var switchDirectKeyboardAction: (() -> Void)?
-    private var jumpOlderAction: (() -> Void)?
-    private var jumpNewerAction: (() -> Void)?
-    private var stopAgentAction: (() -> Void)?
-    private(set) var directInputChromeMountCount = 0
-
-    var isConnected: Bool { selectInputModeAction != nil }
-
-    @discardableResult
-    func selectInputMode(_ mode: AgentInputMode) -> Bool {
-        guard let selectInputModeAction else { return false }
-        selectInputModeAction(mode)
-        return true
-    }
-
-    @discardableResult
-    func sendQuickKey(_ key: AgentQuickKey) -> Bool {
-        guard let sendQuickKeyAction else { return false }
-        sendQuickKeyAction(key)
-        return true
-    }
-
-    @discardableResult
-    func toggleDirectKeyboard() -> Bool {
-        guard let toggleDirectKeyboardAction else { return false }
-        toggleDirectKeyboardAction()
-        return true
-    }
-
-    @discardableResult
-    func switchDirectKeyboard() -> Bool {
-        guard let switchDirectKeyboardAction else { return false }
-        switchDirectKeyboardAction()
-        return true
-    }
-
-    @discardableResult
-    func jumpOlderMessage() -> Bool {
-        guard let jumpOlderAction else { return false }
-        jumpOlderAction()
-        return true
-    }
-
-    @discardableResult
-    func jumpNewerMessage() -> Bool {
-        guard let jumpNewerAction else { return false }
-        jumpNewerAction()
-        return true
-    }
-
-    /// Viewport frames delivered to the jump controller through Agent detail's
-    /// production `onViewportTextChanged` seam.
-    private(set) var messageJumpViewportFrames: [String] = []
-
-    /// Latest frame retained by ``AgentMessageJumpWiring`` after a viewport
-    /// delivery — proves the production path reached the wiring, not only a
-    /// probe tap beside it.
-    private var messageJumpLastViewportFrame: (() -> String?)?
-
-    var lastMessageJumpViewportFrame: String? {
-        messageJumpLastViewportFrame?()
-    }
-
-    @discardableResult
-    func switchAgent(_ id: ConsoleAgent.ID) -> Bool {
-        guard let switchAgentAction else { return false }
-        switchAgentAction(id)
-        return true
-    }
-
-    /// The Composer's Stop, as its button runs it.
-    @discardableResult
-    func stopAgent() -> Bool {
-        guard let stopAgentAction else { return false }
-        stopAgentAction()
-        return true
-    }
-
-    fileprivate func connect(
-        selectInputMode: @escaping (AgentInputMode) -> Void,
-        switchAgent: @escaping (ConsoleAgent.ID) -> Void,
-        stopAgent: @escaping () -> Void
-    ) {
-        selectInputModeAction = selectInputMode
-        switchAgentAction = switchAgent
-        stopAgentAction = stopAgent
-    }
-
-    fileprivate func connectMessageJump(
-        jumpOlder: @escaping () -> Void,
-        jumpNewer: @escaping () -> Void,
-        lastViewportFrame: @escaping () -> String?
-    ) {
-        jumpOlderAction = jumpOlder
-        jumpNewerAction = jumpNewer
-        messageJumpLastViewportFrame = lastViewportFrame
-    }
-
-    fileprivate func messageJumpDidReceiveViewportText(_ text: String) {
-        messageJumpViewportFrames.append(text)
-    }
-
-    fileprivate func directInputChromeDidAppear(
-        sendQuickKey: @escaping (AgentQuickKey) -> Void,
-        toggleDirectKeyboard: @escaping () -> Void,
-        switchDirectKeyboard: (() -> Void)?
-    ) {
-        directInputChromeMountCount += 1
-        sendQuickKeyAction = sendQuickKey
-        toggleDirectKeyboardAction = toggleDirectKeyboard
-        switchDirectKeyboardAction = switchDirectKeyboard
-    }
-
-    fileprivate func disconnect() {
-        selectInputModeAction = nil
-        switchAgentAction = nil
-        stopAgentAction = nil
-        sendQuickKeyAction = nil
-        toggleDirectKeyboardAction = nil
-        switchDirectKeyboardAction = nil
-        jumpOlderAction = nil
-        jumpNewerAction = nil
-        messageJumpLastViewportFrame = nil
-        messageJumpViewportFrames = []
-        directInputChromeMountCount = 0
-    }
-
-    fileprivate func directInputChromeDidDisappear() {
-        directInputChromeMountCount = max(0, directInputChromeMountCount - 1)
-        guard directInputChromeMountCount == 0 else { return }
-        sendQuickKeyAction = nil
-        toggleDirectKeyboardAction = nil
-        switchDirectKeyboardAction = nil
-    }
-
-    fileprivate func updateSwitchDirectKeyboard(_ action: (() -> Void)?) {
-        guard directInputChromeMountCount > 0 else { return }
-        switchDirectKeyboardAction = action
-    }
-}
-
-@MainActor
-private final class WeakAgentTerminalInteractionProbe {
-    weak var value: AgentTerminalInteractionProbe?
-
-    init(_ value: AgentTerminalInteractionProbe) {
-        self.value = value
-    }
-}
-
 /// The live Ghostty surface used by Agent detail. Composer mode keeps the
 /// terminal display-only and routes authored text through the local draft;
 /// Direct Input (ADR 0016) enables Ghostty local input so the system keyboard
@@ -191,7 +32,7 @@ struct AgentTerminalView: View {
     /// same-screen disappear/appear churn.
     private let isOnStage: () -> Bool
     /// Whether this screen's presentations gate the window's keyboard
-    /// commands; defaults to `isOnStage`.
+    /// commands.
     private let isCommandOnStage: () -> Bool
     /// Opens another Agent from the terminal's switcher strip. The owner moves
     /// the selection, exactly as a tap in the Agent list would.
@@ -213,7 +54,6 @@ struct AgentTerminalView: View {
     private let showChat: (() -> Void)?
     private let session: AgentComposerSession
     private var composer: AgentComposerStore { session.composer }
-    private let interactionProbe: WeakAgentTerminalInteractionProbe?
     private let retainedSurface: TerminalSurfaceRetention?
     /// Called with whether the next screen takes the keyboard over, so the
     /// retained surface knows not to dismiss it on the way out.
@@ -345,7 +185,7 @@ struct AgentTerminalView: View {
         keyboardHandoff: TerminalKeyboardHandoff,
         keyboardInset: TerminalKeyboardInset,
         isOnStage: @escaping () -> Bool,
-        isCommandOnStage: (() -> Bool)? = nil,
+        isCommandOnStage: @escaping () -> Bool,
         onSwitch: @escaping (ConsoleAgent.ID) -> Void,
         onClosed: @escaping () -> Void,
         showChanges: (() -> Void)? = nil,
@@ -354,13 +194,12 @@ struct AgentTerminalView: View {
         showWorktreeChanges: ((String) -> Void)? = nil,
         showChat: (() -> Void)? = nil,
         session: AgentComposerSession,
-        attachStore: AgentAttachStore? = nil,
+        attachStore: AgentAttachStore,
         retainedSurface: TerminalSurfaceRetention? = nil,
         onRetainDeparture: ((_ keepingKeyboard: Bool) -> Void)? = nil,
         workspaceDrawer: WorkspaceTerminalDrawer? = nil,
         chatDepartures: AgentChatDepartures<AgentDeparture>? = nil,
-        inheritsKeyboardHandoff: Bool = true,
-        interactionProbe: AgentTerminalInteractionProbe? = nil
+        inheritsKeyboardHandoff: Bool = true
     ) {
         self.agent = agent
         self.console = console
@@ -374,7 +213,7 @@ struct AgentTerminalView: View {
         _usesDirectToolsKeyboard = State(
             initialValue: inputMode.isDirect && keyboardHandoff.mode(for: agent.id) == .controls)
         self.isOnStage = isOnStage
-        self.isCommandOnStage = isCommandOnStage ?? isOnStage
+        self.isCommandOnStage = isCommandOnStage
         self.onSwitch = onSwitch
         self.onClosed = onClosed
         self.showChanges = showChanges
@@ -383,26 +222,17 @@ struct AgentTerminalView: View {
         self.showWorktreeChanges = showWorktreeChanges
         self.showChat = showChat
         self.session = session
-        self.interactionProbe = interactionProbe.map(WeakAgentTerminalInteractionProbe.init)
         self.retainedSurface = retainedSurface
         self.onRetainDeparture = onRetainDeparture
         self.workspaceDrawer = workspaceDrawer
         self.chatDepartures = chatDepartures
         self.sessionUsage = console.sessionUsageStore(for: agent.id)
-        _attach = State(
-            initialValue: attachStore ?? AgentAttachStore(
-                target: agent.agent.paneID,
-                paneTitle: Self.displayTitle(for: agent),
-                transportGeneration: console.hostConnectionGenerations[agent.hostID],
-                isOnStage: isOnStage,
-                runTerminal: console.terminalRunner(for: agent.hostID, keepingTo: session.corePin)
-            ) {
-                try await console.closePane(agent.agent.paneID, on: agent.hostID, keepingTo: session.corePin)
-            })
+        _attach = State(initialValue: attachStore)
         _skillsStore = State(initialValue: Self.makeSkillsStore(for: agent, console: console))
         _messageJump = State(
             initialValue: AgentMessageJumpWiring(
                 profile: .forAgentKind(agent.agent.kind),
+                messageIndex: attachStore.input.userMessageIndex,
                 measuredRTT: { [console, hostID = agent.hostID] in
                     console.hostLatencies[hostID]
                 }))
@@ -419,7 +249,6 @@ struct AgentTerminalView: View {
     /// source catalog. Captures its context once, on purpose: the project
     /// root is `skillsProjectRoot` when the store is made, never the pane's
     /// live foreground cwd.
-    /// `include` narrows what the store lists.
     static func makeSkillsStore(
         for agent: ConsoleAgent, console: ConsoleStore,
         include: @escaping (AgentSkill) -> Bool = { _ in true }
@@ -505,10 +334,9 @@ struct AgentTerminalView: View {
                 uncoveredRows: covered > 0 ? keyboardControl.terminal?.rows(uncovering: covered) : nil)
         }
         let surface = attach.terminalID
-        screen.onViewportTextChanged = { [attach, messageJump, interactionProbe, noticeEdge = $sizeNoticeEdge] text in
+        screen.onViewportTextChanged = { [attach, messageJump, noticeEdge = $sizeNoticeEdge] text in
             attach.viewportTextDidChange(text, from: surface)
             messageJump.deliverViewportText(text)
-            interactionProbe?.value?.messageJumpDidReceiveViewportText(text)
             if attach.sizeNotice != nil || attach.terminal.sizeReport?.isSetElsewhere == true {
                 let edge = TerminalSizeNotice.edge(forViewport: text)
                 if edge != noticeEdge.wrappedValue { noticeEdge.wrappedValue = edge }
@@ -808,14 +636,6 @@ struct AgentTerminalView: View {
             // The build before retention swaps `attach` in is a placeholder;
             // the dissolve waits for the one with the surface.
             if inheritsKeyboardHandoff { detailCrossfade?.contentDidAppear() }
-            interactionProbe?.value?.connect(
-                selectInputMode: { mode in selectInputMode(mode) },
-                switchAgent: { id in switchToAgent(id) },
-                stopAgent: { stopFromProbe() })
-            interactionProbe?.value?.connectMessageJump(
-                jumpOlder: { jumpToOlderMessage() },
-                jumpNewer: { jumpToNewerMessageOrLive() },
-                lastViewportFrame: { messageJump.lastViewportFrame })
             composer.bindAttachInput(attach.input)
             // Arm before rejoin so a full pipeline replacement can claim the
             // keyboard while Direct Input still owns raised intent.
@@ -834,7 +654,6 @@ struct AgentTerminalView: View {
             attach.close.didLeaveScreen(
                 reportingTo: console.outcomeReporter(
                     on: agent.hostID, title: String(localized: "Couldn't Close Agent")))
-            interactionProbe?.value?.disconnect()
             messageJump.resetSession()
             if let onRetainDeparture {
                 let keepingKeyboard = keyboardHandoff.isArmed
@@ -901,7 +720,7 @@ struct AgentTerminalView: View {
                 keyboardHandoff.keyboardCameUp()
                 // On iPad the tools dock stands without a responder, so a tap
                 // on the terminal's input row asks for the system keyboard.
-                guard usesDirectToolsKeyboard, toolsDockReleasesFocus else { return }
+                guard usesDirectToolsKeyboard, TerminalKeyboardMode.controlsReleaseFirstResponder else { return }
                 showDirectSystemKeyboard()
                 return
             }
@@ -1035,7 +854,7 @@ struct AgentTerminalView: View {
                 } : nil,
             closeConfirmation: offers.close
                 ? AgentCloseConfirmation(
-                    title: title,
+                    title: AgentTerminalDisplayTitle.title(for: agent),
                     isPresented: $isConfirmingClose,
                     request: closeRequest,
                     workspace: agent.workspaceLabel,
@@ -1126,9 +945,7 @@ struct AgentTerminalView: View {
         }
         // Not SwiftUI's keyboard avoidance: it retracts in two stages and the
         // terminal would resize twice per dismissal. See TerminalKeyboardInset.
-        .modifier(
-            AgentTerminalKeyboardInsetModifier(
-                height: composerKeyboardLayout.contentInset))
+        .padding(.bottom, composerKeyboardLayout.contentInset)
         // This dock is always present at the system keyboard's last complete
         // height. In iOS mode it is transparent behind the system keyboard;
         // in Tools mode it is already in place when UIKit removes its native
@@ -1142,7 +959,6 @@ struct AgentTerminalView: View {
                     keyboardControl: keyboardControl,
                     inputMode: inputMode.mode,
                     height: composerKeyboardLayout.availableToolsHeight,
-                    quickKeysEnabled: true,
                     sendQuickKey: sendAgentQuickKey)
                 .opacity(isToolsShown ? 1 : 0)
                 .disabled(!isToolsShown)
@@ -1399,17 +1215,6 @@ struct AgentTerminalView: View {
                     paste: { text in keyboardControl.paste(text) },
                     showComposer: { selectInputMode(.composer) },
                     restoreComposerThen: restoreComposerThen)))
-            .onAppear {
-                interactionProbe?.value?.directInputChromeDidAppear(
-                    sendQuickKey: { key in sendAgentQuickKey(key) },
-                    toggleDirectKeyboard: { toggleDirectKeyboard() },
-                    switchDirectKeyboard: presentedDirectKeyboardSwitchAction)
-            }
-            .onDisappear { interactionProbe?.value?.directInputChromeDidDisappear() }
-            .onChange(of: isDirectKeyboardSwitchPresented) { _, _ in
-                interactionProbe?.value?.updateSwitchDirectKeyboard(
-                    presentedDirectKeyboardSwitchAction)
-            }
             .onGeometryChange(for: CGFloat.self) { geometry in
                 geometry.size.height
             } action: { height in
@@ -1452,7 +1257,7 @@ struct AgentTerminalView: View {
                     && directToComposerHandoffID == id
             },
             onFirstResponderRequest: composerFirstResponderRequest,
-            onKeyboardHandoffSettled: composerKeyboardHandoffSettled,
+            onKeyboardHandoffSettled: endKeyboardHandoff,
             sendPolicy: sendPolicy,
             keyboardDismissRequest: composerKeyboardDismissRequest,
             collapsesWithoutKeyboard: false,
@@ -1472,13 +1277,6 @@ struct AgentTerminalView: View {
     /// core's own interrupt, or nil to keep Send (`ConsoleStore.terminalInterrupt`).
     private var stopInterrupt: AgentComposerInterrupt? {
         console.terminalInterrupt(for: agent, keepingTo: session.corePin, attach: attach) { interruptAgent() }
-    }
-
-    /// The interaction probe's Stop, as the Composer's button runs it: the
-    /// same interrupt and wait, and nothing when there is no interrupt.
-    private func stopFromProbe() {
-        guard let interrupt = stopInterrupt, composer.acceptsDelivery else { return }
-        composer.stop.stop(waiting: interrupt.wait, using: interrupt.perform)
     }
 
     /// Attached to the control itself: a popover on the whole detail anchors
@@ -1549,7 +1347,7 @@ struct AgentTerminalView: View {
     }
 
     private var composerModeControl: TerminalAgentSwitcherModeControl {
-        .button(
+        .init(
             systemImage: "rectangle.bottomhalf.inset.filled",
             accessibilityLabel: AgentDirectInputPresentation.hideComposerAccessibilityLabel,
             accessibilityHint: AgentDirectInputPresentation.hideComposerAccessibilityHint,
@@ -1564,15 +1362,6 @@ struct AgentTerminalView: View {
     private var directKeyboardSwitchAction: (() -> Void)? {
         guard isDirectKeyboardSwitchAvailable else { return nil }
         return { switchDirectKeyboard() }
-    }
-
-    private var presentedDirectKeyboardSwitchAction: (() -> Void)? {
-        guard isDirectKeyboardSwitchPresented else { return nil }
-        return directKeyboardSwitchAction
-    }
-
-    private var isDirectKeyboardSwitchPresented: Bool {
-        directSwitcherKeyboardIsUp && isDirectKeyboardSwitchAvailable
     }
 
     private var isDirectKeyboardSwitchAvailable: Bool {
@@ -1772,10 +1561,6 @@ struct AgentTerminalView: View {
         applyInputMode(.composer, preservingKeyboardHandoff: true)
     }
 
-    private func composerKeyboardHandoffSettled(_ id: UUID) {
-        endKeyboardHandoff(id)
-    }
-
     private func endKeyboardHandoff(_ id: UUID) {
         guard settlingKeyboardHandoffID == id else { return }
         settlingKeyboardHandoffID = nil
@@ -1823,11 +1608,6 @@ struct AgentTerminalView: View {
         keyboardControl.dismissKeyboard()
     }
 
-    /// See `TerminalKeyboardMode.controlsReleaseFirstResponder`.
-    private var toolsDockReleasesFocus: Bool {
-        TerminalKeyboardMode.controlsReleaseFirstResponder
-    }
-
     private func switchDirectKeyboard() {
         guard isOnStage() else { return }
         guard !usesDirectToolsKeyboard else {
@@ -1842,7 +1622,7 @@ struct AgentTerminalView: View {
             usesDirectToolsKeyboard = true
             keyboardControl.setKeyboardMode(.controls)
         }
-        if toolsDockReleasesFocus {
+        if TerminalKeyboardMode.controlsReleaseFirstResponder {
             directKeyboardIntent.setWantsKeyboard(false)
             keyboardControl.dismissKeyboard()
         } else {
@@ -1865,7 +1645,7 @@ struct AgentTerminalView: View {
             keyboardControl.setKeyboardMode(.text)
         }
         directKeyboardIntent.setWantsKeyboard(true)
-        if toolsDockReleasesFocus, !keyboardControl.isFirstResponder {
+        if TerminalKeyboardMode.controlsReleaseFirstResponder, !keyboardControl.isFirstResponder {
             keyboardControl.requestKeyboard()
         }
     }
@@ -2205,7 +1985,6 @@ struct AgentTerminalView: View {
                         controller: certRenewal,
                         hostName: hosts.first { $0.id == agent.hostID }?.displayName,
                         palette: themePalette,
-                        dimsBackground: presentation.dimsBackground,
                         sourceID: "agentTerminal.\(agent.hostID.uuidString)",
                         accessibilityID: "agentTerminal.renewCertificate",
                         onRenewed: { _, _ in pendingCertRetry = true })
@@ -2214,8 +1993,7 @@ struct AgentTerminalView: View {
                         systemImage: "cable.connector.slash",
                         title: presentation.title,
                         message: presentation.message,
-                        palette: themePalette,
-                        dimsBackground: presentation.dimsBackground
+                        palette: themePalette
                     ) {
                         Button("Reattach") { attach.retryTerminal() }
                             .buttonStyle(.terminalStatusPrimary)
@@ -2227,8 +2005,7 @@ struct AgentTerminalView: View {
                     title: String(localized: "Agent Ended"),
                     message: console.agentEndedMessage(of: agent.id, keepingTo: session.corePin)
                         ?? presentation.message,
-                    palette: themePalette,
-                    dimsBackground: presentation.dimsBackground)
+                    palette: themePalette)
             }
         } else {
             // .live needs nothing, and .stopped only reaches the view while the
@@ -2271,14 +2048,6 @@ struct AgentTerminalView: View {
             .presentationDetents([.medium, .large])
         }
     }
-
-    private var title: String {
-        Self.displayTitle(for: agent)
-    }
-
-    static func displayTitle(for agent: ConsoleAgent) -> String {
-        AgentTerminalDisplayTitle.title(for: agent)
-    }
 }
 
 /// The control an Attach Links popover belongs to. Only the control that
@@ -2287,15 +2056,6 @@ struct AgentTerminalView: View {
 enum AttachLinksOrigin: Equatable {
     case composerChip
     case floatingButton
-
-    func presents(_ presented: AttachLinksOrigin?) -> Bool {
-        presented == self
-    }
-
-    /// The presented origin after this control's popover reports dismissal.
-    func dismissing(_ presented: AttachLinksOrigin?) -> AttachLinksOrigin? {
-        presented == self ? nil : presented
-    }
 }
 
 struct AttachLinksPopover: ViewModifier {
@@ -2314,8 +2074,8 @@ struct AttachLinksPopover: ViewModifier {
     func body(content: Content) -> some View {
         content.popover(
             isPresented: Binding(
-                get: { origin.presents(presentedOrigin) },
-                set: { if !$0 { presentedOrigin = origin.dismissing(presentedOrigin) } })
+                get: { presentedOrigin == origin },
+                set: { if !$0, presentedOrigin == origin { presentedOrigin = nil } })
         ) {
             AttachLinksView(
                 links: links, open: open, copy: copy, previews: previews,
@@ -2496,15 +2256,6 @@ private struct AttachLinksView: View {
                 copy(link)
             }
         }
-    }
-}
-
-private struct AgentTerminalKeyboardInsetModifier: ViewModifier {
-    let height: CGFloat
-
-    func body(content: Content) -> some View {
-        content
-            .padding(.bottom, height)
     }
 }
 

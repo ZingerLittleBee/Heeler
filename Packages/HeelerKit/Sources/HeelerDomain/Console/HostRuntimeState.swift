@@ -37,11 +37,6 @@ package struct HostRuntimeState {
     package struct CachedAgyModels: Equatable, Sendable {
         package var generation: UInt64
         package var models: [AgyModelCatalog.Choice]
-
-        package init(generation: UInt64, models: [AgyModelCatalog.Choice]) {
-            self.generation = generation
-            self.models = models
-        }
     }
 
     /// What the Host last reported of its Agent kinds and Templates, so New
@@ -59,8 +54,6 @@ package struct HostRuntimeState {
         /// replaces one asked later, on the same connection or an older one.
         package var kindsAsk: UInt64 = 0
         package var templatesAsk: UInt64 = 0
-
-        package init() {}
     }
 
     package var projection: any ConsoleHostProjection
@@ -87,12 +80,4 @@ package struct HostRuntimeState {
     package var agentDetection: AgentDetection?
     package var accountDirectoriesRevision: UInt64 = 0
     package var gitExecGate: GitExecGate
-
-    package init(
-        projection: any ConsoleHostProjection,
-        gitExecGate: GitExecGate = GitExecGate()
-    ) {
-        self.projection = projection
-        self.gitExecGate = gitExecGate
-    }
 }

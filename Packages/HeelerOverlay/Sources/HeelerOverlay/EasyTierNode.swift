@@ -1,9 +1,6 @@
 import Foundation
 import Synchronization
-
-#if canImport(CEasyTier)
 import CEasyTier
-#endif
 
 /// One EasyTier network joined in-process through `CEasyTier`: no TUN, no
 /// NetworkExtension; TCP streams run over EasyTier's userspace stack.
@@ -88,7 +85,7 @@ final class EasyTierNode: OverlayNode, Sendable {
         await runtime.stop(key)
     }
 
-    /// This device's hostname and virtual addresses, the network's name, and
+    /// This device's hostname and virtual addresses, and
     /// its peers (see `EasyTierStatus.overlayPeers`) while this configuration
     /// owns its key. A config-server node also reports its machine ID as
     /// `nodeID`, the identity the server's console lists the device under,
@@ -126,7 +123,7 @@ final class EasyTierRuntime: Sendable {
         /// What owns the key's native instance: a manual network's TOML, or
         /// a config-server session.
         enum Source: Sendable, Equatable {
-            case manual(toml: String, networkName: String)
+            case manual(toml: String)
             case configServer(url: String, machineID: UUID, hostname: String, requireEncryption: Bool)
         }
 
@@ -142,10 +139,8 @@ final class EasyTierRuntime: Sendable {
             }
             self.instance = instance
             switch configuration.source {
-            case .manual(let networkName, _, _, _):
-                source = .manual(
-                    toml: try EasyTierTOML.render(configuration),
-                    networkName: networkName.trimmingCharacters(in: .whitespacesAndNewlines))
+            case .manual:
+                source = .manual(toml: try EasyTierTOML.render(configuration))
             case .configServer(let server):
                 guard let url = EasyTierConfigServer.normalizedURL(server.url) else {
                     // The URL's path is the server token: never echo it.
@@ -210,7 +205,7 @@ final class EasyTierRuntime: Sendable {
         let failure: OverlayError? = await perform(key, barrier: true) {
             let result: (code: Int32, message: String)
             switch key.source {
-            case .manual(let toml, _):
+            case .manual(let toml):
                 result = self.native.start(key.instance, toml, milliseconds)
             case .configServer(let url, let machineID, let hostname, let requireEncryption):
                 result = self.native.webStart(
@@ -268,11 +263,8 @@ final class EasyTierRuntime: Sendable {
         await perform(key) {
             guard let status = self.ownedStatus(key) else { return OverlayNodeDetails() }
             switch key.source {
-            case .manual(_, let networkName):
-                guard status.running else { return OverlayNodeDetails() }
-                var details = status.details
-                details.networkName = networkName
-                return details
+            case .manual:
+                return status.running ? status.details : OverlayNodeDetails()
             case .configServer(_, let machineID, _, _):
                 return status.configServerDetails(machineID: machineID)
             }
@@ -306,9 +298,7 @@ struct EasyTierNative: Sendable {
     var connect: @Sendable (String, String?, String, UInt16, UInt32) -> (code: Int32, message: String)
     var statusJSON: @Sendable (String) -> String?
     /// Key, URL, machine ID, hostname, whether encryption is required.
-    var webStart: @Sendable (String, String, String, String, Bool) -> (code: Int32, message: String) = {
-        _, _, _, _, _ in (-1, "EasyTier config servers are not available in this build")
-    }
+    var webStart: @Sendable (String, String, String, String, Bool) -> (code: Int32, message: String)
 }
 
 extension EasyTierNative {
@@ -334,7 +324,6 @@ extension EasyTierNative {
         return nil
     }
 
-    #if canImport(CEasyTier)
     static let live = EasyTierNative(
         start: { key, toml, milliseconds in
             var error = [CChar](repeating: 0, count: errorCapacity)
@@ -379,14 +368,6 @@ extension EasyTierNative {
             return (code, decode(error))
         }
     )
-    #else
-    static let live = EasyTierNative(
-        start: { _, _, _ in (-1, "EasyTier is not available in this build") },
-        stop: { _ in },
-        connect: { _, _, _, _, _ in (-3, "EasyTier is not available in this build") },
-        statusJSON: { _ in nil }
-    )
-    #endif
 }
 
 // MARK: - Pure configuration and status logic
@@ -542,37 +523,18 @@ struct EasyTierStatus: Decodable, Equatable {
     var running: Bool
     var ipv4: String?
     var hostname: String?
-    var peerCount: Int?
     var error: String?
     var peers: [Peer]?
-    /// "manual" or "web" while the key holds something; nil without.
-    var mode: String?
     /// The config-server session, while one runs.
     var web: Web?
 
     enum CodingKeys: String, CodingKey {
-        case running, ipv4, hostname, error, peers, mode, web
-        case peerCount = "peer_count"
-    }
-
-    init(
-        running: Bool, ipv4: String? = nil, hostname: String? = nil, peerCount: Int? = nil, error: String? = nil,
-        peers: [Peer]? = nil, mode: String? = nil, web: Web? = nil
-    ) {
-        self.running = running
-        self.ipv4 = ipv4
-        self.hostname = hostname
-        self.peerCount = peerCount
-        self.error = error
-        self.peers = peers
-        self.mode = mode
-        self.web = web
+        case running, ipv4, hostname, error, peers, web
     }
 
     /// `heeler_et_status_json`'s `web` object.
     struct Web: Decodable, Equatable {
         var connected: Bool
-        var machineID: String?
         /// The networks the server assigned and this device runs (or ran
         /// until EasyTier reported an error), in instance-ID order.
         var networks: [Network]
@@ -581,7 +543,6 @@ struct EasyTierStatus: Decodable, Equatable {
 
         enum CodingKeys: String, CodingKey {
             case connected, failures, networks
-            case machineID = "machine_id"
         }
 
         /// One of the session's networks: the manual status fields plus its
@@ -593,7 +554,6 @@ struct EasyTierStatus: Decodable, Equatable {
             var ipv4: String?
             var ipv4Prefix: Int?
             var hostname: String?
-            var peerCount: Int?
             var peers: [Peer]?
             var error: String?
 
@@ -602,23 +562,6 @@ struct EasyTierStatus: Decodable, Equatable {
                 case instanceID = "instance_id"
                 case networkName = "network_name"
                 case ipv4Prefix = "ipv4_prefix"
-                case peerCount = "peer_count"
-            }
-
-            init(
-                instanceID: String, networkName: String? = nil, running: Bool, ipv4: String? = nil,
-                ipv4Prefix: Int? = nil, hostname: String? = nil, peerCount: Int? = nil, peers: [Peer]? = nil,
-                error: String? = nil
-            ) {
-                self.instanceID = instanceID
-                self.networkName = networkName
-                self.running = running
-                self.ipv4 = ipv4
-                self.ipv4Prefix = ipv4Prefix
-                self.hostname = hostname
-                self.peerCount = peerCount
-                self.peers = peers
-                self.error = error
             }
 
             /// The address, once it has one.
@@ -639,17 +582,9 @@ struct EasyTierStatus: Decodable, Equatable {
             }
         }
 
-        init(connected: Bool, machineID: String? = nil, networks: [Network] = [], failures: [Failure] = []) {
-            self.connected = connected
-            self.machineID = machineID
-            self.networks = networks
-            self.failures = failures
-        }
-
         init(from decoder: any Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             connected = try container.decode(Bool.self, forKey: .connected)
-            machineID = try container.decodeIfPresent(String.self, forKey: .machineID)
             networks = try container.decodeIfPresent([Network].self, forKey: .networks) ?? []
             failures = try container.decodeIfPresent([Failure].self, forKey: .failures) ?? []
         }
@@ -666,11 +601,10 @@ struct EasyTierStatus: Decodable, Equatable {
         /// Reached over a connection of its own (route cost 1) rather than
         /// through another peer.
         var direct: Bool
-        var cost: Int?
         var latencyMilliseconds: Double?
 
         enum CodingKeys: String, CodingKey {
-            case hostname, ipv4, direct, cost
+            case hostname, ipv4, direct
             case peerID = "peer_id"
             case latencyMilliseconds = "latency_ms"
         }
@@ -707,7 +641,6 @@ struct EasyTierStatus: Decodable, Equatable {
                     return peer
                 }
             }
-            details.networkName = running.map(\.displayName).joined(separator: ", ")
         }
         details.assignedNetworks = web.networks.map { network in
             OverlayAssignedNetwork(
@@ -717,7 +650,6 @@ struct EasyTierStatus: Decodable, Equatable {
                 address: network.address.map { address in
                     network.ipv4Prefix.map { "\(address)/\($0)" } ?? address
                 },
-                peerCount: network.peers?.count ?? network.peerCount ?? 0,
                 error: network.running ? nil : network.error.flatMap { $0.isEmpty ? nil : $0 })
         } + web.failures.map { failure in
             OverlayAssignedNetwork(

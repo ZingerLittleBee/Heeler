@@ -68,24 +68,6 @@ package final class HostUpdatesStore {
         }
     }
 
-    /// How long the prompt waits for the first Hosts to connect and be read,
-    /// and how long after that a Host still counts as there at launch.
-    package struct PromptTiming: Sendable {
-        package var grace = Duration.seconds(3)
-        package var window = Duration.seconds(30)
-        package var poll = Duration.milliseconds(500)
-
-        package init(
-            grace: Duration = Duration.seconds(3),
-            window: Duration = Duration.seconds(30),
-            poll: Duration = Duration.milliseconds(500)
-        ) {
-            self.grace = grace
-            self.window = window
-            self.poll = poll
-        }
-    }
-
     /// The prompt is due: Hosts read since launch hold versions older than
     /// the ones this app carries, which no prompt has been shown for yet.
     package private(set) var isPromptDue = false
@@ -119,11 +101,14 @@ package final class HostUpdatesStore {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let bundledPlugin: PluginVersion
     @ObservationIgnored private let bundledHelper: PluginVersion
-    @ObservationIgnored private let promptTiming: PromptTiming
     @ObservationIgnored private let yieldBeforePublish: (@MainActor @Sendable () async -> Void)?
 
     /// How long a finished run reads All Up to Date before the card goes.
     package static let finishedLinger = Duration.seconds(2.4)
+    /// How long the prompt waits for the first Hosts to connect and be read,
+    /// and how long after that a Host still counts as there at launch.
+    private static let promptGrace = Duration.seconds(3)
+    private static let promptWindow = Duration.seconds(30)
     /// The pause before a Host that ended an update without an answer is read
     /// again.
     package static let readBackDelay = Duration.seconds(3)
@@ -136,7 +121,6 @@ package final class HostUpdatesStore {
         defaults: UserDefaults = .standard,
         bundledPlugin: PluginVersion = HeelerPluginCompatibility.bundled,
         bundledHelper: PluginVersion = HostHelperCompatibility.bundled,
-        promptTiming: PromptTiming = PromptTiming(),
         yieldBeforePublish: (@MainActor @Sendable () async -> Void)? = nil
     ) {
         self.hosts = hosts
@@ -145,7 +129,6 @@ package final class HostUpdatesStore {
         self.defaults = defaults
         self.bundledPlugin = bundledPlugin
         self.bundledHelper = bundledHelper
-        self.promptTiming = promptTiming
         self.yieldBeforePublish = yieldBeforePublish
     }
 
@@ -222,10 +205,6 @@ package final class HostUpdatesStore {
 
     package func refresh() async {
         await read(hosts().filter { isReachable($0.id) })
-    }
-
-    package func helpersDidChange() {
-        Task { await read(hosts().filter { $0.serverKind.usesHostHelper && isReachable($0.id) }) }
     }
 
     package func helperDidChange(on machine: HostMachine.ID, reading: HostHelperReading?) {
@@ -603,15 +582,14 @@ package final class HostUpdatesStore {
         guard !promptDecided else { return }
         promptDecided = true
         guard defaults.string(forKey: Self.promptedVersionsKey) != bundledVersions else { return }
-        await work.sleep(promptTiming.grace)
+        await work.sleep(Self.promptGrace)
         if shouldShowPrompt {
             isPromptDue = true
             return
         }
-        guard promptTiming.window > .zero else { return }
         promptWindowExpired = false
         let sleep = work.sleep
-        let window = promptTiming.window
+        let window = Self.promptWindow
         let timeout = Task { @MainActor [weak self] in
             await sleep(window)
             guard !Task.isCancelled, let self else { return }

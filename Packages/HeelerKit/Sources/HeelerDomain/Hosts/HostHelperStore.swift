@@ -40,7 +40,6 @@ package final class HostHelperStore {
     @ObservationIgnored private var actionsDone = 0
     @ObservationIgnored private var syncedTmuxPaths: TmuxPaths?
     @ObservationIgnored private var syncedRexSocket: RexSocket?
-    @ObservationIgnored package var onChanged: (@MainActor () -> Void)?
     @ObservationIgnored package var onReadingChanged: (@MainActor (HostHelperReading?) -> Void)?
 
     @ObservationIgnored private let connect: @Sendable () async throws -> any HostHelperConnection
@@ -76,10 +75,6 @@ package final class HostHelperStore {
 
     package var currentReading: HostHelperReading? {
         if case .read(let reading) = reading { reading } else { nil }
-    }
-
-    package var status: HostHelperStatus? {
-        currentReading?.status
     }
 
     /// What Host detail's row says.
@@ -206,7 +201,7 @@ package final class HostHelperStore {
 
     package func remove() async {
         editsLeft = nil
-        await perform(.remove) { [self] installer, reading, _, services in
+        await perform(.remove) { [self] installer, reading, services in
             try await installer.remove(over: reading) {
                 try await self.undoEditsGoingWithTheHelper(over: services)
             }
@@ -223,7 +218,7 @@ package final class HostHelperStore {
     }
 
     package func turnOnLinger() async {
-        await perform(.turnOnLinger) { installer, reading, _, _ in
+        await perform(.turnOnLinger) { installer, reading, _ in
             try await installer.turnOnLinger(over: reading)
         }
     }
@@ -375,7 +370,6 @@ package final class HostHelperStore {
             try? await transport.close()
         }
         let result = currentReading
-        onChanged?()
         onReadingChanged?(result)
         return result
     }
@@ -405,9 +399,7 @@ package final class HostHelperStore {
 
     private func perform(
         _ action: Action,
-        _ work: @escaping @Sendable (
-            HostHelperInstaller, HostHelperReading, @Sendable () throws -> HostHelperBundle, any HostServices
-        ) async throws -> Void
+        _ work: @escaping @Sendable (HostHelperInstaller, HostHelperReading, any HostServices) async throws -> Void
     ) async {
         guard running == nil else { return }
         running = action
@@ -423,7 +415,7 @@ package final class HostHelperStore {
         }
         let installer = installer(transport)
         do {
-            try await work(installer, try await installer.read(), bundle, transport.hostServices)
+            try await work(installer, try await installer.read(), transport.hostServices)
         } catch {
             failure = Self.message(for: error)
         }
@@ -433,12 +425,11 @@ package final class HostHelperStore {
             try? await transport.close()
         }
         let result = currentReading
-        onChanged?()
         onReadingChanged?(result)
     }
 
     private func installer(_ transport: any HostHelperConnection) -> HostHelperInstaller {
-        HostHelperInstaller(host: transport.hostHelperHost, nonce: nonce, bundle: bundle, healthGap: healthGap)
+        HostHelperInstaller(host: transport.hostHelperHost, nonce: nonce, healthGap: healthGap)
     }
 
     private static func message(for error: any Error) -> String {

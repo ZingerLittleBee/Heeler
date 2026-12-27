@@ -35,21 +35,18 @@ struct AgySwarmDigest: Sendable {
         self.isCoordinator = isCoordinator
     }
 
-    var isEmpty: Bool { steps.isEmpty }
-
-    mutating func replace(with next: [AgySwarmDigestStep], startsMidway: Bool = false) {
+    mutating func replace(with next: [AgySwarmDigestStep]) {
         steps = []
         value = AgySwarmMemberDigest()
         needsWholeRead = false
         take(next, resolvesRewinds: true)
-        evaluate(keepingWorked: startsMidway && !next.contains { $0.kind == .start })
+        evaluate()
     }
 
     mutating func append(_ next: [AgySwarmDigestStep]) {
         guard !next.isEmpty else { return }
-        let hadWorked = value.hasWorked && !next.contains { $0.kind == .start }
         take(next, resolvesRewinds: false)
-        evaluate(keepingWorked: hadWorked)
+        evaluate()
     }
 
     private mutating func take(_ next: [AgySwarmDigestStep], resolvesRewinds: Bool) {
@@ -69,10 +66,9 @@ struct AgySwarmDigest: Sendable {
         }
     }
 
-    private mutating func evaluate(keepingWorked hadWorked: Bool) {
+    private mutating func evaluate() {
         var next = AgySwarmMemberDigest()
         next.isCaughtUp = value.isCaughtUp
-        next.hasWorked = hadWorked
         var latest: Batch?
         var opened: [String: Opened] = [:]
         var work: Int?
@@ -101,7 +97,6 @@ struct AgySwarmDigest: Sendable {
                 if !own.isEmpty {
                     work = offset
                     parked = []
-                    next.hasWorked = true
                     if let label = own.compactMap(\.label).last {
                         told = offset
                         next.activity = label
@@ -123,7 +118,7 @@ struct AgySwarmDigest: Sendable {
                 if let taskID, call.goesToBackground {
                     opened[taskID] = Opened(
                         offsets: [batch.offset, offset],
-                        command: .init(id: taskID, label: call.label ?? call.name, startedAt: step.date ?? batch.date))
+                        command: .init(label: call.label ?? call.name, startedAt: step.date ?? batch.date))
                 }
                 if call.name == "swarm_wait", status == .done, parked.isEmpty {
                     parked = [batch.offset, offset]

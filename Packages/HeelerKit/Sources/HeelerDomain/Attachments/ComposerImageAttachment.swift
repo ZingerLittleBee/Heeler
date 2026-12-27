@@ -96,7 +96,7 @@ package struct ComposerImageAttachment: Identifiable, Equatable, Sendable {
                 pixelWidth: prepared.pixelWidth,
                 pixelHeight: prepared.pixelHeight,
                 byteCount: prepared.byteCount,
-                thumbnail: HeelerPlatformImageFactory.make(cgImage: thumbnailCGImage))
+                thumbnail: HeelerPlatformImage(cgImage: thumbnailCGImage))
         }
         return makePreview(
             from: prepared,
@@ -131,7 +131,7 @@ package struct ComposerImageAttachment: Identifiable, Equatable, Sendable {
                 kCGImageSourceThumbnailMaxPixelSize: maximumThumbnailPixelSize,
             ]
             if let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
-                thumbnail = HeelerPlatformImageFactory.make(cgImage: cgImage)
+                thumbnail = HeelerPlatformImage(cgImage: cgImage)
             } else {
                 thumbnail = nil
             }
@@ -178,7 +178,7 @@ package struct ComposerImageAttachment: Identifiable, Equatable, Sendable {
             width: maximumThumbnailPixelSize,
             height: maximumThumbnailPixelSize)
         if let cgImage = try? await generator.image(at: .zero).image {
-            thumbnail = HeelerPlatformImageFactory.make(cgImage: cgImage)
+            thumbnail = HeelerPlatformImage(cgImage: cgImage)
         } else {
             thumbnail = nil
         }
@@ -189,10 +189,6 @@ package struct ComposerImageAttachment: Identifiable, Equatable, Sendable {
             byteCount: prepared.byteCount,
             thumbnail: thumbnail,
             durationSeconds: durationSeconds)
-    }
-
-    package static func title(at index: Int) -> String {
-        title(for: .image, number: index + 1)
     }
 
     package static func title(for kind: MediaKind, number: Int) -> String {
@@ -235,10 +231,6 @@ package struct ComposerImageAttachment: Identifiable, Equatable, Sendable {
             return String(format: "%d:%02d:%02d", hours, minutes, remainder)
         }
         return String(format: "%d:%02d", minutes, remainder)
-    }
-
-    package func previewTitle(at index: Int) -> String {
-        previewTitle(number: index + 1)
     }
 
     package func previewTitle(number: Int) -> String {

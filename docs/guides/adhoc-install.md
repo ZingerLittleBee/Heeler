@@ -1,5 +1,8 @@
 # Ad Hoc installation
 
+> [!NOTE]
+> This is an internal maintainer guide kept on GitHub only (not published on `docs.heelerapp.com`).
+
 ## Xcode Cloud to Cloudflare
 
 The **Ad Hoc** Xcode Cloud workflow is a manually triggered iOS Archive using

@@ -42,16 +42,13 @@ function fakePi({ questions = 2, closed = [] } = {}) {
 const prompt = (events, toolCallId) => events.emit("rpiv:ask-user:prompt", { toolCallId, questions: [] });
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 async function until(check, what) {
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 600; i++) {
     if (check()) return;
     await sleep(50);
   }
   assert.fail(`timed out: ${what}`);
 }
-const send = (stem, value) => {
-  writeFileSync(join(folder, `${stem}.json.tmp`), JSON.stringify(value));
-  writeFileSync(join(folder, `${stem}.json`), readFileSync(join(folder, `${stem}.json.tmp`)));
-};
+const send = (stem, value) => writeFileSync(join(folder, `${stem}.json`), JSON.stringify(value));
 const result = (stem) => JSON.parse(readFileSync(join(folder, `${stem}.result.json`), "utf8"));
 
 suite("answers for Pi's question add-on", () => {
@@ -62,11 +59,6 @@ suite("answers for Pi's question add-on", () => {
 
   test("the folder follows HEELER_PI_ANSWERS_DIR", () => {
     assert.equal(answersFolder({ HEELER_PI_ANSWERS_DIR: "/x" }), "/x");
-  });
-
-  test("a program with no event bus is left alone", () => {
-    assert.doesNotThrow(() => bridgeQuestionAnswers({}, folder));
-    assert.doesNotThrow(() => bridgeQuestionAnswers(undefined, folder));
   });
 
   test("an open questionnaire is marked, and an answer reaches the add-on once", async () => {

@@ -76,8 +76,6 @@ package struct TmuxInventory: Equatable, Sendable {
             worktree: String = "",
             chatPick: String = "",
             title: String = "",
-            namedProgram: String? = nil,
-            managementName: String? = nil,
             foregroundArguments: [String]? = nil
         ) {
             self.sessionID = sessionID
@@ -102,8 +100,6 @@ package struct TmuxInventory: Equatable, Sendable {
             self.worktree = worktree
             self.chatPick = chatPick
             self.title = title
-            self.namedProgram = namedProgram
-            self.managementName = managementName
             self.foregroundArguments = foregroundArguments
         }
 

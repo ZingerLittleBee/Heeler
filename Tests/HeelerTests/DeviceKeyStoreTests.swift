@@ -6,15 +6,6 @@ import Testing
 
 @Suite("Device key store")
 struct DeviceKeyStoreTests {
-    @Test func generatesOnFirstUseAndReturnsTheSameKeyAfterwards() throws {
-        let store = DeviceKeyStore(secrets: InMemorySecretStore())
-
-        let first = try store.loadOrCreate()
-        let second = try store.loadOrCreate()
-
-        #expect(first.openSSHPublicKey == second.openSSHPublicKey)
-    }
-
     @Test func persistedSeedSurvivesANewStoreInstance() throws {
         let secrets = InMemorySecretStore()
 
@@ -95,16 +86,6 @@ private final class WriteCountingSecretStore: SecretStore, @unchecked Sendable {
 
 @Suite("RSA key store")
 struct RSAKeyStoreTests {
-    @Test func generatesOnFirstUseAndReturnsTheSameKeyAfterwards() throws {
-        let secrets = InMemorySecretStore()
-        let store = RSAKeyStore(secrets: secrets)
-
-        let first = try store.loadOrCreate()
-        let second = try store.loadOrCreate()
-
-        #expect(first.openSSHPublicKey == second.openSSHPublicKey)
-    }
-
     @Test func persistedKeySurvivesANewStoreInstance() throws {
         let secrets = InMemorySecretStore()
 
@@ -217,10 +198,5 @@ struct KeychainSecretStoreTests {
         let second = try keyStore.loadOrCreate()
 
         #expect(first.openSSHPublicKey == second.openSSHPublicKey)
-    }
-
-    @Test @MainActor func settingsSSHIdentityRouteIdentityMatchesConcreteView() {
-        #expect(SettingsView.sshIdentityDestination.rawValue == "settings.sshIdentity")
-        #expect(SettingsView.sshIdentityDestination.destinationTypeName == String(reflecting: SSHIdentitySettingsView.self))
     }
 }

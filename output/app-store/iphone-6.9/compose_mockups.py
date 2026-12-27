@@ -98,13 +98,9 @@ MOCKUPS = (
 )
 
 
-def load_font(path: Path, size: int, variation: str | None = None) -> ImageFont.FreeTypeFont:
+def load_font(path: Path, size: int, variation: str) -> ImageFont.FreeTypeFont:
     font = ImageFont.truetype(str(path), size=size)
-    if variation is not None:
-        try:
-            font.set_variation_by_name(variation)
-        except (OSError, ValueError):
-            pass
+    font.set_variation_by_name(variation)
     return font
 
 

@@ -82,8 +82,5 @@ package struct BlockedHistory: Equatable, Sendable {
         }
     }
 
-    package init(calls: [String: ChatToolActivity.CardAnswer] = [:], queuedAnswers: [String: String] = [:]) {
-        self.calls = calls
-        self.queuedAnswers = queuedAnswers
-    }
+    package init() {}
 }

@@ -20,18 +20,11 @@ if [[ "$ci_lane" == app ]]; then
     esac
 fi
 
-app_products_archive="${HEELER_CI_APP_PRODUCTS_ARCHIVE:-}"
 ordinary_workers="${HEELER_CI_ORDINARY_WORKERS:-1}"
 ordinary_in_process_parallel="${HEELER_CI_ORDINARY_IN_PROCESS_PARALLEL:-false}"
 
 fixture_dir="$(mktemp -d /tmp/heeler-ci.XXXXXX)"
 app_derived_data_path="${HEELER_CI_APP_DERIVED_DATA_PATH:-$fixture_dir/AppDerivedData}"
-owned_app_build_directory=""
-if [[ ( "$ci_lane" == app || "$ci_lane" == ios-simulator ) && -n "$app_products_archive" && -n "${HEELER_CI_APP_DERIVED_DATA_PATH:-}" && ! -e "$app_derived_data_path" ]]; then
-    mkdir -p "$(dirname "$app_derived_data_path")"
-    mkdir "$app_derived_data_path"
-    owned_app_build_directory="$app_derived_data_path"
-fi
 source_packages_dir="${HEELER_CI_SOURCE_PACKAGES_DIR:-$repo_root/.ci/source-packages}"
 core_archive_cache_dir="${HEELER_CI_CORE_ARCHIVE_DIR:-$repo_root/.ci/herdr-core-archive}"
 diagnostic_root="${RUNNER_TEMP:-/tmp}/heeler-ci-diagnostics-${GITHUB_RUN_ID:-local-$$}-${GITHUB_RUN_ATTEMPT:-1}"
@@ -47,7 +40,6 @@ stall_pid=""
 fake_herdr_pid=""
 weak_network_pid=""
 sim_boot_pid=""
-app_unpack_pid=""
 core_setup_pid=""
 tmux_setup_pid=""
 core_fixture_dir=""
@@ -154,7 +146,7 @@ cleanup() {
     trap - EXIT INT TERM
     set +e
     local pid
-    for pid in "$core_setup_pid" "$tmux_setup_pid" "$app_unpack_pid" "$sim_boot_pid"; do
+    for pid in "$core_setup_pid" "$tmux_setup_pid" "$sim_boot_pid"; do
         if [[ -n "$pid" ]]; then
             kill "$pid" >/dev/null 2>&1 || true
             wait "$pid" 2>/dev/null || true
@@ -171,9 +163,6 @@ cleanup() {
     done
     preserve_failure_diagnostics "$status"
     rm -rf -- "$fixture_dir"
-    if [[ -n "$owned_app_build_directory" ]]; then
-        rm -rf -- "$owned_app_build_directory"
-    fi
     exit "$status"
 }
 trap cleanup EXIT
@@ -254,42 +243,6 @@ print(udid, state)
 PYSIM
 }
 
-extract_products_archive() {
-    local archive=$1 dest=$2
-    mkdir -p "$dest"
-    case "$archive" in
-        *.tar.zst | *.tzst)
-            if command -v zstd >/dev/null 2>&1; then
-                zstd -dc -- "$archive" | tar -xf - -C "$dest"
-            else
-                tar --zstd -xf "$archive" -C "$dest"
-            fi
-            ;;
-        *.tar.gz | *.tgz)
-            tar -xzf "$archive" -C "$dest"
-            ;;
-        *)
-            local magic
-            magic=$(LC_ALL=C od -An -tx1 -N4 -- "$archive" 2>/dev/null | tr -d ' \n')
-            case "$magic" in
-                28b52ffd)
-                    if command -v zstd >/dev/null 2>&1; then
-                        zstd -dc -- "$archive" | tar -xf - -C "$dest"
-                    else
-                        tar --zstd -xf "$archive" -C "$dest"
-                    fi
-                    ;;
-                1f8b*)
-                    tar -xzf "$archive" -C "$dest"
-                    ;;
-                *)
-                    tar -xf "$archive" -C "$dest"
-                    ;;
-            esac
-            ;;
-    esac
-}
-
 find_app_xctestrun() {
     local candidate
     app_base_xctestrun=""
@@ -303,17 +256,8 @@ find_app_xctestrun() {
     return 1
 }
 
-wait_for_app_products() {
-    if [[ -n "$app_unpack_pid" ]]; then
-        wait "$app_unpack_pid"
-        app_unpack_pid=""
-        find_app_xctestrun
-    fi
-}
-
 prepare_app_products() {
-    wait_for_app_products
-    if [[ -z "$app_base_xctestrun" ]] && ! find_app_xctestrun; then
+    if ! find_app_xctestrun; then
         mkdir -p "$source_packages_dir"
         run_xcodebuild "Build for testing" "$fixture_dir/build-for-testing.log" \
             build-for-testing -project Heeler.xcodeproj -scheme Heeler \
@@ -402,6 +346,12 @@ run_xcodebuild() {
     return "$status"
 }
 
+swift_build_options=(
+    --disable-index-store
+    -debug-info-format none
+    -Xswiftc -driver-batch-count -Xswiftc "$((2 * $(sysctl -n hw.ncpu)))"
+)
+
 run_swift_test() {
     local label=$1
     local package_path=$2
@@ -411,7 +361,7 @@ run_swift_test() {
     shift 5
     local started=$SECONDS status=0
     echo "::group::$label"
-    if (cd "$repo_root" && swift test --package-path "$package_path" "$@") 2>&1 | tee "$log"; then
+    if (cd "$repo_root" && swift test --package-path "$package_path" "${swift_build_options[@]}" "$@") 2>&1 | tee "$log"; then
         status=0
     else
         status=$?
@@ -547,11 +497,6 @@ if [[ "$ci_lane" == ios-simulator || "$ci_lane" == app ]]; then
         sim_boot_pid=$!
     fi
 
-    if [[ -n "$app_products_archive" ]]; then
-        extract_products_archive "$app_products_archive" "$app_derived_data_path" &
-        app_unpack_pid=$!
-    fi
-
     if [[ "$ci_lane" == app && "$ci_app_shard" == ordinary ]]; then
         export HEELER_SSH_E2E_REQUIRED=0
         prepare_app_products
@@ -662,7 +607,6 @@ legacy_port=$((base_port + 1))
 restricted_port=$((base_port + 2))
 stall_port=$((base_port + 3))
 streamlocal_global_policy_port=$((base_port + 4))
-streamlocal_key_policy_port=$((base_port + 5))
 jump_target_port=$((base_port + 6))
 jump_forwarding_denied_port=$((base_port + 7))
 pairing_port=$((base_port + 8))
@@ -858,9 +802,6 @@ if [[ "$need_rsa_client_key" -eq 1 ]]; then
     printf '%s heeler-ci-rsa-key\n' "$(ssh-keygen -y -f "$fixture_dir/rsa_key.pem")" >> "$fixture_dir/authorized_keys"
     rsa_key_der="$(base64 < "$fixture_dir/rsa_key.der" | tr -d '\n')"
 fi
-if [[ "$need_streamlocal_policy" -eq 1 ]]; then
-    printf 'no-port-forwarding %s\n' "$(<"$fixture_dir/device_key.pub")" > "$fixture_dir/authorized_keys-no-forwarding"
-fi
 if [[ "$need_jump" -eq 1 ]]; then
     cp "$fixture_dir/authorized_keys" "$fixture_dir/authorized_keys-jump-target"
 fi
@@ -979,9 +920,8 @@ if [[ "$need_restricted" -eq 1 ]]; then
 fi
 if [[ "$need_streamlocal_policy" -eq 1 ]]; then
     { write_common_config "$streamlocal_global_policy_port" "$fixture_dir/host_ed25519" "$fixture_dir/sshd-sl-global.pid"; printf '%s\n' "AllowTcpForwarding yes" "AllowStreamLocalForwarding no"; } > "$fixture_dir/sshd-sl-global.conf"
-    { write_common_config "$streamlocal_key_policy_port" "$fixture_dir/host_ed25519" "$fixture_dir/sshd-sl-key.pid" "$fixture_dir/authorized_keys-no-forwarding"; printf '%s\n' "AllowTcpForwarding yes" "AllowStreamLocalForwarding yes"; } > "$fixture_dir/sshd-sl-key.conf"
-    started_sshds+=(sl-global sl-key)
-    wait_v4_ports+=("$streamlocal_global_policy_port" "$streamlocal_key_policy_port")
+    started_sshds+=(sl-global)
+    wait_v4_ports+=("$streamlocal_global_policy_port")
 fi
 if [[ "$need_jump" -eq 1 ]]; then
     { write_common_config "$jump_target_port" "$fixture_dir/host_jump_target_ed25519" "$fixture_dir/sshd-jump.pid" "$fixture_dir/authorized_keys-jump-target"; printf '%s\n' "AllowTcpForwarding yes" "AllowStreamLocalForwarding yes"; } > "$fixture_dir/sshd-jump.conf"
@@ -1123,9 +1063,7 @@ export HEELER_SSH_E2E_REQUIRED=1
 export HEELER_SSH_E2E_HOST=127.0.0.1
 export HEELER_SSH_E2E_PORT="$modern_port"
 export HEELER_SSH_E2E_PQ_PORT="$post_quantum_port"
-export HEELER_SSH_E2E_LEGACY_PORT="$legacy_port"
 export HEELER_SSH_E2E_RESTRICTED_PORT="$restricted_port"
-export HEELER_SSH_E2E_STALL_PORT="$stall_port"
 export HEELER_SSH_E2E_USERNAME="$fixture_username"
 export HEELER_SSH_E2E_DEVICE_KEY_SEED="$device_key_seed"
 export HEELER_SSH_E2E_STREAMLOCAL_SOCKET="$streamlocal_socket"
@@ -1152,10 +1090,10 @@ if [[ "$need_weak_network" -eq 1 ]]; then
 fi
 
 fixture_configuration_base64=$(printf \
-    '{"host":"127.0.0.1","port":%s,"legacyPort":%s,"restrictedPort":%s,"stallPort":%s,"certPort":%s,"userCertificate":%s,"globalPolicyPort":%s,"keyPolicyPort":%s,"weakNetworkPort":%s,"weakNetworkControlPort":%s,"username":"%s","deviceKeySeed":"%s","rsaKeyDER":"%s","passwordFixture":null,"streamLocalSocketPath":"%s","socketPath":"%s","staleSocketPath":"%s","wakeFailureStaleSocketPath":"%s","missingSocketPath":"%s","countFilePath":"%s","homePath":"%s"}' \
+    '{"host":"127.0.0.1","port":%s,"legacyPort":%s,"restrictedPort":%s,"stallPort":%s,"certPort":%s,"userCertificate":%s,"globalPolicyPort":%s,"weakNetworkPort":%s,"weakNetworkControlPort":%s,"username":"%s","deviceKeySeed":"%s","rsaKeyDER":"%s","passwordFixture":null,"streamLocalSocketPath":"%s","socketPath":"%s","staleSocketPath":"%s","wakeFailureStaleSocketPath":"%s","missingSocketPath":"%s","countFilePath":"%s","homePath":"%s"}' \
     "$modern_port" "$json_legacy_port" "$json_restricted_port" "$json_stall_port" \
     "$json_cert_port" "$json_user_certificate" \
-    "$streamlocal_global_policy_port" "$streamlocal_key_policy_port" \
+    "$streamlocal_global_policy_port" \
     "$json_weak_port" "$json_weak_control_port" \
     "$fixture_username" "$device_key_seed" "$rsa_key_der" \
     "$streamlocal_socket" "$streamlocal_socket" "$streamlocal_stale_socket" \

@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 struct TerminalMouseReportingTests {
     @Test func sgrEncodingSeparatesWheelDirections() {
@@ -29,32 +28,11 @@ struct TerminalMouseReportingTests {
                 == Data([0x1B, 0x5B, 0x4D, 96, 255, 255]))
     }
 
-    @Test func bracketedPasteFollowsDECSET2004() {
-        var tracker = TerminalModeTracker()
-        #expect(!tracker.usesBracketedPaste)
-
-        tracker.receive(Data("\u{1B}[?2004h".utf8))
-        #expect(tracker.usesBracketedPaste)
-
-        tracker.receive(Data("\u{1B}[?2004l".utf8))
-        #expect(!tracker.usesBracketedPaste)
-    }
-
-    @Test func bracketedPasteIsPickedOutOfACombinedModeList() {
-        var tracker = TerminalModeTracker()
-        tracker.receive(Data("\u{1B}[?1049;1006;2004h".utf8))
-
-        #expect(tracker.usesBracketedPaste)
-        #expect(tracker.isAlternateScreen)
-        #expect(tracker.usesSGRMouseEncoding)
-    }
-
     @Test func gridMapperAnchorsTheGridAtGhosttysFixedPadding() {
         // Ghostty's default padding is floor(2pt · 96/72 · scale) pixels:
         // 5px = 2.5pt at 2x, 8px = 8/3pt at 3x. Leftover space past the last
         // whole cell stays on the right and bottom, so the origin is fixed.
         let at2x = TerminalGridPointMapper(
-            viewSize: CGSize(width: 84, height: 90),
             cellSize: CGSize(width: 10, height: 20),
             columns: 8,
             rows: 4,
@@ -69,7 +47,6 @@ struct TerminalMouseReportingTests {
         #expect(at2x.cell(at: CGPoint(x: 999, y: 999)).map(Pair.init) == Pair(8, 4))
 
         let at3x = TerminalGridPointMapper(
-            viewSize: CGSize(width: 84, height: 90),
             cellSize: CGSize(width: 10, height: 20),
             columns: 8,
             rows: 4,
@@ -79,7 +56,6 @@ struct TerminalMouseReportingTests {
 
     @Test func gridMapperRejectsAnUnmeasuredGrid() {
         let mapper = TerminalGridPointMapper(
-            viewSize: CGSize(width: 390, height: 720),
             cellSize: .zero,
             columns: 80,
             rows: 24,

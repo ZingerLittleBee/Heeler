@@ -97,9 +97,6 @@ final class TerminalKeyboardInset {
     @ObservationIgnored private let handoffSleep: @Sendable (Duration) async throws -> Void
     /// Nil in production, where the keyboard is measured against `window`.
     @ObservationIgnored private let measureOverride: (@MainActor (CGRect) -> CGFloat?)?
-    /// Nil in production, where `window`'s keyboard layout guide is read.
-    @ObservationIgnored private let measureWindowKeyboardOverride: (@MainActor () -> CGFloat?)?
-    @ObservationIgnored private let hasKeyboardResponderOverride: (@MainActor () -> Bool)?
     /// A presentation published a keyboard-sized end frame that covered none
     /// of the window, so it was dropped; see `keyboardDidShow()`.
     @ObservationIgnored private var missedPresentationFrame = false
@@ -166,15 +163,13 @@ final class TerminalKeyboardInset {
     let notificationCenter: NotificationCenter
     @ObservationIgnored private var observerTokens: [KeyboardNotificationObserver] = []
 
-    /// `measure` and `measureWindowKeyboard` replace the window measurements
-    /// in tests; production leaves them nil and attaches the terminal's
+    /// `measure` replaces the window measurement
+    /// in tests; production leaves it nil and attaches the terminal's
     /// window instead. `sleep` and `handoffSleep` let tests move time
     /// themselves.
     init(
         notificationCenter: NotificationCenter = .default,
         measure: (@MainActor (CGRect) -> CGFloat?)? = nil,
-        measureWindowKeyboard: (@MainActor () -> CGFloat?)? = nil,
-        hasKeyboardResponder: (@MainActor () -> Bool)? = nil,
         sleep: @escaping @Sendable (Duration) async throws -> Void = {
             try await Task.sleep(for: $0)
         },
@@ -184,8 +179,6 @@ final class TerminalKeyboardInset {
     ) {
         self.notificationCenter = notificationCenter
         measureOverride = measure
-        measureWindowKeyboardOverride = measureWindowKeyboard
-        hasKeyboardResponderOverride = hasKeyboardResponder
         self.sleep = sleep
         self.handoffSleep = handoffSleep
         observerTokens.append(
@@ -368,9 +361,6 @@ final class TerminalKeyboardInset {
     }
 
     private func measureWindowKeyboard() -> CGFloat? {
-        if let measureWindowKeyboardOverride {
-            return measureWindowKeyboardOverride()
-        }
         guard let window else { return nil }
         return keyboardHeight(in: window)
     }
@@ -505,9 +495,6 @@ final class TerminalKeyboardInset {
         if !hasActiveKeyboardResponder() {
             return true
         }
-        if let measureWindowKeyboardOverride {
-            return measureWindowKeyboardOverride() == 0
-        }
         guard let window else { return true }
         if treatsBackgroundAsHidden,
             let state = window.windowScene?.activationState,
@@ -523,9 +510,6 @@ final class TerminalKeyboardInset {
     }
 
     private func hasActiveKeyboardResponder() -> Bool {
-        if let hasKeyboardResponderOverride {
-            return hasKeyboardResponderOverride()
-        }
         guard let window else { return true }
         return Self.hasKeyboardResponder(in: window)
     }
@@ -566,9 +550,6 @@ final class TerminalKeyboardInset {
     }
 
     private func measureActivatedWindowKeyboard() -> CGFloat? {
-        if let measureWindowKeyboardOverride {
-            return measureWindowKeyboardOverride()
-        }
         guard let window else { return nil }
         return Self.layoutGuideHeight(
             in: window,
@@ -1131,13 +1112,6 @@ final class TerminalKeyboardInset {
 }
 
 extension View {
-    /// Sizes this view to the keyboard directly, instead of through SwiftUI's
-    /// two-stage avoidance. See ``TerminalKeyboardInset``.
-    func terminalKeyboardInset(_ inset: TerminalKeyboardInset) -> some View {
-        padding(.bottom, inset.height)
-            .ignoresSafeArea(.keyboard)
-    }
-
     /// Keeps an input row on the keyboard while it moves. `layoutInset` is how
     /// far above the content edge the row is laid out.
     func ridesKeyboard(

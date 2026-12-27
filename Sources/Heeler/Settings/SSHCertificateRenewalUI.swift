@@ -55,16 +55,8 @@ enum DeviceKeyCertificateStatusStyle {
             return String(localized: "Expired Certificate")
         }
     }
-
-    static func isExpired(_ cert: DeviceKeyCertificate, at date: Date = Date()) -> Bool {
-        if case .expired = cert.validity(at: date) { return true }
-        return false
-    }
 }
 
-/// Unified declarative SwiftUI coordinator for renewing or pasting certificates from ANY surface
-/// (`SSHIdentitySettingsView`, `HostMachineDetailView`, `HostConnectionDetailView`).
-/// Replaces any imperative `UIAlertController` prompts.
 @MainActor
 @Observable
 final class SSHCertificateRenewalController {
@@ -73,12 +65,11 @@ final class SSHCertificateRenewalController {
         let profile: SSHCertificateProfile
     }
 
-    private let renewer: DeviceKeyCertificateRenewer
-    private let credentials: HostCredentialsProvider
-    private let profileStore: SSHCertificateProfileStore
+    private let renewer = DeviceKeyCertificateRenewer(webAuthProvider: ASWebAuthSessionProvider())
+    private let credentials = HostCredentialsProvider()
+    private let profileStore = SSHCertificateProfileStore.shared
 
     private(set) var isRenewing = false
-    private(set) var renewingProfileID: String?
     private(set) var renewingSourceID: String?
     var errorMessage: String?
     var pendingManualPaste: PendingManualPaste?
@@ -88,17 +79,6 @@ final class SSHCertificateRenewalController {
     private var onRenewedCallback: ((SSHCertificateProfile, DeviceKeyCertificate) -> Void)?
     private var onFailureCallback: ((Error) -> Void)?
     private var onCancelCallback: (() -> Void)?
-
-    init(
-        profileStore: SSHCertificateProfileStore? = nil,
-        credentials: HostCredentialsProvider = HostCredentialsProvider(),
-        renewer: DeviceKeyCertificateRenewer? = nil
-    ) {
-        let store = profileStore ?? .shared
-        self.profileStore = store
-        self.credentials = credentials
-        self.renewer = renewer ?? DeviceKeyCertificateRenewer(profileStore: store, webAuthProvider: ASWebAuthSessionProvider())
-    }
 
     private func clearCallbacks() {
         onRenewedCallback = nil
@@ -111,7 +91,6 @@ final class SSHCertificateRenewalController {
         activeTask = nil
         activeRenewalID = nil
         isRenewing = false
-        renewingProfileID = nil
         renewingSourceID = nil
         clearCallbacks()
     }
@@ -138,14 +117,12 @@ final class SSHCertificateRenewalController {
         let renewalID = UUID()
         activeRenewalID = renewalID
         isRenewing = true
-        renewingProfileID = profile.id
         renewingSourceID = sourceID ?? profile.id
         activeTask = Task { [weak self] in
             guard let self else { return }
             defer {
                 if self.activeRenewalID == renewalID {
                     self.isRenewing = false
-                    self.renewingProfileID = nil
                     self.renewingSourceID = nil
                     self.activeTask = nil
                     self.activeRenewalID = nil
@@ -208,7 +185,6 @@ final class SSHCertificateRenewalController {
     }
 }
 
-/// Attaches the shared manual certificate paste sheet to any view using `SSHCertificateRenewalController`.
 private struct SSHCertificateRenewalSheetsModifier: ViewModifier {
     @Bindable var controller: SSHCertificateRenewalController
 
@@ -334,7 +310,6 @@ struct SSHCertificateUnavailableView<SecondaryActions: View>: View {
     var style: PrimaryButtonStyle = .capsule
     var sourceID: String? = nil
     var accessibilityID: String = "sshCertificate.renew"
-    var onRenewed: ((SSHCertificateProfile, DeviceKeyCertificate) -> Void)? = nil
     @ViewBuilder let secondaryActions: () -> SecondaryActions
 
     @Environment(\.themeColors) private var themeColors
@@ -346,7 +321,6 @@ struct SSHCertificateUnavailableView<SecondaryActions: View>: View {
         style: PrimaryButtonStyle = .capsule,
         sourceID: String? = nil,
         accessibilityID: String = "sshCertificate.renew",
-        onRenewed: ((SSHCertificateProfile, DeviceKeyCertificate) -> Void)? = nil,
         @ViewBuilder secondaryActions: @escaping () -> SecondaryActions = { EmptyView() }
     ) {
         self.issue = issue
@@ -355,7 +329,6 @@ struct SSHCertificateUnavailableView<SecondaryActions: View>: View {
         self.style = style
         self.sourceID = sourceID
         self.accessibilityID = accessibilityID
-        self.onRenewed = onRenewed
         self.secondaryActions = secondaryActions
     }
 
@@ -392,7 +365,7 @@ struct SSHCertificateUnavailableView<SecondaryActions: View>: View {
             Text(issue.buttonTitle(isBusy: isBusy))
         }
         let button = Button {
-            controller.startRenewal(for: issue.profile, sourceID: sourceID, onRenewed: onRenewed)
+            controller.startRenewal(for: issue.profile, sourceID: sourceID)
         } label: {
             label
         }

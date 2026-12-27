@@ -22,7 +22,6 @@ package enum HostSortOrder: String, CaseIterable, Codable, Hashable, Identifiabl
     ) -> [HostMachine] {
         switch sortOrder {
         case .manual:
-            guard !manualOrder.isEmpty else { return machines }
             let positions = Dictionary(
                 manualOrder.enumerated().map { ($1, $0) },
                 uniquingKeysWith: { first, _ in first }

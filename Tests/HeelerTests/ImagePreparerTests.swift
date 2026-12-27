@@ -26,7 +26,6 @@ struct ImagePreparerTests {
         let preparer = ImagePreparer(directory: directory)
 
         let prepared = try await preparer.prepare(DataImageSelection(data: source))
-        defer { try? prepared.remove() }
 
         #expect(prepared.format == .jpeg)
         #expect(prepared.pixelWidth == 320)
@@ -50,7 +49,6 @@ struct ImagePreparerTests {
         let prepared = try await preparer.prepare(
             DataImageSelection(
                 data: try encodedImage(width: 64, height: 48, alpha: true, type: .png)))
-        defer { try? prepared.remove() }
 
         #expect(prepared.format == .png)
         let output = try #require(CGImageSourceCreateWithURL(prepared.fileURL as CFURL, nil))
@@ -72,7 +70,6 @@ struct ImagePreparerTests {
         let preparer = ImagePreparer(directory: directory)
 
         let prepared = try await preparer.prepare(DataImageSelection(data: source))
-        defer { try? prepared.remove() }
 
         #expect(prepared.pixelWidth == 80)
         #expect(prepared.pixelHeight == 120)
@@ -91,7 +88,6 @@ struct ImagePreparerTests {
         let preparer = ImagePreparer(directory: directory)
 
         let prepared = try await preparer.prepare(DataImageSelection(data: source))
-        defer { try? prepared.remove() }
 
         #expect(prepared.pixelWidth == 4_096)
         #expect(prepared.pixelHeight == 819)
@@ -100,7 +96,7 @@ struct ImagePreparerTests {
     @Test func encodedByteLimitReducesDimensionsWhenQualityIsInsufficient() async throws {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let source = try noisyPNG(width: 512, height: 512, alpha: true)
+        let source = try noisyPNG(width: 512, height: 512)
         let configuration = ImagePreparer.Configuration(
             maximumLongEdge: 4_096,
             maximumEncodedByteCount: 40_000,
@@ -108,7 +104,6 @@ struct ImagePreparerTests {
         let preparer = ImagePreparer(configuration: configuration, directory: directory)
 
         let prepared = try await preparer.prepare(DataImageSelection(data: source))
-        defer { try? prepared.remove() }
 
         #expect(prepared.format == .png)
         #expect(prepared.byteCount <= 40_000)
@@ -170,7 +165,6 @@ struct ImagePreparerTests {
         let prepared = try await preparer.prepare(
             DataImageSelection(
                 data: try encodedImage(width: 32, height: 32, alpha: false, type: .jpeg)))
-        defer { try? prepared.remove() }
 
         let attributes = try FileManager.default.attributesOfItem(atPath: prepared.fileURL.path)
         let protection = attributes[.protectionKey] as? FileProtectionType
@@ -244,17 +238,12 @@ struct ImagePreparerTests {
         return data as Data
     }
 
-    private func noisyPNG(width: Int, height: Int, alpha: Bool) throws -> Data {
+    private func noisyPNG(width: Int, height: Int) throws -> Data {
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
         var state: UInt64 = 0x1234_5678_9ABC_DEF0
         for index in bytes.indices {
             state = state &* 6_364_136_223_846_793_005 &+ 1
             bytes[index] = UInt8(truncatingIfNeeded: state >> 24)
-        }
-        if !alpha {
-            for index in stride(from: 3, to: bytes.count, by: 4) {
-                bytes[index] = 255
-            }
         }
         let provider = try #require(
             CGDataProvider(data: Data(bytes) as CFData))

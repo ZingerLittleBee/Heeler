@@ -13,10 +13,6 @@ package enum RouteRace {
     /// Every attempt failed; `failures` holds each error in attempt order.
     package struct Failure: Error {
         package let failures: [any Error]
-
-        package init(failures: [any Error]) {
-            self.failures = failures
-        }
     }
 
     /// The winning attempt's index and value. Throws `Failure` when every

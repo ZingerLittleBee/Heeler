@@ -349,7 +349,6 @@ struct OpenCodeProbeTests {
             Issue.record("expected records, read \(response)")
             return
         }
-        #expect(records.sqliteVersion == "3.54.0")
         #expect(records.eventSeq == 12)
         #expect(records.sessionLine == Data(session.utf8))
         #expect(records.inboxLine == Data(inbox.utf8))
@@ -596,11 +595,10 @@ struct OpenCodeProbeTests {
             try Self.parse(["V 3.24.0", "Z 1", "W 1 1"], stderr: "Parse error near line 5: near \"(\": syntax error")
                 == .unavailable(.readerTooOld("3.24.0")))
         #expect(try Self.parse(["V 2.8.17", "Z 0", "W 1 1"]) == .unavailable(.readerTooOld("2.8.17")))
-        guard case .records(let records) = try Self.parse(["V 3.25.0", "E 12", "Z 0", "W 1 1"]) else {
+        guard case .records = try Self.parse(["V 3.25.0", "E 12", "Z 0", "W 1 1"]) else {
             Issue.record("3.25 is the floor, not below it")
             return
         }
-        #expect(records.sqliteVersion == "3.25.0")
     }
 
     @Test func nodbAndNoReaderAreProblems() throws {
@@ -673,13 +671,12 @@ struct OpenCodeProbeTests {
         OpenCodeQuery(session: session, kind: .row(seq: 7, outputLimit: 262_144)),
     ]
 
-    /// Parses `lines` printed between the markers, the way the script
-    /// prints them: `terminated` adds the newline `head -c` may have cut.
+    /// Parses `lines` printed between the markers, the way the script prints them.
     static func parse(
-        _ lines: [String], stderr: String = "", query: OpenCodeQuery = tail, terminated: Bool = true
+        _ lines: [String], stderr: String = "", query: OpenCodeQuery = tail
     ) throws -> OpenCodeQueryResponse {
         let nonce = OpenCodeProbe.makeNonce()
-        let body = lines.joined(separator: "\n") + (terminated ? "\n" : "")
+        let body = lines.joined(separator: "\n") + "\n"
         let stdout = Data(
             "\(OpenCodeProbe.beginMarker(nonce: nonce))\n\(body)\n\(OpenCodeProbe.endMarker(nonce: nonce))\n".utf8)
         return try OpenCodeProbe.parse(

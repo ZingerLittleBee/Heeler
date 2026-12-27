@@ -5,12 +5,6 @@ import HeelerCore
 import HeelerChatCore
 import HeelerDomain
 
-extension AgentComposerKeyboardPresentation {
-    @MainActor static var toolsDockReleasesFocus: Bool {
-        TerminalKeyboardMode.controlsReleaseFirstResponder
-    }
-}
-
 struct AgentComposerSendTo {
     let hostName: String
     let targets: [SendToTarget]
@@ -117,9 +111,6 @@ struct AgentComposerActions {
     }
 }
 
-
-
-
 extension View {
     @ViewBuilder
     func agentCloseConfirmation(_ confirmation: AgentCloseConfirmation?) -> some View {
@@ -205,9 +196,6 @@ struct AgentComposerView: View {
     var isKeyboardHandoffCurrent: (UUID) -> Bool = { _ in false }
     var onFirstResponderRequest: (UUID, Bool) -> Void = { _, _ in }
     var onKeyboardHandoffSettled: (UUID) -> Void = { _ in }
-    /// Drop is Composer-only. Defaults to Composer so existing call sites stay
-    /// a drop target; Direct Input must pass `.direct` to keep this inert.
-    var inputMode: AgentInputMode = .composer
     /// How Send, Retry and ⌘↩ deliver. Chat passes its own.
     var sendPolicy: ComposerDeliveryPolicy = .terminal
     var commandSendPolicy: (@MainActor () -> ComposerDeliveryPolicy)? = nil
@@ -291,7 +279,7 @@ struct AgentComposerView: View {
     }
 
     private var toolsDockReleasesFocus: Bool {
-        AgentComposerKeyboardPresentation.toolsDockReleasesFocus
+        TerminalKeyboardMode.controlsReleaseFirstResponder
     }
 
     var body: some View {
@@ -382,8 +370,7 @@ struct AgentComposerView: View {
                         .layoutValue(key: ComposerCardLayout.PartKey.self, value: .card)
                 }
                 .composerDropDestination(
-                    isEnabled: ComposerDropPolicy.acceptsDrops(in: inputMode)
-                        && actions.offersAttachments && !store.isCommandMode,
+                    isEnabled: actions.offersAttachments && !store.isCommandMode,
                     isTargeted: $isDropTargeted,
                     accept: { store.acceptDrop($0) }
                 )
@@ -398,7 +385,7 @@ struct AgentComposerView: View {
             hasDraft: { offersSend && store.canSend },
             send: {
                 guard offersSend, !isPickerShown else { return }
-                if let sendTo, let target = store.recipient?.agent {
+                if let sendTo, let target = store.agentRecipient {
                     await sendToAgent(sendTo, target)
                     return
                 }
@@ -523,7 +510,7 @@ struct AgentComposerView: View {
 
     private var cardFrame: some View {
         RoundedRectangle(cornerRadius: 24, style: .continuous)
-            .fill(Color.accentColor.opacity(dropHighlight.fillOpacity))
+            .fill(Color.accentColor.opacity(isDropTargeted ? 0.08 : 0))
             .overlay {
                 RoundedRectangle(cornerRadius: 24, style: .continuous)
                     .stroke(composerCardStroke, lineWidth: composerCardStrokeWidth)
@@ -542,7 +529,7 @@ struct AgentComposerView: View {
         guard sendTo != nil, inputReplacement == nil else { return nil }
         if let sendingTo { return (.sending, sendingTo) }
         if case .failed(let target, _) = sendToNotice { return (.failed, target) }
-        if let target = store.recipient?.agent { return (.chosen, target) }
+        if let target = store.agentRecipient { return (.chosen, target) }
         guard let sendToNotice else { return nil }
         return (sendToNotice.kind == .held ? .held : .sent, sendToNotice.target)
     }
@@ -1189,7 +1176,7 @@ struct AgentComposerView: View {
     }
 
     private var sendToButton: some View {
-        let isActive = store.recipient?.agent != nil
+        let isActive = store.agentRecipient != nil
         return Button(action: openPicker) {
             Image(systemName: "arrowshape.turn.up.right")
                 .font(.system(size: 15, weight: .semibold))
@@ -1203,10 +1190,10 @@ struct AgentComposerView: View {
         .popover(isPresented: pickerShown(asPopover: true), arrowEdge: .bottom) {
             picker.onDisappear(perform: pickerDidClose)
         }
-        .opacity(sendTo == nil ? 0.38 : 1)
-        .disabled(sendTo == nil)
+        .opacity(sendTo == nil || store.isCommandMode ? 0.38 : 1)
+        .disabled(sendTo == nil || store.isCommandMode)
         .accessibilityLabel("Send To")
-        .accessibilityValue(store.recipient?.agent.map { Text(verbatim: $0.name) } ?? Text(verbatim: ""))
+        .accessibilityValue(store.agentRecipient.map { Text(verbatim: $0.name) } ?? Text(verbatim: ""))
         .accessibilityIdentifier("composer.sendTo")
     }
 
@@ -1244,14 +1231,13 @@ struct AgentComposerView: View {
     }
 
     private func sendToAgent(_ sendTo: AgentComposerSendTo, _ target: SendToTarget) async {
-        let text = store.deliveredDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, sendingTo == nil, !store.isSendHeld else { return }
+        guard sendingTo == nil, let draft = store.draftForRecipient() else { return }
         sendingTo = target
         defer { sendingTo = nil }
         retireSendToNotice(on: .sentMessage)
         do {
-            let delivery = try await sendTo.send(text, target)
-            store.didSendToRecipient()
+            let delivery = try await sendTo.send(draft.text, target)
+            store.didSend(draft, to: target)
             showSendToNotice(delivery == .held ? .held(target) : .sent(target))
         } catch {
             showSendToNotice(.failed(
@@ -1333,7 +1319,7 @@ struct AgentComposerView: View {
 
     @ViewBuilder
     private var voiceButton: some View {
-        if let voiceInput, inputMode == .composer {
+        if let voiceInput {
             ComposerVoiceButton(voice: store.voice, session: voiceInput, tint: secondaryActionTint) {
                 isVoiceSetupPresented = true
             }
@@ -1346,7 +1332,7 @@ struct AgentComposerView: View {
     /// the controls before the mic, and Send or Stop hides in its place so
     /// a tap meant for the mic cannot send or interrupt.
     private var isVoiceBarShown: Bool {
-        voiceInput != nil && inputMode == .composer && store.voice.isBusy && !store.voice.showsRecorder
+        voiceInput != nil && store.voice.isBusy && !store.voice.showsRecorder
     }
 
     private var voiceBar: some View {
@@ -1403,7 +1389,7 @@ struct AgentComposerView: View {
 
     private func sendDraft() {
         guard offersSend else { return }
-        if let sendTo, let target = store.recipient?.agent {
+        if let sendTo, let target = store.agentRecipient {
             Task { await sendToAgent(sendTo, target) }
             return
         }
@@ -1490,7 +1476,7 @@ struct AgentComposerView: View {
     /// Streaming Voice Input in the input's place, from the first tap until
     /// its text lands in the draft (ADR 0043).
     private var liveVoiceRecorder: AnyView? {
-        guard let voiceInput, inputMode == .composer, store.voice.showsRecorder else { return nil }
+        guard let voiceInput, store.voice.showsRecorder else { return nil }
         return AnyView(
             ComposerLiveVoiceRecorder(
                 voice: store.voice,
@@ -1644,19 +1630,6 @@ struct AgentComposerView: View {
         }
     }
 
-    private var focusPreservingSwitcher: TerminalAgentSwitcher {
-        TerminalAgentSwitcher(
-            items: switcher.items,
-            selectedID: switcher.selectedID,
-            onSelect: { id in
-                if isInputFocused {
-                    keyboardHandoff.arm(for: id)
-                }
-                switcher.onSelect(id)
-            },
-            onTogglePin: switcher.onTogglePin)
-    }
-
     /// Only this surface's own messages: a failure from the other one is
     /// retried there, the way it was sent.
     private var latestFailure: (id: AgentComposerStore.Message.ID, detail: String)? {
@@ -1686,23 +1659,18 @@ struct AgentComposerView: View {
 
     private var secondaryActionTint: Color { ComposerControlStyle.secondaryTint }
 
-    private var dropHighlight: ComposerDropHighlight {
-        ComposerDropHighlight(isTargeted: isDropTargeted)
-    }
-
     /// Red while On Device records, so recording mode reads at a glance.
     private var composerCardStroke: Color {
         if store.voice.isInRecordingMode { return Color(uiColor: .systemRed) }
-        if dropHighlight.usesAccentStroke { return Color.accentColor.opacity(0.72) }
+        if isDropTargeted { return Color.accentColor.opacity(0.72) }
         if store.isCommandMode { return Color.accentColor.opacity(0.65) }
         return Color.secondary.opacity(0.16)
     }
 
     private var composerCardStrokeWidth: CGFloat {
         if store.voice.isInRecordingMode { return 1.5 }
-        if dropHighlight.usesAccentStroke { return dropHighlight.strokeWidth }
-        if store.isCommandMode { return 1 }
-        return dropHighlight.strokeWidth
+        if isDropTargeted { return 2 }
+        return 1
     }
 
 }
@@ -2297,10 +2265,6 @@ enum ComposerHardwareReturn {
 /// measured keyboard footprint behind it, so removing the candidate row never
 /// exposes an intermediate gap.
 final class AgentComposerUITextView: UITextView {
-    static var toolsDockReleasesFocus: Bool {
-        AgentComposerKeyboardPresentation.toolsDockReleasesFocus
-    }
-
     private lazy var suppressedSoftKeyboard = TerminalSuppressedSoftKeyboardView()
     private var keyboardPresentation: AgentComposerKeyboardPresentation = .hidden
     private var needsInputViewReload = false
@@ -2376,7 +2340,8 @@ final class AgentComposerUITextView: UITextView {
                    modifierFlags: key.modifierFlags,
                    hasMarkedText: markedTextRange != nil)
             {
-                beginHardwareReturn(token: ObjectIdentifier(press))
+                sendingReturnPresses.insert(ObjectIdentifier(press))
+                onHardwareReturn?()
             } else if let key = press.key,
                 let onHardwareEscape,
                 key.keyCode == .keyboardEscape,
@@ -2396,7 +2361,7 @@ final class AgentComposerUITextView: UITextView {
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         let forwarded = presses.filter {
             let token = ObjectIdentifier($0)
-            let wasReturn = endHardwareReturn(token: token)
+            let wasReturn = sendingReturnPresses.remove(token) != nil
             let wasEscape = consumedEscapePresses.remove(token) != nil
             return !wasReturn && !wasEscape
         }
@@ -2407,25 +2372,12 @@ final class AgentComposerUITextView: UITextView {
     override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         let forwarded = presses.filter {
             let token = ObjectIdentifier($0)
-            let wasReturn = endHardwareReturn(token: token)
+            let wasReturn = sendingReturnPresses.remove(token) != nil
             let wasEscape = consumedEscapePresses.remove(token) != nil
             return !wasReturn && !wasEscape
         }
         guard !forwarded.isEmpty else { return }
         super.pressesCancelled(forwarded, with: event)
-    }
-
-    /// The consume path `pressesBegan` uses. Tests drive it directly because
-    /// `UIPress` cannot be constructed in the suite.
-    func beginHardwareReturn(token: ObjectIdentifier) {
-        sendingReturnPresses.insert(token)
-        onHardwareReturn?()
-    }
-
-    /// Whether the press was one taken for sending.
-    @discardableResult
-    func endHardwareReturn(token: ObjectIdentifier) -> Bool {
-        sendingReturnPresses.remove(token) != nil
     }
 
     /// While a Return taken for sending is down, a new line UIKit types for it
@@ -2868,7 +2820,7 @@ final class AgentComposerUITextView: UITextView {
         }
         let inputViewChanged = inputView !== previousInputView
         guard inputViewChanged || needsInputViewReload else { return }
-        if presentation == .hidden || (presentation == .tools && Self.toolsDockReleasesFocus) {
+        if presentation == .hidden || (presentation == .tools && TerminalKeyboardMode.controlsReleaseFirstResponder) {
             needsInputViewReload = true
             return
         }
@@ -2922,13 +2874,8 @@ struct AgentToolsKeyboard: View {
     let keyboardControl: TerminalKeyboardControl
     let inputMode: AgentInputMode
     let height: CGFloat
-    let quickKeysEnabled: Bool
     let sendQuickKey: (AgentQuickKey) -> Void
     @State private var selectedTab: TerminalKeysTab = .controls
-
-    private var tabs: [TerminalKeysTab] {
-        context.tabs
-    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -2937,12 +2884,10 @@ struct AgentToolsKeyboard: View {
                 case .controls:
                     if inputMode == .direct {
                         TerminalFullKeyboard(
-                            isEnabled: quickKeysEnabled,
                             keyboardControl: keyboardControl,
                             send: sendQuickKey)
                     } else {
                         AgentControlKeyboard(
-                            isEnabled: quickKeysEnabled,
                             keyboardControl: keyboardControl,
                             send: sendQuickKey)
                     }
@@ -2974,7 +2919,7 @@ struct AgentToolsKeyboard: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             Divider()
-            ToolsKeyboardTabBar(tabs: tabs, selection: $selectedTab)
+            ToolsKeyboardTabBar(tabs: context.tabs, selection: $selectedTab)
         }
         .frame(height: height)
         .clipped()

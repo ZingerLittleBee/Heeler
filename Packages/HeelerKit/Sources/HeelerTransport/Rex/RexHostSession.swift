@@ -66,7 +66,6 @@ package enum RexWindowTransferDestination: Sendable, Equatable {
 /// one that dropped or one a restart replaces, goes without a close frame.
 /// Connecting never starts a server.
 package actor RexHostSession {
-    package typealias Sleep = @Sendable (Duration) async throws -> Void
     package typealias Connect = @Sendable (_ socket: RexSocket?, _ resuming: RexControlLink?) async throws -> any RexTransport
 
     package nonisolated let updates: AsyncStream<RexHostSessionUpdate>
@@ -89,10 +88,7 @@ package actor RexHostSession {
     private nonisolated let generationBox = Mutex<UInt64>(0)
 
     private let connect: Connect
-    private let revalidateDeadline: Duration
     private let healthyFollowLife: Duration
-    private let maxReadsInFlight: Int
-    private let sleep: Sleep
 
     private var stateMachine: HostSessionStateMachine
     private var socket: RexSocket?
@@ -127,7 +123,6 @@ package actor RexHostSession {
     // Terminals (ADR 0051).
     private nonisolated let terminals = RexTerminalHub()
     private let terminalOptions: RexTerminalAttach.Options
-    private let terminalSleep: RexTerminalStream.Sleep
     /// How long leaving on purpose waits for open terminals to close their
     /// data links before the SSH connection goes anyway.
     private let terminalEndingGrace: Duration
@@ -217,24 +212,16 @@ package actor RexHostSession {
         storedSocket: RexSocket?,
         connect: @escaping Connect,
         reconnectPolicy: ReconnectPolicy = .default,
-        revalidateDeadline: Duration = .seconds(5),
         healthyFollowLife: Duration = .seconds(10),
-        maxReadsInFlight: Int = 16,
         terminalOptions: RexTerminalAttach.Options = RexTerminalAttach.Options(),
-        terminalSleep: @escaping RexTerminalStream.Sleep = { try await Task.sleep(for: $0) },
-        terminalEndingGrace: Duration = .seconds(3),
-        sleep: @escaping Sleep = { try await Task.sleep(for: $0) }
+        terminalEndingGrace: Duration = .seconds(3)
     ) {
         socket = storedSocket
         self.connect = connect
         self.stateMachine = HostSessionStateMachine(reconnectPolicy: reconnectPolicy)
-        self.revalidateDeadline = revalidateDeadline
         self.healthyFollowLife = healthyFollowLife
-        self.maxReadsInFlight = maxReadsInFlight
         self.terminalOptions = terminalOptions
-        self.terminalSleep = terminalSleep
         self.terminalEndingGrace = terminalEndingGrace
-        self.sleep = sleep
         (updates, updatesContinuation) = AsyncStream.makeStream(of: RexHostSessionUpdate.self)
         (latencyUpdates, latencyContinuation) = AsyncStream.makeStream(
             of: Void.self, bufferingPolicy: .bufferingNewest(1))
@@ -267,12 +254,11 @@ package actor RexHostSession {
             cancelConnectionProbe()
         }
         let policy = KeepalivePolicy.default
-        let silence = timeout ?? revalidateDeadline
+        let silence = timeout ?? .seconds(5)
         let decision = stateMachine.requestProbe(
             now: .now,
             timeout: silence,
             skipDelayOnFailure: true,
-            replaceOnlyIfExplicitTimeout: true,
             hasExplicitTimeout: timeout != nil)
         let token: UInt64
         let generation: UInt64
@@ -546,7 +532,7 @@ package actor RexHostSession {
     private func identify(
         _ answered: RexServerStatus,
         on link: RexControlLink,
-        prefetchedListing: Task<Result<RexResponse, any Error>, Never>? = nil
+        prefetchedListing: Task<Result<RexResponse, any Error>, Never>
     ) async throws -> RexServerStatus {
         var server = answered
         var listed: [String] = []
@@ -556,8 +542,7 @@ package actor RexHostSession {
                 listed = last.sessionIDs
             } else if last.mayContinue(in: answered) {
                 let ids: [String]
-                if let prefetchedListing,
-                    case .success(let response) = await prefetchedListing.value,
+                if case .success(let response) = await prefetchedListing.value,
                     let payload = try? response.result(JSONValue.self),
                     let entries = RexInventoryWire.sessions(payload)
                 {
@@ -639,7 +624,7 @@ package actor RexHostSession {
         let follower = RexInventoryFollower(
             link: link,
             carrying: carried,
-            maxReadsInFlight: maxReadsInFlight,
+            maxReadsInFlight: 16,
             prioritizedAddresses: prioritizedAddresses,
             initialListing: initialListing,
             observe: { [follows, terminals, sizeClaims] update in
@@ -760,7 +745,7 @@ package actor RexHostSession {
     }
 
     private func wait(_ duration: Duration) async throws {
-        let pause = Task { [sleep] in try await sleep(duration) }
+        let pause = Task { try await Task.sleep(for: duration) }
         waitSleep = pause
         defer { if waitSleep == pause { waitSleep = nil } }
         try await pause.value
@@ -809,10 +794,9 @@ package actor RexHostSession {
         guard terminals.openTerminalCount > 0 else { return }
         let terminals = terminals
         let grace = terminalEndingGrace
-        let sleep = sleep
         await withTaskGroup(of: Void.self) { group in
             group.addTask { await terminals.untilNoneOpen() }
-            group.addTask { try? await sleep(grace) }
+            group.addTask { try? await Task.sleep(for: grace) }
             await group.next()
             group.cancelAll()
         }
@@ -846,7 +830,7 @@ package actor RexHostSession {
                 address: address, server: ready.server, generation: ready.generation,
                 clientID: ready.control.clientID, signals: signals,
                 route: terminalRoute(server: ready.server, generation: ready.generation),
-                options: terminalOptions, sleep: terminalSleep,
+                options: terminalOptions, sleep: { try await Task.sleep(for: $0) },
                 attachSession: { [weak self] in
                     guard let self else { throw RexTerminalEnding.connectionReset }
                     try await self.attachSession(address.sessionID, server: ready.server, generation: ready.generation)
@@ -1117,8 +1101,6 @@ package actor RexHostSession {
                 await destroyEmptySession(createdSessionID, on: control)
             }
             throw TransportError(rexControl: error)
-        } catch {
-            throw error
         }
         if attachedSessions[targetSessionID] == epoch, !blockIDs.isEmpty {
             for blockID in blockIDs {
@@ -1224,9 +1206,6 @@ package actor RexHostSession {
     package nonisolated func inputWaiting(at address: RexPaneAddress) -> Int {
         blockLanes.waiting(at: address)
     }
-
-    /// Terminals waiting for a server, which tests wait on.
-    package var terminalWaiterCount: Int { connectionWaiters.count }
 
     private func connectionClosed(generation: UInt64) {
         guard transport != nil else { return }
@@ -1581,14 +1560,6 @@ package enum RexNewTerminal {
                     + environment + start.program
             }
             blockLabel = request.name
-        }
-
-        package init(
-            arguments: [String],
-            blockLabel: String
-        ) {
-            self.arguments = arguments
-            self.blockLabel = blockLabel
         }
     }
 

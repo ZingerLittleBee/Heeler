@@ -10,8 +10,8 @@ package final class SideNoteStore {
     package private(set) var isPressing = false
     @ObservationIgnored private let io: BlockedScreenIO
     @ObservationIgnored private let program: ChatProgram
-    @ObservationIgnored private let interval: Duration
-    @ObservationIgnored private let settle: Duration
+    @ObservationIgnored private let interval: Duration = .seconds(3)
+    @ObservationIgnored private let settle: Duration = .milliseconds(800)
     @ObservationIgnored private var activity: ChatAgentActivity = .unknown
     @ObservationIgnored private var readsAfterTurn = 0
     @ObservationIgnored private var isVisible = false
@@ -19,14 +19,9 @@ package final class SideNoteStore {
     @ObservationIgnored private var hasEnded = false
     @ObservationIgnored private var watch: Task<Void, Never>?
 
-    package init(
-        io: BlockedScreenIO, program: ChatProgram, interval: Duration = .seconds(3),
-        settle: Duration = .milliseconds(800)
-    ) {
+    package init(io: BlockedScreenIO, program: ChatProgram) {
         self.io = io
         self.program = program
-        self.interval = interval
-        self.settle = settle
     }
 
     package func show() {
