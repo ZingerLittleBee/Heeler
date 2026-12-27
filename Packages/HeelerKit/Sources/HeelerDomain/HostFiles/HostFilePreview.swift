@@ -586,7 +586,6 @@ package final class HostFilePace {
     /// its status, its open, the read and its close.
     package static let requestsInPiece = 4
     package static let smallestInFlight = 64 << 10
-    package static let largestInFlight = 512 << 10
     package static let queueTime: Duration = .milliseconds(15)
     package static let rampRoundTrips = 1.25
 
@@ -625,7 +624,7 @@ package final class HostFilePace {
         }
         let shortest = max(.milliseconds(100), roundTrip)
         let filling = Double(bytes) * ((roundTrip + Self.queueTime) / max(carrying, shortest))
-        let inFlight = min(Self.largestInFlight, max(Self.smallestInFlight, Int(filling)))
+        let inFlight = max(Self.smallestInFlight, Int(filling))
         // No piece is asked to be more than four times one that arrived, so a
         // wrong measure cannot ask for one that outlasts its request.
         let reachable = min(Self.largestPiece, max(pieceBytes, bytes * 4))

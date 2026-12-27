@@ -2204,9 +2204,10 @@ actor SessionDriver {
                 while contents.count < limit {
                     var wanted = limit - contents.count
                     if let bytesInFlight {
+                        let most = min(bytesInFlight, Self.pacedSFTPReadMostInFlight)
                         let window = min(
-                            bytesInFlight,
-                            contents.count + max(bytesInFlight / 4, Self.pacedSFTPReadFirstBytes))
+                            most,
+                            contents.count + max(most / 4, Self.pacedSFTPReadFirstBytes))
                         if isSFTPWaitedFor(id) || ContinuousClock.now >= cutoff {
                             limit = min(limit, max(contents.count + window, Self.pacedSFTPReadLeastBytes))
                         }
@@ -2734,6 +2735,7 @@ actor SessionDriver {
     static let pacedSFTPReadTime: Duration = .seconds(2)
     static let pacedSFTPReadFirstBytes = 64 * 1_024
     static let pacedSFTPReadLeastBytes = 256 * 1_024
+    static let pacedSFTPReadMostInFlight = 256 * 1_024
 
     private func isSFTPWaitedFor(_ id: UInt64) -> Bool {
         stateMachine.sftpIdleWaiters.contains { $0.sftpID == id }
