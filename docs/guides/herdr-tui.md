@@ -1,68 +1,32 @@
 # Connect Herdr TUI
 
-Herdr TUI is the terminal app you start with `herdr`. Heeler connects to it over SSH and shows its Workspaces, Agents, and terminals on your iPhone or iPad.
+Connect Heeler over SSH to Herdr TUI (`herdr`) on macOS, Linux (Herdr 0.7.5+), or native Windows (Herdr 0.9.3+).
 
-A Host can run Herdr TUI alongside [Herdr Core](herdr-core.md) (including the Herdr desktop app), [Tmux](tmux.md), and [Rex](rex.md), each as its own Server of the same Host. On macOS and Linux, the [Heeler plugin](#the-heeler-plugin) adds Agent Notifications, Live Activity, Usage, and Claude Code Answers.
-
-## Before you start
-
-- [Heeler](https://apps.apple.com/app/id6797263135) installed on your iPhone or iPad (see [Herdr on iPhone and iPad](https://heelerapp.com/herdr) for an overview and how Heeler compares with the official Herdr app).
-- SSH enabled on the Host: [Prepare the Host](overlay-networks.md#prepare-the-host) for macOS or Linux, or [Windows setup](windows-setup.md#1-enable-ssh) for Windows.
-- Herdr TUI 0.7.5 or newer installed and running, or 0.9.3 or newer on native Windows (see [Install and start Herdr TUI](#install-and-start-herdr-tui) below).
-- Optional: [Node.js](https://nodejs.org/) 20 or newer (plus `npm` for building the [Heeler plugin](#the-heeler-plugin)) on macOS or Linux for QR pairing or the plugin. On Ubuntu 24.04 and Debian 12, `sudo apt install nodejs` installs Node 18, which is too old; install Node 20+ via [NodeSource](https://nodesource.com/), `fnm`, `nvm`, or Homebrew.
-- A way for your phone to reach the Host: directly on the same network, over an [overlay network](overlay-networks.md), or through a [Jump Host](vps-jump-host-setup.md). A Host can have [multiple routes](host-routes.md).
+A Host can run Herdr TUI alongside [Herdr Core](herdr-core.md), [Tmux](tmux.md), and [Rex](rex.md), each as its own Server (see [Herdr on iPhone and iPad](https://heelerapp.com/herdr) for how Heeler compares with the official Herdr app).
 
 ## Install and start Herdr TUI
 
-Install Herdr TUI from [herdr.dev/tui](https://herdr.dev/tui/) (`herdr.dev` itself leads to the Herdr desktop app). Then start it as the account Heeler signs in to:
+Install Herdr TUI from [herdr.dev/tui](https://herdr.dev/tui/) (`herdr.dev` leads to the Herdr desktop app) and start it as the SSH account Heeler signs in with:
 
 ```sh
 herdr
 ```
 
-`herdr --version` prints the version. A named session, started with `herdr --session work`, keeps its own Workspaces, and Heeler lists it as a Server of its own.
+Check your version with `herdr --version`. A named session (`herdr --session work`) keeps its own Workspaces and appears in Heeler as a separate Server. On Windows, follow [Windows setup](windows-setup.md) (which also covers starting Herdr TUI at boot).
 
-On Windows, follow [Windows setup](windows-setup.md), which also covers starting Herdr TUI automatically at boot.
+## Connect
 
-## Add a Host
+Start `herdr` before connecting:
 
-Start Herdr first. On macOS and Linux, the quickest way is to [scan a Pairing Code](pairing.md) with `npx -y heeler-pair@latest` (or [from Herdr TUI's plugin](pairing.md#pair-from-herdr-tuis-plugin)): it adds the Host with its key and fingerprint and goes straight to [choosing the Servers](#2-choose-the-servers). Otherwise add the Host by hand.
+- **macOS or Linux (fastest):** [Scan a Pairing Code](pairing.md) with `npx -y heeler-pair@latest`, or [pair from Herdr TUI's plugin](pairing.md#pair-from-herdr-tuis-plugin).
+- **Manual setup (or Windows):** Follow [Add a Host manually](add-a-host-manually.md) (or [Windows setup](windows-setup.md#1-enable-ssh)).
+- **Named sessions:** Running sessions appear as **Herdr TUI · name**. To pre-add a stopped session, open the Host, tap **Add by Name…**, choose **Herdr TUI**, enter the name, and tap **Turn On**.
 
-### 1. Connect
-
-1. In **Hosts**, tap **+**, or **Add Manually** when empty.
-2. Enter the **Address** and your SSH **User**. **More Options** has the port, a Jump Host and an overlay network.
-3. Pick **Device Key**, **RSA Key**, or **Password**. For **Device Key**, copy the public-key line into `~/.ssh/authorized_keys` on macOS or Linux (`chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys`). On Windows, follow [Set up Device Key on Windows](windows-setup.md#set-up-device-key-on-windows).
-4. Tap **Connect**, check the Host's key fingerprint, and tap **Trust and Continue**.
-
-If the Host asks for a second step after your key or password, such as a Duo push or a one-time code, Heeler shows its question in a **Sign In** sheet: type the answer and tap **Continue**. When the answer isn't hidden as you type, such as `1` for a Duo push, turn on **Remember Answer** to have Heeler give it the next time; **Forget Sign-In Answer** on the Host's page clears it.
-
-| Connect | Trust |
-| --- | --- |
-| <a href="images/hosts/add-host-connect.png"><img src="images/hosts/add-host-connect.png" width="260" alt="New Host sheet on the Connect step with Address, User, More Options, and the Connect button"></a> | <a href="images/hosts/add-host-trust.png"><img src="images/hosts/add-host-trust.png" width="260" alt="New Host sheet on the Trust step showing Trust this Host?, the key fingerprint, Copy the Command That Prints It, and Trust and Continue"></a> |
-
-### 2. Choose the Servers
-
-Heeler looks once without starting anything and lists what the machine runs:
-
-<a href="images/hosts/add-host-servers.png"><img src="images/hosts/add-host-servers.png" width="300" alt="New Host sheet on the Servers step listing Herdr TUI, Herdr Core, and Tmux as checked and Rex as not running, an optional Name field, and Add Host with 3 Servers"></a>
-
-| Heeler found | What to do |
-| --- | --- |
-| Herdr TUI | Leave it checked and tap **Add Host with 1 Server**. |
-| Herdr TUI beside Herdr Core, Tmux, or Rex | Check each one you want in Heeler. They are all Servers of this one Host. |
-| No Herdr TUI | Add the Host anyway. Start `herdr`, open the Host, tap **Scan Again**, and turn on **Herdr TUI**. |
-| A named session | While it runs, it is listed as **Herdr TUI · name**: check each one you want. For one that is stopped, add the Host, open it, tap **Add by Name…**, choose **Herdr TUI**, type the name, and tap **Turn On**. |
-
-Each Server has a switch on the Host's page. Tap a Server that is on to open its own page, with its checks and **Heeler Plugin** row; the Host's page also shows **Plugin & Helper** directly. The connection is the Host's, under **Routes**.
-
-<a href="images/hosts/host-page.png"><img src="images/hosts/host-page.png" width="300" alt="Host page for Studio Mac showing Herdr TUI, Herdr Core, and Tmux running with their switches on, Rex not running, Scan Again, Add by Name…, Routes with the route in use, and Plugin & Helper"></a>
-
-**It worked if** the Host's row in **Hosts** shows a green **Herdr TUI** tag and its Agents and terminals load. [Agents and Terminals](agents-and-terminals.md) covers what you can do from there.
+**It worked if** the Host's row in **Hosts** shows a green **Herdr TUI** tag and its Agents and terminals load in [Agents and Terminals](agents-and-terminals.md).
 
 ## When it does not connect
 
-Open the Host and tap **Herdr TUI**. **Preflight** runs five checks in order and stops at the first one that fails, with a line that says what to fix. Tap **Run Checks Again** after each fix.
+Open the Host and tap **Herdr TUI**. **Preflight** runs five checks in order and stops at the first failure. Tap **Run Checks Again** after each fix.
 
 | Check that fails | What to do |
 | --- | --- |
@@ -72,100 +36,63 @@ Open the Host and tap **Herdr TUI**. **Preflight** runs five checks in order and
 | **Herdr server running**, with **Could not open the Herdr socket at …** | Start `herdr` on the Host. If it is running, set `AllowStreamLocalForwarding yes` in `sshd_config` and reload `sshd`. On Fedora, RHEL, and their rebuilds, see [SELinux on a Fedora or RHEL Host](selinux.md). |
 | **protocol compatible** | Update Herdr on the Host. |
 
-## The Console
+## What is unique to Herdr TUI
 
-Heeler maps your Herdr TUI session directly into the Console:
-
-- **Workspaces, Tabs, and Panes:** Each Herdr Workspace is a Workspace card, each Herdr Tab is a Tab, and each pane is a Pane. With [Heeler plugin](#the-heeler-plugin) 0.4.0 or newer, you can also sync sidebar layout preferences from the plugin.
-- **Agents and Terminals:** Recognized coding Agents appear in **Agents** with the status Herdr reports. Shells and other programs appear in **Terminals**.
-
-| Status | What it means |
-| --- | --- |
-| **Working** | Running a turn. |
-| **Idle** | Waiting at its prompt. |
-| **Blocked** | Waiting for your answer. |
-| **Done** | Finished a turn while closed here. Opening the Agent clears **Done** on the Herdr TUI server. |
-| **Unknown** | No status reported yet. Check `herdr integration status` on the Host if the program should report status. |
-
-## Starting things
-
-- **New Agent:** Tap **New Agent**, choose a Workspace, and pick an Agent from your login shell's `PATH` or a **Preset** from **Settings > Agents & Accounts**. Heeler starts Codex with `--no-daemon` unless your arguments set a session.
-- **New Terminal:** Opens a shell pane in the chosen Workspace.
-- **New Workspace:** Creates a new Workspace in Herdr TUI.
-- **Rename, Move, and Copy Pane ID:** Use **Rename Agent**, **Rename Workspace**, **Rename Tab**, **Move to Workspace**, **Close Tab**, and **Copy Pane ID** from a row or **More** menu.
-- **Worktrees:** Turn on **Start in a new worktree** in **New Agent** to check out a worktree in its own Workspace (supported on macOS, Linux, and native Windows).
-
-## Working with an Agent
-
-Open an Agent to use [Chat](#chat) or its live terminal, with Direct Input or the Composer:
-
-- **Take Over:** Unlike Herdr Core, Tmux, and Rex, a Herdr TUI terminal has one active viewer at a time. Opening an Agent's live terminal takes over automatically without prompting, and leaving it detaches immediately so your desktop client is not held back. Shell terminals opened from **Terminals** prompt to **Take Over** when another client holds them.
-- **Send and Stop:** **Send** pastes your draft and presses Enter once it verifies the same Agent holds the pane. While **Working** with an empty draft, **Send** becomes **Stop** (while **Blocked**, answer the prompt from the card or terminal).
-- **Add:** Tap **Add** in the Composer or Direct Input, then **Add Image**, **Take Photo**, **Paste Image**, or **Add File**, to upload over SFTP (up to 16 MiB for images and 64 MiB for files, on macOS, Linux, and native Windows) and insert its path.
-- **Files, Changes, and Skills:** **Files**, **Changes**, and **Skills** work on macOS and Linux; on native Windows, the **Files** browser, **Changes**, and **Skills** are unavailable.
-- **Close:** Closing a Tab or Pane ends it in Herdr TUI.
-- **Slow connection:** While a connection check waits on a slow link, an open Agent's title reads **Connection slow…** and input pauses until the Host answers or Heeler reconnects.
+- **Take Over:** Unlike Herdr Core, Tmux, and Rex, a Herdr TUI terminal has one active viewer at a time. Opening an Agent's live terminal takes over automatically without prompting and detaches immediately when you leave so your desktop client isn't held back. Shell terminals opened from **Terminals** prompt to **Take Over** when another client holds them.
+- **Status reporting:** Herdr TUI reports **Working**, **Idle**, **Blocked**, **Done**, and **Unknown** (no **Error** status). Opening an Agent clears **Done** on the Herdr TUI server. If an Agent shows **Unknown**, check `herdr integration status` on the Host.
+- **Worktrees and native Windows:** **Start in a new worktree** in **New Agent** works on macOS, Linux, and native Windows. **Files**, **Changes**, **Skills**, and **Resume** are macOS and Linux only (Composer SFTP uploads up to 16 MiB images / 64 MiB files work on all three platforms). See [Windows setup](windows-setup.md#supported-features-and-further-checks).
+- **Layout, actions, and slow links:** Workspaces, Tabs, and Panes map 1:1 to Herdr TUI; **Rename**, **Move to Workspace**, **Close Tab**, and **Copy Pane ID** act directly on Herdr. With [Heeler plugin](#the-heeler-plugin) 0.4.0+, sidebar layout preferences sync too. While a connection check waits on a slow link, an open Agent's title reads **Connection slow…** and input pauses until it answers or reconnects.
 
 ## The Heeler plugin
 
-The Heeler plugin runs inside Herdr TUI on macOS and Linux. Connecting, terminals, and Chat work without it. With it you also get:
+The Heeler plugin runs inside Herdr TUI on macOS and Linux. Connecting, terminals, and Chat work without it; installing it adds:
 
-- [Agent Notifications and Live Activity](notifications.md), also with Heeler closed, including **Detailed Alerts** (tab and folder details, unique to Herdr TUI).
-- [Usage](usage.md): Token Usage and Usage Limits.
-- [Claude Code Answers](chat.md#claude-code-answers) in Chat (plugin 0.16.0 or newer).
-- Optional [pairing directly from Herdr TUI](pairing.md#pair-from-herdr-tuis-plugin) and sidebar layout sync (plugin 0.4.0 or newer).
+- [Agent Notifications and Live Activity](notifications.md) even with Heeler closed, including **Detailed Alerts** (tab and folder details, unique to Herdr TUI).
+- [Usage](usage.md) (Token Usage, Usage Limits, and widgets).
+- [Claude Code Answers](#claude-code-answers) in Chat (plugin 0.16.0+).
+- Optional [pairing from Herdr TUI](pairing.md#pair-from-herdr-tuis-plugin) and sidebar layout sync (plugin 0.4.0+).
 
-Install it on the Host. Building the plugin needs Node.js 20 or newer and `npm` (on Ubuntu 24.04 and Debian 12, avoid `apt`'s Node 18):
+Install it from the Host (needs Node.js 20+ and `npm`; see [Pairing](pairing.md) for Node 20+ setup on Ubuntu/Debian):
 
 ```sh
 herdr plugin install ZingerLittleBee/Heeler --ref plugin --yes
 ```
 
-Or install it from Heeler: open the Host in **Hosts**, scroll to **Plugin & Helper** (or tap the **Herdr TUI** Server), tap **Heeler Plugin**, and tap **Install Plugin**.
+Or install from Heeler under **Plugin & Helper** on the Host's page (**Herdr TUI > Heeler Plugin > Install Plugin**).
 
-**It worked if** the **Heeler Plugin** row shows a version. When a newer plugin is out, the same row (and the **Updates** card in **Hosts**) offers **Update Plugin**: see [Update the Heeler plugin and Host Helper](updates.md).
+**It worked if** the **Heeler Plugin** row shows a version. Update it anytime from the same row or the **Updates** card: see [Update the Heeler plugin and Host Helper](updates.md).
 
-The plugin doesn't run on native Windows, where the row reads **Not supported on Windows**. [Herdr Core](herdr-core.md), [Tmux](tmux.md), and [Rex](rex.md) Hosts use the shared [Host Helper](host-helper.md) instead.
+The plugin does not run on native Windows (where the row reads **Not supported on Windows**). [Herdr Core](herdr-core.md), [Tmux](tmux.md), and [Rex](rex.md) Hosts use [Host Helper](host-helper.md) instead.
+
+## Claude Code Answers
+
+On a **Herdr TUI** Host only (with [Heeler plugin](#the-heeler-plugin) 0.16.0+), Chat can send your answers to Claude Code directly through a hook instead of pressing keys in its terminal. On **Herdr Core**, **Tmux**, and **Rex** Hosts, answering a **Blocked** card sends terminal keypresses directly (Tmux's separate [Claude Code hooks](tmux.md#claude-code-hooks) report Agent status only, not Chat answers).
+
+1. In **Hosts**, open the Host, then its **Herdr TUI** Server.
+2. Under **Claude Code Answers**, tap **Add Hooks** and review the addition to Claude Code's `settings.json`.
+3. Tap **Apply This Change**.
+
+**It worked if** the row reads **On**. To undo it, tap **Remove Hooks**.
 
 ## Chat
 
 **Run on: Mac, Linux, or Windows**
 
-On Herdr TUI, Chat follows each Agent through Herdr's integration for its program. Check them:
+On Herdr TUI, Chat follows each Agent through Herdr's integration for that program. Check them on the Host:
 
 ```sh
 herdr integration status
 ```
 
-If a program doesn't read `current`, install its integration, then restart that Agent:
+If a program does not read `current`, install its integration and restart that Agent (replace `claude` with `codex`, `pi`, `omp`, `grok`, `opencode`, `antigravity-cli`, or `droid`):
 
 ```sh
 herdr integration install claude
 ```
 
-Replace `claude` with `codex`, `pi`, `omp`, `grok`, `opencode`, `antigravity-cli`, or `droid` as needed.
-
-| Program | Session notes |
-| --- | --- |
-| Claude Code | Supported on macOS, Linux, and native Windows. With [Heeler plugin](#the-heeler-plugin) 0.16.0+ on macOS and Linux, Chat uses the Claude Answer Hook to send answers directly instead of terminal keypresses ([Claude Code Answers](chat.md#claude-code-answers)). |
-| Codex | Supported on macOS, Linux, and native Windows. Start with `codex --no-daemon`: see [Codex](chat.md#codex). |
-| Pi | Supported on macOS, Linux, and native Windows. Install Herdr's `pi` integration. |
-| Oh My Pi | Supported on macOS, Linux, and native Windows. Install Herdr's `omp` integration. |
-| Grok Build | Supported on macOS, Linux, and native Windows. Install Herdr's `grok` integration. |
-| OpenCode | Supported on macOS and Linux. Requires OpenCode 2.x plus `sqlite3` or `python3` on the Host. For a custom launcher or database, see [OpenCode under another name](chat.md#opencode-under-another-name). |
-| Antigravity CLI | Supported on macOS, Linux, and native Windows. Install Herdr's `antigravity-cli` integration. |
-| Amp | Supported on macOS and Linux. Uses Heeler's Amp plugin: see [Antigravity CLI and Amp](chat.md#antigravity-cli-and-amp). |
-| Droid | Supported on macOS, Linux, and native Windows. Install Herdr's `droid` integration: see [Droid](chat.md#droid). |
-| Devin CLI | Supported on macOS and Linux. Requires a local Devin session and Python 3 on the Host: see [Devin CLI](chat.md#devin-cli). |
-
+- **Supported programs & per-agent setup:** All 10 programs work on macOS and Linux; see [Chat](chat.md) and [Chat agents](chat-agents.md) for details, including `codex --no-daemon`, Amp's plugin, and [OpenCode custom launchers](chat-agents.md#opencode).
 - **Native Windows (Heeler 0.1.25+):** 7 programs (Claude Code, Codex, Grok Build, Pi, Oh My Pi, Antigravity CLI, and Droid) work over SFTP; OpenCode, Amp, and Devin CLI open on their terminal. See [Windows setup](windows-setup.md#supported-features-and-further-checks).
 
 **It worked if** opening the Agent shows **Show Chat** and its conversation. If Chat reads **Waiting for Conversation**, see [Chat troubleshooting](chat-troubleshooting.md#waiting-for-conversation).
-
-## Known limits
-
-- The Heeler plugin, and with it Agent Notifications, Live Activity, Usage, and Claude Code Answers, needs macOS or Linux.
-- QR pairing needs macOS or Linux. Add a Windows Host by hand.
-- On native Windows, the **Files** browser, **Changes**, **Skills**, and **Resume** are unavailable (**Worktrees**, Composer uploads over SFTP, and 7-program Chat still work).
 
 Last checked on 2026-12-27 against Herdr 0.9.5 and Heeler plugin 0.16.0.
