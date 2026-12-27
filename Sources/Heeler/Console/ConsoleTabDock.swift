@@ -187,7 +187,9 @@ private struct ConsoleTabDockLabel: View {
         ZStack {
             Image(systemName: tab.symbol)
                 .font(.system(size: 20, weight: .medium))
-                .overlay(alignment: .topTrailing) { mark }
+                .overlay(alignment: .topTrailing) {
+                    ZStack(alignment: .topTrailing) { mark }
+                }
                 .offset(y: isExpanded ? -8 : 0)
             Text(tab.title)
                 .font(.system(size: 10, weight: .semibold))
