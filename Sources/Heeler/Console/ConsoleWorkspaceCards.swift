@@ -68,22 +68,10 @@ struct ConsoleWorkspaceCardRow: ViewModifier {
     /// Whether the row is at least the list's shortest row, centered in it
     /// as the list would center it; a summary fits its content instead.
     var fillsShortestRow = true
-    private var iconWidth = CardIconWidth()
+    var iconWidth = CardIconWidth()
     @Environment(\.displayScale) private var displayScale
     @Environment(\.isSidebarColumn) private var isSidebarColumn
     @Environment(\.workspaceCardMinRowHeight) private var minRowHeight
-
-    init(
-        placed: ConsoleWorkspaceCard.Placed, indent: Indent, top: CGFloat, bottom: CGFloat,
-        isSelected: Bool = false, fillsShortestRow: Bool = true
-    ) {
-        self.placed = placed
-        self.indent = indent
-        self.top = top
-        self.bottom = bottom
-        self.isSelected = isSelected
-        self.fillsShortestRow = fillsShortestRow
-    }
 
     private typealias Metrics = ConsoleWorkspaceCardMetrics
 
@@ -144,15 +132,11 @@ struct ConsoleFoldReveal: ViewModifier {
             .opacity(isHidden || isLeaving ? 0 : 1)
             .offset(y: isHidden && !reduceMotion ? -10 : 0)
             .onAppear {
-                guard isRevealing else {
+                guard isRevealing, !reduceMotion else {
                     isPlaced = true
                     return
                 }
-                if reduceMotion {
-                    isPlaced = true
-                } else {
-                    withAnimation(.snappy(duration: 0.35).delay(delay)) { isPlaced = true }
-                }
+                withAnimation(.snappy(duration: 0.35).delay(delay)) { isPlaced = true }
             }
     }
 }

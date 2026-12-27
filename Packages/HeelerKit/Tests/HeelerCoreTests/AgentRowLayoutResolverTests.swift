@@ -1,7 +1,6 @@
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 @Suite("Agent row layout resolver")
 struct AgentRowLayoutResolverTests {

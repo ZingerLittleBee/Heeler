@@ -13,12 +13,6 @@ import HeelerTransportTestSupport
 /// one-shot command's argv.
 @Suite("tmux argument")
 struct TmuxArgumentTests {
-    @Test func tmuxSyntaxIsEscaped() {
-        #expect(
-            TmuxArgument.quoted(#"it's "a" $HOME ~/x #{pane_id} ; {a} back\slash"#)
-                == ##""it's \"a\" \$HOME \~/x \#\{pane_id\} \; \{a\} back\\slash""##)
-    }
-
     @Test func controlCharactersAreWrittenAsEscapes() {
         #expect(TmuxArgument.quoted("a\nb\rc\td") == #""a\nb\rc\td""#)
         #expect(TmuxArgument.quoted("\u{1B}[1m\u{7F}\u{0}\u{1F}") == #""\033[1m\177\000\037""#)

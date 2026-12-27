@@ -27,7 +27,6 @@ struct PairingScanView: View {
     @State private var wizard: NewHostWizard?
     @State private var cameraAccess: PairingCameraAccess = .undetermined
     @State private var scannerBackend: PairingScannerBackend = .unavailable
-    @State private var cameraSessionFailed = false
     @State private var emptyPasteFeedback: String?
     @State private var emptyPasteDismissTask: Task<Void, Never>?
     @Environment(\.dismiss) private var dismiss
@@ -152,21 +151,17 @@ struct PairingScanView: View {
         case .unavailable:
             unavailableView
         case .authorized:
-            if cameraSessionFailed {
-                unavailableView
-            } else {
-                switch scannerBackend {
-                case .visionKit:
-                    scannerViewport { PairingCodeScanner(onScan: submitScannedCode) }
-                case .avCapture:
-                    scannerViewport {
-                        AVCaptureQRCodeScanner(
-                            onScan: submitScannedCode,
-                            onUnavailable: handleScannerUnavailable)
-                    }
-                case .unavailable:
-                    unavailableView
+            switch scannerBackend {
+            case .visionKit:
+                scannerViewport { PairingCodeScanner(onScan: submitScannedCode) }
+            case .avCapture:
+                scannerViewport {
+                    AVCaptureQRCodeScanner(
+                        onScan: submitScannedCode,
+                        onUnavailable: handleScannerUnavailable)
                 }
+            case .unavailable:
+                unavailableView
             }
         }
     }
@@ -286,11 +281,7 @@ struct PairingScanView: View {
     }
 
     private func handleScannerUnavailable() {
-        cameraSessionFailed = true
-        cameraAccess = PairingScannerPolicy.resolveCameraAccess(
-            backend: scannerBackend,
-            authorization: Self.cameraAuthorization(from: AVCaptureDevice.authorizationStatus(for: .video)),
-            sessionFailed: true)
+        cameraAccess = .unavailable
     }
 
     private func handlePastedStrings(_ strings: [String]) {
@@ -318,7 +309,6 @@ struct PairingScanView: View {
             isDataScannerSupported: DataScannerViewController.isSupported,
             hasVideoCamera: AVCaptureDevice.default(for: .video) != nil)
         scannerBackend = backend
-        cameraSessionFailed = false
         cameraAccess = PairingScannerPolicy.resolveCameraAccess(
             backend: backend,
             authorization: Self.cameraAuthorization(from: AVCaptureDevice.authorizationStatus(for: .video)))
@@ -326,7 +316,6 @@ struct PairingScanView: View {
 
     private func requestCameraAccess() async {
         let granted = await AVCaptureDevice.requestAccess(for: .video)
-        cameraSessionFailed = false
         cameraAccess = PairingScannerPolicy.resolveCameraAccess(
             backend: scannerBackend,
             authorization: granted ? .authorized : .denied)

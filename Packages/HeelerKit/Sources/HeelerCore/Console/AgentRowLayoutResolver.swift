@@ -8,12 +8,10 @@ package enum AgentRowLayoutResolver {
     package static func resolve(
         hostLayout: AgentRowLayout?,
         pluginSnapshot: AgentRowLayoutSnapshot?,
-        followsPlugin: Bool = true,
-        withoutPlugin: AgentRowLayout = .hostWithoutPluginDefault
+        followsPlugin: Bool = true
     ) -> AgentRowLayout {
         if let hostLayout { return hostLayout.normalizedForConsole() }
-        guard followsPlugin else { return withoutPlugin }
-        guard let pluginSnapshot else { return .consoleDefault }
+        guard followsPlugin, let pluginSnapshot else { return .consoleDefault }
         return pluginSnapshot.layout.withHeelerRow()
     }
 }

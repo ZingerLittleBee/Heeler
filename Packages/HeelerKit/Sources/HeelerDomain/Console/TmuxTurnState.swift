@@ -63,15 +63,5 @@ package struct TmuxTurnState: Codable, Equatable, Sendable {
         }
     }
 
-    package init(
-        last: Mark? = nil,
-        seen: Mark? = nil,
-        kind: String? = nil,
-        departedTurn: Int? = nil
-    ) {
-        self.last = last
-        self.seen = seen
-        self.kind = kind
-        self.departedTurn = departedTurn
-    }
+    package init() {}
 }

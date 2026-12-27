@@ -120,7 +120,6 @@ struct ChangesUntrackedDirectoryStoreTests {
         let other = ChangedFile(
             path: Data("other/".utf8), originalPath: nil, kind: .untracked, staging: nil)
         let kept = UntrackedDirectoryListing(
-            directory: other.path,
             entries: [
                 ChangedFile(
                     path: Data("other/a.txt".utf8), originalPath: nil, kind: .untracked,
@@ -162,7 +161,6 @@ struct ChangesUntrackedDirectoryStoreTests {
         let (store, _, directory) = try await Self.loaded(transport)
         let stale = try Self.listing()
         let fresh = UntrackedDirectoryListing(
-            directory: directory.path,
             entries: [],
             total: 0,
             isTruncated: false,

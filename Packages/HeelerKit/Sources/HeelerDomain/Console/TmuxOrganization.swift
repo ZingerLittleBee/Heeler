@@ -18,14 +18,6 @@ package enum TmuxOrganization {
         package let snapshot: SessionSnapshot
         /// The panes shown, each once, in the snapshot's order.
         package let panes: [TmuxInventory.Pane]
-
-        package init(
-            snapshot: SessionSnapshot,
-            panes: [TmuxInventory.Pane]
-        ) {
-            self.snapshot = snapshot
-            self.panes = panes
-        }
     }
 
     package static func build(

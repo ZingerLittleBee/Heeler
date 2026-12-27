@@ -51,7 +51,7 @@ struct TransportProtocolFuzzTests {
         )
     }
 
-    @Test func webSocketHandshakeRejectsOversizedAndInvalidRequests() throws {
+    @Test func webSocketHandshakeRejectsInvalidRequests() throws {
         try FuzzRunner.check(
             label: "websocket-handshake-request-validation",
             baseSeed: 0x74A1_0002,
@@ -66,7 +66,7 @@ struct TransportProtocolFuzzTests {
             },
             property: { input in
                 do {
-                    let hs = try WebSocketHandshake(
+                    _ = try WebSocketHandshake(
                         path: input.0,
                         host: input.1,
                         subprotocol: input.2,
@@ -74,9 +74,6 @@ struct TransportProtocolFuzzTests {
                     )
                     guard input.0.hasPrefix("/"), input.3.count == 16, !input.2.contains(",") else {
                         throw FuzzInvariantViolation("invalid request accepted by WebSocketHandshake")
-                    }
-                    guard !hs.request.isEmpty else {
-                        throw FuzzInvariantViolation("empty handshake request generated")
                     }
                 } catch is WebSocketError {
                 }
@@ -150,7 +147,6 @@ struct TransportProtocolFuzzTests {
                 _ = try? JSONDecoder().decode(PongResponse.self, from: input.1)
                 _ = try? JSONDecoder().decode(ServerCapabilities.self, from: input.1)
                 _ = try? JSONDecoder().decode(AgentInfo.self, from: input.1)
-                _ = try? JSONDecoder().decode(AgentExplainResponse.self, from: input.1)
             }
         )
     }

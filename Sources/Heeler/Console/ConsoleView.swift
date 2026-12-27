@@ -1,4 +1,3 @@
-import GameController
 import Observation
 import SwiftUI
 import UIKit
@@ -95,7 +94,7 @@ final class ConsoleViewState {
     @ObservationIgnored let listBarItems = BarItemLocator()
     @ObservationIgnored var isInBackground = false
     @ObservationIgnored var initialListTab: ConsoleTab? = nil
-    @ObservationIgnored var lastPresentedSheetKind: ConsoleActiveSheet.Kind? = nil
+    @ObservationIgnored var lastPresentedSheet: ConsoleActiveSheet? = nil
     @ObservationIgnored private var _terminalPresentation: TerminalListPresentationStore?
     @ObservationIgnored private var _keyboardInset: TerminalKeyboardInset?
     @ObservationIgnored let detailCores = ConsoleDetailCores()
@@ -183,12 +182,7 @@ struct ConsoleView: View {
     var terminal: TerminalSettings { deps.terminal }
     var inputMode: AgentInputModeSettings { deps.inputMode }
     var detailSurface: AgentDetailSurfaceSettings { deps.detailSurface }
-    var appearance: AppAppearanceSettings { deps.appearance }
-    var pushRegistration: PushRegistrationStore { deps.pushRegistration }
-    var notificationPreferences: NotificationPreferencesStore { deps.notificationPreferences }
-    var relaySettings: NotificationRelaySettings { deps.relaySettings }
     var notificationRouter: AgentNotificationRouter { deps.notificationRouter }
-    var liveActivities: HostLiveActivityCoordinator { deps.liveActivities }
     var activity: AppActivityCoordinator { deps.activity }
 
     var selectedTerminal: ConsoleTerminal? {
@@ -223,17 +217,9 @@ struct ConsoleView: View {
         get { ui.isShowingGitHubListMenu }
         nonmutating set { ui.isShowingGitHubListMenu = newValue }
     }
-    var gitHubListMenuTitleFrame: CGRect? {
-        get { ui.gitHubListMenuTitleFrame }
-        nonmutating set { ui.gitHubListMenuTitleFrame = newValue }
-    }
     var isSettingsShownUnderHosts: Bool {
         get { ui.isSettingsShownUnderHosts }
         nonmutating set { ui.isSettingsShownUnderHosts = newValue }
-    }
-    var gitHubTerminalHostID: Host.ID? {
-        get { ui.gitHubTerminalHostID }
-        nonmutating set { ui.gitHubTerminalHostID = newValue }
     }
     var gitHubSelection: GitHubItemLink? {
         get { ui.gitHubSelection }
@@ -251,10 +237,6 @@ struct ConsoleView: View {
         get { ui.usageScopeHostID }
         nonmutating set { ui.usageScopeHostID = newValue }
     }
-    var usageMetric: AgentUsageMetric {
-        get { ui.usageMetric }
-        nonmutating set { ui.usageMetric = newValue }
-    }
     var usageShowsLimits: Bool {
         get { ui.usageShowsLimits }
         nonmutating set { ui.usageShowsLimits = newValue }
@@ -267,10 +249,6 @@ struct ConsoleView: View {
         get { ui.isShowingUsageListMenu }
         nonmutating set { ui.isShowingUsageListMenu = newValue }
     }
-    var usageListMenuTitleFrame: CGRect? {
-        get { ui.usageListMenuTitleFrame }
-        nonmutating set { ui.usageListMenuTitleFrame = newValue }
-    }
     var isShowingHostsSheet: Bool {
         get { ui.isShowingHostsSheet }
         nonmutating set { ui.isShowingHostsSheet = newValue }
@@ -282,10 +260,6 @@ struct ConsoleView: View {
     var pendingSettingsHost: (id: Host.ID, opensHostHelper: Bool)? {
         get { ui.pendingSettingsHost }
         nonmutating set { ui.pendingSettingsHost = newValue }
-    }
-    var isShowingListMenu: Bool {
-        get { ui.isShowingListMenu }
-        nonmutating set { ui.isShowingListMenu = newValue }
     }
     var listMenuTitleFrame: CGRect? {
         get { ui.listMenuTitleFrame }
@@ -373,10 +347,6 @@ struct ConsoleView: View {
         get { ui.isShowingHostIssues }
         nonmutating set { ui.isShowingHostIssues = newValue }
     }
-    var hostIssuesLastFailures: [Host.ID: TransportError] {
-        get { ui.hostIssuesLastFailures }
-        nonmutating set { ui.hostIssuesLastFailures = newValue }
-    }
     var manualReconnectInFlightHostIDs: Set<Host.ID> {
         get { ui.manualReconnectInFlightHostIDs }
         nonmutating set { ui.manualReconnectInFlightHostIDs = newValue }
@@ -416,7 +386,6 @@ struct ConsoleView: View {
     }
     var listPresentation: ConsoleListPresentationStore { ui.listPresentation }
     var keyboardHandoff: TerminalKeyboardHandoff { ui.keyboardHandoff }
-    var keyboardInset: TerminalKeyboardInset { ui.keyboardInset }
     var splitVisibilities: [ConsoleTab: ConsoleSplitVisibilityState] {
         get { ui.splitVisibilities }
         nonmutating set { ui.splitVisibilities = newValue }
@@ -495,13 +464,11 @@ struct ConsoleView: View {
                         usesSidebarNavigation: usesSidebarNavigation,
                         currentTab: { currentTab },
                         shownListTab: { shownListTab },
-                        settingsUnderHosts: { settingsUnderHosts },
                         isPresentingOverConsole: { isPresentingOverConsole },
                         onPickFromList: { pickFromList($0) },
                         onRouterPathChanged: { old, path in handleRouterPathChanged(old: old, path: path) },
                         onRepeatLandings: { bringAgentForward(parking: parkedSelection) },
                         onUsesSidebarChanged: { handleUsesSidebarChanged($0) },
-                        onSelectTab: { selectedTab.wrappedValue = $0 },
                         onSelectAgent: { selectAgent($0) },
                         onOpenStartedAgent: { id in
                             if currentTab != .agents { selectedTab.wrappedValue = .agents }

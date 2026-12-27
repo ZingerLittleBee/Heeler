@@ -27,7 +27,6 @@ package final class FakeRexWorld: Sendable {
         package var directory: String? = "/home/dev"
         package var processID = 4242
         package var argv0: String?
-        package var script: String?
         /// The root Program Status record `program_status` answers; nil for none.
         package var status: JSONValue?
 
@@ -44,25 +43,20 @@ package final class FakeRexWorld: Sendable {
             return block
         }
 
-        /// The root record a report of `state` from the foreground leaves, or
-        /// from `owner` when another process made it, taken at `at`: Rex
-        /// moves the time on every report, the same one made again too.
-        /// `message` is what the program said it is doing.
+        /// The root record a report of `state` from the foreground leaves,
+        /// taken at `at`: Rex moves the time on every report, the same one
+        /// made again too.
         package func record(
-            _ state: String, app: String? = nil, owner: (pid: Int, name: String)? = nil,
-            at time: String = "2026-11-16T12:00:00+00:00", message: String? = nil
+            _ state: String, app: String? = nil, at time: String = "2026-11-16T12:00:00+00:00"
         ) -> JSONValue {
             var record: [String: JSONValue] = [
                 "state": .string(state), "updated_at": .string(time),
-                "owner": [
-                    "pid": .number(Double(owner?.pid ?? processID)), "name": .string(owner?.name ?? program ?? ""),
-                ],
+                "owner": ["pid": .number(Double(processID)), "name": .string(program ?? "")],
             ]
             if let app {
                 record["app"] = .string(app)
                 record["effective_app"] = .string(app)
             }
-            if let message { record["msg"] = .string(message) }
             return .object(record)
         }
 
@@ -390,7 +384,6 @@ package final class FakeRexWorld: Sendable {
         var foreground: [String: JSONValue] = ["pid": .number(Double(block.processID)), "name": .string(program)]
         if let directory = block.directory { foreground["cwd"] = .string(directory) }
         if let argv0 = block.argv0 { foreground["argv0"] = .string(argv0) }
-        if let script = block.script { foreground["script"] = .string(script) }
         return .object(["foreground": .object(foreground)])
     }
 

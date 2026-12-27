@@ -85,9 +85,4 @@ package struct OpenCodeDialogPlanner {
     }
 
     private static let ownAnswer = DialogPlanError.unsupported(String(localized: "Type your own answer in the terminal."))
-
-    package init(dialog: BlockedDialog, toolUseID: String? = nil) {
-        self.dialog = dialog
-        self.toolUseID = toolUseID
-    }
 }

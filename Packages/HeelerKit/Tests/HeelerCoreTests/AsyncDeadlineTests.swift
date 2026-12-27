@@ -43,12 +43,10 @@ struct AsyncDeadlineTests {
     @Test func cancellationReturnsWithoutWaitingForTheOperationToCooperate() async throws {
         let gate = NonCooperativeDeadlineGate()
         let outcome = DeadlineOutcomeProbe()
-        let cancellationCleanup = DeadlineCallbackProbe()
         let task = Task {
             do {
                 try await AsyncDeadline.run(
-                    for: .seconds(60),
-                    onCancel: { await cancellationCleanup.recordCall() }
+                    for: .seconds(60)
                 ) {
                     await gate.waitUntilOpen()
                 }
@@ -66,9 +64,6 @@ struct AsyncDeadlineTests {
         task.cancel()
         try await waitUntil("cancellation should return immediately") {
             await outcome.value == .cancelled
-        }
-        try await waitUntil("cancellation cleanup should run independently") {
-            await cancellationCleanup.callCount == 1
         }
 
         await gate.open()

@@ -32,16 +32,6 @@ package final class HostFilePreview: Identifiable {
         package let portion: TextPortion
         /// Markdown that fits, laid out; nil for anything else.
         package let markdown: [ChatMarkdownBlock]?
-
-        package init(
-            text: String,
-            portion: TextPortion,
-            markdown: [ChatMarkdownBlock]?
-        ) {
-            self.text = text
-            self.portion = portion
-            self.markdown = markdown
-        }
     }
 
     package enum Phase: Equatable {
@@ -70,14 +60,6 @@ package final class HostFilePreview: Identifiable {
         package let id = UUID()
         package let url: URL
         package let export: Export
-
-        package init(
-            url: URL,
-            export: Export
-        ) {
-            self.url = url
-            self.export = export
-        }
     }
 
     package private(set) var path: String

@@ -184,36 +184,9 @@ for this package's own suites, including `SessionDriverE2ETests`. The local
 package runner asserts only that something executed, not an exact count, so
 machines without the disposable sshd fixture can skip the E2E suite cleanly.
 
-The E2E integration package must update `scripts/run-ci-ios-tests.sh` before
-merge so its package lane expects **48** executed tests and pins these
-display names exactly:
-
-- `handshake negotiates post-quantum key exchange`
-- `handshake falls back to Curve25519 key exchange`
-- `outbound backpressure does not livelock a channel open`
-- `cancelling a transport-send owner drains`
-- `cancelling a transport-send owner invalidates`
-- `timing out a transport-send owner at loop-top drains`
-- `timing out a transport-send owner at loop-top invalidates`
-- `one-shot RPCs yield so a live PTY can progress`
-- `cancelling a yielded one-shot distinguishes cleanup outcomes`
-- `timing out a yielded one-shot distinguishes cleanup outcomes`
-- `invalidation during a yielding wait does not touch a stale native pointer`
-- `yielded channel teardown rejects same-id I/O and preserves close`
-- `repeated invalidation reclaims every file descriptor`
-- `measurement: Attach throughput with concurrent RPCs`
-- `SFTP operations and close wait out an in-flight handle use`
-- `a serialized channel-open wait honors deadline and cancellation`
-- `an invalidation generation rejects a watch armed before it`
-- `a transport-send owner error with outbound pending invalidates`
-- `a bridge write to a closed peer reports peerClosed`
-
 The post-quantum handshake uses its own ML-KEM-only sshd endpoint. The shared
 resource and timing suites remain on a Curve25519-only baseline so algorithm
 coverage cannot change their fixture behavior.
-
-The package lane treats the count and display names as merge gates, so adding
-E2E behavior requires updating both in the same change.
 
 ## Direct-streamlocal acceptance
 

@@ -9,21 +9,6 @@ package struct GrokSideQuestionFollower: Sendable {
         package var activeInterval: TimeInterval = 2
         package var inactiveInterval: TimeInterval = 10
         package var backoff: [TimeInterval] = [2, 4, 8, 16, 30]
-
-        package init(
-            journalFollower: WorkflowJournalFollower.Limits = WorkflowJournalFollower.Limits(
-                lineCap: 256 << 10, prefixCap: 16 << 10, maximumBytes: 16 << 20),
-            callBudget: Int = 256 << 10,
-            activeInterval: TimeInterval = 2,
-            inactiveInterval: TimeInterval = 10,
-            backoff: [TimeInterval] = [2, 4, 8, 16, 30]
-        ) {
-            self.journalFollower = journalFollower
-            self.callBudget = callBudget
-            self.activeInterval = activeInterval
-            self.inactiveInterval = inactiveInterval
-            self.backoff = backoff
-        }
     }
 
     private struct Record: Decodable {
@@ -38,7 +23,7 @@ package struct GrokSideQuestionFollower: Sendable {
     private static let questionCap = ChatSideQuestionRules.recordedQuestionCap
     private static let replyCap = 32000
 
-    private let limits: Limits
+    private let limits = Limits()
     private var trackedPath: String?
     private var trackedSessionID: String?
     private var follower: WorkflowJournalFollower?
@@ -51,10 +36,6 @@ package struct GrokSideQuestionFollower: Sendable {
     private var wakeRequested = false
     private var hasCaughtUpOnce = false
     private var isUnreadable = false
-
-    package init(limits: Limits = Limits()) {
-        self.limits = limits
-    }
 
     package mutating func wake() {
         if failures == 0 {
@@ -83,8 +64,7 @@ package struct GrokSideQuestionFollower: Sendable {
         sessionID: String,
         files: ChatHostFiles,
         expectingActivity: Bool = false,
-        at date: Date,
-        isCancellation: (any Error) -> Bool
+        at date: Date
     ) async -> ChatSideQuestionPoll {
         let historyPath = GrokTranscriptLocator.btwHistoryPath(forTranscript: transcriptPath)
         let normalizedSessionID = sessionID.lowercased()
@@ -152,7 +132,7 @@ package struct GrokSideQuestionFollower: Sendable {
                 lastLookDate = date
             }
         } catch {
-            if isCancellation(error) { return snapshot(isLive: true) }
+            if HostFilesFailure.isCancellation(error) { return snapshot(isLive: true) }
             if case .hostFileUnreadable? = error as? TransportError {
                 isUnreadable = true
             } else {

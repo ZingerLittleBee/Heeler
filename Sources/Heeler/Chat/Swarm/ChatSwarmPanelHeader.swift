@@ -29,7 +29,7 @@ struct ChatSwarmPanelHeader: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if panel.tab == .messages, panel.page == nil {
-                ChatSwarmFilterButton(swarm: swarm, panel: panel)
+                ChatSwarmFilterButton(panel: panel)
             }
             ChatPanelHeaderButton(
                 systemImage: isFullScreen

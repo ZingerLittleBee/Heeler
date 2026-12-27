@@ -215,8 +215,6 @@ struct QuestionFormCard: View {
         draft.go(to: target)
     }
 
-    /// Antigravity CLI's Skip: the page the card shows goes out skipped
-    /// with the answers (`QuestionFormDraft.skip`).
     private func skip() {
         isTextFocused = false
         draft.skip()

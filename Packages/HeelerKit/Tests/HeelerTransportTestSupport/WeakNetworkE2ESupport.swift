@@ -1,11 +1,7 @@
 import CryptoKit
 import Foundation
 import HeelerCore
-import HeelerChatCore
 import HeelerTransport
-#if canImport(HeelerCoreTestSupport)
-import HeelerCoreTestSupport
-#endif
 
 package struct HeelerSSHTransportBehaviorEnvironment: Sendable {
     package let host: String
@@ -106,16 +102,13 @@ package struct HeelerSSHTransportBehaviorEnvironment: Sendable {
             socket: socket)
     }
 
-    package func weakNetworkSettings(
-        port: UInt16,
-        socket: HerdrSocketLocation? = nil
-    ) -> SSHTransportSettings {
+    package func weakNetworkSettings(port: UInt16) -> SSHTransportSettings {
         settings(
             host: host,
             port: port,
             credentials: credentials,
             jump: nil,
-            socket: socket)
+            socket: nil)
     }
 
     package func weakNetworkJumpSettings(port: UInt16) -> SSHTransportSettings {

@@ -3,12 +3,9 @@ import Testing
 
 import HeelerCore
 import HeelerChatCore
-import HeelerTransport
 import HeelerDomain
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
-import HeelerTransportTestSupport
-import HeelerDomainTestSupport
 import HeelerExtensionCore
 
 /// Grok Build's Chat end to end: the engine, and the store above it, with

@@ -193,10 +193,7 @@ package extension OpenCodeProbe {
         """
 
     /// Every column reading a session names, so a changed layout reads as one
-    /// problem rather than as the first statement that fails. `directory` isn't
-    /// here: only `recentSessions` uses it, and a store without it shouldn't lose
-    /// Chat for that. That statement's "no such column" reads as a layout problem
-    /// too, through `OpenCodeProbe`'s reader failure.
+    /// problem rather than as the first statement that fails.
     static let layoutStatement = """
         WITH need(t, c) AS (VALUES
           ('session_v2','id'),('session_v2','parent_id'),('session_v2','title'),('session_v2','version'),

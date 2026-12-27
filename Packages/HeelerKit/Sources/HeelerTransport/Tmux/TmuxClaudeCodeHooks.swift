@@ -35,15 +35,10 @@ package enum TmuxClaudeCodeHooks {
         case missing
     }
 
-    package static func bundledScript(from bundle: Bundle = .main) throws -> Data {
-        let url: URL? =
-            if bundle === Bundle.main {
-                HeelerBundledScript.pluginURL(subdirectory: resourceName, fileName: ClaudeCodeHooks.scriptName)
-            } else {
-                bundle.url(forResource: resourceName, withExtension: nil)?
-                    .appendingPathComponent(ClaudeCodeHooks.scriptName)
-            }
-        guard let url, let data = try? Data(contentsOf: url) else { throw LoadError.missing }
+    package static func bundledScript() throws -> Data {
+        guard let url = HeelerBundledScript.pluginURL(subdirectory: resourceName, fileName: ClaudeCodeHooks.scriptName),
+            let data = try? Data(contentsOf: url)
+        else { throw LoadError.missing }
         return data
     }
 

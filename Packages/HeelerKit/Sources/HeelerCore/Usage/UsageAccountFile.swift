@@ -19,8 +19,6 @@ package enum AgentAccountError: Error, Equatable, Sendable {
     case nameTaken(String)
     /// Another device removed the Account since this list was read.
     case accountNotFound
-    /// The Host's plugin predates Accounts; the note names its version.
-    case pluginRequirement(String)
     /// The row's last change is still being saved or read back.
     case busy
     /// Not a name an environment variable can have.
@@ -46,8 +44,6 @@ package enum AgentAccountError: Error, Equatable, Sendable {
             String(localized: "Another Account on this Host is named \(name).")
         case .accountNotFound:
             String(localized: "This Account was already removed. Refresh Usage to see the current list.")
-        case .pluginRequirement(let note):
-            note
         case .busy:
             String(localized: "The last change here is still being saved. Try again in a moment.")
         case .invalidVariable:
@@ -69,7 +65,7 @@ package enum AgentAccountError: Error, Equatable, Sendable {
 /// with the rules in `plugin/src/usage/accounts.js`, which this type applies
 /// too. An entry the plugin would skip is dropped on the next write; fields
 /// this app does not know are carried through it.
-package struct UsageAccountFile: Codable, Equatable, Sendable {
+package struct UsageAccountFile: Encodable, Equatable, Sendable {
     package static let fileName = "usage-accounts.json"
     package static let version = 1
     /// Added Accounts a harness can have on a Host; with its Default
@@ -188,10 +184,6 @@ package struct UsageAccountFile: Codable, Equatable, Sendable {
         return try Self(object)
     }
 
-    package init(from decoder: any Decoder) throws {
-        try self.init(try [String: JSONValue](from: decoder))
-    }
-
     private init(_ object: [String: JSONValue]) throws {
         guard case .number(let version) = object["version"] else { return }
         guard version == Double(Self.version) else {
@@ -274,8 +266,6 @@ package struct UsageAccountFile: Codable, Equatable, Sendable {
     // MARK: Edits
 
     /// The Default Account's name as every surface shows it.
-    package var defaultDisplayName: String { defaultDisplayName(for: .claude) }
-
     package func defaultDisplayName(for kind: SupportedAgentKind) -> String {
         section(kind).defaultName ?? AgentUsageReport.Account.defaultDisplayName
     }

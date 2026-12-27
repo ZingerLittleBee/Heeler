@@ -46,16 +46,6 @@ package struct RexServerStatus: Sendable, Equatable {
     package func isSameServer(as other: RexServerStatus) -> Bool {
         coreID == other.coreID
     }
-
-    package init(
-        instanceID: String,
-        hostID: String?,
-        coreID: String
-    ) {
-        self.instanceID = instanceID
-        self.hostID = hostID
-        self.coreID = coreID
-    }
 }
 
 /// What this device knows of the last Rex server a Host answered with: its
@@ -86,18 +76,6 @@ package struct RexServerLineage: Codable, Equatable, Sendable {
     /// Whether a list of `listed` session ids holds one of the last ones.
     package func isContinued(byListing listed: [String]) -> Bool {
         !Set(listed).isDisjoint(with: sessionIDs)
-    }
-
-    package init(
-        coreID: String,
-        instanceID: String,
-        hostID: String? = nil,
-        sessionIDs: [String]
-    ) {
-        self.coreID = coreID
-        self.instanceID = instanceID
-        self.hostID = hostID
-        self.sessionIDs = sessionIDs
     }
 }
 

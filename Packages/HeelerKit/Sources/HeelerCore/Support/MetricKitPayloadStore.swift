@@ -361,12 +361,6 @@ package final class MetricKitDiagnosticsSubscriber: NSObject, MXMetricManagerSub
         MXMetricManager.shared.add(self)
     }
 
-    package func stop() {
-        guard isStarted else { return }
-        isStarted = false
-        MXMetricManager.shared.remove(self)
-    }
-
     package nonisolated func didReceive(_ payloads: [MXMetricPayload]) {
         for payload in payloads {
             store.record(

@@ -518,7 +518,6 @@ package extension GrokUpdateRecord {
             package let preview: ChatToolPreview?
             /// A command's exit code, when it ran to its end.
             package let exitCode: Int?
-            package let signal: String?
             /// Grok moved the command to the background before it ended; the
             /// result has no status then.
             package let isBackgrounded: Bool
@@ -551,7 +550,6 @@ package extension GrokUpdateRecord {
                     return nil
                 }
                 self.type = type
-                self.signal = signal
                 self.isBackgrounded = isBackgrounded
                 // A search keeps ripgrep's exit code too, 1 when nothing
                 // matched; only a command's says how the call ended.

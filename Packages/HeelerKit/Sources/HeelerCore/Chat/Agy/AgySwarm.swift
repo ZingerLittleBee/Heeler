@@ -5,17 +5,9 @@ package enum AgySwarmSnapshot {
     package struct Channel: Identifiable, Equatable, Sendable {
         package let name: String
         package var topic: String
-        package var createdBy: String
         package var isArchived: Bool
 
         package var id: String { name }
-
-        package init(name: String, topic: String, createdBy: String, isArchived: Bool) {
-            self.name = name
-            self.topic = topic
-            self.createdBy = createdBy
-            self.isArchived = isArchived
-        }
     }
 }
 
@@ -30,48 +22,22 @@ package enum AgySwarmParser {
         package var model: String
         package var workspaceMode: String
         package var isKilled: Bool
-
-        package init(conversationID: String, role: String, model: String, workspaceMode: String, isKilled: Bool) {
-            self.conversationID = conversationID
-            self.role = role
-            self.model = model
-            self.workspaceMode = workspaceMode
-            self.isKilled = isKilled
-        }
     }
 
     package struct RawRoster: Equatable, Sendable {
         package var members: [String: RawMember]
-
-        package init(members: [String: RawMember]) {
-            self.members = members
-        }
     }
 
     package struct RawControl: Equatable, Sendable {
         package var op: String
         package var channel: String
         package var topic: String
-
-        package init(op: String, channel: String, topic: String) {
-            self.op = op
-            self.channel = channel
-            self.topic = topic
-        }
     }
 
     package struct ExtractedBoardTokens: Equatable, Sendable {
         package var mentionTokens: [String] = []
         package var leadingMentionTokens: [String] = []
-        package var channelMentions: [String] = []
         package var citedSeqs: [Int] = []
-
-        package init(mentionTokens: [String] = [], leadingMentionTokens: [String] = [], channelMentions: [String] = [], citedSeqs: [Int] = []) {
-            self.mentionTokens = mentionTokens
-            self.leadingMentionTokens = leadingMentionTokens
-            self.channelMentions = channelMentions
-            self.citedSeqs = citedSeqs
-        }
     }
 
     package struct RawBoardLine: Equatable, Sendable {
@@ -126,10 +92,7 @@ package enum AgySwarmParser {
         if !storedRole.isEmpty, storedRole != "worker" {
             return storedRole
         }
-        if let matched = matchedRoleWorkerBase(name) {
-            return matched
-        }
-        return storedRole.isEmpty ? "worker" : storedRole
+        return matchedRoleWorkerBase(name) ?? "worker"
     }
 
     package static func parseRoster(_ data: Data) -> RawRoster? {
@@ -188,7 +151,6 @@ package enum AgySwarmParser {
         guard text.utf8.contains(UInt8(ascii: "@")) || text.utf8.contains(UInt8(ascii: "#")) else {
             return ExtractedBoardTokens()
         }
-        let reservedChannels: Set<String> = ["main", "all", "here"]
         var result = ExtractedBoardTokens()
         var seenMentions: Set<String> = []
         var seenLeadingMentions: Set<String> = []
@@ -234,16 +196,6 @@ package enum AgySwarmParser {
                         while chanEnd < text.endIndex, count <= 24, isChannelTokenCharacter(text[chanEnd]) {
                             chanEnd = text.index(after: chanEnd)
                             count += 1
-                        }
-                        if count >= 1, count <= 24,
-                            let first = text[chanStart].asciiValue,
-                            (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(first | 0x20),
-                            chanEnd == text.endIndex || !isNameCharacter(text[chanEnd])
-                        {
-                            let lower = text[chanStart..<chanEnd].lowercased()
-                            if !reservedChannels.contains(lower), !result.channelMentions.contains(lower) {
-                                result.channelMentions.append(lower)
-                            }
                         }
                         cursor = chanEnd
                         continue
@@ -319,16 +271,11 @@ package enum AgySwarmParser {
     package struct NameIndex: Equatable, Sendable {
         private var exact: [String: String] = [:]
         private var groups: [String: [String]] = [:]
-        private var unusual: [String] = []
 
         package init(_ names: [String]) {
             exact.reserveCapacity(names.count)
             for name in names {
                 let lower = name.lowercased()
-                guard lower.allSatisfy(AgySwarmParser.isNameCharacter) else {
-                    unusual.append(name)
-                    continue
-                }
                 if exact[lower] == nil { exact[lower] = name }
                 if let dash = lower.lastIndex(of: "-") {
                     let suffix = lower[lower.index(after: dash)...]
@@ -346,49 +293,6 @@ package enum AgySwarmParser {
             for name in groups[token] ?? [] where !found.contains(name) { found.append(name) }
             return found
         }
-
-        fileprivate func unusualNames(in text: String) -> [String] {
-            guard !unusual.isEmpty, !text.isEmpty else { return [] }
-            let lower = text.lowercased()
-            return unusual.filter { AgySwarmParser.matchesNamedToken(in: lower, token: $0.lowercased()) }
-        }
-    }
-
-    package static func resolveMentions(
-        from extracted: [String], in rawText: String, index: NameIndex
-    ) -> (mentions: [String], all: Bool) {
-        guard !extracted.isEmpty else { return ([], false) }
-        var matched: [String] = []
-        var seen: Set<String> = []
-        for token in extracted {
-            for name in index.names(for: token) where seen.insert(name).inserted {
-                matched.append(name)
-            }
-        }
-        for name in index.unusualNames(in: rawText) where seen.insert(name).inserted {
-            matched.append(name)
-        }
-        return (matched, extracted.contains("all"))
-    }
-
-    fileprivate static func matchesNamedToken(in lowerText: String, token: String) -> Bool {
-        guard !token.isEmpty else { return false }
-        var searchStart = lowerText.startIndex
-        while let atRange = lowerText[searchStart...].range(of: "@") {
-            let atIndex = atRange.lowerBound
-            defer { searchStart = lowerText.index(after: atIndex) }
-            if atIndex > lowerText.startIndex {
-                let prev = lowerText[lowerText.index(before: atIndex)]
-                if isNameCharacter(prev) { continue }
-            }
-            let afterAt = lowerText.index(after: atIndex)
-            guard lowerText[afterAt...].hasPrefix(token) else { continue }
-            let end = lowerText.index(afterAt, offsetBy: token.count)
-            if end == lowerText.endIndex || !isNameCharacter(lowerText[end]) {
-                return true
-            }
-        }
-        return false
     }
 
     fileprivate static func isNameCharacter(_ ch: Character) -> Bool {
@@ -424,12 +328,12 @@ package enum AgySwarmParser {
             if ctrl.op == "create", byName[ctrl.channel] == nil {
                 order.append(ctrl.channel)
                 byName[ctrl.channel] = AgySwarmSnapshot.Channel(
-                    name: ctrl.channel, topic: ctrl.topic, createdBy: line.agent, isArchived: false)
+                    name: ctrl.channel, topic: ctrl.topic, isArchived: false)
             } else if ctrl.op == "archive" {
                 if byName[ctrl.channel] == nil {
                     order.append(ctrl.channel)
                     byName[ctrl.channel] = AgySwarmSnapshot.Channel(
-                        name: ctrl.channel, topic: "", createdBy: "", isArchived: true)
+                        name: ctrl.channel, topic: "", isArchived: true)
                 } else {
                     byName[ctrl.channel]?.isArchived = true
                 }

@@ -17,8 +17,6 @@ struct OMPDialogScreenMatrixTests {
     private struct Capture: Decodable, Sendable {
         let name: String
         let file: String
-        let scenario: String
-        let step: String
         let cols: Int
         let rows: Int
         let fingerprintGroup: String?
@@ -107,8 +105,6 @@ struct OMPDialogScreenMatrixTests {
             {
               "name": "omp-47-html-form-other-a-focused",
               "file": "omp-47-html-form-other-a-focused.ansi",
-              "scenario": "radio-other",
-              "step": "focused",
               "cols": 90,
               "rows": 32,
               "fingerprintGroup": "self-check-other",
@@ -122,8 +118,6 @@ struct OMPDialogScreenMatrixTests {
             {
               "name": "omp-47-html-form-other-b-typed",
               "file": "omp-47-html-form-other-b-typed.ansi",
-              "scenario": "radio-other",
-              "step": "typed",
               "cols": 90,
               "rows": 32,
               "fingerprintGroup": "self-check-other",

@@ -107,10 +107,10 @@ struct ZeroTierPlanetTests {
         let custom = try ZeroTierPlanet(Fixtures.planetCustom)
         try await runtime.join(42, moons: [], planet: custom)
         try await runtime.join(43, moons: [], planet: custom)
-        #expect(await runtime.localMoonIDs() == [custom.worldID])
+        #expect(await runtime.localMoons.added.values.sorted() == [custom.worldID])
         await runtime.leave(42, moons: [], planet: custom)
         await runtime.leave(43, moons: [], planet: custom)
-        #expect(await runtime.localMoonIDs() == [])
+        #expect(await runtime.localMoons.added.values.sorted() == [])
         #expect(native.log == [
             "add \(custom.worldID) \(Fixtures.planetCustom.count)", "join 42", "join 43", "leave 42",
             "deorbit \(custom.worldID)", "leave 43",
@@ -124,11 +124,11 @@ struct ZeroTierPlanetTests {
         let moon = ZeroTierMoon(worldID: custom.worldID, seed: 0x1234_5678_9a)
         try await runtime.join(42, moons: [], planet: custom)
         try await runtime.join(43, moons: [moon], planet: nil)
-        #expect(await runtime.localMoonIDs() == [custom.rootsID])
+        #expect(await runtime.localMoons.added.values.sorted() == [custom.rootsID])
         #expect(await runtime.orbitedMoonIDs() == [custom.worldID])
         // Leaving the orbiting network deorbits its moon, not the local one.
         await runtime.leave(43, moons: [moon], planet: nil)
-        #expect(await runtime.localMoonIDs() == [custom.rootsID])
+        #expect(await runtime.localMoons.added.values.sorted() == [custom.rootsID])
         await runtime.leave(42, moons: [], planet: custom)
         let size = Fixtures.planetCustom.count
         #expect(native.log == [
@@ -146,14 +146,14 @@ struct ZeroTierPlanetTests {
         let moon = ZeroTierMoon(worldID: custom.worldID, seed: 0x1234_5678_9a)
         try await runtime.join(43, moons: [moon], planet: nil)
         try await runtime.join(42, moons: [], planet: custom)
-        #expect(await runtime.localMoonIDs() == [custom.rootsID])
+        #expect(await runtime.localMoons.added.values.sorted() == [custom.rootsID])
         // Leaving the planet's network removes only the local moon.
         await runtime.leave(42, moons: [], planet: custom)
         #expect(await runtime.orbitedMoonIDs() == [custom.worldID])
         try await runtime.join(42, moons: [], planet: custom)
         // Leaving the orbiting network keeps the local moon.
         await runtime.leave(43, moons: [moon], planet: nil)
-        #expect(await runtime.localMoonIDs() == [custom.rootsID])
+        #expect(await runtime.localMoons.added.values.sorted() == [custom.rootsID])
         await runtime.leave(42, moons: [], planet: custom)
         let size = Fixtures.planetCustom.count
         #expect(native.log == [
@@ -164,7 +164,7 @@ struct ZeroTierPlanetTests {
             "deorbit \(custom.worldID)", "leave 43",
             "deorbit \(custom.rootsID)", "leave 42",
         ])
-        #expect(await runtime.localMoonIDs() == [])
+        #expect(await runtime.localMoons.added.values.sorted() == [])
         #expect(await runtime.orbitedMoonIDs() == [])
     }
 
@@ -173,15 +173,15 @@ struct ZeroTierPlanetTests {
         let runtime = ZeroTierRuntime(startedWith: "abcdef0123:0:fake", control: native.control)
         let custom = try ZeroTierPlanet(Fixtures.planetCustom)
         try await runtime.join(42, moons: [], planet: custom)
-        #expect(await runtime.localMoonIDs() == [])
-        #expect(await runtime.localMoonFailures()[custom]?.status == ZTS_ERR_SERVICE.rawValue)
+        #expect(await runtime.localMoons.added.values.sorted() == [])
+        #expect(await runtime.localMoons.failures[custom]?.status == ZTS_ERR_SERVICE.rawValue)
         let entries = await runtime.localMoonEntries()
         #expect(entries.map(\.value) == [
             "Not added: moon \(ZeroTierNetworkID.format(custom.worldID)) refused (\(ZTS_ERR_SERVICE.rawValue)); retrying",
         ])
         try await runtime.join(43, moons: [], planet: nil)
-        #expect(await runtime.localMoonIDs() == [custom.worldID])
-        #expect(await runtime.localMoonFailures().isEmpty)
+        #expect(await runtime.localMoons.added.values.sorted() == [custom.worldID])
+        #expect(await runtime.localMoons.failures.isEmpty)
         #expect(await runtime.localMoonEntries().map(\.value) == [
             "Moon \(ZeroTierNetworkID.format(custom.worldID))",
         ])
@@ -203,7 +203,7 @@ struct ZeroTierPlanetTests {
         #expect(native.log == ["add \(moonID) \(Fixtures.planetEarth.count)", "join 42"])
         await node.stop()
         #expect(native.log.suffix(2) == ["deorbit \(moonID)", "leave 42"])
-        #expect(await runtime.localMoonIDs() == [])
+        #expect(await runtime.localMoons.added.values.sorted() == [])
     }
 
     @Test func aNetworkWithAnInvalidPlanetDoesNotJoin() async throws {

@@ -164,11 +164,10 @@ package final class HostOnboardingStore {
     @ObservationIgnored private let connector: any TransportConnector
     @ObservationIgnored private let knownHosts: any KnownHostsStore
     @ObservationIgnored private let credentials: HostCredentialsProvider
-    @ObservationIgnored private let overlays: any OverlayRouteResolver
+    @ObservationIgnored private let overlays: any OverlayRouteResolver = OverlayRouteDefaults.current()
     /// The transport deliberately has no confirmation timeout (#2); the UI
     /// layer owns it (spec #20). An unanswered candidate is declined.
     @ObservationIgnored private let fingerprintTimeout: Duration
-    @ObservationIgnored private let coreHolderRestart: HerdrCoreHolderRestartPolicy
     @ObservationIgnored private let sleep: HerdrCoreHostSession.Sleep
     @ObservationIgnored private var fingerprintDecision: CheckedContinuation<Bool, Never>?
     @ObservationIgnored private var fingerprintTimeoutTask: Task<Void, Never>?
@@ -183,7 +182,6 @@ package final class HostOnboardingStore {
     @ObservationIgnored private let notePlugin: @MainActor (Host.ID, HeelerPluginStatus) -> Void
     @ObservationIgnored private let invalidatePluginCache: @MainActor (Host.ID) -> Void
     @ObservationIgnored private let noteRexSocket: @MainActor (Host.ID, RexSocket) -> Void
-    @ObservationIgnored private let hostHelperHealthGap: @Sendable () async throws -> Void
     @ObservationIgnored private let harnessEdits: HarnessConfigEditStore?
     @ObservationIgnored package private(set) var hostHelperConfirmation: Task<Void, Never>?
 
@@ -192,14 +190,9 @@ package final class HostOnboardingStore {
         connector: any TransportConnector = SSHTransportConnector(),
         knownHosts: any KnownHostsStore = UserDefaultsKnownHostsStore.shared,
         credentials: HostCredentialsProvider = HostCredentialsProvider(),
-        overlays: any OverlayRouteResolver = OverlayRouteDefaults.current(),
         fingerprintTimeout: Duration = .seconds(60),
-        coreHolderRestart: HerdrCoreHolderRestartPolicy = .default,
         sleep: @escaping HerdrCoreHostSession.Sleep = { try await Task.sleep(for: $0) },
         hostHelperDidChange: @escaping @MainActor (HostMachine.ID, HostHelperReading?) -> Void = { _, _ in },
-        hostHelperHealthGap: @escaping @Sendable () async throws -> Void = {
-            try await Task.sleep(for: HostHelperLaunchAgent.healthGap)
-        },
         harnessEdits: HarnessConfigEditStore? = nil,
         noteTmuxPaths: @escaping @MainActor (Host.ID, TmuxPaths) -> Void = { _, _ in },
         notePlugin: @escaping @MainActor (Host.ID, HeelerPluginStatus) -> Void = { _, _ in },
@@ -211,57 +204,15 @@ package final class HostOnboardingStore {
         self.notePlugin = notePlugin
         self.invalidatePluginCache = invalidatePluginCache
         self.noteRexSocket = noteRexSocket
-        self.hostHelperHealthGap = hostHelperHealthGap
         self.harnessEdits = harnessEdits
-        self.coreHolderRestart = coreHolderRestart
         self.sleep = sleep
         self.host = host
         self.connector = connector
         self.knownHosts = knownHosts
         self.credentials = credentials
-        self.overlays = overlays
         self.fingerprintTimeout = fingerprintTimeout
         self.hostHelperDidChange = hostHelperDidChange
         self.borrowHostHelperConnection = borrowHostHelperConnection
-    }
-
-    package convenience init(
-        host: Host,
-        connector: any TransportConnector = SSHTransportConnector(),
-        knownHosts: any KnownHostsStore = UserDefaultsKnownHostsStore.shared,
-        credentials: HostCredentialsProvider = HostCredentialsProvider(),
-        overlays: any OverlayRouteResolver = OverlayRouteDefaults.current(),
-        fingerprintTimeout: Duration = .seconds(60),
-        coreHolderRestart: HerdrCoreHolderRestartPolicy = .default,
-        sleep: @escaping HerdrCoreHostSession.Sleep = { try await Task.sleep(for: $0) },
-        hostHelperDidChange: @escaping @MainActor () -> Void,
-        hostHelperHealthGap: @escaping @Sendable () async throws -> Void = {
-            try await Task.sleep(for: HostHelperLaunchAgent.healthGap)
-        },
-        harnessEdits: HarnessConfigEditStore? = nil,
-        noteTmuxPaths: @escaping @MainActor (Host.ID, TmuxPaths) -> Void = { _, _ in },
-        notePlugin: @escaping @MainActor (Host.ID, HeelerPluginStatus) -> Void = { _, _ in },
-        invalidatePluginCache: @escaping @MainActor (Host.ID) -> Void = { _ in },
-        noteRexSocket: @escaping @MainActor (Host.ID, RexSocket) -> Void = { _, _ in },
-        borrowHostHelperConnection: @escaping @Sendable (Host) async -> (any HostHelperConnection)? = { _ in nil }
-    ) {
-        self.init(
-            host: host,
-            connector: connector,
-            knownHosts: knownHosts,
-            credentials: credentials,
-            overlays: overlays,
-            fingerprintTimeout: fingerprintTimeout,
-            coreHolderRestart: coreHolderRestart,
-            sleep: sleep,
-            hostHelperDidChange: { _, _ in hostHelperDidChange() },
-            hostHelperHealthGap: hostHelperHealthGap,
-            harnessEdits: harnessEdits,
-            noteTmuxPaths: noteTmuxPaths,
-            notePlugin: notePlugin,
-            invalidatePluginCache: invalidatePluginCache,
-            noteRexSocket: noteRexSocket,
-            borrowHostHelperConnection: borrowHostHelperConnection)
     }
 
     /// Runs the preflight once: connect + ping, rendered into `report`.
@@ -468,7 +419,7 @@ package final class HostOnboardingStore {
                     coreReportedRunning
                     ? try await transport.hello()
                     : try await transport.helloAcrossHolderRestart(
-                        policy: coreHolderRestart, sleep: sleep, isWanted: { !Task.isCancelled })
+                        sleep: sleep, isWanted: { !Task.isCancelled })
                 if !Task.isCancelled {
                     serverInfo = ServerInfo(version: info.version, protocolVersion: info.generation)
                     report = .allPassed
@@ -659,7 +610,6 @@ package final class HostOnboardingStore {
             },
             tmuxPaths: { [weak self] in self?.host.tmuxPaths ?? initialHost.tmuxPaths },
             rexSocket: { [weak self] in self?.host.rexSocket ?? initialHost.rexSocket },
-            healthGap: hostHelperHealthGap,
             undoEdits: { [harnessEdits, hostID = initialHost.id] services in
                 try await harnessEdits?.undoEditsGoingWithTheHelper(on: hostID, over: services)
             })

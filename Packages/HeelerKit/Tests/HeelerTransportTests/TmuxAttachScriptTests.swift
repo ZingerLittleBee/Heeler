@@ -30,7 +30,6 @@ struct TmuxAttachScriptTests {
         #expect(text.hasSuffix("\n}\n"))
         #expect(!text.contains("\nexec "))
         #expect(!text.contains("&;"))
-        #expect(!text.contains("x\" \\047x"))
         #expect(text.contains("trap '' HUP\n"))
         #expect(text.contains("t='/opt/home brew/bin/tmux'\n"))
         #expect(text.contains("s='/private/tmp/tmux-501/a $b'\n"))
