@@ -3,6 +3,7 @@ import HeelerExtensionCore
 import HeelerCore
 import HeelerChatCore
 import HeelerTransport
+import Observation
 
 enum HerdrCoreFreshTerminalContext {
     @TaskLocal static var record: HerdrCoreTerminalRecord?
@@ -82,6 +83,8 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     private let memory: HerdrCoreHostMemory
     private let pins: PinnedAgentsStore
     private let workspacePins: PinnedWorkspacesStore?
+    private let rowLayouts: AgentRowLayoutStore?
+    private var drawsRawTitles = false
     private let onLatencyChange: (@MainActor @Sendable () -> Void)?
     private let onChange: @MainActor @Sendable () -> Void
     private var records: [HerdrCoreTerminalRecord] = []
@@ -167,6 +170,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         memory: HerdrCoreHostMemory,
         pins: PinnedAgentsStore,
         workspacePins: PinnedWorkspacesStore? = nil,
+        rowLayouts: AgentRowLayoutStore? = nil,
         gitGate: GitExecGate,
         herdrAppRename: Bool,
         chatTypingClock: BlockedCardClock = .live,
@@ -182,6 +186,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         kernel = memory.kernel(for: host.id)
         self.pins = pins
         self.workspacePins = workspacePins
+        self.rowLayouts = rowLayouts
         self.gitGate = gitGate
         self.herdrAppRename = herdrAppRename
         self.chatTypingClock = chatTypingClock
@@ -195,6 +200,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     // MARK: Lifecycle
 
     package func start(isActive: Bool) {
+        followRowLayout()
         consumeTask = Task { [weak self, session] in
             for await update in session.updates {
                 guard !Task.isCancelled, let self else { return }
@@ -704,9 +710,10 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
                 terminalTitleStripped: agentStripped,
                 title: row.agent.paneTitle)
             row.agent.adoptTitles(of: titlePane)
-            if row.agent.terminalTitle != current.agent.terminalTitle || !row.showsSamePaneValues(as: current) {
+            let showsNewValues = !row.showsSamePaneValues(as: current)
+            if row.agent.terminalTitle != current.agent.terminalTitle || showsNewValues {
                 agentsByPane[terminal] = row
-                changed = true
+                changed = showsNewValues || drawsRawTitles
             }
         }
         if var row = terminalsByPane[terminal] {
@@ -734,10 +741,24 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
                     title: pane.title,
                     tokens: pane.tokens)
                 terminalsByPane[terminal] = row
-                changed = true
+                if stripped != pane.terminalTitleStripped { changed = true }
             }
         }
         return changed
+    }
+
+    private func followRowLayout() {
+        guard !hasEnded else { return }
+        let drewRawTitles = drawsRawTitles
+        drawsRawTitles = withObservationTracking {
+            guard let rowLayouts else { return false }
+            let layout = rowLayouts.resolvedLayout(
+                for: host.id, pluginSnapshot: nil, followsPlugin: false)
+            return (layout.rows + layout.effectiveTrailing).joined().contains { $0.token == .terminalTitle }
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.followRowLayout() }
+        }
+        if drawsRawTitles, !drewRawTitles, !isAwaitingSnapshot { publish() }
     }
 
     // MARK: Done per device
