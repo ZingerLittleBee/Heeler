@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/voice-input.md at aab0c434a -->
+<!-- Translated from docs/guides/voice-input.md at f2dc44852 -->
 # 使用 Voice Input
 
 轻点 Composer 中的麦克风即可开口说话，再点一下结束。Voice Input 会把转写出的文字插在草稿的光标处，在 Agent 终端和 [Chat](chat.md) 的 Composer 中都能使用，发送前可以先修改。

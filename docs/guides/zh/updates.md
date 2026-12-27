@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/updates.md at aab0c434a -->
+<!-- Translated from docs/guides/updates.md at 5274294d4 -->
 # 更新 Heeler 插件与 Host Helper
 
 新版本的 Heeler 可能带来更新的 [Heeler 插件](herdr-tui.md#heeler-插件)（用于 macOS 和 Linux 上的 Herdr TUI Host），或更新的 [Host Helper](host-helper.md)（由 macOS 和 Linux 上的 Herdr Core、Tmux 和 Rex Host 共享）。可以在 Heeler 中更新；如果在 App 中更新一直失败，再手动更新。原生 Windows Host 既不运行插件，也不运行 Host Helper。

@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/herdr-core.md at aab0c434a -->
+<!-- Translated from docs/guides/herdr-core.md at 5274294d4 -->
 # 连接 Herdr Core
 
 Herdr 桌面端中的 Agent 归属于 Herdr Core，这是一个独立于 [Herdr TUI](herdr-tui.md) 的服务端。Heeler 通过 SSH 连接 macOS、无界面 Linux 和[原生 Windows](#原生-windows) 上的 Herdr Core。

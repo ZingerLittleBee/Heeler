@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/vps-jump-host.md at aab0c434a -->
+<!-- Translated from docs/guides/vps-jump-host.md at b5abad6e8 -->
 # VPS Jump Host 与反向隧道部署参考
 
 当运行 Herdr TUI、Herdr Core、Tmux 或 Rex 的 Mac 位于 NAT 之后且没有固定公网地址时，推荐使用本指南介绍的方案从 Heeler 建立连接：以一台公网 VPS 作为受限的 SSH Jump Host（跳板机），由 Mac 主动向 VPS 发起反向 SSH 隧道，并将转发端口仅绑定在 VPS 的本地回环接口（Loopback）上。

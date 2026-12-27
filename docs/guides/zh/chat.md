@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/chat.md at aab0c434a -->
+<!-- Translated from docs/guides/chat.md at 0a425a359 -->
 # 在 Chat 中使用 Agent
 
 在 iPhone 或 iPad 上通过 Heeler 的原生 Chat 使用你的编程 Agent。你可以阅读对话并通过 SSH 回复，Agent 继续在 Host 上运行。

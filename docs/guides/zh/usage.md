@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/usage.md at aab0c434a -->
+<!-- Translated from docs/guides/usage.md at f2dc44852 -->
 # 查看 Usage 与 Usage Limits
 
 在 iPhone 或 iPad 上查看 Claude Code、Codex 和 Antigravity CLI 的用量额度（Usage Limits），并用主屏和锁屏小组件查看账号额度与重置时间。

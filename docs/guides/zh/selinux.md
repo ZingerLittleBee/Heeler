@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/selinux.md at aab0c434a -->
+<!-- Translated from docs/guides/selinux.md at f2dc44852 -->
 # Fedora 或 RHEL 主机上的 SELinux
 
 在 Fedora、RHEL、CentOS Stream、AlmaLinux 和 Rocky Linux 上，SELinux 可能会阻止 SSH 的 `direct-streamlocal` 转发打开后端的 Unix socket。此时即使后端正在运行，Heeler 也会报告无法打开 socket。本指南说明如何确认这一拒绝并放行。

@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/overlay-networks.md at aab0c434a -->
+<!-- Translated from docs/guides/overlay-networks.md at b5abad6e8 -->
 # 通过 Overlay Network 连接 Heeler
 
 当无法直接连接到 Host（运行 Herdr TUI、Herdr Core、Tmux 或 Rex 的 macOS、Linux 或 Windows 机器，例如在蜂窝网络下）时，可以使用 Tailscale、ZeroTier、EasyTier 或 tailcat 建立连接。

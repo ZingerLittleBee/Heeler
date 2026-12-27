@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/windows-setup.md at aab0c434a -->
+<!-- Translated from docs/guides/windows-setup.md at 0a425a359 -->
 # Windows 配置
 
 在 Windows 11 上配置 OpenSSH，并将 Heeler 手动连接到原生 [Herdr TUI](herdr-tui.md)、[Herdr Core](herdr-core.md#原生-windows) 或 [Rex](rex.md)，使用实时 Agent、终端与 Chat。原生 Windows 主机需通过 SSH 手动添加（不支持扫码配对），Tmux 不支持原生 Windows（请在 WSL 中通过 SSH 运行 Tmux）。

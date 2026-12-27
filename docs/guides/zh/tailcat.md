@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/tailcat.md at aab0c434a -->
+<!-- Translated from docs/guides/tailcat.md at b5abad6e8 -->
 # 通过 tailcat 连接 Heeler
 
 本指南介绍如何通过 [tailcat](https://github.com/tailscale/tailcat) 连接你的 Host（运行 Herdr TUI、Herdr Core、Tmux 或 Rex 的 macOS、Linux 或 Windows 机器）：它是一条只通向一台机器的隧道，不需要账号，也没有网络要管理。Host 上运行 `tailcat serve` 并打印一个地址；Heeler 用这个地址连接，因此手机上无需安装其他应用或配置系统 VPN。

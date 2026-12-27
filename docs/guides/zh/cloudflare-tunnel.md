@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/cloudflare-tunnel.md at aab0c434a -->
+<!-- Translated from docs/guides/cloudflare-tunnel.md at b5abad6e8 -->
 # 通过 Cloudflare Tunnel 连接 Host
 
 Cloudflare Tunnel 通过一条只由 Host 主动发起的出站连接把你的 Host（运行 Herdr TUI、Herdr Core、Tmux 或 Rex 的 macOS、Linux 或 Windows 机器）接入 Cloudflare，路由器无需开放任何端口。手机上运行的 Cloudflare 客户端 App 再承载 Heeler 的 SSH 会话。Host 上依然需要开启 OpenSSH 并运行你所选的后端，配置与其它指南完全一致。

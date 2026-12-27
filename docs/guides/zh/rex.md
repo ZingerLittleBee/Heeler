@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/rex.md at aab0c434a -->
+<!-- Translated from docs/guides/rex.md at 5274294d4 -->
 # 连接 Rex
 
 [Rex](https://www.superlogical.com/rex/docs/linux/installation) 是一款跨 macOS、Linux 和 Windows 的终端会话服务端，用于持久运行你的 Shell 与编程 Agent。通过 SSH 将 Heeler 连接到你账户下已在运行的 Rex 服务端，即可在 iPhone 或 iPad 上打开终端、启动新 Agent，并使用原生 [Chat](#chat)。Host 上的 Rex 服务端在 Heeler 中是该 Host 的一个 Server，与 [Herdr TUI](herdr-tui.md)、[Herdr Core](herdr-core.md) 和 [Tmux](tmux.md) 并列。
