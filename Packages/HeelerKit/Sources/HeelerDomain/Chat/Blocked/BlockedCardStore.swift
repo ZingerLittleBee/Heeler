@@ -2082,7 +2082,10 @@ package final class BlockedCardStore {
             screen: screen, program: program, activity: activity, resolvedToolUseIDs: resolvedToolUseIDs)
         if program.pinsComposerToSession, let dialog = observation.result.dialog {
             let read: DroidDialogTarget? = if let checked { checked } else { try? await io.droidTarget?() }
-            guard let target = read, target.shows(dialog) else {
+            guard let target = read, target.shows(dialog),
+                  matchingRequest(for: dialog) != nil
+                    || !DroidDialog.needsRequest(dialog, on: screen, directory: target.directory)
+            else {
                 observedDroidTarget = nil
                 return observation.withoutDialog
             }

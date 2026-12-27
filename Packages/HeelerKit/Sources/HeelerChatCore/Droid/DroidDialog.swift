@@ -105,14 +105,25 @@ package enum DroidDialog {
     }
 
     private static func approvalFooter(_ text: String) -> Bool {
-        guard text.hasPrefix(approvalKeys) else { return false }
-        let prefix = approvalKeys + " "
-        if text.hasSuffix("…"), text.count > prefix.count + 1 {
-            let detail = "Alt/Option+E to inspect approval details"
-            return [prefix + detail, prefix + "Ctrl+O expand diff " + detail].contains { $0.hasPrefix(text.dropLast()) }
-        }
-        return text.dropFirst(approvalKeys.count).wholeMatch(
+        fullApprovalFooter(text) || text.hasPrefix(approvalKeys) && text.dropFirst(approvalKeys.count).wholeMatch(
             of: #/(?: Ctrl\+O (?:expand )?diff)?(?: Alt/Option\+E(?: details| to inspect approval details)?)?/#) != nil
+    }
+
+    private static func fullApprovalFooter(_ text: String) -> Bool {
+        let prefix = approvalKeys + " "
+        guard text.hasPrefix(prefix) else { return false }
+        let detail = "Alt/Option+E to inspect approval details"
+        let footers = [prefix + detail, prefix + "Ctrl+O expand diff " + detail]
+        if text.hasSuffix("…"), text.count > prefix.count + 1 {
+            return footers.contains { $0.hasPrefix(text.dropLast()) }
+        }
+        return footers.contains(text)
+    }
+
+    package static func needsRequest(_ dialog: BlockedDialog, on screen: ANSIScreen, directory: String) -> Bool {
+        guard dialog.kind == .droidPermission, !RemoteHostPath.hasWindowsRoot(directory),
+              let footer = screen.rows.last(where: { !$0.isBlank }) else { return false }
+        return !fullApprovalFooter(words(footer.trimmedText))
     }
 
     private static func border(_ text: String, _ left: Character, _ right: Character) -> Bool {
