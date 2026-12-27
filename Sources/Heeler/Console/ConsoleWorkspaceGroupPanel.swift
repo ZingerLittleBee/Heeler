@@ -78,6 +78,9 @@ struct ConsoleWorkspaceGroupPanel: View {
             }
             .listSectionSpacing(.compact)
             .scrollDismissesKeyboard(.immediately)
+            .overlay {
+                if browser.isEmpty { ContentUnavailableView("No Workspaces", systemImage: "folder") }
+            }
             .navigationTitle(editedGroupID == nil ? String(localized: "New Group") : String(localized: "Edit Group"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar(browser: browser, machine: machine) }
@@ -162,7 +165,7 @@ struct ConsoleWorkspaceGroupPanel: View {
         switch request.subject {
         case .new(let members):
             picked = Set(members.compactMap { browser.entry($0)?.id })
-            isNaming = true
+            isNaming = !browser.isEmpty
         case .edit(let id):
             name = editedGroup?.name ?? ""
             picked = Set(browser.machines.flatMap(\.folders).first { $0.id == id }?.entries.map(\.id) ?? [])

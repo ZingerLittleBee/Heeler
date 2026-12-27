@@ -56,7 +56,9 @@ extension ConsoleView {
 
     private func abandonedWorkspaceID(in browser: ConsoleWorkspaceBrowser) -> ConsoleWorkspaceEntry.ID? {
         guard let id = listPresentation.selectedWorkspaceID, browser.entry(id) == nil else { return nil }
-        guard hosts.consoleHosts.contains(where: { $0.id == id.hostID }) else { return id }
+        guard hosts.consoleHosts.contains(where: { $0.id == id.hostID }),
+            hostFilter.isEmpty || hostFilter.contains(id.hostID)
+        else { return id }
         return console.hasCurrentListing(of: id.hostID) ? id : nil
     }
 
@@ -64,7 +66,7 @@ extension ConsoleView {
         let entry = browser.entry(listPresentation.selectedWorkspaceID)
         return ConsoleRepositoryColumns(
             isInSidebar: usesSplitColumns,
-            showsRail: !browser.isEmpty,
+            showsRail: !browser.isEmpty || browser.isHostFiltered,
             expansion: ui.railExpansion,
             onSettle: { setRailOpen($0) },
             rail: { joint in

@@ -193,7 +193,7 @@ struct ConsoleRailLayout: Equatable {
             y += Self.pitch
         }
         add(.all, .all)
-        let isNamed = browser.machines.count > 1
+        let isNamed = browser.namesHosts
         let closedHeight = isNamed ? Self.closedHeadingHeight : Self.dividerHeight
         for machine in browser.machines {
             let start = Spot(closed: y, rise: rise)
@@ -219,7 +219,7 @@ struct ConsoleRailLayout: Equatable {
                     id: machine.id, name: machine.name, icon: machine.icon, link: machine.link,
                     isNamed: isNamed, spot: start, end: Spot(closed: y, rise: rise)))
         }
-        add(.newGroup, .newGroup)
+        if !browser.isEmpty { add(.newGroup, .newGroup) }
         end = Spot(closed: y + 8, rise: rise)
     }
 

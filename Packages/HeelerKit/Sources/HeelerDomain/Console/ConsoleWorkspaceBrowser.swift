@@ -134,7 +134,9 @@ package struct ConsoleWorkspaceBrowser: Equatable {
     }
 
     package let machines: [Machine]
+    package let isHostFiltered: Bool
 
+    package var namesHosts: Bool { machines.count > 1 || isHostFiltered }
     package var entries: [ConsoleWorkspaceEntry] { machines.flatMap(\.entries) }
     package var isEmpty: Bool { machines.isEmpty }
 
@@ -198,9 +200,11 @@ package struct ConsoleWorkspaceBrowser: Equatable {
         pinnedWorkspaceRanks: [Host.ID: [String: Int]] = [:],
         pinnedPaneRanks: [ConsoleAgent.ID: Int] = [:],
         rememberedPanes: Set<ConsoleAgent.ID> = [],
+        isHostFiltered: Bool = false,
         directory: (ConsoleWorkspacePlace.ID) -> String? = { _ in nil },
         branch: (String, [ConsoleAgent], Host) -> CheckoutHead.Branch? = { _, _, _ in nil }
     ) {
+        self.isHostFiltered = isHostFiltered
         let agentsByHost = Dictionary(grouping: agents, by: \.hostID)
         let shellsByHost = Dictionary(grouping: terminals.filter { !$0.isAgent }, by: \.hostID)
         machines = ConsoleHostSectionGroup.grouping(hosts).compactMap { machine in
@@ -415,6 +419,8 @@ package struct ConsoleWorkspaceBrowser: Equatable {
 extension ConsoleWorkspaceBrowser {
     @MainActor
     package init(hosts: [Host], console: ConsoleStore, presentation: ConsoleListPresentationStore) {
+        let filter = presentation.hostFilter
+        let hosts = filter.isEmpty ? hosts : hosts.filter { filter.contains($0.id) }
         let groupStore = presentation.workspaceGroups
         let rowChanges = console.rowChanges
         let memory = console.workspaceMemory
@@ -489,6 +495,7 @@ extension ConsoleWorkspaceBrowser {
             pinnedWorkspaceRanks: console.workspacePins.ranksSnapshot(),
             pinnedPaneRanks: console.pins.ranksSnapshot(),
             rememberedPanes: rememberedPanes,
+            isHostFiltered: !filter.isEmpty,
             directory: { console.coreProjection(on: $0.hostID)?.desktopWorkspacePath($0.workspaceID) },
             branch: { path, agents, host in
                 rowChanges.branch(at: path, for: agents)
