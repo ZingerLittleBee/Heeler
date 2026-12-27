@@ -11,7 +11,7 @@ extension AttributedString {
         guard !needle.isEmpty else { return }
         var start = startIndex
         while start < endIndex, let range = self[start...].range(of: needle, options: .caseInsensitive) {
-            self[range].foregroundColor = .accentColor
+            self[range].foregroundColor = Color(uiColor: .systemBlue)
             start = range.upperBound
         }
     }
