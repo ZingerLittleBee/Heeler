@@ -29,17 +29,20 @@ package extension OpenCodeProbe {
     private static let windowsRequestEnd = "#__HEELER_OC_REQUEST_END__"
     private static let windowsDoneMarker = "__HEELER_OC_DONE_"
     private static let windowsIdleMilliseconds = 120_000
+    private static let windowsQueryMilliseconds = 20_000
 
     static let windowsReader = """
         $ErrorActionPreference='Stop'
         Add-Type -ReferencedAssemblies System.Core -TypeDefinition @'
         using System;
         using System.Collections.Generic;
+        using System.Diagnostics;
         using System.IO;
         using System.Linq;
         using System.Runtime.InteropServices;
         using System.Text;
         using System.Text.RegularExpressions;
+        using System.Threading;
         public static class HeelerStore {
             [DllImport("winsqlite3")] static extern int sqlite3_open_v2(byte[] file, out IntPtr db, int flags, IntPtr vfs);
             [DllImport("winsqlite3")] static extern int sqlite3_close(IntPtr db);
@@ -153,8 +156,9 @@ package extension OpenCodeProbe {
                         if (line == null) return;
                         lines.Add(line);
                     }
-                    Answer(output, lines[0], lines[1], lines[2],
-                        string.Join("\\n", lines.Skip(3)).Split(new[] { ";\\n" }, StringSplitOptions.None));
+                    using (new Timer(late => Process.GetCurrentProcess().Kill(), null, \(windowsQueryMilliseconds), Timeout.Infinite))
+                        Answer(output, lines[0], lines[1], lines[2],
+                            string.Join("\\n", lines.Skip(3)).Split(new[] { ";\\n" }, StringSplitOptions.None));
                 }
             }
         }
