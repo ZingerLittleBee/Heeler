@@ -19,9 +19,9 @@ struct ClaudeAnswerTests {
         entryID: ChatEntryID("claude:bash"), callID: "toolu_2", kind: .command, toolName: "Bash",
         summary: "touch 'a b'")
 
-    private static func waiting(_ name: String, tool: String, input: [String: Any]) throws -> ClaudeAnswer.Waiting {
+    private static func waiting(_ name: String, tool: String, input: [String: Any]) throws -> AgentRequest.Open {
         let object: [String: Any] = ["hook_event_name": "PermissionRequest", "tool_name": tool, "tool_input": input]
-        return ClaudeAnswer.Waiting(name: name, input: try JSONSerialization.data(withJSONObject: object))
+        return AgentRequest.Open(name: name, input: try JSONSerialization.data(withJSONObject: object))
     }
 
     private static func decision(_ payload: Data) throws -> [String: Any] {
@@ -117,7 +117,7 @@ struct ClaudeAnswerTests {
         try hook.input.close()
 
         let list = ClaudeAnswer.listScript(processIDs: [Int(ProcessInfo.processInfo.processIdentifier)])
-        var waiting: [ClaudeAnswer.Waiting] = []
+        var waiting: [AgentRequest.Open] = []
         for _ in 0..<100 where waiting.isEmpty {
             try await Task.sleep(for: .milliseconds(50))
             waiting = ClaudeAnswer.waiting(stdout: try await Self.run(list, folder: folder))
@@ -149,7 +149,7 @@ struct ClaudeAnswerTests {
         try hook.input.close()
 
         let list = ClaudeAnswer.listScript(processIDs: [Int(ProcessInfo.processInfo.processIdentifier)])
-        var waiting: [ClaudeAnswer.Waiting] = []
+        var waiting: [AgentRequest.Open] = []
         for _ in 0..<100 where waiting.isEmpty {
             try await Task.sleep(for: .milliseconds(50))
             waiting = ClaudeAnswer.waiting(stdout: try await Self.run(list, folder: folder))
@@ -244,7 +244,7 @@ struct ClaudeAnswerTests {
         try hook.input.close()
 
         let list = ClaudeAnswer.listScript(processIDs: [Int(ProcessInfo.processInfo.processIdentifier)])
-        var waiting: [ClaudeAnswer.Waiting] = []
+        var waiting: [AgentRequest.Open] = []
         for _ in 0..<100 where waiting.isEmpty {
             try await Task.sleep(for: .milliseconds(50))
             waiting = ClaudeAnswer.waiting(stdout: try await Self.run(list, folder: folder))

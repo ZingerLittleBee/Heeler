@@ -22,12 +22,12 @@ struct ClaudeRequestCardStoreTests {
 
     private static func waiting(
         _ name: String = "10.20", tool: String = "AskUserQuestion", input: [String: Any]? = nil
-    ) -> ClaudeAnswer.Waiting {
+    ) -> AgentRequest.Open {
         let object: [String: Any] = [
             "hook_event_name": "PermissionRequest", "tool_name": tool,
             "tool_input": input ?? ["questions": [question()]],
         ]
-        return ClaudeAnswer.Waiting(name: name, input: (try? JSONSerialization.data(withJSONObject: object)) ?? Data())
+        return AgentRequest.Open(name: name, input: (try? JSONSerialization.data(withJSONObject: object)) ?? Data())
     }
 
     private static func store(
@@ -42,7 +42,7 @@ struct ClaudeRequestCardStoreTests {
             },
             sendKeys: { keys in await host.noteKeys(keys) },
             paste: { _ in })
-        io.readClaudeRequests = { try await host.read() }
+        io.readRequests = { try await host.read() }
         io.prepareClaudeAnswer = { choice, request in
             guard let found = ClaudeAnswer.decision(choice, for: request, among: await host.current) else { return nil }
             return { await host.deliver(found.name, choice) }
@@ -429,7 +429,7 @@ private actor RequestHost {
         var choice: ClaudeAnswer.Choice
     }
 
-    private var waiting: [ClaudeAnswer.Waiting]
+    private var waiting: [AgentRequest.Open]
     private let keepsDelivered: Bool
     private let outcome: ClaudeAnswer.Outcome
     private let gate: Gate?
@@ -440,7 +440,7 @@ private actor RequestHost {
     private(set) var delivered: [Delivery] = []
 
     init(
-        _ waiting: [ClaudeAnswer.Waiting], keepsDelivered: Bool = false, outcome: ClaudeAnswer.Outcome = .delivered,
+        _ waiting: [AgentRequest.Open], keepsDelivered: Bool = false, outcome: ClaudeAnswer.Outcome = .delivered,
         gate: Gate? = nil
     ) {
         self.waiting = waiting
@@ -449,14 +449,14 @@ private actor RequestHost {
         self.gate = gate
     }
 
-    var current: [ClaudeAnswer.Waiting] { waiting }
+    var current: [AgentRequest.Open] { waiting }
 
-    func set(_ waiting: [ClaudeAnswer.Waiting]) { self.waiting = waiting }
+    func set(_ waiting: [AgentRequest.Open]) { self.waiting = waiting }
     func failReads() { failing = true }
     func noteScreenRead() { screenReads += 1 }
     func noteKeys(_ keys: [String]) { self.keys.append(keys) }
 
-    func read() async throws -> [ClaudeAnswer.Waiting] {
+    func read() async throws -> [AgentRequest.Open] {
         reads += 1
         if failing { throw TransportError.cancelled }
         let result = waiting

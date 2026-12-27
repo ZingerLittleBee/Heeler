@@ -3,7 +3,7 @@ import HeelerChatCore
 import HeelerCore
 
 @MainActor
-package final class ClaudeRequestWatch {
+package final class AgentRequestWatch {
     package struct Timing: Sendable {
         package var quiet: Duration = .seconds(3)
         package var open: Duration = .seconds(1)
@@ -39,6 +39,7 @@ package final class ClaudeRequestWatch {
         var task: Task<Void, Never>?
     }
 
+    package let dialect: AgentRequest.Dialect
     package var io: IO
     package var onChange: (@MainActor (Host.ID) -> Void)?
     private let timing: Timing
@@ -48,11 +49,13 @@ package final class ClaudeRequestWatch {
     private var generations = 0
 
     package init(
+        dialect: AgentRequest.Dialect,
         timing: Timing = Timing(),
         io: IO = IO(list: { _ in throw TransportError.cancelled }, processIDs: { _, _ in [] }),
         now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now },
         runsLoop: Bool = true
     ) {
+        self.dialect = dialect
         self.timing = timing
         self.io = io
         self.now = now
@@ -113,13 +116,13 @@ package final class ClaudeRequestWatch {
         }
         guard hosts[hostID]?.generation == generation else { return }
         hosts[hostID]?.failures = 0
-        if ClaudeAnswer.isOff(stdout: stdout) {
+        if dialect.isOff(stdout) {
             hosts[hostID]?.offUntil = now() + timing.hookRetry
             set(hostID, blocked: [])
             return
         }
         hosts[hostID]?.offUntil = nil
-        let open = ClaudeAnswer.openProcessIDs(stdout: stdout)
+        let open = dialect.openProcessIDs(stdout)
         guard !open.isEmpty else {
             set(hostID, blocked: [])
             return

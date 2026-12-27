@@ -570,7 +570,7 @@ package final class ConsoleStore {
     @ObservationIgnored private let chatPrefetchRetryDelay: Duration
     @ObservationIgnored private let prefetchesProcessBoundChats: Bool
     @ObservationIgnored private var isActive = false
-    @ObservationIgnored private let claudeRequests: ClaudeRequestWatch
+    @ObservationIgnored private let requestWatches: [ChatProgram: AgentRequestWatch]
     /// The most recently enqueued lifecycle transition. Suspend and resume
     /// are each several awaits long, so without a chain a resume racing a
     /// suspend can finish first and leave every Host suspended with nothing
@@ -794,9 +794,12 @@ package final class ConsoleStore {
         coreWindowsChatPrograms: Set<ChatProgram> = HostCapabilities.confirmedWindowsCoreChatPrograms,
         chatTiming: AgentChatStore.Timing = AgentChatStore.Timing(),
         chatNow: @escaping @Sendable () -> Date = { Date() },
-        claudeRequestTiming: ClaudeRequestWatch.Timing = ClaudeRequestWatch.Timing()
+        requestTiming: AgentRequestWatch.Timing = AgentRequestWatch.Timing()
     ) {
-        claudeRequests = ClaudeRequestWatch(timing: claudeRequestTiming)
+        requestWatches = Dictionary(
+            uniqueKeysWithValues: AgentRequest.dialects.map {
+                ($0.program, AgentRequestWatch(dialect: $0, timing: requestTiming))
+            })
         self.coreLinuxChatPrograms = coreLinuxChatPrograms
         self.coreMacOSChatPrograms = coreMacOSChatPrograms
         self.coreWindowsChatPrograms = coreWindowsChatPrograms
@@ -861,21 +864,24 @@ package final class ConsoleStore {
             cachedChats.record(sidebarSnapshot: snapshot, on: host)
         }
         gitHub.access = self
-        claudeRequests.io = ClaudeRequestWatch.IO(
-            list: { [weak self] hostID in
-                guard let self else { throw TransportError.cancelled }
-                let projection = try await self.projection(for: hostID)
-                return try await projection.withHostServices {
-                    try await $0.runAgyMemberScript(ClaudeAnswer.listOpenScript, isAnswer: false)
-                }
-            },
-            processIDs: { [weak self] hostID, paneID in
-                guard let self else { throw TransportError.cancelled }
-                let info = try await self.projection(for: hostID).processInfo(paneID: paneID)
-                return info.foregroundProcesses?.map(\.pid) ?? []
-            })
-        claudeRequests.onChange = { [weak self] hostID in
-            self?.scheduleRebuild(hostID: hostID)
+        for watch in requestWatches.values {
+            let dialect = watch.dialect
+            watch.io = AgentRequestWatch.IO(
+                list: { [weak self] hostID in
+                    guard let self else { throw TransportError.cancelled }
+                    let projection = try await self.projection(for: hostID)
+                    return try await projection.withHostServices {
+                        try await $0.runAgyMemberScript(dialect.listOpenScript, isAnswer: false)
+                    }
+                },
+                processIDs: { [weak self] hostID, paneID in
+                    guard let self else { throw TransportError.cancelled }
+                    let info = try await self.projection(for: hostID).processInfo(paneID: paneID)
+                    return info.foregroundProcesses?.map(\.pid) ?? []
+                })
+            watch.onChange = { [weak self] hostID in
+                self?.scheduleRebuild(hostID: hostID)
+            }
         }
     }
 
@@ -2323,7 +2329,7 @@ package final class ConsoleStore {
         }
         if program == .claude, hostProjection is HostConsoleProjection {
             let projection = hostProjection
-            let availability = ClaudeAnswer.Availability()
+            let availability = AgentRequest.Availability()
             source.screen.prepareClaudeAnswer = { [weak self] choice, request in
                 guard let self, await !availability.skips else { return nil }
                 let info = try await self.projection(for: hostID).processInfo(paneID: paneID)
@@ -2341,11 +2347,11 @@ package final class ConsoleStore {
                 }
             }
         }
-        if program == .claude, hostProjection is HostConsoleProjection {
+        if let dialect = AgentRequest.dialect(for: program), hostProjection is HostConsoleProjection {
             let projection = hostProjection
-            let availability = ClaudeAnswer.Availability()
-            let processIDs = ClaudeAnswer.ProcessIDs()
-            source.screen.readClaudeRequests = { [weak self] in
+            let availability = AgentRequest.Availability()
+            let processIDs = AgentRequest.ProcessIDs()
+            source.screen.readRequests = { [weak self] in
                 guard let self, await !availability.skips, await self.hostPlatforms[hostID] != .nativeWindows else {
                     return []
                 }
@@ -2355,10 +2361,10 @@ package final class ConsoleStore {
                 }
                 guard !pids.isEmpty else { throw TransportError.cancelled }
                 let output = try await projection.withHostServices {
-                    try await $0.runAgyMemberScript(ClaudeAnswer.listScript(processIDs: pids), isAnswer: false)
+                    try await $0.runAgyMemberScript(dialect.listScript(pids), isAnswer: false)
                 }
-                if ClaudeAnswer.isOff(stdout: output) { await availability.noteOff() }
-                return ClaudeAnswer.waiting(stdout: output)
+                if dialect.isOff(output) { await availability.noteOff() }
+                return dialect.waiting(output)
             }
         }
         if program == .codex, hostProjection is HostConsoleProjection {
@@ -5467,8 +5473,8 @@ package final class ConsoleStore {
 
     private func applyingOpenRequest(to row: ConsoleAgent) -> ConsoleAgent {
         guard row.agent.status != .blocked, row.agent.status != .error,
-            row.agent.kind == ChatProgram.claude.rawValue,
-            claudeRequests.isOpen(hostID: row.hostID, paneID: row.agent.paneID)
+            let program = ChatProgram(rawValue: row.agent.kind),
+            requestWatches[program]?.isOpen(hostID: row.hostID, paneID: row.agent.paneID) == true
         else {
             return row
         }
@@ -5477,23 +5483,25 @@ package final class ConsoleStore {
         return copy
     }
 
-    private func trackClaudeRequests() {
-        var tracked: Set<Host.ID> = []
-        if isActive {
-            for projection in hostStates.values.map(\.projection) {
-                let hostID = projection.host.id
-                guard projection is HostConsoleProjection, projection.status == .connected,
-                    !projection.isAwaitingSnapshot, hostPlatforms[hostID] != .nativeWindows
-                else { continue }
-                let claude = projection.agentsByPane.values.filter { $0.agent.kind == ChatProgram.claude.rawValue }
-                let asking = claude.filter { $0.agent.status != .blocked && $0.agent.status != .error }
-                claudeRequests.track(
-                    hostID: hostID, known: Set(claude.map(\.agent.paneID)),
-                    candidates: Set(asking.map(\.agent.paneID)))
-                tracked.insert(hostID)
+    private func trackRequests() {
+        for (program, watch) in requestWatches {
+            var tracked: Set<Host.ID> = []
+            if isActive {
+                for projection in hostStates.values.map(\.projection) {
+                    let hostID = projection.host.id
+                    guard projection is HostConsoleProjection, projection.status == .connected,
+                        !projection.isAwaitingSnapshot, hostPlatforms[hostID] != .nativeWindows
+                    else { continue }
+                    let agents = projection.agentsByPane.values.filter { $0.agent.kind == program.rawValue }
+                    let asking = agents.filter { $0.agent.status != .blocked && $0.agent.status != .error }
+                    watch.track(
+                        hostID: hostID, known: Set(agents.map(\.agent.paneID)),
+                        candidates: Set(asking.map(\.agent.paneID)))
+                    tracked.insert(hostID)
+                }
             }
+            watch.retain(hosts: tracked)
         }
-        claudeRequests.retain(hosts: tracked)
     }
 
     private func catalogServerOrder() -> [Host.ID: Int] {
@@ -5512,7 +5520,7 @@ package final class ConsoleStore {
         hasDeferredAgentOrderRebuild = false
         let span = PerfTrace.begin("console.rebuild.order")
         defer { PerfTrace.end(span) }
-        trackClaudeRequests()
+        trackRequests()
         let unsorted = hostStates.values.map(\.projection).flatMap { $0.agentsByPane.values }
             .map { applyingOpenRequest(to: applyingBackgroundWork(to: applyingClientTitles(to: $0))) }
         let serverOrder = catalogServerOrder()

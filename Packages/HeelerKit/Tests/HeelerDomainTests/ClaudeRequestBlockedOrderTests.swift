@@ -40,7 +40,7 @@ struct ClaudeRequestBlockedOrderTests {
                     ($0.key, PaneProcessInfo(paneID: $0.key, foregroundProcesses: [PaneProcessInfoProcess(name: "claude", pid: $0.value)]))
                 }))
         await transport.scriptMemberScripts { await output.text }
-        var timing = ClaudeRequestWatch.Timing()
+        var timing = AgentRequestWatch.Timing()
         timing.quiet = .milliseconds(15)
         timing.open = .milliseconds(15)
         let store = ConsoleStore(
@@ -50,7 +50,7 @@ struct ClaudeRequestBlockedOrderTests {
                     subscriptions: subscriptions, connect: { transport },
                     reconnectPolicy: Self.fastPolicy, keepalive: nil)
             },
-            claudeRequestTiming: timing)
+            requestTiming: timing)
         store.setHosts([host])
         await store.resume()
         return (store, host, transport)

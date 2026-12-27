@@ -7,7 +7,7 @@ import HeelerDomain
 
 @MainActor
 @Suite("Claude requests watched for the Agent list", .timeLimit(.minutes(1)))
-struct ClaudeRequestWatchTests {
+struct AgentRequestWatchTests {
     private final class Time: @unchecked Sendable {
         private let lock = NSLock()
         private let start = ContinuousClock.now
@@ -52,12 +52,12 @@ struct ClaudeRequestWatchTests {
     private let changes = Changes()
 
     private func watch(
-        _ remote: Remote, timing: ClaudeRequestWatch.Timing = .init(), runsLoop: Bool = false
-    ) -> ClaudeRequestWatch {
+        _ remote: Remote, timing: AgentRequestWatch.Timing = .init(), runsLoop: Bool = false
+    ) -> AgentRequestWatch {
         let hostID = hostID
         let time = time
-        let watch = ClaudeRequestWatch(
-            timing: timing,
+        let watch = AgentRequestWatch(
+            dialect: ClaudeAnswer.dialect, timing: timing,
             io: .init(
                 list: { id in
                     #expect(id == hostID)
@@ -70,7 +70,7 @@ struct ClaudeRequestWatchTests {
         return watch
     }
 
-    private func track(_ watch: ClaudeRequestWatch, _ panes: [String], asking: [String]? = nil) {
+    private func track(_ watch: AgentRequestWatch, _ panes: [String], asking: [String]? = nil) {
         watch.track(hostID: hostID, known: Set(panes), candidates: Set(asking ?? panes))
     }
 
@@ -280,7 +280,7 @@ struct ClaudeRequestWatchTests {
         let remote = Remote()
         await remote.set(panes: ["w1:p1": [100]])
         await remote.set(open: ["100.9"])
-        var timing = ClaudeRequestWatch.Timing()
+        var timing = AgentRequestWatch.Timing()
         timing.quiet = .milliseconds(20)
         timing.open = .milliseconds(5)
         let watch = watch(remote, timing: timing, runsLoop: true)

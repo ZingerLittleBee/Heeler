@@ -529,7 +529,7 @@ package final class BlockedCardStore {
     }
 
     private var readsRequests: Bool {
-        program == .claude && io.readClaudeRequests != nil && [.working, .idle, .blocked].contains(activity)
+        AgentRequest.dialect(for: program) != nil && io.readRequests != nil && [.working, .idle, .blocked].contains(activity)
     }
 
     private var holdsRequestCard: Bool {
@@ -1434,14 +1434,14 @@ package final class BlockedCardStore {
     }
 
     private func refreshRequest() async {
-        guard let read = io.readClaudeRequests else { return }
+        guard let dialect = AgentRequest.dialect(for: program), let read = io.readRequests else { return }
         let epoch = requestEpoch
         let waiting = try? await read()
         guard epoch == requestEpoch, progress != .acting, let waiting else { return }
         answeredRequests.formIntersection(waiting.map(\.name))
         var heldName: String?
         if case .card(let shown) = content { heldName = shown.requestName }
-        let built = ClaudeRequestCard.first(in: waiting.filter { !answeredRequests.contains($0.name) }, preferring: heldName)
+        let built = dialect.first(in: waiting.filter { !answeredRequests.contains($0.name) }, preferring: heldName)
         if case .card(let shown) = content, !shown.takesRequest { return }
         guard let built, readsRequests || holdsRequestCard else {
             if holdsRequestCard { clear(recoveringUnsentAnswers: true) }
@@ -1450,7 +1450,7 @@ package final class BlockedCardStore {
         presentRequest(built)
     }
 
-    private func presentRequest(_ built: ClaudeRequestCard.Built) {
+    private func presentRequest(_ built: AgentRequest.Built) {
         if case .card(let shown) = content, shown.requestName == built.name { return }
         dialogGeneration += 1
         keptDraft = nil

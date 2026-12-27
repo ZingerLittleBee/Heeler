@@ -2,29 +2,11 @@ import Foundation
 import HeelerCore
 
 package enum ClaudeRequestCard {
-    package struct Built: Equatable, Sendable {
-        package let name: String
-        package let dialog: BlockedDialog
-        package let request: ChatPendingRequest
-    }
-
-    package static func first(in waiting: [ClaudeAnswer.Waiting], preferring name: String? = nil) -> Built? {
-        if let name, let kept = waiting.first(where: { $0.name == name }), let built = built(from: kept) { return built }
-        return waiting.lazy.compactMap(built).first
-    }
-
-    package static let entryPrefix = "request:"
-
-    package static func name(of request: ChatPendingRequest) -> String? {
-        let raw = request.entryID.rawValue
-        return raw.hasPrefix(entryPrefix) ? String(raw.dropFirst(entryPrefix.count)) : nil
-    }
-
-    package static func built(from waiting: ClaudeAnswer.Waiting) -> Built? {
+    package static func built(from waiting: AgentRequest.Open) -> AgentRequest.Built? {
         guard let use = ClaudeToolUse(permissionRequest: waiting.input) else { return nil }
         let summary = ClaudeToolSummary(use)
         let request = ChatPendingRequest(
-            entryID: ChatEntryID("\(entryPrefix)\(waiting.name)"), callID: nil, kind: summary.kind, toolName: use.name,
+            entryID: ChatEntryID("\(AgentRequest.entryPrefix)\(waiting.name)"), callID: nil, kind: summary.kind, toolName: use.name,
             summary: ClaudeToolSummary.pendingSummary(use), detail: ClaudeToolSummary.pendingDetail(use),
             questions: use.input.questions,
             planFilePath: use.name == "ExitPlanMode" ? use.input.planFilePath : nil)
@@ -35,7 +17,7 @@ package enum ClaudeRequestCard {
             case "ExitPlanMode": use.input.plan.flatMap { $0.isEmpty ? nil : plan() }
             default: nil
             }
-        return dialog.map { Built(name: waiting.name, dialog: $0, request: request) }
+        return dialog.map { AgentRequest.Built(name: waiting.name, dialog: $0, request: request) }
     }
 
     private static func question(_ questions: [ChatQuestion]) -> BlockedDialog? {

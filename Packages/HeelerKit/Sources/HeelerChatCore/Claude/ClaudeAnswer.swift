@@ -21,45 +21,6 @@ package enum ClaudeAnswer {
         }
     }
 
-    package struct Waiting: Equatable, Sendable {
-        package let name: String
-        package let input: Data
-
-        package init(name: String, input: Data) {
-            self.name = name
-            self.input = input
-        }
-    }
-
-    package actor Availability {
-        private var offUntil: ContinuousClock.Instant?
-        private let now: @Sendable () -> ContinuousClock.Instant
-        private let retryAfter: Duration
-
-        package init(
-            now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now },
-            retryAfter: Duration = .seconds(60)
-        ) {
-            self.now = now
-            self.retryAfter = retryAfter
-        }
-
-        package var skips: Bool { offUntil.map { now() < $0 } ?? false }
-        package func noteOff() { offUntil = now() + retryAfter }
-    }
-
-    package actor ProcessIDs {
-        private var stored: (ids: [Int], at: ContinuousClock.Instant)?
-        package init() {}
-
-        package func ids(maxAge: Duration, load: @Sendable () async throws -> [Int]) async throws -> [Int] {
-            if let stored, ContinuousClock.now - stored.at < maxAge { return stored.ids }
-            let ids = try await load()
-            stored = ids.isEmpty ? nil : (ids, ContinuousClock.now)
-            return ids
-        }
-    }
-
     package typealias Delivery = @Sendable () async throws -> Outcome
 
     package static func isOff(stdout: String) -> Bool {
@@ -174,6 +135,11 @@ package enum ClaudeAnswer {
         return Data(script.utf8)
     }
 
+    package static let dialect = AgentRequest.Dialect(
+        program: .claude, listOpenScript: listOpenScript, listScript: { listScript(processIDs: $0) },
+        isOff: { isOff(stdout: $0) }, openProcessIDs: { openProcessIDs(stdout: $0) },
+        waiting: { waiting(stdout: $0) }, card: { ClaudeRequestCard.built(from: $0) })
+
     package static let listOpenScript = Data(
         """
         d="${HEELER_CLAUDE_ANSWERS_DIR:-$HOME/\(folder)}"
@@ -199,21 +165,21 @@ package enum ClaudeAnswer {
             })
     }
 
-    package static func waiting(stdout: String) -> [Waiting] {
+    package static func waiting(stdout: String) -> [AgentRequest.Open] {
         let lines = stdout.split(separator: "\n", omittingEmptySubsequences: true)
         return lines.indices.compactMap { index in
             let words = lines[index].split(separator: " ")
             guard words.count == 2, words[0] == openMarker, lines.index(after: index) < lines.endIndex,
                 words[1].allSatisfy({ $0.isNumber || $0 == "." })
             else { return nil }
-            return Waiting(name: String(words[1]), input: Data(lines[lines.index(after: index)].utf8))
+            return AgentRequest.Open(name: String(words[1]), input: Data(lines[lines.index(after: index)].utf8))
         }
     }
 
     package static func decision(
-        _ choice: Choice, for request: ChatPendingRequest, among waiting: [Waiting]
+        _ choice: Choice, for request: ChatPendingRequest, among waiting: [AgentRequest.Open]
     ) -> (name: String, payload: Data)? {
-        let named = ClaudeRequestCard.name(of: request)
+        let named = AgentRequest.name(of: request)
         let matches = waiting.filter { named == nil || $0.name == named }.compactMap { entry -> (String, [String: Any])? in
             guard let object = try? JSONSerialization.jsonObject(with: entry.input) as? [String: Any],
                 object["tool_name"] as? String == request.toolName,
