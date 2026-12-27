@@ -69,7 +69,9 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     /// Until the server that answered has listed its terminals, nothing says
     /// what the Host runs.
     package private(set) var isAwaitingSnapshot = true
-    package var isAwaitingCheckouts: Bool { checkoutTask != nil || (kernel == nil && kernelTask != nil) }
+    package var isAwaitingCheckouts: Bool {
+        checkoutTask != nil || (kernel == nil && kernelTask != nil) || !unansweredCheckouts.isEmpty
+    }
     /// Listed terminals whose foreground this connection has yet to read. The
     /// first inventory lists every terminal before its details answer, so
     /// one of these may host the Agent a restored detail names.
@@ -124,9 +126,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     private var checkoutTask: Task<Void, Never>?
     private var hasEnded = false
     private var inventoryRefreshes: [UUID: CheckedContinuation<Void, Never>] = [:]
-    private var knownCheckouts: [String: HostCheckout] = [:]
-    private var askedCheckouts: Set<String> = []
-    private var checkoutRefresh = 0
+    private var checkouts = RexCheckouts()
     private var worktreesBeingRemoved: Set<WorktreeIdentity> = []
     private var titleRenameTokens: [String: String] = [:]
     /// The Panes this device shows now, whose finished turns are seen as
@@ -475,7 +475,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             kernel = found
             memory.noteKernel(found, for: host.id)
             inventoryReplacements &+= 1
-            if let inventory { refreshMissingCheckouts(in: inventory) }
+            refreshMissingCheckouts()
             onChange()
         }
     }
@@ -503,7 +503,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         statusExplanations = [:]
         checkoutTask?.cancel()
         checkoutTask = nil
-        askedCheckouts = Set(knownCheckouts.keys)
+        checkouts.forgetFolders()
         titleRenameTokens = [:]
         lastReconcileSignature = nil
     }
@@ -526,7 +526,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         let builder = ConsolePaneRowBuilder(
             host: host,
             inventory: RexOrganization.build(
-                inventory, doneTerminals: doneTerminals, checkouts: knownCheckouts))
+                inventory, doneTerminals: doneTerminals, checkouts: checkouts))
         var agents = builder.agentRows(liveChange: { _ in nil })
         for (paneID, candidate) in agents where candidate.agent.tabID == RexOrganization.detachedTabID(ofSession: candidate.agent.workspaceID) {
             agents[paneID]?.tabLabelIsAutomatic = true
@@ -601,11 +601,8 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         pins.retainPins(hostID: host.id, paneIDs: Set(terminalsByPane.keys))
         chatTypings = chatTypings.filter { terminalsByPane[$0.key] != nil }
         let directories = Dictionary(
-            inventory.sessions.compactMap { session in
-                session.launchDirectory.map { (session.id, RemoteHostPath.abbreviatingHome($0, home: session.home)) }
-            }
-        ) { first, _ in first }
-        workspaces = builder.workspaceRows(launchDirectory: { directories[$0] })
+            inventory.sessions.map { ($0.id, $0.launchDirectory) }, uniquingKeysWith: { first, _ in first })
+        workspaces = builder.workspaceRows(launchDirectory: { directories[$0] ?? nil })
         let signature = TerminalReconcileSignature(
             core: inventoryCore,
             shells: Set(terminalsByPane.values.lazy.filter { !$0.isAgent }.map {
@@ -617,7 +614,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             lastReconcileSignature = signature
             sidebarRevision &+= 1
         }
-        refreshMissingCheckouts(in: inventory)
+        refreshMissingCheckouts()
         return agentsByPane != previousAgents
             || terminalsByPane != previousTerminals
             || lastKnownAgentsByPane != previousLastKnownAgents
@@ -1328,11 +1325,13 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         let trimmedBranch = worktree.branch?.trimmingCharacters(in: .whitespacesAndNewlines)
         let branch = trimmedBranch.flatMap { $0.isEmpty ? nil : $0 } ?? HerdrCoreWorktrees.fallbackBranchName()
         let checkout = try await git.create(branch: branch, from: source, startPoint: worktree.base)
-        knownCheckouts[checkout.path] = HostCheckout(
-            root: checkout.path, mainCheckout: checkout.mainCheckout, isLinkedWorktree: true)
-        knownCheckouts[checkout.mainCheckout] = HostCheckout(
-            root: checkout.mainCheckout, mainCheckout: checkout.mainCheckout, isLinkedWorktree: false)
-        askedCheckouts.insert(checkout.path)
+        checkouts.note(
+            HostCheckout(root: checkout.path, mainCheckout: checkout.mainCheckout, isLinkedWorktree: true),
+            at: checkout.path)
+        checkouts.note(
+            HostCheckout(
+                root: checkout.mainCheckout, mainCheckout: checkout.mainCheckout, isLinkedWorktree: false),
+            at: checkout.mainCheckout)
         do {
             return try await launch(request, cwd: checkout.path, placement: .session(label: branch), server: server)
         } catch {
@@ -1507,7 +1506,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     package func listWorktrees(forWorkspaceID workspaceID: String) async throws -> WorktreeListResponse {
         guard supportsProjectOperations else { throw Self.unavailable }
         guard let path = workspaces.first(where: { $0.id == workspaceID })?.checkoutPath,
-            let checkout = knownCheckouts[path], let main = checkout.mainCheckout
+            let checkout = checkouts[path], let main = checkout.mainCheckout
         else { throw WorktreeRemovalError.staleIdentity }
         let (_, projects) = try await projectConnection()
         let git = HerdrCoreWorktreeGit(services: projects, gate: gitGate, checkoutRoot: ".heeler")
@@ -1580,8 +1579,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             path: identity.checkoutPath, mainCheckout: mainCheckout, force: risk.requiresForce)
 
         let receipt = WorktreeRemovalReceipt(request: request, affectedAgentIDs: [])
-        knownCheckouts[identity.checkoutPath] = nil
-        askedCheckouts.remove(identity.checkoutPath)
+        checkouts.forget(identity.checkoutPath)
         rebuildRows()
         onChange()
         return receipt
@@ -1620,63 +1618,32 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         return false
     }
 
-    private func refreshMissingCheckouts(in inventory: RexInventory) {
-        guard supportsProjectOperations else { return }
-        let missing = Array(Set(inventory.sessions.compactMap { session -> String? in
-            guard let directory = session.launchDirectory, !directory.isEmpty, directory != session.home,
-                RemoteFilePath.isAcceptable(directory), knownCheckouts[directory] == nil,
-                !askedCheckouts.contains(directory)
-            else { return nil }
-            return directory
-        })).sorted()
-        guard !missing.isEmpty else { return }
-        for path in missing { askedCheckouts.insert(path) }
-        checkoutRefresh &+= 1
-        let generation = checkoutRefresh
-        checkoutTask?.cancel()
-        checkoutTask = Task { [weak self] in
-            await self?.fetchCheckouts(missing, generation: generation)
-        }
+    private var unansweredCheckouts: [String] {
+        guard supportsProjectOperations, let inventory else { return [] }
+        return checkouts.unansweredDirectories(in: inventory)
     }
 
-    private func fetchCheckouts(_ directories: [String], generation: Int) async {
-        defer {
-            if generation == checkoutRefresh {
-                checkoutTask = nil
-            }
-        }
-        guard !hasEnded, supportsProjectOperations else { return }
-        guard let (_, projects) = try? await projectConnection() else {
-            for path in directories { askedCheckouts.remove(path) }
-            if generation == checkoutRefresh {
-                checkoutTask = nil
-                onChange()
-            }
-            return
-        }
-        var noted = false
-        var remaining = directories
-        while !remaining.isEmpty {
-            let batch = Array(remaining.prefix(GitProbe.checkoutRootsPerCall))
-            remaining.removeFirst(batch.count)
-            let answers = try? await gitGate.run { try await projects.checkouts(for: batch) }
-            guard !Task.isCancelled, !hasEnded, generation == checkoutRefresh else { return }
-            if let answers {
-                for (asked, checkout) in answers {
-                    knownCheckouts[asked] = checkout
-                    knownCheckouts[checkout.root] = checkout
-                    noted = true
-                }
-            } else {
-                for path in batch { askedCheckouts.remove(path) }
-            }
-        }
-        checkoutTask = nil
-        if noted {
+    private func refreshMissingCheckouts() {
+        guard checkoutTask == nil, !unansweredCheckouts.isEmpty else { return }
+        checkoutTask = Task { [weak self] in await self?.fetchCheckouts() }
+    }
+
+    private func fetchCheckouts() async {
+        let projects = try? await projectConnection().1
+        while !Task.isCancelled, !hasEnded, let projects {
+            let batch = Array(unansweredCheckouts.prefix(GitProbe.checkoutRootsPerCall))
+            guard !batch.isEmpty,
+                let answers = try? await gitGate.run({ try await projects.checkouts(for: batch) }),
+                !Task.isCancelled
+            else { break }
+            checkouts.note(answers, for: batch)
             rebuildRows()
         }
+        guard !Task.isCancelled, !hasEnded else { return }
+        checkoutTask = nil
         onChange()
     }
+
     /// Done is per device, as `setAgentShown` reads it: nothing to tell the
     /// server.
     package func focusAgent(_: String) async throws {}
