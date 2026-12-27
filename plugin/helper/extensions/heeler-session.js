@@ -566,7 +566,9 @@ export function bridgeModelSwitch(program, folder = modelsFolder()) {
           discard(join(folder, `${stem}.switch.json`));
           discard(join(folder, `${stem}.result.json`));
         }
-        await publish();
+        const published = publish();
+        if (process.platform === "win32") published.catch(() => {});
+        else await published;
         if (!timer) {
           timer = setInterval(() => {
             if (polling) return;
