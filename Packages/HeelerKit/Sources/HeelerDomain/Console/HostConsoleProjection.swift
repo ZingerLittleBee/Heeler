@@ -509,28 +509,63 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         }
     }
 
-    package func codexThreadHold(paneID: String) async throws -> CodexThreadHold? {
+    private func hidesCodexLaunch(_ info: PaneProcessInfo) async -> Bool {
+        guard CodexLaunch.launchesOnSharedServer(info) == nil else { return false }
+        return (try? await withHostServices { try await $0.hostPlatform() }) == .nativeWindows
+    }
+
+    package func codexLaunchInfo(paneID: String) async throws -> PaneProcessInfo {
         let info = try await processInfo(paneID: paneID)
-        guard let group = info.foregroundProcessGroupID else { return nil }
+        guard let group = info.foregroundProcessGroupID, await hidesCodexLaunch(info) else { return info }
         let root = String(group)
         let facts = try await withHostServices {
             try await $0.readProcesses(
                 .init(
+                    pids: [root], argumentsAmong: HerdrCoreSessionBinder.codexLaunchArguments,
+                    preservesArgumentOrder: true, descendantsOf: root))
+        }
+        let codexes = Self.codexProcessIDs(root: root, facts: facts).compactMap { pid -> PaneProcessInfoProcess? in
+            guard let number = Int(pid), case .value(let arguments)? = facts[pid]?.argumentVector else { return nil }
+            return PaneProcessInfoProcess(name: ChatProgram.codex.rawValue, pid: number, argv: arguments)
+        }
+        return PaneProcessInfo(
+            paneID: info.paneID, foregroundProcessGroupID: group, foregroundProcesses: codexes,
+            shellPid: info.shellPid, tty: info.tty)
+    }
+
+    package func codexThreadHold(paneID: String) async throws -> CodexThreadHold? {
+        let info = try await processInfo(paneID: paneID)
+        guard let group = info.foregroundProcessGroupID else { return nil }
+        let root = String(group)
+        let readsLaunch = await hidesCodexLaunch(info)
+        let facts = try await withHostServices {
+            try await $0.readProcesses(
+                .init(
                     pids: [root], readsOpenFiles: true,
-                    argumentsAmong: HerdrCoreSessionBinder.codexDaemonArguments, descendantsOf: root))
+                    argumentsAmong: readsLaunch
+                        ? HerdrCoreSessionBinder.codexLaunchArguments : HerdrCoreSessionBinder.codexDaemonArguments,
+                    preservesArgumentOrder: readsLaunch, descendantsOf: root))
         }
-        guard case .value(let descendants)? = facts[root]?.descendants else { return nil }
-        let codexes = ([root] + descendants).compactMap { facts[$0] }.filter {
-            $0.name == ChatProgram.codex.rawValue && !HerdrCoreSessionBinder.isCodexDaemon($0)
-        }
+        let codexes = Self.codexProcessIDs(root: root, facts: facts).compactMap { facts[$0] }
         guard !codexes.isEmpty else { return nil }
         var threads: Set<String> = []
         for codex in codexes {
             guard case .value = codex.openFiles else { return nil }
             threads.formUnion(HerdrCoreSessionBinder.codexThreads(heldBy: codex))
         }
-        return CodexThreadHold(
-            threads: threads, launchesOnSharedServer: CodexLaunch.launchesOnSharedServer(info) == true)
+        let launchesOnSharedServer = readsLaunch
+            ? codexes.allSatisfy { CodexLaunch.launchesOnSharedServer(orderedArguments: $0.argumentVector) == true }
+            : CodexLaunch.launchesOnSharedServer(info) == true
+        return CodexThreadHold(threads: threads, launchesOnSharedServer: launchesOnSharedServer)
+    }
+
+    nonisolated private static func codexProcessIDs(
+        root: String, facts: [String: HostProcessReader.Facts]
+    ) -> [String] {
+        guard case .value(let descendants)? = facts[root]?.descendants else { return [] }
+        return ([root] + descendants).filter {
+            facts[$0]?.name == ChatProgram.codex.rawValue && !HerdrCoreSessionBinder.isCodexDaemon(facts[$0])
+        }
     }
 
     package func codexSharedServerSocketPath(paneID: String) async throws -> String? {
@@ -554,12 +589,8 @@ package final class HostConsoleProjection: ConsoleHostProjection {
     nonisolated package static func codexSharedServerSocketPath(
         info: PaneProcessInfo, root: String, facts: [String: HostProcessReader.Facts]
     ) -> String? {
-        guard CodexLaunch.launchesOnSharedServer(info) == true,
-            case .value(let descendants)? = facts[root]?.descendants
-        else { return nil }
-        let codexes = ([root] + descendants).compactMap { facts[$0] }.filter {
-            $0.name == ChatProgram.codex.rawValue && !HerdrCoreSessionBinder.isCodexDaemon($0)
-        }
+        guard CodexLaunch.launchesOnSharedServer(info) == true else { return nil }
+        let codexes = codexProcessIDs(root: root, facts: facts).compactMap { facts[$0] }
         guard !codexes.isEmpty else { return nil }
         var homes: Set<String> = []
         for codex in codexes {

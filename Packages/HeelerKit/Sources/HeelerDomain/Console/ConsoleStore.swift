@@ -2343,7 +2343,7 @@ package final class ConsoleStore {
         }
         if program == .codex, hostProjection is HostConsoleProjection {
             source.screen.answerCodex = { [weak self] choice in
-                guard let self,
+                guard let self, await self.hostPlatforms[hostID] != .nativeWindows,
                     let tui = try await self.projection(for: hostID) as? HostConsoleProjection,
                     let path = try await tui.codexSharedServerSocketPath(paneID: paneID)
                 else { return .absent }
@@ -2399,6 +2399,12 @@ package final class ConsoleStore {
         }
         if program == .codex, hostProjection is HostConsoleProjection {
             let agentID = agent.id
+            source.processInfo = { [weak self] in
+                guard let self, let tui = try await self.projection(for: hostID) as? HostConsoleProjection else {
+                    throw TransportError.cancelled
+                }
+                return try await tui.codexLaunchInfo(paneID: paneID)
+            }
             source.isSavedChat = { [weak self] in
                 self?.isSavedChat(agentID) ?? false
             }

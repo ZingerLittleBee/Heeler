@@ -16,6 +16,7 @@ extension HerdrCoreSessionBinder {
     package static let codexHomeVariable = "CODEX_HOME"
     /// `app-server --managed-daemon`, and its `app-server daemon pid-update-loop`.
     package static let codexDaemonArguments = ["--managed-daemon", "app-server", "pid-update-loop"]
+    package static let codexLaunchArguments = Array(Set(codexDaemonArguments + CodexLaunch.launchWords)).sorted()
 
     /// Embedded Codex holds its own rollout from the first prompt. The shared
     /// daemon holds every window's and no window holds any, so a daemon under the
@@ -148,7 +149,7 @@ extension HerdrCoreSessionBinder {
         }
         return ProcessAsk(
             values: [Self.homeVariable, Self.codexHomeVariable],
-            arguments: Array(Set(Self.codexDaemonArguments + CodexLaunch.launchWords)).sorted(),
+            arguments: Self.codexLaunchArguments,
             preservesArgumentOrder: true, readsOpenFiles: true)
     }
 
