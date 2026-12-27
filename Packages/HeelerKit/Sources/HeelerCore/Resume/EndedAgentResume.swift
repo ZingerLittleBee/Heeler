@@ -1,5 +1,4 @@
 import Foundation
-import Observation
 import HeelerExtensionCore
 
 package struct AgentSessionSeed: Equatable, Sendable {
@@ -19,14 +18,9 @@ package struct AgentSessionSeed: Equatable, Sendable {
 }
 
 @MainActor
-@Observable
 package final class EndedAgentResumes {
-    @ObservationIgnored package private(set) var entries: [ConsoleAgent.ID: AgentSessionSeed] = [:]
-    @ObservationIgnored private var unlistedSeeds: Set<ConsoleAgent.ID> = []
-
-    package var seeds: [ConsoleAgent.ID: AgentSessionInfo] {
-        entries.mapValues(\.session)
-    }
+    package private(set) var entries: [ConsoleAgent.ID: AgentSessionSeed] = [:]
+    private var unlistedSeeds: Set<ConsoleAgent.ID> = []
 
     package init() {}
 

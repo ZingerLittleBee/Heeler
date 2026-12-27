@@ -34,7 +34,6 @@ struct TerminalFullKeyboardLayout {
 /// The shared full keyboard used by Agent tools and Open Terminal's Keys dock.
 /// Its six rows always fit the height supplied by the measured keyboard dock.
 struct TerminalFullKeyboard: View {
-    let isEnabled: Bool
     let keyboardControl: TerminalKeyboardControl
     let send: (AgentQuickKey) -> Void
     @State private var showsSymbols = false
@@ -72,8 +71,6 @@ struct TerminalFullKeyboard: View {
                         }
                         .frame(width: layout.sideKeyWidth(characterCount: showsSymbols ? 6 : 7))
                         .frame(maxHeight: .infinity)
-                        .disabled(!isEnabled)
-                        .opacity(isEnabled ? 1 : 0.45)
                     }
                     .frame(height: layout.rowHeight)
                     HStack(spacing: layout.keySpacing) {
@@ -82,13 +79,13 @@ struct TerminalFullKeyboard: View {
                         modifierKey(.option, title: "Alt", label: String(localized: "Option modifier"))
                             .frame(width: layout.bottomKeyWidth)
                         TerminalKeyboardKeyCap(
-                            title: "Fn", label: String(localized: "Function key layer"), isEnabled: isEnabled,
+                            title: "Fn", label: String(localized: "Function key layer"),
                             isSelected: showsFunctionKeys
                         ) { showsFunctionKeys.toggle() }
                         .frame(width: layout.bottomKeyWidth)
                         TerminalKeyboardKeyCap(
                             title: showsSymbols ? "ABC" : "#+=", label: String(localized: "Symbol key layer"),
-                            isEnabled: isEnabled, isSelected: showsSymbols
+                            isSelected: showsSymbols
                         ) { showsSymbols.toggle() }
                         .frame(width: layout.bottomKeyWidth)
                         characterKey(" ", title: String(localized: "Space"))
@@ -172,7 +169,6 @@ struct TerminalFullKeyboard: View {
         TerminalKeyboardKeyCap(
             title: title ?? modifiers.characterText(character),
             label: character == " " ? String(localized: "Space") : modifiers.characterText(character),
-            isEnabled: isEnabled,
             fontSize: title == nil ? 15 : 13
         ) { send(.character(character)) }
     }
@@ -180,7 +176,7 @@ struct TerminalFullKeyboard: View {
     private func key(_ key: AgentQuickKey, title: String? = nil, image: String? = nil) -> some View {
         TerminalKeyboardKeyCap(
             title: title ?? key.title ?? "", systemImage: image ?? key.systemImageName,
-            label: key.accessibilityLabel, isEnabled: isEnabled
+            label: key.accessibilityLabel
         ) { send(key) }
     }
 
@@ -188,7 +184,7 @@ struct TerminalFullKeyboard: View {
         _ modifier: TerminalKeyModifiers, title: String, image: String? = nil, label: String
     ) -> some View {
         TerminalKeyboardKeyCap(
-            title: title, systemImage: image, label: label, isEnabled: isEnabled,
+            title: title, systemImage: image, label: label,
             isSelected: modifiers.contains(modifier)
         ) { keyboardControl.toggleModifier(modifier) }
         .accessibilityValue(modifiers.contains(modifier) ? "Armed" : "Not armed")
@@ -209,7 +205,6 @@ private struct TerminalKeyboardKeyCap: View {
     let title: String
     var systemImage: String? = nil
     let label: String
-    let isEnabled: Bool
     var isSelected: Bool? = nil
     var fontSize: CGFloat = 13
     let action: () -> Void
@@ -233,8 +228,6 @@ private struct TerminalKeyboardKeyCap: View {
             .contentShape(.rect)
         }
         .buttonStyle(TerminalKeyboardButtonStyle(isSelected: isSelected))
-        .disabled(!isEnabled)
-        .opacity(isEnabled ? 1 : 0.45)
         .accessibilityLabel(label)
         .accessibilityAddTraits(isSelected == true ? .isSelected : [])
     }

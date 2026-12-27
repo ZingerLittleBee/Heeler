@@ -7,17 +7,6 @@ import HeelerOverlay
 struct OverlayNetworkDraft: Equatable, Sendable {
     static let defaultHostname = "heeler"
 
-    /// Turns what the user typed into a config server URL (a bare user name
-    /// becomes the official server's). The package owns the rules; tests
-    /// inject their own. Never part of the draft's equality.
-    struct ConfigServerNormalizer: Equatable, Sendable {
-        let normalize: @Sendable (String) -> String?
-
-        static let package = ConfigServerNormalizer { EasyTierConfigServer.normalizedURL($0) }
-
-        static func == (_: Self, _: Self) -> Bool { true }
-    }
-
     /// One moon row as typed: a 10-to-16-hex-digit world ID and a
     /// 10-hex-digit seed.
     struct MoonDraft: Identifiable, Equatable, Sendable {
@@ -82,17 +71,13 @@ struct OverlayNetworkDraft: Equatable, Sendable {
     var machineID = UUID()
     /// Config Server: refuse a server without EasyTier's encrypted tunnel.
     var requireEncryption = true
-    var normalizer = ConfigServerNormalizer.package
     /// The source the edited network was saved with: its stored secret
     /// belongs to that source only.
     private(set) var savedEasyTierSource: OverlayNetwork.EasyTierSource?
 
-    init(normalizer: ConfigServerNormalizer = .package) {
-        self.normalizer = normalizer
-    }
+    init() {}
 
-    init(network: OverlayNetwork, configServerURL: String? = nil, normalizer: ConfigServerNormalizer = .package) {
-        self.normalizer = normalizer
+    init(network: OverlayNetwork, configServerURL: String? = nil) {
         name = network.name
         kind = network.kind
         switch network.settings {
@@ -137,7 +122,7 @@ struct OverlayNetworkDraft: Equatable, Sendable {
     /// The normalized config server URL, token included; nil until valid.
     var configServerURL: String? {
         let trimmed = configServer.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let url = normalizer.normalize(trimmed) else { return nil }
+        guard !trimmed.isEmpty, let url = EasyTierConfigServer.normalizedURL(trimmed) else { return nil }
         return OverlayNetwork.easyTierConfigServerOrigin(url) == nil ? nil : url
     }
 

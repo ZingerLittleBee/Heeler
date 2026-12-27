@@ -26,9 +26,6 @@ package struct RexSocket: Codable, Hashable, Sendable {
     /// A native Windows server's named pipe.
     package var isWindowsPipe: Bool { Self.isWindowsPipeAddress(path) }
 
-    /// The prefix Rex gives a named pipe's address.
-    package static var windowsPipePrefix: String { RexProbe.windowsPipePrefix }
-
     package static func isWindowsPipeAddress(_ path: String) -> Bool {
         RexProbe.isWindowsPipeAddress(path)
     }

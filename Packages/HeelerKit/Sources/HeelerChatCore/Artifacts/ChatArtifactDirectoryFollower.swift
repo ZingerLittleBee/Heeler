@@ -23,11 +23,6 @@ package struct ChatArtifactDirectoryFollower: Sendable {
     package struct Result: Equatable, Sendable {
         package var items: [ChatArtifact]
         package var failure: HostFilesFailure?
-
-        package init(items: [ChatArtifact] = [], failure: HostFilesFailure? = nil) {
-            self.items = items
-            self.failure = failure
-        }
     }
 
     private struct StatFingerprint: Equatable, Sendable {
@@ -133,8 +128,7 @@ package struct ChatArtifactDirectoryFollower: Sendable {
         forceRefresh: Bool,
         files: ChatHostFiles,
         limits: Limits = Limits(),
-        at date: Date,
-        isCancellation: (any Error) -> Bool
+        at date: Date
     ) async -> Result {
         guard let targetDir = Self.targetDirectory(
             program: program,
@@ -224,13 +218,10 @@ package struct ChatArtifactDirectoryFollower: Sendable {
                         : (isActive ? limits.activeInterval : limits.idleInterval))
                 hasCompletedScan = true
             default:
-                items = []
-                failure = nil
-                nextLook = date.addingTimeInterval(limits.missingDirectoryInterval)
-                hasCompletedScan = true
+                break
             }
         } catch {
-            if isCancellation(error) {
+            if HostFilesFailure.isCancellation(error) {
                 return currentResult
             }
             let mapped = HostFilesFailure(error)
@@ -666,15 +657,7 @@ package struct ChatArtifactDirectoryFollower: Sendable {
     package static func isOMPExcludedFileName(_ name: String) -> Bool {
         guard !name.isEmpty, !name.hasPrefix(".") else { return true }
         let lower = name.lowercased()
-        if lower.hasSuffix(".log") || lower.contains(".lock") {
-            return true
-        }
-        if let pattern = try? Regex(#"^\d+(\.[A-Za-z0-9_-]+)?\.log$"#),
-            lower.wholeMatch(of: pattern) != nil
-        {
-            return true
-        }
-        return false
+        return lower.hasSuffix(".log") || lower.contains(".lock")
     }
 
     private static func nonEmptyTrimmed(_ value: String?) -> String? {

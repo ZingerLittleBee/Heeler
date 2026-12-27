@@ -208,7 +208,6 @@ package struct RexWelcome: Sendable {
     package let protocolName: String?
     package let apiRevision: Int?
     package let serverRevision: Int?
-    package let minimumRevision: Int?
     package let maxMessageBytes: Int?
     package let clientID: String?
     package let reconnectToken: RexReconnectToken?
@@ -220,7 +219,6 @@ package struct RexWelcome: Sendable {
         protocolName = message["protocol"]?.stringValue
         apiRevision = message["api_revision"]?.rexInteger
         serverRevision = message["api_server_revision"]?.rexInteger
-        minimumRevision = message["api_min_revision"]?.rexInteger
         maxMessageBytes = message["limits"]?["max_message_bytes"]?.rexInteger
         clientID = message["client"]?["id"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
         reconnectToken = message["client"]?["reconnect_token"]?.stringValue.flatMap(RexReconnectToken.init)
@@ -228,39 +226,15 @@ package struct RexWelcome: Sendable {
     }
 
     package var offer: RexServerOffer {
-        RexServerOffer(
-            protocolName: protocolName, apiRevision: apiRevision, serverRevision: serverRevision,
-            minimumRevision: minimumRevision)
-    }
-
-    package init(
-        protocolName: String?,
-        apiRevision: Int?,
-        serverRevision: Int?,
-        minimumRevision: Int?,
-        maxMessageBytes: Int?,
-        clientID: String?,
-        reconnectToken: RexReconnectToken?,
-        resumed: Bool
-    ) {
-        self.protocolName = protocolName
-        self.apiRevision = apiRevision
-        self.serverRevision = serverRevision
-        self.minimumRevision = minimumRevision
-        self.maxMessageBytes = maxMessageBytes
-        self.clientID = clientID
-        self.reconnectToken = reconnectToken
-        self.resumed = resumed
+        RexServerOffer(apiRevision: apiRevision, serverRevision: serverRevision)
     }
 }
 
 /// What a server offered that this build could not use. Every field is nil
 /// when the server closed the connection before it welcomed this client.
 package struct RexServerOffer: Sendable, Equatable {
-    package var protocolName: String?
     package var apiRevision: Int?
     package var serverRevision: Int?
-    package var minimumRevision: Int?
 
     package static let unknown = RexServerOffer()
 
@@ -268,15 +242,11 @@ package struct RexServerOffer: Sendable, Equatable {
     package var newestRevision: Int? { serverRevision ?? apiRevision }
 
     package init(
-        protocolName: String? = nil,
         apiRevision: Int? = nil,
-        serverRevision: Int? = nil,
-        minimumRevision: Int? = nil
+        serverRevision: Int? = nil
     ) {
-        self.protocolName = protocolName
         self.apiRevision = apiRevision
         self.serverRevision = serverRevision
-        self.minimumRevision = minimumRevision
     }
 }
 
@@ -577,9 +547,5 @@ extension JSONValue {
             return nil
         }
         return Int(value)
-    }
-
-    fileprivate var rexSeq: UInt64? {
-        rexInteger.flatMap { $0 >= 0 ? UInt64($0) : nil }
     }
 }

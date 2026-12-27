@@ -1472,6 +1472,7 @@ struct ChatToolStatusBadge: View {
         case .succeeded: return String(localized: "Allowed")
         case .failed: return exitCode.map { String(localized: "Exit \($0)") } ?? String(localized: "Failed")
         case .declined: return String(localized: "Declined")
+        case .blockedByClaude: return String(localized: "Blocked by Claude")
         case .interrupted: return String(localized: "Interrupted")
         case .notCompleted: return String(localized: "Not completed")
         case .noResult: return String(localized: "No result")
@@ -1487,7 +1488,7 @@ struct ChatToolStatusBadge: View {
         case .awaitingApproval: return "hand.raised"
         case .succeeded: return "checkmark"
         case .failed: return "xmark.circle"
-        case .declined: return "nosign"
+        case .declined, .blockedByClaude: return "nosign"
         case .interrupted: return "stop.circle"
         case .notCompleted, .noResult: return "minus.circle"
         case .started: return "arrow.up.forward.circle"
@@ -1499,7 +1500,7 @@ struct ChatToolStatusBadge: View {
     private var color: Color {
         if cardAnswer == .stopped { return .secondary }
         switch status {
-        case .awaitingApproval, .declined: return .orange
+        case .awaitingApproval, .declined, .blockedByClaude: return .orange
         case .failed: return .errorInk
         default: return .secondary
         }

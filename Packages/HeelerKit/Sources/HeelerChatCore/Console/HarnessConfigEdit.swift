@@ -130,14 +130,6 @@ package struct HarnessConfigHunk: Codable, Equatable, Sendable {
 
     package var isEmpty: Bool { removed.isEmpty && added.isEmpty }
 
-    /// `base` with this change made.
-    package func applied(to base: Data) -> Data {
-        var result = base.prefix(offset)
-        result.append(added)
-        result.append(base.dropFirst(offset + removed.count))
-        return Data(result)
-    }
-
     /// `base`, which holds this change, as it was before it.
     package func reverted(from base: Data) -> Data {
         var result = base.prefix(offset)
@@ -352,8 +344,6 @@ package struct HarnessConfigEditor: Sendable {
     package static let maximumFileSize = 1_048_576
 
     package let files: any HarnessConfigFileAccess
-    package var now: @Sendable () -> Date = { Date() }
-    package var makeID: @Sendable () -> UUID = { UUID() }
     /// Folders another applied edit's file still names, which this one leaves in
     /// place: two files can name the one folder, after an upgrade for one.
     package var foldersInUse: Set<String> = []
@@ -472,9 +462,9 @@ package struct HarnessConfigEditor: Sendable {
 
     private func record(of change: HarnessConfigPendingChange) -> HarnessConfigAppliedEdit {
         HarnessConfigAppliedEdit(
-            id: makeID(), editID: change.editID, harness: change.harness, path: change.path,
+            id: UUID(), editID: change.editID, harness: change.harness, path: change.path,
             hunk: change.hunk.remembered, createdFile: change.createsFile,
-            writtenDigest: Self.digest(change.after), appliedAt: now(),
+            writtenDigest: Self.digest(change.after), appliedAt: Date(),
             folder: change.folder.map { folder in
                 HarnessConfigAppliedFolder(path: folder.path, fileNames: folder.files.map(\.name))
             },

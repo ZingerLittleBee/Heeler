@@ -81,11 +81,17 @@ package struct ANSIScreen: Sendable {
     package let columns: Int
     /// The width supplied by a terminal protocol that reports its grid.
     package let reportedColumns: Int?
+    package let rowsAbove: [ScreenRow]
 
-    package init(rows: [ScreenRow], reportedColumns: Int? = nil) {
+    package init(rows: [ScreenRow], reportedColumns: Int? = nil, rowsAbove: [ScreenRow] = []) {
         self.rows = rows
         self.reportedColumns = reportedColumns
+        self.rowsAbove = rowsAbove
         columns = rows.map(\.width).max() ?? 0
+    }
+
+    package func with(rowsAbove: [ScreenRow]) -> ANSIScreen {
+        ANSIScreen(rows: rows, reportedColumns: reportedColumns, rowsAbove: rowsAbove)
     }
 }
 
@@ -142,14 +148,10 @@ package enum ANSIScreenDecoder {
 
         mutating func appendTab() {
             flush()
-            let stop = (columnAfterPending / 8 + 1) * 8
-            for _ in columnAfterPending..<stop {
+            let stop = (column / 8 + 1) * 8
+            for _ in column..<stop {
                 append(" ")
             }
-        }
-
-        private var columnAfterPending: Int {
-            column + TerminalCellWidth.width(of: String(pending))
         }
 
         mutating func flush() {

@@ -7,6 +7,35 @@ import Layout from '../layouts/Layout.astro';
 import '../styles/substrate/index.css';
 import '../styles/landing.css';
 
+const title = 'Heeler for iPad: Claude Code, Codex, Herdr & Tmux over SSH';
+const description =
+  'Control Claude Code, Codex, and other agents on your own Mac, Linux, or Windows machine from iPad over SSH. Multi-window, Magic Keyboard, Chat, and diffs.';
+const homeUrl = new URL('/', Astro.site).href;
+const canonical = new URL('/ipad', Astro.site).href;
+
+const structuredData = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'WebPage',
+      '@id': `${canonical}#webpage`,
+      url: canonical,
+      name: title,
+      description,
+      inLanguage: 'en',
+      isPartOf: { '@id': `${Astro.site}#website` },
+      about: { '@id': `${Astro.site}#app` },
+    },
+    {
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Home', item: homeUrl },
+        { '@type': 'ListItem', position: 2, name: 'iPad', item: canonical },
+      ],
+    },
+  ],
+};
+
 const guides = [
   { label: 'Pairing (Herdr TUI)', slug: 'pairing' },
   { label: 'Herdr Core & Herdr desktop', slug: 'herdr-core' },
@@ -16,10 +45,8 @@ const guides = [
 ];
 ---
 
-<Layout
-  title="Heeler for iPad: Claude Code, Codex, Herdr & Tmux over SSH"
-  description="Control Claude Code, Codex, and other agents on your own Mac, Linux, or Windows machine from iPad over SSH. Multi-window, Magic Keyboard, Chat, and diffs."
->
+<Layout title={title} description={description}>
+  <script is:inline slot="head" type="application/ld+json" set:html={JSON.stringify(structuredData).replace(/</g, '\\u003c')} />
   <section class="section">
     <div class="container gallery">
       <a class="back-link text-link" href="/">

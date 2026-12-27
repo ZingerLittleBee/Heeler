@@ -28,7 +28,7 @@ package enum DialogActionPlanner {
         case .devin: try DevinDialog.plan(action, dialog, call: toolUseID)
         case .pi: try PiDialogPlanner(dialog: dialog).plan(action)
         case .amp: throw .unsupported(String(localized: "Answer this dialog in the Agent terminal."))
-        case .grok: try GrokDialogPlanner(dialog: dialog, toolUseID: toolUseID).plan(action)
+        case .grok: try GrokDialogPlanner(dialog: dialog).plan(action)
         }
     }
 
@@ -89,7 +89,6 @@ package enum DialogActionPlanner {
 }
 
 package extension BlockedDialog {
-    /// Whether one of the dialog's fields holds typed text.
     var hasTypedText: Bool {
         if let notes = focus.notesText, !notes.isEmpty { return true }
         return focus.inputText != nil
@@ -400,9 +399,7 @@ private struct ClaudeDialogPlanner {
         }
         var written: (field: DialogOption, text: String)?
         if let text {
-            guard dialog.kind == .claudeQuestion,
-                let field = dialog.options.first(where: { $0.role == .otherText && $0.input != nil })
-            else {
+            guard let field = dialog.options.first(where: { $0.role == .otherText && $0.input != nil }) else {
                 throw .unsupported(String(localized: "Heeler does not type into a multi-select question's Other row."))
             }
             written = (field, try DialogActionPlanner.fieldText(text))

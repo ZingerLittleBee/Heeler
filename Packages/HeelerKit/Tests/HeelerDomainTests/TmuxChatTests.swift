@@ -8,7 +8,6 @@ import HeelerDomain
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
-import HeelerDomainTestSupport
 
 /// Chat on a tmux Host through `ConsoleStore` and `ScriptedTmuxHost` (ADRs 0034,
 /// 0044, 0045 and 0046): capabilities, process-scoped binding via `TMUX` and
@@ -35,14 +34,12 @@ struct TmuxChatTests {
         tmuxPaths: ScriptedTmuxHost.paths())
 
     private static func tmuxEnvironment(
-        socket: String = ScriptedTmuxHost.socketPath(),
         serverPID: Int = ScriptedTmuxHost.instance.pid,
-        pane: String = "%0",
         extra: [String: String?] = [:]
     ) -> [String: String?] {
         var environment: [String: String?] = [
-            "TMUX": "\(socket),\(serverPID),0",
-            "TMUX_PANE": pane,
+            "TMUX": "\(ScriptedTmuxHost.socketPath()),\(serverPID),0",
+            "TMUX_PANE": "%0",
             "HOME": home,
         ]
         for (key, value) in extra {
@@ -51,13 +48,11 @@ struct TmuxChatTests {
         return environment
     }
 
-    private static func registryEntry(
-        pid: Int = pid, session: String = first, procStart: String = start, cwd: String = cwd
-    ) -> Data {
+    private static func registryEntry() -> Data {
         Data(
             """
-            {"pid":\(pid),"sessionId":"\(session)","cwd":"\(cwd)","startedAt":1780000000000,\
-            "procStart":"\(procStart)","version":"2.1.314","kind":"interactive","entrypoint":"cli",\
+            {"pid":\(pid),"sessionId":"\(first)","cwd":"\(cwd)","startedAt":1780000000000,\
+            "procStart":"\(start)","version":"2.1.314","kind":"interactive","entrypoint":"cli",\
             "status":"idle","updatedAt":1780000000000}
             """.utf8)
     }
@@ -66,19 +61,19 @@ struct TmuxChatTests {
         Data(try ChatFixture.text("claude/probe2-transcript.jsonl").replacingOccurrences(of: first, with: session).utf8)
     }
 
-    private static func claudeTranscriptPath(root: String = "\(home)/.claude", session: String = first) -> String {
-        "\(root)/projects/-work-app/\(session).jsonl"
+    private static func claudeTranscriptPath(session: String = first) -> String {
+        "\(home)/.claude/projects/-work-app/\(session).jsonl"
     }
 
     private static func grokFile(_ session: String) -> String {
         "\(home)/.grok/sessions/%2Fwork%2Fapp/\(session)/updates.jsonl"
     }
 
-    private static func grokTranscript(session: String, lines: Int = 4) throws -> Data {
+    private static func grokTranscript(session: String) throws -> Data {
         let text = try ChatFixture.text("grok/core-turns.jsonl")
         let original = try #require(GrokTranscriptLocator.sessionID(inHead: Data(text.utf8)))
         let kept = text.replacingOccurrences(of: original, with: session)
-            .split(separator: "\n").prefix(lines).joined(separator: "\n")
+            .split(separator: "\n").prefix(4).joined(separator: "\n")
         return Data((kept + "\n").utf8)
     }
 
@@ -110,15 +105,10 @@ struct TmuxChatTests {
             host: Host,
             kernel: String = "Darwin",
             tmux existingTmux: ScriptedTmuxHost? = nil,
-            files existingFiles: VirtualHostFiles? = nil,
             steppedByTheTest: Bool = false
         ) {
             self.host = host
-            if let existingFiles {
-                self.tmux = existingTmux ?? ScriptedTmuxHost(kernel: kernel, virtualFiles: existingFiles)
-            } else {
-                self.tmux = existingTmux ?? ScriptedTmuxHost(kernel: kernel, virtualFiles: files)
-            }
+            self.tmux = existingTmux ?? ScriptedTmuxHost(kernel: kernel, virtualFiles: files)
             let defaults = InMemoryUserDefaults()
             pins = PinnedAgentsStore(defaults: defaults)
             var timing = AgentChatStore.Timing()
@@ -468,7 +458,7 @@ struct TmuxChatTests {
         }
 
         // A second ConsoleStore connected to the same tmux server adopts @heeler-chat directly.
-        let secondDevice = Rig(host: host, kernel: "Linux", tmux: rig.tmux, files: rig.files)
+        let secondDevice = Rig(host: host, kernel: "Linux", tmux: rig.tmux)
         try await secondDevice.start()
         defer { secondDevice.store.setHosts([]) }
         let secondChat = try secondDevice.chat(for: .grok)
@@ -598,7 +588,7 @@ struct TmuxChatTests {
             ])
 
         try await rig.waitUntil("new server instance and evicted idle retained attach") {
-            rig.store.tmuxServer(on: self.host.id)?.instance == Self.nextInstance
+            rig.store.tmuxProjection(on: self.host.id)?.server?.instance == Self.nextInstance
                 && rig.store.agentTerminals.entries[oldAgent.id] == nil
         }
         #expect(!rig.pins.isPinned(hostID: host.id, paneID: oldAgent.agent.paneID))

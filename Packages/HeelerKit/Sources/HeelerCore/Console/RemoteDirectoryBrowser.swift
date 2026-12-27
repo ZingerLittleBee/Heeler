@@ -73,7 +73,7 @@ package final class RemoteDirectoryBrowser: Identifiable {
         let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
         if let problem = Self.folderNameProblem(name) { return problem }
         do {
-            let path = Self.childPath(currentPath, name: name)
+            let path = RemoteHostPath.childPath(currentPath, name: name)
             try await makeDirectory(path)
             listings[path] = nil
             load(path: path)
@@ -115,7 +115,7 @@ package final class RemoteDirectoryBrowser: Identifiable {
     /// Whether Back has a parent to return to. The filesystem root has none.
     package var canGoBack: Bool {
         guard let currentPath else { return false }
-        return Self.parentPath(of: currentPath) != nil
+        return RemoteHostPath.parentPath(of: currentPath) != nil
     }
 
     package func start() {
@@ -141,12 +141,12 @@ package final class RemoteDirectoryBrowser: Identifiable {
     /// Enters one of the current listing's subdirectories.
     package func enter(_ name: String) {
         guard let currentPath else { return }
-        load(path: Self.childPath(currentPath, name: name))
+        load(path: RemoteHostPath.childPath(currentPath, name: name))
     }
 
     /// Returns to the current path's parent.
     package func goBack() {
-        guard let currentPath, let parent = Self.parentPath(of: currentPath) else { return }
+        guard let currentPath, let parent = RemoteHostPath.parentPath(of: currentPath) else { return }
         load(path: parent)
     }
 
@@ -157,17 +157,6 @@ package final class RemoteDirectoryBrowser: Identifiable {
         loadTask?.cancel()
         loadTask = nil
         isLoading = false
-    }
-
-    /// The child path for entering `name` under `parent`.
-    package static func childPath(_ parent: String, name: String) -> String {
-        RemoteHostPath.childPath(parent, name: name)
-    }
-
-    /// The parent of an absolute path, or nil for the filesystem root (and
-    /// for anything that is not a usable absolute path).
-    package static func parentPath(of path: String) -> String? {
-        RemoteHostPath.parentPath(of: path)
     }
 
     private func load(path: String?, fallbackToHome: Bool = false) {
@@ -206,7 +195,6 @@ package final class RemoteDirectoryBrowser: Identifiable {
                         guard fallbackToHome, Self.shouldFallBackToHome(after: error) else {
                             throw error
                         }
-                        try Task.checkCancellation()
                         self.requestedPath = nil
                         self.requestedFallbackToHome = false
                         let home = try await self.resolveHome()
@@ -220,7 +208,6 @@ package final class RemoteDirectoryBrowser: Identifiable {
                     listing = try await self.list(target)
                 }
                 try Task.checkCancellation()
-                guard !Task.isCancelled else { return }
                 self.listings[target] = listing
                 self.show(listing, at: target)
                 PerfTrace.endInterval(trace, "outcome=listed")

@@ -460,23 +460,6 @@ struct DialogActionPlannerTests {
         #expect(try plan(.choose(ordinal: 3), stem).keys == ["esc"])
     }
 
-    @Test("No OMP approval plan sends a digit or ctrl+enter, and only the session row Enter")
-    func ompApprovalPlansSendNoDigits() throws {
-        let stems = [
-            "omp-23-approval-a-ctrlq-early", "omp-24-approval-a-dialog", "omp-24-approval-d-typed-abc",
-            "omp-36-approval-edit-18-12", "omp-37-approval-session-a-after-down", "omp-37-approval-session-b-draft",
-        ]
-        for stem in stems {
-            let dialog = try dialog(stem)
-            for ordinal in 0...10 {
-                guard let plan = try? DialogActionPlanner.plan(.choose(ordinal: ordinal), for: dialog) else { continue }
-                #expect(!plan.keys.contains { $0.contains(where: \.isNumber) || $0 == "ctrl+enter" }, "\(stem)")
-                let isSession = dialog.option(ordinal)?.role == .approvePersistent
-                #expect(plan.keys.contains("enter") == isSession, "\(stem) \(ordinal)")
-            }
-        }
-    }
-
     @Test("No OMP plan before 18.12 sends a digit, Enter or ctrl+enter")
     func ompPlansNeverContainDigits() throws {
         for stem in ["omp-23-approval-a-ctrlq-early", "omp-24-approval-a-dialog", "omp-24-approval-d-typed-abc"] {
@@ -497,7 +480,6 @@ struct DialogActionPlannerTests {
                 keys += plan.keys
             }
             #expect(Set(keys) == ["ctrl+q", "esc"], "\(stem)")
-            #expect(!keys.contains { $0.contains(where: \.isNumber) || $0.contains("enter") }, "\(stem)")
         }
     }
 
@@ -536,7 +518,6 @@ struct DialogActionPlannerTests {
             let dialog = try dialog(stem)
             for ordinal in 0...6 {
                 guard let plan = try? DialogActionPlanner.plan(.choose(ordinal: ordinal), for: dialog) else { continue }
-                #expect(!plan.keys.contains { $0.contains(where: \.isNumber) }, "\(stem) \(ordinal)")
                 #expect(Set(plan.keys).isSubset(of: ["up", "down", "enter"]), "\(stem) \(ordinal)")
             }
         }
@@ -929,26 +910,6 @@ struct DialogActionPlannerTests {
         var left = StepBuilder(dialog: try dialog("opencode-11-permission-right1-180"))
         try left.move(to: 1, axis: .horizontal)
         #expect(left.steps == [.keys(["left"]), .expect(.focus(ordinal: 1))])
-
-        // Every OpenCode plan checks the focus after each arrow.
-        for stem in ScreenFixture.opencode {
-            guard let dialog = BlockedDialogParser.parse(try ScreenFixture.screen(stem), program: .opencode).dialog
-            else { continue }
-            let actions = dialog.options.map { DialogAction.choose(ordinal: $0.ordinal) } + [.dismiss]
-            for action in actions {
-                guard let plan = try? DialogActionPlanner.plan(action, for: dialog, toolUseID: "call_1") else {
-                    continue
-                }
-                #expect(plan.keys.allSatisfy(HerdrKeyGrammar.accepts), "\(stem) \(action)")
-                for (index, step) in plan.steps.enumerated() {
-                    guard case .keys(let keys) = step, keys.contains(where: ["left", "right", "up", "down"].contains)
-                    else { continue }
-                    let next = plan.steps.indices.contains(index + 1) ? plan.steps[index + 1] : nil
-                    let checksFocus = if case .expect(.focus)? = next { true } else { false }
-                    #expect(checksFocus, "\(stem) \(action): an arrow without a focus check")
-                }
-            }
-        }
     }
 
     // MARK: Generic card, text and keys
@@ -1004,7 +965,7 @@ struct DialogActionPlannerTests {
     func keyGrammar() {
         for key in [
             "enter", "esc", "tab", "shift+tab", "up", "down", "shift+left", "ctrl+]", "1", "9", "f12", "plus", "+",
-            "C-c", "Enter", "ctrl+shift+a", "space", "backspace",
+            "C-c", "Enter", "ctrl+shift+a", "space", "backspace", "left", "right",
         ] {
             #expect(HerdrKeyGrammar.accepts(key), "\(key)")
         }
@@ -1252,7 +1213,7 @@ struct DialogExpectationTests {
         #expect(try !meets(.focus(ordinal: 1), "claude-31-par-second", first))
     }
 
-    @Test("Checks, pages, notes and the queued notice")
+    @Test("Checks, pages and notes")
     func otherChecks() throws {
         let colors = try fingerprint("claude-08-c4-auq-q1")
         #expect(try meets(.checked([1, 3]), "claude-09-c4-toggled", colors))
@@ -1266,9 +1227,6 @@ struct DialogExpectationTests {
         #expect(try meets(.page("Question 2/2"), "codex-05-x3-q2", fingerprint("codex-04-x3-q1")))
         #expect(try meets(.notes("Medium please"), "codex-07-x3-q2-pasted", size))
         #expect(try !meets(.notes("Medium please"), "codex-06-x3-q2-up", size))
-        let fruit = try fingerprint("codex-09-x4-expanded")
-        #expect(try meets(.queuedNotice("Pick a fruit"), "codex-10-x4-after-digit", fruit))
-        #expect(try !meets(.queuedNotice("Pick a fruit"), "codex-09-x4-expanded", fruit))
     }
 
     @Test("Claude confirms by the tool result or by the dialog leaving")

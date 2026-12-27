@@ -53,7 +53,6 @@ case "parse":
         "socketFile": location.socketFilePresent,
         "limit": location.socketPathLimit,
         "fits": location.fitsSocketPathLimit,
-        "stale": location.isStaleLock,
         "shell": location.loginShell,
     ]
     let json = try JSONSerialization.data(
@@ -258,7 +257,6 @@ class SocketTests(LocatorTestCase):
                 self.assertEqual(location["socket"], str(socket_path))
                 self.assertEqual(location["source"], "lock")
                 self.assertTrue(location["socketFile"])
-                self.assertFalse(location["stale"])
 
     def test_a_lock_whose_socket_is_gone_is_stale(self) -> None:
         self.lock("work", str(self.root / "gone.sock"))
@@ -267,7 +265,6 @@ class SocketTests(LocatorTestCase):
                 location = self.locate(shell)
                 self.assertEqual(location["source"], "lock")
                 self.assertFalse(location["socketFile"])
-                self.assertTrue(location["stale"])
 
     def test_an_empty_lock_falls_back_to_the_default_path(self) -> None:
         self.lock("work", "")
@@ -302,12 +299,6 @@ class SocketTests(LocatorTestCase):
                 self.assertEqual(location["socket"], long_path)
                 self.assertEqual(location["limit"], limit)
                 self.assertFalse(location["fits"])
-
-    def test_a_lock_with_a_newline_fails_the_read(self) -> None:
-        self.lock("work", "/tmp/a\nsocket-file 1")
-        output = self.run_script(["/bin/sh"])
-        parsed = subprocess.run([str(self.binary), "parse"], input=output, capture_output=True)
-        self.assertEqual(parsed.returncode, 66)
 
     def test_a_lock_cannot_print_locator_fields(self) -> None:
         # No core is installed, so nothing else would name an executable.
@@ -362,12 +353,6 @@ class StartupOutputTests(LocatorTestCase):
                     self.assertEqual(location["source"], "lock")
                     self.assertTrue(location["socketFile"])
 
-    def test_a_startup_file_that_prints_leaves_not_installed_readable(self) -> None:
-        for shell, startup_file in self.startup_shells():
-            with self.subTest(shell=shell[0]):
-                (self.home / startup_file).write_text("echo Welcome to box\n")
-                self.assertIsNone(self.locate(shell)["executable"])
-
 
 class ShellTests(LocatorTestCase):
     def test_the_login_shell_comes_from_the_account_database(self) -> None:
@@ -379,5 +364,4 @@ class ShellTests(LocatorTestCase):
 
 
 if __name__ == "__main__":
-    os.chdir(ROOT)
     unittest.main()

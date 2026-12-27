@@ -17,17 +17,6 @@ package struct SSHTransportSettings: Sendable {
     package static let defaultPluginListCommand = "herdr plugin list --json"
     package static let agentAvailabilityMarker = HeelerPluginConstants.agentAvailabilityMarker
 
-    /// The Heeler plugin (ADR 0007/0008) whose config dir holds the
-    /// Notification Registration file.
-    package static let notificationPluginID = HeelerPluginConstants.notificationPluginID
-    /// Ids the plugin shipped under before, newest first. A Host still running
-    /// one keeps accepting Notification Registration: the matched id decides
-    /// which config dir the registration file lands in, so it is the directory
-    /// that Host's plugin actually reads. Only these fixed literals are ever
-    /// substituted into the probe command; ids reported by the Host are not.
-    /// (`heeler.pairing` existed only inside one unreleased cycle — no Host
-    /// ever installed it, so it is deliberately absent.)
-    package static let legacyNotificationPluginIDs = HeelerPluginConstants.legacyNotificationPluginIDs
     /// Replaced with the matched plugin id before the config-dir probe runs.
     /// A command injected without the token is used verbatim.
     package static let notificationPluginIDToken = HeelerPluginConstants.notificationPluginIDToken

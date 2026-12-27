@@ -9,8 +9,6 @@ package struct NumberedOptionRow: Sendable, Hashable {
     package let number: Int
     /// The pointer's column when the row has focus.
     package let pointerColumn: Int?
-    /// The column of the number's first digit.
-    package let numberColumn: Int
     /// The column just past `N. `, where the label starts.
     package let labelColumn: Int
     /// The style of the number's first digit. Claude draws option numbers
@@ -24,14 +22,12 @@ package struct NumberedOptionRow: Sendable, Hashable {
         rowIndex: Int,
         number: Int,
         pointerColumn: Int? = nil,
-        numberColumn: Int,
         labelColumn: Int,
         numberStyle: ScreenStyle
     ) {
         self.rowIndex = rowIndex
         self.number = number
         self.pointerColumn = pointerColumn
-        self.numberColumn = numberColumn
         self.labelColumn = labelColumn
         self.numberStyle = numberStyle
     }
@@ -48,9 +44,7 @@ package enum TextWrapStyle: Sendable {
     case codex
 }
 
-/// Row-level reading shared by the Claude and Codex parsers.
 package enum DialogRowScanner {
-    package static let claudePointer: Character = "❯"
     package static let codexPointer: Character = "›"
 
     /// Reads `[pointer] N. ` at the start of `row`. Numbers have at most two
@@ -92,7 +86,7 @@ package enum DialogRowScanner {
         advance()
         return NumberedOptionRow(
             rowIndex: row.index, number: number, pointerColumn: pointerColumn,
-            numberColumn: numberColumn, labelColumn: column,
+            labelColumn: column,
             numberStyle: row.run(at: numberColumn)?.style ?? .plain)
     }
 

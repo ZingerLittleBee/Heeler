@@ -30,7 +30,6 @@ package struct ChatWorkflowProgress: Equatable, Sendable {
     package var updatedAt: Date?
 
     package var done: Int { agents.count { $0.state == .done } }
-    package var failed: Int { agents.count { $0.state == .failed } }
     /// The agents started so far. A running Workflow may start more.
     package var started: Int { agents.count }
 

@@ -104,7 +104,6 @@ package enum OpenCodeQueryResponse: Equatable, Sendable {
 /// Everything one query printed between its markers, as lines for the
 /// reducer (`{"k":"session",…}`, `{"k":"inbox",…}` and `{"k":"row",…}`).
 package struct OpenCodeRecords: Equatable, Sendable {
-    package var sqliteVersion: String?
     package var eventSeq: Int64?
     package var sessionLine: Data?
     package var inboxLine: Data?
@@ -123,8 +122,7 @@ package struct OpenCodeRecords: Equatable, Sendable {
     /// On a `recentSessions` read, newest first.
     package var recentSessions: [OpenCodeRecentSession] = []
 
-    package init(sqliteVersion: String? = nil, eventSeq: Int64? = nil, sessionLine: Data? = nil, inboxLine: Data? = nil, rows: [OpenCodeRowLine], firstSeq: Int64? = nil, windowCount: Int? = nil, overflow: Bool, ignoredLines: Int, recentSessions: [OpenCodeRecentSession] = []) {
-        self.sqliteVersion = sqliteVersion
+    package init(eventSeq: Int64? = nil, sessionLine: Data? = nil, inboxLine: Data? = nil, rows: [OpenCodeRowLine], firstSeq: Int64? = nil, windowCount: Int? = nil, overflow: Bool, ignoredLines: Int, recentSessions: [OpenCodeRecentSession] = []) {
         self.eventSeq = eventSeq
         self.sessionLine = sessionLine
         self.inboxLine = inboxLine
@@ -144,13 +142,6 @@ package struct OpenCodeRecentSession: Decodable, Equatable, Sendable {
     /// Milliseconds since the epoch.
     package let updated: Int64
     package var directory: String?
-
-    package init(id: String, title: String?, updated: Int64, directory: String? = nil) {
-        self.id = id
-        self.title = title
-        self.updated = updated
-        self.directory = directory
-    }
 }
 
 package struct OpenCodeRowLine: Equatable, Sendable {

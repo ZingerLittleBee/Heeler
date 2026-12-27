@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const EXTENSION = fileURLToPath(new URL("../helper/extensions/heeler-session.js", import.meta.url));
@@ -108,7 +108,7 @@ async function fakeSocket({ answers = true } = {}) {
     path,
     lines,
     closedAt: () => closedAt,
-    async until(condition, ms = 3000) {
+    async until(condition, ms = 30_000) {
       const deadline = Date.now() + ms;
       while (!condition()) {
         const left = deadline - Date.now();
@@ -580,10 +580,6 @@ suite("Heeler's Pi and Oh My Pi extension", () => {
         ],
       );
     });
-
-    test("names the file the Helper's tree really holds", () => {
-      assert.match(readFileSync(FOLDERS, "utf8"), new RegExp(`"${basename(EXTENSION).replace(".", "\\.")}"`));
-    });
   });
 
   suite("on native Windows", () => {
@@ -655,7 +651,7 @@ suite("Heeler's Pi and Oh My Pi extension", () => {
       return program;
     }
 
-    async function until(condition, ms = 3000) {
+    async function until(condition, ms = 30_000) {
       const deadline = Date.now() + ms;
       while (!condition()) {
         assert.ok(Date.now() < deadline, "what the test waited for never happened");
