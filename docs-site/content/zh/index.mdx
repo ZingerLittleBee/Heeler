@@ -18,11 +18,11 @@ Agent 始终在你的 Host（运行 Herdr、Tmux 或 Rex 的电脑）上运行�
 - **后端：** macOS、Linux 与原生 Windows（0.9.3+）上的 [Herdr TUI](/zh/herdr-tui)；macOS、Linux 与原生 Windows 上的 [Herdr 桌面端（Herdr Core）](/zh/herdr-core)；macOS 与 Linux 上的 [Tmux 3.3+](/zh/tmux)；macOS、Linux 与原生 Windows 上的 [Rex](/zh/rex)。
 - **连接：** Heeler 通过 SSH 直连 Host（支持设备密钥、RSA 密钥、密码，以及 **设置 > SSH Identity** 中的 SSH 证书），代码不经过 Heeler 的服务器。App 内置 Tailscale、ZeroTier、EasyTier 和 tailcat，手机无需安装 VPN 应用。
 - **Chat：** macOS 和 Linux 上支持 Claude Code、Codex、Pi、Oh My Pi、Grok Build、OpenCode、Antigravity CLI、Droid、Amp 和 Devin CLI。原生 Windows 上支持 Claude Code、Grok Build、Pi 和 Oh My Pi，Herdr TUI 上还支持 Codex、Antigravity CLI 和 Droid。
-- **[通知](/zh/notifications)与[用量](/zh/usage)：** 端到端加密的 Blocked/Done 推送、锁屏实时活动、用量额度统计，以及可选的 **GitHub** 标签页（在 **设置 > GitHub** 中开启，展示 Host 上 `gh` 读取的 PR 与 Issue）。在 macOS 和 Linux 上，通知和用量由 Herdr TUI 上的 Heeler 插件或 Herdr Core、Tmux、Rex 上可选的 Host Helper 提供。
-- **独立项目：** 与 Anthropic、OpenAI 和 Herdr 项目均无隶属关系。
+- **[通知](/zh/notifications)与[用量](/zh/usage)：** 端到端加密的 Blocked/Done 推送、锁屏实时活动、用量额度统计，以及可选的 **GitHub** 标签页（在 **设置 > GitHub** 中开启，展示 Host 上 `gh` 读取的 PR 与 Issue）。在 macOS 和 Linux 上，通知和用量由 Herdr TUI 上的 Heeler 插件或 Herdr Core、Tmux、Rex 上可选的 [Host Helper](/zh/host-helper) 提供。
+- **独立项目：** 与 Anthropic、OpenAI 以及 Herdr、Rex 项目均无隶属关系。
 
 <Callout title="初次使用？">
-  想先体验界面？打开 Heeler 后直接轻点 **体验演示（Try Demo）**，无需先配机器。如果要连接同一 Wi-Fi 下的 Mac 或 Linux，最快的方式是[扫码配对](/zh/pairing)（同时支持 Herdr TUI 插件和适用于 Herdr Core、Tmux、Rex 的 `npx -y heeler-pair@latest`）。需要外出远程连接？建议从 [Tailscale](/zh/tailscale) 开始。
+  想先体验界面？打开 Heeler 后直接轻点 **体验演示（Try Demo）**，无需先配机器。如果要连接同一 Wi-Fi 下的 Mac 或 Linux，最快的方式是[扫码配对](/zh/pairing)（运行 `npx -y heeler-pair@latest` 即可配对全部四个后端，Herdr TUI 也可使用内置插件弹窗）。需要外出远程连接？建议从 [Tailscale](/zh/tailscale) 开始。
 </Callout>
 
 ## 快速开始：做两个选择
@@ -31,12 +31,14 @@ Agent 始终在你的 Host（运行 Herdr、Tmux 或 Rex 的电脑）上运行�
 
 Heeler 通过 SSH 连接到你电脑上已经运行的终端服务端。如果你已经在用其中之一，直接连即可；如果尚未安装，可按场景选择：
 
-| 后端 | 适合场景 | 支持平台 | 教程 |
+| 后端 | 适合场景 | 支持平台（Chat 支持数） | 教程 |
 | --- | --- | --- | --- |
-| **Herdr TUI** | 想要专为 Agent 打造的终端工作区，并通过 Heeler 插件一站式获得扫码配对、通知与用量统计（[herdr.dev/tui](https://herdr.dev/tui/)）。 | macOS、Linux、Windows（0.9.3+） | [Herdr TUI](/zh/herdr-tui) · [扫码配对](/zh/pairing) · [Windows 配置](/zh/windows-setup) |
-| **Herdr 桌面端（Herdr Core）** | 正在使用 Herdr 桌面端，或想在 Linux 上运行轻量独立二进制服务端（[herdr.dev/download](https://herdr.dev/download/)、[herdr.dev/core](https://herdr.dev/core/)）。 | macOS、Linux、Windows | [Herdr Core](/zh/herdr-core) |
-| **Tmux（3.3+）** | 习惯在 macOS 或 Linux 上用 `tmux`，不想更换终端复用器。 | macOS、Linux | [Tmux](/zh/tmux) |
-| **Rex** | 已经在 macOS、Linux 或 Windows 上运行个人 Rex 服务端（`rex server install` / `rex server start`）。 | macOS、Linux、Windows | [Rex](/zh/rex) |
+| **Herdr TUI** | 想要专为 Agent 打造的终端工作区，支持 Worktrees、Claude Code 问答按钮，并通过 Heeler 插件提供通知、用量与可选扫码弹窗（[herdr.dev/tui](https://herdr.dev/tui/)）。 | macOS、Linux（10）；Windows 0.9.3+（7） | [Herdr TUI](/zh/herdr-tui) · [扫码配对](/zh/pairing) · [Windows 配置](/zh/windows-setup) |
+| **Herdr 桌面端（Herdr Core）** | 正在使用 Herdr 桌面端，或想在 Linux 上运行轻量独立二进制服务端（[herdr.dev/download](https://herdr.dev/download/)、[herdr.dev/core](https://herdr.dev/core/)）。 | macOS、Linux（10）；Windows（4） | [Herdr Core](/zh/herdr-core) · [扫码配对](/zh/pairing) · [Host Helper](/zh/host-helper) · [Windows 配置](/zh/windows-setup) |
+| **Tmux（3.3+）** | 习惯在 macOS 或 Linux 上用 `tmux`，不想更换终端复用器（Windows 需通过 WSL）。 | macOS、Linux（10） | [Tmux](/zh/tmux) · [扫码配对](/zh/pairing) · [Host Helper](/zh/host-helper) |
+| **Rex** | 已经在 macOS、Linux 或 Windows 上运行个人 Rex 服务端（`rex server install` / `rex server start`）。 | macOS、Linux（10）；Windows（4） | [Rex](/zh/rex) · [扫码配对](/zh/pairing) · [Host Helper](/zh/host-helper) · [Windows 配置](/zh/windows-setup) |
+
+在 macOS 和 Linux 上，全部四个后端都可通过 `npx -y heeler-pair@latest` 扫码配对；通知、实时活动与用量由 Herdr TUI 的 Heeler 插件或 Herdr Core、Tmux、Rex 共享的 [Host Helper](/zh/host-helper) 提供。原生 Windows 主机需手动添加。
 
 ### 2. 同一 Wi-Fi 还是外出远程访问？
 
@@ -55,7 +57,7 @@ Heeler 通过 SSH 连接到你电脑上已经运行的终端服务端。如果�
 ## 快速开始
 
 <Cards>
-  <GuideCard slug="pairing" locale="zh">扫描二维码配对 Mac 或 Linux 主机：支持 Herdr TUI 插件，以及面向 Herdr Core、Tmux、Rex 的 `npx -y heeler-pair@latest`，无需填写表单。</GuideCard>
+  <GuideCard slug="pairing" locale="zh">在 Mac 或 Linux 上运行 `npx -y heeler-pair@latest`（支持全部四个后端），或通过 Herdr TUI 插件扫码配对主机，无需填写表单。</GuideCard>
 </Cards>
 
 ## 手动配置
@@ -91,7 +93,9 @@ Heeler 通过 SSH 连接到你电脑上已经运行的终端服务端。如果�
   <GuideCard slug="herdr-core" locale="zh">在 macOS、Linux 与 Windows 上安装并连接 Herdr 桌面端或无界面 Herdr Core。</GuideCard>
   <GuideCard slug="tmux" locale="zh">在 macOS 或 Linux 上安装 Tmux 3.3+ 并连接 Tmux 服务端，支持 Claude Code hooks 与 Host Helper。</GuideCard>
   <GuideCard slug="rex" locale="zh">在 macOS、Linux 或 Windows 上安装并启动个人 Rex 服务端，打开终端并使用原生 Chat。</GuideCard>
+  <GuideCard slug="host-helper" locale="zh">在 macOS 或 Linux 上安装每台机器共享的 Host Helper，为 Herdr Core、Tmux 与 Rex 提供通知、实时活动与用量统计。</GuideCard>
   <GuideCard slug="windows-setup" locale="zh">在 Windows 11 上配置 OpenSSH、设备密钥（含管理员账户）以及 Herdr TUI、Herdr Core 或 Rex。</GuideCard>
+  <GuideCard slug="selinux" locale="zh">在 Fedora、RHEL 及其衍生版本上，SELinux 阻止 Herdr TUI、Herdr Core 或 Rex 的 SSH Unix socket 转发时的放行方法。</GuideCard>
 </Cards>
 
 ## 远程连接
@@ -120,5 +124,4 @@ Heeler 内置 Tailscale、ZeroTier、EasyTier 和 tailcat，手机无需安装 V
   <GuideCard slug="voice-input" locale="zh">使用 iOS 26+ 本机识别（无需 API key），或配置 OpenAI、DeepInfra、ElevenLabs、SiliconFlow (China)、Volcengine (China) 及自定义服务。</GuideCard>
   <GuideCard slug="usage" locale="zh">跨 Host 查看用量额度与 30 天 Token 用量、管理多程序 Account，并添加主屏与锁屏小组件。</GuideCard>
   <GuideCard slug="updates" locale="zh">在主机标签中一次更新所有 Host 的 Heeler 插件与 Host Helper，以及失败时的手动更新方法。</GuideCard>
-  <GuideCard slug="selinux" locale="zh">在 Fedora、RHEL 及其衍生版本上，SELinux 阻止 SSH 打开 Herdr socket 时的放行方法。</GuideCard>
 </Cards>

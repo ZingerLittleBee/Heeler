@@ -18,11 +18,11 @@ Explore [Heeler for iPhone and iPad](https://heelerapp.com/) or [download Heeler
 - **Backends:** [Herdr TUI](/herdr-tui) on macOS, Linux, and native Windows (0.9.3+); [Herdr desktop / Herdr Core](/herdr-core) on macOS, Linux, and native Windows; [Tmux 3.3+](/tmux) on macOS and Linux; [Rex](/rex) on macOS, Linux, and native Windows.
 - **Connection:** Heeler talks to the Host over SSH (Device Key, RSA Key, Password, or SSH Certificates under **Settings > SSH Identity**), so your code never passes through Heeler's servers. Tailscale, ZeroTier, EasyTier, and tailcat are built in, so the phone needs no VPN app.
 - **Chat:** Claude Code, Codex, Pi, Oh My Pi, Grok Build, OpenCode, Antigravity CLI, Droid, Amp, and Devin CLI on macOS and Linux. On native Windows, Claude Code, Grok Build, Pi, and Oh My Pi, plus Codex, Antigravity CLI, and Droid on Herdr TUI.
-- **[Notifications](/notifications) & [Usage](/usage):** End-to-end encrypted pushes for Blocked or Done, Live Activities, Usage Limits, and an optional **GitHub** tab (under **Settings > GitHub**) showing pull requests and issues read by `gh` on your Hosts. On macOS and Linux, notifications and Usage come from the Heeler plugin on Herdr TUI and from the optional Host Helper on Herdr Core, Tmux, and Rex.
-- **Independent:** Not affiliated with Anthropic, OpenAI, or the Herdr project.
+- **[Notifications](/notifications) & [Usage](/usage):** End-to-end encrypted pushes for Blocked or Done, Live Activities, Usage Limits, and an optional **GitHub** tab (under **Settings > GitHub**) showing pull requests and issues read by `gh` on your Hosts. On macOS and Linux, notifications and Usage come from the Heeler plugin on Herdr TUI and from the optional [Host Helper](/host-helper) on Herdr Core, Tmux, and Rex.
+- **Independent:** Not affiliated with Anthropic, OpenAI, or the Herdr and Rex projects.
 
 <Callout title="New here?">
-  Want to look around first? Tap **Try Demo** inside Heeler with no machine required. Ready to connect a Mac or Linux Host on the same Wi-Fi? The quickest start is [Pair by scanning](/pairing) (works with both Herdr TUI and `npx -y heeler-pair@latest` for Herdr Core, Tmux, or Rex). Away from home? Start with [Tailscale](/tailscale).
+  Want to look around first? Tap **Try Demo** inside Heeler with no machine required. Ready to connect a Mac or Linux Host on the same Wi-Fi? The quickest start is [Pair by scanning](/pairing) (run `npx -y heeler-pair@latest` for all four backends, or use Herdr TUI's built-in plugin popup). Away from home? Start with [Tailscale](/tailscale).
 </Callout>
 
 ## Quick Start: 2 decisions
@@ -31,12 +31,14 @@ Explore [Heeler for iPhone and iPad](https://heelerapp.com/) or [download Heeler
 
 Heeler connects to a terminal server already running on your machine. Pick the one you already use, or choose based on your setup:
 
-| Backend | Pick this if… | Runs on | Guide |
+| Backend | Pick this if… | Runs on (Chat) | Guide |
 | --- | --- | --- | --- |
-| **Herdr TUI** | You want an Agent-first terminal workspace with built-in QR pairing, notifications, and Usage via the Heeler plugin ([herdr.dev/tui](https://herdr.dev/tui/)). | macOS, Linux, Windows (0.9.3+) | [Herdr TUI](/herdr-tui) · [Pair by scanning](/pairing) · [Windows](/windows-setup) |
-| **Herdr desktop (Herdr Core)** | You use the Herdr desktop app on macOS/Windows or want a standalone static server binary on Linux ([herdr.dev/download](https://herdr.dev/download/), [herdr.dev/core](https://herdr.dev/core/)). | macOS, Linux, Windows | [Herdr Core](/herdr-core) |
-| **Tmux (3.3+)** | You already live in `tmux` on macOS or Linux and don't want to switch terminal multiplexers. | macOS, Linux | [Tmux](/tmux) |
-| **Rex** | You already run a personal Rex server (`rex server install` / `rex server start`) on macOS, Linux, or Windows. | macOS, Linux, Windows | [Rex](/rex) |
+| **Herdr TUI** | You want an Agent-first terminal workspace with Worktrees, Claude Code answer prompts, and the Heeler plugin for notifications, Usage, and an optional QR popup ([herdr.dev/tui](https://herdr.dev/tui/)). | macOS, Linux (10); Windows 0.9.3+ (7) | [Herdr TUI](/herdr-tui) · [Pair by scanning](/pairing) · [Windows setup](/windows-setup) |
+| **Herdr desktop (Herdr Core)** | You use the Herdr desktop app on macOS/Windows or want a standalone static server binary on Linux ([herdr.dev/download](https://herdr.dev/download/), [herdr.dev/core](https://herdr.dev/core/)). | macOS, Linux (10); Windows (4) | [Herdr Core](/herdr-core) · [Pair by scanning](/pairing) · [Host Helper](/host-helper) · [Windows setup](/windows-setup) |
+| **Tmux (3.3+)** | You already live in `tmux` on macOS or Linux and don't want to switch terminal multiplexers (Windows via WSL). | macOS, Linux (10) | [Tmux](/tmux) · [Pair by scanning](/pairing) · [Host Helper](/host-helper) |
+| **Rex** | You already run a personal Rex server (`rex server install` / `rex server start`) on macOS, Linux, or Windows. | macOS, Linux (10); Windows (4) | [Rex](/rex) · [Pair by scanning](/pairing) · [Host Helper](/host-helper) · [Windows setup](/windows-setup) |
+
+On macOS and Linux, all four backends pair by QR code with `npx -y heeler-pair@latest`, and Notifications, Live Activities, and Usage come from the Heeler plugin on Herdr TUI or the shared [Host Helper](/host-helper) on Herdr Core, Tmux, and Rex. Native Windows Hosts are added manually.
 
 ### 2. Same Wi-Fi or away from home?
 
@@ -55,7 +57,7 @@ A Host can hold [multiple routes](/host-routes) (for example LAN + Tailscale) an
 ## Get started
 
 <Cards>
-  <GuideCard slug="pairing">Pair a Mac or Linux Host by scanning a QR code — via the Heeler plugin (Herdr TUI) or `npx -y heeler-pair@latest` (Herdr Core, Tmux, Rex). No form to fill in.</GuideCard>
+  <GuideCard slug="pairing">Pair a Mac or Linux Host by scanning a QR code with `npx -y heeler-pair@latest` (all four backends), or from Herdr TUI's plugin popup. No form to fill in.</GuideCard>
 </Cards>
 
 ## Set up by hand
@@ -91,7 +93,9 @@ Open **Hosts**, tap **+** (or **Add Manually** when empty), and [fill in the for
   <GuideCard slug="herdr-core">Install and connect the Herdr desktop app or headless Herdr Core on macOS, Linux, and Windows.</GuideCard>
   <GuideCard slug="tmux">Install Tmux 3.3+ and connect a Tmux server on macOS or Linux, with Claude Code hooks and the Host Helper.</GuideCard>
   <GuideCard slug="rex">Install and start a personal Rex server on macOS, Linux, or Windows, open terminals, and use Chat.</GuideCard>
+  <GuideCard slug="host-helper">Install the shared per-machine Host Helper on macOS or Linux for notifications, Live Activities, and Usage across Herdr Core, Tmux, and Rex.</GuideCard>
   <GuideCard slug="windows-setup">Enable OpenSSH, set up Device Key (including Administrator accounts), and run Herdr TUI, Herdr Core, or Rex on Windows 11.</GuideCard>
+  <GuideCard slug="selinux">Allow SSH Unix socket forwarding on Fedora, RHEL, and derivatives when SELinux blocks Herdr TUI, Herdr Core, or Rex.</GuideCard>
 </Cards>
 
 ## Remote access
@@ -120,5 +124,4 @@ Heeler joins Tailscale, ZeroTier, EasyTier, and tailcat directly so your phone n
   <GuideCard slug="voice-input">Dictate on device (iOS 26+, no API key) or with OpenAI, DeepInfra, ElevenLabs, SiliconFlow (China), Volcengine (China), or Custom.</GuideCard>
   <GuideCard slug="usage">Read Usage Limits and 30-day Token Usage across Hosts, manage multi-harness Accounts, and add widgets.</GuideCard>
   <GuideCard slug="updates">Update every Host's Heeler plugin and Host Helper from the Hosts tab, or update by hand.</GuideCard>
-  <GuideCard slug="selinux">Let SSH open Herdr's socket on Fedora, RHEL, and their derivatives when SELinux blocks it.</GuideCard>
 </Cards>
