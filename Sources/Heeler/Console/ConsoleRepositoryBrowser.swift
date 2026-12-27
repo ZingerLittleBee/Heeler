@@ -346,7 +346,8 @@ private struct ConsoleRepositoryColumns<Rail: View, Pane: View>: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { expansion.fit(in: $0) }
-        .modifier(ConsoleRepositoryColumnClip(isNeeded: isInSidebar))
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.leading } action: { expansion.leadingInset = $0 }
+        .modifier(ConsoleRepositoryColumnClip(isNeeded: isInSidebar, expansion: expansion))
         .gesture(ConsoleRailPan(isEnabled: showsRail, expansion: expansion, settle: onSettle))
         .background {
             if !isInSidebar {
@@ -376,10 +377,14 @@ private struct ConsoleRailClip: ViewModifier {
 
 private struct ConsoleRepositoryColumnClip: ViewModifier {
     let isNeeded: Bool
+    let expansion: ConsoleRailExpansion
 
     func body(content: Content) -> some View {
         if isNeeded {
-            content.clipShape(Rectangle())
+            content
+                .padding(.leading, expansion.leadingInset)
+                .clipShape(Rectangle())
+                .padding(.leading, -expansion.leadingInset)
         } else {
             content
         }

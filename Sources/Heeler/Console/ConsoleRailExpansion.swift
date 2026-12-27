@@ -11,6 +11,7 @@ final class ConsoleRailExpansion {
     private(set) var isOpen = false
     private(set) var progress: CGFloat = 0
     private(set) var openWidth: CGFloat = 328
+    var leadingInset: CGFloat = 0
     @ObservationIgnored private var dragStart: CGFloat = 0
 
     var travel: CGFloat { openWidth - ConsoleRailLayout.width }
@@ -95,7 +96,7 @@ struct ConsoleRailWindow: Shape {
     }
 
     func path(in rect: CGRect) -> Path {
-        Path(CGRect(x: rect.minX, y: rect.minY - 1000, width: width, height: rect.height + 2000))
+        Path(CGRect(x: rect.minX - 1000, y: rect.minY - 1000, width: width + 1000, height: rect.height + 2000))
     }
 }
 

@@ -157,7 +157,7 @@ struct ConsoleRailLayout: Equatable {
     static let width: CGFloat = 72
     static let pitch: CGFloat = 64
     static let dividerHeight: CGFloat = 11
-    static let nameHeight: CGFloat = 24
+    static let closedHeadingHeight: CGFloat = 30
     static let headingHeight: CGFloat = 36
 
     private(set) var cells: [Cell] = []
@@ -174,7 +174,7 @@ struct ConsoleRailLayout: Equatable {
         }
         add(.all, .all)
         let isNamed = browser.machines.count > 1
-        let closedHeight = isNamed ? Self.nameHeight : Self.dividerHeight
+        let closedHeight = isNamed ? Self.closedHeadingHeight : Self.dividerHeight
         for machine in browser.machines {
             headings.append(
                 Heading(
@@ -333,6 +333,22 @@ private struct ConsoleRailContentFrame: ViewModifier {
     }
 }
 
+private struct ConsoleRailBand: View {
+    let expansion: ConsoleRailExpansion
+
+    nonisolated static let top: CGFloat = 7
+    nonisolated static let height: CGFloat = 18
+
+    var body: some View {
+        Rectangle()
+            .fill(ConsoleRepositoryColors.block)
+            .frame(width: expansion.width + expansion.leadingInset, height: Self.height)
+            .opacity(1 - expansion.ramp(0, 0.35))
+            .offset(x: -expansion.leadingInset, y: Self.top)
+            .accessibilityHidden(true)
+    }
+}
+
 private struct ConsoleRailHeading: View {
     let heading: ConsoleRailLayout.Heading
     let expansion: ConsoleRailExpansion
@@ -362,7 +378,8 @@ private struct ConsoleRailHostLabel: View, @MainActor Animatable {
 
     @ScaledMetric(relativeTo: .footnote) private var openSize: CGFloat = 13
     private nonisolated static let closedSize: CGFloat = 9
-    private nonisolated static let closedWidth: CGFloat = ConsoleRailLayout.width - 5
+    private nonisolated static let closedWidth: CGFloat = ConsoleRailLayout.width - 8
+    private nonisolated static let closedCenter = ConsoleRailBand.top + ConsoleRailBand.height / 2
 
     var animatableData: CGFloat {
         get { progress }
@@ -400,7 +417,7 @@ private struct ConsoleRailHostLabel: View, @MainActor Animatable {
         .opacity(heading.isNamed ? 1 : ramp(0.4, 0.9))
         .visualEffect { [progress, openSize] content, proxy in
             let closedWidth = min(proxy.size.width * Self.closedSize / size, Self.closedWidth)
-            let closed = CGPoint(x: (ConsoleRailLayout.width - closedWidth) / 2, y: 15)
+            let closed = CGPoint(x: (ConsoleRailLayout.width - closedWidth) / 2, y: Self.closedCenter)
             let open = CGPoint(x: 16, y: ConsoleRailLayout.headingHeight - 8 - openSize * 0.6)
             return content.offset(
                 x: closed.x + (open.x - closed.x) * progress,
@@ -484,6 +501,12 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
                             ConsoleRailBlock(
                                 height: block.height, isTarget: drop == .group(block.id), expansion: expansion)
                                 .modifier(ConsoleRailPlacement(spot: block.spot, expansion: expansion))
+                        }
+                    }
+                    ForEach(layout.headings.filter(\.isNamed)) { @Sendable heading in
+                        MainActorContent {
+                            ConsoleRailBand(expansion: expansion)
+                                .modifier(ConsoleRailPlacement(spot: heading.spot, expansion: expansion))
                         }
                     }
                     if isSidebarColumn {
