@@ -407,6 +407,14 @@ package actor HeelerSSHTransport: Transport {
     /// One OpenCode query at a time (ADR 0025). A query past its deadline
     /// keeps the lane until its exec drains, so polls never stack execs.
     private let chatQueryLane = GitExecGate()
+    private lazy var openCodeWindowsReader = OpenCodeWindowsReader(
+        idleTimeout: HeelerSSHTransport.sessionFileClientIdleTimeout
+    ) { [weak self] in
+        guard let self else { throw TransportError.cancelled }
+        return try await self.openSessionExec(
+            command: PowerShellCommand.runningStandardInput,
+            input: PowerShellCommand.standardInput(OpenCodeProbe.windowsReader), priority: .interactive)
+    }
     private let wakeCommand: String
     private let sessionListCommand: String
     private let agentDiscoveryCommand: String
@@ -1028,7 +1036,7 @@ package actor HeelerSSHTransport: Transport {
         Task { [weak self] in
             guard let self else { return }
             await admission.setSessionPressureHandler { [weak self] in
-                Task { await self?.evictIdleSFTPClientsForPressure() }
+                Task { await self?.evictIdleSessionsForPressure() }
             }
         }
     }
@@ -1061,7 +1069,7 @@ package actor HeelerSSHTransport: Transport {
         Task { [weak self] in
             guard let self else { return }
             await admission.setSessionPressureHandler { [weak self] in
-                Task { await self?.evictIdleSFTPClientsForPressure() }
+                Task { await self?.evictIdleSessionsForPressure() }
             }
         }
     }
@@ -1652,17 +1660,18 @@ package actor HeelerSSHTransport: Transport {
         sessionFileReopenNotBefore = ContinuousClock.now.advanced(by: .seconds(backoffSeconds))
     }
 
-    private func evictIdleSFTPClientsForPressure() async {
+    private func evictIdleSessionsForPressure() async {
         guard connected else { return }
         if let idleStaging = takeIdleStagingSFTPClient() {
             try? await idleStaging.client.close(timeout: .seconds(2))
             await idleStaging.lease.release()
         }
-        guard await channelAdmission.hasPrioritySessionWaiter(),
-            let idleID = sessionFilePool.currentID,
-            sessionFilePool.isCurrentIdle(idleID)
-        else { return }
-        await releaseSessionFileClientIfIdle(id: idleID)
+        guard await channelAdmission.hasPrioritySessionWaiter() else { return }
+        if let idleID = sessionFilePool.currentID, sessionFilePool.isCurrentIdle(idleID) {
+            await releaseSessionFileClientIfIdle(id: idleID)
+            guard await channelAdmission.hasPrioritySessionWaiter() else { return }
+        }
+        await openCodeWindowsReader.releaseIfIdle()
     }
 
     @inline(never)
@@ -4573,7 +4582,32 @@ package actor HeelerSSHTransport: Transport {
     }
 
     package func queryOpenCode(_ query: OpenCodeQuery) async throws -> OpenCodeQueryResponse {
-        try await queryOpenCode(query, reader: .automatic)
+        guard readsChatFilesOnWindows, isWindowsHost else {
+            return try await queryOpenCode(query, reader: .automatic)
+        }
+        return try await queryOpenCodeOnWindows(query)
+    }
+
+    private func queryOpenCodeOnWindows(_ query: OpenCodeQuery) async throws -> OpenCodeQueryResponse {
+        try requireConnected()
+        _ = try await hostFileEnvironment()
+        let reader = openCodeWindowsReader
+        let deadline = await reader.isOpen ? chatQueryTimeout : WindowsHostExec.processRead.bound
+        do {
+            return try await Self.runInLane(deadline: deadline, lane: chatQueryLane) {
+                try await reader.open()
+                let answer = Task.detached { try await reader.answer(query, timeout: deadline) }
+                return try await answer.value
+            }
+        } catch AsyncDeadlineError.timedOut, TransportError.timedOut, SSHError.timedOut {
+            throw TransportError.hostFileTimedOut
+        } catch is CancellationError {
+            throw TransportError.cancelled
+        } catch let error as TransportError {
+            throw error
+        } catch {
+            throw await mapOperationError(error)
+        }
     }
 
     /// The remote watchdog ends the script two seconds before the local
@@ -5654,22 +5688,28 @@ extension HeelerSSHTransport: TmuxHostConnection {
     /// read: the script waits for that input to end, as it does when the
     /// channel closes. It holds an ordinary session slot until then (ADR 0045).
     package func openTmuxInventoryLoop(_ script: Data) async throws -> any WindowsTerminalExecChannel {
+        try await openSessionExec(command: GitProbe.shellInvocation, input: script, priority: .normal)
+    }
+
+    private func openSessionExec(
+        command: String, input: Data, priority: SSHChannelAdmission.Priority
+    ) async throws -> any WindowsTerminalExecChannel {
         guard connected else {
             throw TransportError.sshUnreachable(detail: String(localized: "The SSH connection is closed."))
         }
         let timeout = requestTimeout
-        let channel = try await channelAdmission.admitSessionExec {
+        let channel = try await channelAdmission.admitSessionExec(priority: priority) {
             do {
                 return try await self.connection.openExec(
-                    command: GitProbe.shellInvocation,
+                    command: command,
                     timeout: timeout,
-                    interactive: false)
+                    interactive: priority == .interactive)
             } catch {
                 throw await self.mapOperationError(error)
             }
         }
         do {
-            try await channel.write(script, timeout: timeout)
+            try await channel.write(input, timeout: timeout)
         } catch {
             try? await channel.close(timeout: .seconds(2))
             throw await mapOperationError(error)

@@ -123,7 +123,7 @@ package enum OpenCodeProbe {
             "s=0; [ -e \"$db-shm\" ] && s=1",
             "printf 'W %s %s\\n' \"$w\" \"$s\"",
         ]
-        if case .tail = query.kind, query.database == nil {
+        if query.listsOtherStores {
             // Stores beside the default one, named for the hint when the
             // session is not in the default store. Names only, never read.
             lines += [

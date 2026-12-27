@@ -2879,7 +2879,12 @@ package final class ConsoleStore {
     }
 
     private func declaredOpenCodeDatabase(of agentID: ConsoleAgent.ID) -> String? {
-        hostStates[agentID.hostID]?.projection.agentsByPane[agentID.paneID]?.agent.openCodeDeclaration?.database
+        hostStates[agentID.hostID]?.projection.agentsByPane[agentID.paneID]?.agent.openCodeDeclaration
+            .flatMap { declaredDatabase(of: $0, on: agentID.hostID) }
+    }
+
+    private func declaredDatabase(of declaration: OpenCodeDeclaration, on hostID: Host.ID) -> String? {
+        isNativeWindows(hostID) ? declaration.windowsDatabase : declaration.database
     }
 
     private func liveChatHostFiles(for hostID: Host.ID) throws -> ChatHostFiles {
@@ -3547,7 +3552,9 @@ package final class ConsoleStore {
 
     private func listsConversationsInResume(of agent: ConsoleAgent) -> Bool {
         guard let program = ChatProgram(rawValue: agent.agent.kind) else { return false }
-        if let declaration = agent.agent.openCodeDeclaration, declaration.hasOwnName || declaration.database != nil {
+        if let declaration = agent.agent.openCodeDeclaration,
+            declaration.hasOwnName || declaredDatabase(of: declaration, on: agent.hostID) != nil
+        {
             return false
         }
         return capabilities(for: agent.hostID).startsAgents && readsConversations(of: program, on: agent.hostID)
