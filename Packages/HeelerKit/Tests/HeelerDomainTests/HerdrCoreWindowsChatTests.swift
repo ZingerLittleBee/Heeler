@@ -384,8 +384,8 @@ struct HerdrCoreWindowsChatTests {
 
     // MARK: Grok Build
 
-    /// Its row gives the session, and its directory is no path the Host's file calls
-    /// take, so the listing finds the group (`GrokTranscriptLocatorTests`).
+    /// Its row gives the session, and its directory names the group
+    /// (`GrokTranscriptLocatorTests`).
     @Test func grokBuildsChatFollowsItsTranscriptFromTheOneRowThatMatches() async throws {
         let fixture = try await Fixture(terminal: Self.record(program: "grok", app: "grok-build"), image: "grok.exe")
         let row = #"{"session_id":"\#(Self.session)","pid":\#(Self.agentPid),"pid_start":\#(Self.agentStart),"cwd":"C:\\Users\\me\\proj"}"#

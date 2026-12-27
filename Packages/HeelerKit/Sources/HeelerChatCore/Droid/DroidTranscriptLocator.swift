@@ -23,6 +23,13 @@ package struct DroidTranscriptLocator {
         return String(file.dropLast(sessionID.utf8.count + ".jsonl".count + 1))
     }
 
+    package static func projectFolder(forDirectory directory: String) -> String? {
+        let path = RemoteFilePath.windowsForSFTP(RemoteHostPath.trimmingWindowsSeparators(directory))
+        guard RemoteFilePath.isAcceptable(path) else { return nil }
+        let named = path == directory ? path : path.replacingOccurrences(of: ":", with: "")
+        return named.replacingOccurrences(of: "/", with: "-")
+    }
+
     package func locate(sessionID: String, directories: [String], reportedFolder: String? = nil) async throws -> String {
         guard let id = ConversationReference.canonicalUUID(sessionID) else {
             throw ChatSourceUnavailable(reason: .unidentifiedSession(.droid))
@@ -61,8 +68,8 @@ package struct DroidTranscriptLocator {
                 }
                 return path
             }
-            for directory in directories where RemoteFilePath.isAcceptable(directory) {
-                if let path = try await check(directory.replacingOccurrences(of: "/", with: "-")) { return path }
+            for project in directories.compactMap(Self.projectFolder) {
+                if let path = try await check(project) { return path }
             }
             let listing = try await files.list(.init(directory: sessions, kinds: [.directory], maximumEntries: 200))
             if listing?.truncated == true || listing?.scanIncomplete == true { searchedAll = false }

@@ -87,7 +87,8 @@ package struct GrokTranscriptLocator: Sendable {
             return nil
         }
 
-        for directory in directories where RemoteFilePath.isAcceptable(directory) {
+        for directory in directories.map(RemoteHostPath.trimmingWindowsSeparators)
+        where RemoteFilePath.isAcceptable(RemoteFilePath.windowsForSFTP(directory)) {
             if let group = Self.groupName(forDirectory: directory) {
                 if let result = try await attempt(group) { return result }
                 continue
@@ -108,7 +109,9 @@ package struct GrokTranscriptLocator: Sendable {
         let listing = try await files.list(RemoteFileListingRequest(directory: root, kinds: [.directory]))
         searchedAll = searchedAll && Self.isComplete(listing)
         let names = (listing?.entries ?? []).map(\.name)
-        let worktrees = Self.groupName(forDirectory: RemoteFilePath.join(grokHome, "worktrees") + "/")
+        let worktreesRoot = RemoteFilePath.join(grokHome, "worktrees") + "/"
+        let worktrees = Self.groupName(
+            forDirectory: WindowsStagePath.windowsPath(fromSFTP: worktreesRoot) ?? worktreesRoot)
         let isWorktree = { (name: String) in worktrees.map { name.hasPrefix($0) } ?? false }
         for name in names.filter(isWorktree) + names.filter({ !isWorktree($0) }) where !tried.contains(name) {
             guard tried.count < groupBudget else {
@@ -141,7 +144,8 @@ package struct GrokTranscriptLocator: Sendable {
     /// each run of anything but ASCII letters and digits one `-`, trimmed of
     /// `-`, then cut to 40, so a cut can end on `-`; `workspace` when empty.
     package static func slug(forDirectory cwd: String) -> String {
-        let leaf = cwd.split(separator: "/").last.map(String.init) ?? "workspace"
+        let isWindows = RemoteHostPath.isWindowsAbsolute(cwd)
+        let leaf = cwd.split { $0 == "/" || (isWindows && $0 == "\\") }.last.map(String.init) ?? "workspace"
         var slug = ""
         var afterDash = false
         for scalar in leaf.lowercased().unicodeScalars {

@@ -51,10 +51,9 @@ struct GrokTranscriptLocatorTests {
 
     // MARK: A native Windows directory
 
-    /// `C:\proj` is no path the Host's file calls take, so its group is not worked out
-    /// from it: every group is looked into, within the budget, and the file's head
-    /// says which is the session's.
-    @Test func aWindowsDirectoryIsFoundThroughTheListingWithinTheBudget() async throws {
+    /// Grok encodes `C:\proj` as it stands, so its group is looked into before the
+    /// listing and takes none of the budget.
+    @Test func aWindowsDirectoryIsFoundByItsGroupWithoutTheBudget() async throws {
         let files = VirtualHostFiles()
         let grokHome = "/C:/Users/me/.grok"
         let path = "\(grokHome)/sessions/C%3A%5Cproj/\(Self.startedID)/updates.jsonl"
@@ -68,9 +67,9 @@ struct GrokTranscriptLocatorTests {
 
         var spent = GrokTranscriptLocator(files: files.hostFiles())
         spent.groupBudget = 0
-        let unfound = try await spent.locate(
+        let direct = try await spent.locate(
             sessionID: Self.startedID, directories: [#"C:\proj"#], configRoot: grokHome)
-        #expect(unfound == .failure(.notFound(searchedAll: false)))
+        #expect(direct == .success(path))
     }
 
     // MARK: The Agent's own root
