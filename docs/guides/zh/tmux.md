@@ -1,15 +1,15 @@
-<!-- Translated from docs/guides/tmux.md at 8c846315 -->
+<!-- Translated from docs/guides/tmux.md at aab0c434a -->
 # 连接 Tmux
 
-通过 SSH 将 Heeler 连接到你在 Mac 或 Linux Host 上运行的 Tmux 服务端，与 [Herdr TUI](herdr-tui.md) 和 [Herdr Core](herdr-core.md) 并列使用。每个 Tmux socket 在 Heeler 中都是其 Host 的一个 Server，可在控制台和原生 [Chat](#chat) 中直接使用其中的会话、窗口与编程 Agent。
+通过 SSH 将 Heeler 连接到你在 Mac 或 Linux Host 上运行的 Tmux 服务端，与 [Herdr TUI](herdr-tui.md)、[Herdr Core](herdr-core.md) 和 [Rex](rex.md) 并列使用。每个 Tmux socket 在 Heeler 中都是其 Host 的一个 Server，可在控制台和原生 [Chat](#chat) 中直接使用其中的会话、窗口与编程 Agent。
 
 ## 开始之前
 
 - 在 iPhone 或 iPad 上安装 [Heeler](https://apps.apple.com/app/id6797263135)。
-- 在 Host 上开启 SSH：[准备 Host](overlay-networks.md#准备-host)（macOS 远程登录或 Linux OpenSSH）。Tmux Host 不支持原生 Windows。
+- 在 Host 上开启 SSH：[准备 Host](overlay-networks.md#准备-host)（macOS 远程登录或 Linux OpenSSH）。Tmux Host 不支持原生 Windows（请在 WSL 中通过 SSH 运行 Tmux）。
 - 登录 shell 的 `PATH` 中装有 Tmux 3.3 或更新版本（`tmux -V`，参见下方[安装或升级 Tmux](#安装或升级-tmux)）。
 - 在 macOS 上已启动 Tmux 服务端（`tmux` 或 `tmux -L <name>`）。在 Linux 上可以提前启动 Tmux，在该 Server 的页面上轻点 **Start Tmux**，或稍后通过 **New Workspace** 启动。
-- 可选：如果计划使用扫码配对（`npx -y heeler-pair@latest`）或 [Host Helper](#host-helper)，需要 [Node.js](https://nodejs.org/) 20 或更新版本。注意 Ubuntu 24.04 与 Debian 12 的 `apt install nodejs` 默认安装 Node 18（版本过旧），请改用 [NodeSource](https://nodesource.com/)、`fnm`、`nvm` 或 Homebrew 安装 Node 20+。
+- 可选：如果计划使用扫码配对（`npx -y heeler-pair@latest`）或 [Host Helper](host-helper.md)，需要 [Node.js](https://nodejs.org/) 20 或更新版本。注意 Ubuntu 24.04 与 Debian 12 的 `apt install nodejs` 默认安装 Node 18（版本过旧），请改用 [NodeSource](https://nodesource.com/)、`fnm`、`nvm` 或 Homebrew 安装 Node 20+。
 - 让 iPhone 或 iPad 能够连通 Host：处于同一局域网下直连、通过 [Overlay Network](overlay-networks.md) 连接，或经由 [Jump Host](vps-jump-host-setup.md) 中转。一个 Host 可以配置[多条路由](host-routes.md)。
 
 ## 安装或升级 Tmux
@@ -26,7 +26,7 @@ Heeler 在连接或检查时绝不会启动 Tmux 服务端。
 
 ### 1. 连接
 
-1. 在 **主机（Hosts）** 中轻点 **+**，列表为空时轻点 **手动添加（Add Manually）**。也可以改为[扫描配对码](pairing.md#配对没有-herdr-的机器)，跳过本步骤直接进入[选择 Server](#2-选择-server)。
+1. 在 **主机（Hosts）** 中轻点 **+**，列表为空时轻点 **手动添加（Add Manually）**。也可以改为[扫描配对码](pairing.md)，跳过本步骤直接进入[选择 Server](#2-选择-server)。
 2. 输入 **地址（Address）** 和 SSH **用户（User）**。端口、Jump Host 和叠加网络在 **更多选项（More Options）** 中。
 3. 选择 **设备密钥（Device Key）**、**RSA 密钥（RSA Key）** 或 **密码（Password）**。若选择 **设备密钥**，请将公钥行复制到 Host 的 `~/.ssh/authorized_keys`（并执行 `chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys`）。
 4. 轻点 **连接（Connect）**，核对 Host 的密钥指纹，然后轻点 **信任并继续（Trust and Continue）**。
@@ -47,10 +47,10 @@ Heeler 会通过你的登录 shell 在不启动任何服务的情况下查看一
 | --- | --- |
 | 一个 Tmux 服务端 | 保持勾选 **Tmux**，然后轻点 **Add Host with 1 Server**。 |
 | 多个 Tmux 服务端 | 每个 socket 按名称列出，例如 `tmux -L work` 显示为 **Tmux · work**。勾选你想要的那些。 |
-| 同时检测到 Tmux 与 Herdr TUI 或 Herdr Core | 勾选你想在 Heeler 中使用的每一个。它们都是这同一个 Host 的 Server。 |
+| 同时检测到 Tmux 与 Herdr TUI、Herdr Core 或 Rex | 勾选你想在 Heeler 中使用的每一个。它们都是这同一个 Host 的 Server。 |
 | 未检测到正在运行的服务端 | 仍然添加该 Host。启动 Tmux，打开该 Host，轻点 **Scan Again**，然后开启 **Tmux**。 |
 
-每个 Server 在 Host 页面上都有一个开关。轻点已开启的 Server 可打开它自己的页面，其中有它的检查项和 Host Helper。连接属于 Host，显示在 **Routes** 下。要在某个 socket 的服务端运行之前开启它，请在 Host 页面上轻点 **Add by Name…**，选择 **Tmux**，输入 `-L <name>` 的 socket 名称（留空表示 `default`），然后轻点 **Turn On**。不支持手动输入自定义 socket 文件路径（`tmux -S <path>`）。
+每个 Server 在 Host 页面上都有一个开关。轻点已开启的 Server 可打开它自己的页面，其中有它的检查项和 **Host Helper** 行；Host 页面上也会直接显示 **Plugin & Helper**。连接属于 Host，显示在 **Routes** 下。要在某个 socket 的服务端运行之前开启它，请在 Host 页面上轻点 **Add by Name…**，选择 **Tmux**，输入 `-L <name>` 的 socket 名称（留空表示 `default`），然后轻点 **Turn On**。不支持手动输入自定义 socket 文件路径（`tmux -S <path>`）。
 
 | 该 Host 的页面 | Add by Name |
 | --- | --- |
@@ -93,7 +93,7 @@ Heeler 会直接将你的 Tmux 结构映射到控制台中，而不会改动你�
 | **Done** | 在当前设备未打开该 Agent 时完成了一轮对话。打开该 Agent 仅会清除当前设备上的 **Done**。 |
 | **Unknown** | 尚未上报状态。轻点 **Unknown** 可查看该程序在 Tmux 中需要什么配置。 |
 
-当 Grok Build 显示 **Unknown** 时，轻点 **Unknown**，再轻点 **Turn On Grok Build's Status** 和 **Apply This Change**，即可在 `$GROK_HOME/config.toml` 或 `~/.grok/config.toml` 中设置 `program_status = "on"`，并安装 [Host Helper](#host-helper) 以便 Heeler 读取其状态上报。可随时通过 **Undo** 或在该 Server 页面的 **Harness Edits** 下还原该文件改动。
+当 Grok Build 显示 **Unknown** 时，轻点 **Unknown**，再轻点 **Turn On Grok Build's Status** 和 **Apply This Change**，即可在 `$GROK_HOME/config.toml` 或 `~/.grok/config.toml` 中设置 `program_status = "on"`，并安装 [Host Helper](host-helper.md) 以便 Heeler 读取其状态上报。可随时通过 **Undo** 或在该 Server 页面的 **Harness Edits** 下还原该文件改动。
 
 ## 启动项目
 
@@ -137,12 +137,12 @@ Heeler 会直接将你的 Tmux 结构映射到控制台中，而不会改动你�
 若想让你自己在 Tmux 终端中手动启动的 Claude Code Agent 也获得同样的状态与 [Chat](#chat) 会话提示：
 
 1. 连接该 Host，在 **Hosts** 中打开它，轻点它的 **Tmux** Server，找到 **Claude Code Hooks**。
-2. 在 **Default**（`~/.claude/settings.json`）或任意已添加的 [Claude Code Account](usage.md#添加-claude-code-account) 上轻点 **Add Hooks**。
+2. 在 **Default**（`~/.claude/settings.json`）或任意已添加的 [Claude Code 账号](usage.md#添加用于用量限额的账号)上轻点 **Add Hooks**。
 3. 查看 Heeler 将写入的具体设置差异与脚本文件，然后轻点 **Apply This Change**。
 
 **成功的标志是** **Claude Code Hooks** 中该配置目录所在行显示为 **On**。
 
-- 这些 hooks 不依赖 [Host Helper](#host-helper) 即可生效，且当 Claude Code 在 Tmux 之外运行时（包括在 Herdr TUI 或 Herdr Core 下）不会执行任何操作。
+- 这些 hooks 不依赖 [Host Helper](host-helper.md) 即可生效，且当 Claude Code 在 Tmux 之外运行时（包括在 Herdr TUI 或 Herdr Core 下）不会执行任何操作。
 - 在尚未信任的文件夹中，Claude Code 在你接受信任提示之前不会运行任何 hook，在此之前该 Agent 会显示 **Unknown**。
 - 在 Claude Code 中批准权限请求后，耗时较长的工具执行期间 Agent 可能保持 **Blocked**，此时 Composer 中仍可使用 **Stop**。如果在 Claude Code 等待模型响应时从桌面终端按 Esc 中断，状态可能保持 **Working** 直到下一次事件。
 - 日后如需移除这些 hooks，回到 **Claude Code Hooks**，轻点 **Remove Hooks**，再轻点 **Apply This Change**。
@@ -158,8 +158,8 @@ Heeler 会直接将你的 Tmux 结构映射到控制台中，而不会改动你�
 | Droid | 在 macOS 和 Linux 上，**New Agent** 会提供 [Droid hook](chat.md#droid)。Chat 会跟随这个终端中的对话。 |
 | Codex | 以 `--no-daemon` 启动时在首条消息后绑定（参见[为什么需要 `--no-daemon`](chat.md#codex)）。 |
 | Grok Build | 当 Grok Build 只列出一个对话时绑定；执行 `/new` 后，请重启或使用 **Choose a Conversation**。 |
-| Pi | 通过 **New Agent** 启动或搭配 [Host Helper](#host-helper) 时绑定；否则请使用 **Choose a Conversation**。 |
-| Oh My Pi | 搭配 [Host Helper](#host-helper)，或在首条消息打开其会话文件后绑定；否则请使用 **Choose a Conversation**。 |
+| Pi | 通过 **New Agent** 启动或搭配 [Host Helper](host-helper.md) 时绑定；否则请使用 **Choose a Conversation**。 |
+| Oh My Pi | 搭配 [Host Helper](host-helper.md)，或在首条消息打开其会话文件后绑定；否则请使用 **Choose a Conversation**。 |
 | Antigravity CLI | Chat 会跟随一个经过验证的本地 Agent 会话。 |
 | Amp | 在 macOS 和 Linux 上，从 Chat 安装 Heeler 的 Amp 插件，然后在 Amp 中重新加载插件（**Ctrl+O** → **plugins › reload**）。Chat 会在当前线程中阅读和发送；附件、命令和审批请使用终端。 |
 | OpenCode | 支持 macOS 和 Linux。由 Heeler 启动时，或搭配 Heeler 的 OpenCode 插件（从 Chat 中提供）时绑定。否则请使用 **Choose a Conversation**。 |
@@ -172,7 +172,7 @@ Heeler 连接后会在后台读取每个 Agent 的对话，因此打开 Chat 时
 
 ## Host Helper
 
-日常使用终端与 Chat 不需要 Host Helper。在装有 Node.js 20 或更新版本的 macOS 或 Linux 上安装它（Ubuntu 24.04 / Debian 12 请勿使用 `apt` 自带的 Node 18，改用 [NodeSource](https://nodesource.com/)、`fnm`、`nvm` 或 Homebrew 安装 Node 20+），可额外启用：
+日常使用终端与 Chat 不需要 Host Helper。在装有 Node.js 20 或更新版本的 macOS 或 Linux Host 上安装一次共享的 [Host Helper](host-helper.md)（Ubuntu 24.04 / Debian 12 请勿使用 `apt` 自带的 Node 18，改用 [NodeSource](https://nodesource.com/)、`fnm`、`nvm` 或 Homebrew 安装 Node 20+），可额外启用：
 
 - **Agent Notifications**（**Blocked**、**Error** 与 **Done**）、应用内横幅以及 **Live Activity**；
 - **[Usage](usage.md)**（Token Usage、Usage Limits 以及主屏幕和锁定屏幕小组件）；
@@ -180,7 +180,7 @@ Heeler 连接后会在后台读取每个 Agent 的对话，因此打开 Chat 时
 - **Pi 与 Oh My Pi 状态及 Chat：** 安装 Heeler 扩展，使你手动启动的窗格也能上报 **Idle**、**Working**、**Done**、**Error** 及当前 Chat 对话；
 - **Claude Code 桌面端 Esc 清理：** 当你在桌面端按 Esc 拒绝权限提示时自动清除 **Blocked**。
 
-在 **Hosts** 中打开该 Host，轻点它的 **Tmux** Server，再轻点 **Host Helper**，查看 **Files This Writes**，轻点 **Install**，并在 **Settings > Notifications** 下开启该 Host，具体步骤与状态说明同[连接 Herdr Core](herdr-core.md#host-helper)。移除 Host Helper 后，你已添加的 [Claude Code hooks](#claude-code-hooks) 仍会继续工作。
+在 Host 页面的 **Plugin & Helper** 下或 **Tmux** Server 的页面中打开 **Host Helper**，然后按[安装 Helper](host-helper.md#安装-helper) 操作（状态说明、linger 与修复见[检查与修复](host-helper.md#检查与修复)）。移除 Host Helper 后，你已添加的 [Claude Code hooks](#claude-code-hooks) 仍会继续工作。
 
 每种通知的含义，以及收不到通知时该检查什么，参见[接收 Agent 通知与 Live Activity](notifications.md)。
 
@@ -195,4 +195,4 @@ Heeler 连接后会在后台读取每个 Agent 的对话，因此打开 Chat 时
 - **已重定向输出的窗格：** 如果你已经在 Tmux 中自行重定向某个窗格的输出，Heeler 不会改动它，其中的 Codex、Grok Build、OpenCode、Oh My Pi 或 Antigravity CLI 会保持 **Unknown**。
 - **包装脚本：** 以子进程方式启动 Agent 的脚本会留在 **Terminals** 中；请在脚本末尾使用 `exec`（例如 `exec claude "$@"`），让 Agent 直接主导窗格。
 
-最后核对于 2026-12-07，核对依据为搭载 Tmux 3.3、3.3a、3.4 与 3.7b 的 macOS、Debian 12 和 Ubuntu 24.04 Host。
+最后核对于 2026-12-27，核对依据为搭载 Tmux 3.3、3.3a、3.4 与 3.7b 的 macOS、Debian 12 和 Ubuntu 24.04 Host 以及 Host Helper 0.5.28。

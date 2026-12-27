@@ -1,14 +1,14 @@
 # Connect Tmux
 
-Connect Heeler to a Tmux server you already run on a Mac or Linux Host over SSH, alongside [Herdr TUI](herdr-tui.md) and [Herdr Core](herdr-core.md). Each Tmux socket is a Server of its Host in Heeler, with your sessions, windows, and coding Agents in the Console and native [Chat](#chat).
+Connect Heeler to a Tmux server you already run on a Mac or Linux Host over SSH, alongside [Herdr TUI](herdr-tui.md), [Herdr Core](herdr-core.md), and [Rex](rex.md). Each Tmux socket is a Server of its Host in Heeler, with your sessions, windows, and coding Agents in the Console and native [Chat](#chat).
 
 ## Before you start
 
 - [Heeler](https://apps.apple.com/app/id6797263135) installed on your iPhone or iPad.
-- SSH enabled on the Host: [Prepare the Host](overlay-networks.md#prepare-the-host) (macOS Remote Login or Linux OpenSSH). Native Windows is not supported for Tmux Hosts.
+- SSH enabled on the Host: [Prepare the Host](overlay-networks.md#prepare-the-host) (macOS Remote Login or Linux OpenSSH). Native Windows is not supported for Tmux Hosts (run Tmux inside WSL over SSH instead).
 - Tmux 3.3 or newer (`tmux -V`) on your login shell's `PATH` (see [Install or upgrade Tmux](#install-or-upgrade-tmux) below).
 - A running Tmux server on macOS (`tmux` or `tmux -L <name>`). On Linux, you can start Tmux ahead of time, tap **Start Tmux** on the Server's page, or let **New Workspace** start it later.
-- Optional: [Node.js](https://nodejs.org/) 20 or newer if you plan to use QR pairing (`npx -y heeler-pair@latest`) or the [Host Helper](#host-helper). On Ubuntu 24.04 and Debian 12, `apt install nodejs` ships Node 18, which is too old; install Node 20+ via [NodeSource](https://nodesource.com/), `fnm`, `nvm`, or Homebrew.
+- Optional: [Node.js](https://nodejs.org/) 20 or newer if you plan to use QR pairing (`npx -y heeler-pair@latest`) or the [Host Helper](host-helper.md). On Ubuntu 24.04 and Debian 12, `apt install nodejs` ships Node 18, which is too old; install Node 20+ via [NodeSource](https://nodesource.com/), `fnm`, `nvm`, or Homebrew.
 - A way for your iPhone or iPad to reach the Host: directly on the same network, over an [overlay network](overlay-networks.md), or through a [Jump Host](vps-jump-host-setup.md). A Host can have [multiple routes](host-routes.md).
 
 ## Install or upgrade Tmux
@@ -25,7 +25,7 @@ Heeler never starts a Tmux server when connecting or checking.
 
 ### 1. Connect
 
-1. In **Hosts**, tap **+**, or **Add Manually** when empty. You can [scan a Pairing Code](pairing.md#pair-a-machine-without-herdr) instead, which skips this step and goes straight to [choosing the Servers](#2-choose-the-servers).
+1. In **Hosts**, tap **+**, or **Add Manually** when empty. You can [scan a Pairing Code](pairing.md) instead, which skips this step and goes straight to [choosing the Servers](#2-choose-the-servers).
 2. Enter the **Address** and your SSH **User**. **More Options** has the port, a Jump Host and an overlay network.
 3. Pick **Device Key**, **RSA Key**, or **Password**. For **Device Key**, copy the public-key line into the Host's `~/.ssh/authorized_keys` (`chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys`).
 4. Tap **Connect**, check the Host's key fingerprint, and tap **Trust and Continue**.
@@ -46,10 +46,10 @@ Heeler looks once through your login shell without starting anything and lists w
 | --- | --- |
 | One Tmux server | Leave **Tmux** checked and tap **Add Host with 1 Server**. |
 | More than one Tmux server | Each socket is listed by name, such as **Tmux · work** for `tmux -L work`. Check the ones you want. |
-| Tmux alongside Herdr TUI or Herdr Core | Check each one you want in Heeler. They are all Servers of this one Host. |
+| Tmux alongside Herdr TUI, Herdr Core, or Rex | Check each one you want in Heeler. They are all Servers of this one Host. |
 | No running server | Add the Host anyway. Start Tmux, open the Host, tap **Scan Again**, and turn on **Tmux**. |
 
-Each Server has a switch on the Host's page. Tap a Server that is on to open its own page, with its checks and Host Helper. The connection is the Host's, under **Routes**. To turn on a socket before its server runs, tap **Add by Name…** on the Host's page, choose **Tmux**, type the `-L <name>` socket name (blank for `default`), and tap **Turn On**. Custom socket file paths (`tmux -S <path>`) cannot be typed.
+Each Server has a switch on the Host's page. Tap a Server that is on to open its own page, with its checks and **Host Helper** row; the Host's page also shows **Plugin & Helper** directly. The connection is the Host's, under **Routes**. To turn on a socket before its server runs, tap **Add by Name…** on the Host's page, choose **Tmux**, type the `-L <name>` socket name (blank for `default`), and tap **Turn On**. Custom socket file paths (`tmux -S <path>`) cannot be typed.
 
 | The Host's page | Add by Name |
 | --- | --- |
@@ -92,7 +92,7 @@ Heeler maps your Tmux layout directly into the Console without changing your exi
 | **Done** | Finished a turn while closed here. Opening the Agent clears **Done** on this device only. |
 | **Unknown** | No status reported yet. Tap **Unknown** to see what this program needs on Tmux. |
 
-When Grok Build shows **Unknown**, tap **Unknown**, then **Turn On Grok Build's Status** and **Apply This Change** to set `program_status = "on"` in `$GROK_HOME/config.toml` or `~/.grok/config.toml`, and install the [Host Helper](#host-helper) so Heeler can read its reports. Revert the file change anytime with **Undo** or under **Harness Edits** on the Server's page.
+When Grok Build shows **Unknown**, tap **Unknown**, then **Turn On Grok Build's Status** and **Apply This Change** to set `program_status = "on"` in `$GROK_HOME/config.toml` or `~/.grok/config.toml`, and install the [Host Helper](host-helper.md) so Heeler can read its reports. Revert the file change anytime with **Undo** or under **Harness Edits** on the Server's page.
 
 ## Starting things
 
@@ -136,12 +136,12 @@ Claude Code Agents you launch from **New Agent** report **Working**, **Blocked**
 To get the same status and [Chat](#chat) session hint for Claude Code Agents you start yourself in a Tmux terminal:
 
 1. Connect the Host, open it in **Hosts**, tap its **Tmux** Server, and find **Claude Code Hooks**.
-2. On **Default** (`~/.claude/settings.json`), or on any added [Claude Code Account](usage.md#add-claude-code-accounts), tap **Add Hooks**.
+2. On **Default** (`~/.claude/settings.json`), or on any added [Claude Code Account](usage.md#add-accounts-for-usage-limits), tap **Add Hooks**.
 3. Review the exact settings diff and script files Heeler will write, then tap **Apply This Change**.
 
 **It worked if** that root's row in **Claude Code Hooks** reads **On**.
 
-- The hooks work even without the [Host Helper](#host-helper), and do nothing when Claude Code runs outside Tmux (including under Herdr TUI or Herdr Core).
+- The hooks work even without the [Host Helper](host-helper.md), and do nothing when Claude Code runs outside Tmux (including under Herdr TUI or Herdr Core).
 - In a folder you have not trusted yet, Claude Code runs no hooks until you accept its trust prompt, so the Agent reads **Unknown** until then.
 - After you approve a permission prompt in Claude Code, the Agent can stay **Blocked** while a long tool finishes; **Stop** remains available in the Composer. If you interrupt Claude Code with Esc at a desktop terminal while it waits on its model, it can stay **Working** until its next event.
 - To remove the hooks later, return to **Claude Code Hooks**, tap **Remove Hooks**, and tap **Apply This Change**.
@@ -157,8 +157,8 @@ In **Chat**, you can read conversations, **Send** messages, **Stop** a turn, and
 | Droid | On macOS and Linux, **New Agent** supplies the [Droid hook](chat.md#droid). Chat follows the conversation in this terminal. |
 | Codex | Binds on the first message when started with `--no-daemon` ([why `--no-daemon` is needed](chat.md#codex)). |
 | Grok Build | Binds while Grok Build lists one conversation; after `/new`, restart or use **Choose a Conversation**. |
-| Pi | Binds when started from **New Agent** or with the [Host Helper](#host-helper); otherwise use **Choose a Conversation**. |
-| Oh My Pi | Binds with the [Host Helper](#host-helper), or after its first message opens its session file; otherwise use **Choose a Conversation**. |
+| Pi | Binds when started from **New Agent** or with the [Host Helper](host-helper.md); otherwise use **Choose a Conversation**. |
+| Oh My Pi | Binds with the [Host Helper](host-helper.md), or after its first message opens its session file; otherwise use **Choose a Conversation**. |
 | Antigravity CLI | Chat follows a verified local Agent session. |
 | Amp | On macOS and Linux, install Heeler's Amp plugin from Chat and reload plugins in Amp (**Ctrl+O** → **plugins › reload**). Chat reads and sends in the active thread; use the terminal for attachments, commands, and approvals. |
 | OpenCode | Opens on macOS and Linux. Binds when Heeler started it or with Heeler's OpenCode plugin (offered from Chat). Otherwise use **Choose a Conversation**. |
@@ -171,7 +171,7 @@ After Heeler connects, it reads each Agent's conversation in the background, so 
 
 ## Host Helper
 
-Everyday terminal and Chat use do not require the Host Helper. Install it on macOS or Linux (Node.js 20 or newer; on Ubuntu 24.04 / Debian 12 do not rely on `apt`'s Node 18 — install Node 20+ via [NodeSource](https://nodesource.com/), `fnm`, `nvm`, or Homebrew) to add:
+Everyday terminal and Chat use do not require the Host Helper. Install the shared [Host Helper](host-helper.md) once per macOS or Linux Host (Node.js 20 or newer; on Ubuntu 24.04 / Debian 12 do not rely on `apt`'s Node 18, install Node 20+ via [NodeSource](https://nodesource.com/), `fnm`, `nvm`, or Homebrew) to add:
 
 - **Agent Notifications** (**Blocked**, **Error**, and **Done**), in-app banners, and **Live Activity**;
 - **[Usage](usage.md)** (Token Usage, Usage Limits, and Home Screen and Lock Screen widgets);
@@ -179,7 +179,7 @@ Everyday terminal and Chat use do not require the Host Helper. Install it on mac
 - **Pi and Oh My Pi status and Chat:** installs Heeler's extension so panes you start yourself report **Idle**, **Working**, **Done**, **Error**, and their active Chat conversation;
 - **Desktop Esc cleanup for Claude Code:** clears **Blocked** when you decline a permission prompt with Esc on the desktop.
 
-Open the Host in **Hosts**, tap its **Tmux** Server, tap **Host Helper**, review **Files This Writes**, tap **Install**, and turn on the Host under **Settings > Notifications**, following the same steps and status table as [Connect Herdr Core](herdr-core.md#host-helper). Removing the Host Helper leaves any [Claude Code hooks](#claude-code-hooks) you added working.
+Open **Host Helper** from the Host page under **Plugin & Helper**, or from the **Tmux** Server's page, and follow [Install the Helper](host-helper.md#install-the-helper) (for status messages, linger, and repairs, see [Check or repair](host-helper.md#check-or-repair)). Removing the Host Helper leaves any [Claude Code hooks](#claude-code-hooks) you added working.
 
 For what each notification means and what to check when none arrive, see [Get Agent Notifications and Live Activity](notifications.md).
 
@@ -194,4 +194,4 @@ For what each notification means and what to check when none arrive, see [Get Ag
 - **Panes already redirecting output:** If you already redirect a pane's output in Tmux, Heeler leaves it alone and Codex, Grok Build, OpenCode, Oh My Pi, or Antigravity CLI in that pane stays **Unknown**.
 - **Wrapper scripts:** A script that starts an Agent as a child process stays in **Terminals**; end the script with `exec`, such as `exec claude "$@"`, so the Agent leads the pane.
 
-Last checked on 2026-12-07 against macOS, Debian 12, and Ubuntu 24.04 Hosts with Tmux 3.3, 3.3a, 3.4, and 3.7b.
+Last checked on 2026-12-27 against macOS, Debian 12, and Ubuntu 24.04 Hosts with Tmux 3.3, 3.3a, 3.4, and 3.7b, and Host Helper 0.5.28.

@@ -7,8 +7,8 @@
 - [Heeler](https://apps.apple.com/app/id6797263135) 0.1.25 or newer recommended (0.1.21+ for macOS/Linux Rex, 0.1.24+ for native Windows Rex and New Terminal).
 - Rex installed and running under the same account you will sign in as over SSH (see [Install and start Rex](#install-and-start-rex) below). Heeler connects only to a Rex server that is already running and never starts one.
 - SSH enabled on the Host: [Prepare the Host](overlay-networks.md#prepare-the-host) for macOS or Linux, or [Windows setup](windows-setup.md#1-enable-ssh) for Windows. On Windows, keep `rex.exe` on the account's `PATH` (WinGet puts it there); Heeler reaches the server through Rex's own stdio bridge, and [Chat](#chat) on Windows works for Claude Code, Grok Build, Pi, and Oh My Pi.
-- On macOS or Linux, an SSH server that allows forwarding to a Unix socket, as OpenSSH does by default. If `sshd_config` sets `AllowStreamLocalForwarding no` or `AllowTcpForwarding no`, Heeler cannot reach Rex.
-- Optional: [Node.js](https://nodejs.org/) 20 or newer on macOS or Linux for QR pairing (`npx -y heeler-pair@latest`) or the [Host Helper](#host-helper). On Ubuntu 24.04 and Debian 12, `apt install nodejs` installs Node 18, which is too old; install Node 20+ via [NodeSource](https://nodesource.com/), `fnm`, `nvm`, or Homebrew.
+- On macOS or Linux, an SSH server that allows forwarding to a Unix socket, as OpenSSH does by default. If `sshd_config` sets `AllowStreamLocalForwarding no` or `AllowTcpForwarding no`, Heeler cannot reach Rex. On Fedora, RHEL, and their rebuilds with enforcing SELinux, see [SELinux on a Fedora or RHEL Host](selinux.md).
+- Optional: [Node.js](https://nodejs.org/) 20 or newer on macOS or Linux for QR pairing (`npx -y heeler-pair@latest`) or the [Host Helper](host-helper.md). On Ubuntu 24.04 and Debian 12, `apt install nodejs` installs Node 18, which is too old; install Node 20+ via [NodeSource](https://nodesource.com/), `fnm`, `nvm`, or Homebrew.
 - A way for your iPhone or iPad to reach the Host: directly on the same network, over an [overlay network](overlay-networks.md), or through a [Jump Host](vps-jump-host-setup.md). A Host can have [multiple routes](host-routes.md).
 
 ## Install and start Rex
@@ -35,7 +35,7 @@ Heeler looks for a running server. A terminal or an Agent starts when you reques
 
 ### 1. Connect
 
-1. In **Hosts**, tap **+**, or **Add Manually** when empty. On macOS and Linux you can [scan a Pairing Code](pairing.md#pair-a-machine-without-herdr) instead, which skips this step and goes straight to [choosing the Servers](#2-choose-the-servers); on native Windows, add the Host manually.
+1. In **Hosts**, tap **+**, or **Add Manually** when empty. On macOS and Linux you can [scan a Pairing Code](pairing.md) instead, which skips this step and goes straight to [choosing the Servers](#2-choose-the-servers); on native Windows, add the Host manually.
 2. Enter the **Address** and the SSH **User** of the account that runs Rex. **More Options** has the port, a Jump Host and an overlay network.
 3. Pick **Device Key**, **RSA Key**, or **Password**. For **Device Key**, copy the public-key line into `~/.ssh/authorized_keys` on macOS or Linux (`chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys`). On Windows, follow [Set up Device Key on Windows](windows-setup.md#set-up-device-key-on-windows) (Windows administrator accounts require `C:\ProgramData\ssh\administrators_authorized_keys`).
 4. Tap **Connect**, check the Host's key fingerprint, and tap **Trust and Continue**.
@@ -50,6 +50,8 @@ If the Host asks for a second step after your key or password, such as a Duo pus
 
 Heeler looks once through your login shell without starting anything and lists what the machine runs. A Host has one Rex Server, listed as **Rex**:
 
+<a href="images/hosts/add-host-servers.png"><img src="images/hosts/add-host-servers.png" width="300" alt="New Host sheet on the Servers step listing Herdr TUI, Herdr Core, and Tmux as checked and Rex as not running, an optional Name field, and Add Host with 3 Servers"></a>
+
 | Heeler found | What to do |
 | --- | --- |
 | **Rex** reading **Running** | Leave **Rex** checked and tap **Add Host with 1 Server**. |
@@ -57,18 +59,22 @@ Heeler looks once through your login shell without starting anything and lists w
 | Rex alongside Herdr TUI, Herdr Core, or Tmux | Check each one you want in Heeler. They are all Servers of this one Host. |
 | No **Rex** | Rex is not installed. Add the Host anyway, install and start Rex, open the Host, tap **Scan Again**, and turn on **Rex**. |
 
-Each Server has a switch on the Host's page. Tap **Rex** while it is on to open its own page, with its checks. The connection is the Host's, under **Routes**. **Add by Name…** does not offer Rex: the Host's one Rex Server has no name to type, and Heeler lists it wherever Rex is installed.
+Each Server has a switch on the Host's page. Tap **Rex** while it is on to open its own page, with its checks and **Host Helper** row; the Host's page also shows **Plugin & Helper** directly. The connection is the Host's, under **Routes**. **Add by Name…** does not offer Rex: the Host's one Rex Server has no name to type, and Heeler lists it wherever Rex is installed.
+
+<a href="images/hosts/host-page.png"><img src="images/hosts/host-page.png" width="300" alt="Host page for Studio Mac showing Herdr TUI, Herdr Core, and Tmux running with their switches on, Rex not running, Scan Again, Add by Name…, Routes with the route in use, and Plugin & Helper"></a>
 
 If the Host's page reads **Rex** with **Socket found, but this account cannot use it**, Rex runs under another account. Add the machine again as another Host with that account's **User**.
 
 **It worked if** the Host's row shows a green **Rex** tag, the Host's page lists Rex as **Running**, and the Server's page shows **SSH connection**, **Rex installed**, **Rex server running**, and **protocol compatible** passing.
+
+<a href="images/hosts/hosts-list.png"><img src="images/hosts/hosts-list.png" width="300" alt="Hosts tab showing a connected Host with green Server tags"></a>
 
 ## When it does not connect
 
 | Host reads | What to do |
 | --- | --- |
 | **Rex is not running** | Start Rex on the Host, then tap **Run Checks Again**. |
-| **The SSH server refuses socket forwarding** | Allow forwarding to a Unix socket in the Host's SSH server (see [Before you start](#before-you-start)), then tap **Run Checks Again**. |
+| **The SSH server refuses socket forwarding** | Allow forwarding to a Unix socket in the Host's SSH server (see [Before you start](#before-you-start)), then tap **Run Checks Again**. On Fedora, RHEL, and their rebuilds with enforcing SELinux, see [SELinux on a Fedora or RHEL Host](selinux.md). |
 | **Rex is not answering** | Heeler could not tell which of the two above it is. Check both, then tap **Run Checks Again**. |
 | **Rex did not let this account in** | Rex runs under another account. Add the machine again as another Host with that account's **User**. |
 | **This version of Rex is not supported** | Heeler works with Rex API revisions 12 to 24. Update Rex if the message says it offers an older revision; if it offers a newer one, wait for a Heeler update. |
@@ -175,7 +181,7 @@ Chat keeps a draft and staged attachments with the conversation where you prepar
 
 ### Pi and Oh My Pi
 
-Pi and Oh My Pi tell Chat which conversation they are in through Heeler's extension, one file named `heeler-session.js` in the Agent's own extension folder, such as `~/.pi/agent/extensions`. On macOS and Linux, the [Host Helper](#host-helper) puts it in every Pi and Oh My Pi extension folder. Without the Helper, or on Windows, Chat asks you instead:
+Pi and Oh My Pi tell Chat which conversation they are in through Heeler's extension, one file named `heeler-session.js` in the Agent's own extension folder, such as `~/.pi/agent/extensions`. On macOS and Linux, the [Host Helper](host-helper.md) puts it in every Pi and Oh My Pi extension folder. Without the Helper, or on Windows, Chat asks you instead:
 
 1. Open the Agent and show **Chat**. It reads **Can't Tell the Conversation**, with **Add Heeler's Extension…**.
 2. Tap **Add Heeler's Extension…**. Heeler shows the one folder it will write to, found from the running Agent.
@@ -190,13 +196,13 @@ Pi and Oh My Pi tell Chat which conversation they are in through Heeler's extens
 
 ## Host Helper
 
-Everyday terminal and Chat use do not need the Host Helper. Install it on macOS or Linux (Node.js 20 or newer, and `systemd` on Linux) to add:
+Everyday terminal and Chat use do not need the Host Helper. Install the shared [Host Helper](host-helper.md) once per macOS or Linux Host (Node.js 20 or newer, and `systemd` on Linux) to add:
 
 - **Agent Notifications** (**Blocked**, **Error**, and **Done**) and **Live Activity**, also while Heeler is closed;
 - **[Usage](usage.md)** (Token Usage, Usage Limits, and Home Screen and Lock Screen widgets);
 - **Pi and Oh My Pi Chat:** [Heeler's extension](#pi-and-oh-my-pi) in their extension folders, so Chat follows each Agent's conversation as soon as it starts.
 
-Open the Host in **Hosts**, tap its **Rex** Server, tap **Host Helper**, review **Files This Writes**, tap **Install**, and check that the Host is on under **Settings > Notifications > Hosts**, following the same steps and status table as [Connect Herdr Core](herdr-core.md#host-helper). Rex needs Host Helper 0.5.14 or newer: when the Host already holds an older Helper for another Server, update it first. The Helper connects to the running Rex server and never starts one; while none runs, it waits. Native Windows has no Host Helper.
+Open **Host Helper** from the Host page under **Plugin & Helper**, or from the **Rex** Server's page, and follow [Install the Helper](host-helper.md#install-the-helper) (for status messages, linger, and repairs, see [Check or repair](host-helper.md#check-or-repair)). Rex needs Host Helper 0.5.14 or newer: when the Host already holds an older Helper for another Server, update it first. The Helper connects to the running Rex server and never starts one; while none runs, it waits. Native Windows has no Host Helper.
 
 ## Foreground alerts
 
@@ -215,6 +221,6 @@ For notifications with Heeler closed and what to check when none arrive, see [Ge
 - **Rex API revisions 12 to 24:** Heeler offers revision 24 and accepts any from 12, and Rex picks the newest both speak (including Rex 1.0.1, which negotiates revision 24 cleanly). A Rex that speaks none of them is refused. **Close** needs revision 20 or newer, and **Move to Workspace** revision 22 or newer.
 - **Colors, cursor shape and history:** A Rex terminal wears its own colors, as Rex shows it, and your Heeler theme only where Rex keeps its built-in ones. Rex does not say a terminal's cursor shape, so the cursor keeps Heeler's shape until the program sets it again. While a full-screen program is open, the history behind it appears only after the program closes.
 - **Another device's size does not fit:** While a terminal stays at a size another device set wider than your screen (see [Sized for another device](#sized-for-another-device)), its lines wrap at your screen's width, so a full-width program can look jumbled. While its screen holds a line wider than yours, the cursor, new output and what you type can also land on the wrong row, over earlier text, until **Fit to Screen** paints it again. Heeler does not scale it down or cut it off.
-- **Non-systemd Linux environments:** `rex server install` requires a working `systemctl --user` bus. In containers or SSH sessions without `pam_systemd`, start Rex with `rex server start` instead. The optional [Host Helper](#host-helper) also requires `systemd` with linger enabled on Linux.
+- **Non-systemd Linux environments:** `rex server install` requires a working `systemctl --user` bus. In containers or SSH sessions without `pam_systemd`, start Rex with `rex server start` instead. The optional [Host Helper](host-helper.md) also requires `systemd` with linger enabled on Linux.
 
-Last checked on 2026-12-07 against Rex 1.0.1 on macOS and Linux (API revision 24).
+Last checked on 2026-12-27 against Rex 1.0.1 on macOS and Linux (API revision 24) and Host Helper 0.5.28.

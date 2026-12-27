@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/rex.md at 8c846315 -->
+<!-- Translated from docs/guides/rex.md at aab0c434a -->
 # 连接 Rex
 
 [Rex](https://www.superlogical.com/rex/docs/linux/installation) 是一款跨 macOS、Linux 和 Windows 的终端会话服务端，用于持久运行你的 Shell 与编程 Agent。通过 SSH 将 Heeler 连接到你账户下已在运行的 Rex 服务端，即可在 iPhone 或 iPad 上打开终端、启动新 Agent，并使用原生 [Chat](#chat)。Host 上的 Rex 服务端在 Heeler 中是该 Host 的一个 Server，与 [Herdr TUI](herdr-tui.md)、[Herdr Core](herdr-core.md) 和 [Tmux](tmux.md) 并列。
@@ -8,8 +8,8 @@
 - 推荐安装 [Heeler](https://apps.apple.com/app/id6797263135) 0.1.25 或更新版本（macOS/Linux 基础连接需 0.1.21+，原生 Windows 与 New Terminal 需 0.1.24+）。
 - Host 上已安装并在你用于 SSH 登录的同一账户下运行 Rex（参见下方[安装并启动 Rex](#安装并启动-rex)）。Heeler 只连接已在运行的 Rex 服务端，绝不会自行启动。
 - 在 Host 上开启 SSH：macOS 或 Linux 参见[准备 Host](overlay-networks.md#准备-host)，Windows 参见 [Windows 配置](windows-setup.md#1-启用-ssh)。在 Windows 上需确保 `rex.exe` 位于该账户的 `PATH` 中（WinGet 安装时会自动加入）；Heeler 通过 Rex 自带的 stdio 桥接连接服务端，Windows 上的 [Chat](#chat) 支持 Claude Code、Grok Build、Pi 和 Oh My Pi。
-- 在 macOS 或 Linux 上，SSH 服务端需允许转发到 Unix socket（OpenSSH 默认即允许）。如果 `sshd_config` 设置了 `AllowStreamLocalForwarding no` 或 `AllowTcpForwarding no`，Heeler 将无法连接 Rex。
-- 可选：如果在 macOS 或 Linux 上使用扫码配对（`npx -y heeler-pair@latest`）或 [Host Helper](#host-helper)，需要 [Node.js](https://nodejs.org/) 20 或更新版本。注意 Ubuntu 24.04 和 Debian 12 的 `apt install nodejs` 默认安装 Node 18（版本过旧），请改用 [NodeSource](https://nodesource.com/)、`fnm`、`nvm` 或 Homebrew 安装 Node 20+。
+- 在 macOS 或 Linux 上，SSH 服务端需允许转发到 Unix socket（OpenSSH 默认即允许）。如果 `sshd_config` 设置了 `AllowStreamLocalForwarding no` 或 `AllowTcpForwarding no`，Heeler 将无法连接 Rex。在开启 SELinux enforcing 模式的 Fedora、RHEL 及其衍生版上，参见 [Fedora 或 RHEL 主机上的 SELinux](selinux.md)。
+- 可选：如果在 macOS 或 Linux 上使用扫码配对（`npx -y heeler-pair@latest`）或 [Host Helper](host-helper.md)，需要 [Node.js](https://nodejs.org/) 20 或更新版本。注意 Ubuntu 24.04 和 Debian 12 的 `apt install nodejs` 默认安装 Node 18（版本过旧），请改用 [NodeSource](https://nodesource.com/)、`fnm`、`nvm` 或 Homebrew 安装 Node 20+。
 - 让 iPhone 或 iPad 能够连通 Host：处于同一局域网下直连、通过 [Overlay Network](overlay-networks.md) 连接，或经由 [Jump Host](vps-jump-host-setup.md) 中转。一个 Host 可以配置[多条路由](host-routes.md)。
 
 ## 安装并启动 Rex
@@ -36,9 +36,9 @@ Heeler 只查找正在运行的服务端。只有当你在 **终端（Terminals�
 
 ### 1. 连接
 
-1. 在 **主机（Hosts）** 中轻点 **+**，列表为空时轻点 **手动添加（Add Manually）**。在 macOS 和 Linux 上也可以改为[扫描配对码](pairing.md#配对没有-herdr-的机器)，跳过本步骤直接进入[选择 Server](#2-选择-server)；在原生 Windows 上，请手动添加 Host。
+1. 在 **主机（Hosts）** 中轻点 **+**，列表为空时轻点 **手动添加（Add Manually）**。在 macOS 和 Linux 上也可以改为[扫描配对码](pairing.md)，跳过本步骤直接进入[选择 Server](#2-选择-server)；在原生 Windows 上，请手动添加 Host。
 2. 输入 **地址（Address）**，并以运行 Rex 的账户作为 SSH **用户（User）**。端口、Jump Host 和叠加网络在 **更多选项（More Options）** 中。
-3. 选择 **设备密钥（Device Key）**、**RSA 密钥（RSA Key）** 或 **密码（Password）**。若选择 **设备密钥**，在 macOS 或 Linux 上将公钥行复制到 `~/.ssh/authorized_keys`（并执行 `chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys`）。在 Windows 上请遵循[在 Windows 上配置设备密钥](windows-setup.md#在-windows-上配置设备密钥)（Windows 管理员账户必须写入 `C:\ProgramData\ssh\administrators_authorized_keys`）。
+3. 选择 **设备密钥（Device Key）**、**RSA 密钥（RSA Key）** 或 **密码（Password）**。若选择 **设备密钥**，在 macOS 或 Linux 上将公钥行复制到 `~/.ssh/authorized_keys`（并执行 `chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys`）。在 Windows 上请遵循[在 Windows 上配置 Device Key](windows-setup.md#在-windows-上配置-device-key)（Windows 管理员账户必须写入 `C:\ProgramData\ssh\administrators_authorized_keys`）。
 4. 轻点 **连接（Connect）**，核对 Host 的密钥指纹，然后轻点 **信任并继续（Trust and Continue）**。
 
 如果 Host 在密钥或密码之后还要求第二步验证，例如 Duo 推送或一次性验证码，Heeler 会在 **Sign In** 面板中显示 Host 的提问：输入回答并轻点 **Continue**。如果回答在输入时不被隐藏（例如用 `1` 选择 Duo 推送），可以打开 **Remember Answer**，下次由 Heeler 代为回答；在 Host 页面上轻点 **Forget Sign-In Answer** 即可清除。
@@ -51,6 +51,8 @@ Heeler 只查找正在运行的服务端。只有当你在 **终端（Terminals�
 
 Heeler 会通过你的登录 shell 在不启动任何服务的情况下查看一次，并列出这台机器上运行的内容。一个 Host 只有一个 Rex Server，显示为 **Rex**：
 
+<a href="../images/hosts/add-host-servers.png"><img src="../images/hosts/add-host-servers.png" width="300" alt="New Host 面板的 Servers 步骤，列出已勾选的 Herdr TUI、Herdr Core 和 Tmux，以及未运行的 Rex，可选的 Name 字段以及 Add Host with 3 Servers 按钮"></a>
+
 | Heeler 检测到 | 操作方法 |
 | --- | --- |
 | **Rex** 显示 **Running** | 保持勾选 **Rex**，然后轻点 **Add Host with 1 Server**。 |
@@ -58,18 +60,22 @@ Heeler 会通过你的登录 shell 在不启动任何服务的情况下查看一
 | 同时检测到 Rex 与 Herdr TUI、Herdr Core 或 Tmux | 勾选你想在 Heeler 中使用的每一个。它们都是这同一个 Host 的 Server。 |
 | 没有 **Rex** | Rex 没有安装。仍然添加该 Host，安装并启动 Rex，打开该 Host，轻点 **Scan Again**，然后开启 **Rex**。 |
 
-每个 Server 在 Host 页面上都有一个开关。**Rex** 开启后，轻点它可打开它自己的页面，其中有它的检查项。连接属于 Host，显示在 **Routes** 下。**Add by Name…** 不提供 Rex：一个 Host 唯一的 Rex Server 没有需要输入的名称，而且只要装了 Rex，Heeler 就会列出它。
+每个 Server 在 Host 页面上都有一个开关。**Rex** 开启后，轻点它可打开它自己的页面，其中有它的检查项和 **Host Helper** 行；Host 页面上也会直接显示 **Plugin & Helper**。连接属于 Host，显示在 **Routes** 下。**Add by Name…** 不提供 Rex：一个 Host 唯一的 Rex Server 没有需要输入的名称，而且只要装了 Rex，Heeler 就会列出它。
+
+<a href="../images/hosts/host-page.png"><img src="../images/hosts/host-page.png" width="300" alt="Studio Mac 的 Host 页面，显示正在运行且开关均已开启的 Herdr TUI、Herdr Core 和 Tmux，未运行的 Rex，以及 Scan Again、Add by Name…、标出在用路由的 Routes 和 Plugin & Helper"></a>
 
 如果 Host 页面上的 **Rex** 显示 **Socket found, but this account cannot use it**，说明 Rex 以另一个账户运行。请以该账户作为 **User**，把这台机器另外添加为一个 Host。
 
 **成功的标志是**该 Host 所在的行显示绿色的 **Rex** 标签，该 Host 的页面将 Rex 列为 **Running**，且该 Server 的页面上 **SSH connection**、**Rex installed**、**Rex server running** 与 **protocol compatible** 均通过。
+
+<a href="../images/hosts/hosts-list.png"><img src="../images/hosts/hosts-list.png" width="300" alt="Hosts 标签页显示已连接的 Host 及其绿色 Server 标签"></a>
 
 ## 无法连接时
 
 | Host 显示 | 操作方法 |
 | --- | --- |
 | **Rex is not running** | 在 Host 上启动 Rex，然后轻点 **Run Checks Again**。 |
-| **The SSH server refuses socket forwarding** | 在 Host 的 SSH 服务端中允许转发到 Unix socket（参见[开始之前](#开始之前)），然后轻点 **Run Checks Again**。 |
+| **The SSH server refuses socket forwarding** | 在 Host 的 SSH 服务端中允许转发到 Unix socket（参见[开始之前](#开始之前)），然后轻点 **Run Checks Again**。在开启 SELinux enforcing 模式的 Fedora、RHEL 及其衍生版上，参见 [Fedora 或 RHEL 主机上的 SELinux](selinux.md)。 |
 | **Rex is not answering** | Heeler 无法判断是以上哪一种情况。请两项都检查，然后轻点 **Run Checks Again**。 |
 | **Rex did not let this account in** | Rex 以另一个账户运行。请以该账户作为 **User**，把这台机器另外添加为一个 Host。 |
 | **This version of Rex is not supported** | Heeler 支持 Rex API revision 12 到 24。如果提示中 Rex 提供的 revision 更旧，请升级 Rex；如果更新，请等待 Heeler 更新。 |
@@ -116,7 +122,7 @@ Heeler 从服务端读取你的 Rex 结构。
 
 Rex 终端只有一个尺寸，同一时间由一台设备设定。从 **Terminals** 打开 Rex 终端，或显示 Agent 的终端时，Heeler 会在显示之前先把它适配到你的屏幕。Chat 从不调整终端尺寸。Rex 调整的是终端本身而不只是你看到的视图，因此在你在这里打开它期间，所有显示它的设备（包括 Mac 上的 Rex 应用）都会变成你屏幕的尺寸。当你离开该终端、Heeler 进入后台或终端结束时，Heeler 会交还尺寸，原先设定尺寸的设备会重新拿回。再次回来时会重新适配。
 
-### Sized for another device
+### 按其他设备尺寸显示
 
 如果在你打开终端期间，另一台设备（例如 Rex 应用）取走了尺寸，Heeler 会让该设备保留它，不会自动取回。适配没有成功时也是如此。此时 Heeler 会按该设备的尺寸显示终端，不会缩放：比屏幕宽的行会折到下一行，因此占满整行宽度的程序（例如表格或编辑器）可能显示错乱。约一秒后终端上会出现 **Sized for another device**：输出只占上半部分时它在底部，否则在顶部，以免挡住提示符：
 
@@ -128,7 +134,7 @@ Rex 终端只有一个尺寸，同一时间由一台设备设定。从 **Termina
 
 在 iPad 上，同一 Host 的 Rex Agent 终端同一时间只在一个窗口中显示。另一个窗口打开它时会显示 **Live in Another Window**；轻点 **Take Over Here** 即可移到该窗口。
 
-## New Terminal
+## 新建终端
 
 Heeler 会像 Rex 自己的 New Terminal 一样，在 Rex 的新窗口中启动一个 Shell：
 
@@ -176,7 +182,7 @@ Chat 会把草稿和已暂存的附件保留在你准备它们时所在的对话
 
 ### Pi 与 Oh My Pi
 
-Pi 和 Oh My Pi 通过 Heeler 的扩展告诉 Chat 自己正处于哪个对话。扩展是一个名为 `heeler-session.js` 的文件，放在该 Agent 自己的扩展文件夹中，例如 `~/.pi/agent/extensions`。在 macOS 和 Linux 上，[Host Helper](#host-helper) 会把它放进每个 Pi 和 Oh My Pi 的扩展文件夹。没有 Helper 时，或在 Windows 上，由 Chat 来询问你：
+Pi 和 Oh My Pi 通过 Heeler 的扩展告诉 Chat 自己正处于哪个对话。扩展是一个名为 `heeler-session.js` 的文件，放在该 Agent 自己的扩展文件夹中，例如 `~/.pi/agent/extensions`。在 macOS 和 Linux 上，[Host Helper](host-helper.md) 会把它放进每个 Pi 和 Oh My Pi 的扩展文件夹。没有 Helper 时，或在 Windows 上，由 Chat 来询问你：
 
 1. 打开该 Agent 并显示 **Chat**。它会显示 **Can't Tell the Conversation**，并提供 **Add Heeler's Extension…**。
 2. 轻点 **Add Heeler's Extension…**。Heeler 会显示它将写入的唯一一个文件夹，这个文件夹是根据正在运行的 Agent 找到的。
@@ -191,13 +197,13 @@ Pi 和 Oh My Pi 通过 Heeler 的扩展告诉 Chat 自己正处于哪个对话�
 
 ## Host Helper
 
-日常使用终端和 Chat 不需要 Host Helper。在 macOS 或 Linux 上安装它（需要 Node.js 20 或更新版本，Linux 上还需要 `systemd`），可以增加：
+日常使用终端和 Chat 不需要 Host Helper。在 macOS 或 Linux Host 上安装一次共享的 [Host Helper](host-helper.md)（需要 Node.js 20 或更新版本，Linux 上还需要 `systemd`），可以增加：
 
 - **Agent Notifications**（**Blocked**、**Error** 和 **Done**）与 **Live Activity**，关闭 Heeler 后也能收到；
 - **[Usage](usage.md)**（Token Usage、Usage Limits，以及主屏幕和锁定屏幕小组件）；
 - **Pi 与 Oh My Pi 的 Chat：** 在它们的扩展文件夹中放入 [Heeler 的扩展](#pi-与-oh-my-pi)，让 Chat 在每个 Agent 一启动时就跟上它的对话。
 
-在 **Hosts** 中打开该 Host，轻点它的 **Rex** Server，轻点 **Host Helper**，查看 **Files This Writes**，轻点 **Install**，然后在 **Settings > Notifications > Hosts** 下确认该 Host 已开启，步骤和状态表与[连接 Herdr Core](herdr-core.md#host-helper) 相同。Rex 需要 Host Helper 0.5.14 或更新版本：如果 Host 上已有为另一个 Server 安装的旧版 Helper，请先更新它。Helper 会连接正在运行的 Rex 服务端，绝不会自行启动；没有服务端运行时，它会等待。原生 Windows 没有 Host Helper。
+在 Host 页面的 **Plugin & Helper** 下或 **Rex** Server 的页面中打开 **Host Helper**，然后按[安装 Helper](host-helper.md#安装-helper) 操作（状态说明、linger 与修复见[检查与修复](host-helper.md#检查与修复)）。Rex 需要 Host Helper 0.5.14 或更新版本：如果 Host 上已有为另一个 Server 安装的旧版 Helper，请先更新它。Helper 会连接正在运行的 Rex 服务端，绝不会自行启动；没有服务端运行时，它会等待。原生 Windows 没有 Host Helper。
 
 ## 前台提醒
 
@@ -215,7 +221,7 @@ Heeler 打开时，在 **Settings > Notifications > Hosts** 中已开启的、�
 
 - **支持 Rex API revision 12 到 24：** Heeler 提供 revision 24，并接受 12 及以上的 revision，由 Rex 选择双方都支持的最新 revision（包括 Rex 1.0.1，可顺利协商到 revision 24）。两者没有共同 revision 的 Rex 会被拒绝。**Close** 需要 revision 20 或更新版本，**Move to Workspace** 需要 revision 22 或更新版本。
 - **颜色、光标形状和历史记录：** Rex 终端使用它自己的配色，与 Rex 中显示的一致；只有 Rex 保持内置颜色的部分才使用你的 Heeler 主题配色。Rex 不提供终端的光标形状，因此在程序重新设置之前光标保持 Heeler 的形状。全屏程序打开期间，其后方的历史记录要等程序关闭后才会显示。
-- **其他设备的尺寸不会适配屏幕：** 当终端保持着其他设备设定的、比你的屏幕更宽的尺寸时（见 [Sized for another device](#sized-for-another-device)），终端的行会按你的屏幕宽度折行，占满整行宽度的程序可能显示错乱。只要终端屏幕上有比你的屏幕更宽的行，光标、新的输出和你输入的内容也可能落在错误的行上，覆盖之前的文字，直到 **Fit to Screen** 重新绘制。Heeler 不会将其缩小显示，也不会截掉超出的部分。
-- **非 systemd 的 Linux 环境：** `rex server install` 需要可用的 `systemctl --user` 总线。在容器或无 `pam_systemd` 的 SSH 会话中，请改用 `rex server start`。可选的 [Host Helper](#host-helper) 在 Linux 上同样需要 `systemd` 并开启 linger。
+- **其他设备的尺寸不会适配屏幕：** 当终端保持着其他设备设定的、比你的屏幕更宽的尺寸时（见[按其他设备尺寸显示](#按其他设备尺寸显示)），终端的行会按你的屏幕宽度折行，占满整行宽度的程序可能显示错乱。只要终端屏幕上有比你的屏幕更宽的行，光标、新的输出和你输入的内容也可能落在错误的行上，覆盖之前的文字，直到 **Fit to Screen** 重新绘制。Heeler 不会将其缩小显示，也不会截掉超出的部分。
+- **非 systemd 的 Linux 环境：** `rex server install` 需要可用的 `systemctl --user` 总线。在容器或无 `pam_systemd` 的 SSH 会话中，请改用 `rex server start`。可选的 [Host Helper](host-helper.md) 在 Linux 上同样需要 `systemd` 并开启 linger。
 
-最后核对于 2026-12-07，核对依据为 macOS 和 Linux 上的 Rex 1.0.1（API revision 24）。
+最后核对于 2026-12-27，核对依据为 macOS 和 Linux 上的 Rex 1.0.1（API revision 24）与 Host Helper 0.5.28。
