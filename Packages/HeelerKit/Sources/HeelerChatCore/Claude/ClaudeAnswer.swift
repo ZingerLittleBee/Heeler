@@ -174,6 +174,31 @@ package enum ClaudeAnswer {
         return Data(script.utf8)
     }
 
+    package static let listOpenScript = Data(
+        """
+        d="${HEELER_CLAUDE_ANSWERS_DIR:-$HOME/\(folder)}"
+        [ -r "$d/hook.sh" ] || { echo HEELER_CLAUDE_OFF; exit 0; }
+        for f in "$d"/*.*.open; do
+          [ -e "$f" ] || continue
+          n=${f#"$d/"}
+          n=${n%.open}
+          kill -0 "${n#*.}" 2>/dev/null || continue
+          echo "\(openMarker) $n"
+        done
+
+        """.utf8)
+
+    package static func openProcessIDs(stdout: String) -> Set<Int> {
+        Set(
+            stdout.split(separator: "\n").compactMap { line -> Int? in
+                let words = line.split(separator: " ")
+                guard words.count == 2, words[0] == openMarker,
+                    let claude = words[1].split(separator: ".").first
+                else { return nil }
+                return Int(claude)
+            })
+    }
+
     package static func waiting(stdout: String) -> [Waiting] {
         let lines = stdout.split(separator: "\n", omittingEmptySubsequences: true)
         return lines.indices.compactMap { index in
