@@ -27,13 +27,13 @@ struct ConsoleSplitPresentation: Equatable {
         isLandscape = hasUsableSize && width > height
         guard hasUsableSize, horizontalSizeClass == .regular else {
             defaultVisibility = .automatic
-            sidebarWidth = ColumnWidth(minimum: 320, ideal: 380, maximum: nil)
+            sidebarWidth = ColumnWidth(minimum: 320, ideal: 392, maximum: nil)
             return
         }
         // The divider is user-draggable up to a fixed cap. A cap that follows the
         // window size would make a same-aspect resize a new presentation and reset
         // the user's sidebar visibility.
-        sidebarWidth = ColumnWidth(minimum: 320, ideal: 380, maximum: 600)
+        sidebarWidth = ColumnWidth(minimum: 320, ideal: 392, maximum: 600)
         defaultVisibility = isLandscape ? .all : .detailOnly
     }
 }

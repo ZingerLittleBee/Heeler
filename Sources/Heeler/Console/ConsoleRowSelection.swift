@@ -28,7 +28,7 @@ struct ConsoleRowSelectionBackground: ViewModifier {
                 shape
                     .fill(isSelected ? ConsoleRowSelection.fill : Color.clear)
                     .background(ListRowFocusHalo(shape: shape))
-                    .padding(.horizontal, 8)
+                    .padding(.horizontal, 4)
                     .padding(.vertical, 3))
         } else {
             content

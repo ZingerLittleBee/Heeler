@@ -12,7 +12,7 @@ struct TerminalListView: View {
     let hosts: [Host]
     let console: ConsoleStore
     let presentation: TerminalListPresentationStore
-    var workspaceGroups: ConsoleWorkspaceGroupStore? = nil
+    let workspaceGroups: ConsoleWorkspaceGroupStore
     let filteredHostIDs: Set<Host.ID>
     /// Keeps matching shells only, in either presentation.
     var searchQuery = ""
@@ -23,28 +23,19 @@ struct TerminalListView: View {
     let onOpenHost: (Host.ID) -> Void
     let onShowHostIssues: () -> Void
     let onNewTerminal: () -> Void
+    let onOpenWorkspaceGroup: (ConsoleWorkspaceGroupRequest) -> Void
     var onRetryHostIssues: (() -> Void)? = nil
     var isRetryingHostIssues = false
-    var onOpenWorkspaceGroups: ((ConsoleWorkspaceGroupsSheetRequest) -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isSidebarColumn) private var isSidebarColumn
     @Environment(\.isSidebarListShown) private var isSidebarListShown
-    @State private var creating: Set<TerminalWorkspaceGroup.ID> = []
-    @State private var createFailure: String?
+    @State private var rowActions = TerminalRowActions()
     @State private var workspaceRename: RenameStore?
-    @State private var pendingClose: ConsoleTerminal?
-    @State private var tabRename: TabRenameRequest?
-    @State private var movePaneRequest: MovePaneRequest?
-    @State private var closeFailure: String?
     @State private var hiddenSidebarCache = HiddenTerminalListCache()
 
-    private func capabilities(of terminal: ConsoleTerminal) -> HostCapabilities {
-        console.capabilities(for: terminal.hostID)
-    }
-
     private var projection: TerminalListProjection {
-        presentation.projection(hosts: hosts, console: console, workspaceGroups: workspaceGroups)
+        presentation.projection(hosts: hosts, console: console, workspaceGroups: workspaceGroups.groups)
     }
 
     var body: some View {
@@ -55,45 +46,21 @@ struct TerminalListView: View {
             case .byHost: byHost
             }
         }
-        .modifier(TabRenameSheetPresenter(request: $tabRename, console: console))
-        .modifier(
-            MovePaneSheetPresenter(request: $movePaneRequest, console: console) { request, paneID in
-                // The Terminal beside the list has a new id in its new
-                // Workspace; the one it left would read as closed.
-                let left = ConsoleTerminal.ID(hostID: request.hostID, paneID: request.paneID)
-                if paneID != request.paneID, selection == .terminal(left) { selection = nil }
-            })
+        .modifier(TerminalRowActionsPresenter(actions: rowActions, console: console, selection: $selection))
         .sheet(isPresented: isPresented($workspaceRename)) {
             if let workspaceRename {
                 RenameSheetView(title: String(localized: "Rename Workspace"), store: workspaceRename)
             }
         }
-        .alert(pendingCloseScope.confirmationTitle, isPresented: isPresented($pendingClose)) {
-            Button(pendingCloseScope.actionTitle, role: .destructive) {
-                confirmClose()
-            }
-            Button("Cancel", role: .cancel) { pendingClose = nil }
-        } message: {
-            Text(pendingClose.map(closeMessage(for:)) ?? "")
-        }
-        .alert("Couldn't Close Terminal", isPresented: isPresented($closeFailure)) {
-            Button("OK", role: .cancel) { closeFailure = nil }
-        } message: {
-            Text(closeFailure ?? "")
-        }
-        .alert("Couldn't Open Terminal", isPresented: isPresented($createFailure)) {
-            Button("OK", role: .cancel) { createFailure = nil }
-        } message: {
-            Text(createFailure ?? "")
-        }
     }
 
     @ViewBuilder
     private var byWorkspace: some View {
-        let (workspaces, visibleIssues) = resolvedByWorkspace()
-        if workspaces.isEmpty && visibleIssues.isEmpty {
+        let (groups, workspaces, visibleIssues) = resolvedByWorkspace()
+        let isEmpty = groups.isEmpty && workspaces.isEmpty
+        if isEmpty && visibleIssues.isEmpty {
             emptyState
-        } else if workspaces.isEmpty {
+        } else if isEmpty {
             ConsoleOfflineHostsEmptyView(
                 issues: visibleIssues,
                 onShowIssues: onShowHostIssues,
@@ -103,14 +70,18 @@ struct TerminalListView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(isSidebarColumn ? .clear : Color(uiColor: .systemGroupedBackground))
         } else if usesMultiColumnGrid {
-            byWorkspaceGrid(workspaces: workspaces)
+            byWorkspaceGrid(groups: groups, workspaces: workspaces)
         } else {
             List(selection: $selection) {
+                ForEach(groups) { @Sendable group in
+                    MainActorContent { groupRows(group, showsHost: true) }
+                }
                 ForEach(workspaces) { @Sendable workspace in
                     MainActorContent { workspaceRows(workspace, showsHost: true, nested: false) }
                 }
             }
             .listStyle(.plain)
+            .environment(\.defaultMinListRowHeight, 0)
             .scrollContentBackground(.hidden)
             .background(isSidebarColumn ? .clear : Color(uiColor: .systemGroupedBackground))
             .modifier(ConsoleSidebarListTint())
@@ -209,43 +180,7 @@ struct TerminalListView: View {
                         Section {
                             if !isFolded(group) {
                                 ForEach(group.workspaceGroups) { @Sendable customGroup in
-                                    MainActorContent {
-                                        ConsoleWorkspaceGroupHeaderView(
-                                            name: customGroup.name,
-                                            isCollapsed: customGroup.isCollapsed,
-                                            countText: String(customGroup.terminalCount),
-                                            runningBadgeText: customGroup.isCollapsed && customGroup.runningCount > 0
-                                                ? TerminalRunningCount.text(customGroup.runningCount) : nil,
-                                            accessibilityValue: customGroup.accessibilityValue
-                                        ) {
-                                            toggleWorkspaceGroup(customGroup.id)
-                                        }
-                                        .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 2, trailing: 20))
-                                        .listRowSeparator(.hidden)
-                                        .listRowBackground(Color.clear)
-                                        .selectionDisabled()
-                                        .contextMenu {
-                                            if let workspaceGroups, let onOpenWorkspaceGroups {
-                                                ConsoleWorkspaceGroupHeaderContextMenu(
-                                                    groupID: customGroup.id,
-                                                    hostIDs: customGroup.hostIDs,
-                                                    store: workspaceGroups,
-                                                    onOpenSheet: onOpenWorkspaceGroups)
-                                            }
-                                        }
-                                        if !customGroup.isCollapsed {
-                                            ForEach(customGroup.workspaces) { @Sendable workspace in
-                                                MainActorContent { workspaceRows(workspace, hostIDs: group.hostIDs) }
-                                            }
-                                        }
-                                    }
-                                }
-                                if !group.workspaceGroups.isEmpty && !group.ungroupedWorkspaces.isEmpty {
-                                    ConsoleWorkspaceUngroupedHeaderView()
-                                        .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 2, trailing: 20))
-                                        .listRowSeparator(.hidden)
-                                        .listRowBackground(Color.clear)
-                                        .selectionDisabled()
+                                    MainActorContent { groupRows(customGroup, showsHost: false) }
                                 }
                                 ForEach(group.ungroupedWorkspaces) { @Sendable workspace in
                                     MainActorContent { workspaceRows(workspace, hostIDs: group.hostIDs) }
@@ -264,6 +199,7 @@ struct TerminalListView: View {
                 }
             }
             .listStyle(.plain)
+            .environment(\.defaultMinListRowHeight, 0)
             .scrollContentBackground(.hidden)
             // The sidebar's glass, as By Workspace and the Agents list show.
             .background(isSidebarColumn ? .clear : Color(uiColor: .systemGroupedBackground))
@@ -272,18 +208,18 @@ struct TerminalListView: View {
         }
     }
 
-    private func resolvedByWorkspace() -> (workspaces: [TerminalWorkspaceGroup], visibleIssues: [ConsoleHostStatusPresentation]) {
+    private func resolvedByWorkspace() -> HiddenTerminalListCache.ByWorkspace {
         if !isSidebarListShown, let cached = hiddenSidebarCache.byWorkspace {
             return cached
         }
         let current = projection
-        let workspaces = current.workspaces(
+        let (groups, workspaces) = current.groupedWorkspaces(
             filteredHostIDs: filteredHostIDs, searchQuery: searchQuery)
         let visibleIssues: [ConsoleHostStatusPresentation] =
-            workspaces.isEmpty && searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            groups.isEmpty && workspaces.isEmpty && searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? current.emptyStateIssues(filteredHostIDs: filteredHostIDs)
             : []
-        let result = (workspaces, visibleIssues)
+        let result = (groups, workspaces, visibleIssues)
         hiddenSidebarCache.byWorkspace = result
         return result
     }
@@ -351,16 +287,11 @@ struct TerminalListView: View {
         }
         .contextMenu {
             workspacePinMenuButton(workspace)
-            if let workspaceGroups, let onOpenWorkspaceGroups {
-                let resolvedHostIDs = hostIDs ?? serverIDs(containing: workspace.hostID)
-                ConsoleWorkspaceGroupAssignmentMenu(
-                    hostIDs: resolvedHostIDs,
-                    memberIDs: workspace.groupMemberIDs,
-                    workspaceTitle: workspace.title,
-                    workspaceSubtitle: workspace.directory,
-                    store: workspaceGroups,
-                    onOpenSheet: onOpenWorkspaceGroups)
-            }
+            ConsoleWorkspaceGroupAssignmentMenu(
+                hostIDs: hostIDs ?? serverIDs(containing: workspace.hostID),
+                memberIDs: workspace.groupMemberIDs,
+                store: workspaceGroups,
+                onOpen: onOpenWorkspaceGroup)
         }
     }
 
@@ -368,6 +299,38 @@ struct TerminalListView: View {
         ConsoleHostSectionGroup.grouping(hosts)
             .first { group in group.servers.contains { $0.id == hostID } }?
             .servers.map(\.id) ?? [hostID]
+    }
+
+    @ViewBuilder
+    private func groupRows(_ group: TerminalWorkspaceCustomGroup, showsHost: Bool) -> some View {
+        groupHeader(group, showsHost: showsHost)
+            .modifier(TerminalGroupSliceRow(slice: group.isCollapsed ? .whole : .top))
+            .selectionDisabled()
+        if !group.isCollapsed {
+            ForEach(group.workspaces) { @Sendable workspace in
+                MainActorContent {
+                    workspaceRows(workspace, nested: false, hostIDs: group.hostIDs)
+                        .environment(\.isInTerminalGroup, true)
+                }
+            }
+            Color.clear
+                .frame(height: TerminalGroupSlice.radius)
+                .modifier(TerminalGroupSliceRow(slice: .bottom))
+                .selectionDisabled()
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func groupHeader(_ group: TerminalWorkspaceCustomGroup, showsHost: Bool) -> some View {
+        TerminalWorkspaceGroupHeader(
+            group: group, hostName: showsHost ? group.workspaces.first?.hostName : nil
+        ) {
+            toggleWorkspaceGroup(group.id)
+        }
+        .contextMenu {
+            ConsoleWorkspaceGroupMenu(
+                id: group.id, hostIDs: group.hostIDs, store: workspaceGroups, onOpen: onOpenWorkspaceGroup)
+        }
     }
 
     @ViewBuilder
@@ -385,7 +348,7 @@ struct TerminalListView: View {
                 bottom: nested ? 0 : 3,
                 trailing: TerminalCardRow.margin))
         .listRowSeparator(.hidden)
-        .listRowBackground(Color.clear)
+        .modifier(TerminalGroupRowBackground())
         .selectionDisabled()
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button {
@@ -486,14 +449,10 @@ struct TerminalListView: View {
                 isSelected: isShownSelected(terminal),
                 isSidebarColumn: isSidebarColumn,
                 capabilities: capabilities,
-                closeActionTitle: closeLabel(for: terminal),
+                closeActionTitle: TerminalRowActions.closeScope(for: terminal, in: console).actionTitle,
                 isPinned: isPinned,
                 isWorkspacePinned: workspace?.isPinned ?? false)
         }
-    }
-
-    private func currentTerminal(_ fallback: ConsoleTerminal) -> ConsoleTerminal {
-        console.terminals.first { $0.id == fallback.id } ?? fallback
     }
 
     private func isFolded(_ group: TerminalHostGroup) -> Bool {
@@ -521,18 +480,7 @@ struct TerminalListView: View {
                     terminal: terminal, showsWorkspace: showsWorkspace,
                     showsTab: showsTab, isPinned: isPinned)
             })
-        // Every close asks first. No `.destructive` role: List would animate
-        // the row out while the confirmation is still up.
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            if capabilities(of: terminal).closeTab {
-                Button {
-                    pendingClose = currentTerminal(terminal)
-                } label: {
-                    Label("Close", systemImage: "trash")
-                }
-                .tint(.red)
-            }
-        }
+        .modifier(TerminalCloseSwipe(terminal: terminal, console: console, actions: rowActions))
     }
 
     private var gridColumns: [GridItem] {
@@ -542,12 +490,19 @@ struct TerminalListView: View {
             alignment: .top)]
     }
 
-    private func byWorkspaceGrid(workspaces: [TerminalWorkspaceGroup]) -> some View {
+    private func byWorkspaceGrid(
+        groups: [TerminalWorkspaceCustomGroup], workspaces: [TerminalWorkspaceGroup]
+    ) -> some View {
         ScrollView {
-            terminalCardGrid(workspaces, showsHost: true, hostIDs: nil)
-                .padding(.horizontal, CGFloat(ConsoleIPadLayoutPolicy.gridHorizontalPadding))
-                .padding(.top, 8)
-                .padding(.bottom, 24)
+            LazyVStack(alignment: .leading, spacing: 20) {
+                ForEach(groups) { @Sendable group in
+                    MainActorContent { groupGrid(group, showsHost: true) }
+                }
+                terminalCardGrid(workspaces, showsHost: true, hostIDs: nil)
+            }
+            .padding(.horizontal, CGFloat(ConsoleIPadLayoutPolicy.gridHorizontalPadding))
+            .padding(.top, 8)
+            .padding(.bottom, 24)
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .searchDrawerStartsTucked()
@@ -568,38 +523,7 @@ struct TerminalListView: View {
                             }
                             if !isFolded(group) {
                                 ForEach(group.workspaceGroups) { @Sendable customGroup in
-                                    MainActorContent {
-                                        VStack(alignment: .leading, spacing: 8) {
-                                            ConsoleWorkspaceGroupHeaderView(
-                                                name: customGroup.name,
-                                                isCollapsed: customGroup.isCollapsed,
-                                                countText: String(customGroup.terminalCount),
-                                                runningBadgeText: customGroup.isCollapsed && customGroup.runningCount > 0
-                                                    ? TerminalRunningCount.text(customGroup.runningCount) : nil,
-                                                accessibilityValue: customGroup.accessibilityValue
-                                            ) {
-                                                toggleWorkspaceGroup(customGroup.id)
-                                            }
-                                            .contextMenu {
-                                                if let workspaceGroups, let onOpenWorkspaceGroups {
-                                                    ConsoleWorkspaceGroupHeaderContextMenu(
-                                                        groupID: customGroup.id,
-                                                        hostIDs: customGroup.hostIDs,
-                                                        store: workspaceGroups,
-                                                        onOpenSheet: onOpenWorkspaceGroups)
-                                                }
-                                            }
-                                            if !customGroup.isCollapsed {
-                                                terminalCardGrid(
-                                                    customGroup.workspaces,
-                                                    showsHost: false,
-                                                    hostIDs: group.hostIDs)
-                                            }
-                                        }
-                                    }
-                                }
-                                if !group.workspaceGroups.isEmpty && !group.ungroupedWorkspaces.isEmpty {
-                                    ConsoleWorkspaceUngroupedHeaderView()
+                                    MainActorContent { groupGrid(customGroup, showsHost: false) }
                                 }
                                 if !group.ungroupedWorkspaces.isEmpty {
                                     terminalCardGrid(
@@ -618,6 +542,19 @@ struct TerminalListView: View {
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .searchDrawerStartsTucked()
+    }
+
+    private func groupGrid(_ group: TerminalWorkspaceCustomGroup, showsHost: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            groupHeader(group, showsHost: showsHost)
+            if !group.isCollapsed {
+                terminalCardGrid(group.workspaces, showsHost: false, hostIDs: group.hostIDs)
+            }
+        }
+        .padding(12)
+        .background(
+            TerminalGroupSlice.fill,
+            in: RoundedRectangle(cornerRadius: TerminalGroupSlice.radius, style: .continuous))
     }
 
     private func terminalCardGrid(
@@ -701,49 +638,12 @@ struct TerminalListView: View {
         }
     }
 
-    @ViewBuilder
     private func terminalContextMenuItems(
         _ terminal: ConsoleTerminal, in workspace: TerminalWorkspaceGroup?, isPinned: Bool
     ) -> some View {
-        Section(
-            "\(terminal.displayTabTitle) · \(terminal.workspaceLabel ?? String(localized: "Workspace")) · \(terminal.hostName)"
-        ) {
-            Button(
-                PinMenuCopy.terminal(isPinned: isPinned),
-                systemImage: PinMenuCopy.symbol(isPinned: isPinned)
-            ) {
-                withAnimation(reduceMotion ? nil : .snappy) {
-                    console.togglePin(hostID: terminal.hostID, paneID: terminal.paneID)
-                }
-            }
+        TerminalRowMenu(terminal: terminal, isPinned: isPinned, console: console, actions: rowActions) {
             if let workspace {
                 workspacePinMenuButton(workspace)
-            }
-            if capabilities(of: terminal).startsIn(terminal.cwd) {
-                Button("Copy Path", systemImage: "doc.on.doc") {
-                    UIPasteboard.general.string = currentTerminal(terminal).cwd
-                }
-            }
-            if console.capabilities(for: terminal.hostID).renamesExistingTabs {
-                Button("Rename Tab", systemImage: "rectangle.and.pencil.and.ellipsis") {
-                    tabRename = TabRenameRequest(
-                        hostID: terminal.hostID, tabID: terminal.tabID,
-                        label: terminal.tabLabel ?? "", instance: console.hostCores[terminal.hostID])
-                }
-            }
-            if capabilities(of: terminal).movesPanes {
-                Button(MovePaneCopy.action, systemImage: MovePaneCopy.symbol) {
-                    movePaneRequest = MovePaneRequest(
-                        terminal: currentTerminal(terminal), instance: console.hostCores[terminal.hostID])
-                }
-            }
-            if let paneID = capabilities(of: terminal).copyablePaneID(terminal.paneID) {
-                CopyPaneIDButton(paneID: paneID)
-            }
-        }
-        if capabilities(of: terminal).closeTab {
-            Button(closeLabel(for: terminal), systemImage: "trash", role: .destructive) {
-                pendingClose = currentTerminal(terminal)
             }
         }
     }
@@ -778,7 +678,7 @@ struct TerminalListView: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)
-        .disabled(creating.contains(workspace.id))
+        .disabled(rowActions.creating.contains(workspace.id))
         .hoverEffect(.highlight)
     }
 
@@ -793,7 +693,7 @@ struct TerminalListView: View {
             newTerminalRowLabel(workspace)
         }
         .foregroundStyle(.secondary)
-        .disabled(creating.contains(workspace.id))
+        .disabled(rowActions.creating.contains(workspace.id))
         .hoverEffect(.highlight)
     }
 
@@ -809,7 +709,7 @@ struct TerminalListView: View {
             Text("New Terminal")
                 .font(.subheadline)
             Spacer(minLength: 0)
-            if creating.contains(workspace.id) {
+            if rowActions.creating.contains(workspace.id) {
                 ProgressView()
             }
         }
@@ -859,66 +759,15 @@ struct TerminalListView: View {
     }
 
     private func toggleWorkspaceGroup(_ id: ConsoleWorkspaceGroup.ID) {
-        guard !isSearching, let workspaceGroups else { return }
-        withAnimation(reduceMotion ? nil : .snappy) { workspaceGroups.toggleCollapsed(id) }
+        guard !isSearching else { return }
+        withAnimation(reduceMotion ? nil : .snappy) { presentation.toggleCollapsedWorkspaceGroup(id) }
     }
-
-    // MARK: Creating
 
     private func create(in workspace: TerminalWorkspaceGroup, cwd: String) {
-        create(
-            id: workspace.id,
-            request: ShellTerminalCreationRequest(workspaceID: workspace.workspaceID, cwd: cwd))
-    }
-
-    private func create(id: TerminalWorkspaceGroup.ID, request: ShellTerminalCreationRequest) {
-        guard creating.insert(id).inserted else { return }
-        Task { @MainActor in
-            defer { creating.remove(id) }
-            do {
-                let identity = try await console.createShellTerminal(request, on: id.hostID)
-                guard let terminal = await console.waitForTerminal(identity, on: id.hostID)
-                else {
-                    createFailure =
-                        String(localized: "The terminal was created, but its Workspace hasn't refreshed yet.")
-                    return
-                }
-                onOpen(terminal)
-            } catch {
-                createFailure = AgentOpenTerminalStore.presentation(for: error).message
-            }
-        }
-    }
-
-    // MARK: Closing
-
-    private func closeScope(for terminal: ConsoleTerminal) -> TerminalCloseScope {
-        if console.closesWorkspaceWithTab(of: terminal) { return .workspace }
-        return console.closesTab(of: terminal) ? .tab : .pane
-    }
-
-    private func closeLabel(for terminal: ConsoleTerminal) -> String {
-        closeScope(for: terminal).actionTitle
-    }
-
-    /// The pending close's reach; a Tab's while the alert dismisses.
-    private var pendingCloseScope: TerminalCloseScope {
-        pendingClose.map(closeScope(for:)) ?? .tab
-    }
-
-    private func closeMessage(for terminal: ConsoleTerminal) -> String {
-        closeScope(for: terminal).message(for: terminal)
-    }
-
-    private func confirmClose() {
-        guard let terminal = pendingClose else { return }
-        pendingClose = nil
-        Task { @MainActor in
-            do {
-                try await console.closeTerminal(terminal)
-            } catch {
-                closeFailure = ConsoleStore.tabCloseFailureMessage(for: error)
-            }
+        rowActions.create(for: workspace.id, console: console, onOpen: onOpen) {
+            try await console.createShellTerminal(
+                ShellTerminalCreationRequest(workspaceID: workspace.workspaceID, cwd: cwd),
+                on: workspace.hostID)
         }
     }
 
@@ -938,6 +787,7 @@ struct TerminalRowView: View {
     /// Set when the row shares its card with other shells.
     var showsTab = false
     var isPinned = false
+    var tileSide: CGFloat = 30
 
     private var presentation: TerminalRowPresentation {
         TerminalRowPresentation(
@@ -948,7 +798,8 @@ struct TerminalRowView: View {
         let presentation = presentation
         HStack(spacing: 12) {
             TerminalTile(
-                systemImage: terminal.isRestarting ? "arrow.clockwise" : "terminal", tint: .secondary)
+                systemImage: terminal.isRestarting ? "arrow.clockwise" : "terminal", tint: .secondary,
+                side: tileSide)
             VStack(alignment: .leading, spacing: 2) {
                 if let command = terminal.runningCommand {
                     HStack(spacing: 8) {
@@ -989,7 +840,7 @@ struct TerminalRowView: View {
     }
 
     private func title(_ text: String) -> some View {
-        Text(text)
+        SearchHighlightedText(text: text)
             .font(.subheadline.monospaced().weight(.medium))
             .lineLimit(1)
     }
@@ -1062,12 +913,13 @@ private struct CappedWidth: Layout {
 struct TerminalTile: View {
     let systemImage: String
     let tint: Color
+    var side: CGFloat = 30
 
     var body: some View {
         Image(systemName: systemImage)
             .font(.system(size: 15, weight: .medium))
             .foregroundStyle(tint)
-            .frame(width: 30, height: 30)
+            .frame(width: side, height: side)
             .background(
                 tint == .secondary ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(tint.opacity(0.16)),
                 in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -1111,6 +963,7 @@ private struct TerminalCardRow: ViewModifier {
     var isSelected = false
     @Environment(\.displayScale) private var displayScale
     @Environment(\.isSidebarColumn) private var isSidebarColumn
+    @Environment(\.isInTerminalGroup) private var isInTerminalGroup
 
     func body(content: Content) -> some View {
         let top = isFirst ? Self.radius : 0
@@ -1141,7 +994,125 @@ private struct TerminalCardRow: ViewModifier {
                             .padding(.trailing, Self.padding)
                     }
                 }
-                .padding(.horizontal, Self.margin))
+                .padding(.horizontal, Self.margin)
+                .background { if isInTerminalGroup { TerminalGroupSlice.middle } })
+    }
+}
+
+extension EnvironmentValues {
+    @Entry fileprivate var isInTerminalGroup = false
+}
+
+private enum TerminalGroupSlice {
+    case top, bottom, whole
+
+    static let fill = Color(uiColor: .tertiarySystemFill)
+    static let radius: CGFloat = 22
+    static let gap: CGFloat = 4
+    private static let margin: CGFloat = 8
+
+    static var middle: some View {
+        Rectangle().fill(fill).padding(.horizontal, margin)
+    }
+
+    var topGap: CGFloat { self == .bottom ? 0 : Self.gap }
+    var bottomGap: CGFloat { self == .top ? 0 : Self.gap }
+
+    var shape: some View {
+        let top = self == .bottom ? 0 : Self.radius
+        let bottom = self == .top ? 0 : Self.radius
+        return UnevenRoundedRectangle(
+            topLeadingRadius: top, bottomLeadingRadius: bottom,
+            bottomTrailingRadius: bottom, topTrailingRadius: top,
+            style: .continuous
+        )
+        .fill(Self.fill)
+        .padding(.horizontal, Self.margin)
+        .padding(.top, topGap)
+        .padding(.bottom, bottomGap)
+    }
+}
+
+private struct TerminalGroupSliceRow: ViewModifier {
+    let slice: TerminalGroupSlice
+
+    func body(content: Content) -> some View {
+        content
+            .listRowInsets(
+                EdgeInsets(
+                    top: slice.topGap, leading: TerminalCardRow.margin,
+                    bottom: slice.bottomGap, trailing: TerminalCardRow.margin))
+            .listRowSeparator(.hidden)
+            .listRowBackground(slice.shape)
+    }
+}
+
+private struct TerminalGroupRowBackground: ViewModifier {
+    @Environment(\.isInTerminalGroup) private var isInTerminalGroup
+
+    func body(content: Content) -> some View {
+        content.listRowBackground(
+            Group {
+                if isInTerminalGroup { TerminalGroupSlice.middle } else { Color.clear }
+            })
+    }
+}
+
+private struct TerminalWorkspaceGroupHeader: View {
+    let group: TerminalWorkspaceCustomGroup
+    let hostName: String?
+    let onToggle: () -> Void
+
+    var body: some View {
+        Button(action: onToggle) {
+            HStack(spacing: 8) {
+                Image(systemName: "folder.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Text(verbatim: group.name)
+                    .font(.headline)
+                    .foregroundStyle(Color.primary)
+                    .layoutPriority(1)
+                if let hostName {
+                    Text(verbatim: hostName)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                if group.isCollapsed {
+                    Text(verbatim: String(group.terminalCount))
+                        .font(.subheadline)
+                        .monospacedDigit()
+                        .foregroundStyle(.tertiary)
+                    if group.runningCount > 0 {
+                        TerminalRunningBadge(
+                            text: TerminalRunningCount.text(group.runningCount), isCommand: false
+                        )
+                        .fixedSize()
+                    }
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color.secondary)
+                    .rotationEffect(.degrees(group.isCollapsed ? 0 : 90))
+                    .frame(width: 12)
+            }
+            .lineLimit(1)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: [group.name, hostName].compactMap { $0 }.joined(separator: ", ")))
+        .accessibilityValue(group.accessibilityValue)
+        .accessibilityHint(
+            group.isCollapsed
+                ? String(localized: "Expands this Workspace Group.")
+                : String(localized: "Collapses this Workspace Group."))
+        .accessibilityAddTraits(.isHeader)
+        .textCase(nil)
     }
 }
 
@@ -1284,7 +1255,11 @@ private struct TerminalHostHeader: View {
 @MainActor
 private final class HiddenTerminalListCache {
     var flat: (shells: [ConsoleTerminal], visibleIssues: [ConsoleHostStatusPresentation])?
-    var byWorkspace: (workspaces: [TerminalWorkspaceGroup], visibleIssues: [ConsoleHostStatusPresentation])?
+    typealias ByWorkspace = (
+        groups: [TerminalWorkspaceCustomGroup], workspaces: [TerminalWorkspaceGroup],
+        visibleIssues: [ConsoleHostStatusPresentation]
+    )
+    var byWorkspace: ByWorkspace?
     var byHost: (groups: [TerminalHostGroup], emptyIssues: [ConsoleHostStatusPresentation])?
 }
 

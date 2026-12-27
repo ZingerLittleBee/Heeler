@@ -485,10 +485,14 @@ struct AgentRowText: View {
     let tokens: [RenderedToken]
     var isSecondary = false
 
+    @Environment(\.searchHighlight) private var searchHighlight
+
     @ViewBuilder
     var body: some View {
         if tokens.isEmpty {
             Text(verbatim: "")
+        } else if !searchHighlight.isEmpty {
+            Text(attributedText)
         } else if tokens.count == 1 {
             Text(verbatim: tokens[0].text)
                 .foregroundStyle(Self.tokenColor(dim: tokens[0].dim == true, isSecondary: isSecondary))
@@ -526,6 +530,7 @@ struct AgentRowText: View {
             span.foregroundColor = Self.tokenColor(dim: token.dim == true, isSecondary: isSecondary)
             result.append(span)
         }
+        result.highlight(searchHighlight)
         return result
     }
 }

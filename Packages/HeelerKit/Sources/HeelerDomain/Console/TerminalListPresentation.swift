@@ -386,6 +386,41 @@ package struct TerminalListProjection {
                 .flatMap { workspaces(on: $0, shells: shellsByHost[$0.id] ?? [], searchQuery: searchQuery) })
     }
 
+    package func groupedWorkspaces(filteredHostIDs: Set<Host.ID> = [], searchQuery: String = "")
+        -> (groups: [TerminalWorkspaceCustomGroup], ungrouped: [TerminalWorkspaceGroup])
+    {
+        var ungrouped = workspaces(filteredHostIDs: filteredHostIDs, searchQuery: searchQuery)
+        guard !workspaceGroups.isEmpty else { return ([], ungrouped) }
+        var groups: [TerminalWorkspaceCustomGroup] = []
+        for machine in visibleGroups(filteredHostIDs) {
+            let hostIDs = machine.servers.map(\.id)
+            let found = customGroups(
+                of: ungrouped.filter { hostIDs.contains($0.hostID) }, on: hostIDs, searchQuery: searchQuery
+            ).groups
+            let placed = Set(found.flatMap { $0.workspaces.map(\.id) })
+            ungrouped.removeAll { placed.contains($0.id) }
+            groups += found
+        }
+        return (groups, ungrouped)
+    }
+
+    private func customGroups(
+        of cards: [TerminalWorkspaceGroup], on hostIDs: [Host.ID], searchQuery: String
+    ) -> (groups: [TerminalWorkspaceCustomGroup], ungrouped: [TerminalWorkspaceGroup]) {
+        let isSearching = !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let parts = ConsoleWorkspaceGroup.partition(
+            cards, hostIDs: hostIDs, groups: workspaceGroups, memberIDs: \.groupMemberIDs)
+        let groups = parts.grouped.map { item in
+            TerminalWorkspaceCustomGroup(
+                id: item.group.id,
+                name: item.group.name,
+                hostIDs: hostIDs,
+                workspaces: item.items,
+                isCollapsed: !isSearching && collapsedWorkspaceGroups.contains(item.group.id))
+        }
+        return (groups, parts.ungrouped)
+    }
+
     package func shells(filteredHostIDs: Set<Host.ID> = [], searchQuery: String = "")
         -> [ConsoleTerminal]
     {
@@ -413,20 +448,8 @@ package struct TerminalListProjection {
             {
                 return nil
             }
-            let hostIDs = group.servers.map(\.id)
-            let partitioned = ConsoleWorkspaceGroup.partition(
-                cards,
-                hostIDs: hostIDs,
-                groups: workspaceGroups,
-                memberIDs: \.groupMemberIDs)
-            let customGroups = partitioned.grouped.map { item in
-                TerminalWorkspaceCustomGroup(
-                    id: item.group.id,
-                    name: item.group.name,
-                    hostIDs: hostIDs,
-                    workspaces: item.items,
-                    isCollapsed: !isSearching && collapsedWorkspaceGroups.contains(item.group.id))
-            }
+            let parts = customGroups(
+                of: cards, on: group.servers.map(\.id), searchQuery: searchQuery)
             return TerminalHostGroup(
                 hostID: first.id,
                 hostName: group.name,
@@ -439,8 +462,8 @@ package struct TerminalListProjection {
                         host: first, status: hostStatuses[first.id],
                         standingFailure: hostStandingFailures[first.id]) != nil,
                 workspaces: cards,
-                workspaceGroups: customGroups,
-                ungroupedWorkspaces: partitioned.ungrouped,
+                workspaceGroups: parts.groups,
+                ungroupedWorkspaces: parts.ungrouped,
                 isCollapsed: !isSearching && group.servers.contains { collapsedHosts.contains($0.id) })
         }
     }
@@ -691,7 +714,8 @@ extension TerminalListProjection {
         hosts: [Host], console: ConsoleStore,
         collapsedWorkspaces: Set<TerminalWorkspaceGroup.ID> = [],
         collapsedHosts: Set<Host.ID> = [],
-        workspaceGroups: ConsoleWorkspaceGroupStore? = nil
+        workspaceGroups: [ConsoleWorkspaceGroup] = [],
+        collapsedWorkspaceGroups: Set<ConsoleWorkspaceGroup.ID> = []
     ) {
         var statuses = console.hostStatuses
         var awaiting = console.hostsAwaitingSnapshot
@@ -710,8 +734,8 @@ extension TerminalListProjection {
             hostSyncErrors: console.hostSyncErrors,
             collapsedWorkspaces: collapsedWorkspaces,
             collapsedHosts: collapsedHosts,
-            workspaceGroups: workspaceGroups?.groups ?? [],
-            collapsedWorkspaceGroups: workspaceGroups?.collapsedGroupIDs ?? [],
+            workspaceGroups: workspaceGroups,
+            collapsedWorkspaceGroups: collapsedWorkspaceGroups,
             workspaceFallbackDirectories: console.workspaceFallbackDirectories,
             pinnedWorkspaceRanks: console.workspacePins.ranksSnapshot(),
             pinnedPaneRanks: console.pins.ranksSnapshot())
@@ -751,10 +775,12 @@ package final class TerminalListPresentationStore {
     private static let modeDefaultsKey = "terminal-list.presentation-mode"
     private static let collapsedWorkspacesDefaultsKey = "terminal-list.collapsed-workspaces"
     private static let collapsedHostsDefaultsKey = "terminal-list.collapsed-hosts"
+    private static let collapsedWorkspaceGroupsDefaultsKey = "terminal-list.collapsed-workspace-groups"
 
     package private(set) var mode: TerminalListPresentationMode
     package private(set) var collapsedWorkspaces: Set<TerminalWorkspaceGroup.ID>
     package private(set) var collapsedHosts: Set<Host.ID>
+    package private(set) var collapsedWorkspaceGroups: Set<ConsoleWorkspaceGroup.ID>
     // UserDefaults is documented thread-safe; Sendable modulo that promise.
     @ObservationIgnored private nonisolated(unsafe) let defaults: UserDefaults
 
@@ -768,6 +794,9 @@ package final class TerminalListPresentationStore {
                 .compactMap(Self.workspaceID(from:)))
         collapsedHosts = Set(
             (defaults.stringArray(forKey: Self.collapsedHostsDefaultsKey) ?? [])
+                .compactMap(UUID.init(uuidString:)))
+        collapsedWorkspaceGroups = Set(
+            (defaults.stringArray(forKey: Self.collapsedWorkspaceGroupsDefaultsKey) ?? [])
                 .compactMap(UUID.init(uuidString:)))
     }
 
@@ -798,15 +827,22 @@ package final class TerminalListPresentationStore {
             forKey: Self.collapsedHostsDefaultsKey)
     }
 
+    package func toggleCollapsedWorkspaceGroup(_ id: ConsoleWorkspaceGroup.ID) {
+        if collapsedWorkspaceGroups.remove(id) == nil { collapsedWorkspaceGroups.insert(id) }
+        defaults.set(
+            collapsedWorkspaceGroups.map(\.uuidString).sorted(),
+            forKey: Self.collapsedWorkspaceGroupsDefaultsKey)
+    }
+
     package func projection(
         hosts: [Host],
         console: ConsoleStore,
-        workspaceGroups: ConsoleWorkspaceGroupStore? = nil
+        workspaceGroups: [ConsoleWorkspaceGroup] = []
     ) -> TerminalListProjection {
         TerminalListProjection(
             hosts: hosts, console: console,
             collapsedWorkspaces: collapsedWorkspaces, collapsedHosts: collapsedHosts,
-            workspaceGroups: workspaceGroups)
+            workspaceGroups: workspaceGroups, collapsedWorkspaceGroups: collapsedWorkspaceGroups)
     }
 
     /// Host UUID first: it never contains the separator, so everything after

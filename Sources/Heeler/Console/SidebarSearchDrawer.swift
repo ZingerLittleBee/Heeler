@@ -84,7 +84,8 @@ private struct SidebarSearchDrawerBridge: UIViewRepresentable {
         /// Tucks a list's field once, returning false while there is not
         /// yet anything to measure.
         private func tuck(_ list: UIScrollView, in controller: UIViewController) -> Bool {
-            guard !tuckedLists.contains(list) else { return true }
+            guard controller.navigationItem.hidesSearchBarWhenScrolling, !tuckedLists.contains(list)
+            else { return true }
             guard let searchController = controller.navigationItem.searchController
             else { return true }
             let field = searchController.searchBar.frame.height

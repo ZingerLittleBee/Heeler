@@ -1,0 +1,435 @@
+import HeelerCore
+import HeelerDomain
+import HeelerExtensionCore
+import SwiftUI
+
+extension ConsoleView {
+    var workspaceBrowser: ConsoleWorkspaceBrowser {
+        ConsoleWorkspaceBrowser(hosts: hosts.consoleHosts, console: console, presentation: listPresentation)
+    }
+
+    var showsAllAgents: Bool {
+        workspaceBrowser.entry(listPresentation.selectedWorkspaceID) == nil
+    }
+
+    func drawsOwnHeader(for tab: ConsoleTab) -> Bool {
+        tab == .agents && !usesSplitColumns && !hosts.consoleHosts.isEmpty
+    }
+
+    @ViewBuilder
+    var agentsBrowser: some View {
+        if hosts.consoleHosts.isEmpty {
+            noHostsView
+        } else {
+            let browser = workspaceBrowser
+            let isSearching = isSearchingAgents
+            ZStack {
+                repositoryColumns(browser)
+                    .opacity(isSearching ? 0 : 1)
+                    .allowsHitTesting(!isSearching)
+                    .accessibilityHidden(isSearching)
+                if isSearching {
+                    MainActorContent { repositorySearch(browser) }
+                        .transition(.opacity)
+                }
+            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: isSearching)
+            .modifier(ConsoleWindowControlsClearance(isNeeded: drawsOwnHeader(for: .agents)))
+            .toolbarVisibility(drawsOwnHeader(for: .agents) ? .hidden : .automatic, for: .navigationBar)
+            .modifier(
+                TerminalRowActionsPresenter(
+                    actions: ui.terminalRowActions, console: console, selection: selectedItem))
+            .onChange(of: abandonedWorkspaceID(in: browser), initial: true) { _, abandoned in
+                if abandoned != nil { listPresentation.selectWorkspace(nil) }
+            }
+        }
+    }
+
+    private func abandonedWorkspaceID(in browser: ConsoleWorkspaceBrowser) -> ConsoleWorkspaceEntry.ID? {
+        guard let id = listPresentation.selectedWorkspaceID, browser.entry(id) == nil else { return nil }
+        guard hosts.consoleHosts.contains(where: { $0.id == id.hostID }) else { return id }
+        return console.hasCurrentListing(of: id.hostID) ? id : nil
+    }
+
+    private func repositoryColumns(_ browser: ConsoleWorkspaceBrowser) -> some View {
+        let entry = browser.entry(listPresentation.selectedWorkspaceID)
+        return ConsoleRepositoryColumns(
+            isInSidebar: usesSplitColumns,
+            showsRail: !browser.isEmpty,
+            rail: { startsAtTab in
+                ConsoleRepositoryRail(
+                    browser: browser,
+                    selected: entry?.id,
+                    console: console,
+                    groupStore: listPresentation.workspaceGroups,
+                    onSelect: { showRepository($0, in: browser) },
+                    onToggleFolder: { listPresentation.workspaceGroups.toggleCollapsed($0) },
+                    onOpenGroup: { ui.workspaceGroupRequest = $0 },
+                    paneStartsAtTab: startsAtTab,
+                    entryMenu: { repositoryMenu($0) },
+                    folderMenu: { id, hostIDs in
+                        ConsoleWorkspaceGroupMenu(
+                            id: id, hostIDs: hostIDs, store: listPresentation.workspaceGroups,
+                            onOpen: { ui.workspaceGroupRequest = $0 })
+                    })
+            },
+            pane: {
+                MainActorContent { repositoryPane(entry, in: browser) }
+            })
+    }
+
+    private func repositoryPane(
+        _ entry: ConsoleWorkspaceEntry?, in browser: ConsoleWorkspaceBrowser
+    ) -> some View {
+        let order = [nil] + browser.shownEntries(selected: entry?.id).map(Optional.some)
+        let index = order.firstIndex { $0?.id == entry?.id } ?? 0
+        let previous = index > 0 ? order[index - 1] : nil
+        let hasNext = index + 1 < order.count
+        let next = hasNext ? order[index + 1] : nil
+        return VStack(spacing: 0) {
+            repositoryHeader(entry)
+            ZStack {
+                Group {
+                    if let entry {
+                        repositoryPage(entry)
+                            .modifier(
+                                ConsoleRepositoryPullTracking(pull: ui.repositoryPull) { edge, distance in
+                                    guard distance >= ConsoleRepositoryPull.threshold else { return }
+                                    if edge == .top {
+                                        showRepository(previous?.id, in: browser)
+                                    } else if hasNext {
+                                        showRepository(next?.id, in: browser)
+                                    }
+                                })
+                    } else {
+                        allAgentsPage(next: hasNext ? next : nil, in: browser)
+                    }
+                }
+                .id(entry?.id)
+                .transition(
+                    ConsoleRepositoryPageTransition(pull: ui.repositoryPull, travel: reduceMotion ? 0 : 90))
+            }
+            .clipShape(ConsoleRepositoryPageClip())
+            .overlay(alignment: .top) {
+                if entry != nil {
+                    ConsoleRepositoryPullPill(
+                        pull: ui.repositoryPull, edge: .top, entry: previous, console: console)
+                        .padding(.top, 4)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if hasNext {
+                    ConsoleRepositoryPullPill(
+                        pull: ui.repositoryPull, edge: .bottom, entry: next, console: console)
+                        .padding(.bottom, 12)
+                }
+            }
+        }
+    }
+
+    private func allAgentsPage(
+        next: ConsoleWorkspaceEntry?, in browser: ConsoleWorkspaceBrowser
+    ) -> some View {
+        let showsField = drawsOwnHeader(for: .agents) && ui.repositoryPull.showsSearchField
+        return MainActorContent { content }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if showsField {
+                    ConsoleRepositorySearchButton { presentAgentSearch() }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(ConsoleRepositoryColors.pane)
+                        .transition(.opacity)
+                }
+            }
+            .modifier(
+                ConsoleRepositoryPullTracking(pull: ui.repositoryPull) { edge, distance in
+                    if edge == .top {
+                        guard distance >= 20, drawsOwnHeader(for: .agents) else { return }
+                        withAnimation(reduceMotion ? nil : .snappy) { ui.repositoryPull.showsSearchField = true }
+                    } else if let next, distance >= ConsoleRepositoryPull.threshold {
+                        showRepository(next.id, in: browser)
+                    }
+                } onSettle: { offset in
+                    if offset > 60, ui.repositoryPull.showsSearchField {
+                        withAnimation(reduceMotion ? nil : .snappy) { ui.repositoryPull.showsSearchField = false }
+                    }
+                })
+            .overlay(alignment: .bottomTrailing) {
+                MainActorContent { agentHostIssueCornerOverlay }
+            }
+    }
+
+    @ViewBuilder
+    private func repositoryHeader(_ entry: ConsoleWorkspaceEntry?) -> some View {
+        if let entry {
+            ConsoleRepositoryHeader(
+                title: entry.title, hostName: entry.hostName, link: entry.link,
+                onOpenHost: { openHostIssue(entry.hostID) }
+            ) {
+                if !usesSplitColumns {
+                    Button("Search", systemImage: "magnifyingglass") { presentAgentSearch() }
+                        .accessibilityIdentifier("console.workspace.search")
+                }
+                Menu {
+                    repositoryMenu(entry)
+                } label: {
+                    Label("Workspace Actions", systemImage: "ellipsis")
+                }
+                .accessibilityIdentifier("console.workspace.actions")
+            }
+        } else if !usesSplitColumns {
+            ConsoleRepositoryHeader(title: ConsoleTab.agents.title) {
+                if offersFilters(for: .agents), !foldsListFilters {
+                    presentingFilterChoices(filterButton(for: .agents), for: .agents)
+                }
+                presentingFilterChoices(
+                    presentationMenu(for: .agents), for: .agents, when: foldsListFilters)
+                overviewButton(for: .agents)
+                newItemButton(for: .agents)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func repositoryMenu(_ entry: ConsoleWorkspaceEntry) -> some View {
+        Button(
+            PinMenuCopy.workspace(isPinned: entry.isPinned),
+            systemImage: PinMenuCopy.symbol(isPinned: entry.isPinned)
+        ) {
+            withAnimation(reduceMotion ? nil : .snappy) {
+                console.toggleWorkspacePin(
+                    hostID: entry.hostID, primaryKey: entry.pinKeys[0],
+                    aliasKeys: Array(entry.pinKeys.dropFirst()))
+            }
+        }
+        ConsoleWorkspaceGroupAssignmentMenu(
+            hostIDs: entry.machineHostIDs, memberIDs: entry.memberIDs,
+            store: listPresentation.workspaceGroups,
+            onOpen: { ui.workspaceGroupRequest = $0 })
+        if let source = ConsoleRepositoryIconSource(entry) {
+            Button("Choose Icon…", systemImage: "photo") {
+                ui.repositoryIconRequest = ConsoleRepositoryIconRequest(entry: entry, source: source)
+            }
+        }
+    }
+
+    func showRepository(_ id: ConsoleWorkspaceEntry.ID?, in browser: ConsoleWorkspaceBrowser) {
+        let current = browser.entry(listPresentation.selectedWorkspaceID)?.id
+        guard id != current else { return }
+        let order = browser.entries.map(\.id)
+        let position = { (id: ConsoleWorkspaceEntry.ID?) in id.flatMap { order.firstIndex(of: $0) } ?? -1 }
+        ui.repositoryPull.movesForward = position(id) > position(current)
+        ui.repositoryPull.showsSearchField = false
+        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.32)) {
+            listPresentation.selectWorkspace(id)
+        }
+    }
+
+    func presentAgentSearch() {
+        isAgentSearchPresented = true
+    }
+}
+
+private struct ConsoleWindowControlsClearance: ViewModifier {
+    let isNeeded: Bool
+    @State private var height: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaPadding(.top, isNeeded ? height : 0)
+            .onWindowControlsHeightChange(belowSafeArea: true) { height = $0 }
+    }
+}
+
+private struct ConsoleRepositoryPageTransition: Transition {
+    let pull: ConsoleRepositoryPull
+    let travel: CGFloat
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content
+            .offset(y: offset(phase))
+            .opacity(phase.isIdentity ? 1 : 0)
+    }
+
+    private func offset(_ phase: TransitionPhase) -> CGFloat {
+        let step = pull.movesForward ? travel : -travel
+        return switch phase {
+        case .willAppear: step
+        case .identity: 0
+        case .didDisappear: -step
+        }
+    }
+}
+
+private struct ConsoleRepositoryPageClip: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height + 200))
+    }
+}
+
+private struct ConsoleRepositoryColumns<Rail: View, Pane: View>: View {
+    let isInSidebar: Bool
+    let showsRail: Bool
+    @ViewBuilder let rail: (Binding<Bool>) -> Rail
+    @ViewBuilder let pane: () -> Pane
+
+    @State private var paneStartsAtTab = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var paneShape: UnevenRoundedRectangle {
+        let radius: CGFloat = isInSidebar ? 22 : 24
+        return UnevenRoundedRectangle(
+            topLeadingRadius: !showsRail || paneStartsAtTab ? 0 : radius,
+            bottomLeadingRadius: isInSidebar && showsRail ? radius : 0,
+            style: .continuous)
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if showsRail {
+                rail($paneStartsAtTab)
+                    .overlay(alignment: .top) { railCap }
+            }
+            Group {
+                if isInSidebar {
+                    pane()
+                        .background { paneFill }
+                        .clipShape(paneShape)
+                } else {
+                    pane()
+                        .background { paneFill.ignoresSafeArea(.container, edges: [.bottom, .trailing]) }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background {
+            if !isInSidebar {
+                (showsRail ? ConsoleRepositoryColors.shelf : ConsoleRepositoryColors.pane).ignoresSafeArea()
+            }
+        }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: paneStartsAtTab)
+    }
+
+    private var paneFill: some View {
+        paneShape.fill(ConsoleRepositoryColors.pane(inSidebar: isInSidebar))
+    }
+
+    @ViewBuilder
+    private var railCap: some View {
+        if !isInSidebar {
+            Color.clear
+                .frame(height: 0)
+                .background(ConsoleRepositoryColors.shelf, ignoresSafeAreaEdges: .top)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+struct ConsoleRepositoryHeader<Controls: View>: View {
+    let title: String
+    var hostName: String?
+    var link = ConsoleWorkspaceEntry.Link.online
+    var onOpenHost: () -> Void = {}
+    @ViewBuilder let controls: () -> Controls
+
+    @Environment(\.isSidebarColumn) private var isSidebarColumn
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @ScaledMetric(relativeTo: .title2) private var titleSize: CGFloat = 25
+    @ScaledMetric(relativeTo: .title3) private var sidebarTitleSize: CGFloat = 20
+
+    private var isOneLine: Bool { !isSidebarColumn && verticalSizeClass == .compact }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            heading
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, hostName == nil || isOneLine ? 14 : 8)
+            HStack(spacing: 0) {
+                controls()
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(SidebarIconButtonStyle())
+            .menuStyle(.button)
+            .padding(.horizontal, isSidebarColumn ? 0 : 4)
+            .modifier(ConsoleRepositoryControlsGlass(isShown: !isSidebarColumn))
+            .padding(.top, isOneLine ? 3 : 8)
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, isSidebarColumn ? 6 : 10)
+        .frame(minHeight: isOneLine ? 50 : isSidebarColumn ? 60 : 62, alignment: .top)
+    }
+
+    @ViewBuilder
+    private var heading: some View {
+        if isOneLine {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                titleText
+                host
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                titleText
+                host
+            }
+        }
+    }
+
+    private var titleText: some View {
+        Text(verbatim: title)
+            .font(.system(size: isSidebarColumn ? sidebarTitleSize : titleSize, weight: .bold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.72)
+            .contentTransition(.opacity)
+            .layoutPriority(1)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("console.workspace.title")
+    }
+
+    @ViewBuilder
+    private var host: some View {
+        if let hostName {
+            if link == .online {
+                hostText(hostName)
+            } else {
+                Button(action: onOpenHost) { hostText(hostName) }
+                    .buttonStyle(.plain)
+                    .hoverEffect(.highlight)
+            }
+        }
+    }
+
+    private func hostText(_ name: String) -> some View {
+        HStack(spacing: 0) {
+            Text(verbatim: name)
+                .foregroundStyle(.secondary)
+            switch link {
+            case .online:
+                EmptyView()
+            case .connecting:
+                Text(verbatim: " · ").foregroundStyle(.secondary)
+                Text("Connecting…").foregroundStyle(.secondary).layoutPriority(1)
+            case .offline:
+                Text(verbatim: " · ").foregroundStyle(.secondary)
+                Text("Offline")
+                    .foregroundStyle(Color(uiColor: AgentStatus.blocked.inkUIColor))
+                    .layoutPriority(1)
+            }
+        }
+        .font(.footnote)
+        .lineLimit(1)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct ConsoleRepositoryControlsGlass: ViewModifier {
+    let isShown: Bool
+
+    func body(content: Content) -> some View {
+        if isShown {
+            content.headerGlass(in: Capsule(), opacity: 1)
+        } else {
+            content
+        }
+    }
+}

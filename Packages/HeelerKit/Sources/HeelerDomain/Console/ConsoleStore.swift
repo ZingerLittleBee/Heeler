@@ -495,6 +495,7 @@ package final class ConsoleStore {
             hostStates.removeValue(forKey: id)
         }
     }
+    @ObservationIgnored package let workspaceMemory: ConsoleWorkspaceMemory
     @ObservationIgnored package private(set) lazy var rowChanges: AgentRowChanges = {
         let changes = AgentRowChanges(
             reads: { [unowned self] agent in capabilities(for: agent.hostID).rowsReadChanges },
@@ -584,7 +585,6 @@ package final class ConsoleStore {
     package let workspacePins: PinnedWorkspacesStore
     package let bookmarks: BookmarkedConversationStore
     package let rowLayouts: AgentRowLayoutStore
-    package let workspaceRowLayouts: WorkspaceRowLayoutStore
     package let composerButtons: ComposerButtonLayoutStore
     @ObservationIgnored package let followRecords: ChatFollowRecordStore
     @ObservationIgnored private var checkedFollowRecords: Set<ConsoleAgent.ID> = []
@@ -748,9 +748,9 @@ package final class ConsoleStore {
         prefetchesProcessBoundChats: Bool = true,
         pins: PinnedAgentsStore = PinnedAgentsStore(),
         workspacePins: PinnedWorkspacesStore = PinnedWorkspacesStore(),
+        workspaceMemory: ConsoleWorkspaceMemory = ConsoleWorkspaceMemory(),
         bookmarks: BookmarkedConversationStore = BookmarkedConversationStore(),
         rowLayouts: AgentRowLayoutStore = AgentRowLayoutStore(),
-        workspaceRowLayouts: WorkspaceRowLayoutStore = WorkspaceRowLayoutStore(),
         composerButtons: ComposerButtonLayoutStore = ComposerButtonLayoutStore(),
         followRecords: ChatFollowRecordStore = ChatFollowRecordStore(),
         chatCache: any ChatTranscriptCache = VolatileChatTranscriptCache(),
@@ -831,9 +831,9 @@ package final class ConsoleStore {
         self.prefetchesProcessBoundChats = prefetchesProcessBoundChats
         self.pins = pins
         self.workspacePins = workspacePins
+        self.workspaceMemory = workspaceMemory
         self.bookmarks = bookmarks
         self.rowLayouts = rowLayouts
-        self.workspaceRowLayouts = workspaceRowLayouts
         self.composerButtons = composerButtons
         self.followRecords = followRecords
         self.makeSession = makeSession
@@ -966,6 +966,7 @@ package final class ConsoleStore {
             invalidateHostIntegrationCaches(for: id)
             hostAccountsStores.removeValue(forKey: id)
             resumeLists.removeHost(id)
+            workspaceMemory.forgetRows(on: id)
             widgetUsageRefreshes.removeValue(forKey: id)?.task.cancel()
             limitsPrewarmTasks.removeValue(forKey: id)?.task.cancel()
             terminalSnapshotRevisions[id] = nil
@@ -998,6 +999,7 @@ package final class ConsoleStore {
     package func forgetRemovedHost(_ hostID: Host.ID) async {
         followRecords.removeHost(hostID)
         workspacePins.removePins(hostID: hostID)
+        workspaceMemory.remove(hostID)
         let previous = chatCacheRetention
         let task = Task { [chatCache, hostFileCache] in
             await previous?.value
@@ -1168,7 +1170,6 @@ package final class ConsoleStore {
 
     package func reloadIfAwaitingProtectedData() {
         rowLayouts.reloadIfAwaitingProtectedData()
-        workspaceRowLayouts.reloadIfAwaitingProtectedData()
         composerButtons.reloadIfAwaitingProtectedData()
         pins.reloadIfAwaitingProtectedData()
         workspacePins.reloadIfAwaitingProtectedData()
@@ -4648,6 +4649,7 @@ package final class ConsoleStore {
         publishChatAgents(scopedHostIDs: scopedHostIDs, targetProjections: targetProjections)
         syncCachedChats(targetProjections)
         rebuildAgentOrder(deferListPublicationIfScrolling: deferListPublicationIfScrolling)
+        rememberWorkspaces(targetProjections)
         pruneComposerSessions(scopedHostIDs: scopedHostIDs)
         pruneUnsentText(scopedHostIDs: scopedHostIDs)
         publishAgentStatuses(scopedHostIDs: scopedHostIDs)
@@ -4660,6 +4662,22 @@ package final class ConsoleStore {
             liveAgents.contains($0) || awaiting.contains($0.hostID) || awaitingForeground.contains($0)
         }
         notifyRebuildWaiters()
+    }
+
+    private func rememberWorkspaces(_ projections: [any ConsoleHostProjection]) {
+        for projection in projections
+        where projection.status == .connected && !projection.isAwaitingSnapshot
+            && !projection.isAwaitingCheckouts && projection.panesAwaitingForeground.isEmpty
+        {
+            let hostID = projection.host.id
+            workspaceMemory.record(
+                projection.workspaces, agents: agents.filter { $0.hostID == hostID },
+                terminals: terminals.filter { $0.hostID == hostID }, on: projection.host)
+        }
+    }
+
+    package func hasCurrentListing(of hostID: Host.ID) -> Bool {
+        hostStatuses[hostID] == .connected && !hostsAwaitingSnapshot.contains(hostID)
     }
 
     private func publishTerminals(_ next: [ConsoleTerminal]) {

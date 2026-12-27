@@ -614,7 +614,6 @@ import HeelerDomain
                 pins: PinnedAgentsStore(defaults: defaults),
                 workspacePins: PinnedWorkspacesStore(defaults: defaults),
                 rowLayouts: AgentRowLayoutStore(defaults: defaults),
-                workspaceRowLayouts: WorkspaceRowLayoutStore(defaults: defaults),
                 composerButtons: ComposerButtonLayoutStore(defaults: defaults),
                 usageSettings: AgentUsageSettings(defaults: defaults),
                 gitHubSettings: GitHubSettings(defaults: defaults),
@@ -1780,6 +1779,53 @@ import HeelerDomain
         }
     }
 
+    private enum DemoRepositoryImages {
+        private struct Sample {
+            let symbol: String
+            let color: UIColor
+        }
+
+        private static let samples: [String: Sample] = [
+            "/source/heeler/public/apple-touch-icon.png": Sample(symbol: "sparkles", color: .systemIndigo),
+            "/source/heeler/docs/logo.png": Sample(symbol: "mountain.2.fill", color: .systemTeal),
+            "/workspace/heeler/public/apple-touch-icon.png": Sample(symbol: "sparkles", color: .systemIndigo),
+            "/workspace/storefront/public/apple-touch-icon.png": Sample(symbol: "bag.fill", color: .systemOrange),
+        ]
+
+        static func list(_ request: RemoteFileListingRequest) -> RemoteFileListing? {
+            let prefix = request.directory + "/"
+            let children = samples.keys.filter { $0.hasPrefix(prefix) }
+                .map { $0.dropFirst(prefix.count).split(separator: "/") }
+            guard !children.isEmpty else { return nil }
+            let files = Set(children.filter { $0.count == 1 }.map { String($0[0]) }).sorted().map {
+                RemoteFileEntry(name: $0, status: RemoteFileStatus(kind: .regular, size: 4_096))
+            }
+            let folders = Set(children.filter { $0.count > 1 }.map { String($0[0]) }).sorted().map {
+                RemoteFileEntry(name: $0, status: RemoteFileStatus(kind: .directory, size: nil))
+            }
+            return RemoteFileListing(
+                entries: (folders + files).filter { entry in
+                    request.kinds.isEmpty || entry.status.kind.map(request.kinds.contains) == true
+                })
+        }
+
+        @MainActor
+        static func data(atPath path: String) -> Data? {
+            guard let sample = samples[path] else { return nil }
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 3
+            return UIGraphicsImageRenderer(size: CGSize(width: 48, height: 48), format: format).image { context in
+                sample.color.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 48, height: 48))
+                UIImage(
+                    systemName: sample.symbol,
+                    withConfiguration: UIImage.SymbolConfiguration(weight: .semibold))?
+                    .withTintColor(.white, renderingMode: .alwaysOriginal)
+                    .draw(in: CGRect(x: 11, y: 11, width: 26, height: 26))
+            }.pngData()
+        }
+    }
+
     private actor DemoScreenshotTransport: Transport {
         private let profile: DemoHostProfile
         private let hostID: Host.ID
@@ -1816,16 +1862,11 @@ import HeelerDomain
         }
 
         func readFileSlice(_ range: RemoteFileRange) async throws -> RemoteFileSlice {
-            guard hostID == DemoScreenshotFixture.studioHostID,
-                let directory = range.containingDirectory
-            else { return RemoteFileSlice(data: Data(), length: nil) }
-            let file = String(range.path.dropFirst(directory.count + 1))
-            let sample: String? = switch (directory, file) {
-            case ("/workspace/heeler", _): file
-            case ("/source/heeler", WorkspaceRowLayout.RepositoryIcon.defaultFile): "logo.png"
-            default: nil
+            if range.path.hasSuffix("/.git/HEAD") {
+                let head = Data("ref: refs/heads/main\n".utf8)
+                return RemoteFileSlice(data: head, length: UInt64(head.count))
             }
-            guard let sample, let data = await ConsoleWorkspaceImages.sample(for: sample)?.pngData()
+            guard let data = await DemoRepositoryImages.data(atPath: range.path)
             else { return RemoteFileSlice(data: Data(), length: nil) }
             return RemoteFileSlice(data: Data(data.prefix(range.maxBytes)), length: UInt64(data.count))
         }
@@ -1994,6 +2035,7 @@ import HeelerDomain
         }
 
         func listFiles(_ request: RemoteFileListingRequest) async throws -> RemoteFileListing? {
+            if let images = DemoRepositoryImages.list(request) { return images }
             let chat = DemoChatSample.list(request)
             return holdsAccountDirectories ? DemoUsageSample.accountListing(request, adding: chat) : chat
         }

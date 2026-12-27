@@ -206,12 +206,6 @@ struct SettingsView: View {
                 }
                 .accessibilityIdentifier(Self.agentListDestination.rawValue)
                 NavigationLink {
-                    WorkspaceListFieldsSettingsView(store: console.workspaceRowLayouts, hosts: rowLayoutHosts)
-                } label: {
-                    Label("Workspace List Fields", systemImage: "rectangle.stack")
-                }
-                .accessibilityIdentifier("settings.workspaceList.fields")
-                NavigationLink {
                     ComposerButtonsSettingsView(console: console, hosts: rowLayoutHosts)
                 } label: {
                     Label("Composer Buttons", systemImage: "rectangle.and.pencil.and.ellipsis")

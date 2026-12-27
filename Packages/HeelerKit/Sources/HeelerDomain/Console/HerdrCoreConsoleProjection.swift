@@ -27,9 +27,8 @@ package enum HerdrCoreProgramChange: Equatable, Sendable {
 
 @MainActor
 @Observable
-private final class HerdrCoreWorkspaceLayout {
-    var pathsByID: [String: String] = [:]
-    var document: HerdrCoreDesktopDocument?
+private final class HerdrCoreWorkspacePaths {
+    var byID: [String: String] = [:]
 }
 
 /// A herdr-core Host's share of the Console (ADR 0032). It folds the Host
@@ -116,14 +115,14 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     private var leakAnswers: UInt64 = 0
 
     private let gitGate: GitExecGate
-    private var document: HerdrCoreDesktopDocument? { workspaceLayout.document }
+    private var document: HerdrCoreDesktopDocument?
     private var documentVersion: Int?
     private var documentRead: Task<Void, Never>?
     private var readsDocumentAgain = false
     /// A directory's Checkout. Its root is itself when it is in no checkout.
     private var checkouts: [String: HostCheckout] = [:]
     private var workspacesByID: [String: WorkspaceInfo] = [:]
-    private let workspaceLayout = HerdrCoreWorkspaceLayout()
+    private let desktopWorkspacePaths = HerdrCoreWorkspacePaths()
     /// What a removal in progress on each Worktree began with: the Agents it
     /// ends. It stays after a failure, when its Workspace may have no Terminal
     /// left to be found by, so that trying again still can.
@@ -413,7 +412,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         listedAgentPIDs = [:]
         workspaces = []
         workspacesByID = [:]
-        if !workspaceLayout.pathsByID.isEmpty { workspaceLayout.pathsByID = [:] }
+        if !desktopWorkspacePaths.byID.isEmpty { desktopWorkspacePaths.byID = [:] }
         documentRead?.cancel()
         documentRead = nil
         readsDocumentAgain = false
@@ -844,8 +843,8 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
                 })
         workspaces = builder.workspaceRows()
         workspacesByID = builder.workspaceByID
-        if workspaceLayout.pathsByID != organization.desktopWorkspaceDirectories {
-            workspaceLayout.pathsByID = organization.desktopWorkspaceDirectories
+        if desktopWorkspacePaths.byID != organization.desktopWorkspaceDirectories {
+            desktopWorkspacePaths.byID = organization.desktopWorkspaceDirectories
         }
         askForCheckouts(organization.checkoutDirectories)
     }
@@ -926,7 +925,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         if let read {
             documentVersion = read.version
             if document != read.document {
-                workspaceLayout.document = read.document
+                document = read.document
                 sidebarRevision &+= 1
             }
             applyTypedNames()
@@ -1271,12 +1270,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     }
 
     package func desktopWorkspacePath(_ workspaceID: String) -> String? {
-        workspaceLayout.pathsByID[workspaceID]
-    }
-
-    package func desktopWorkspaceFolder(_ workspaceID: String) -> String? {
-        guard let space = HerdrCoreOrganization.desktopSpace(ofWorkspace: workspaceID) else { return nil }
-        return document?.spaces.first { $0.id == space }?.folder
+        desktopWorkspacePaths.byID[workspaceID]
     }
 
     /// The directory a launch from an Agent would land in, for the form to show.
