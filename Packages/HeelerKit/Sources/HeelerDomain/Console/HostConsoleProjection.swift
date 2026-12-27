@@ -641,14 +641,71 @@ package final class HostConsoleProjection: ConsoleHostProjection {
     package func promptAgent(_ params: AgentPromptParams) async throws -> Agent {
         if let declaration = agentsByPane[params.target]?.agent.openCodeDeclaration, declaration.hasOwnName {
             return try await typeIntoDeclaredOpenCode(declaration, paneID: params.target, refusesBlocked: true) {
-                try await $0.sendPaneInput(PaneSendInputParams(paneID: params.target, text: params.text))
-                try await Task.sleep(for: .milliseconds(300))
-                try await $0.sendPaneInput(PaneSendInputParams(paneID: params.target, keys: ["enter"]))
+                try await Self.typePromptIntoPane(params.text, paneID: params.target, transport: $0)
             }
         }
         return try await session.withTransportOnce { transport in
-            try await transport.promptAgent(params)
+            do {
+                return try await transport.promptAgent(params)
+            } catch let error where Self.isAgentNotReady(error) {
+                guard let agent = try await Self.launchPendingWorkingAgent(
+                    paneID: params.target, text: params.text, transport: transport)
+                else {
+                    throw error
+                }
+                try await Self.typePromptIntoPane(params.text, paneID: params.target, transport: transport)
+                return agent
+            }
         }
+    }
+
+    private nonisolated static func typePromptIntoPane(
+        _ text: String, paneID: String, transport: any Transport
+    ) async throws {
+        try await transport.sendPaneInput(
+            PaneSendInputParams(paneID: paneID, text: TerminalTextSafety.normalizingNewlines(text)))
+        try await Task.sleep(for: .milliseconds(300))
+        try await transport.sendPaneInput(PaneSendInputParams(paneID: paneID, keys: ["enter"]))
+    }
+
+    private nonisolated static func launchPendingWorkingAgent(
+        paneID: String, text: String, transport: any Transport
+    ) async throws -> Agent? {
+        let agent: Agent
+        do {
+            agent = try await transport.agentInfo(AgentTarget(target: paneID))
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            return nil
+        }
+        guard agent.launchPending, agent.kind != "unknown" else { return nil }
+        if agent.status == .blocked {
+            throw HerdrAPIError(code: "agent_blocked", message: "agent \(agent.reportedKind) is blocked")
+        }
+        guard agent.status == .working, TerminalTextSafety.containsOnlySafeScalars(text) else { return nil }
+        let foreground: PaneProcessInfo
+        do {
+            foreground = try await transport.paneProcessInfo(paneID: paneID)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            return nil
+        }
+        guard hasForegroundProcess(named: agent.reportedKind, in: foreground) else { return nil }
+        return agent
+    }
+
+    private nonisolated static func isAgentNotReady(_ error: any Error) -> Bool {
+        if let apiError = error as? HerdrAPIError {
+            return apiError.code == "agent_not_ready"
+        }
+        if let transportError = error as? TransportError,
+            case .apiRejected(let code, _) = transportError
+        {
+            return code == "agent_not_ready"
+        }
+        return false
     }
 
     @discardableResult
@@ -660,7 +717,7 @@ package final class HostConsoleProjection: ConsoleHostProjection {
             let agent = try await transport.agentInfo(AgentTarget(target: paneID))
             let foreground = try await transport.paneProcessInfo(paneID: paneID)
             guard agent.openCodeDeclaration?.agent == declaration.agent,
-                Self.hasForeground(declaration, in: foreground)
+                Self.hasForegroundProcess(named: declaration.agent, in: foreground)
             else {
                 throw HerdrAPIError(
                     code: "agent_not_found", message: "agent \(declaration.agent) is no longer in the foreground")
@@ -673,12 +730,12 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         }
     }
 
-    private nonisolated static func hasForeground(
-        _ declaration: OpenCodeDeclaration, in info: PaneProcessInfo
+    private nonisolated static func hasForegroundProcess(
+        named name: String, in info: PaneProcessInfo
     ) -> Bool {
         guard let group = info.foregroundProcessGroupID, let shell = info.shellPid else { return false }
         return group != shell
-            || info.foregroundProcesses?.contains { $0.pid == group && $0.name == declaration.agent } == true
+            || info.foregroundProcesses?.contains { $0.pid == group && $0.name == name } == true
     }
 
     /// The Agent's screen as herdr renders it now, colors kept (`agent.read`).
