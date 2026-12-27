@@ -1122,7 +1122,7 @@ private struct BlockedDialogCard: View {
         let decline = dialog.options.first(where: { $0.role == .decline })
         let allow = dialog.options.first(where: { $0.role == .approve })
         if stacked {
-            if let allow {
+            if let allow, !card.takesRequest {
                 allowWithNoteButton(allow, stacked: true)
             }
             if let decline {
@@ -1132,7 +1132,7 @@ private struct BlockedDialogCard: View {
             if let decline {
                 declineWithNoteButton(decline, stacked: false)
             }
-            if let allow {
+            if let allow, !card.takesRequest {
                 allowWithNoteButton(allow, stacked: false)
             }
         }

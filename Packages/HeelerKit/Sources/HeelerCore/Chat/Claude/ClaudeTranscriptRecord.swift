@@ -979,6 +979,27 @@ private struct RawBlock: Decodable {
     }
 }
 
+private struct RawPermissionRequest: Decodable {
+    var toolName: String?
+    var toolUseID: String?
+    var toolInput: RawToolInput?
+
+    private enum CodingKeys: String, CodingKey {
+        case toolName = "tool_name"
+        case toolUseID = "tool_use_id"
+        case toolInput = "tool_input"
+    }
+}
+
+package extension ClaudeToolUse {
+    init?(permissionRequest data: Data) {
+        guard let raw = try? JSONDecoder().decode(RawPermissionRequest.self, from: data),
+            let name = raw.toolName, !name.isEmpty
+        else { return nil }
+        self.init(id: raw.toolUseID ?? "", name: name, input: raw.toolInput.map(ClaudeToolInput.init) ?? ClaudeToolInput())
+    }
+}
+
 private struct RawToolInput: Decodable {
     struct Question: Decodable {
         struct Option: Decodable {
