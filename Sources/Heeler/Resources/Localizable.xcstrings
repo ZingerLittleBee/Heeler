@@ -4627,6 +4627,29 @@
         }
       }
     },
+    "%lld ended" : {
+      "comment" : "Background Work bar: items that ended without an exit code",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "終了 %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 项已结束"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 個已結束"
+          }
+        }
+      }
+    },
     "%lld errors" : {
       "comment" : "Pill counting a Host's Agents in error, plural.",
       "localizations" : {
@@ -31394,6 +31417,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "結束代碼 %lld"
+          }
+        }
+      }
+    },
+    "Exit code unavailable" : {
+      "comment" : "Background Work: a command ended and the program could not say with which exit code",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "終了コードは不明"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出码未知"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結束代碼不明"
           }
         }
       }

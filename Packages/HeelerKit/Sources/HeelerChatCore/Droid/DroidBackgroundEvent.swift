@@ -57,7 +57,8 @@ package struct DroidBackgroundEvent {
             }
             target = .call(call)
             if stoppedBy == "user" { state = .stopped }
-            else { state = exitCode == 0 || isExitUnknown ? .completed : .failed }
+            else if isExitUnknown { state = .ended }
+            else { state = exitCode == 0 ? .completed : .failed }
             outputIndex = declaration + 1
         case "Background task completed.":
             guard let id = Self.value("task_id: ", lines[1]).flatMap(ConversationReference.canonicalUUID),
