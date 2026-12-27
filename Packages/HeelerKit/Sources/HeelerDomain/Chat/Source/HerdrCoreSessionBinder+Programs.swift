@@ -488,8 +488,9 @@ extension HerdrCoreSessionBinder {
     /// which the Agent's rule takes for the Agent when nothing runs under it (ADR 0034).
     ///
     /// Heeler's own launch of `agy` that the core has not sampled yet reads as
-    /// launching, whether its shell still reads its startup files or has just become
-    /// that agy, which would otherwise read the same until the core's first sample.
+    /// launching while its shell has no agy under it, and on macOS and Linux also when
+    /// the shell has just become that agy, which would otherwise read the same until
+    /// the core's first sample.
     package func checkAntigravity(_ record: HerdrCoreTerminalRecord, tree: HerdrCoreTerminalProcesses) -> ChatSessionEvidence {
         let launch = unsampledAntigravityLaunch(record, tree: tree)
         let agyBelow = tree.descendants.filter { tree.facts[$0]?.name == "agy" }
@@ -580,8 +581,9 @@ extension HerdrCoreSessionBinder {
     /// That launch's shell while the core has sampled nothing but the launch itself: no
     /// foreground, as a new Terminal's record starts, or the Terminal's own process
     /// still running the launch's argv. The walk must start at that process, which
-    /// the `exec` keeps (herdr compatibility). A restarted Terminal runs the core's
-    /// shell under another argv, so a shell left there never reads as a launch.
+    /// the `exec` on macOS and Linux keeps (herdr compatibility). A restarted Terminal
+    /// runs the core's shell under another argv, so a shell left there never reads as a
+    /// launch.
     private func unsampledAntigravityLaunch(
         _ record: HerdrCoreTerminalRecord, tree: HerdrCoreTerminalProcesses
     ) -> String? {
