@@ -109,12 +109,14 @@ extension ConsoleView {
                     if let entry {
                         repositoryPage(entry)
                             .modifier(
-                                ConsoleRepositoryPullTracking(pull: ui.repositoryPull) { edge, distance in
+                                ConsoleRepositoryPullTracking(
+                                    pull: ui.repositoryPull, turn: ui.repositoryPull.turn
+                                ) { edge, distance in
                                     guard distance >= ConsoleRepositoryPull.threshold,
                                         edge == .top || hasNext
                                     else { return .springBack }
-                                    showRepository(edge == .top ? previous?.id : next?.id, in: browser)
-                                    return .hold
+                                    return showRepository(edge == .top ? previous?.id : next?.id, in: browser)
+                                        ? .hold : .springBack
                                 })
                     } else {
                         allAgentsPage(next: hasNext ? next : nil, in: browser)
@@ -153,15 +155,16 @@ extension ConsoleView {
         return MainActorContent { content }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .modifier(
-                ConsoleRepositoryPullTracking(pull: ui.repositoryPull, restsBelowField: showsField) { edge, distance in
+                ConsoleRepositoryPullTracking(
+                    pull: ui.repositoryPull, turn: ui.repositoryPull.turn, restsBelowField: showsField
+                ) { edge, distance in
                     if edge == .top {
                         guard offersField, !showsField, distance >= fieldHeight / 2 else { return .springBack }
                         ui.repositoryPull.showsSearchField = true
                         return .rest(below: fieldHeight)
                     }
                     guard let next, distance >= ConsoleRepositoryPull.threshold else { return .springBack }
-                    showRepository(next.id, in: browser)
-                    return .hold
+                    return showRepository(next.id, in: browser) ? .hold : .springBack
                 } onSettle: { offset in
                     if offset > 60, ui.repositoryPull.showsSearchField {
                         ui.repositoryPull.showsSearchField = false
@@ -235,16 +238,18 @@ extension ConsoleView {
         }
     }
 
-    func showRepository(_ id: ConsoleWorkspaceEntry.ID?, in browser: ConsoleWorkspaceBrowser) {
+    @discardableResult
+    func showRepository(_ id: ConsoleWorkspaceEntry.ID?, in browser: ConsoleWorkspaceBrowser) -> Bool {
         let current = browser.entry(listPresentation.selectedWorkspaceID)?.id
-        guard id != current else { return }
+        guard id != current else { return false }
         let order = browser.entries.map(\.id)
         let position = { (id: ConsoleWorkspaceEntry.ID?) in id.flatMap { order.firstIndex(of: $0) } ?? -1 }
-        ui.repositoryPull.movesForward = position(id) > position(current)
+        ui.repositoryPull.turnPage(forward: position(id) > position(current))
         ui.repositoryPull.showsSearchField = false
         withAnimation(reduceMotion ? .easeOut(duration: 0.15) : ConsoleRailExpansion.slide) {
             listPresentation.selectWorkspace(id)
         }
+        return true
     }
 
     func setRailOpen(_ isOpen: Bool) {

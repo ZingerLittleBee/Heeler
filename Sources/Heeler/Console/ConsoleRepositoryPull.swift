@@ -21,8 +21,14 @@ final class ConsoleRepositoryPull {
     private(set) var distance: CGFloat = 0
     var showsSearchField = false
     var searchFieldHeight: CGFloat = 52
-    @ObservationIgnored var movesForward = true
+    @ObservationIgnored private(set) var movesForward = true
+    @ObservationIgnored private(set) var turn = 0
     @ObservationIgnored private var isDragging = false
+
+    func turnPage(forward: Bool) {
+        movesForward = forward
+        turn += 1
+    }
 
     func begin() {
         isDragging = true
@@ -66,13 +72,17 @@ private final class ConsolePulledList {
     weak var probe: UIView?
     private weak var list: UICollectionView?
     private var restingInset: CGFloat = 0
+    private var heldInset = UIEdgeInsets.zero
 
     func find() {
         guard let window = probe?.window else { return }
         var views: [UIView] = [window]
         while let view = views.popLast() {
             if let candidate = view as? UICollectionView, candidate.isDragging {
-                if candidate !== list { restingInset = 0 }
+                if candidate !== list {
+                    restingInset = 0
+                    heldInset = .zero
+                }
                 list = candidate
                 return
             }
@@ -104,11 +114,25 @@ private final class ConsolePulledList {
         let above = -insets.top - offset.y
         let below = offset.y - (list.contentSize.height + insets.bottom - list.bounds.height)
         if above > 0 {
+            heldInset.top += above
             list.contentInset.top += above
         } else if below > 0 {
+            heldInset.bottom += below
             list.contentInset.bottom += below
         }
         list.setContentOffset(offset, animated: false)
+    }
+
+    func endHold() {
+        guard let list, heldInset != .zero else { return }
+        list.contentInset.top -= heldInset.top
+        list.contentInset.bottom -= heldInset.bottom
+        heldInset = .zero
+        let insets = list.adjustedContentInset
+        let top = -insets.top
+        let bottom = max(top, list.contentSize.height + insets.bottom - list.bounds.height)
+        list.setContentOffset(
+            CGPoint(x: list.contentOffset.x, y: min(max(list.contentOffset.y, top), bottom)), animated: false)
     }
 }
 
@@ -127,6 +151,7 @@ private struct ConsolePulledListProbe: UIViewRepresentable {
 
 struct ConsoleRepositoryPullTracking: ViewModifier {
     let pull: ConsoleRepositoryPull
+    let turn: Int
     var restsBelowField = false
     let onRelease: (ConsoleRepositoryPull.Edge, CGFloat) -> ConsoleRepositoryPull.Outcome
     var onSettle: (_ offsetFromTop: CGFloat) -> Void = { _ in }
@@ -168,6 +193,9 @@ struct ConsoleRepositoryPullTracking: ViewModifier {
             }
             .onChange(of: restsBelowField) { _, rests in
                 if !rests { list.endRest() }
+            }
+            .onChange(of: turn) {
+                list.endHold()
             }
     }
 }
