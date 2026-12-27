@@ -83,9 +83,10 @@ package struct OpenCodeRecordSource: ChatTranscriptSource {
     package var path: String { "opencode:\(session.rawValue)" }
     package var head: Data? { Data(session.rawValue.utf8) }
 
-    /// Past the counter and every row read. A session with no counter row
-    /// has a nil counter.
-    package var readOffset: UInt64 { Self.offset(max(eventSeq ?? 0, highSeq ?? 0)) + 1 }
+    package var readOffset: UInt64 {
+        let countedRows = tables == .v2 ? eventSeq ?? 0 : 0
+        return Self.offset(max(countedRows, highSeq ?? 0)) + 1
+    }
 
     package var windowStart: UInt64? {
         guard isOpen else { return nil }
