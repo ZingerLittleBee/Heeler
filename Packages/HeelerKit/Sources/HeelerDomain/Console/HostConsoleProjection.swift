@@ -86,7 +86,7 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         let task: Task<Void, any Error>
     }
 
-    private struct WindowsDroid {
+    private struct WindowsDroid: Equatable {
         let launcher: Int
         let pid, start, home: String
     }
@@ -429,19 +429,27 @@ package final class HostConsoleProjection: ConsoleHostProjection {
 
     package func droidDialogTarget(paneID: String) async throws -> DroidDialogTarget? {
         let generation = transportGeneration
+        let known = windowsDroids[paneID]
         async let agentRead = agentInfo(paneID: paneID)
         async let foregroundRead: Result<PaneProcessInfo, any Error> = {
             do { return .success(try await self.processInfo(paneID: paneID)) }
             catch { return .failure(error) }
         }()
+        async let knownSession: Result<DroidForegroundSession?, any Error> = {
+            guard let known else { return .success(nil) }
+            do { return .success(try await self.windowsSession(of: known)) }
+            catch { return .failure(error) }
+        }()
         let agent = try await agentRead
         guard agent.kind == "droid" else {
-            _ = await foregroundRead
+            _ = await (foregroundRead, knownSession)
             return nil
         }
         let foreground = try await foregroundRead.get()
         if try await isOnNativeWindows() {
-            return try await windowsDroidTarget(of: agent, foreground: foreground, generation: generation)
+            return try await windowsDroidTarget(
+                of: agent, foreground: foreground, known: known, knownSession: try await knownSession.get(),
+                generation: generation)
         }
         let candidates = (foreground.foregroundProcesses ?? []).filter { ($0.name as NSString).lastPathComponent == "droid" }
         guard let group = foreground.foregroundProcessGroupID,
@@ -464,30 +472,34 @@ package final class HostConsoleProjection: ConsoleHostProjection {
     }
 
     private func windowsDroidTarget(
-        of agent: Agent, foreground: PaneProcessInfo, generation: UInt64
+        of agent: Agent, foreground: PaneProcessInfo, known: WindowsDroid?,
+        knownSession: DroidForegroundSession?, generation: UInt64
     ) async throws -> DroidDialogTarget? {
         guard let group = foreground.foregroundProcessGroupID,
               let process = foreground.foregroundProcesses?.first(where: { $0.pid == group }),
               let cwd = process.cwd ?? agent.foregroundCwd else { return nil }
-        func active(_ droid: WindowsDroid) async throws -> DroidForegroundSession? {
-            try await withHostServices {
-                try await $0.foregroundDroid(pid: droid.pid, start: droid.start, home: droid.home, cwd: cwd)
+        var droid = known
+        var session = knownSession
+        if known?.launcher != group || session == nil {
+            droid = try await windowsDroid(startedBy: group)
+            windowsDroids[agent.paneID] = droid
+            if droid != known {
+                session = nil
+                if let droid { session = try await windowsSession(of: droid) }
             }
+            guard try await processInfo(paneID: agent.paneID).foregroundProcessGroupID == group else { return nil }
         }
-        var known = windowsDroids[agent.paneID].flatMap { $0.launcher == group ? $0 : nil }
-        var session: DroidForegroundSession?
-        if let known { session = try await active(known) }
-        if session == nil {
-            known = try await windowsDroid(startedBy: group)
-            windowsDroids[agent.paneID] = known
-            if let known { session = try await active(known) }
-        }
-        guard let droid = known, try await processInfo(paneID: agent.paneID).foregroundProcessGroupID == group,
-              generation == transportGeneration else { return nil }
+        guard let droid, generation == transportGeneration else { return nil }
         let folder = session.flatMap { DroidTranscriptLocator.reportedFolder(file: $0.file, sessionID: $0.session) }
         return .init(scope: "\(generation)/\(agent.terminalID)", pid: droid.pid, start: droid.start,
                      directory: RemoteHostPath.trimmingWindowsSeparators(cwd),
                      sessionID: folder == nil ? nil : session?.session, transcriptFolder: folder)
+    }
+
+    private func windowsSession(of droid: WindowsDroid) async throws -> DroidForegroundSession? {
+        try await withHostServices {
+            try await $0.foregroundDroid(pid: droid.pid, start: droid.start, home: droid.home, cwd: "")
+        }
     }
 
     private func windowsDroid(startedBy launcher: Int) async throws -> WindowsDroid? {

@@ -43,7 +43,7 @@ package extension DroidForegroundSession {
             }catch{return $false}
             }
             function handedOver{
-            foreach($c in gcim Win32_Process -Filter "ParentProcessId=$droid AND Name='droid.exe'" -Property ProcessId,CommandLine){
+            foreach($c in ([wmisearcher]"SELECT ProcessId,CommandLine FROM Win32_Process WHERE ParentProcessId=$droid AND Name='droid.exe'").Get()){
             if($c.CommandLine -notmatch ' exec --input-format stream-jsonrpc --output-format stream-jsonrpc\s*$'){continue}
             $own=@($others.Keys|?{$others[$_] -eq $c.ProcessId})
             if(!$own -or @($own|?{!(record $_).child})){return $true}
