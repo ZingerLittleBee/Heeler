@@ -1608,6 +1608,29 @@
         }
       }
     },
+    "%@ hasn't reported a status. On Windows, start version %@ or later from New Agent, or set AGY_CLI_OSC7501 to on before you start it yourself." : {
+      "comment" : "First %@ is a program name, second its version. New Agent is the button's name.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ はステータスを報告していません。Windows では、バージョン %2$@ 以降を「新規エージェント」から起動するか、自分で起動する前に AGY_CLI_OSC7501 を on に設定してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 尚未报告状态。在 Windows 上，请通过“新建 Agent”启动 %2$@ 或更高版本；如需自行启动，请先将 AGY_CLI_OSC7501 设为 on。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 尚未回報狀態。在 Windows 上，請透過「新增 Agent」啟動 %2$@ 或更新版本；如要自行啟動，請先將 AGY_CLI_OSC7501 設為 on。"
+          }
+        }
+      }
+    },
     "%@ hasn't started a conversation here yet, while Chat still shows an earlier one. Send its first message in the terminal." : {
       "comment" : "Why a Chat send went nowhere: the program's name",
       "localizations" : {

@@ -452,11 +452,11 @@ struct HerdrCoreWindowsSessionBinderTests {
 
     // MARK: Programs with no Chat here
 
-    @Test("Antigravity CLI costs no exec and no read")
+    @Test("Devin CLI costs no exec and no read")
     func programOutOfScope() async throws {
-        let rig = Rig(agentImage: "agy.exe")
-        let evidence = try await rig.binder(.agy).check(try Self.record())
-        #expect(evidence == .unavailable(.cannotTellSessionOnWindows(.agy)))
+        let rig = Rig(agentImage: "devin.exe")
+        let evidence = try await rig.binder(.devin).check(try Self.record())
+        #expect(evidence == .unavailable(.cannotTellSessionOnWindows(.devin)))
         #expect(await rig.execCount == 0)
         #expect(await rig.readPaths.isEmpty)
     }

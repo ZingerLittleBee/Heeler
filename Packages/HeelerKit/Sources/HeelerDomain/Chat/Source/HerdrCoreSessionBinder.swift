@@ -461,9 +461,10 @@ package struct HerdrCoreSessionBinder: Sendable {
                 : tree.agent(isAgent: { $0?.name == "opencode" })
         case .pi, .omp: piFamilyAgent(in: tree)
         // A native binary that calls itself `agy`, with nothing of its own under
-        // it at the prompt (agy 1.5.3, `host-evidence/agy`). Windows never asks:
-        // `check` answers before any exec there.
-        case .agy: tree.agent(isAgent: { $0?.name == "agy" })
+        // it at the prompt (agy 1.5.3, `host-evidence/agy`).
+        case .agy:
+            isOnWindows
+                ? tree.agentOnWindows(isAgent: { $0?.name == "agy" }) : tree.agent(isAgent: { $0?.name == "agy" })
         }
     }
 

@@ -792,8 +792,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     }
 
     private func antigravityForeground(at address: RexPaneAddress) -> Int? {
-        guard kernel == HerdrCoreLocator.linuxKernel || kernel == HerdrCoreLocator.macOSKernel,
-              status == .connected, !isAwaitingSnapshot, let details = listedDetails(at: address),
+        guard status == .connected, !isAwaitingSnapshot, let details = listedDetails(at: address),
               RexAgentRule.agentKind(in: details) == ChatProgram.agy.rawValue else { return nil }
         return details.processID
     }
@@ -1286,7 +1285,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     }
 
     package func listAgyModels() async throws -> [AgyModelCatalog.Choice] {
-        let (server, projects) = try await projectConnection()
+        let (server, projects) = try await agentDiscoveryConnection()
         let models = try await projects.listAgyModels()
         guard self.server == server else { throw TransportError.rexServerGone }
         return models

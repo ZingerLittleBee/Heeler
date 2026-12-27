@@ -2442,11 +2442,8 @@ struct AgentChatSurfaceView: View {
         }
     }
 
-    /// Runs a Host script, so only where the Host runs them.
     private func loadAgyModels() async {
-        guard program == .agy, console.capabilities(for: agent.hostID).readsProjects,
-            console.isHostReadyForInput(agent.hostID)
-        else { return }
+        guard program == .agy, console.isHostReadyForInput(agent.hostID) else { return }
         if presentationModel.agyModels.isEmpty {
             await waitForInitialTranscriptLoad()
             guard !Task.isCancelled, console.isHostReadyForInput(agent.hostID) else { return }

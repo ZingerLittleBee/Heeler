@@ -570,17 +570,18 @@ Code's `.key` files.
 
 24. In a local build, verify the enabled programs in
     `HostCapabilities.confirmedWindowsCoreChatPrograms` (Claude Code, Codex,
-    Grok Build, Pi, Oh My Pi, and OpenCode). Codex joined the list from what
-    Codex 0.180.0 held open on one machine (Windows build 26100, 2026-12-27),
-    and OpenCode from what OpenCode 2.6.7 stored and what Heeler's plugin
-    reported on the same machine and day, both before a run of these steps with
-    them. On a native Windows Herdr TUI Host, 7 programs offer Chat (Claude
+    Grok Build, Pi, Oh My Pi, Antigravity CLI, and OpenCode). Codex joined the
+    list from what Codex 0.180.0 held open on one machine (Windows build 26100,
+    2026-12-27), OpenCode from what OpenCode 2.6.7 stored and what Heeler's plugin
+    reported on the same machine and day, and Antigravity CLI from the conversation
+    lock agy 1.6.4 held there on 2026-12-28, each before a run of these steps with
+    it. On a native Windows Herdr TUI Host, 7 programs offer Chat (Claude
     Code, Codex, Grok Build, Pi, Oh My Pi, and Antigravity CLI from their files,
     and OpenCode from its database). Droid stays off there: herdr 0.9.5 keeps the
     first session a Droid process reports, so after `/new` or `/resume` it still
     names the old conversation (seen on the same machine and day). Native Windows
-    Rex supports the same 6 Chat programs as Herdr Core (Claude Code, Codex, Grok
-    Build, Pi, Oh My Pi, and OpenCode).
+    Rex supports the same 7 Chat programs as Herdr Core (Claude Code, Codex, Grok
+    Build, Pi, Oh My Pi, Antigravity CLI, and OpenCode).
 25. Start Claude Code from New Agent, reach its prompt, send one message and open
     Chat. It shows that conversation. On the machine, in PowerShell, compare
     `(Get-Process -Id <pid>).StartTime.ToFileTimeUtc()` of `claude.exe` with
@@ -749,10 +750,10 @@ its own scope: herdr-core Hosts.
 
 Native Windows **Rex** also connects over SSH `exec` through a `rex.exe` stdio
 bridge to its Windows named pipe (no Unix socket forwarding). It supports the
-same 6 Chat programs as native Windows Herdr Core (Claude Code, Codex, Grok
-Build, Pi, Oh My Pi, and OpenCode), Files browsing, and SFTP uploads (up to 16
-MiB for images and 64 MiB for files), with no Host Helper, notifications, Live
-Activity, Usage, Changes, Skills, or Resume.
+same 7 Chat programs as native Windows Herdr Core (Claude Code, Codex, Grok
+Build, Pi, Oh My Pi, Antigravity CLI, and OpenCode), Files browsing, and SFTP
+uploads (up to 16 MiB for images and 64 MiB for files), with no Host Helper,
+notifications, Live Activity, Usage, Changes, Skills, or Resume.
 
 The Windows pairing plugin, its Bootstrap Key forced command, and automatic
 Device Key enrollment are excluded. The plugin manifest still excludes

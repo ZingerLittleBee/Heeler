@@ -567,7 +567,7 @@ package struct AgyToolCall: Sendable {
             title = string("Role") ?? string("TypeName")
             subtitle = string("TypeName")
         case "run_workflow":
-            let script = string("ScriptPath").map { URL(fileURLWithPath: $0).lastPathComponent }
+            let script = string("ScriptPath").map { URL(fileURLWithPath: RemoteFilePath.windowsForSFTP($0)).lastPathComponent }
             title = string("Description") ?? script
             subtitle = summary ?? (string("Description") == nil ? nil : script)
         case "send_message":
@@ -750,7 +750,7 @@ package struct AgyToolCall: Sendable {
 
     package var savedOutputStep: Int? {
         guard kind == .fileRead, let path = filePath else { return nil }
-        let parts = Array(path.split(separator: "/").suffix(4))
+        let parts = Array(RemoteFilePath.windowsForSFTP(path).split(separator: "/").suffix(4))
         guard parts.count == 4, parts[0] == ".system_generated", parts[1] == "steps", parts[3] == "output.txt" else {
             return nil
         }
@@ -766,7 +766,7 @@ package struct AgyToolCall: Sendable {
         guard let path = filePath ?? string("DirectoryPath") ?? string("SearchPath") ?? string("SearchDirectory") else {
             return nil
         }
-        let parts = path.split(separator: "/")
+        let parts = RemoteFilePath.windowsForSFTP(path).split(separator: "/")
         if Self.isSwarmSkill(parts) { return String(localized: "Read swarm instructions") }
         guard zip(parts, parts.dropFirst()).contains(where: { $0 == ".system_generated" && $1 == "swarm" }) else {
             return nil
