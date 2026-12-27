@@ -1810,7 +1810,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         }
         let pick = memory.rexChatPicks(for: host.id)[paneID]?.label ?? ""
         titleRenameTokens[paneID] = "rex:\(activeServer.instanceID):\(pid):\(kind):\(pick)"
-        let terminalTitle = details.title
+        let terminalTitle = Agent.programTitle(details.title)
         let stripped = terminalTitle.map(TerminalTitleGlyphs.strip).flatMap { $0.isEmpty ? nil : $0 }
         let listedAgent = agentsByPane[paneID]?.agent
         let tabID = listedAgent?.tabID ?? terminalsByPane[paneID]?.tabID ?? ""

@@ -689,7 +689,8 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         var changed = false
         if let current = agentsByPane[terminal] {
             var row = current
-            let agentStripped = stripped.flatMap { $0.isEmpty ? nil : $0 }
+            let agentTitle = Agent.programTitle(terminalTitle)
+            let agentStripped = agentTitle.map(TerminalTitleGlyphs.strip).flatMap { $0.isEmpty ? nil : $0 }
                 ?? AgentNotificationIdentity.kindLabel(row.agent.kind)
             let titlePane = PaneInfo(
                 agentStatus: row.agent.status,
@@ -700,7 +701,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
                 terminalID: row.agent.terminalID,
                 workspaceID: row.agent.workspaceID,
                 agent: row.agent.kind,
-                terminalTitle: terminalTitle,
+                terminalTitle: agentTitle,
                 terminalTitleStripped: agentStripped,
                 title: row.agent.paneTitle)
             row.agent.adoptTitles(of: titlePane)
@@ -1732,7 +1733,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         let sessionLabel = record.labels[HerdrCoreSessionHint.sessionLabel] ?? ""
         let pickLabel = record.labels[HerdrCoreSessionHint.pickLabel] ?? ""
         titleRenameTokens[paneID] = "core:\(core):\(pid):\(coreAgent.kind):\(sessionLabel):\(pickLabel)"
-        let terminalTitle = record.title.isEmpty ? nil : record.title
+        let terminalTitle = Agent.programTitle(record.title.isEmpty ? nil : record.title)
         let stripped = terminalTitle.map(TerminalTitleGlyphs.strip).flatMap { $0.isEmpty ? nil : $0 }
         let workspaceID =
             agentsByPane[paneID]?.agent.workspaceID
