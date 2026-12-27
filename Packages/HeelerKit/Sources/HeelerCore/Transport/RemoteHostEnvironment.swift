@@ -81,12 +81,16 @@ package enum PowerShellCommand {
 
     private static let standardInputEnd = "#__HEELER_SCRIPT_END__"
 
+    package static let inputReader = "$r"
+
     package static let runningStandardInput = encoded(
         """
         $ProgressPreference='SilentlyContinue'
-        $r=[IO.StreamReader]::new([Console]::OpenStandardInput(),[Text.UTF8Encoding]::new($false))
+        $h=[Console].Assembly.GetType('Microsoft.Win32.Win32Native').GetMethod('GetStdHandle',[Reflection.BindingFlags]'NonPublic,Static').Invoke($null,@(-10))
+        $i=[IO.FileStream]::new([Microsoft.Win32.SafeHandles.SafeFileHandle]::new($h,$false),'Read')
+        \(inputReader)=[IO.StreamReader]::new($i,[Text.UTF8Encoding]::new($false))
         $s=[Text.StringBuilder]::new()
-        while(($l=$r.ReadLine()) -cne '\(standardInputEnd)'){if($null -eq $l){exit 1};$null=$s.Append($l).Append("`n")}
+        while(($l=\(inputReader).ReadLine()) -cne '\(standardInputEnd)'){if($null -eq $l){exit 1};$null=$s.Append($l).Append("`n")}
         iex $s.ToString()
         """)
 
