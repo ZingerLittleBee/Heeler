@@ -11,8 +11,14 @@ package enum BlockedRequestMatch {
     package static func request(for dialog: BlockedDialog, in requests: [ChatPendingRequest]) -> ChatPendingRequest? {
         let candidates = requests.filter { matches($0, dialog) }
         if dialog.program.pinsComposerToSession, candidates.count != 1 { return nil }
-        return candidates.first
+        guard var request = candidates.first else { return nil }
+        if request.toolName == droidScript, let asked = dialog.subject.command ?? dialog.subject.filePath {
+            request.summary = asked
+        }
+        return request
     }
+
+    package static let droidScript = "Script"
 
     /// Every request the dialog could be asking about, oldest first: those
     /// it matches, and on a Grok Build subagent's card, which names neither
@@ -43,6 +49,7 @@ package enum BlockedRequestMatch {
             guard let path = subject.filePath else { return false }
             return request.summary == path || (path.hasPrefix("./") && request.summary.hasSuffix(String(path.dropFirst())))
         case .droidPermission:
+            if request.toolName == droidScript { return subject.command?.contains("...") != true }
             if let command = subject.command {
                 guard request.toolName == "Execute" else { return false }
                 return request.summary == command || DroidDialog.matchesCommandRows(subject.commandRows, command: request.summary)
@@ -50,6 +57,7 @@ package enum BlockedRequestMatch {
             }
             guard let path = subject.filePath, ["Create", "Edit", "Update"].contains(request.toolName),
                   request.toolName == subject.toolName || subject.toolName == "Update" else { return false }
+            if RemoteHostPath.hasWindowsRoot(request.summary) { return samePath(request.summary, path) }
             return request.summary == path || (!path.hasPrefix("/") && request.summary.hasSuffix("/" + path))
         case .droidQuestion:
             guard let title = subject.question else { return false }
