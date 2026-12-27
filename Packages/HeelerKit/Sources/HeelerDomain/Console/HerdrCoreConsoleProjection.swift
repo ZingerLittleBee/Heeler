@@ -2222,7 +2222,8 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         let binder = chatBinder(paneID: paneID, program: .claude, core: core)
         let ask = HerdrCoreSessionBinder.ProcessAsk(
             namesOf: [ChatTranscriptOffVariable.childSession.rawValue],
-            arguments: ClaudePermissionMode.argumentWords, preservesArgumentOrder: true)
+            arguments: ClaudePermissionMode.argumentWords + binder.processAsk.arguments,
+            preservesArgumentOrder: true)
         guard let tree = try await binder.readTerminalProcesses(of: record, ask: ask),
             let pid = binder.agentProcess(in: tree), let facts = tree.facts[pid], inventoryCore == core
         else { return nil }
