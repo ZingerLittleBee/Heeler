@@ -127,7 +127,7 @@ On native Windows, all three backends connect over SSH `exec` (no `direct-stream
 | --- | --- | --- | --- | --- |
 | **Native Windows support** | Yes | Yes | Yes | No (use WSL over SSH) |
 | **Live Agents & Terminals** | Yes | Yes | Yes | N/A |
-| **Chat programs** | **7:** Claude Code, Codex, Grok Build, Pi, Oh My Pi, Antigravity CLI (SFTP, Heeler 0.1.25+), and OpenCode (Windows PowerShell) | **6:** Claude Code, Codex, Grok Build, Pi, Oh My Pi, OpenCode | **6:** Claude Code, Codex, Grok Build, Pi, Oh My Pi, OpenCode | N/A |
+| **Chat programs** | **8:** Claude Code, Codex, Grok Build, Pi, Oh My Pi, Antigravity CLI (SFTP, Heeler 0.1.25+), OpenCode, and Droid (Windows PowerShell) | **7:** Claude Code, Codex, Grok Build, Pi, Oh My Pi, OpenCode, Droid | **7:** Claude Code, Codex, Grok Build, Pi, Oh My Pi, OpenCode, Droid | N/A |
 | **Files browser** | No | Yes | Yes | N/A |
 | **Worktrees** | Yes | No | No | N/A |
 | **Composer uploads (Add Image / Add File)** | Yes (SFTP to `AppData\Local\Temp`, 16 MiB images / 64 MiB files) | Yes (`terminal.put`, 8 MiB images and files) | Yes (SFTP to `AppData\Local\Temp`, 16 MiB images / 64 MiB files) | N/A |

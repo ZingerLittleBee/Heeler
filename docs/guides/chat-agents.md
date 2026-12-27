@@ -44,12 +44,12 @@ Devin CLI Chat works on macOS and Linux across all four backends and requires Py
 
 ## Droid
 
-Droid Chat works on macOS and Linux across all four backends. On native Windows, Droid opens on its terminal.
+Droid Chat works on macOS and Linux across all four backends, plus native Windows Herdr TUI, Herdr Core, and Rex.
 
-- **Setup:** On Herdr TUI, install Herdr's `droid` integration (`herdr integration status`). On macOS and Linux Herdr Core, Tmux, and Rex, **New Agent** supplies Heeler's hook automatically (preserving any custom `--settings` you pass). For a manually started Droid on those three backends, tap **Install Droid Hook…** in Chat (requires Python 3 on the Host), then restart or resume Droid in its terminal. Heeler adds its handlers alongside existing hooks in `~/.factory/settings.json` and offers **Remove Hook from Droid Settings** in the same sheet.
+- **Setup:** On macOS and Linux Herdr TUI, install Herdr's `droid` integration (`herdr integration status`). On macOS and Linux Herdr Core, Tmux, and Rex, **New Agent** supplies Heeler's hook automatically (preserving any custom `--settings` you pass). For a manually started Droid on those three backends, tap **Install Droid Hook…** in Chat (requires Python 3 on the Host), then restart or resume Droid in its terminal. Heeler adds its handlers alongside existing hooks in `~/.factory/settings.json` and offers **Remove Hook from Droid Settings** in the same sheet. Native Windows needs no hook: Heeler reads Droid's own log over Windows PowerShell and follows `/new`, `/clear`, and `/resume`.
 - **Sign-in and trust:** The title shows the active session UUID. Folder trust cards work before a session starts (except on Rex blocks with **Unknown** status). Complete Factory sign-in in the terminal.
 - **Approvals and messages:** Review commands, file changes, and permission scopes before answering. Single-file patches preview in the card; compound, multi-file, or unreadable patches open the terminal. Send while Droid is idle or working; a desktop draft, menu, or Bash mode holds delivery until **Send Anyway**.
-- **Tasks and limits:** Open the task bar to inspect background commands and sub-Droids (a running command with verified details can be stopped from its detail view). Use the terminal for queue editing, selectors, side chats, Mission Control, and resuming the copy created by `/fork`.
+- **Tasks and limits:** Open the task bar to inspect background commands and sub-Droids (a running command with verified details can be stopped from its detail view). Use the terminal for queue editing, selectors, side chats, Mission Control, and resuming the copy created by `/fork`. On native Windows Herdr Core, Droid stays **Unknown** in **Agents**, and Chat shows its turns, cards, and **Stop** from the conversation.
 
 ## Antigravity CLI and Amp
 

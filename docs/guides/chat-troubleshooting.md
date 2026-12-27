@@ -16,7 +16,7 @@ On a Herdr TUI Host, Herdr has not reported which conversation the Agent is in y
 2. On a Herdr TUI Host, run `herdr integration status`, install any integration that does not read `current` ([Herdr TUI Chat](herdr-tui.md#chat)), and restart the Agent.
 3. Tap **Check Again**.
 
-For a manually started Droid on Herdr Core, Tmux, or Rex, tap **Install Droid Hook…** if Chat reports a missing hook, then resume Droid in that terminal ([Droid setup](chat-agents.md#droid)). If Codex still waits after you send a prompt, see the next section.
+For a manually started Droid on macOS or Linux Herdr Core, Tmux, or Rex, tap **Install Droid Hook…** if Chat reports a missing hook, then resume Droid in that terminal ([Droid setup](chat-agents.md#droid)). If Codex still waits after you send a prompt, see the next section.
 
 ## Codex Started Without --no-daemon
 
@@ -48,7 +48,7 @@ On [Herdr Core](herdr-core.md#chat), [Tmux](tmux.md#chat), and [Rex](rex.md#chat
 | **Pi and Oh My Pi** | Require Heeler's extension (`heeler-session.js`) via [Host Helper](host-helper.md) or **Add Heeler's Extension…**, then restart the Agent with extensions enabled (without it, Oh My Pi binds after its first message). See [Pi and Oh My Pi](chat-agents.md#pi-and-oh-my-pi). |
 | **Antigravity CLI** | Creates its conversation on the first message (you can send it from Chat). A conversation already open in another terminal is not locked by a second `agy`, so close the other terminal first. |
 | **OpenCode** | Binds when started from **New Agent** (2.1+) or via Heeler's plugin (**Let Chat Follow OpenCode…**). See [OpenCode](chat-agents.md#opencode). |
-| **Droid** | On macOS and Linux Herdr Core, Tmux, and Rex, a Droid started outside **New Agent** needs **Install Droid Hook…** (Python 3), then restart or resume Droid. See [Droid](chat-agents.md#droid). |
+| **Droid** | On macOS and Linux Herdr Core, Tmux, and Rex, a Droid started outside **New Agent** needs **Install Droid Hook…** (Python 3), then restart or resume Droid. On native Windows, finish signing in or answer any prompt in the terminal. See [Droid](chat-agents.md#droid). |
 | **Devin CLI** | Needs Python 3 with SQLite on macOS or Linux and a local in-process client (`devin --process-model=in-process --resume SESSION`). See [Devin CLI](chat-agents.md#devin-cli). |
 | **Amp** | Needs Heeler's Amp plugin installed from Chat and reloaded in Amp (macOS and Linux only). See [Antigravity CLI and Amp](chat-agents.md#antigravity-cli-and-amp). |
 | **Windows process read failed** | Run `herdr-core` or `rex` and your SSH session at the same elevation (both non-administrator), and avoid PowerShell Constrained Language Mode. |
