@@ -304,7 +304,8 @@ struct TerminalListView: View {
     @ViewBuilder
     private func groupRows(_ group: TerminalWorkspaceCustomGroup, showsHost: Bool) -> some View {
         groupHeader(group, showsHost: showsHost)
-            .modifier(TerminalGroupSliceRow(slice: group.isCollapsed ? .whole : .top))
+            .modifier(TerminalGroupHeaderRow(isCollapsed: group.isCollapsed))
+            .contextMenu { groupMenu(group) }
             .selectionDisabled()
         if !group.isCollapsed {
             ForEach(group.workspaces) { @Sendable workspace in
@@ -315,7 +316,9 @@ struct TerminalListView: View {
             }
             Color.clear
                 .frame(height: TerminalGroupSlice.radius)
-                .modifier(TerminalGroupSliceRow(slice: .bottom))
+                .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden)
+                .listRowBackground(TerminalGroupSlice(bottom: TerminalGroupSlice.radius))
                 .selectionDisabled()
                 .accessibilityHidden(true)
         }
@@ -327,10 +330,11 @@ struct TerminalListView: View {
         ) {
             toggleWorkspaceGroup(group.id)
         }
-        .contextMenu {
-            ConsoleWorkspaceGroupMenu(
-                id: group.id, hostIDs: group.hostIDs, store: workspaceGroups, onOpen: onOpenWorkspaceGroup)
-        }
+    }
+
+    private func groupMenu(_ group: TerminalWorkspaceCustomGroup) -> some View {
+        ConsoleWorkspaceGroupMenu(
+            id: group.id, hostIDs: group.hostIDs, store: workspaceGroups, onOpen: onOpenWorkspaceGroup)
     }
 
     @ViewBuilder
@@ -348,7 +352,7 @@ struct TerminalListView: View {
                 bottom: nested ? 0 : 3,
                 trailing: TerminalCardRow.margin))
         .listRowSeparator(.hidden)
-        .modifier(TerminalGroupRowBackground())
+        .modifier(TerminalSectionHeaderRow())
         .selectionDisabled()
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button {
@@ -547,6 +551,7 @@ struct TerminalListView: View {
     private func groupGrid(_ group: TerminalWorkspaceCustomGroup, showsHost: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             groupHeader(group, showsHost: showsHost)
+                .contextMenu { groupMenu(group) }
             if !group.isCollapsed {
                 terminalCardGrid(group.workspaces, showsHost: false, hostIDs: group.hostIDs)
             }
@@ -995,7 +1000,7 @@ private struct TerminalCardRow: ViewModifier {
                     }
                 }
                 .padding(.horizontal, Self.margin)
-                .background { if isInTerminalGroup { TerminalGroupSlice.middle } })
+                .background { TerminalRowBackdrop(isInGroup: isInTerminalGroup) })
     }
 }
 
@@ -1003,58 +1008,74 @@ extension EnvironmentValues {
     @Entry fileprivate var isInTerminalGroup = false
 }
 
-private enum TerminalGroupSlice {
-    case top, bottom, whole
-
+private struct TerminalGroupSlice: View {
     static let fill = Color(uiColor: .tertiarySystemFill)
     static let radius: CGFloat = 22
-    static let gap: CGFloat = 4
-    private static let margin: CGFloat = 8
+    static let gap: CGFloat = 8
+    static let margin: CGFloat = 8
 
-    static var middle: some View {
-        Rectangle().fill(fill).padding(.horizontal, margin)
-    }
+    var top: CGFloat = 0
+    var bottom: CGFloat = 0
+    @Environment(\.isSidebarColumn) private var isSidebarColumn
+    @Environment(\.themeColors) private var themeColors
 
-    var topGap: CGFloat { self == .bottom ? 0 : Self.gap }
-    var bottomGap: CGFloat { self == .top ? 0 : Self.gap }
-
-    var shape: some View {
-        let top = self == .bottom ? 0 : Self.radius
-        let bottom = self == .top ? 0 : Self.radius
-        return UnevenRoundedRectangle(
+    var body: some View {
+        let shape = UnevenRoundedRectangle(
             topLeadingRadius: top, bottomLeadingRadius: bottom,
             bottomTrailingRadius: bottom, topTrailingRadius: top,
-            style: .continuous
-        )
-        .fill(Self.fill)
-        .padding(.horizontal, Self.margin)
-        .padding(.top, topGap)
-        .padding(.bottom, bottomGap)
+            style: .continuous)
+        shape
+            .fill(isSidebarColumn ? themeColors.raised : Color(uiColor: .systemGroupedBackground))
+            .overlay { shape.fill(Self.fill) }
+            .padding(.horizontal, Self.margin)
     }
 }
 
-private struct TerminalGroupSliceRow: ViewModifier {
-    let slice: TerminalGroupSlice
+private struct TerminalGroupHeaderShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        RoundedRectangle(cornerRadius: TerminalGroupSlice.radius, style: .continuous).path(
+            in: CGRect(
+                x: rect.minX + TerminalGroupSlice.margin, y: rect.minY + TerminalGroupSlice.gap,
+                width: rect.width - TerminalGroupSlice.margin * 2, height: rect.height - TerminalGroupSlice.gap))
+    }
+}
+
+private struct TerminalGroupHeaderRow: ViewModifier {
+    let isCollapsed: Bool
 
     func body(content: Content) -> some View {
         content
-            .listRowInsets(
-                EdgeInsets(
-                    top: slice.topGap, leading: TerminalCardRow.margin,
-                    bottom: slice.bottomGap, trailing: TerminalCardRow.margin))
+            .padding(.horizontal, TerminalCardRow.margin)
+            .background {
+                TerminalGroupSlice(
+                    top: TerminalGroupSlice.radius, bottom: isCollapsed ? TerminalGroupSlice.radius : 0)
+            }
+            .padding(.top, TerminalGroupSlice.gap)
+            .contentShape(.contextMenuPreview, TerminalGroupHeaderShape())
+            .listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)
-            .listRowBackground(slice.shape)
+            .listRowBackground(Color.clear)
     }
 }
 
-private struct TerminalGroupRowBackground: ViewModifier {
+private struct TerminalRowBackdrop: View {
+    let isInGroup: Bool
+    @Environment(\.isSidebarColumn) private var isSidebarColumn
+
+    var body: some View {
+        if isInGroup {
+            TerminalGroupSlice()
+        } else {
+            isSidebarColumn ? Color.clear : Color(uiColor: .systemGroupedBackground)
+        }
+    }
+}
+
+private struct TerminalSectionHeaderRow: ViewModifier {
     @Environment(\.isInTerminalGroup) private var isInTerminalGroup
 
     func body(content: Content) -> some View {
-        content.listRowBackground(
-            Group {
-                if isInTerminalGroup { TerminalGroupSlice.middle } else { Color.clear }
-            })
+        content.listRowBackground(TerminalRowBackdrop(isInGroup: isInTerminalGroup))
     }
 }
 
