@@ -1,12 +1,12 @@
 # Connect Heeler through tailcat
 
-Use this guide to reach a Host (macOS, Linux, or Windows running Herdr TUI, Herdr Core, Tmux, or Rex) through [tailcat](https://github.com/tailscale/tailcat): a tunnel to one machine, with no account and no network to manage. The Host runs `tailcat serve` and prints an address; Heeler connects with that address, so the phone needs no other app or VPN.
+Use this guide to reach a Host through [tailcat](https://github.com/tailscale/tailcat): a tunnel to one machine, with no account and no network to manage. The Host runs `tailcat serve` and prints an address; Heeler connects with that address, so the phone needs no other app or VPN.
 
 You need a Heeler version that offers **tailcat** in **Settings > Overlay Networks > Add Network**.
 
 ## Before you start
 
-- Finish [Prepare the Host](overlay-networks.md#prepare-the-host): SSH, your chosen backend, a sign-in method, and the Host's SSH fingerprint.
+- Finish [Prepare the Host](add-a-host-manually.md#prepare-the-host): SSH, your chosen backend, a sign-in method, and the Host's SSH fingerprint.
 - Install tailcat via [Homebrew](https://brew.sh/) on macOS, or follow [tailcat's install guide](https://github.com/tailscale/tailcat/blob/main/INSTALL.md) on Linux or Windows.
 - Keep the Host awake during setup.
 
@@ -33,7 +33,7 @@ Use your Mac's SSH port if it is not `22`. The command prints the address again 
 # 🐈 Server listening with saved key "default": tc…
 ```
 
-The tunnel exists only while this command runs, so leave it in a terminal that stays open, such as a Herdr pane. Copy the whole address.
+The tunnel exists only while this command runs, so leave it in a persistent terminal window or run it as a background service independent of your backend session. Copy the whole address.
 
 **It worked if** the line says `saved key "default"`. If it says `new address`, step 1 did not save a key.
 
@@ -67,6 +67,11 @@ Tap **Trust and Continue** only if the fingerprint matches, add the Host with th
 
 ## Troubleshooting
 
+Check these fixes for invalid `tc` addresses, unanswered tunnels, port mismatches, or pre-shared key errors.
+
+<details>
+<summary>Show tailcat troubleshooting</summary>
+
 | Problem | What to do |
 | --- | --- |
 | No **tailcat** under **Add Network** | Update Heeler; your version does not have it yet. |
@@ -78,7 +83,14 @@ Tap **Trust and Continue** only if the fingerprint matches, add the Host with th
 | Connected, but SSH login fails | Check the username, Remote Login access, and the key or password. |
 | The tunnel stops after you leave Heeler | Expected, about 20 seconds after you leave. Hosts reconnect it when you return. |
 
+</details>
+
 ## Stop using the tunnel
+
+Disconnect or remove the tunnel in Heeler, stop `tailcat serve`, or rotate the saved key to revoke the address.
+
+<details>
+<summary>Show stop and key-revocation steps</summary>
 
 Turn off the tunnel's switch to disconnect it; its settings stay. To remove it, move or remove its Hosts first, then open the tunnel and choose **…** > **Delete Network**.
 
@@ -88,5 +100,7 @@ On the Mac, press **Control-C** in the terminal running `tailcat serve`. Deletin
 tailcat genkey --delete --key=default
 tailcat genkey --key=default --fixed-region
 ```
+
+</details>
 
 Commands were checked against tailcat v0.7.0 on 2026-11-15.

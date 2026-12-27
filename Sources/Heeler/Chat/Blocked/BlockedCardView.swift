@@ -281,7 +281,7 @@ private struct BlockedDialogCard: View {
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                 }
-                BlockedPathText(subject.question ?? dialog.title)
+                BlockedPathText(card.questionText)
                     .font(.body.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
                 if case .text(_, _, _, let rangeHint?, _) = subject.ompFieldKind {

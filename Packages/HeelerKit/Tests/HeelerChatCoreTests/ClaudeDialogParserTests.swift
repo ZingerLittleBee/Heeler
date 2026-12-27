@@ -247,6 +247,21 @@ struct ClaudeDialogParserTests {
         #expect(held.answersHeld)
     }
 
+    @Test(
+        "A question whose footer Claude Code cuts to fit a narrow screen still reads",
+        arguments: [
+            ("claude-62-ask-single-narrow-52", false),
+            ("claude-63-ask-multiselect-narrow-46", true),
+            ("claude-64-ask-multiselect-phone-67", true),
+        ])
+    func questionWithACutFooter(_ stem: String, _ multiSelect: Bool) throws {
+        let question = try dialog(stem)
+        #expect(question.kind == .claudeQuestion)
+        #expect(question.title == "Which color do you pick?")
+        #expect(question.isMultiSelect == multiSelect)
+        #expect(question.options.map(\.label).prefix(4) == ["Red", "Green", "Blue", "Type something else"])
+    }
+
     @Test("An input box under a screen that is not a held question is still no dialog")
     func boxWithoutQuestionIsNoDialog() throws {
         var rows = try ScreenFixture.text("claude-59-question-over-draft-in-box").components(separatedBy: "\r\n")
@@ -421,6 +436,181 @@ struct ClaudeDialogParserTests {
         rows.replaceSubrange(first..<first + 3, with: drawn)
         let dialog = try #require(ClaudeDialogParser.parse(ScreenFixture.synthetic(rows)).dialog)
         #expect(dialog.title == "Which mockup should the app use? Shots: \(paths[0]) \(paths[1])")
+    }
+
+    @Test("A question card shows the call's own text where the rows the screen wrapped read differently")
+    func questionCardTextFollowsTheCall() throws {
+        var rows = try ScreenFixture.text("claude-44-c13-phone-long-q1").components(separatedBy: "\r\n")
+        let first = try #require(rows.lastIndex { $0.contains("Which storage approach") })
+        let bar = SGR.reset + SGR.dim + "\u{2502}" + SGR.reset + " " + SGR.reset + SGR.bold
+        let question =
+            "The analysis is finished as a local document, /home/user/projects/app/data/mockups-1277/shots/ANALYSIS_20261226d.md, with no issue or PR."
+        var drawn: [String] = []
+        var line = ""
+        for word in question.split(separator: " ") {
+            var rest = Substring(word)
+            while !rest.isEmpty {
+                let room = 57 - line.count - (line.isEmpty ? 0 : 1)
+                if rest.count <= room {
+                    line += (line.isEmpty ? "" : " ") + rest
+                    rest = ""
+                } else if rest.count <= 57 {
+                    drawn.append(bar + line + SGR.reset)
+                    line = String(rest)
+                    rest = ""
+                } else {
+                    let take = max(room - 1, 0)
+                    line += (line.isEmpty ? "" : " ") + rest.prefix(take)
+                    rest = rest.dropFirst(take)
+                    drawn.append(bar + line + SGR.reset)
+                    line = ""
+                }
+            }
+        }
+        drawn.append(bar + line + SGR.reset)
+        rows.replaceSubrange(first..<first + 3, with: drawn)
+        let dialog = try #require(ClaudeDialogParser.parse(ScreenFixture.synthetic(rows)).dialog)
+        let call = ChatPendingRequest(
+            entryID: ChatEntryID("claude:1:tool:0"), callID: "toolu_1", kind: .question, toolName: "AskUserQuestion",
+            summary: question, questions: [ChatQuestion(text: question, options: ["Yes", "No"])])
+        let other = ChatPendingRequest(
+            entryID: ChatEntryID("claude:1:tool:1"), callID: "toolu_2", kind: .question, toolName: "AskUserQuestion",
+            summary: "Another question", questions: [ChatQuestion(text: "Another question", options: ["Yes", "No"])])
+        #expect(BlockedCard(dialog: dialog, request: call).questionText == question)
+        #expect(BlockedCard(dialog: dialog, request: other).questionText == dialog.title)
+        #expect(BlockedCard(dialog: dialog, request: nil).questionText == dialog.title)
+    }
+
+    @Test("A 49-character path on its own row and an exact-width path both keep surrounding spaces")
+    func questionStandaloneAndExactWidthPathsKeepSpaces() throws {
+        let rule = String(repeating: "\u{2500}", count: 57)
+        let bar = "  " + SGR.dim + "\u{2502}" + SGR.reset + " "
+        func parseQuestion(_ body: [String]) throws -> String {
+            let rows =
+                [
+                    rule,
+                    "  " + SGR.bold + "Ask" + SGR.reset + SGR.claudeInactive + " \u{00B7} " + SGR.reset + "Next step",
+                    "",
+                ]
+                + body.map { bar + $0 }
+                + [
+                    "  " + SGR.claudeAccent + "\u{276F} " + SGR.claudeInactive + "1. " + SGR.claudeAccent
+                        + "Keep the file as-is" + SGR.reset,
+                    "    " + SGR.claudeInactive + "2. " + SGR.reset + "Open a follow-up PR",
+                    "",
+                    "  " + SGR.claudeInactive + "\u{2191}/\u{2193} to navigate \u{00B7} enter to select \u{00B7} esc to cancel"
+                        + SGR.reset,
+                ]
+            return try #require(ClaudeDialogParser.parse(ScreenFixture.synthetic(rows)).dialog?.title)
+        }
+
+        #expect(
+            try parseQuestion([
+                "Should we delete the old archived report folder at",
+                "/private/tmp/hvap/proj/reports/longterm-analys.md",
+                "now or keep it?",
+            ])
+                == "Should we delete the old archived report folder at /private/tmp/hvap/proj/reports/longterm-analys.md now or keep it?")
+        #expect(
+            try parseQuestion([
+                "Should we delete the old archived report folder at",
+                "/private/tmp/hvap/proj/reports/longterm-analysis.md",
+                "before the next release?",
+            ])
+                == "Should we delete the old archived report folder at /private/tmp/hvap/proj/reports/longterm-analysis.md before the next release?")
+        #expect(
+            try parseQuestion([
+                "Move /private/tmp/hvap/proj/reports/longterm-ana.md",
+                "before the next release?",
+            ]) == "Move /private/tmp/hvap/proj/reports/longterm-ana.md before the next release?")
+    }
+
+    @Test("Bash approval commands keep spaces after standalone paths and indented soft wraps")
+    func bashCommandPathsKeepSpaces() throws {
+        let rule = String(repeating: "\u{2500}", count: 57)
+        let dashed = SGR.fg(80, 80, 80) + String(repeating: "\u{254C}", count: 57) + SGR.reset
+        let bar = " " + SGR.dim + "\u{2502}" + SGR.reset + " "
+        func parseCommand(_ body: [String]) throws -> String {
+            let rows =
+                [
+                    rule,
+                    " " + SGR.bold + SGR.claudeAccent + "Bash command" + SGR.reset,
+                    dashed,
+                ]
+                + body
+                + [
+                    dashed,
+                    " Do you want to proceed?",
+                    " " + SGR.claudeAccent + "\u{276F} " + SGR.claudeInactive + "1. " + SGR.claudeAccent + "Yes"
+                        + SGR.reset,
+                    "   " + SGR.claudeInactive + "2. " + SGR.reset + "No",
+                    "",
+                    " " + SGR.claudeInactive + "Esc to cancel \u{00B7} Tab to amend" + SGR.reset,
+                ]
+            return try #require(ClaudeDialogParser.parse(ScreenFixture.synthetic(rows)).dialog?.subject.command)
+        }
+
+        #expect(
+            try parseCommand([
+                " rmdir",
+                "  /private/tmp/hvap/proj/reports/longterm-analysis.md",
+                "  old new",
+            ]) == "rmdir /private/tmp/hvap/proj/reports/longterm-analysis.md old new")
+        #expect(
+            try parseCommand([
+                bar + "touch /private/tmp/hvap/proj/reports/longterm-anal.md",
+                bar + " /private/tmp/hvap/proj/reports/longterm-a.md",
+            ]) == "touch /private/tmp/hvap/proj/reports/longterm-anal.md /private/tmp/hvap/proj/reports/longterm-a.md")
+    }
+
+    @Test("A long path wrapped after prose in a quoted question stays intact without a pending call")
+    func questionPathWrappedAfterProseWithoutCall() throws {
+        let rule = String(repeating: "\u{2500}", count: 57)
+        let bar = "  " + SGR.dim + "\u{2502}" + SGR.reset + " "
+        let rows = [
+            rule,
+            "  " + SGR.bold + "Ask" + SGR.reset + SGR.claudeInactive + " \u{00B7} " + SGR.reset + "Next step",
+            "",
+            bar + "Should we check /private/tmp/hab/proj/heeler-blocke",
+            bar + "d-longterm/reports/rnotes/ANALYSIS_20261226d.md,",
+            bar + "with no issue or PR yet?",
+            "  " + SGR.claudeAccent + "\u{276F} " + SGR.claudeInactive + "1. " + SGR.claudeAccent + "Keep the file as-is" + SGR.reset,
+            "       " + SGR.claudeInactive + "Leave the document untouched." + SGR.reset,
+            "    " + SGR.claudeInactive + "2. " + SGR.reset + "Open a follow-up PR",
+            "       " + SGR.claudeInactive + "Start implementing." + SGR.reset,
+            "    " + SGR.claudeInactive + "3. Type something else" + SGR.reset,
+            "",
+            "  " + SGR.claudeInactive + "\u{2191}/\u{2193} to navigate \u{00B7} enter to select \u{00B7} esc to cancel" + SGR.reset,
+        ]
+        let dialog = try #require(ClaudeDialogParser.parse(ScreenFixture.synthetic(rows)).dialog)
+        let expected =
+            "Should we check /private/tmp/hab/proj/heeler-blocked-longterm/reports/rnotes/ANALYSIS_20261226d.md, with no issue or PR yet?"
+        #expect(dialog.title == expected)
+        #expect(BlockedCard(dialog: dialog, request: nil).questionText == expected)
+    }
+
+    @Test("A wrapped path ending with a comma at the box edge keeps the space before the next word")
+    func questionPathCommaAtBoxEdgeKeepsSpace() throws {
+        let rule = String(repeating: "\u{2500}", count: 57)
+        let bar = "  " + SGR.dim + "\u{2502}" + SGR.reset + " "
+        let rows = [
+            rule,
+            "  " + SGR.bold + "Ask" + SGR.reset + SGR.claudeInactive + " \u{00B7} " + SGR.reset + "Next step",
+            "",
+            bar + "Should we check /private/tmp/hab/proj/heeler-blocke",
+            bar + "d-longterm/reports/rnotes/ANALYSIS_20261226d_ab.md,",
+            bar + "with no issue or PR yet?",
+            "  " + SGR.claudeAccent + "\u{276F} " + SGR.claudeInactive + "1. " + SGR.claudeAccent + "Keep the file as-is" + SGR.reset,
+            "    " + SGR.claudeInactive + "2. " + SGR.reset + "Open a follow-up PR",
+            "    " + SGR.claudeInactive + "3. Type something else" + SGR.reset,
+            "",
+            "  " + SGR.claudeInactive + "\u{2191}/\u{2193} to navigate \u{00B7} enter to select \u{00B7} esc to cancel" + SGR.reset,
+        ]
+        let dialog = try #require(ClaudeDialogParser.parse(ScreenFixture.synthetic(rows)).dialog)
+        let expected =
+            "Should we check /private/tmp/hab/proj/heeler-blocked-longterm/reports/rnotes/ANALYSIS_20261226d_ab.md, with no issue or PR yet?"
+        #expect(dialog.title == expected)
+        #expect(BlockedCard(dialog: dialog, request: nil).questionText == expected)
     }
 
     @Test("A review listing checked labels that hold a comma or a quote in quotes")
