@@ -257,6 +257,8 @@ package struct ClaudeTranscriptLocator: Sendable {
     package static let headProbeLimit = 64 << 10
     package static let candidateLimit = 8
     package static let predictedPathLimit = 32
+    private static let runningSessionLimit = 50
+    private static let runningSessionLength = 16 << 10
 
     package func predictedPaths(
         sessionID: String, directories: [String], configRoot: String? = nil
@@ -288,11 +290,36 @@ package struct ClaudeTranscriptLocator: Sendable {
     private func sessionStarted(config: String, sessionID: String) async throws -> Bool {
         let path = RemoteFilePath.join(config, "session-env", sessionID)
         do {
-            guard let status = try await files.status(path) else { return false }
-            return status.kind == nil || status.kind == .directory
+            if let status = try await files.status(path) {
+                return status.kind == nil || status.kind == .directory
+            }
+            guard WindowsStagePath.windowsPath(fromSFTP: config) != nil else { return false }
+            return try await isRunning(config: config, sessionID: sessionID)
         } catch TransportError.hostFileUnreadable {
             return false
         }
+    }
+
+    private struct RunningSession: Decodable {
+        let sessionId: String
+    }
+
+    private func isRunning(config: String, sessionID: String) async throws -> Bool {
+        guard let session = ConversationReference.canonicalUUID(sessionID) else { return false }
+        let sessions = RemoteFilePath.join(config, "sessions")
+        let listing = try await files.list(
+            RemoteFileListingRequest(
+                directory: sessions, kinds: [.regular], nameSuffixes: [".json"],
+                maximumEntries: Self.runningSessionLimit, sortOrder: .newestModifiedFirst))
+        for entry in listing?.entries ?? [] {
+            let slice = try await files.read(
+                RemoteFileRange(
+                    path: RemoteFilePath.join(sessions, entry.name), offset: 0,
+                    maxBytes: Self.runningSessionLength))
+            guard let running = try? JSONDecoder().decode(RunningSession.self, from: slice.data) else { continue }
+            if ConversationReference.canonicalUUID(running.sessionId) == session { return true }
+        }
+        return false
     }
 
     package struct Plan: Equatable, Sendable {
