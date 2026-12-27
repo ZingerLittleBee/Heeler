@@ -166,7 +166,8 @@ package struct ConsoleWorkspaceBrowser: Equatable {
         var workspaces: [SearchMatch] = []
         var rows: [SearchMatch] = []
         for entry in entries {
-            if entry.title.range(of: needle, options: .caseInsensitive) != nil {
+            let names = [entry.title] + entry.places.filter { $0.kind != .worktree }.map(\.label)
+            if names.contains(where: { $0.range(of: needle, options: .caseInsensitive) != nil }) {
                 workspaces.append(.workspace(entry))
             }
             for place in entry.places {
@@ -383,7 +384,7 @@ package struct ConsoleWorkspaceBrowser: Equatable {
             }
             let rank = pinKeys.compactMap { pinnedWorkspaceRanks[$0] }.min()
             let repositoryName = checkout.flatMap { $0.repoName.isEmpty ? nil : $0.repoName }
-            let title = places.count > 1 ? repositoryName ?? places[0].label : places[0].label
+            let title = repositoryName ?? places[0].label
             return (
                 ConsoleWorkspaceEntry(
                     id: .init(hostID: host.id, workspaceID: repositoryKey ?? id),
