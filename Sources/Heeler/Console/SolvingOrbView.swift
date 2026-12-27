@@ -32,16 +32,6 @@ struct SolvingOrbRenderer: Sendable {
         let dotActive: Double
     }
 
-    static let large = Preset(
-        speed: 1.82, latRings: 9, lonDensity: 24,
-        dotBase: 0.63, dotDepth: 1.785, dotActive: 0.315)
-    /// Deviates from the library's 20px tuning (4 rings, ~30 fat dots):
-    /// at badge size that read as loose scatter, not a sphere. Small orbs
-    /// keep the dense lattice and only take the faster clock; the painter's
-    /// minimum dot radius keeps the finer dots legible on Retina.
-    static let small = Preset(
-        speed: 1.95, latRings: 9, lonDensity: 24,
-        dotBase: 0.63, dotDepth: 1.785, dotActive: 0.315)
     /// At 10–16 pt badge sizes, 6 latitude rings (~68 dots) remain a continuous
     /// sphere on 3x Retina while halving per-frame projection, z-sort, and path
     /// drawing compared with the 154-dot lattice.
@@ -107,8 +97,6 @@ struct SolvingOrbRenderer: Sendable {
     }
 
     static let badgeLattice = Lattice(latRings: badge.latRings, lonDensity: badge.lonDensity)
-    static let smallLattice = Lattice(latRings: small.latRings, lonDensity: small.lonDensity)
-    static let largeLattice = Lattice(latRings: large.latRings, lonDensity: large.lonDensity)
 
     let size: Double
     let preset: Preset
@@ -116,16 +104,8 @@ struct SolvingOrbRenderer: Sendable {
 
     init(size: Double) {
         self.size = size
-        if size <= 16 {
-            self.preset = Self.badge
-            self.lattice = Self.badgeLattice
-        } else if size <= 40 {
-            self.preset = Self.small
-            self.lattice = Self.smallLattice
-        } else {
-            self.preset = Self.large
-            self.lattice = Self.largeLattice
-        }
+        self.preset = Self.badge
+        self.lattice = Self.badgeLattice
     }
 
     /// Deterministic hash in [0, 1).
@@ -231,40 +211,24 @@ struct SolvingOrbRenderer: Sendable {
 struct SolvingOrbView: View {
     var size: CGFloat = 16
 
-    static let frameInterval: TimeInterval = 1.0 / 30
-
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.isSidebarListShown) private var isSidebarListShown
     @Environment(\.displayScale) private var displayScale
-    @State private var isOnScreen = false
 
     var body: some View {
         let renderer = SolvingOrbRenderer(size: Double(size))
         Group {
             if reduceMotion {
                 frame(renderer, at: 0.6)
-            } else if size <= 16 {
+            } else {
                 Color.clear.overlay {
                     SolvingOrbLayerView(
                         key: SolvingOrbFrames.Key(
                             size: size, isDark: colorScheme == .dark, scale: displayScale),
                         isAnimating: !reduceMotion && scenePhase == .active && isSidebarListShown)
                 }
-            } else {
-                // Holds its last frame while off screen or not in the
-                // foreground, so a hidden orb costs nothing.
-                TimelineView(.animation(
-                    minimumInterval: Self.frameInterval,
-                    paused: !isOnScreen || scenePhase != .active || !isSidebarListShown
-                )) { timeline in
-                    frame(
-                        renderer,
-                        at: timeline.date.timeIntervalSinceReferenceDate * renderer.preset.speed)
-                }
-                .onAppear { isOnScreen = true }
-                .onDisappear { isOnScreen = false }
             }
         }
         .frame(width: size, height: size)
@@ -522,8 +486,6 @@ private struct SolvingOrbLayerView: UIViewRepresentable {
 
 #Preview {
     HStack(spacing: 32) {
-        SolvingOrbView(size: 64)
-        SolvingOrbView(size: 20)
         SolvingOrbView(size: 16)
     }
     .padding()

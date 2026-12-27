@@ -17,17 +17,15 @@ struct DialogRowScannerTests {
         let pointed =
             " " + SGR.claudeAccent + "❯ " + SGR.claudeInactive + "1. " + SGR.claudeAccent + "Yes" + SGR.reset
         let claude = try #require(
-            DialogRowScanner.numberedOption(in: try row(pointed), pointer: DialogRowScanner.claudePointer))
+            DialogRowScanner.numberedOption(in: try row(pointed), pointer: "❯"))
         #expect(claude.number == 1)
         #expect(claude.pointerColumn == 1)
-        #expect(claude.numberColumn == 3)
         #expect(claude.labelColumn == 6)
         #expect(claude.numberStyle.foreground == .rgb(153, 153, 153))
 
         let unpointed = try #require(
-            DialogRowScanner.numberedOption(in: try row("   2. No"), pointer: DialogRowScanner.claudePointer))
+            DialogRowScanner.numberedOption(in: try row("   2. No"), pointer: "❯"))
         #expect(!unpointed.isPointed)
-        #expect(unpointed.numberColumn == 3)
         #expect(unpointed.labelColumn == 6)
 
         let codex = try #require(
@@ -44,7 +42,7 @@ struct DialogRowScannerTests {
             "Text before ❯ 1. Yes", "› 1. The other program's pointer",
         ])
     func notNumbered(text: String) throws {
-        #expect(DialogRowScanner.numberedOption(in: try row(text), pointer: DialogRowScanner.claudePointer) == nil)
+        #expect(DialogRowScanner.numberedOption(in: try row(text), pointer: "❯") == nil)
     }
 
     @Test("Runs from a column cut a run that starts earlier")
@@ -105,6 +103,51 @@ struct DialogRowScannerTests {
         #expect(try join("  권한이 필요합", "니다", .codex) == "권한이 필요합 니다")
         #expect(try join("   ", "tail", .codex) == "tail")
         #expect(try join("  head", "  ", .claude) == "head")
+
+        let prosePathRow = try row("    Should we check /private/tmp/hab/proj/heeler-blocke")
+        let joinedProsePath = DialogRowScanner.join(
+            prosePathRow.trimmedText, "d-longterm/reports/rnotes/ANALYSIS_20261226d.md,", wrap: .claude,
+            previousRow: prosePathRow, columns: 57, boxColumn: 4, boxRightColumn: 55)
+        #expect(
+            joinedProsePath
+                == "Should we check /private/tmp/hab/proj/heeler-blocked-longterm/reports/rnotes/ANALYSIS_20261226d.md,")
+
+        let shortTailRow = try row("    d-longterm/reports/rnotes/ANALYSIS_20261226d.md")
+        #expect(
+            DialogRowScanner.join(
+                "Should we check /private/tmp/hab/proj/heeler-blocked-longterm/reports/rnotes/ANALYSIS_20261226d.md",
+                "before opening a PR?", wrap: .claude, previousRow: shortTailRow, columns: 57, boxColumn: 4,
+                boxRightColumn: 55)
+                == "Should we check /private/tmp/hab/proj/heeler-blocked-longterm/reports/rnotes/ANALYSIS_20261226d.md before opening a PR?")
+
+        let commaEdgeRow = try row("    d-longterm/reports/rnotes/ANALYSIS_20261226d_ab.md,")
+        #expect(
+            DialogRowScanner.join(
+                "Should we check /private/tmp/hab/proj/heeler-blocked-longterm/reports/rnotes/ANALYSIS_20261226d_ab.md,",
+                "with no issue or PR yet?", wrap: .claude, previousRow: commaEdgeRow, columns: 57, boxColumn: 4,
+                boxRightColumn: 55)
+                == "Should we check /private/tmp/hab/proj/heeler-blocked-longterm/reports/rnotes/ANALYSIS_20261226d_ab.md, with no issue or PR yet?")
+
+        let exactEdgePathRow = try row("    /private/tmp/hvap/proj/reports/longterm-analysis.md")
+        #expect(
+            DialogRowScanner.join(
+                exactEdgePathRow.trimmedText, "before the next release?", wrap: .claude, previousRow: exactEdgePathRow,
+                columns: 57, boxColumn: 4, boxRightColumn: 55)
+                == "/private/tmp/hvap/proj/reports/longterm-analysis.md before the next release?")
+
+        let splitExtensionRow = try row("    /private/tmp/hvap/proj/reports/longterm-analysis.js")
+        #expect(
+            DialogRowScanner.join(
+                splitExtensionRow.trimmedText, "on before the next release?", wrap: .claude,
+                previousRow: splitExtensionRow, columns: 57, boxColumn: 4, boxRightColumn: 55)
+                == "/private/tmp/hvap/proj/reports/longterm-analysis.json before the next release?")
+
+        let splitCompoundExtRow = try row("    /private/tmp/hvap/proj/reports/longterm-archive.tar")
+        #expect(
+            DialogRowScanner.join(
+                splitCompoundExtRow.trimmedText, ".gz before the next release?", wrap: .claude,
+                previousRow: splitCompoundExtRow, columns: 57, boxColumn: 4, boxRightColumn: 55)
+                == "/private/tmp/hvap/proj/reports/longterm-archive.tar.gz before the next release?")
     }
 
     @Test("Whether the next row's first word would have fit after a row")

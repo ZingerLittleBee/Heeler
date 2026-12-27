@@ -4,7 +4,6 @@ import Foundation
 /// (ADR 0045's input measurements), bundled into the test target as a
 /// resource. Byte strings are hex.
 package struct TmuxInputVectorFile: Decodable, Sendable {
-    package let description: String
     package let keys: [Key]
     package let runs: [Run]
     package let texts: [Text]
@@ -52,8 +51,6 @@ package struct TmuxInputVectorFile: Decodable, Sendable {
         package let extendedKeys: String
         package let name: String
         package let exact: Bool
-        package let received: String?
-        package let source: String
     }
 
     package struct Paste: Decodable, Sendable {
@@ -69,7 +66,6 @@ package struct TmuxInputVectorFile: Decodable, Sendable {
         package let version: String
         package let argument: String
         package let received: String
-        package let source: String
     }
 
     private final class BundleToken {}

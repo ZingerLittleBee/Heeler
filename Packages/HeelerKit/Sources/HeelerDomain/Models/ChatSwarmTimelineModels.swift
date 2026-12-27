@@ -128,28 +128,20 @@ package struct ChatSwarmListState<ItemID: Hashable & Sendable, Payload: Sendable
     package let ids: [ItemID]
     package let index: [ItemID: Int]
     package let newest: Int?
-    package var generation: Int
-    package var version: Int
-    package var folds: [ItemID: Fold]
+    package var generation: Int = 0
+    package var version: Int = 0
+    package var folds: [ItemID: Fold] = [:]
     package var disclosure: Disclosure?
 
     package init(
         items: [ChatSwarmListItem<ItemID, Payload>],
-        newest: Int? = nil,
-        generation: Int = 0,
-        version: Int = 0,
-        folds: [ItemID: Fold] = [:],
-        disclosure: Disclosure? = nil
+        newest: Int? = nil
     ) {
         self.items = items
         let ids = items.map(\.id)
         self.ids = ids
         self.index = Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
         self.newest = newest
-        self.generation = generation
-        self.version = version
-        self.folds = folds
-        self.disclosure = disclosure
     }
 
     package func item(_ id: ItemID) -> ChatSwarmListItem<ItemID, Payload>? {

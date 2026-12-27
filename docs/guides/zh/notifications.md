@@ -1,116 +1,117 @@
-<!-- Translated from docs/guides/notifications.md at 8c846315 -->
+<!-- Translated from docs/guides/notifications.md at 7d8fe70b9 -->
 # 接收 Agent 通知与 Live Activity
 
-当 Claude Code、Codex 或其他编程 Agent 等待你回答或完成一轮对话时，即使 Heeler 已关闭，iPhone 或 iPad 也能收到推送；在 iPhone 锁屏上，还可以通过 Live Activity（实时活动）随时查看某台 Host 上的 Agent。
-
-这些通知由你的 Host 发送，而不是靠 Heeler 在后台运行：Herdr TUI 上由 Heeler 插件发送，Herdr Core、Tmux 和 Rex 上由 Host Helper 发送。每条通知都在 Host 上加密，只有你的设备能读取。
-
-## 哪些状态会发送通知
-
-| 状态 | 何时发送 |
-| --- | --- |
-| **Blocked** | Agent 正在等待你的回答，例如权限确认。 |
-| **Done** | Agent 完成了一轮你还没看过的对话。在 Herdr Core、Tmux 和 Rex 上，在 Heeler 中打开该 Agent 即算看过，且只对这台设备有效。 |
-| **Error** | 在 Herdr Core、Tmux 和 Rex 上，Agent 报告了错误。它与 **Blocked** 使用相同的设置。 |
-
-通知会显示 Workspace 和 Agent，例如 **Heeler · Claude**，下方是 **Blocked — waiting for input**、**Done** 或 **Error**。轻点通知即可打开对应的 Agent。
-
-- **只在状态变化时发送。** 状态需要保持约五秒，Host 才会发送通知，因此来回闪动的状态不会发送，同一状态也不会连续发送两次。开启通知时已处于 Blocked 的 Agent，要等到下一次进入 Blocked 时才会通知。
-- **Heeler 打开时，** iOS 不会为它显示通知，而是由 Heeler 在屏幕顶部显示自己的横幅；你正在查看的 Agent 不会显示横幅。想保留横幅但不要提示音，在 **Settings > Notifications** 中关闭 **In-App Banner Sound**。
-- **Done 可以关闭。** 在 **Settings > Notifications** 的 **Notify Me When** 下关闭 **Done**，所有 Host 就只发送 Blocked 和 Error。Blocked 和 Error 不能单独关闭，如需关闭，请关掉整台 Host。
-- **Herdr TUI 可以显示更多细节。** 有 Herdr TUI Host 时，**Settings > Notifications** 中还会出现 **Detailed Alerts**：打开后，装有最新 Heeler 插件的 Herdr TUI Host 发来的通知还会写明标签页和启动目录，例如 **Done · Claude in ~/project**。
-
-## Live Activity
-
-在 iPhone 上，只要某台 Host 有 Agent 处于 **Working**、**Blocked** 或 **Done**，Live Activity 就会把这台 Host 的 Agent 显示在锁屏和灵动岛上。Idle 和 Unknown 的 Agent 不会显示。
-
-- 锁屏最多显示两个 Agent，Blocked 优先，其余的只显示数量。灵动岛显示每种状态各有多少个 Agent。处于 Blocked 或 Error 的 Agent 会显示 **Needs you**。轻点某个 Agent 即可打开它。
-- Live Activity 在 Heeler 打开时启动。之后即使关闭 Heeler，Host 也会持续更新它；当没有 Agent 处于 Working、Blocked 或 Done 时，Host 会结束它。
-- 超过 15 分钟没有更新时，它会显示 **May be out of date**。
-- iOS 会在八小时后结束 Live Activity；下次打开 Heeler 时会启动新的。如果你把它划掉，等到这台 Host 的 Agent 发生变化后，Heeler 才会启动新的。
-
-## 通知从哪里来
-
-| Host 运行的是 | 由谁发送 | 状态 | Live Activity |
-| --- | --- | --- | --- |
-| macOS 或 Linux 上的 Herdr TUI | [Heeler 插件](herdr-tui.md#heeler-插件)，Agent 状态变化时由 Herdr 运行 | Blocked、Done | 支持 |
-| macOS 或 Linux 上的 Herdr 桌面端（Herdr Core） | [Host Helper](herdr-core.md#host-helper) | Blocked、Error、Done | 支持 |
-| macOS 或 Linux 上的 Tmux | [Host Helper](tmux.md#host-helper) | Blocked、Error、Done | 支持 |
-| macOS 或 Linux 上的 Rex | [Host Helper](rex.md#host-helper) 0.5.14 或更新版本 | Blocked、Error、Done | 支持 |
-| 原生 Windows | 暂不支持 | 无 | 不支持 |
-
-- **Agent 需要上报状态。** 在 Herdr Core、Tmux 和 Rex 上，显示 **Unknown** 的 Agent 没有上报任何状态，因此不会发送通知。轻点 **Unknown** 可查看该程序需要什么配置。
-- **Tmux：** Claude Code 通过 [Heeler 的 hooks](tmux.md#claude-code-hooks) 上报状态，从 **New Agent** 启动的 Agent 会自动带上。Host Helper 会读取 Codex、Grok Build、OpenCode、Oh My Pi 和 Antigravity CLI 的状态，并为 Pi 和 Oh My Pi 安装 Heeler 的扩展。
-- **未安装 Host Helper 的 Rex：** 已开启的 Rex Host 在 Heeler 打开时仍会以横幅显示 Blocked 和 Error，开启了 Done 时也包括 Done。它在 **Hosts** 中显示 **Only while Heeler is open**。参见[前台提醒](rex.md#前台提醒)。
-- **原生 Windows：** Windows 上的 Herdr TUI 不支持通知注册，Windows 上的 Herdr Core 和 Rex 没有 Host Helper，因此 Windows Host 收不到通知、应用内横幅和 Live Activity。
-
-## 通知如何保护隐私
-
-- 你添加的每台 Host 都默认开启，除非你关掉它。对每台开启的 Host，Heeler 会在你的设备上为它生成一个 Notification Key，保存在钥匙串（Keychain）中，并通过 SSH 把它连同设备的 Apple 推送令牌一起复制到 Host 上。
-- Host 用这个密钥加密每条通知，然后发送给 Heeler 的推送中继，由中继转发给 Apple 推送服务（APNs）。中继从不接收这个密钥，因此无法读取其中的项目、任务、Agent 和 Host 名称。设备会先解密通知，再显示出来。
-- 中继没有账号、数据库或消息历史。它能看到设备的推送令牌、加密后的通知、Host 的 IP 地址，以及 Host 发送的时间和频率。对于 Live Activity，中继和 Apple 还能看到处于 Working、Blocked 和 Done 的 Agent 数量以及更新时间，这是 iOS 显示它所必需的。
-- 设备无法解密的通知会显示 **Agent update**，而不显示其内容。
-- 关闭某台 Host，或关闭 **Agent Notifications** 后，Heeler 一连上这台 Host 就会删除其中本设备的推送令牌和密钥。
-
-在 Heeler 中，**Settings > Notifications > How notifications stay private** 列出了中继能看到和看不到的内容。详情请参阅[隐私政策](../../../PRIVACY.md#agent-notifications-and-the-push-relay)。
+当 Agent 进入 **Blocked**、**Error** 或 **Done** 时，即使 Heeler 已关闭，iPhone 或 iPad 也能收到端到端加密推送，并在锁屏的 Live Activity 上追踪活跃 Agent。由 macOS 或 Linux Host 发送（原生 Windows 暂不支持）。
 
 ## 开启通知
 
 ### 1. 配置 Host
 
-- **Herdr TUI：** 在 Mac 或 Linux 机器上安装 Heeler 插件。它需要 Herdr 0.7.5 或更新版本，以及 Node.js 20 或更新版本。如果你用 Herdr 显示的配对码[配对了这台 Host](pairing.md)，插件已经装好了。
+- **Herdr TUI：** 在 Mac 或 Linux 机器上安装 Heeler 插件（需要 Herdr TUI 0.7.5+ 与 Node.js 20+）。如果你已[通过 Herdr TUI 插件扫码配对](pairing.md#通过-herdr-tui-插件扫码配对)，插件已自动装好。
 
   ```sh
   herdr plugin install ZingerLittleBee/Heeler --ref plugin --yes
   ```
 
-- **Herdr Core、Tmux 或 Rex：** 在 Heeler 中从该 Server 的页面安装 Host Helper，步骤见[连接 Herdr Core](herdr-core.md#host-helper)、[连接 Tmux](tmux.md#host-helper) 或[连接 Rex](rex.md#host-helper)。它需要 Node.js 20 或更新版本，Linux 上还需要 `systemd`。
-- **在 Tmux 中自行启动的 Claude Code：** 还需添加 [Claude Code hooks](tmux.md#claude-code-hooks)，这些 Agent 才会上报状态。
+- **Herdr Core、Tmux 或 Rex：** 在 Heeler 中从 Host 页面（**Plugin & Helper**）或对应 Server 页面安装 [Host Helper](host-helper.md#安装-helper)（需要 Node.js 20+，Linux 还需 `systemd`）。
+- **Tmux 中自行启动的 Claude Code：** 另需添加 [Claude Code hooks](tmux.md#claude-code-hooks)，使这些 Agent 上报状态。
 
 ### 2. 在这台设备上开启通知
 
 1. 在 Heeler 中前往 **Settings > Notifications**，打开 **Agent Notifications**。
-2. 阅读推送中继能看到的内容，轻点 **Continue**，并在 iOS 询问时允许通知。
-3. 在 **Notify Me When** 下选择 **Done** 是否也通知。**Blocked or Error** 始终通知。需要锁定屏幕上的实时活动时，打开 **Live Activity**。
+2. 阅读推送中继可见信息说明，轻点 **Continue**，并在系统弹窗中允许通知。
+3. 在 **Notify Me When** 下决定是否同时接收 **Done** 通知（**Blocked or Error** 始终开启）；如需锁屏实时卡片，打开 **Live Activity**。
 
-**成功的标志是**开关保持开启、下方没有提示信息，并且 **Hosts** 显示已开启的 Host 数，例如 **3 of 4**。
-
-这些设置对所有 Host 生效。每台 iPhone 或 iPad 各自保存自己的设置。
+这些设置对所有 Host 生效，并在每台设备上独立保存。确认开关保持开启且 **Hosts** 显示已开启数量（如 **3 of 4**）。
 
 ### 3. 检查 Host
 
-你添加的每台 Host 都默认开启。Heeler 会在每台 Host 下次连接时通过 SSH 写入设置，所以请打开 Heeler，等 Host 连接上。
+新添加的 Host 默认开启通知；Heeler 会在下次连接时通过 SSH 写入配置。
 
-1. 在 **Settings > Notifications** 中轻点 **Hosts**。每台机器只有一个开关，不管它运行几个 Server。
-2. 关闭不想接收通知的 Host。
-3. 如果 **Needs Setup** 下列出了某台 Host，轻点它并按提示处理，例如安装 Host Helper。
+1. 打开 Heeler 让各 Host 完成连接，然后进入 **Settings > Notifications > Hosts**。每台机器共用一个开关，无论运行多少个 Server。
+2. 关闭不想接收提醒的 Host。
+3. 如果某台 Host 出现在 **Needs Setup** 下，轻点它并按提示完成配置（例如安装 Host Helper）。
 
-**成功的标志是** Host 名称下方列出发送通知的 Server（例如 **Herdr TUI and Rex**），且没有橙色标记。
+**成功的标志是**每台已开启 Host 下方列出发送通知的 Server（例如 **Herdr TUI and Rex**），且没有橙色标记。
 
-## 故障排查
+## 哪些状态会通知
 
-**Settings > Notifications > Hosts** 显示的是每台 Host 上次连接时为这台设备保存的设置。每次回到 Heeler 时，它都会重新检查 iOS 通知权限，并在每台 Host 连接时重新读取，因此请先打开 Heeler、等 Host 连接后再检查。
+| 状态 | 触发时机 |
+| --- | --- |
+| **Blocked** | Agent 正在等待你作答，例如权限确认。 |
+| **Done** | Agent 完成了一轮你尚未查看的对话（在 Herdr Core、Tmux 和 Rex 上，在 Heeler 中打开该 Agent 即视为已读，仅对本设备有效）。 |
+| **Error** | 在 Herdr Core、Tmux 和 Rex 上，Agent 报告了错误（沿用 **Blocked** 设置）。 |
+
+通知会列出 Workspace、Agent 与状态（例如 **Heeler · Claude** / **Blocked — waiting for input**），轻点即可直达该 Agent。
+
+- **仅在状态变化时发送：** 状态需持续约 5 秒才会发出，同一状态不会连续重复推送。开启通知前已处于 Blocked 的 Agent，会在下一次进入 Blocked 时提醒。
+- **Heeler 打开时：** Heeler 会在顶部显示应用内横幅而非系统通知（当前正在查看的 Agent 除外）；如需静音，在 **Settings > Notifications** 关闭 **In-App Banner Sound**。
+- **Done 可选：** 在 **Notify Me When** 下关闭 **Done** 可只接收 **Blocked** 与 **Error**；如需完全关闭某台机器的通知，请关闭该 Host。
+- **Detailed Alerts（Herdr TUI）：** 在 **Settings > Notifications** 打开 **Detailed Alerts** 后，装有最新插件的 Herdr TUI Host 会在通知中附带标签页和启动目录（如 **Done · Claude in ~/project**）。
+
+## Live Activity
+
+在 iPhone 上，只要某台 Host 存在 **Working**、**Blocked** 或 **Done** 状态的 Agent，Live Activity 就会把它们显示在锁屏和灵动岛上（Idle 与 Unknown 不显示）。
+
+- 锁屏最多展示两个 Agent（Blocked 优先）并统计其余数量，灵动岛展示各状态计数；轻点即可打开对应 Agent。
+- Live Activity 在 Heeler 打开时启动，随后即使关闭应用也会由 Host 持续更新，并在不再有 Working、Blocked 或 Done 状态时自动结束。
+- 超过 15 分钟未更新时会显示 **May be out of date**。
+- iOS 会在 8 小时后结束 Live Activity，下次打开 Heeler 时自动重建；若手动划掉，待该 Host 的 Agent 状态变化后会重新启动。
+
+<details>
+<summary>各后端差异与原生 Windows 说明</summary>
+
+| Host 运行环境 | 通知发送组件 | 支持的状态 | Live Activity |
+| --- | --- | --- | --- |
+| macOS 或 Linux 上的 Herdr TUI | [Heeler 插件](herdr-tui.md#heeler-插件) | Blocked、Done | 支持 |
+| macOS 或 Linux 上的 Herdr Core | [Host Helper](host-helper.md) | Blocked、Error、Done | 支持 |
+| macOS 或 Linux 上的 Tmux | [Host Helper](host-helper.md) | Blocked、Error、Done | 支持 |
+| macOS 或 Linux 上的 Rex | [Host Helper](host-helper.md) 0.5.14+（未装也有应用内横幅） | Blocked、Error、Done | 支持 |
+| 原生 Windows | 暂不支持 | 无 | 不支持 |
+
+- **Agent 需上报状态：** 在 Herdr Core、Tmux 和 Rex 上，显示 **Unknown** 的 Agent 不会发送通知；轻点 **Unknown** 可查看所需配置。
+- **Tmux：** Claude Code 通过 [Claude Code hooks](tmux.md#claude-code-hooks) 上报状态（从 **New Agent** 启动时自动附带）；Host Helper 负责读取 Codex、Grok Build、OpenCode、Oh My Pi 与 Antigravity CLI 状态，并为 Pi 和 Oh My Pi 安装扩展。
+- **未装 Host Helper 的 Rex：** 已开启的 macOS 或 Linux [Rex](rex.md) Host 在 Heeler 打开时仍会弹出应用内横幅，并在 **Hosts** 列表中显示 **Only while Heeler is open**。
+- **原生 Windows：** Windows Host 暂不支持通知注册与 Host Helper，因此不会收到推送、应用内横幅或 Live Activity。
+
+</details>
+
+<details>
+<summary>通知如何保护隐私</summary>
+
+- 对每台已开启的 Host，Heeler 会在本机生成 Notification Key（存入 Keychain），并通过 SSH 将该密钥与本机 Apple 推送令牌复制到 Host。
+- Host 用该密钥加密每条通知并经由 Heeler 推送中继发往 Apple 推送服务（APNs）。中继从未接触密钥，无法读取其中的项目、任务、Agent 或 Host 名称；通知在本机解密后展示。
+- 中继没有账号、数据库或历史记录，仅能看到推送令牌、加密载荷、Host IP 及发送时间（Live Activity 还会携带 iOS 所需的 Working、Blocked、Done 数量与时间）。
+- 本机无法解密的通知会降级显示为 **Agent update**，不含详情。
+- 关闭某台 Host 或关闭 **Agent Notifications** 后，Heeler 在下次连上该 Host 时会移除本设备的推送令牌与密钥。
+
+详见 Heeler 中的 **Settings > Notifications > How notifications stay private** 或[隐私政策](../../../PRIVACY.md#agent-notifications-and-the-push-relay)。
+
+</details>
+
+<details>
+<summary>故障排查</summary>
+
+排查前请先打开 Heeler 并等待 Host 连接完成，**Settings > Notifications > Hosts** 展示的是各 Host 上次同步的状态。
 
 | 现象 | 处理方法 |
 | --- | --- |
-| **Notifications are turned off for Heeler.** | 轻点 **Open Heeler Settings** 并允许通知。 |
-| 一直显示 **Registering with Apple** | 请检查设备的网络连接。如果显示 **Could not register for push notifications.**，请轻点 **Try Again**。 |
-| Host 下方显示 **Applies when connected** | 你修改设置后 Heeler 还没连上这台 Host。在 **Hosts** 中打开该 Host，等它连接。 |
-| **The Heeler plugin is missing or turned off on this Host.** | 用上面的命令安装插件，或在 **Herdr TUI** Server 的页面上开启它，然后重新打开 **Settings > Notifications > Hosts**。 |
-| **Needs Setup** 下的 Host 提到 Host Helper | 轻点它打开 Host Helper，并对照 [Host Helper 状态表](herdr-core.md#2-安装-helper)处理。 |
-| Mac 重启后不再收到通知（Herdr Core、Tmux 或 Rex） | 打开 Heeler 并等 Host 连接。重启后，Host Helper 要在 Heeler 读取它之后才会重新运行。 |
-| 注销 Linux 后不再收到通知 | Host Helper 显示 **Linger Off**。轻点 **Turn On Linger**。 |
-| Host 重启后收不到 Herdr TUI 的通知 | 插件在 Herdr 内部运行，请重新启动 Herdr。 |
-| Heeler 打开时没有横幅 | 正在查看的 Agent 不显示横幅。其他 Agent 会显示 Heeler 自己的横幅，而不是 iOS 通知。 |
-| 通知没有声音，或只出现在通知中心 | 检查 iOS 的 **Settings > Notifications > Heeler**（设置 > 通知 > Heeler），包括声音和定时推送摘要。Heeler 的通知不会突破专注模式，请在你使用的专注模式中允许 Heeler。 |
-| 只收到 Blocked 通知 | 在 **Notify Me When** 下打开 **Done**。 |
-| 已打开 **Detailed Alerts**，但通知没有变化 | 只有装有最新 Heeler 插件的 Herdr TUI Host 才会发送标签页和目录：请[更新插件](updates.md#在-heeler-中更新)。 |
-| Agent 显示 **Unknown** | 它没有上报状态，因此不会发送通知。在 Herdr Core、Tmux 和 Rex 上，轻点 **Unknown** 查看需要什么配置。 |
-| 已处于 Blocked 的 Agent 没有通知 | 只有状态变化才会通知。它下一次进入 Blocked 时会通知。 |
-| Heeler 中有两台 Host 指向同一台机器的同一个 Server | 只有其中一台能保存这台设备的记录。请只保留一台 Host，并为它添加[另一条路由](host-routes.md#添加路由)。 |
-| 没有 Live Activity | 在 **Settings > Notifications** 中打开 **Live Activity**，并在 iOS 设置中允许 Heeler 使用实时活动。它只会在 Heeler 打开、且某台已开启的 Host 有处于 Working、Blocked 或 Done 的 Agent 时启动。 |
-| 显示 **Agent update** 而没有详情 | 这台设备无法解密它，通常是因为设备上已没有这台 Host 的 Notification Key，例如在 Host 离线时从 Heeler 中移除了这台 Host。连接这台机器上的一台 Host：Heeler 读取它时，会删除本设备无法解密的记录。 |
-| **Push Relay** 显示 **Custom** | 轻点它并清空地址，App Store 和 TestFlight 版本只能通过 Heeler 的中继接收通知。然后关闭再打开 **Agent Notifications**。 |
-| Windows Host | 暂不支持通知，参见[通知从哪里来](#通知从哪里来)。 |
+| **Notifications are turned off for Heeler.** | 轻点 **Open Heeler Settings** 并允许通知权限。 |
+| 一直停留在 **Registering with Apple** | 检查设备网络；若出现 **Could not register for push notifications.**，轻点 **Try Again**。 |
+| Host 下方显示 **Applies when connected** | 在 **Hosts** 中打开该 Host 让其连接并同步最新设置。 |
+| **The Heeler plugin is missing or turned off on this Host.** | 安装插件或在 **Herdr TUI** Server 页面开启，再重新打开 **Settings > Notifications > Hosts**。 |
+| **Needs Setup** 下的 Host 提示 Host Helper | 轻点进入并参照 [Host Helper 检查与修复](host-helper.md#检查与修复)处理。 |
+| Mac 重启后收不到通知（Herdr Core、Tmux、Rex） | 打开 Heeler 让 Host 重新连接，Host Helper 会随之恢复运行。 |
+| 注销 Linux 后不再收到通知 | Host Helper 显示 **Linger Off** 时，轻点 **Turn On Linger**。 |
+| Host 重启后收不到 Herdr TUI 通知 | 插件在 Herdr TUI 内运行，请重新启动 Herdr TUI。 |
+| 通知静音或只进通知中心 | 检查系统 **设置 > 通知 > Heeler**（声音与定时推送摘要），并在当前专注模式中允许 Heeler。 |
+| **Detailed Alerts** 未显示更多信息 | 仅装有最新 Heeler 插件的 Herdr TUI Host 会附带标签页与目录，请[更新插件](updates.md)。 |
+| Agent 显示 **Unknown** | 轻点 **Unknown** 查看该程序上报状态所需的配置。 |
+| 两台 Host 指向同一机器的同一 Server | 仅其中一台能保存设备注册；请只保留一台 Host 并[添加另一条路由](host-routes.md)。 |
+| 没有 Live Activity | 在 Heeler 与 iOS 系统设置中均开启 Live Activity；它需在 Heeler 打开且存在 Working、Blocked 或 Done 的 Agent 时启动。 |
+| 显示 **Agent update** 且无详情 | 本机缺少该 Host 的 Notification Key（如离线时移除过 Host）。重新连接该机器上的 Host，Heeler 会自动清理失效记录。 |
+| **Push Relay** 显示 **Custom** | 轻点并清空自定义地址（App Store 与 TestFlight 版本仅支持官方中继），然后重开 **Agent Notifications**。 |
 
-移除并重新安装 Host Helper 后，Heeler 会在这台 Host 下次连接时重新为本设备注册（[手动更新 Host Helper](updates.md#手动更新-host-helper)）。
+卸载并重装 Host Helper 后，Heeler 会在该 Host 下次连接时自动重新注册本设备（参见[更新指南](updates.md)）。
+
+</details>

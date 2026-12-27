@@ -44,13 +44,13 @@ package struct ClaudeTranscriptIndex: Sendable {
     package struct QueueOperation: Sendable, Equatable {
         package var offset: UInt64
         package var operation: String
-        package var content: String?
+        package var userText: ChatParsedText<ClaudeUserText>?
         package var timestamp: String?
 
         package init(offset: UInt64, operation: String, content: String? = nil, timestamp: String? = nil) {
             self.offset = offset
             self.operation = operation
-            self.content = content
+            userText = content.map(ChatParsedText.init)
             self.timestamp = timestamp
         }
     }
@@ -78,10 +78,6 @@ package struct ClaudeTranscriptIndex: Sendable {
         "scheduled_task_fire", "model_refusal_fallback", "model_fallback", "model_consent_fallback",
         "agents_killed", "memory_saved", "api_error", "permission_retry", "stop_hook_summary",
     ]
-
-    package mutating func apply(_ line: ChatLine) {
-        apply([line])
-    }
 
     package mutating func apply(_ lines: [ChatLine]) {
         guard !lines.isEmpty else { return }

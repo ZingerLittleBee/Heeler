@@ -17,30 +17,24 @@ package struct HostHelperFiles: HostNotificationFiles {
     package var nonce: @Sendable () -> String = { UUID().uuidString }
 
     package init(
-        host: any HostHelperHost, session: String = "",
-        nonce: @escaping @Sendable () -> String = { UUID().uuidString }
+        host: any HostHelperHost, session: String = ""
     ) {
         self.host = host
         target = .coreSession(session)
-        self.nonce = nonce
     }
 
     package init(
-        host: any HostHelperHost, tmuxSocket: String, tmuxPaths: TmuxPaths? = nil,
-        nonce: @escaping @Sendable () -> String = { UUID().uuidString }
+        host: any HostHelperHost, tmuxSocket: String, tmuxPaths: TmuxPaths? = nil
     ) {
         self.host = host
         target = .tmuxSocket(tmuxSocket, tmuxPaths)
-        self.nonce = nonce
     }
 
     package init(
-        host: any HostHelperHost, rexSocket: RexSocket?,
-        nonce: @escaping @Sendable () -> String = { UUID().uuidString }
+        host: any HostHelperHost, rexSocket: RexSocket?
     ) {
         self.host = host
         target = .rex(socketPath: rexSocket.flatMap { $0.isWindowsPipe ? nil : $0.path })
-        self.nonce = nonce
     }
 
     private func usageStep(
@@ -221,9 +215,7 @@ package struct HostHelperFiles: HostNotificationFiles {
     /// left out. It takes no second health read: a user waiting on a switch gets
     /// what launchd says now, and Host detail is where health is settled.
     package func readHostHelper() async throws -> HostHelperReading? {
-        try await HostHelperInstaller(
-            host: host, nonce: nonce, bundle: { throw HostHelperBundle.LoadError.missing }
-        ).readLoadingAgent()
+        try await HostHelperInstaller(host: host, nonce: nonce).readLoadingAgent()
     }
 
     package func replaceSeenMarks(_ contents: Data, keyID: String) async throws {

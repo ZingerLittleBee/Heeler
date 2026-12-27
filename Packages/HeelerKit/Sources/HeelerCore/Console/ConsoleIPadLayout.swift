@@ -1,6 +1,5 @@
 import Foundation
 
-/// Layout preference for the iPad Console.
 package enum ConsoleIPadLayoutMode: String, CaseIterable, Identifiable, Sendable {
     case sidebar
     case fullScreen = "full-screen"
@@ -21,9 +20,6 @@ package enum ConsoleIPadLayoutMode: String, CaseIterable, Identifiable, Sendable
     }
 }
 
-/// Resolves iPad navigation chrome, split columns, push-over-list behavior,
-/// and multi-column card grid sizing from the saved layout preference and
-/// current scene size class.
 package struct ConsoleIPadLayoutPolicy: Equatable, Sendable {
     package let mode: ConsoleIPadLayoutMode
     package let isRegularWidth: Bool
@@ -45,10 +41,4 @@ package struct ConsoleIPadLayoutPolicy: Equatable, Sendable {
     package static let gridColumnSpacing: Double = 14
     package static let gridRowSpacing: Double = 14
     package static let gridHorizontalPadding: Double = 20
-
-    package static func gridColumnCount(for availableWidth: Double) -> Int {
-        let usable = availableWidth - gridHorizontalPadding * 2
-        guard usable > 0 else { return 1 }
-        return max(1, Int((usable + gridColumnSpacing) / (gridMinimumCardWidth + gridColumnSpacing)))
-    }
 }

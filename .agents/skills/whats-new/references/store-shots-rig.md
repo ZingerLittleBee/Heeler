@@ -107,8 +107,7 @@ before within about fifteen seconds, so a second take needs a new prompt for
 
 The kept capture set its clock with a full timestamp,
 `simctl status_bar override --time 2026-11-22T09:41:00.000+08:00`; ISO forms
-without milliseconds are rejected. The README and the landing page use a
-capture taken with `--mask=ignored`, which keeps the corners square.
+without milliseconds are rejected.
 
 ### Servers
 

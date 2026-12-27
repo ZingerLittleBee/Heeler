@@ -196,15 +196,6 @@ package final class ComposerStagingStore {
         }
     }
 
-    /// Terminal outcomes for one `begin` operation. Picker callers can ignore
-    /// this; Composer drop uses the id to fulfill a specific placeholder.
-    package enum OperationEvent: Equatable, Sendable {
-        case completed(id: UInt64, path: String)
-        case cancelled(id: UInt64)
-        case failed(id: UInt64, retryable: Bool)
-        case dismissed(id: UInt64)
-    }
-
     private enum CancellationDisposition {
         case user
         case background
@@ -367,9 +358,6 @@ package final class ComposerStagingStore {
     private var insertsPathIntoComposer = true
     /// A core or Rex Host's upload says a transport failure in the transport's words.
     private let saysTransportFailures: Bool
-    /// Optional per-operation terminal events. The picker path does not set this.
-    @ObservationIgnored
-    package var onOperationEvent: (@MainActor (OperationEvent) -> Void)?
 
     package init(
         imagePreparer: any ImagePreparing = ImagePreparer(),
@@ -522,7 +510,6 @@ package final class ComposerStagingStore {
             if activeOperationIsPill {
                 composer.imageStagingDidDismiss(operationID: operationID)
             }
-            publish(.dismissed(id: operationID), advancesQueue: false)
         case .idle, .completed, .preparing, .uploading:
             break
         }
@@ -593,12 +580,11 @@ package final class ComposerStagingStore {
             if wasPill {
                 composer.imageStagingDidCancel(operationID: abandonedID)
             }
-            publish(.cancelled(id: abandonedID))
+            composer.stagingDidSettle()
         case .failed, .backgroundInterrupted:
             if wasPill {
                 composer.imageStagingDidDismiss(operationID: abandonedID)
             }
-            publish(.dismissed(id: abandonedID), advancesQueue: false)
         case .idle, .completed:
             break
         }
@@ -639,7 +625,7 @@ package final class ComposerStagingStore {
         startVideoPreviewIfNeeded(for: preparedSource, operationID: currentID)
         operationTask = Task { [weak self] in
             guard let self else { return }
-            await self.runUpload(preparedSource, operationID: currentID)
+            await self.runUploadBody(preparedSource, operationID: currentID)
         }
     }
 
@@ -673,7 +659,7 @@ package final class ComposerStagingStore {
             if wasPill {
                 composer.imageStagingDidDismiss(operationID: id)
             }
-            publish(.dismissed(id: id))
+            composer.stagingDidSettle()
         case .idle, .preparing, .uploading, .completed:
             break
         }
@@ -812,10 +798,6 @@ package final class ComposerStagingStore {
         }
     }
 
-    private func runUpload(_ source: PreparedSource, operationID: UInt64) async {
-        await runUploadBody(source, operationID: operationID)
-    }
-
     private func runUploadBody(_ source: PreparedSource, operationID: UInt64) async {
         do {
             let throttle = OSAllocatedUnfairLock(initialState: ProgressThrottleState())
@@ -896,7 +878,7 @@ package final class ComposerStagingStore {
             composer.insertPathIntoDraft(staged.path)
         }
         dismissCompleted(operationID, after: Self.completedLinger)
-        publish(.completed(id: operationID, path: staged.path))
+        composer.stagingDidSettle()
     }
 
     package static let completedLinger: Duration = .seconds(2)
@@ -932,7 +914,7 @@ package final class ComposerStagingStore {
                         failure: failure,
                         preview: preview)
                 }
-                publish(.failed(id: operationID, retryable: failure.isRetryable))
+                composer.stagingDidSettle()
             case .user, .none:
                 cancelVideoPreview(for: operationID)
                 discardRetainedPreparedSource()
@@ -942,7 +924,7 @@ package final class ComposerStagingStore {
                 if wasPill {
                     composer.imageStagingDidCancel(operationID: operationID)
                 }
-                publish(.cancelled(id: operationID))
+                composer.stagingDidSettle()
             }
             cancellationDisposition = nil
             return
@@ -964,14 +946,7 @@ package final class ComposerStagingStore {
                 failure: failure,
                 preview: preview)
         }
-        publish(.failed(id: operationID, retryable: failure.isRetryable))
-    }
-
-    private func publish(_ event: OperationEvent, advancesQueue: Bool = true) {
-        onOperationEvent?(event)
-        if advancesQueue {
-            composer.stagingDidSettle()
-        }
+        composer.stagingDidSettle()
     }
 
     private func discardRetainedPreparedSource() {
@@ -1018,7 +993,7 @@ package final class ComposerStagingStore {
                 medium: medium,
                 message: medium.refused(refusal.message),
                 isRetryable: false)
-        case let transportError as TransportError where saysTransportFailures && !isSSHUnreachable(transportError):
+        case let transportError as TransportError where saysTransportFailures:
             Failure(
                 medium: medium,
                 message: transportError.presentation.message,
@@ -1096,11 +1071,6 @@ package final class ComposerStagingStore {
                 message: medium.preparationFailed,
                 isRetryable: false)
         }
-    }
-
-    private static func isSSHUnreachable(_ error: TransportError) -> Bool {
-        if case .sshUnreachable = error { return true }
-        return false
     }
 
     private static func presentation(for state: State) -> Presentation? {

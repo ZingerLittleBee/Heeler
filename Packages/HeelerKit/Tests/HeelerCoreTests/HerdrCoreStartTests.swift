@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 @Suite struct HerdrCoreStartTests {
     private static let path = "/home/me/.local/bin/herdr-core"

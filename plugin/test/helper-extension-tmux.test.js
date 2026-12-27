@@ -155,7 +155,7 @@ suite("the extension in a tmux Pane", { skip }, () => {
    * lets it run `steps` and waits for it to finish them. `shell` runs it
    * under a shell that stays its foreground.
    */
-  async function run({ program = "pi", api = {}, steps, seed, overrides = {}, shell = false, beforeGo }) {
+  async function run({ program = "pi", api = {}, steps, seed, overrides = {}, shell = false }) {
     const name = `run-${runs++}`;
     const go = join(root, `${name}.go`);
     const done = join(root, `${name}.done`);
@@ -166,7 +166,6 @@ suite("the extension in a tmux Pane", { skip }, () => {
       : argv;
     const pane = tmux("new-window", "-d", "-P", "-F", "#{pane_id}", "-n", name, "--", ...command);
     if (seed) tmux("set-option", "-p", "-t", pane, "@heeler-status", seed);
-    await beforeGo?.(pane);
     writeFileSync(go, "");
     const deadline = Date.now() + 10000;
     while (!existsSync(done)) {

@@ -32,13 +32,12 @@ struct TmuxComposerStopTests {
             state: String = "working",
             turn: Int = 2,
             blocked: Int = 1,
-            height: Int = 24,
-            width: Int = 80
+            height: Int = 24
         ) async throws {
             let status = app.map { "state=\(state):app=\($0):turn=\(turn):blocked=\(blocked)" } ?? ""
             let tmux = ScriptedTmuxHost()
             let pane = TmuxInventory.Pane.make(
-                pane: 0, processID: 4000, command: command, width: width, height: height,
+                pane: 0, processID: 4000, command: command, height: height,
                 status: status, arguments: [command])
             await tmux.setPanes([pane])
             self.tmux = tmux
@@ -222,14 +221,6 @@ struct TmuxComposerStopTests {
         let fixture = try await Fixture(command: "claude", app: "claude-code")
         let composer = fixture.console.composerSession(for: fixture.agent).composer
         #expect(composer.offersStopWhileBlocked)
-        #expect(
-            AgentComposerPrimaryControl(
-                status: .blocked, draft: "", canStop: true, alsoWhileBlocked: composer.offersStopWhileBlocked)
-                == .stop)
-        #expect(
-            AgentComposerPrimaryControl(
-                status: .idle, draft: "", canStop: true, alsoWhileBlocked: composer.offersStopWhileBlocked)
-                == .send)
 
         let gate = ScriptedTransportCallGate()
         let wait = composer.stop.stop {

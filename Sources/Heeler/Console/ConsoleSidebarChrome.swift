@@ -616,15 +616,6 @@ struct ConsoleAgentListScrollFreeze: ViewModifier {
     }
 }
 
-struct ConsoleDetailCoresRetention: ViewModifier {
-    let cores: ConsoleDetailCores
-    let held: Set<ConsoleSelection>
-
-    func body(content: Content) -> some View {
-        content.onChange(of: held) { _, held in cores.keep(only: held) }
-    }
-}
-
 struct ConsoleOutcomeNoticeAlert: ViewModifier {
     let console: ConsoleStore
 

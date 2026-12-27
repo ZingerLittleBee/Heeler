@@ -95,11 +95,6 @@ extension RexTransport {
     package func abandon() async {
         await close()
     }
-
-    /// Replaces the control link, resuming its client.
-    package func reconnectControl() async throws -> RexControlLink {
-        try await reconnectControl(resuming: true)
-    }
 }
 
 package struct RexHostHelperConnection: HostHelperConnection {
@@ -109,16 +104,6 @@ package struct RexHostHelperConnection: HostHelperConnection {
 
     package func close() async throws {
         await transport.close()
-    }
-
-    package init(
-        transport: any RexTransport,
-        hostServices: any HostServices,
-        hostHelperHost: any HostHelperHost
-    ) {
-        self.transport = transport
-        self.hostServices = hostServices
-        self.hostHelperHost = hostHelperHost
     }
 }
 

@@ -30,22 +30,6 @@ package final class ChatImageThumbnails {
         /// The file the stamp describes.
         fileprivate let read: @Sendable (String, ChatImageStamp, @escaping Turn) async throws -> Data
 
-        package init(
-            stamp: @escaping @Sendable (String) async throws -> ChatImageStamp,
-            read: @escaping @Sendable (String, ChatImageStamp) async throws -> Data
-        ) {
-            self.stamp = { path, turn in
-                await turn(path)
-                try Task.checkCancellation()
-                return try await stamp(path)
-            }
-            self.read = { path, fileStamp, turn in
-                await turn(path)
-                try Task.checkCancellation()
-                return try await read(path, fileStamp)
-            }
-        }
-
         package init(files: ChatHostFiles, kept: ChatImagePreviewReader.Kept? = nil) {
             stamp = { path, turn in
                 try await ChatImagePreviewReader.stamp(path: path, files: files.waiting(for: turn))
@@ -176,13 +160,6 @@ package final class ChatImageThumbnails {
         }
     }
 
-    /// Resolves once no read is queued or running, for tests.
-    package func settled() async {
-        while let run = current {
-            await run.task.value
-        }
-    }
-
     // MARK: Reading
 
     private func moveFirst(_ path: String) {
@@ -293,7 +270,7 @@ package final class ChatImageThumbnails {
             guard request.readsWhole || stamp.size <= automaticBytes else { return .large(stamp.size) }
             let data = try await source.read(request.path, stamp, turn)
             let decoded = try await ChatImagePreviewDecoder.shared.decode(data, maximumPixelSize: maximumPixelSize)
-            let image = HeelerPlatformImageFactory.make(cgImage: decoded)
+            let image = HeelerPlatformImage(cgImage: decoded)
             cache.insert(image, cost: decoded.bytesPerRow * decoded.height, for: key)
             return .image(image, stamp)
         } catch let error as ChatImagePreviewError {
@@ -336,16 +313,6 @@ package final class ChatImageThumbnailCache: @unchecked Sendable {
         fileprivate var name: NSString {
             let time = stamp.modificationTime.map(String.init) ?? "-"
             return "\(scope.uuidString)\n\(stamp.size)\n\(time)\n\(path)" as NSString
-        }
-
-        package init(
-            scope: UUID,
-            path: String,
-            stamp: ChatImageStamp
-        ) {
-            self.scope = scope
-            self.path = path
-            self.stamp = stamp
         }
     }
 

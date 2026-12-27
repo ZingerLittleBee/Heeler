@@ -1,8 +1,6 @@
 import CryptoKit
 import Foundation
 import Testing
-import SwiftUI
-import UIKit
 
 @testable import Heeler
 
@@ -83,7 +81,7 @@ struct DroidChatLiveTests {
         let answer = "HEELER_DROID_" + UUID().uuidString.prefix(8)
         let prompt = "Reply with exactly \(answer). Do not use tools."
         let composer = AgentComposerStore(target: lab.pane) { try await projection.promptAgent($0) }
-        composer.bindDroidDraft(to: chat.droidSessionID)
+        composer.bindChatDraft(to: chat.droidSessionID)
         let policy = ComposerDeliveryPolicy.chat(rules: .init(program: program, commands: []),
             activity: { ChatAgentActivity(chat.agent.status) }, readScreen: { try await projection.readAgentScreen(lab.pane) },
             droidTarget: chat.droidScreen.droidTarget, displayedDroidTarget: { chat.displayedDroidTarget }, confirmSession: { await chat.confirmSessionBeforeSend() })

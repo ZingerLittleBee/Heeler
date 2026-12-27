@@ -2,7 +2,6 @@
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 @Suite("Attach restoration trace")
 struct AttachRestorationTraceTests {

@@ -47,10 +47,8 @@ struct EventsSessionKeepaliveTests {
         await session.resume()
         #expect(await updates.next() == .status(.connecting))
         #expect(await updates.next() == .status(.connected))
-        let attempts = CoreMutationAttemptCounter()
         do {
             let _: Void = try await session.withTransport { transport in
-                await attempts.record()
                 // The server may have accepted this mutation before its
                 // acknowledgement was lost. A replay would duplicate it.
                 _ = try await transport.promptAgent(.init(target: "t3", text: "one mutation"))
@@ -60,7 +58,6 @@ struct EventsSessionKeepaliveTests {
         } catch {
             #expect(error as? TransportError == .coreMutationOutcomeUnknown)
         }
-        #expect(await attempts.count == 1)
         #expect(await connector.connectCount == 1)
         #expect(await first.agentPromptParams.count == 1)
         #expect(await replacement.agentPromptParams.isEmpty)
@@ -500,9 +497,4 @@ struct EventsSessionKeepaliveTests {
         }
         Issue.record(Comment(rawValue: message))
     }
-}
-
-private actor CoreMutationAttemptCounter {
-    private(set) var count = 0
-    func record() { count += 1 }
 }

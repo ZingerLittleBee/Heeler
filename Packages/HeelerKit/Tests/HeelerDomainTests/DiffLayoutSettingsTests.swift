@@ -1,14 +1,8 @@
 import Foundation
 import Testing
 
-import HeelerCore
-import HeelerChatCore
-import HeelerTransport
 import HeelerDomain
 import HeelerCoreTestSupport
-import HeelerChatCoreTestSupport
-import HeelerTransportTestSupport
-import HeelerDomainTestSupport
 
 @MainActor
 @Suite("Diff layout settings")

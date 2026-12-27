@@ -34,11 +34,7 @@ struct RexTerminalKeyReaderTests {
 
     // MARK: Answers
 
-    static let labAnswers = RexTerminalQueryAnswerFixtures.labAnswers
-
-    static let otherAnswers = RexTerminalQueryAnswerFixtures.otherAnswers
-
-    @Test(arguments: Self.labAnswers + Self.otherAnswers)
+    @Test(arguments: RexTerminalQueryAnswerFixtures.labAnswers + RexTerminalQueryAnswerFixtures.otherAnswers)
     func anAnswerNeverLeaves(_ answer: String) {
         #expect(read(answer).isEmpty)
         #expect(read("a" + answer + "b") == [.text("ab")])

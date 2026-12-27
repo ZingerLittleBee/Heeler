@@ -206,8 +206,7 @@ extension HeelerTerminalView {
         let frameInWindow = window.convert(endFrame, from: window.screen.coordinateSpace)
         return TerminalKeyboardInset.keyboardFrame(
             frameInWindow,
-            matches: keyboardLayoutFrameProvider?(window)
-                ?? TerminalKeyboardInset.keyboardLayoutGuideFrame(in: window) ?? .zero,
+            matches: TerminalKeyboardInset.keyboardLayoutGuideFrame(in: window) ?? .zero,
             in: window)
     }
 }

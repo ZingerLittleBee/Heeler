@@ -77,10 +77,6 @@ package struct DeviceKeyStore: Sendable {
         }
     }
 
-    package static func clearCache() {
-        cache.withLock { $0.removeAll() }
-    }
-
     private static func parseKey(_ stored: Data) throws -> DeviceKey {
         guard let key = try? Curve25519.Signing.PrivateKey(rawRepresentation: stored) else {
             throw DeviceKeyStoreError.storedKeyCorrupt

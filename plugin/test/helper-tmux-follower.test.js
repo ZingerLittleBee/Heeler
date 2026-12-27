@@ -152,7 +152,6 @@ suite("tmux follower", () => {
     assert.equal(firstPane.paneID, "%0");
     assert.equal(firstPane.isDead, false);
 
-    // Stop the server and start a fresh one on the same socket path.
     first.stop();
     await waitFor(() => events.some((event) => event.type === "ended" && event.instance === startedFirst.instance), "first server ended", PATIENCE_MS);
 

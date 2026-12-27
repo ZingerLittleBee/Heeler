@@ -3,8 +3,6 @@ import Testing
 
 @testable import HeelerCore
 @testable import HeelerChatCore
-import HeelerCoreTestSupport
-import HeelerChatCoreTestSupport
 
 @Suite("Chat send rules")
 struct ChatSendRulesTests {

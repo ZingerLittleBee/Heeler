@@ -124,7 +124,6 @@ async function startRawWsServer(socketPath, onConnection) {
     const state = { upgraded: false, buffer: Buffer.alloc(0) };
     const ctx = {
       socket,
-      headers: null,
       frames: [],
       sendFrame(opcode, payload, opts) {
         socket.write(encodeServerFrame(opcode, payload, opts));
@@ -152,8 +151,6 @@ async function startRawWsServer(socketPath, onConnection) {
           const colon = lines[i].indexOf(":");
           if (colon > 0) headers.set(lines[i].slice(0, colon).trim().toLowerCase(), lines[i].slice(colon + 1).trim());
         }
-        ctx.requestLine = lines[0];
-        ctx.headers = headers;
         if (ctx.onUpgrade) {
           const accepted = ctx.onUpgrade(headers, lines[0]);
           if (accepted === false) return;

@@ -166,19 +166,8 @@ package struct ChatSendProfile: Sendable {
     /// The program's own refusal of the draft without its invisible
     /// characters (`clean`) and of that text trimmed, checked after the
     /// shared rules and the exit words.
-    package var refusal: @Sendable (_ clean: String, _ trimmed: String) -> ComposerRefusal?
-    /// How the input box takes each menu command.
-    package var submission: @Sendable (ChatCommand) -> ChatCommandSubmission
-
-    package init(
-        exitWords: Set<String>,
-        refusal: @escaping @Sendable (_ clean: String, _ trimmed: String) -> ComposerRefusal? = { _, _ in nil },
-        submission: @escaping @Sendable (ChatCommand) -> ChatCommandSubmission = { _ in .trailingSpace }
-    ) {
-        self.exitWords = exitWords
-        self.refusal = refusal
-        self.submission = submission
-    }
+    package var refusal: @Sendable (_ clean: String, _ trimmed: String) -> ComposerRefusal? = { _, _ in nil }
+    package var submission: @Sendable (ChatCommand) -> ChatCommandSubmission = { _ in .trailingSpace }
 
     package static func standard(for program: ChatProgram) -> ChatSendProfile {
         switch program {
