@@ -1173,7 +1173,6 @@ private enum PiHTMLForm {
         ) -> (attributes: [String: String], selfClosing: Bool, nextIndex: String.Index) {
             var attributes: [String: String] = [:]
             var cursor = start
-            var selfClosing = false
 
             while cursor < html.endIndex {
                 while cursor < html.endIndex, html[cursor].isWhitespace {
@@ -1182,7 +1181,7 @@ private enum PiHTMLForm {
                 guard cursor < html.endIndex else { break }
                 let ch = html[cursor]
                 if ch == ">" {
-                    return (attributes, selfClosing, html.index(after: cursor))
+                    return (attributes, false, html.index(after: cursor))
                 }
                 if ch == "/" {
                     let peek = html.index(after: cursor)
@@ -1246,9 +1245,8 @@ private enum PiHTMLForm {
                         attributes[attrName] = ""
                     }
                 }
-                selfClosing = false
             }
-            return (attributes, selfClosing, cursor)
+            return (attributes, false, cursor)
         }
 
         private static func isASCIIAlpha(_ ch: Character) -> Bool {

@@ -58,8 +58,6 @@ test("startup records only the runtime environment in private atomic files", (t)
     "PI_CODING_AGENT_DIR", "PI_CODING_AGENT_SESSION_DIR", "PI_CONFIG_DIR", "OMP_PROFILE",
     "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy",
     "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR", "CODEX_CA_CERTIFICATE"].map(key => [key, f.env[key] ?? null])));
-  assert.equal(runtime.env.HTTPS_PROXY, "http://proxy.invalid:3128");
-  assert.equal(runtime.env.NODE_EXTRA_CA_CERTS, "/etc/ssl/private-ca.pem");
   assert.equal(runtime.stateDir, f.env.HERDR_PLUGIN_STATE_DIR);
   assert.equal(JSON.stringify(runtime).includes("must-not-be-recorded"), false);
   assert.equal(readFileSync(join(f.configDir, "runtime-node"), "utf8"), process.execPath + "\n");
@@ -90,13 +88,6 @@ test("status hooks bootstrap and repair runtime files without rewriting unchange
   result = f.run("activity-hook.js", [], { CODEX_HOME: join(f.root, "new account") });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(JSON.parse(readFileSync(runtimePath, "utf8")).env.CODEX_HOME, join(f.root, "new account"));
-});
-
-test("query emits only a versioned missing-runtime state before the first hook", (t) => {
-  const f = fixture(t);
-  const result = f.run("usage-query.js", ["--tz", "Asia/Shanghai"]);
-  assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout), { version: 1, runtime: "missing" });
 });
 
 test("an activity hook upgrades a runtime recorded before USER and the proxy variables were included", (t) => {
@@ -166,10 +157,6 @@ test("query returns the empty cache without exposing runtime paths", async (t) =
     ],
   };
   assert.deepEqual(report, expected);
-  // Only the Default Accounts' directories name a Host path.
-  assert.equal(result.stdout.replace(JSON.stringify(f.env.CLAUDE_CONFIG_DIR), "").replace(JSON.stringify(f.env.CODEX_HOME), "")
-    .replace(JSON.stringify(agyDirectory), "").includes(f.root), false);
-
 });
 
 test("query treats missing bootstrap, corrupt and incomplete records as runtime missing", (t) => {

@@ -213,21 +213,11 @@ package struct OpenCodeStep: Decodable, Sendable {
 
         package var index: Int
         package var kind: Kind
-
-        package init(index: Int, kind: Kind) {
-            self.index = index
-            self.kind = kind
-        }
     }
 
     package struct Retry: Sendable {
         package var attempt: Int?
         package var error: OpenCodeError?
-
-        package init(attempt: Int? = nil, error: OpenCodeError? = nil) {
-            self.attempt = attempt
-            self.error = error
-        }
     }
 
     package var items: [Item]

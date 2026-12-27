@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 /// What a tmux control-mode client prints, read as tmux 3.3a and 3.7b print it
 /// (ADR 0045): command blocks, pane output with its octal escapes, and the
@@ -169,7 +168,7 @@ struct TmuxControlReaderTests {
         #expect(
             events == [
                 .notification(.paused(pane: "%4")),
-                .notification(.continued(pane: "%4")),
+                .notification(.other(name: "%continue")),
                 .notification(.sessionsChanged),
                 .notification(.windowClosed(window: "@2")),
                 .notification(.unlinkedWindowClosed(window: "@3")),

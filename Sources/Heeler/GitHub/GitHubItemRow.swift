@@ -17,16 +17,9 @@ struct GitHubItemRow: View {
         // status goes under the over line rather than squeeze it.
         let wraps = dynamicTypeSize.isAccessibilitySize
         VStack(alignment: .leading, spacing: 3) {
-            Group {
-                if wraps {
-                    overLine(wraps: true)
-                    status
-                } else {
-                    overLine(wraps: false)
-                }
-            }
-            .font(.footnote)
-            .foregroundStyle(.secondary)
+            overLine(wraps: wraps)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
             Text(item.title)
                 .font(.body.weight(.medium))
                 .lineLimit(wraps ? 4 : 2)
@@ -101,6 +94,7 @@ struct GitHubItemRow: View {
             glyph
                 + Text(verbatim: " " + ["\(item.repositoryName) #\(item.number)", author, age].compactMap(\.self)
                     .joined(separator: " · "))
+            status
         } else {
             GitHubOverLineLayout {
                 glyph.padding(.trailing, 5)

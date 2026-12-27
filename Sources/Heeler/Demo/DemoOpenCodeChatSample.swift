@@ -36,7 +36,7 @@ import HeelerCore
         private static func records(_ rows: [OpenCodeRowLine]) -> OpenCodeQueryResponse {
             .records(
                 OpenCodeRecords(
-                    sqliteVersion: "3.51.0", eventSeq: conversation.eventSeq,
+                    eventSeq: conversation.eventSeq,
                     sessionLine: conversation.sessionLine, inboxLine: Data(#"{"k":"inbox","items":[],"more":0}"#.utf8),
                     rows: rows, firstSeq: conversation.rows.first?.seq, windowCount: nil, overflow: false,
                     ignoredLines: 0))

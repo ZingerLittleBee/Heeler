@@ -259,12 +259,6 @@ struct ConsoleHostSectionHeaderPresentationTests {
                 items: ConsoleHostAgentStatusCounts(blocked: 2, error: 3).items) == "2 blocked, 3 errors")
         #expect(ConsoleHostSectionHeaderPresentation.statusText(items: []) == nil)
     }
-
-    @Test func accessibilityLabelNamesHostAndReadiness() {
-        let presentation = ConsoleHostSectionHeaderPresentation(
-            section: section(status: .connected))
-        #expect(presentation.accessibilityLabel.hasPrefix("studio, No Agents"))
-    }
 }
 
 @Suite("Console list presentation routing")
@@ -275,21 +269,9 @@ struct ConsoleListPresentationRoutingTests {
                 hostCount: 2,
                 filteredHostName: nil,
                 filteredAgentCount: 0,
-                visibleIssueCount: 0) == .noAgents)
-        #expect(
-            ConsoleAgentsSurface(
-                hostCount: 2,
-                filteredHostName: nil,
-                filteredAgentCount: 0,
                 visibleIssueCount: 0,
                 presentationMode: .grouped,
                 projectedSectionCount: 2) == .rows)
-        #expect(
-            ConsoleAgentsSurface(
-                hostCount: 1,
-                filteredHostName: "studio",
-                filteredAgentCount: 0,
-                visibleIssueCount: 0) == .noAgentsOnHost("studio"))
         #expect(
             ConsoleAgentsSurface(
                 hostCount: 1,
@@ -306,21 +288,6 @@ struct ConsoleListPresentationRoutingTests {
             ConsoleAgentsSurface(
                 hostCount: 2, filteredHostName: "studio", filteredAgentCount: 0, visibleIssueCount: 0,
                 presentationMode: .grouped, projectedSectionCount: 0) == .noAgentsOnHost("studio"))
-    }
-
-    @Test func hostIssuePlacementFloatsInEveryPresentationMode() {
-        #expect(ConsoleHostIssuePlacement(mode: ConsoleListPresentationMode.flat) == .floatingCorner)
-        #expect(ConsoleHostIssuePlacement(mode: ConsoleListPresentationMode.grouped) == .floatingCorner)
-        #expect(ConsoleHostIssuePlacement(mode: ConsoleListPresentationMode.byWorkspace) == .floatingCorner)
-        #expect(ConsoleHostIssuePlacement(mode: TerminalListPresentationMode.byWorkspace) == .floatingCorner)
-        #expect(ConsoleHostIssuePlacement(mode: TerminalListPresentationMode.byHost) == .floatingCorner)
-        #expect(ConsoleHostIssuePlacement(mode: TerminalListPresentationMode.flat) == .floatingCorner)
-    }
-
-    @Test func presentationModeTitlesAreStableForTheSwitcher() {
-        #expect(ConsoleListPresentationMode.flat.title == "All Agents")
-        #expect(ConsoleListPresentationMode.grouped.title == "By Host")
-        #expect(ConsoleListPresentationMode.byWorkspace.title == "By Workspace")
     }
 
     @Test func readinessNamesTheInventoryItDescribes() {

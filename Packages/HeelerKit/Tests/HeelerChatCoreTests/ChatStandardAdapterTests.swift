@@ -100,7 +100,7 @@ struct ChatStandardAdapterTests {
         try #require(windowStart - session.promptOffset > UInt64(bound))
 
         var automatic = await engine.loadOlder(context: context, automatic: true)
-        while automatic.older == .loading {
+        while automatic.older == .loading, !Task.isCancelled {
             automatic = await engine.loadOlder(context: context, automatic: true)
         }
 
@@ -109,7 +109,7 @@ struct ChatStandardAdapterTests {
         #expect(!automatic.transcript.turns.map(\.firstEntryID).contains(LongClaudeTurn.prompt))
 
         var user = await engine.loadOlder(context: context)
-        while user.older == .loading {
+        while user.older == .loading, !Task.isCancelled {
             user = await engine.loadOlder(context: context)
         }
 

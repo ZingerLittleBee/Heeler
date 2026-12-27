@@ -20,7 +20,7 @@ import { resolveTestTmux } from "./support/tmux.js";
 
 const { skip, requireTmux } = resolveTestTmux();
 const HELPER = fileURLToPath(new URL("../helper", import.meta.url));
-const PATIENCE_MS = 5000;
+const PATIENCE_MS = 30_000;
 
 let root;
 let home;

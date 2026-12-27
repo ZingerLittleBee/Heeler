@@ -397,7 +397,7 @@ package struct ClaudeTaskNotification: Sendable, Equatable {
         return ChatBackgroundWorkItem.Usage(
             tokens: count("subagent_tokens"), toolUses: count("tool_uses"),
             durationMilliseconds: count("duration_ms"), agents: count("agent_count"),
-            agentsDone: count("agents_done"), agentsFailed: count("agents_error"))
+            agentsDone: count("agents_done"))
     }
 
     /// The notice's title: the summary Claude Code wrote, or the status in

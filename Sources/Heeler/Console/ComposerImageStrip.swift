@@ -2,9 +2,6 @@ import SwiftUI
 import UIKit
 import HeelerDomain
 
-/// Option C inline attachment strip above the Composer's text input: compact
-/// 42pt horizontal pills with a 34×34 thumbnail, two-line metadata/progress,
-/// and a remove/cancel button. Tapping an image opens a zoomable preview sheet.
 struct ComposerImageStrip: View {
     private static let trailingMarginID = "composer.image-strip.trailing-margin"
 
@@ -409,20 +406,6 @@ struct ComposerImagePreviewSheet: UIViewControllerRepresentable {
         let title: String
         let fileURL: URL
         let thumbnail: UIImage?
-
-        init(
-            id: UUID,
-            kind: ComposerImageAttachment.MediaKind = .image,
-            title: String,
-            fileURL: URL,
-            thumbnail: UIImage?
-        ) {
-            self.id = id
-            self.kind = kind
-            self.title = title
-            self.fileURL = fileURL
-            self.thumbnail = thumbnail
-        }
     }
 
     let item: Item

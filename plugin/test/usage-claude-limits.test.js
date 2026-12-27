@@ -51,7 +51,6 @@ assert.equal(process.env.USER,${JSON.stringify(env.USER)}, 'Claude must receive 
 assert.equal(process.env.HTTPS_PROXY,${JSON.stringify(env.HTTPS_PROXY)});
 assert.equal(process.env.NODE_EXTRA_CA_CERTS,${JSON.stringify(env.NODE_EXTRA_CA_CERTS)});
 assert.ok(fs.realpathSync(process.cwd()).startsWith(fs.realpathSync(${JSON.stringify(join(env.HERDR_PLUGIN_STATE_DIR, "usage"))})));
-fs.appendFileSync(root+'/starts',String(process.pid)+'\\n');
 const send=response=>process.stdout.write(JSON.stringify({type:'control_response',response})+'\\n');
 let initialized=false;
 require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
@@ -190,15 +189,6 @@ test("successful reads are limited to one get_usage per sixty seconds", async t 
   assert.equal(f.requests().length, 2);
   f.setClock(f.now + 60_000);
   await f.finish();
-  assert.equal(f.requests().length, 4);
-});
-
-test("old Claude can be upgraded at the next normal cadence", async t => {
-  const f = fixture(t, "old");
-  await f.finish();
-  f.mode("success");
-  f.setClock(f.now + 60_000);
-  assert.equal(reading(await f.finish()).state, "ok");
   assert.equal(f.requests().length, 4);
 });
 

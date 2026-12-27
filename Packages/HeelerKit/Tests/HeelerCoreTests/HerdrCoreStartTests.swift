@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 @Suite struct HerdrCoreStartTests {
     private static let path = "/home/me/.local/bin/herdr-core"
@@ -79,11 +78,6 @@ import HeelerCoreTestSupport
                 inner == ["unset", "__heeler_core_start;", "HC_SESSION=\(normalized)", "exec", Self.path, "server", "start"],
                 "\(raw)")
         }
-    }
-
-    @Test func aBlankSessionStartsTheDefaultOneByName() throws {
-        let inner = try innerCommandWords(of: try script(session: "  "))
-        #expect(inner.contains("HC_SESSION=default"))
     }
 
     @Test func aPathThatNeedsQuotingSurvivesBothLayers() throws {

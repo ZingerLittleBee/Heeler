@@ -84,8 +84,6 @@ package actor WebSocketLink {
             }
         }
 
-        /// The `Host` header. Over a Unix socket any name works.
-        package var host = "localhost"
         /// A larger message from the peer closes the link with 1009.
         package var maximumMessageBytes = 1024 * 1024
         /// Received-but-unclaimed message bytes at which the reader stops reading.
@@ -122,8 +120,6 @@ package actor WebSocketLink {
     private struct OutboundQueue {
         package var items: [Outbound] = []
         package var head = 0
-
-        package var isEmpty: Bool { head >= items.count }
 
         package var first: Outbound? { head < items.count ? items[head] : nil }
 
@@ -252,7 +248,7 @@ package actor WebSocketLink {
         let nonce = Data((0..<16).map { _ in UInt8.random(in: .min ... .max) })
         let handshake: WebSocketHandshake
         do {
-            handshake = try WebSocketHandshake(path: path, host: options.host, subprotocol: subprotocol, nonce: nonce)
+            handshake = try WebSocketHandshake(path: path, host: "localhost", subprotocol: subprotocol, nonce: nonce)
         } catch {
             try? await channel.close(timeout: channelCloseTimeout)
             throw error

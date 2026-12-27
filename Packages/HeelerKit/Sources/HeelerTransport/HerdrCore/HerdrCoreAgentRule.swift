@@ -16,16 +16,6 @@ package struct HerdrCoreAgent: Equatable, Sendable {
         guard status == .idle else { return self }
         return HerdrCoreAgent(kind: kind, isKnownProgram: isKnownProgram, status: .done)
     }
-
-    package init(
-        kind: String,
-        isKnownProgram: Bool,
-        status: AgentStatus
-    ) {
-        self.kind = kind
-        self.isKnownProgram = isKnownProgram
-        self.status = status
-    }
 }
 
 /// Which Terminal is an Agent (ADR 0032). A Terminal is one while a known agent

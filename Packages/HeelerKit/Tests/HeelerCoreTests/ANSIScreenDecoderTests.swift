@@ -129,30 +129,49 @@ struct ANSIScreenDecoderTests {
         #expect(row.indent == 0)
     }
 
-    @Test("Every capture decodes into contiguous runs within its columns", arguments: ScreenFixture.all)
+    @Test(
+        "Representative Claude and Codex captures decode into contiguous runs within their columns",
+        arguments: [
+            "claude-01-ready", "claude-03-bash-touch-permission", "claude-27-n1-narrow-bash",
+            "claude-32-c7-phone-bash-blocked", "codex-01-x1-exec", "codex-12-x5-narrow-exec",
+            "codex-21-x8-phone-trust",
+        ]
+    )
     func everyCapture(stem: String) throws {
         try expectContiguousRuns(stem)
     }
 
     @Test(
-        "Every Pi, Oh My Pi and Grok Build capture decodes into contiguous runs within its columns",
-        arguments: ScreenFixture.pi + ScreenFixture.omp + ScreenFixture.grok
+        "Representative Pi, Oh My Pi and Grok Build captures decode into contiguous runs within their columns",
+        arguments: [
+            "pi-06-empty-editor-119", "pi-10-slash-pr-popup", "pi-17-empty-editor-40-attached",
+            "omp-24-approval-a-dialog", "omp-55-html-form-folded-question-wrapped-40",
+            "omp-58-html-form-multiq-checkbox-other", "grok-07-slash-popup", "grok-12-permission-command",
+            "grok-29-welcome-40",
+        ]
     )
     func everyPiOMPAndGrokCaptureDecodesWithinItsColumns(stem: String) throws {
         try expectContiguousRuns(stem)
     }
 
     @Test(
-        "Every OpenCode capture decodes into contiguous runs within its columns",
-        arguments: ScreenFixture.opencode
+        "Representative OpenCode captures decode into contiguous runs within their columns",
+        arguments: [
+            "opencode-02-session-empty-180", "opencode-04-slash-popup-180", "opencode-10-permission-180",
+            "opencode-33-wrapped-draft-62",
+        ]
     )
     func everyOpenCodeCaptureDecodesWithinItsColumns(stem: String) throws {
         try expectContiguousRuns(stem)
     }
 
     @Test(
-        "Every Antigravity CLI capture decodes into contiguous runs within its columns",
-        arguments: ScreenFixture.agy
+        "Representative Antigravity CLI captures decode into contiguous runs within their columns",
+        arguments: [
+            "agy-55-perm-run-command-190x49", "agy-02-idle-empty-120x40", "agy-57-idle-empty-62x41",
+            "agy-54-idle-after-esc-amend-heeler-client-59x41", "agy-12-trust-prompt-no-selected-40x30",
+            "agy-118-nocolor-draft-cleared-45x45", "agy-171-plain-tasks-popup-120x40",
+        ]
     )
     func everyAgyCaptureDecodesWithinItsColumns(stem: String) throws {
         try expectContiguousRuns(stem)

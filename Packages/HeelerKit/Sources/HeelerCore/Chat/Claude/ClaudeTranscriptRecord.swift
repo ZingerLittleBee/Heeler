@@ -18,11 +18,7 @@ package enum ClaudeLine: Sendable, Equatable {
     /// The record types that carry `uuid`/`parentUuid` (SDK `Lve`).
     package static let chainTypes: Set<String> = ["user", "assistant", "system", "attachment", "progress"]
 
-    package static func decode(_ line: ChatLine) -> ClaudeLine {
-        decode(line, using: JSONDecoder())
-    }
-
-    package static func decode(_ line: ChatLine, using decoder: JSONDecoder) -> ClaudeLine {
+    package static func decode(_ line: ChatLine, using decoder: JSONDecoder = JSONDecoder()) -> ClaudeLine {
         guard !line.isTruncated,
             let raw = try? decoder.decode(RawLine.self, from: line.data),
             let type = raw.type
@@ -38,8 +34,7 @@ package enum ClaudeLine: Sendable, Equatable {
                 ClaudeRecord(
                     uuid: uuid, parentUUID: raw.parentUUID, kind: .unknown(type),
                     byteOffset: line.offset, byteLength: line.length,
-                    isSidechain: raw.isSidechain ?? false, agentID: raw.agentID,
-                    sessionID: raw.sessionID))
+                    isSidechain: raw.isSidechain ?? false, agentID: raw.agentID))
         }
         return .metadata(ClaudeMetadata(raw, type: type))
     }
@@ -73,7 +68,6 @@ package struct ClaudeRecord: Sendable, Equatable {
     package var isShortened = false
     package var teamName: String?
     package var agentID: String?
-    package var sessionID: String?
     /// `timestamp` as written: the Host's clock, for display only.
     package var timestamp: String?
 
@@ -120,7 +114,6 @@ package struct ClaudeRecord: Sendable, Equatable {
 
     package var isCompactBoundary: Bool { kind == .system("compact_boundary") }
 
-    /// The tool results this record carries.
     package var toolResults: [ClaudeToolResult] {
         blocks.compactMap {
             if case .toolResult(let result) = $0 { return result }
@@ -128,7 +121,6 @@ package struct ClaudeRecord: Sendable, Equatable {
         }
     }
 
-    /// The tool calls this record carries.
     package var toolUses: [ClaudeToolUse] {
         blocks.compactMap {
             if case .toolUse(let use) = $0 { return use }
@@ -136,7 +128,6 @@ package struct ClaudeRecord: Sendable, Equatable {
         }
     }
 
-    /// The text blocks, in order.
     package var texts: [String] {
         blocks.compactMap {
             if case .text(let text) = $0 { return text }
@@ -149,7 +140,6 @@ package struct ClaudeRecord: Sendable, Equatable {
     }
 }
 
-/// One content block of a message.
 package enum ClaudeContentBlock: Sendable, Equatable {
     case text(String)
     /// The reasoning text, often empty: recent models record a signature
@@ -289,7 +279,6 @@ package struct ClaudeToolResultDetails: Sendable, Equatable {
 package struct ClaudeToolUseResult: Sendable, Equatable {
     /// Bash `stdout`, then `stderr`, capped.
     package var commandOutput: ChatToolPreview?
-    package var isInterrupted = false
     /// The task a Bash or PowerShell call left running in the background:
     /// asked to, timed out, or moved there by the user or the program.
     package var backgroundTaskID: String?
@@ -374,14 +363,10 @@ package struct ClaudeCompaction: Sendable, Equatable {
         }
     }
 
-    package var trigger: String?
-    package var preTokens: Int?
     package var preservedSegment: Segment?
     package var preservedMessages: PreservedMessages?
 
-    package init(trigger: String? = nil, preTokens: Int? = nil, preservedSegment: Segment? = nil, preservedMessages: PreservedMessages? = nil) {
-        self.trigger = trigger
-        self.preTokens = preTokens
+    package init(preservedSegment: Segment? = nil, preservedMessages: PreservedMessages? = nil) {
         self.preservedSegment = preservedSegment
         self.preservedMessages = preservedMessages
     }
@@ -528,7 +513,7 @@ package extension ClaudeRecord {
             uuid: uuid, parentUUID: raw.parentUUID, kind: kind,
             byteOffset: line.offset, byteLength: line.length,
             isSidechain: raw.isSidechain ?? false, isMeta: raw.isMeta ?? false,
-            teamName: raw.teamName, agentID: raw.agentID, sessionID: raw.sessionID, timestamp: raw.timestamp)
+            teamName: raw.teamName, agentID: raw.agentID, timestamp: raw.timestamp)
         switch kind {
         case .user, .assistant:
             blocks = raw.message?.content.map(ClaudeContentBlock.init) ?? []
@@ -707,7 +692,6 @@ package extension ClaudeToolUseResult {
         if !output.isEmpty {
             commandOutput = ClaudeText.preview(joining: output)
         }
-        isInterrupted = raw.interrupted ?? false
         backgroundTaskID = raw.backgroundTaskId
         monitorTimeoutMilliseconds = raw.timeoutMs
         isPersistentMonitor = raw.persistent ?? false
@@ -770,7 +754,7 @@ package extension ClaudeToolUseResult {
 
 package extension ClaudeCompaction {
     fileprivate init(_ raw: RawCompactMetadata) {
-        self.init(trigger: raw.trigger, preTokens: raw.preTokens)
+        self.init()
         if let segment = raw.preservedSegment, let head = segment.headUuid, let anchor = segment.anchorUuid,
             let tail = segment.tailUuid
         {
@@ -803,7 +787,6 @@ private struct RawLine: Decodable {
     var isMeta: Bool?
     var teamName: String?
     var agentID: String?
-    var sessionID: String?
     var message: RawMessage?
     var apiBlockIndex: Int?
     var thinkingDurationMs: Int?
@@ -848,7 +831,7 @@ private struct RawLine: Decodable {
 
     private enum CodingKeys: String, CodingKey {
         case type, subtype, uuid, parentUuid, logicalParentUuid, isSidechain, isMeta, teamName
-        case agentId, sessionId, message, apiBlockIndex, thinkingDurationMs, effort, isApiErrorMessage
+        case agentId, message, apiBlockIndex, thinkingDurationMs, effort, isApiErrorMessage
         case promptSource, origin, sourceToolUseID, isCompactSummary, isVisibleInTranscriptOnly
         case interruptedMessageId
         case toolUseResult, toolDenialKind, userFeedback, toolDenialUnanswered, content
@@ -871,7 +854,6 @@ private struct RawLine: Decodable {
         isMeta = c.lenient(Bool.self, .isMeta)
         teamName = c.lenient(String.self, .teamName)
         agentID = c.lenient(String.self, .agentId)
-        sessionID = c.lenient(String.self, .sessionId)
         message = c.lenient(RawMessage.self, .message)
         apiBlockIndex = c.lenient(Int.self, .apiBlockIndex)
         thinkingDurationMs = c.lenient(Int.self, .thinkingDurationMs)
@@ -1134,7 +1116,6 @@ private struct RawToolUseResult: Decodable {
 
     var stdout: String?
     var stderr: String?
-    var interrupted: Bool?
     var backgroundTaskId: String?
     var timeoutMs: Int?
     var persistent: Bool?
@@ -1158,7 +1139,7 @@ private struct RawToolUseResult: Decodable {
     var newTodos: [RawTodo]?
 
     private enum CodingKeys: String, CodingKey {
-        case stdout, stderr, interrupted, backgroundTaskId, persistedOutputPath, type, filePath
+        case stdout, stderr, backgroundTaskId, persistedOutputPath, type, filePath
         case timeoutMs, persistent
         case content, structuredPatch, bashEditDiff, status, agentId, answers, plan, newTodos
         case taskId, taskType, workflowName, runId, summary, name
@@ -1170,7 +1151,6 @@ private struct RawToolUseResult: Decodable {
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
         stdout = c.lenient(String.self, .stdout)
         stderr = c.lenient(String.self, .stderr)
-        interrupted = c.lenient(Bool.self, .interrupted)
         backgroundTaskId = c.lenient(String.self, .backgroundTaskId)
         timeoutMs = c.lenient(Int.self, .timeoutMs)
         persistent = c.lenient(Bool.self, .persistent)
@@ -1256,17 +1236,13 @@ private struct RawCompactMetadata: Decodable {
         var uuids: [String]?
     }
 
-    var trigger: String?
-    var preTokens: Int?
     var preservedSegment: Segment?
     var preservedMessages: Messages?
 
-    private enum CodingKeys: String, CodingKey { case trigger, preTokens, preservedSegment, preservedMessages }
+    private enum CodingKeys: String, CodingKey { case preservedSegment, preservedMessages }
 
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        trigger = c.lenient(String.self, .trigger)
-        preTokens = c.lenient(Int.self, .preTokens)
         preservedSegment = c.lenient(Segment.self, .preservedSegment)
         preservedMessages = c.lenient(Messages.self, .preservedMessages)
     }

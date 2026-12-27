@@ -15,18 +15,6 @@ package struct GitHubHost: Identifiable, Hashable, Sendable {
     /// (`tmux`, `herdr-core`, ADR 0047), for Send to Agent's rows when more
     /// than one Server's Agents are listed.
     package var serverLabels: [Host.ID: String] = [:]
-
-    package init(
-        id: Host.ID,
-        name: String,
-        records: [Host.ID],
-        serverLabels: [Host.ID: String] = [:]
-    ) {
-        self.id = id
-        self.name = name
-        self.records = records
-        self.serverLabels = serverLabels
-    }
 }
 
 /// What the GitHub tab needs of the Console's connections.
@@ -76,36 +64,12 @@ package final class GitHubStore {
         /// Why a segment's last read of a next page failed, which its row
         /// says in Show More's place.
         package var moreFailures: [GitHubItem.Kind: MoreFailure] = [:]
-
-        package init(
-            list: GitHubList? = nil,
-            isReading: Bool = false,
-            failure: GitHubReadFailure? = nil,
-            results: [GitHubItem.Kind: Results] = [:],
-            readingMore: Set<GitHubItem.Kind> = [],
-            moreFailures: [GitHubItem.Kind: MoreFailure] = [:]
-        ) {
-            self.list = list
-            self.isReading = isReading
-            self.failure = failure
-            self.results = results
-            self.readingMore = readingMore
-            self.moreFailures = moreFailures
-        }
     }
 
     /// A next page's read that failed, and the list it was read for.
     package struct MoreFailure: Equatable {
         package let list: UUID
         package let failure: GitHubReadFailure
-
-        package init(
-            list: UUID,
-            failure: GitHubReadFailure
-        ) {
-            self.list = list
-            self.failure = failure
-        }
     }
 
     /// A segment's list under a filter changed from the default.
@@ -118,22 +82,6 @@ package final class GitHubStore {
         package var isReading = false
         /// Why its last read failed; nil after one that worked.
         package var failure: GitHubReadFailure?
-
-        package init(
-            filter: GitHubListFilter,
-            list: GitHubItemList? = nil,
-            login: String? = nil,
-            readAt: Date? = nil,
-            isReading: Bool = false,
-            failure: GitHubReadFailure? = nil
-        ) {
-            self.filter = filter
-            self.list = list
-            self.login = login
-            self.readAt = readAt
-            self.isReading = isReading
-            self.failure = failure
-        }
     }
 
     /// What a segment's list area shows of what was read.
@@ -143,18 +91,6 @@ package final class GitHubStore {
         package let readAt: Date
         /// A read is on its way over it.
         package let isReading: Bool
-
-        package init(
-            list: GitHubItemList,
-            login: String,
-            readAt: Date,
-            isReading: Bool
-        ) {
-            self.list = list
-            self.login = login
-            self.readAt = readAt
-            self.isReading = isReading
-        }
     }
 
     /// One pull request's or issue's detail on one Host, in memory only.
@@ -163,29 +99,11 @@ package final class GitHubStore {
         package var isReading = false
         /// Why the last read failed; nil after one that worked.
         package var failure: GitHubReadFailure?
-
-        package init(
-            detail: GitHubItemDetail? = nil,
-            isReading: Bool = false,
-            failure: GitHubReadFailure? = nil
-        ) {
-            self.detail = detail
-            self.isReading = isReading
-            self.failure = failure
-        }
     }
 
     package struct DetailKey: Hashable {
         package let host: Host.ID
         package let item: GitHubItem.ID
-
-        package init(
-            host: Host.ID,
-            item: GitHubItem.ID
-        ) {
-            self.host = host
-            self.item = item
-        }
     }
 
     private struct ResultsKey: Hashable {

@@ -60,8 +60,7 @@ struct ChangesBadge: Equatable {
     /// clean, so the badge shows Tide's file counts instead, as "+1 !2 ?3".
     var showsFiles: Bool { totals.added == 0 && totals.removed == 0 }
 
-    /// A side with no lines is left out, as "+48" rather than "+48 −0";
-    /// the header still writes both.
+    /// A side with no lines is left out, as "+48" rather than "+48 −0".
     var showsAdded: Bool { totals.added > 0 }
     var showsRemoved: Bool { totals.removed > 0 }
 
@@ -148,22 +147,6 @@ struct ChangesRowTotals: View {
     /// Where the totals show, as UI tests find them.
     var identifier = "agent-row-changes"
     @Environment(\.locale) private var locale
-
-    init(
-        store: ChangesStore, font: Font = .caption,
-        identifier: String = "agent-row-changes"
-    ) {
-        self.init(source: .store(store), font: font, identifier: identifier)
-    }
-
-    init(
-        source: Source, font: Font = .caption,
-        identifier: String = "agent-row-changes"
-    ) {
-        self.source = source
-        self.font = font
-        self.identifier = identifier
-    }
 
     /// Whether there is anything to show, for a row that holds only the
     /// totals.

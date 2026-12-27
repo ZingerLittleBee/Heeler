@@ -77,25 +77,11 @@ package struct AgentChatSource: Sendable {
         fileCache: HostFileCache? = nil,
         cachedSession: @escaping @Sendable (Agent) async -> AgentSessionInfo? = { _ in nil },
         processInfo: (@Sendable () async throws -> PaneProcessInfo)? = nil,
-        codexThreadHold: (@Sendable () async throws -> CodexThreadHold?)? = nil,
-        isSavedChat: (@MainActor @Sendable () -> Bool)? = nil,
-        sessionSeed: @escaping @MainActor @Sendable () -> AgentSessionSeed? = { nil },
-        onConversationFollowed: (@MainActor @Sendable () -> Void)? = nil,
-        rememberSwitch: (@MainActor @Sendable (_ reported: String?, _ target: String) -> Void)? = nil,
-        forgetSwitch: (@MainActor @Sendable () -> Void)? = nil,
         screen: BlockedScreenIO = .unavailable,
         sessionEvidence: (@Sendable () async throws -> ChatSessionEvidence)? = nil,
         requiresIndependentInputSession: Bool = false,
         coreScope: String? = nil,
-        picks: ChatPickIO? = nil,
-        onAgyConversationBound: (@MainActor @Sendable (_ root: String?, _ rootID: String?) -> Void)? = nil,
-        onProcessSessionBound: (@MainActor @Sendable (_ session: AgentSessionInfo, _ coreScope: String?) -> Void)? = nil,
-        onRunningBackgroundWorkChanged: (@MainActor @Sendable (Bool) -> Void)? = nil,
-        onDidBecomeVisible: (@MainActor @Sendable () -> Void)? = nil,
-        onWillPerformVisibleRead: (@MainActor @Sendable () -> Void)? = nil,
-        yieldToVisibleChat: (@MainActor @Sendable () async -> Void)? = nil,
-        hasVisibleChatOnHost: (@MainActor @Sendable () -> Bool)? = nil,
-        yieldBeforeBackgroundPublish: (@MainActor @Sendable () async -> Void)? = nil
+        onRunningBackgroundWorkChanged: (@MainActor @Sendable (Bool) -> Void)? = nil
     ) {
         self.hostID = hostID
         self.socketLocation = socketLocation
@@ -106,25 +92,11 @@ package struct AgentChatSource: Sendable {
         self.fileCache = fileCache
         self.cachedSession = cachedSession
         self.processInfo = processInfo
-        self.codexThreadHold = codexThreadHold
-        self.isSavedChat = isSavedChat
-        self.sessionSeed = sessionSeed
-        self.onConversationFollowed = onConversationFollowed
-        self.rememberSwitch = rememberSwitch
-        self.forgetSwitch = forgetSwitch
         self.screen = screen
         self.sessionEvidence = sessionEvidence
         self.requiresIndependentInputSession = requiresIndependentInputSession
         self.coreScope = coreScope
-        self.picks = picks
-        self.onAgyConversationBound = onAgyConversationBound
-        self.onProcessSessionBound = onProcessSessionBound
         self.onRunningBackgroundWorkChanged = onRunningBackgroundWorkChanged
-        self.onDidBecomeVisible = onDidBecomeVisible
-        self.onWillPerformVisibleRead = onWillPerformVisibleRead
-        self.yieldToVisibleChat = yieldToVisibleChat
-        self.hasVisibleChatOnHost = hasVisibleChatOnHost
-        self.yieldBeforeBackgroundPublish = yieldBeforeBackgroundPublish
     }
 }
 
@@ -137,18 +109,6 @@ package struct ChatPickIO: Sendable {
     package var drop: @MainActor @Sendable () -> Void
     /// What Chat says once the choice is gone, in this Host's form.
     package var cannotTell: @MainActor @Sendable () -> ChatUnavailableReason
-
-    package init(
-        list: @escaping @MainActor @Sendable (TerminalCorePin?) async throws -> ChatCandidatesAnswer,
-        confirm: @escaping @MainActor @Sendable (ChatSessionCandidate, ChatSessionCandidates, TerminalCorePin?) async throws -> Void,
-        drop: @escaping @MainActor @Sendable () -> Void,
-        cannotTell: @escaping @MainActor @Sendable () -> ChatUnavailableReason
-    ) {
-        self.list = list
-        self.confirm = confirm
-        self.drop = drop
-        self.cannotTell = cannotTell
-    }
 }
 
 /// Chat's candidate list on request.
@@ -214,14 +174,6 @@ package struct ChatTimeoutRetry: Equatable, Sendable {
     package let nextAttempt: Date
 
     package var isPersistent: Bool { attempts >= Self.persistentAttempts }
-
-    package init(
-        attempts: Int,
-        nextAttempt: Date
-    ) {
-        self.attempts = attempts
-        self.nextAttempt = nextAttempt
-    }
 }
 
 /// One Agent's Chat (ADR 0024): the conversation herdr says the Agent is
@@ -250,6 +202,8 @@ package final class AgentChatStore {
         /// The active pace of a conversation read by query, each read an
         /// exec on the Host (ADR 0025).
         package var queryActiveInterval: Duration = .seconds(2)
+        package var appendedRepollInterval: Duration = .milliseconds(250)
+        package var appendedRepollBurst = 4
         package var timeoutBackoff: [TimeInterval] = [5, 10, 20, 30]
         /// How long after a change, a send or a status change polling stays
         /// at the active interval.
@@ -314,21 +268,11 @@ package final class AgentChatStore {
         package init(
             activeInterval: Duration = .seconds(1),
             idleInterval: Duration = .seconds(4),
-            visibleIdleInterval: Duration? = nil,
-            queryActiveInterval: Duration = .seconds(2),
-            timeoutBackoff: [TimeInterval] = [5, 10, 20, 30],
-            activeLinger: TimeInterval = 15,
             locateBackoff: [TimeInterval] = [2, 4, 8, 16, 30],
             sessionRecheck: TimeInterval = 5,
             idleSessionRecheck: TimeInterval = 5,
-            echoTimeout: TimeInterval = 10,
-            witnessFirstRead: TimeInterval = 2,
             witnessMarkTimeout: Duration = .seconds(1),
             witnessReadTimeout: Duration = .seconds(3),
-            returnCheckDelay: TimeInterval = 1,
-            pickGuardSettle: TimeInterval = 2,
-            lateEvidenceCheck: [ChatProgram: TimeInterval] = [.grok: 3, .omp: 10],
-            unannouncedEvidenceChecks: [TimeInterval] = [2, 4, 8, 16],
             agyBackgroundTaskScreenCheckVisible: TimeInterval = 15,
             agyBackgroundTaskScreenCheckHidden: TimeInterval = 30,
             agySubagentIdleSettle: TimeInterval = 5,
@@ -336,21 +280,11 @@ package final class AgentChatStore {
         ) {
             self.activeInterval = activeInterval
             self.idleInterval = idleInterval
-            self.visibleIdleInterval = visibleIdleInterval ?? min(idleInterval, .seconds(2))
-            self.queryActiveInterval = queryActiveInterval
-            self.timeoutBackoff = timeoutBackoff
-            self.activeLinger = activeLinger
             self.locateBackoff = locateBackoff
             self.sessionRecheck = sessionRecheck
             self.idleSessionRecheck = idleSessionRecheck
-            self.echoTimeout = echoTimeout
-            self.witnessFirstRead = witnessFirstRead
             self.witnessMarkTimeout = witnessMarkTimeout
             self.witnessReadTimeout = witnessReadTimeout
-            self.returnCheckDelay = returnCheckDelay
-            self.pickGuardSettle = pickGuardSettle
-            self.lateEvidenceCheck = lateEvidenceCheck
-            self.unannouncedEvidenceChecks = unannouncedEvidenceChecks
             self.agyBackgroundTaskScreenCheckVisible = agyBackgroundTaskScreenCheckVisible
             self.agyBackgroundTaskScreenCheckHidden = agyBackgroundTaskScreenCheckHidden
             self.agySubagentIdleSettle = agySubagentIdleSettle
@@ -702,6 +636,16 @@ package final class AgentChatStore {
         }
     }
 
+    private func unnamedInputSession(_ reason: ChatUnavailableReason) -> ChatSessionInputCheck {
+        { [weak self] in
+            guard let self, let read = self.source.sessionEvidence else { return false }
+            let fresh = try? await ProcessIdentityCache.withCache(self.processIdentityCache) {
+                try await read()
+            }
+            return !Task.isCancelled && fresh == .unavailable(reason) && self.followed == nil
+        }
+    }
+
     private func readRexRecord() async -> ChatConversationSnapshot? {
         guard let engine, let followed else { return nil }
         let snapshot = await engine.poll(context: projectionContext)
@@ -929,6 +873,8 @@ package final class AgentChatStore {
     @ObservationIgnored private var failedOpens = 0
     @ObservationIgnored private var stepReadTheHost = false
     @ObservationIgnored private var lastActivity: Date?
+    @ObservationIgnored private var appendingPollStreak = 0
+    @ObservationIgnored private var lastPollSeconds: TimeInterval = 0
     @ObservationIgnored private var isSuspended = false
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var loopID: UUID?
@@ -1143,8 +1089,12 @@ package final class AgentChatStore {
             blocked.captureSessionCheck = { [weak self] in
                 guard let self else { return nil }
                 if let session = followed?.sessionID { return (session, self.independentInputSession()) }
-                guard case .noConversationYet = evidenceReason else { return nil }
-                return (firstDraftID.uuidString, self.independentInputSession(allowFirstPrompt: true))
+                guard let reason = evidenceReason else { return nil }
+                if case .noConversationYet = reason {
+                    return (firstDraftID.uuidString, self.independentInputSession(allowFirstPrompt: true))
+                }
+                guard program == .claude else { return nil }
+                return (firstDraftID.uuidString, self.unnamedInputSession(reason))
             }
             blocked.isAwaitingRexSessionCheck = { [weak self] in
                 guard let self else { return false }
@@ -1516,31 +1466,29 @@ package final class AgentChatStore {
         }
     }
 
-    package func resolveImagePath(_ path: String, files: ChatHostFiles? = nil) async throws -> String {
-        let files = files ?? source.files
+    package func resolveImagePath(_ path: String) async throws -> String {
         let written = path.trimmingCharacters(in: .whitespaces)
         if written.hasPrefix("/") { return path }
         if let rooted = ChatImagePath.resolve(written, cwd: nil, home: nil) {
             return RemoteFilePath.windowsForSFTP(rooted)
         }
         if written.hasPrefix("~/") {
-            guard let resolved = ChatImagePath.resolve(written, cwd: nil, home: try await files.home()) else {
+            guard let resolved = ChatImagePath.resolve(written, cwd: nil, home: try await source.files.home()) else {
                 throw ChatImagePreviewError.invalidPath
             }
             return RemoteFilePath.windowsForSFTP(resolved)
         }
-        let search = try await findImage(written, files: files)
+        let search = try await findImage(written)
         guard let match = search.matches.first else { throw ChatImagePreviewError.missing }
         guard search.matches.count == 1 else { throw ChatImagePreviewError.ambiguous }
         return match.path
     }
 
     package func findImage(
-        _ path: String, after earlier: ChatImageSearch? = nil, files: ChatHostFiles? = nil
+        _ path: String, after earlier: ChatImageSearch? = nil
     ) async throws -> ChatImageSearch {
-        let files = files ?? source.files
         if let earlier {
-            var looker = ImageLooker(files: files, search: earlier)
+            var looker = ImageLooker(files: source.files, search: earlier)
             let unanswered = earlier.folders.filter { $0.result == .noAnswer }.map(\.file)
             looker.search.folders.removeAll { $0.result == .noAnswer }
             looker.search.unchecked = []
@@ -1548,7 +1496,7 @@ package final class AgentChatStore {
             return try looker.finished()
         }
         let written = path.trimmingCharacters(in: .whitespaces)
-        let home = try? await files.home()
+        let home = try? await source.files.home()
         let directories = [agent.foregroundCwd.flatMap { $0.isEmpty ? nil : $0 } ?? agent.cwd, workspaceRoot]
             .compactMap { $0 }.filter { !$0.isEmpty }
         guard
@@ -1563,7 +1511,7 @@ package final class AgentChatStore {
                 matches: [.init(path: file, folder: RemoteHostPath.parentPath(of: file) ?? file)], home: home)
         }
         var looker = ImageLooker(
-            files: files,
+            files: source.files,
             search: ChatImageSearch(
                 name: name, base: plan.direct.first.map { ChatImageCandidates.folder(of: $0, name: name) },
                 home: home))
@@ -1988,14 +1936,7 @@ package final class AgentChatStore {
         if next != sideChat { sideChat = next }
         guard ChatSideQuestionRules.dismissesFinishedOverlay(program) else { return }
         for entry in next.entries where entry.origin == .chat && !dismissedSideQuestionOverlays.contains(entry.id) {
-            let settled: Bool
-            switch entry.state {
-            case .answered, .failed, .cancelled:
-                settled = true
-            case .asking, .answering, .unconfirmed:
-                settled = false
-            }
-            guard settled else { continue }
+            guard !entry.state.isActive, entry.state != .unconfirmed else { continue }
             let wasPending = previous.entry(entry.id).map { $0.state.isActive || $0.state == .unconfirmed } ?? false
             guard wasPending else { continue }
             scheduleSideQuestionOverlayDismissal(id: entry.id, question: entry.question, delayFirst: false)
@@ -2007,7 +1948,6 @@ package final class AgentChatStore {
         let generation = conversationGeneration
         let program = program
         let screenIO = screenIO
-        dismissingSideQuestionOverlays[id]?.cancel()
         dismissingSideQuestionOverlays[id] = Task { [weak self] in
             defer { self?.dismissingSideQuestionOverlays[id] = nil }
             if delayFirst {
@@ -2676,7 +2616,13 @@ package final class AgentChatStore {
             pollsBeforeNextOlderPage = false
             appliedRevision = nil
         }
+        let versionBeforeApply = conversation.entriesVersion
         apply(snapshot, from: engine)
+        if polled {
+            notePoll(
+                appended: conversation.entriesVersion != versionBeforeApply,
+                seconds: now().timeIntervalSince(readStart))
+        }
         if polled || opened, case .following = snapshot.phase, snapshot.readFailure == nil {
             lastReadStartedAt = readStart
             lastAppliedRead = read
@@ -2858,7 +2804,6 @@ package final class AgentChatStore {
                     if !self.hasEnded, !self.isSuspended { self.wake() }
                     return
                 }
-                guard !Task.isCancelled, self.postOpenSecondaryToken == token else { return }
             } else if shouldDeferAgentRefresh {
                 self.postOpenSecondaryNeedsRefresh = false
                 let previousEngine = self.engine
@@ -2874,7 +2819,6 @@ package final class AgentChatStore {
                     if !self.hasEnded, !self.isSuspended { self.wake() }
                     return
                 }
-                guard !Task.isCancelled, self.postOpenSecondaryToken == token else { return }
             }
             guard !Task.isCancelled, self.postOpenSecondaryToken == token,
                 engine === self.engine, !self.isAwaitingSession
@@ -2901,35 +2845,28 @@ package final class AgentChatStore {
         postOpenParallelRefreshTask = nil
     }
 
-    private func startParallelAgentRefresh() -> (revision: Int, task: Task<ParallelRefreshResult, Never>)? {
+    private func startParallelAgentRefresh() -> (revision: Int, task: Task<ParallelRefreshResult, Never>) {
         needsAgentRefresh = false
         lastAgentRefresh = now()
         let recordRevision = sessionRecordRevision
         if let sessionEvidence = source.sessionEvidence {
-            if isRunningUnviewedPrefetch, !isVisible, agent.agentSession == nil, engine == nil {
-                needsAgentRefresh = true
-                return nil
-            }
             let pinsComposer = program.pinsComposerToSession
             let droidTarget = source.screen.droidTarget
-            let leavesLabels = isUnseenBackgroundRead
             let cache = processIdentityCache
             let task = Task.detached(priority: .userInitiated) { () async -> ParallelRefreshResult in
                 do {
                     let (evidence, target): (ChatSessionEvidence, DroidDialogTarget?) =
                         try await ProcessIdentityCache.withCache(cache) { () async throws -> (ChatSessionEvidence, DroidDialogTarget?) in
-                            try await HerdrCoreSessionBinder.$leavesLabels.withValue(leavesLabels) { () async throws -> (ChatSessionEvidence, DroidDialogTarget?) in
-                                if pinsComposer, let target = try? await droidTarget?(), let id = target.sessionID {
-                                    return (
-                                        .bound(
-                                            sessionID: id,
-                                            transcriptRoot: target.transcriptFolder,
-                                            directory: target.directory),
-                                        target
-                                    )
-                                }
-                                return (try await sessionEvidence(), nil)
+                            if pinsComposer, let target = try? await droidTarget?(), let id = target.sessionID {
+                                return (
+                                    .bound(
+                                        sessionID: id,
+                                        transcriptRoot: target.transcriptFolder,
+                                        directory: target.directory),
+                                    target
+                                )
                             }
+                            return (try await sessionEvidence(), nil)
                         }
                     return .evidence(evidence, target)
                 } catch {
@@ -3052,6 +2989,7 @@ package final class AgentChatStore {
                     continue
                 }
                 await self.pause(self.isVisible ? self.interval : self.timing.idleInterval)
+                self.endAppendedRepollBurstIfSpent()
             }
             guard let self, !Task.isCancelled else { return }
             if let pendingSave = self.postOpenSaveTask {
@@ -3130,7 +3068,27 @@ package final class AgentChatStore {
         if engine == nil {
             return .seconds(isLaunchingEvidence ? min(timing.sessionRecheck, 0.5) : timing.sessionRecheck)
         }
-        return pace(active: source.adapter.readsByQuery ? timing.queryActiveInterval : timing.activeInterval)
+        if source.adapter.readsByQuery { return pace(active: timing.queryActiveInterval) }
+        let active = timing.activeInterval
+        let paced = pace(active: active)
+        return paced == active ? appendedRepollPace(active: active) : paced
+    }
+
+    private func appendedRepollPace(active: Duration) -> Duration {
+        guard (1...max(1, timing.appendedRepollBurst)).contains(appendingPollStreak) else {
+            return active
+        }
+        let scaled = Duration.seconds(lastPollSeconds / 2)
+        return min(active, max(timing.appendedRepollInterval, scaled))
+    }
+
+    package func endAppendedRepollBurstIfSpent() {
+        if appendingPollStreak > timing.appendedRepollBurst { appendingPollStreak = 0 }
+    }
+
+    private func notePoll(appended: Bool, seconds: TimeInterval) {
+        lastPollSeconds = seconds
+        appendingPollStreak = appended ? appendingPollStreak + 1 : 0
     }
 
     private var isBackingOffTimeout: Bool {
@@ -3278,8 +3236,6 @@ package final class AgentChatStore {
         adopt(resolveReported(fresh.agentSession), replacingAgent: identityChanged)
     }
 
-    /// Follows what a check of the Agent's process found, as `adoptRecord` does
-    /// a herdr record.
     private func readEvidence(_ fallback: @escaping @Sendable () async throws -> ChatSessionEvidence) async throws
         -> (ChatSessionEvidence, DroidDialogTarget?)
     {
@@ -4724,7 +4680,10 @@ package final class AgentChatStore {
         next.readFailure = transcriptReadFailure ?? agentRefreshFailure
         if isAwaitingSession { next.phase = awaitingPhase }
         if olderRequest != nil, next.older == .available { next.older = .loading }
-        if next.entriesVersion != conversation.entriesVersion { lastActivity = now() }
+        if next.entriesVersion != conversation.entriesVersion {
+            lastActivity = now()
+            PerfTrace.event("chat.append", "entries=\(next.transcript.entries.count) offset=\(next.readOffset)")
+        }
         if conversation.isFromCache, !next.isFromCache, artifactSideScan.directoryItems.isEmpty,
             case .following = next.phase, snapshot.readFailure == nil
         {
@@ -5034,11 +4993,7 @@ package final class AgentChatStore {
         for item in listedItems where item.state == .running {
             runningByID[item.id] = item
         }
-        agyScreenEvidence = agyScreenEvidence.compactMapValues { existing in
-            existing
-        }.filter { id, _ in
-            runningByID[id] != nil
-        }
+        agyScreenEvidence = agyScreenEvidence.filter { runningByID[$0.key] != nil }
         for (id, item) in runningByID {
             if let latestStart = [item.launchedAt, item.lastActivityAt].compactMap(\.self).max(),
                 let endedAt = agyScreenEvidence[id]?.endedAt,
@@ -5090,17 +5045,10 @@ package final class AgentChatStore {
             return date.timeIntervalSince(lastSeen) >= timing.agyBackgroundTaskScreenCheckHidden
         }
 
-        let shouldCheck: Bool
-        if needsAgyScreenCheck && (hasTask || hasQuietSubagent) && (isAgentIdle || hasAgingTask) {
-            shouldCheck = true
-        } else if intervalElapsed && isAgentIdle && (hasTask || hasQuietSubagent) {
-            shouldCheck = true
-        } else if intervalElapsed && hasAgingTask {
-            shouldCheck = true
-        } else {
-            shouldCheck = false
-        }
-        guard shouldCheck else { return }
+        guard
+            (needsAgyScreenCheck && (hasTask || hasQuietSubagent) && (isAgentIdle || hasAgingTask))
+                || (intervalElapsed && ((isAgentIdle && (hasTask || hasQuietSubagent)) || hasAgingTask))
+        else { return }
 
         let screen: ANSIScreen
         do {
@@ -5689,7 +5637,7 @@ package final class AgentChatStore {
                 sessionConcern = ChatSessionConcern(
                     reason: String(
                         localized: "Your last message went to another \(program.chatName) session. Switch back to this conversation in the terminal, so its newest message shows there, or send from the terminal; then send again here."),
-                    raisedBy: send.id, promptFloor: conversation.readOffset, generation: generation)
+                    raisedBy: send.id, promptFloor: conversation.readOffset)
             case .unknown:
                 break
             }
@@ -6020,22 +5968,6 @@ package struct ChatShellCommandHistory: Equatable, Sendable {
         package var isRunning: Bool
         package var anchorEntryID: ChatEntryID?
         package var isQueued = false
-
-        package init(
-            id: UUID,
-            command: String,
-            output: String?,
-            isRunning: Bool,
-            anchorEntryID: ChatEntryID?,
-            isQueued: Bool = false
-        ) {
-            self.id = id
-            self.command = command
-            self.output = output
-            self.isRunning = isRunning
-            self.anchorEntryID = anchorEntryID
-            self.isQueued = isQueued
-        }
     }
 
     package init() {}
@@ -6067,17 +5999,10 @@ package struct ChatShellCommandHistory: Equatable, Sendable {
             return (false, true)
         }
         let target = records[index].command
-        let candidate: AgyScreen.ShellCommand?
-        if baselineCount < trailing.count,
-            let matched = trailing[baselineCount...].first(where: { Self.commandsMatch($0.command, target) })
-        {
-            candidate = matched
-        } else {
-            candidate = trailing.last(where: { Self.commandsMatch($0.command, target) })
-        }
-        guard let matched = candidate else {
-            return (false, false)
-        }
+        guard
+            let matched = trailing.dropFirst(baselineCount).first(where: { Self.commandsMatch($0.command, target) })
+                ?? trailing.last(where: { Self.commandsMatch($0.command, target) })
+        else { return (false, false) }
         let previous = records[index]
         records[index].output = matched.output
         records[index].isRunning = matched.isRunning

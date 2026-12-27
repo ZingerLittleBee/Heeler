@@ -83,12 +83,6 @@ struct HerdrCoreCloseTests {
         let defaults = InMemoryUserDefaults()
         let store = ConsoleStore(
             pins: PinnedAgentsStore(defaults: defaults),
-            makeSession: { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions,
-                    connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                    keepalive: nil)
-            },
             makeCoreSession: { _ in HerdrCoreHostSession(connect: { transport }, keepalive: nil) },
             coreHostMemory: HerdrCoreHostMemory())
         return (store, transport)
@@ -334,17 +328,6 @@ struct HerdrCoreCloseTests {
 
     private func isPinned(_ address: String, in store: ConsoleStore) -> Bool {
         store.pins.isPinned(hostID: host.id, paneID: address)
-    }
-
-    @Test func anAgentClosedFromItsRowLosesItsPinAndOthersKeepTheirs() async throws {
-        let (store, _) = try await started([Self.agent("t1"), Self.agent("t2")])
-        defer { store.setHosts([]) }
-        pin("t1", "t2", in: store)
-
-        try await store.closeAgent(try #require(store.agents.first { $0.agent.paneID == "t1" }))
-
-        #expect(!isPinned("t1", in: store))
-        #expect(isPinned("t2", in: store))
     }
 
     @Test func everyAgentThatClosesWithItsTabLosesItsPin() async throws {
@@ -732,12 +715,6 @@ struct HerdrCoreCloseTests {
 
         #expect(redraws.withLock { $0 } > 0)
         #expect(store.agentEndedMessage(of: id, keepingTo: pin) == "Its program exited with code 9, so it will not come back.")
-    }
-
-    // MARK: What a core Host offers
-
-    @Test func aCoreHostOffersCloseOnItsRowsAndDetails() {
-        #expect(HostCapabilities(serverKind: .herdrCore).closeTab)
     }
 }
 

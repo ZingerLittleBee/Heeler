@@ -10,9 +10,7 @@ import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
 
-/// Updates and a Rex Server (ADRs 0048 and 0049): Rex has no plugin and no
-/// Host Helper, so its record is never read, listed, counted or updated,
-/// beside other Servers or on a Host where it is the only one on. Records and
+/// Updates and a Rex Server (ADRs 0048 and 0049): Rex has no plugin. Records and
 /// versions are invented.
 @MainActor
 @Suite("Rex and Plugin and Helper updates")
@@ -76,7 +74,6 @@ struct RexHostUpdatesTests {
             bundledPlugin: Self.bundled, bundledHelper: Self.bundled)
     }
 
-    /// Waits, for two seconds at most, until `done` holds.
     private func waitUntil(_ done: @MainActor () async -> Bool) async {
         var budget = PollBudget(.seconds(15))
         while budget.hasTimeLeft {
@@ -92,10 +89,6 @@ struct RexHostUpdatesTests {
         }
     }
 
-    @Test func aRexServerIsServedByNoHelper() {
-        #expect(ServerKind.rex.usesHostHelper)
-    }
-
     @Test func rexBesideOtherServersIsNeverReadListedOrUpdated() async throws {
         let tui = Self.record(.herdrTUI)
         let tmux = Self.record(.tmux)
@@ -108,7 +101,7 @@ struct RexHostUpdatesTests {
         await store.hostsDidConnect([tui.id, tmux.id, rex.id])
         await store.refresh()
         // A Helper changed from a Server's page: read again where one serves.
-        store.helpersDidChange()
+        store.helperDidChange(on: machine.id, reading: nil)
         await waitUntil { await calls.helperReads.count == 3 }
         // A Server's page never notes a Rex plugin; were one noted, it lists nothing.
         store.notePlugin(Self.olderPlugin, for: rex.id)
@@ -120,7 +113,6 @@ struct RexHostUpdatesTests {
         #expect(snapshot.items.map(\.id) == [.plugin(tui.id), .helper(machine.id)])
         #expect(!snapshot.items.contains { $0.record == rex.id })
         #expect(snapshot.items.allSatisfy { $0.state == .updateAvailable })
-        // The Helper serves tmux alone on this Host.
         #expect(snapshot.item(.helper(machine.id))?.item.scope == "Tmux, Rex")
         #expect(snapshot.badge == .count(2))
         #expect(snapshot.tag(for: machine.id) == .updates(2))

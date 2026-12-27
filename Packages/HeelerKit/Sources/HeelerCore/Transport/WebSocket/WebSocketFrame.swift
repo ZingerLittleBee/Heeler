@@ -37,7 +37,6 @@ package struct WebSocketCloseCode: RawRepresentable, Hashable, Sendable {
     package static let invalidPayload = Self(rawValue: 1007)
     package static let policyViolation = Self(rawValue: 1008)
     package static let messageTooBig = Self(rawValue: 1009)
-    package static let internalError = Self(rawValue: 1011)
     package static let tryAgainLater = Self(rawValue: 1013)
 
     /// Whether a close frame may carry this code: the codes RFC 6455 and the
@@ -239,8 +238,6 @@ package struct WebSocketFrameDecoder: Sendable {
     package init(role: WebSocketRole) {
         self.role = role
     }
-
-    package var bufferedByteCount: Int { buffer.count - start }
 
     package mutating func append(_ bytes: Data) {
         guard !bytes.isEmpty else { return }

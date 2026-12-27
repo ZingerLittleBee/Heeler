@@ -63,8 +63,8 @@ struct PiModelSwitchTests {
         let path = "/home/user/.pi/agent/sessions/--work--/2026-12-19T06-50-13-488Z_\(uuid).jsonl"
         for program in [ChatProgram.pi, .omp] {
             let reference = ConversationReference(program: program, sessionID: path)
-            #expect(PiModelSwitch.stem(for: reference.draftSessionID) == uuid)
-            #expect(PiModelSwitch.stem(for: ConversationReference(program: program, sessionID: uuid).draftSessionID) == uuid)
+            #expect(PiQuestionAnswer.stem(for: reference.draftSessionID) == uuid)
+            #expect(PiQuestionAnswer.stem(for: ConversationReference(program: program, sessionID: uuid).draftSessionID) == uuid)
         }
     }
 }

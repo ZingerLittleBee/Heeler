@@ -258,13 +258,9 @@ struct RexBlockRequestsTests {
     @Test func noServerNoRequests() async throws {
         let session = hostSession(RexHostSessionTests.Dialer([]))
         defer { Task { await session.end() } }
-        var refused = false
-        do {
-            _ = try await session.blockRequests(at: Self.address, readDeadline: Self.readDeadline)
-        } catch is TransportError {
-            refused = true
+        await #expect(throws: TransportError.self) {
+            try await session.blockRequests(at: Self.address, readDeadline: Self.readDeadline)
         }
-        #expect(refused)
     }
 
     // MARK: Taking turns with an open terminal

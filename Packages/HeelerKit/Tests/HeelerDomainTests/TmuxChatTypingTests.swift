@@ -32,7 +32,6 @@ struct TmuxChatTypingTests {
 
         init(
             version: String = "tmux 3.7b",
-            kernel: String = "Linux",
             command: String = "claude",
             app: String = "claude-code",
             state: String = "idle",
@@ -44,7 +43,7 @@ struct TmuxChatTypingTests {
             screen: String? = TmuxChatTypingTests.readyScreen
         ) async throws {
             let status = "state=\(state):app=\(app):turn=\(turn):blocked=\(blocked)"
-            let tmux = ScriptedTmuxHost(version: version, kernel: kernel)
+            let tmux = ScriptedTmuxHost(version: version, kernel: "Linux")
             let pane = TmuxInventory.Pane.make(
                 pane: 0, processID: 4000, command: command, width: width, height: height,
                 status: status, arguments: [command])

@@ -155,53 +155,11 @@ package struct DiagnosticsExportBundle: Codable, Sendable, Equatable {
                 samples: samples))
     }
 
-    package func encodeJSON(prettyPrinted: Bool = true) throws -> Data {
+    package func encodeJSON() throws -> Data {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        if prettyPrinted {
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        } else {
-            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        }
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         return try encoder.encode(self)
-    }
-
-    package static func decodeJSON(_ data: Data) throws -> DiagnosticsExportBundle {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return try decoder.decode(DiagnosticsExportBundle.self, from: data)
-    }
-
-    package func formattedTextSummary() -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        formatter.timeZone = TimeZone(identifier: "UTC")
-
-        var lines: [String] = [
-            "Heeler Diagnostics Report (schema v\(schemaVersion))",
-            "Exported: \(formatter.string(from: exportedAt))",
-            "App: \(app.version) (\(app.build)) [\(app.configuration)]",
-            "Platform: \(app.deviceModel) OS \(app.osVersion)",
-            "SSH Events: \(sshDiagnostics.retainedCount) retained (total \(sshDiagnostics.totalRecorded), dropped \(sshDiagnostics.droppedCount))",
-            "MetricKit Payloads: \(metricKit.retainedCount) retained (\(metricKit.totalBytes) bytes)",
-        ]
-        if let latency {
-            lines.append("Latency Samples: \(latency.retainedCount) retained")
-            for summary in latency.summaries {
-                lines.append(
-                    "\(summary.link.rawValue) \(summary.appState.rawValue): count \(summary.count), "
-                        + "median \(summary.medianMilliseconds) ms, p95 \(summary.p95Milliseconds) ms, "
-                        + "max \(summary.maxMilliseconds) ms")
-            }
-        }
-        if !sshDiagnostics.events.isEmpty {
-            lines.append("")
-            lines.append("SSH Diagnostics:")
-            for event in sshDiagnostics.events {
-                lines.append("[\(formatter.string(from: event.timestamp))] #\(event.id) \(event.message)")
-            }
-        }
-        return lines.joined(separator: "\n")
     }
 
     package static func suggestedFilename(at date: Date = Date()) -> String {

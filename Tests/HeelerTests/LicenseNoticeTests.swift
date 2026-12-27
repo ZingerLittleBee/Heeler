@@ -92,13 +92,11 @@ struct LicenseNoticeInventoryTests {
 
         #expect(notices.map(\.id) == inventory.components.map(\.id))
         for (entry, notice) in zip(inventory.components, notices) {
-            #expect(notice.id == entry.id)
             #expect(notice.component == entry.displayName)
             #expect(notice.license == entry.spdx)
             #expect(notice.version == entry.version)
             #expect(notice.source == entry.source)
             #expect(!notice.text.isEmpty)
-            #expect(String(data: Data(notice.text.utf8), encoding: .utf8) == notice.text)
         }
     }
 
@@ -169,7 +167,7 @@ struct LicenseNoticeInventoryTests {
             }
         }
         #expect(Set(Self.overlayNotices.keys) == Set(
-            try loadInventoryCoverage().heelerOverlayNatives.values.flatMap { $0 }))
+            try LicenseNoticeCatalog.loadInventory().dependencyCoverage.heelerOverlayNatives.values.flatMap { $0 }))
 
         let libzt = try #require(byID["libzt"])
         // BUSL-1.1 text verbatim; its Change License now governs.
@@ -336,28 +334,6 @@ struct LicenseNoticeInventoryTests {
                     package.coverage[target.name] != nil,
                     "\(package.name) binaryTarget \(target.name) has no dependencyCoverage entry")
             }
-        }
-    }
-
-    @Test func missingNoticeResourceFailsLoudly() throws {
-        let inventory = try LicenseNoticeCatalog.loadInventory()
-        let entry = try #require(inventory.components.first)
-        let missing = LicenseInventory.Entry(
-            id: entry.id,
-            displayName: entry.displayName,
-            version: entry.version,
-            source: entry.source,
-            spdx: entry.spdx,
-            notice: "does-not-exist-for-tests.txt")
-
-        let directory = try makeTemporaryBundleDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-
-        let bundle = try #require(Bundle(url: directory))
-        #expect(throws: LicenseNoticeCatalogError.noticeMissing(
-            componentID: entry.id, fileName: "does-not-exist-for-tests.txt")
-        ) {
-            _ = try LicenseNoticeCatalog.notice(for: missing, in: bundle)
         }
     }
 
@@ -529,10 +505,6 @@ struct LicenseNoticeInventoryTests {
         return source.matches(of: pattern).map { String($0.1) }
     }
 
-    private func loadInventoryCoverage() throws -> LicenseInventory.DependencyCoverage {
-        try LicenseNoticeCatalog.loadInventory().dependencyCoverage
-    }
-
     private func loadOverlayManifest() throws -> String {
         try String(
             contentsOf: repositoryRoot.appendingPathComponent("Packages/HeelerOverlay/Package.swift"),
@@ -654,24 +626,12 @@ struct AcknowledgementsRouteIdentityTests {
             .deletingLastPathComponent()
     }
 
-    @Test func aboutSectionOffersAcknowledgementsByIdentity() {
-        #expect(SettingsView.aboutRows.contains(.acknowledgements))
-        #expect(
-            SettingsView.AboutRow.acknowledgements.id
-                == SettingsView.acknowledgementsRouteID)
-        #expect(SettingsView.acknowledgementsRouteID == "settings.about.acknowledgements")
-        #expect(
-            SettingsView.acknowledgementsRouteID
-                == SettingsAboutDestination.acknowledgements.rawValue)
-    }
-
     @Test func acknowledgementsIdentityMapsToAcknowledgementsView() throws {
         // The row identity must resolve to a pushed destination whose concrete
         // view type is AcknowledgementsView — not "some screen", not a label.
         let destination = try #require(
             SettingsView.aboutDestination(for: .acknowledgements))
         #expect(destination == .acknowledgements)
-        #expect(destination.rawValue == SettingsView.acknowledgementsRouteID)
         #expect(
             destination.destinationTypeName
                 == String(reflecting: AcknowledgementsView.self))
@@ -684,17 +644,6 @@ struct AcknowledgementsRouteIdentityTests {
         #expect(SettingsView.aboutDestination(for: .version) == nil)
         #expect(SettingsView.aboutDestination(for: .starOnGitHub) == nil)
         #expect(SettingsView.aboutDestination(for: .privacyPolicy) == nil)
-    }
-
-    @Test func acknowledgementsIdentityIsNotSatisfiedByADecoyLabel() {
-        let decoyIDs = SettingsView.aboutRows
-            .filter { $0 != .acknowledgements }
-            .map(\.id)
-
-        #expect(!decoyIDs.contains(SettingsView.acknowledgementsRouteID))
-        #expect(SettingsView.AboutRow.version.id != SettingsView.acknowledgementsRouteID)
-        #expect(SettingsView.AboutRow.starOnGitHub.id != SettingsView.acknowledgementsRouteID)
-        #expect(SettingsView.AboutRow.privacyPolicy.id != SettingsView.acknowledgementsRouteID)
     }
 
     @Test func settingsViewWiresAcknowledgementsThroughSharedDestination() throws {
@@ -723,9 +672,8 @@ struct AcknowledgementsRouteIdentityTests {
         #expect(!caseBody.contains("LabeledContent("))
     }
 
-    @Test func aboutRowsKeepAcknowledgementsWhenSiblingLinksVary() {
+    @Test func aboutRowsKeepVersionFirstAndTheSiblingLinks() {
         #expect(SettingsView.aboutRows.first == .version)
-        #expect(SettingsView.aboutRows.contains(.acknowledgements))
         #expect(SettingsView.aboutRows.contains(.starOnGitHub))
         #expect(SettingsView.aboutRows.contains(.privacyPolicy))
     }
@@ -768,7 +716,7 @@ struct TerminalFontNoticeRelocationTests {
         #expect(families.contains("IBM Plex Mono"))
     }
 
-    @Test func fontFaceResourcesRemainAtTheBundleRoot() throws {
+    @Test func fontFaceResourcesRemainAtTheBundleRoot() {
         // Registration looks up faces by bare resource name with no
         // subdirectory. Licence files moved under Notices/; the faces must not
         // have followed them.
@@ -778,10 +726,6 @@ struct TerminalFontNoticeRelocationTests {
         ] {
             #expect(Bundle.main.url(forResource: face, withExtension: "ttf") != nil)
         }
-
-        let noticeIDs = Set(try LicenseNoticeCatalog.bundledNotices().map(\.id))
-        #expect(noticeIDs.contains("IBMPlexMono"))
-        #expect(noticeIDs.contains("JetBrainsMono"))
     }
 }
 

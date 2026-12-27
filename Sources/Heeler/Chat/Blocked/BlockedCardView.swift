@@ -281,7 +281,7 @@ private struct BlockedDialogCard: View {
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                 }
-                BlockedPathText(subject.question ?? dialog.title)
+                BlockedPathText(card.questionText)
                     .font(.body.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
                 if case .text(_, _, _, let rangeHint?, _) = subject.ompFieldKind {
@@ -417,11 +417,6 @@ private struct BlockedDialogCard: View {
 
     // MARK: Choices
 
-    /// Matches the planners: Claude's page with a `Next` button, and
-    /// Antigravity CLI's answers with check boxes. Oh My Pi's stay in the
-    /// terminal.
-    private var isMultiSelect: Bool { dialog.isMultiSelect }
-
     /// What sends a multi-select page's answers: Claude's button, or
     /// Antigravity CLI's Enter, which turns to the next question until the
     /// last. Also what sends the answer chosen beside its preview: Claude's
@@ -439,7 +434,7 @@ private struct BlockedDialogCard: View {
     }
 
     private var writeInWithSelection: DialogOption? {
-        guard [.claudeQuestion, .agyQuestion, .ompQuestion].contains(dialog.kind), isMultiSelect else { return nil }
+        guard [.claudeQuestion, .agyQuestion, .ompQuestion].contains(dialog.kind), dialog.isMultiSelect else { return nil }
         return dialog.options.first { $0.role == .otherText && $0.input != nil }
     }
 
@@ -548,7 +543,7 @@ private struct BlockedDialogCard: View {
                 .disabled(dialog.answersHeld)
         } else if dialog.kind == .ompQuestion, case .text = dialog.subject.ompFieldKind {
             EmptyView()
-        } else if isMultiSelect {
+        } else if dialog.isMultiSelect {
             optionRows(dialog.options.filter { $0.role == .answer }) { option in
                 BlockedOptionRow(
                     label: option.label, detail: option.detail ?? askedDetail(option),
@@ -896,7 +891,7 @@ private struct BlockedDialogCard: View {
                         placeholder: String(localized: "Type your own answer"), text: $text, isFocused: $isTextFocused)
                     selectionButton(writing: hasText ? text : nil)
                 }
-            } else if !isMultiSelect,
+            } else if !dialog.isMultiSelect,
                 let field = dialog.options.first(where: { $0.role == .otherText && $0.input != nil })
             {
                 HStack(spacing: 8) {
@@ -1006,7 +1001,7 @@ private struct BlockedDialogCard: View {
                 selectionButton(writing: hasText ? text : nil)
             }
             .disabled(dialog.answersHeld)
-        } else if !isMultiSelect,
+        } else if !dialog.isMultiSelect,
             let field = dialog.options.first(where: { $0.role == .otherText && $0.input != nil })
         {
             HStack(spacing: 8) {

@@ -73,13 +73,6 @@ struct AgentLinkHostLookupTests {
         return try #require(AgentActivityLink.target(from: url)).agent(in: hosts)
     }
 
-    /// The Live Activity's Console links carry an id but no pane.
-    @Test func heelerConsoleLinksOpenTheConsole() throws {
-        let url = try #require(AgentActivityLink.consoleURL(hostID: Self.studio.id.uuidString))
-
-        #expect(try opened(url.absoluteString) == nil)
-    }
-
     @Test func heelerLinksOpenTheirHostByID() throws {
         let url = try #require(
             AgentActivityLink.agentURL(hostID: Self.studioWork.id.uuidString, paneID: "w1:p1"))

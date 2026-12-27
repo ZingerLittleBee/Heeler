@@ -38,7 +38,7 @@ def normalize_ansi_capture(raw: str) -> str:
     return "\r\n".join(lines)
 
 
-def build_models_yml(port: int, model_id: str = DEFAULT_MODEL_ID, model_name: str = DEFAULT_MODEL_NAME) -> str:
+def build_models_yml(port: int) -> str:
     return (
         "providers:\n"
         "  mock:\n"
@@ -46,8 +46,8 @@ def build_models_yml(port: int, model_id: str = DEFAULT_MODEL_ID, model_name: st
         "    api: openai-completions\n"
         "    apiKey: dummy\n"
         "    models:\n"
-        f"      - id: {model_id}\n"
-        f"        name: {model_name}\n"
+        f"      - id: {DEFAULT_MODEL_ID}\n"
+        f"        name: {DEFAULT_MODEL_NAME}\n"
         "        supportsTools: true\n"
         "        contextWindow: 128000\n"
         "        maxTokens: 4096\n"
@@ -167,7 +167,7 @@ def build_scenarios() -> list[Scenario]:
         "</form>"
     )
 
-    def radio_steps(scenario_name: str, with_intro: bool) -> tuple[CaptureStep, ...]:
+    def radio_steps(scenario_name: str) -> tuple[CaptureStep, ...]:
         group = f"{scenario_name}-open"
         base_options = ["Core", "UI", "Other (type your own)"]
         return (
@@ -298,14 +298,14 @@ def build_scenarios() -> list[Scenario]:
             name="radio-other",
             prompt_key="[[radio-other]]",
             html=radio_no_intro_html,
-            steps=radio_steps("radio-other", with_intro=False),
+            steps=radio_steps("radio-other"),
             finish_keys=("Enter",),
         ),
         Scenario(
             name="radio-other-intro",
             prompt_key="[[radio-other-intro]]",
             html=radio_intro_html,
-            steps=radio_steps("radio-other-intro", with_intro=True),
+            steps=radio_steps("radio-other-intro"),
             finish_keys=("Enter",),
         ),
         Scenario(
@@ -587,9 +587,7 @@ def make_sse_chunks_for_text(reply_id: str, text: str, model_id: str) -> list[by
 @dataclass
 class FakeModelState:
     scenarios_by_prompt: dict[str, Scenario]
-    model_id: str = DEFAULT_MODEL_ID
     call_counter: int = 0
-    tool_results: list[dict[str, Any]] = field(default_factory=list)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     def next_id(self) -> int:
@@ -599,10 +597,9 @@ class FakeModelState:
 
 
 class FakeModelServer:
-    def __init__(self, scenarios: list[Scenario], model_id: str = DEFAULT_MODEL_ID) -> None:
+    def __init__(self, scenarios: list[Scenario]) -> None:
         self.state = FakeModelState(
             scenarios_by_prompt={scenario.prompt_key: scenario for scenario in scenarios},
-            model_id=model_id,
         )
         state = self.state
 
@@ -635,7 +632,7 @@ class FakeModelServer:
                         200,
                         {
                             "object": "list",
-                            "data": [{"id": state.model_id, "object": "model"}],
+                            "data": [{"id": DEFAULT_MODEL_ID, "object": "model"}],
                         },
                     )
                     return
@@ -649,9 +646,7 @@ class FakeModelServer:
                 seq = state.next_id()
 
                 if messages and messages[-1].get("role") == "tool":
-                    with state.lock:
-                        state.tool_results.append(messages[-1])
-                    chunks = make_sse_chunks_for_text(f"reply-{seq}", "Got your answer.", state.model_id)
+                    chunks = make_sse_chunks_for_text(f"reply-{seq}", "Got your answer.", DEFAULT_MODEL_ID)
                     self._send_sse(chunks)
                     return
 
@@ -663,7 +658,7 @@ class FakeModelServer:
                     for tool in tools
                 )
                 if not has_ask_tool:
-                    chunks = make_sse_chunks_for_text(f"reply-{seq}", "", state.model_id)
+                    chunks = make_sse_chunks_for_text(f"reply-{seq}", "", DEFAULT_MODEL_ID)
                     self._send_sse(chunks)
                     return
 
@@ -679,11 +674,11 @@ class FakeModelServer:
                     None,
                 )
                 if matched is not None:
-                    chunks = make_sse_chunks_for_tool_call(f"call_{seq}", matched.html, state.model_id)
+                    chunks = make_sse_chunks_for_tool_call(f"call_{seq}", matched.html, DEFAULT_MODEL_ID)
                     self._send_sse(chunks)
                     return
 
-                chunks = make_sse_chunks_for_text(f"reply-{seq}", "", state.model_id)
+                chunks = make_sse_chunks_for_text(f"reply-{seq}", "", DEFAULT_MODEL_ID)
                 self._send_sse(chunks)
 
         self._server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -700,17 +695,11 @@ class FakeModelServer:
 
 
 class TmuxHarness:
-    def __init__(
-        self,
-        tmux_bin: str,
-        socket_name: str,
-        session_name: str = "omp",
-        subprocess_env: dict[str, str] | None = None,
-    ) -> None:
+    def __init__(self, tmux_bin: str, socket_name: str) -> None:
         self.tmux_bin = tmux_bin
         self.socket_name = socket_name
-        self.session_name = session_name
-        self.subprocess_env = dict(subprocess_env) if subprocess_env is not None else None
+        self.session_name = "omp"
+        self.subprocess_env: dict[str, str] | None = None
 
     def _run(self, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
@@ -722,8 +711,7 @@ class TmuxHarness:
         )
 
     def start_session(self, cols: int, rows: int, cwd: Path, env: dict[str, str], command: list[str]) -> None:
-        if self.subprocess_env is None:
-            self.subprocess_env = dict(env)
+        self.subprocess_env = dict(env)
         cmd_args = [
             "new-session",
             "-d",
@@ -740,9 +728,6 @@ class TmuxHarness:
             cmd_args.extend(["-e", f"{key}={value}"])
         cmd_args.extend(command)
         self._run(*cmd_args)
-
-    def resize(self, cols: int, rows: int) -> None:
-        self._run("resize-window", "-t", self.session_name, "-x", str(cols), "-y", str(rows))
 
     def send_literal(self, text: str) -> None:
         self._run("send-keys", "-t", self.session_name, "-l", "--", text)

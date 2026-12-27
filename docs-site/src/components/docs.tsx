@@ -14,13 +14,14 @@ import {
 } from '@fumadocs/base-ui/layouts/spacious/page';
 import { RootProvider } from '@fumadocs/base-ui/provider/astro';
 import { GlobeIcon, House, LanguagesIcon, Smartphone } from 'lucide-react';
-import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { lazy, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { navigate } from 'astro:transitions/client';
 import { githubRepo, htmlLang, type Locale, localeFromPath, localePath } from '@/lib/guides.ts';
 import { useLanguage } from './language';
 import { layoutSlots } from './layout-slots';
 import { usePanelScroll } from './panel-scroll';
-import StaticSearchDialog from './search';
+
+const StaticSearchDialog = lazy(() => import('./search'));
 
 export interface DocsProps {
   /** From `serializedPageTrees` in src/lib/source.ts. */
