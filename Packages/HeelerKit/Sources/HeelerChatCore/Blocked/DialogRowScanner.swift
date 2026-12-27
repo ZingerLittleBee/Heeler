@@ -158,7 +158,7 @@ package enum DialogRowScanner {
     /// like Claude, cuts words that cannot fit.
     package static func join(
         _ head: String, _ tail: String, wrap: TextWrapStyle, previousRow: ScreenRow, columns: Int,
-        boxColumn: Int
+        boxColumn: Int, boxRightColumn: Int? = nil
     ) -> String {
         let head = head.trimmingCharacters(in: .whitespaces)
         let tail = tail.trimmingCharacters(in: .whitespaces)
@@ -168,24 +168,33 @@ package enum DialogRowScanner {
             return head + tail
         }
         let endsWithBlank = previousRow.text.last.map(ScreenRow.isBlank) ?? false
-        let isOneToken = previousRow.trimmedText.split(whereSeparator: \.isWhitespace).filter { $0 != "│" }.count == 1
-        let reachesEdge = previousRow.contentWidth >= columns - 1
-            || (wrap == .claude && isOneToken && previousRow.contentWidth >= columns - 5)
+        let previousWords = previousRow.trimmedText.split(whereSeparator: \.isWhitespace).filter { $0 != "│" }
+        let isOneToken = previousWords.count == 1
+        let rightEdge = boxRightColumn ?? columns
+        let reachesEdge =
+            if let boxRightColumn {
+                previousRow.contentWidth >= boxRightColumn - 1
+            } else {
+                previousRow.contentWidth >= columns - 1
+                    || (wrap == .claude && isOneToken && previousRow.contentWidth >= columns - 5)
+            }
         if wrap == .claude, endsWithBlank {
             return head + " " + tail
         }
-        // Chinese and Japanese run without spaces, so a row that wraps
-        // between two of their characters continues the same word.
         if let last = head.unicodeScalars.last, let first = tail.unicodeScalars.first,
             isUnspaced(last), isUnspaced(first)
         {
             return head + tail
         }
         if reachesEdge {
-            let lastWord = head.split(separator: " ").last.map(String.init) ?? head
+            if wrap == .claude, let last = head.last, ",;".contains(last) {
+                return head + " " + tail
+            }
+            let lastWord =
+                previousWords.last.map(String.init) ?? head.split(separator: " ").last.map(String.init) ?? head
             let firstWord = tail.split(separator: " ").first.map(String.init) ?? tail
             let combined = TerminalCellWidth.width(of: lastWord) + TerminalCellWidth.width(of: firstWord)
-            if combined > columns - boxColumn {
+            if combined > rightEdge - boxColumn {
                 return head + tail
             }
         }

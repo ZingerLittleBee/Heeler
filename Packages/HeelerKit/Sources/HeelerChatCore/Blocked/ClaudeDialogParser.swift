@@ -1585,11 +1585,13 @@ private struct ClaudeDialogReader {
     private func withoutQuoteBar(_ row: ScreenRow) -> ScreenRow { row.withoutQuoteBar }
 
     private func joinRows(_ group: [ScreenRow]) -> String {
+        let rightEdge = group.map(\.contentWidth).max().flatMap { $0 >= columns - 5 ? $0 : nil }
         var text = ""
         var previous: ScreenRow?
         for row in group where !row.isBlank {
             if let previous {
-                text = join(text, row.trimmedText, after: previous, boxColumn: row.indent ?? 0)
+                text = join(
+                    text, row.trimmedText, after: previous, boxColumn: row.indent ?? 0, boxRightColumn: rightEdge)
             } else {
                 text = row.trimmedText
             }
@@ -1598,10 +1600,12 @@ private struct ClaudeDialogReader {
         return text
     }
 
-    private func join(_ head: String, _ tail: String, after row: ScreenRow, boxColumn: Int) -> String {
+    private func join(
+        _ head: String, _ tail: String, after row: ScreenRow, boxColumn: Int, boxRightColumn: Int? = nil
+    ) -> String {
         DialogRowScanner.join(
             ScreenRow.normalizedSpaces(head), ScreenRow.normalizedSpaces(tail), wrap: .claude, previousRow: row,
-            columns: columns, boxColumn: boxColumn)
+            columns: columns, boxColumn: boxColumn, boxRightColumn: boxRightColumn)
     }
 
     private func isInactiveRow(_ row: ScreenRow) -> Bool {

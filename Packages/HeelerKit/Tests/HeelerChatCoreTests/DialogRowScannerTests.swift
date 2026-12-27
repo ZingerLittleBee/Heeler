@@ -105,6 +105,30 @@ struct DialogRowScannerTests {
         #expect(try join("  권한이 필요합", "니다", .codex) == "권한이 필요합 니다")
         #expect(try join("   ", "tail", .codex) == "tail")
         #expect(try join("  head", "  ", .claude) == "head")
+
+        let prosePathRow = try row("    Should we check /private/tmp/hab/proj/heeler-blocke")
+        let joinedProsePath = DialogRowScanner.join(
+            prosePathRow.trimmedText, "d-longterm/reports/rnotes/ANALYSIS_20261226d.md,", wrap: .claude,
+            previousRow: prosePathRow, columns: 57, boxColumn: 4, boxRightColumn: 55)
+        #expect(
+            joinedProsePath
+                == "Should we check /private/tmp/hab/proj/heeler-blocked-longterm/reports/rnotes/ANALYSIS_20261226d.md,")
+
+        let shortTailRow = try row("    d-longterm/reports/rnotes/ANALYSIS_20261226d.md")
+        #expect(
+            DialogRowScanner.join(
+                "Should we check /private/tmp/hab/proj/heeler-blocked-longterm/reports/rnotes/ANALYSIS_20261226d.md",
+                "before opening a PR?", wrap: .claude, previousRow: shortTailRow, columns: 57, boxColumn: 4,
+                boxRightColumn: 55)
+                == "Should we check /private/tmp/hab/proj/heeler-blocked-longterm/reports/rnotes/ANALYSIS_20261226d.md before opening a PR?")
+
+        let commaEdgeRow = try row("    d-longterm/reports/rnotes/ANALYSIS_20261226d_ab.md,")
+        #expect(
+            DialogRowScanner.join(
+                "Should we check /private/tmp/hab/proj/heeler-blocked-longterm/reports/rnotes/ANALYSIS_20261226d_ab.md,",
+                "with no issue or PR yet?", wrap: .claude, previousRow: commaEdgeRow, columns: 57, boxColumn: 4,
+                boxRightColumn: 55)
+                == "Should we check /private/tmp/hab/proj/heeler-blocked-longterm/reports/rnotes/ANALYSIS_20261226d_ab.md, with no issue or PR yet?")
     }
 
     @Test("Whether the next row's first word would have fit after a row")

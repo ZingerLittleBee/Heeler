@@ -461,15 +461,68 @@ struct ClaudeDialogParserTests {
         drawn.append(bar + line + SGR.reset)
         rows.replaceSubrange(first..<first + 3, with: drawn)
         let dialog = try #require(ClaudeDialogParser.parse(ScreenFixture.synthetic(rows)).dialog)
+        #expect(dialog.title == question)
+        let callQuestion =
+            "The analysis is finished as a local document,\n/home/user/projects/app/data/mockups-1277/shots/ANALYSIS_20261226d.md,\nwith no issue or PR."
         let call = ChatPendingRequest(
             entryID: ChatEntryID("claude:1:tool:0"), callID: "toolu_1", kind: .question, toolName: "AskUserQuestion",
-            summary: question, questions: [ChatQuestion(text: question, options: ["Yes", "No"])])
+            summary: callQuestion, questions: [ChatQuestion(text: callQuestion, options: ["Yes", "No"])])
         let other = ChatPendingRequest(
             entryID: ChatEntryID("claude:1:tool:1"), callID: "toolu_2", kind: .question, toolName: "AskUserQuestion",
             summary: "Another question", questions: [ChatQuestion(text: "Another question", options: ["Yes", "No"])])
-        #expect(BlockedCard(dialog: dialog, request: call).questionText == question)
+        #expect(BlockedCard(dialog: dialog, request: call).questionText == callQuestion)
         #expect(BlockedCard(dialog: dialog, request: other).questionText == dialog.title)
-        #expect(BlockedCard(dialog: dialog, request: nil).questionText == dialog.title)
+        #expect(BlockedCard(dialog: dialog, request: nil).questionText == question)
+    }
+
+    @Test("A long path wrapped after prose in a quoted question stays intact without a pending call")
+    func questionPathWrappedAfterProseWithoutCall() throws {
+        let rule = String(repeating: "\u{2500}", count: 57)
+        let bar = "  " + SGR.dim + "\u{2502}" + SGR.reset + " "
+        let rows = [
+            rule,
+            "  " + SGR.bold + "Ask" + SGR.reset + SGR.claudeInactive + " \u{00B7} " + SGR.reset + "Next step",
+            "",
+            bar + "Should we check /private/tmp/hab/proj/heeler-blocke",
+            bar + "d-longterm/reports/rnotes/ANALYSIS_20261226d.md,",
+            bar + "with no issue or PR yet?",
+            "  " + SGR.claudeAccent + "\u{276F} " + SGR.claudeInactive + "1. " + SGR.claudeAccent + "Keep the file as-is" + SGR.reset,
+            "       " + SGR.claudeInactive + "Leave the document untouched." + SGR.reset,
+            "    " + SGR.claudeInactive + "2. " + SGR.reset + "Open a follow-up PR",
+            "       " + SGR.claudeInactive + "Start implementing." + SGR.reset,
+            "    " + SGR.claudeInactive + "3. Type something else" + SGR.reset,
+            "",
+            "  " + SGR.claudeInactive + "\u{2191}/\u{2193} to navigate \u{00B7} enter to select \u{00B7} esc to cancel" + SGR.reset,
+        ]
+        let dialog = try #require(ClaudeDialogParser.parse(ScreenFixture.synthetic(rows)).dialog)
+        let expected =
+            "Should we check /private/tmp/hab/proj/heeler-blocked-longterm/reports/rnotes/ANALYSIS_20261226d.md, with no issue or PR yet?"
+        #expect(dialog.title == expected)
+        #expect(BlockedCard(dialog: dialog, request: nil).questionText == expected)
+    }
+
+    @Test("A wrapped path ending with a comma at the box edge keeps the space before the next word")
+    func questionPathCommaAtBoxEdgeKeepsSpace() throws {
+        let rule = String(repeating: "\u{2500}", count: 57)
+        let bar = "  " + SGR.dim + "\u{2502}" + SGR.reset + " "
+        let rows = [
+            rule,
+            "  " + SGR.bold + "Ask" + SGR.reset + SGR.claudeInactive + " \u{00B7} " + SGR.reset + "Next step",
+            "",
+            bar + "Should we check /private/tmp/hab/proj/heeler-blocke",
+            bar + "d-longterm/reports/rnotes/ANALYSIS_20261226d_ab.md,",
+            bar + "with no issue or PR yet?",
+            "  " + SGR.claudeAccent + "\u{276F} " + SGR.claudeInactive + "1. " + SGR.claudeAccent + "Keep the file as-is" + SGR.reset,
+            "    " + SGR.claudeInactive + "2. " + SGR.reset + "Open a follow-up PR",
+            "    " + SGR.claudeInactive + "3. Type something else" + SGR.reset,
+            "",
+            "  " + SGR.claudeInactive + "\u{2191}/\u{2193} to navigate \u{00B7} enter to select \u{00B7} esc to cancel" + SGR.reset,
+        ]
+        let dialog = try #require(ClaudeDialogParser.parse(ScreenFixture.synthetic(rows)).dialog)
+        let expected =
+            "Should we check /private/tmp/hab/proj/heeler-blocked-longterm/reports/rnotes/ANALYSIS_20261226d_ab.md, with no issue or PR yet?"
+        #expect(dialog.title == expected)
+        #expect(BlockedCard(dialog: dialog, request: nil).questionText == expected)
     }
 
     @Test("A review listing checked labels that hold a comma or a quote in quotes")
