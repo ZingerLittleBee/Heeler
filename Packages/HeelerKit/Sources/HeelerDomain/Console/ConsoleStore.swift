@@ -2828,6 +2828,7 @@ package final class ConsoleStore {
                         path: range.path,
                         offset: range.offset,
                         maxBytes: Self.backgroundPrefetchReadChunk,
+                        bytesInFlight: range.bytesInFlight,
                         skipFileSize: range.skipFileSize)
                 }
                 return try await liveChatHostFiles(for: hostID).read(boundedRange)
