@@ -628,7 +628,7 @@ struct WorkspaceTerminalOverview: View {
                 .lineLimit(1)
                 .accessibilityAddTraits(isCurrent ? [.isHeader, .isSelected] : .isHeader)
             Spacer(minLength: 8)
-            if closer != nil {
+            if let closer, group.terminals.allSatisfy(closer.offersClose) {
                 Menu {
                     closeTabButton(group)
                 } label: {
