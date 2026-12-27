@@ -1004,6 +1004,126 @@ struct KeptReplyDraftTests {
         #expect(result == .submittedViaAttach)
         #expect(rig.projection.sent == ["ni hao"])
     }
+
+    @Test func aReplyKeptForAReplacedServerSurvivesTypingInTheOldDetail() {
+        let unsent = UnsentTextStore(file: nil)
+        let rig = makeRig(offersSend: true, unsent: unsent)
+        defer { rig.store.setHosts([]) }
+        rig.projection.keepsDetailsToInventory = true
+        rig.projection.inventoryCore = "core-1"
+        var host = rig.host
+        host.name = "core-1"
+        rig.store.setHosts([host])
+
+        let oldSession = rig.store.composerSession(for: rig.agent)
+        #expect(!rig.store.hasLeftCore(oldSession.corePin, on: rig.host.id))
+
+        rig.projection.inventoryCore = "core-2"
+        host.name = "core-2"
+        rig.store.setHosts([host])
+        #expect(rig.store.hasLeftCore(oldSession.corePin, on: rig.host.id))
+
+        rig.store.keepReplyDraft("ship it", for: rig.agent.id)
+        oldSession.composer.applyEditorDraft("stale edit", selection: NSRange(location: 10, length: 0))
+
+        #expect(unsent.text(of: rig.agent.id).drafts()[nil]?.text == "ship it")
+        let newSession = rig.store.composerSession(for: rig.agent)
+        #expect(newSession.composer.draft == "ship it")
+    }
+
+    @Test func sentTextLeavesTheDraftWhenFirstBindFollowsTheReply() throws {
+        let unsent = UnsentTextStore(file: nil)
+        let rig = makeRig(offersSend: true, unsent: unsent)
+        defer { rig.store.setHosts([]) }
+        let other = ConsoleAgent(
+            hostID: rig.host.id, hostName: rig.host.displayName,
+            agent: Agent(.fixture(paneID: "w1:p2", kind: "claude")),
+            workspaceLabel: "Other", repositoryCheckout: nil)
+        rig.projection.agentsByPane[other.agent.paneID] = other
+        var updated = rig.host
+        updated.name = "with-other"
+        rig.store.setHosts([updated])
+        let target = try #require(rig.store.sendToTargets(for: rig.agent).first)
+        let kept = unsent.text(of: rig.agent.id)
+        kept.keepDrafts(["current": UnsentTextStore.Kept(text: "private note for droid")])
+        let composer = rig.store.composerSession(for: rig.agent).composer
+        composer.recipient = .agent(target)
+        composer.replaceDraft(with: "please review")
+        let sent = try #require(composer.draftForRecipient())
+
+        rig.store.keepReplyDraft("ship it", for: rig.agent.id)
+        composer.bindChatDraft(to: "current", program: .droid)
+        composer.didSend(sent, to: target)
+
+        #expect(composer.recipient == nil)
+        #expect(composer.draft == "private note for droid\n\nship it")
+        #expect(kept.drafts()["current"]?.text == "private note for droid\n\nship it")
+    }
+
+    @Test func sentTextLeavesTheDraftWhenFirstBindFollowsAnEditedReply() throws {
+        let unsent = UnsentTextStore(file: nil)
+        let rig = makeRig(offersSend: true, unsent: unsent)
+        defer { rig.store.setHosts([]) }
+        let other = ConsoleAgent(
+            hostID: rig.host.id, hostName: rig.host.displayName,
+            agent: Agent(.fixture(paneID: "w1:p2", kind: "claude")),
+            workspaceLabel: "Other", repositoryCheckout: nil)
+        rig.projection.agentsByPane[other.agent.paneID] = other
+        var updated = rig.host
+        updated.name = "with-other"
+        rig.store.setHosts([updated])
+        let target = try #require(rig.store.sendToTargets(for: rig.agent).first)
+        let kept = unsent.text(of: rig.agent.id)
+        kept.keepDrafts(["current": UnsentTextStore.Kept(text: "private note for droid")])
+        let composer = rig.store.composerSession(for: rig.agent).composer
+        composer.recipient = .agent(target)
+        composer.replaceDraft(with: "please review")
+        let sent = try #require(composer.draftForRecipient())
+
+        rig.store.keepReplyDraft("ship it", for: rig.agent.id)
+        composer.applyEditorDraft(
+            "please review\n\nship it now",
+            selection: NSRange(location: 26, length: 0))
+        composer.bindChatDraft(to: "current", program: .droid)
+        composer.didSend(sent, to: target)
+
+        #expect(composer.recipient == nil)
+        #expect(composer.draft == "private note for droid\n\nship it now")
+        #expect(kept.drafts()["current"]?.text == "private note for droid\n\nship it now")
+    }
+
+    @Test func typedSendToTextIsStillKeptOnDiskAfterFirstBind() throws {
+        let unsent = UnsentTextStore(file: nil)
+        let rig = makeRig(offersSend: true, unsent: unsent)
+        defer { rig.store.setHosts([]) }
+        let other = ConsoleAgent(
+            hostID: rig.host.id, hostName: rig.host.displayName,
+            agent: Agent(.fixture(paneID: "w1:p2", kind: "claude")),
+            workspaceLabel: "Other", repositoryCheckout: nil)
+        rig.projection.agentsByPane[other.agent.paneID] = other
+        var updated = rig.host
+        updated.name = "with-other"
+        rig.store.setHosts([updated])
+        let target = try #require(rig.store.sendToTargets(for: rig.agent).first)
+        let kept = unsent.text(of: rig.agent.id)
+        kept.keepDrafts(["current": UnsentTextStore.Kept(text: "private note for droid")])
+        let composer = rig.store.composerSession(for: rig.agent).composer
+        composer.recipient = .agent(target)
+        composer.replaceDraft(with: "please review")
+
+        composer.bindChatDraft(to: "current", program: .droid)
+        composer.applyEditorDraft("please review now", selection: NSRange(location: 17, length: 0))
+
+        #expect(kept.drafts()["current"]?.text == "private note for droid")
+        #expect(kept.drafts()[nil]?.text == "please review now")
+
+        let relaunched = AgentComposerStore(target: rig.agent.agent.paneID, unsent: kept) { _ in
+            throw TransportError.cancelled
+        }
+        #expect(relaunched.draft == "please review now")
+        relaunched.bindChatDraft(to: "current", program: .droid)
+        #expect(relaunched.draft == "private note for droid\n\nplease review now")
+    }
 }
 
 // MARK: - Rig
@@ -1088,7 +1208,8 @@ private final class ScriptedInputProjection: ConsoleHostProjection {
     var lastKnownAgentsByPane: [String: ConsoleAgent] = [:]
     var sidebarRevision: UInt64 = 0
     var terminalLabelKeys: [String] = []
-    let keepsDetailsToInventory = false
+    var inventoryCore: String? = nil
+    var keepsDetailsToInventory = false
     let leftInventoryMessage = TerminalStatusPresentation.coreGoneMessage
     let leftInventoryError = TransportError.herdrCoreTerminalGone
 

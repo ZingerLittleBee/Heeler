@@ -2086,28 +2086,32 @@ package final class ConsoleStore {
 
     package func keepReplyDraft(_ text: String, for agentID: ConsoleAgent.ID) {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        if let session = composerSessions[agentID], !hasLeftCore(session.corePin, on: agentID.hostID) {
-            session.composer.keepReplyDraft(text)
-        } else {
-            let unsent = unsentText.text(of: agentID)
-            let existing = unsent.drafts()[nil]
-            let existingText = existing?.text ?? ""
-            let existingEnd = NSRange(location: (existingText as NSString).length, length: 0)
-            let existingSelection = existing?.selection ?? existingEnd
-            let previous = pendingReplyDrafts[agentID].flatMap {
-                $0.expectedDraft == existingText ? $0 : nil
+        if let session = composerSessions[agentID] {
+            if !hasLeftCore(session.corePin, on: agentID.hostID) {
+                session.composer.keepReplyDraft(text)
+                return
             }
-            let baseText = previous?.baseText ?? existingText
-            let baseSelection = previous?.baseSelection ?? existingSelection
-            let replies = (previous?.replies ?? []) + [text]
-            unsent.appendToDraft(text)
-            let expectedDraft = unsent.drafts()[nil]?.text ?? ""
-            pendingReplyDrafts[agentID] = PendingReplyDraft(
-                replies: replies,
-                baseText: baseText,
-                baseSelection: baseSelection,
-                expectedDraft: expectedDraft)
+            session.end()
+            composerSessions[agentID] = nil
         }
+        let unsent = unsentText.text(of: agentID)
+        let existing = unsent.drafts()[nil]
+        let existingText = existing?.text ?? ""
+        let existingEnd = NSRange(location: (existingText as NSString).length, length: 0)
+        let existingSelection = existing?.selection ?? existingEnd
+        let previous = pendingReplyDrafts[agentID].flatMap {
+            $0.expectedDraft == existingText ? $0 : nil
+        }
+        let baseText = previous?.baseText ?? existingText
+        let baseSelection = previous?.baseSelection ?? existingSelection
+        let replies = (previous?.replies ?? []) + [text]
+        unsent.appendToDraft(text)
+        let expectedDraft = unsent.drafts()[nil]?.text ?? ""
+        pendingReplyDrafts[agentID] = PendingReplyDraft(
+            replies: replies,
+            baseText: baseText,
+            baseSelection: baseSelection,
+            expectedDraft: expectedDraft)
     }
 
     package func sendAntigravitySettingCommand(

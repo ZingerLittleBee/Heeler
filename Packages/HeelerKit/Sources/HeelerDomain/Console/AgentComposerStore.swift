@@ -204,6 +204,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
     }
 
     private struct InterruptedSendTo {
+        var sentText: String
         var draftOwner: String?
     }
 
@@ -273,9 +274,16 @@ package final class AgentComposerStore: ComposerDraftOperations {
                         replaceDraft(with: movedReply.baseText)
                         draftSelection = movedReply.baseSelection
                     }
-                    restoreParkedDraft(kept)
-                    if let movedReply {
-                        reapplyMovedReply(movedReply)
+                    if let interrupted = interruptedSendTo {
+                        restoreParkedDraftKeepingSentPrefix(kept, sentText: interrupted.sentText)
+                        if let movedReply {
+                            reapplyMovedReply(movedReply, stashedDraft: movedReply.stashedDraft ?? kept)
+                        }
+                    } else {
+                        restoreParkedDraft(kept)
+                        if let movedReply {
+                            reapplyMovedReply(movedReply)
+                        }
                     }
                 }
             }
@@ -299,7 +307,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
         return reply
     }
 
-    private func reapplyMovedReply(_ movedReply: UneditedReply) {
+    private func reapplyMovedReply(_ movedReply: UneditedReply, stashedDraft: StoredDraft? = nil) {
         let baseText = draft
         let baseSelection = draftSelection
         for reply in movedReply.replies {
@@ -310,7 +318,43 @@ package final class AgentComposerStore: ComposerDraftOperations {
             baseText: baseText,
             baseSelection: baseSelection,
             expectedDraft: draft,
-            expectedAttachmentIDs: imageAttachments.map(\.id))
+            expectedAttachmentIDs: imageAttachments.map(\.id),
+            stashedDraft: stashedDraft)
+    }
+
+    private func restoreParkedDraftKeepingSentPrefix(_ kept: StoredDraft, sentText: String) {
+        if stashedDraft != nil {
+            restoreParkedDraft(kept)
+            return
+        }
+        if isCommandMode {
+            let existing = savedChatDraft?.text ?? ""
+            if let merged = Self.mergingParkedDraft(kept.text, afterSentPrefix: sentText, in: existing) {
+                savedChatDraft = (merged, NSRange(location: (merged as NSString).length, length: 0))
+                imageAttachments = kept.attachments + imageAttachments
+            } else {
+                restoreParkedDraft(kept)
+            }
+            return
+        }
+        if let merged = Self.mergingParkedDraft(kept.text, afterSentPrefix: sentText, in: draft) {
+            replaceDraft(with: merged)
+            imageAttachments = kept.attachments + imageAttachments
+        } else {
+            restoreParkedDraft(kept)
+        }
+    }
+
+    private static func mergingParkedDraft(
+        _ parkedText: String, afterSentPrefix sentText: String, in current: String
+    ) -> String? {
+        guard !sentText.isEmpty, current.hasPrefix(sentText) else { return nil }
+        if parkedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return current
+        }
+        let tail = String(current.dropFirst(sentText.count).drop(while: \.isWhitespace))
+        let afterSent = tail.isEmpty ? parkedText : UnsentText.mergingRecoveredAnswer(tail, into: parkedText)
+        return UnsentText.mergingRecoveredAnswer(afterSent, into: sentText)
     }
 
     private func restoreParkedDraft(_ kept: StoredDraft) {
@@ -523,6 +567,14 @@ package final class AgentComposerStore: ComposerDraftOperations {
         }
         if let stashedDraft {
             drafts[draftOwner] = kept(stashedDraft.text, selection: stashedDraft.selection)
+            if prefilledText == nil, draftOwner != nil {
+                let active = isCommandMode
+                    ? (savedChatDraft ?? (text: "", selection: NSRange(location: 0, length: 0)))
+                    : (text: draft, selection: draftSelection)
+                if !active.text.isEmpty {
+                    drafts[nil] = kept(active.text, selection: active.selection)
+                }
+            }
         } else if isCommandMode {
             let chat = savedChatDraft ?? (text: "", selection: NSRange(location: 0, length: 0))
             drafts[draftOwner] = kept(chat.text, selection: chat.selection)
@@ -940,10 +992,12 @@ package final class AgentComposerStore: ComposerDraftOperations {
 
     package func keepReplyDraft(_ text: String) {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        voice.cancelScheduledSend()
+        voiceSend = nil
         setCommandMode(false)
         let isInterruptingSendTo = recipient?.agent != nil
         if isInterruptingSendTo {
-            interruptedSendTo = InterruptedSendTo(draftOwner: draftOwner)
+            interruptedSendTo = InterruptedSendTo(sentText: draft, draftOwner: draftOwner)
         }
         let stashedForSendTo = isInterruptingSendTo ? stashedDraft : nil
         leavePrefill()
@@ -1256,6 +1310,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
     }
 
     package func end() {
+        unsent = nil
         statusTask?.cancel()
         statusTask = nil
         voice.cancel()
