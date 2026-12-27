@@ -753,8 +753,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         drawsRawTitles = withObservationTracking {
             guard let rowLayouts else { return false }
             let layout = rowLayouts.resolvedLayout(
-                for: host.id, pluginSnapshot: nil, followsPlugin: false,
-                withoutPlugin: .withoutPlugin(on: host.serverKind))
+                for: host.id, pluginSnapshot: nil, followsPlugin: false)
             return (layout.rows + layout.effectiveTrailing).joined().contains { $0.token == .terminalTitle }
         } onChange: { [weak self] in
             Task { @MainActor in self?.followRowLayout() }
