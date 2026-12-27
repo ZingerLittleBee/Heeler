@@ -90,10 +90,6 @@ package final class FileDiffStore {
         await performRead(limit: .initial)
     }
 
-    package func reload() async {
-        await refresh()
-    }
-
     /// A list read never replaces the open patch or changes its reading
     /// position. Raw path identity also covers files beyond the display cap.
     package func noteListRefresh(_ changes: CheckoutChanges) {

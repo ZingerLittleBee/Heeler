@@ -31,10 +31,6 @@ package protocol HeelerSSHAttachChannel: Sendable {
     func close(timeout: Duration) async throws
 }
 
-extension HeelerSSHAttachChannel {
-    package func close(timeout: Duration) async throws {}
-}
-
 extension SSHPTYChannel: HeelerSSHAttachChannel {}
 
 package protocol HeelerSSHAPIChannel: Sendable {
@@ -86,20 +82,6 @@ package struct HeelerSSHNotificationFileStateForTesting: Sendable, Equatable {
     package let ordinarySessionCount: Int
     package let connectionChannelCount: Int
     package let writeIsDelayed: Bool
-
-    package init(
-        activeClientCount: Int,
-        temporaryPaths: [String],
-        ordinarySessionCount: Int,
-        connectionChannelCount: Int,
-        writeIsDelayed: Bool
-    ) {
-        self.activeClientCount = activeClientCount
-        self.temporaryPaths = temporaryPaths
-        self.ordinarySessionCount = ordinarySessionCount
-        self.connectionChannelCount = connectionChannelCount
-        self.writeIsDelayed = writeIsDelayed
-    }
 }
 
 /// Internal staging milestones for deterministic test barriers. Not user-visible
@@ -317,7 +299,6 @@ package final class HeelerSSHAttachOutputGate: Sendable {
                         let bytes: Data
                         if state.bufferedIndex < state.buffered.count, first.count < Self.coalesceByteCap {
                             var combined = Data()
-                            let remaining = state.buffered.count - state.bufferedIndex
                             var planned = first.count
                             var endIndex = state.bufferedIndex
                             while endIndex < state.buffered.count,
@@ -335,7 +316,6 @@ package final class HeelerSSHAttachOutputGate: Sendable {
                                     state.bufferedBytes -= chunk.count
                                 }
                                 state.bufferedIndex = endIndex
-                                _ = remaining
                                 bytes = combined
                             } else {
                                 bytes = first
@@ -396,8 +376,6 @@ package final class HeelerSSHAttachOutputGate: Sendable {
     package init() {}
 }
 
-/// Raw script output owned by the app transport layer. GitProbe interprets
-/// framing and command statuses; a nonzero channel status is still a result.
 /// The libssh2-backed app Transport. Unix API traffic uses direct-streamlocal
 /// and terminals use PTY exec. Native Windows uses official API and terminal
 /// controller exec streams with a shared session-channel budget (ADR 0018).
@@ -418,14 +396,6 @@ package actor HeelerSSHTransport: Transport {
     /// protocol 20.
     package static let generatedProtocolVersion = 22
     package static let maximumResponseBytes = 1_048_576
-    /// Paths and shell syntax belong on stdin, never in the login shell's
-    /// command line. In particular, do not prepend an environment assignment.
-    package static let gitScriptCommand = GitProbe.shellInvocation
-    package static let maxConcurrentForwardingChannels =
-        SSHChannelAdmission.Limits.production.ordinaryForwarding
-    package static let maxConcurrentExecChannels =
-        SSHChannelAdmission.Limits.production.ordinarySession
-    package static let maxConnectionChannels = SSHChannelAdmission.Limits.production.connection
 
     private let connection: SSHConnection
     package nonisolated let routeID: UUID?
@@ -702,10 +672,7 @@ package actor HeelerSSHTransport: Transport {
                     throw AttachmentStagingError.transferFailed
                 }
                 guard let data, !data.isEmpty else {
-                    if state.bytesRead != expectedByteCount {
-                        throw AttachmentStagingError.byteCountMismatch
-                    }
-                    return nil
+                    throw AttachmentStagingError.byteCountMismatch
                 }
                 state.bytesRead += Int64(data.count)
                 return data
@@ -2545,7 +2512,8 @@ package actor HeelerSSHTransport: Transport {
             try Self.notificationWriteError(error)
         }
         pooledNotificationFileOperations.insert(operationID)
-        var temporaryPath: String? = "\(path)\(HostHelperScript.temporarySuffix)\(UUID().uuidString.lowercased())"
+        let currentTemporaryPath = "\(path)\(HostHelperScript.temporarySuffix)\(UUID().uuidString.lowercased())"
+        var temporaryPath: String? = currentTemporaryPath
         notificationTemporaryPaths[operationID] = temporaryPath
 
         do {
@@ -2555,10 +2523,6 @@ package actor HeelerSSHTransport: Transport {
                     0o700,
                     at: configDirectory,
                     over: sftp)
-            }
-            guard let currentTemporaryPath = temporaryPath else {
-                throw NotificationRegistrationError.writeFailed(
-                    detail: String(localized: "The private temporary file is unavailable."))
             }
             let file = try await sftp.openFileForWriting(
                 at: currentTemporaryPath,
@@ -3033,12 +2997,8 @@ package actor HeelerSSHTransport: Transport {
     }
 
     package func readHeelerPlugin() async throws -> HeelerPluginInstallation? {
-        try await readHeelerPlugin(forceRefresh: false)
-    }
-
-    package func readHeelerPlugin(forceRefresh: Bool) async throws -> HeelerPluginInstallation? {
         try await requirePOSIXHost(feature: String(localized: "The Heeler plugin"))
-        if !forceRefresh, let inFlight = heelerPluginFetchTask {
+        if let inFlight = heelerPluginFetchTask {
             return try await inFlight.value
         }
         let generation = heelerPluginCacheGeneration
@@ -3049,21 +3009,13 @@ package actor HeelerSSHTransport: Transport {
                 decoding: PluginListResult.self)
             return HeelerPluginInstallation(result)
         }
-        if !forceRefresh {
-            heelerPluginFetchTask = task
-        }
-        do {
-            let installation = try await task.value
-            if !forceRefresh, heelerPluginCacheGeneration == generation {
+        heelerPluginFetchTask = task
+        defer {
+            if heelerPluginCacheGeneration == generation {
                 heelerPluginFetchTask = nil
             }
-            return installation
-        } catch {
-            if !forceRefresh, heelerPluginCacheGeneration == generation {
-                heelerPluginFetchTask = nil
-            }
-            throw error
         }
+        return try await task.value
     }
 
     /// Executes an already resolved plugin installation, so one read lists
@@ -4025,10 +3977,6 @@ package actor HeelerSSHTransport: Transport {
         }
     }
 
-    package func connectionMetrics() async -> SSHConnectionMetrics {
-        await connection.metrics()
-    }
-
     package func close() async throws {
         guard !closed else { return }
         closed = true
@@ -4742,7 +4690,7 @@ package actor HeelerSSHTransport: Transport {
                     let execution = Task.detached {
                         do {
                             return try await self.connection.execute(
-                                Self.gitScriptCommand,
+                                GitProbe.shellInvocation,
                                 input: input,
                                 timeout: exchangeTimeout,
                                 interactive: isInteractive)
@@ -5267,10 +5215,7 @@ package actor HeelerSSHTransport: Transport {
                     }
                 }
             }
-        } catch SSHError.cancelled {
-            streamFailure = nil
-        } catch is CancellationError {
-            streamFailure = nil
+        } catch SSHError.cancelled, is CancellationError {
         } catch {
             let failure = await mapOperationError(error)
             ackFailure = failure
@@ -5570,13 +5515,9 @@ package actor HeelerSSHTransport: Transport {
                 output: output,
                 requestTimeout: requestTimeout,
                 dropsStartupProbe: dropsStartupProbe)
-            failure = nil
         } catch is CancellationError {
-            failure = nil
         } catch {
-            if Task.isCancelled || sawCleanEnd {
-                failure = nil
-            } else {
+            if !Task.isCancelled {
                 await noteOperationFailure(error)
                 failure = Self.attachFailure(
                     error, attachCommand: attachCommand, launcher: herdrLauncher)
@@ -5762,7 +5703,7 @@ extension HeelerSSHTransport: TmuxHostConnection {
         let channel = try await channelAdmission.admitSessionExec {
             do {
                 return try await self.connection.openExec(
-                    command: Self.gitScriptCommand,
+                    command: GitProbe.shellInvocation,
                     timeout: timeout,
                     interactive: false)
             } catch {
@@ -5789,7 +5730,7 @@ extension HeelerSSHTransport: TmuxHostConnection {
         let timeout = requestTimeout
         let channel = try await channelAdmission.admitAttachExec {
             do {
-                return try await self.connection.openExec(command: Self.gitScriptCommand, timeout: timeout)
+                return try await self.connection.openExec(command: GitProbe.shellInvocation, timeout: timeout)
             } catch {
                 throw await self.mapOperationError(error)
             }
@@ -5892,18 +5833,10 @@ extension HeelerSSHTransport: HostHelperHost {
                     priority: .background)
             }
             hostHelperProbeTask = (nonce: probeNonce, task: task)
-            do {
-                let result = try await task.value
-                if hostHelperProbeCacheGeneration == generation {
-                    hostHelperProbeTask = nil
-                }
-                return result
-            } catch {
-                if hostHelperProbeCacheGeneration == generation {
-                    hostHelperProbeTask = nil
-                }
-                throw error
+            defer {
+                if hostHelperProbeCacheGeneration == generation { hostHelperProbeTask = nil }
             }
+            return try await task.value
         default:
             if Self.isMutatingHostHelperStep(script.step) {
                 invalidateHostHelperProbeCache()
@@ -6365,20 +6298,6 @@ package struct SessionFileClientPool<Client: Sendable> {
         package let lease: SSHChannelAdmissionLease
         package var readsInFlight = 0
         package var isCondemned = false
-
-        package init(
-            id: UInt64,
-            client: Client,
-            lease: SSHChannelAdmissionLease,
-            readsInFlight: Int = 0,
-            isCondemned: Bool = false
-        ) {
-            self.id = id
-            self.client = client
-            self.lease = lease
-            self.readsInFlight = readsInFlight
-            self.isCondemned = isCondemned
-        }
     }
 
     private var nextID: UInt64 = 0
@@ -6462,11 +6381,7 @@ package struct SessionFileClientPool<Client: Sendable> {
         return drained
     }
 
-    package init(
-        currentID: UInt64? = nil
-    ) {
-        self.currentID = currentID
-    }
+    package init() {}
 }
 
 /// Whether a gh exec reached SSH, which decides what its failure means.
@@ -6545,7 +6460,7 @@ extension HeelerSSHTransport: PortPreviewConnection {
 extension HeelerSSHTransport {
     package func readHostSystemMetrics() async throws -> HostSystemMetrics {
         try requireConnected()
-        let nonce = HostSystemMetricsProbe.makeNonce()
+        let nonce = HostListeningPorts.makeNonce()
         let onWindows: Bool
         if isWindowsHost {
             onWindows = true

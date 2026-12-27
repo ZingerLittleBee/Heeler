@@ -71,9 +71,7 @@ def running(pid: int) -> bool:
     return bool(state) and not state.startswith("Z")
 
 
-def kill_group(pgid: int | None) -> None:
-    if pgid is None:
-        return
+def kill_group(pgid: int) -> None:
     try:
         os.killpg(pgid, signal.SIGKILL)
     except (ProcessLookupError, PermissionError):

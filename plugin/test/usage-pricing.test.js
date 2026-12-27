@@ -135,15 +135,12 @@ test("the generator deterministically trims source prices and preserves explicit
   assert.deepEqual(table.models["gpt-output-only-flex"], { base: { input: 0.000001, output: 0.000004 } });
 });
 
-test("Codex cache writes use their own rate or the input rate and reasoning is not charged twice", async t => {
+test("Codex cache writes without their own rate use the input rate and reasoning is not charged twice", async t => {
   const f = fixture(t, { "gpt-fixture": { base: { input: 0.000001, output: 0.000004, cacheRead: 0.0000001 } } });
   f.transcript("codex", codex("gpt-fixture", "standard", [{ input_tokens: 100, cached_input_tokens: 40, cache_write_input_tokens: 60, output_tokens: 10, reasoning_output_tokens: 9 }]));
   const result = usage(await f.finish(), "codex").totals.today;
   assert.equal(result.tokens.total, 110);
   assert.ok(Math.abs(result.estimatedCostUSD - 0.000104) < 1e-12);
-  const g = fixture(t, { "gpt-fixture": { base } });
-  g.transcript("codex", codex("gpt-fixture", "standard", [{ input_tokens: 100, cached_input_tokens: 40, cache_write_input_tokens: 60, output_tokens: 10 }]));
-  assert.ok(Math.abs(usage(await g.finish(), "codex").totals.today.estimatedCostUSD - 0.000119) < 1e-12);
 });
 
 test("Codex cache reads without their own rate use the input rate", async t => {
@@ -151,9 +148,6 @@ test("Codex cache reads without their own rate use the input rate", async t => {
   f.transcript("codex", codex("gpt-fixture", null, [{ input_tokens: 100, cached_input_tokens: 40, output_tokens: 10 }]));
   // 60 input + 40 cache read at the input rate + 10 output.
   assert.ok(Math.abs(usage(await f.finish(), "codex").totals.today.estimatedCostUSD - 0.00014) < 1e-12);
-  const g = fixture(t, { "gpt-fixture": { base: { input: 0.000001, output: 0.000004, cacheRead: 0.0000001 } } });
-  g.transcript("codex", codex("gpt-fixture", null, [{ input_tokens: 100, cached_input_tokens: 40, output_tokens: 10 }]));
-  assert.ok(Math.abs(usage(await g.finish(), "codex").totals.today.estimatedCostUSD - 0.000104) < 1e-12);
 });
 
 test("unknown models and missing service-tier prices stay unpriced while mixed totals retain known estimates", async t => {

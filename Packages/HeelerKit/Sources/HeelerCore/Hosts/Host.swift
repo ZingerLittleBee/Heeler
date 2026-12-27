@@ -125,19 +125,6 @@ package struct HostRoute: Identifiable, Codable, Hashable, Sendable {
     package var endpointDescription: String {
         port == 22 ? address : "\(address):\(port)"
     }
-
-    package func summary(networkName: (UUID) -> String) -> String {
-        var summary = endpointDescription
-        if let jumpHost {
-            let jump = jumpHost.address.trimmingCharacters(in: .whitespaces)
-            let jumpEndpoint = jumpHost.port == 22 ? jump : "\(jump):\(jumpHost.port)"
-            summary = String(localized: "\(summary) via \(jumpEndpoint)")
-        }
-        if let overlayNetworkID {
-            summary += " · \(networkName(overlayNetworkID))"
-        }
-        return summary
-    }
 }
 
 /// Which server a Host's Agents live in (ADR 0031). A Host keeps its kind once
@@ -714,7 +701,7 @@ package struct HerdrEndpoint: Codable, Hashable, Sendable {
     /// quotable as one remote shell word, and the socket must be in herdr's
     /// layout and short enough to connect.
     package init?(socketPath: String, executablePath: String) {
-        guard Self.isValidPath(socketPath), Self.isValidPath(executablePath),
+        guard RemoteShellPath.isQuotableAbsolute(socketPath), RemoteShellPath.isQuotableAbsolute(executablePath),
             socketPath.utf8.count <= Self.maximumSocketPathUTF8Length,
             Self.session(fromSocketPath: socketPath) != nil
         else { return nil }
@@ -743,12 +730,6 @@ package struct HerdrEndpoint: Codable, Hashable, Sendable {
     /// session, otherwise the session name.
     package var session: String {
         Self.session(fromSocketPath: socketPath) ?? ""
-    }
-
-    /// Absolute and quotable as one remote shell word: no `'`, `\`, or
-    /// ASCII control characters (the `RemoteShellPath` rule). Spaces are fine.
-    package static func isValidPath(_ path: String) -> Bool {
-        RemoteShellPath.isQuotableAbsolute(path)
     }
 
     /// The session a hook whose `HERDR_SOCKET_PATH` is `socketPath` reports,

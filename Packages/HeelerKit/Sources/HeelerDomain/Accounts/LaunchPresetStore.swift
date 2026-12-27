@@ -97,10 +97,6 @@ package final class LaunchPresetStore {
         revision &+= 1
     }
 
-    package func presets(for kinds: [SupportedAgentKind]) -> [LaunchPreset] {
-        presets.filter { kinds.contains($0.kind) }
-    }
-
     private func persist() {
         guard let data = try? JSONEncoder().encode(loadedPresets) else { return }
         defaults.set(data, forKey: Self.defaultsKey)

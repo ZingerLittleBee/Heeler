@@ -133,9 +133,6 @@ function validatePush(body) {
 }
 
 function validateActivity(body, nowSeconds) {
-  if (typeof body !== "object" || body === null || Array.isArray(body)) {
-    return { error: "bad_json" };
-  }
   const { token, env, event, priority, timestamp, stale_date, dismissal_date, counts, envelope } =
     body;
   if (typeof token !== "string" || !TOKEN_PATTERN.test(token)) {
@@ -152,7 +149,6 @@ function validateActivity(body, nowSeconds) {
   }
   if (
     !Number.isInteger(timestamp) ||
-    timestamp <= 0 ||
     timestamp < nowSeconds - TIMESTAMP_PAST_SECONDS ||
     timestamp > nowSeconds + TIMESTAMP_FUTURE_SECONDS
   ) {
@@ -210,9 +206,6 @@ function validCounts(counts) {
     return false;
   }
   for (const key of ["working", "blocked", "done"]) {
-    if (!Object.hasOwn(counts, key)) {
-      return false;
-    }
     const value = counts[key];
     if (!Number.isInteger(value) || value < 0 || value > COUNT_MAX) {
       return false;
@@ -310,12 +303,7 @@ export function createRelay() {
       /** @type {Record<string, string>} */
       let apnsHeaders;
 
-      if (
-        typeof parsed === "object" &&
-        parsed !== null &&
-        !Array.isArray(parsed) &&
-        parsed.kind === "liveactivity"
-      ) {
+      if (parsed?.kind === "liveactivity") {
         const activity = validateActivity(parsed, Math.floor(nowMs / 1000));
         if ("error" in activity) {
           return json(activity.status ?? 400, { error: activity.error });
@@ -371,16 +359,11 @@ export function createRelay() {
         return json(500, { error: "relay_misconfigured" });
       }
 
-      const headers = {
-        authorization: `bearer ${jwt}`,
-        ...apnsHeaders,
-      };
-
       let apnsResponse;
       try {
         apnsResponse = await fetch(`https://${APNS_HOSTS[environment]}/3/device/${token}`, {
           method: "POST",
-          headers,
+          headers: { authorization: `bearer ${jwt}`, ...apnsHeaders },
           body: apnsBody,
         });
       } catch {

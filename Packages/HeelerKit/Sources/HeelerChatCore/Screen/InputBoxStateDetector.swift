@@ -283,10 +283,8 @@ package extension InputBoxState {
             } else {
                 String(localized: "The Agent is showing a dialog. Answer it in the terminal first. Sending anyway presses Enter in the dialog.")
             }
-        case .noComposer(let reason):
+        case .noComposer(let reason), .unknown(let reason):
             reason
-        case .unknown(let reason):
-            reason.isEmpty ? String(localized: "Heeler can't find the Agent's input box on screen.") : reason
         }
     }
 }

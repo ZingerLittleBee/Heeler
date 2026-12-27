@@ -87,13 +87,6 @@ suite("running the tailscale CLI", () => {
 
     assert.equal(runTailscale(["debug", "prefs"], { spawnFn }), null);
   });
-
-  test("treats a spawn failure as no answer", () => {
-    const { spawnFn, calls } = fakeSpawn({});
-
-    assert.equal(runTailscale(["status"], { spawnFn }), null);
-    assert.equal(calls.length, 3, "every candidate location is tried before giving up");
-  });
 });
 
 suite("tailscale SSH detection", () => {

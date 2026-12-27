@@ -8,11 +8,6 @@ import HeelerCore
 package struct ChatImageStamp: Hashable, Sendable {
     package let size: UInt64
     package let modificationTime: UInt32?
-
-    package init(size: UInt64, modificationTime: UInt32?) {
-        self.size = size
-        self.modificationTime = modificationTime
-    }
 }
 
 /// Reads only the recorded Host file, on demand. Image bytes never join the

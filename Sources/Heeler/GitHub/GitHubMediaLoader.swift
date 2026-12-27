@@ -116,7 +116,6 @@ final class GitHubMediaLoader {
             (data, status) = try await Self.fetch(fresh)
         }
         guard (200..<300).contains(status) else { throw GitHubMediaFailure.unavailable }
-        guard data.count <= Self.maximumBytes else { throw GitHubMediaFailure.tooLarge }
         bodies.setObject(data as NSData, forKey: media.id as NSString, cost: data.count)
         return data
     }

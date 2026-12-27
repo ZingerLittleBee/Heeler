@@ -9,16 +9,6 @@ package struct AgyMemberApprovalIO: Sendable {
     package var answer:
         (@Sendable (_ request: AgyMemberApproval.Request, _ allow: Bool) async throws -> AgyMemberApproval.Outcome)?
 
-    package init(
-        read: @escaping @Sendable (_ cascades: [String], _ watching: [AgyMemberApproval.ID]) async throws ->
-            AgyMemberApproval.Report?,
-        answer: (@Sendable (_ request: AgyMemberApproval.Request, _ allow: Bool) async throws ->
-            AgyMemberApproval.Outcome)? = nil
-    ) {
-        self.read = read
-        self.answer = answer
-    }
-
     package static func live(
         canAnswer: Bool,
         processIDs: @escaping @Sendable () async throws -> [Int],
@@ -79,41 +69,18 @@ package struct AgyMemberApprovalIO: Sendable {
 @Observable
 package final class AgyMemberApprovalStore {
     package struct Timing: Sendable {
-        package var watchInterval: Duration
-        package var sweepInterval: Duration
-        package var hintLife: Duration
-        package var firstSight: Duration
-        package var lock: Duration
-        package var window: Duration
-        package var confirmation: Duration
-
-        package init(
-            watchInterval: Duration = .seconds(2),
-            sweepInterval: Duration = .seconds(8),
-            hintLife: Duration = .seconds(60),
-            firstSight: Duration = .milliseconds(1_500),
-            lock: Duration = .milliseconds(650),
-            window: Duration = .seconds(60),
-            confirmation: Duration = .seconds(3)
-        ) {
-            self.watchInterval = watchInterval
-            self.sweepInterval = sweepInterval
-            self.hintLife = hintLife
-            self.firstSight = firstSight
-            self.lock = lock
-            self.window = window
-            self.confirmation = confirmation
-        }
+        package var watchInterval: Duration = .seconds(2)
+        package var sweepInterval: Duration = .seconds(8)
+        package var hintLife: Duration = .seconds(60)
+        package var firstSight: Duration = .milliseconds(1_500)
+        package var lock: Duration = .milliseconds(650)
+        package var window: Duration = .seconds(60)
+        package var confirmation: Duration = .seconds(3)
     }
 
     package struct Item: Identifiable, Equatable, Sendable {
         package let request: AgyMemberApproval.Request
         package let member: String
-
-        package init(request: AgyMemberApproval.Request, member: String) {
-            self.request = request
-            self.member = member
-        }
 
         package var id: AgyMemberApproval.ID { request.id }
     }
@@ -143,7 +110,7 @@ package final class AgyMemberApprovalStore {
     @ObservationIgnored package var onClosedBeforeAnswer: (@MainActor () -> Void)?
 
     @ObservationIgnored private let io: AgyMemberApprovalIO?
-    @ObservationIgnored private let timing: Timing
+    @ObservationIgnored private let timing = Timing()
     @ObservationIgnored private let clock: BlockedCardClock
 
     @ObservationIgnored private var isVisible = false
@@ -182,9 +149,8 @@ package final class AgyMemberApprovalStore {
     @ObservationIgnored private var lockTask: Task<Void, Never>?
     @ObservationIgnored private var expiryTask: Task<Void, Never>?
 
-    package init(io: AgyMemberApprovalIO?, timing: Timing = Timing(), clock: BlockedCardClock = .live) {
+    package init(io: AgyMemberApprovalIO?, clock: BlockedCardClock = .live) {
         self.io = io
-        self.timing = timing
         self.clock = clock
         canAnswer = io?.answer != nil
     }

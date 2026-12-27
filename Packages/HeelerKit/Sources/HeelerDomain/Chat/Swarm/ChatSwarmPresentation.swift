@@ -228,19 +228,6 @@ package enum ChatSwarmPresentation {
         return "\(done)/\(tasks.count)"
     }
 
-    package static func readFailure(_ swarm: ChatSwarmModel, now: Date) -> String? {
-        guard case .failed = swarm.reading else { return nil }
-        guard let updated = swarm.updatedAt else { return ChatSwarmWording.readFailed }
-        let moment = ChatSwarmTime.moment(updated, now: now)
-        return String(
-            localized: "Read Failed, updated \(moment)",
-            comment: "Below the last Swarm message: when reading last worked")
-    }
-
-    package static var openHint: String {
-        String(localized: "Opens the panel", comment: "Spoken hint of the Swarm line over the composer")
-    }
-
     static func unansweredKind(_ item: ChatSwarmApprovalFacts.Unanswered) -> String {
         "unanswered:\(item.member)#\(item.step)"
     }

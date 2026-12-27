@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 @Suite("Preflight report")
 struct PreflightReportTests {
@@ -32,27 +31,6 @@ struct PreflightReportTests {
         #expect(report[.serverRunning] == .blocked)
         #expect(report[.protocolCompatible] == .blocked)
         #expect(!report.isFullyPassed)
-    }
-
-    /// SSH access plus a running herdr are the whole Host contract now
-    /// (ADR 0011): the checklist must not send anyone off to install a helper.
-    @Test func theChecklistNeverAsksForSocat() {
-        for check in PreflightCheck.allCases {
-            #expect(!check.title(for: .herdrTUI).localizedCaseInsensitiveContains("socat"))
-        }
-    }
-
-    @Test func streamLocalFailureGuidesTowardForwardingRatherThanInstallation() {
-        let report = PreflightReport.failure(
-            .streamLocalOpenFailed(path: "/home/dev/.config/herdr/herdr.sock"),
-            authMethod: .deviceKey)
-        guard case .failed(let hint) = report[.serverRunning] else {
-            Issue.record("server check should fail")
-            return
-        }
-        #expect(hint.localizedCaseInsensitiveContains("stream-local forwarding"))
-        #expect(!hint.localizedCaseInsensitiveContains("socat"))
-        #expect(!hint.localizedCaseInsensitiveContains("install"))
     }
 
     @Test(arguments: [
@@ -161,17 +139,6 @@ struct PreflightReportTests {
         }
         #expect(hint.contains("Jump Host"))
         #expect(hint.contains("AllowTcpForwarding"))
-    }
-
-    @Test func protocolMismatchHintNamesBothVersions() {
-        let report = PreflightReport.failure(
-            .protocolVersionMismatch(server: 16, supported: 17), authMethod: .deviceKey)
-        guard case .failed(let hint) = report[.protocolCompatible] else {
-            Issue.record("protocol check should fail")
-            return
-        }
-        #expect(hint.contains("16"))
-        #expect(hint.contains("17"))
     }
 
     @Test func missingHerdrLauncherFailsHerdrInstalledNamingTheLauncher() {

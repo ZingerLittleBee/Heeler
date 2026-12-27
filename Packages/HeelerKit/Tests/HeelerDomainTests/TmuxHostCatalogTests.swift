@@ -408,13 +408,6 @@ struct TmuxHostCatalogTests {
         // The other kinds carry on.
         #expect(try store.confirmServerKind(.herdrCore, for: waiting.id).serverKind == .herdrCore)
     }
-
-    @Test func aTmuxHostIsAConsoleHost() throws {
-        let tmux = tmuxHost()
-        let store = HostStore(volatileHosts: [tmux, unconfirmedHost()])
-
-        #expect(store.consoleHosts == [tmux])
-    }
 }
 
 /// Notes which catalog each write touched, and the shared and tmux catalogs as

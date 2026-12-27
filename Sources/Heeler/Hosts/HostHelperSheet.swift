@@ -32,9 +32,6 @@ struct HostHelperSheet: View {
         }
     }
 
-    static let removalMessage = HostHelperRemovalCopy.removalMessage
-    static let macOSRemovalMessage = HostHelperRemovalCopy.macOSRemovalMessage
-
     private var doneButton: some ToolbarContent {
         ToolbarItem(placement: .confirmationAction) {
             Button("Done") { dismiss() }

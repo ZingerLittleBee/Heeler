@@ -422,8 +422,6 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         }
     }
 
-    /// The processes in the Agent's foreground job, which say how its
-    /// program was launched.
     package func droidDialogTarget(paneID: String) async throws -> DroidDialogTarget? {
         let generation = transportGeneration
         async let agentRead = agentInfo(paneID: paneID)
@@ -754,7 +752,6 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         }
     }
 
-    /// Presses keys in the Agent's program (`agent.send_keys`).
     package func sendAgentKeys(_ keys: [String], to paneID: String) async throws {
         if let declaration = agentsByPane[paneID]?.agent.openCodeDeclaration, declaration.hasOwnName {
             try await typeIntoDeclaredOpenCode(declaration, paneID: paneID, refusesBlocked: false) {

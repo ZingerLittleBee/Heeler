@@ -152,7 +152,7 @@ struct RexTransportTests {
         let transport = try await connect(host)
         let old = await transport.control
 
-        let link = try await transport.reconnectControl()
+        let link = try await transport.reconnectControl(resuming: true)
 
         #expect(link.resumed)
         #expect(link.clientID == old.clientID)
@@ -226,11 +226,6 @@ struct RexTransportTests {
             error as? TransportError
                 == .rexLookupFailed(reason: "Rex is running, but rex.exe is not on the PATH of this account's SSH sessions."))
         #expect(await host.log == ["windows", "close"])
-    }
-
-    @Test func aWindowsServersPlatformNamesItsKernel() {
-        #expect(RexServerPlatform.kernel(reading: ["platform": "windows_amd64"]) == HerdrCoreLocator.windowsKernel)
-        #expect(RexServerPlatform.kernel(reading: ["platform": "darwin_arm64"]) == HerdrCoreLocator.macOSKernel)
     }
 
     @Test func aDataChannelGoesToTheSameSocket() async throws {

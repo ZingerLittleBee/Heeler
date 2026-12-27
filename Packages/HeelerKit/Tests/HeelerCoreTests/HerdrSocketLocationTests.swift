@@ -1,7 +1,6 @@
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 // Pure path computation; resolving the home directory itself is exercised
 // end-to-end in SSHTransportE2ETests.

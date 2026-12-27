@@ -154,7 +154,7 @@ struct AgentDetailView: View {
             attach = attachStore
                 ?? AgentAttachStore(
                     target: agent.agent.paneID,
-                    paneTitle: AgentTerminalView.displayTitle(for: agent),
+                    paneTitle: AgentTerminalDisplayTitle.title(for: agent),
                     transportGeneration: console.hostConnectionGenerations[agent.hostID],
                     isOnStage: { isOnStage() },
                     runTerminal: console.terminalRunner(for: agent.hostID, keepingTo: corePin)
@@ -462,7 +462,7 @@ struct AgentDetailView: View {
         let corePin = session.corePin
         return AgentAttachStore(
             target: agent.agent.paneID,
-            paneTitle: AgentTerminalView.displayTitle(for: agent),
+            paneTitle: AgentTerminalDisplayTitle.title(for: agent),
             transportGeneration: console.hostConnectionGenerations[agent.hostID],
             isOnStage: { isOnStage() && !console.hasSceneEnded(sceneID, on: hostID) },
             runTerminal: console.terminalRunner(for: agent.hostID, keepingTo: corePin),
