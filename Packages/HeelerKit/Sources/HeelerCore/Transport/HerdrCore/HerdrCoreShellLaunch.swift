@@ -170,7 +170,8 @@ package enum HerdrCoreShellLaunch {
             say ''
             say \(literal(beginMarker(nonce)))
             $v = $null
-            $f = (Get-Process -Id \(processID) -ErrorAction SilentlyContinue).Path
+            $p = Get-Process -Id \(processID) -ErrorAction SilentlyContinue
+            $f = if ($p.ProcessName -eq 'opencode') { $p.Path }
             if ($f) { try { $v = @($null | & $f --version 2>$null)[0] } catch { $v = $null } }
             say ('version ' + $v)
             say \(literal(endMarker(nonce)))
