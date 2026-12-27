@@ -48,7 +48,6 @@ OUTPUT_PATH = REPO_ROOT / "Packages/HeelerKit/Sources/HeelerExtensionCore/Transp
 # sends `"params": {}` for those).
 METHODS = [
     "ping",
-    "agent.explain",
     "agent.focus",
     "agent.get",
     "agent.list",
@@ -95,7 +94,6 @@ EXCLUDED_PARAMS_DEFS = {
 # by hand because the schema's `PopupSize` union is not generatable.
 RESULT_TAGS = [
     "pong",  # ping
-    "agent_explain",  # agent.explain
     "agent_info",  # agent.get, agent.focus, agent.rename
     "agent_prompted",  # agent.prompt
     "agent_started",  # agent.start

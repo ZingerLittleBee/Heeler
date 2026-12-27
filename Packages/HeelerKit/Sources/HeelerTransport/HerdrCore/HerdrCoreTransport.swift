@@ -161,15 +161,14 @@ extension HerdrCoreTransport {
     /// reads not running at once. `sleep` throws to stop the wait, as `isWanted`
     /// returning false does.
     package func helloAcrossHolderRestart(
-        policy: HerdrCoreHolderRestartPolicy,
         sleep: @Sendable (Duration) async throws -> Void,
         isWanted: @Sendable () async -> Bool
     ) async throws -> HerdrCoreServerInfo {
         do {
             return try await hello()
         } catch TransportError.herdrCoreNotRunning(socketPath: let path, socketFilePresent: true) {
-            for _ in 0..<policy.polls {
-                try await sleep(policy.pollInterval)
+            for _ in 0..<HerdrCoreHolderRestartPolicy.default.polls {
+                try await sleep(HerdrCoreHolderRestartPolicy.default.pollInterval)
                 guard await isWanted() else { throw TransportError.cancelled }
                 do {
                     return try await helloAtLastLocation()
@@ -616,14 +615,13 @@ package actor HerdrCoreSSHTransport: HerdrCoreTransport {
     }
 
     package func call(_ method: String, params: JSONValue, isMutation: Bool) async throws -> JSONValue {
-        let highPriority = isMutation || SSHOperationContext.priority == .interactive
         return try await onInventoryLink { link in
             try await link.call(
                 method,
                 params: params,
                 deadline: Self.callDeadline,
                 isMutation: isMutation,
-                highPriority: highPriority)
+                highPriority: isMutation)
         }
     }
 

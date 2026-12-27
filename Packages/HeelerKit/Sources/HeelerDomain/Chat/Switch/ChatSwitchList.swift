@@ -86,18 +86,6 @@ package struct ChatSwitchList: Equatable, Sendable {
             .first { !$0.isEmpty }
             .map { String($0.prefix(titleLength)) }
     }
-
-    package init(
-        transcriptRoot: String?,
-        directories: [String],
-        conversations: [ChatSessionCandidate],
-        process: ChatSessionCandidates?
-    ) {
-        self.transcriptRoot = transcriptRoot
-        self.directories = directories
-        self.conversations = conversations
-        self.process = process
-    }
 }
 
 package enum ChatSwitchListing: Equatable, Sendable {
@@ -110,14 +98,6 @@ package enum ChatSwitchListing: Equatable, Sendable {
 package struct ChatSwitchHold: Equatable, Sendable {
     package let left: ConversationReference.Resolution
     package let target: ConversationReference
-
-    package init(
-        left: ConversationReference.Resolution,
-        target: ConversationReference
-    ) {
-        self.left = left
-        self.target = target
-    }
 }
 
 package enum ChatSwitchFollow {

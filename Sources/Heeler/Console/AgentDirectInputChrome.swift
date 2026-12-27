@@ -84,7 +84,7 @@ struct AgentDirectInputChrome: View {
     }
 
     private var modeControl: TerminalAgentSwitcherModeControl {
-        .button(
+        .init(
             systemImage: "square.and.pencil",
             accessibilityLabel: AgentDirectInputPresentation.showComposerAccessibilityLabel,
             accessibilityHint: AgentDirectInputPresentation.showComposerAccessibilityHint,

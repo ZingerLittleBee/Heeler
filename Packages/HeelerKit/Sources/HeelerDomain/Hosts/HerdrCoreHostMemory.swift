@@ -139,18 +139,6 @@ package final class HerdrCoreHostMemory {
         entries[hostID]?.tmuxTurns ?? [:]
     }
 
-    package func updateTmuxTurnState(
-        of paneID: String, for hostID: Host.ID, _ change: (inout TmuxTurnState) -> Void
-    ) {
-        var entry = entries[hostID] ?? Entry()
-        var state = entry.tmuxTurns[paneID] ?? TmuxTurnState()
-        change(&state)
-        guard entry.tmuxTurns[paneID] != state else { return }
-        entry.tmuxTurns[paneID] = state
-        entries[hostID] = entry
-        save()
-    }
-
     package func updateTmuxTurnStates(
         for hostID: Host.ID, _ change: (inout [String: TmuxTurnState]) -> Void
     ) {

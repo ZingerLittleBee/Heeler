@@ -2,10 +2,8 @@ import Foundation
 import Testing
 
 import HeelerCore
-import HeelerTransport
 import HeelerDomain
 import HeelerCoreTestSupport
-import HeelerTransportTestSupport
 import HeelerDomainTestSupport
 
 /// New Agent's optional Prompt field (#989): what reaches `agent.start`.

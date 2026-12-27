@@ -11,15 +11,6 @@
 
 import Foundation
 
-/// The `"type":"agent_explain"` result payload of herdr's success_response schema.
-package struct AgentExplainResponse: Decodable, Sendable {
-    package let explain: JSONValue
-
-    package init(explain: JSONValue) {
-        self.explain = explain
-    }
-}
-
 /// herdr schema `$defs/AgentInfo`.
 package struct AgentInfo: Decodable, Sendable {
     package let agent: String?
@@ -1438,7 +1429,6 @@ package struct WorktreeSourceInfo: Decodable, Sendable {
 }
 
 #if DEBUG
-extension AgentExplainResponse: Encodable, Equatable {}
 extension AgentInfo: Encodable, Equatable {}
 extension AgentInfoResponse: Encodable, Equatable {}
 extension AgentListResponse: Encodable, Equatable {}

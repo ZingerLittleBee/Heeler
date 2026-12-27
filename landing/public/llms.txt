@@ -5,7 +5,7 @@
 Heeler shows every Agent on every machine in one live list with Blocked first, lets you answer in native Chat or the real terminal, and sends an end-to-end encrypted notification when an Agent goes Blocked or Done.
 
 - App Store name: "Heeler: Agent Console". Free for iPhone and iPad on iOS or iPadOS 18 or newer, with no in-app purchases and no Heeler account.
-- Open source under Apache-2.0. Independent: not affiliated with Anthropic, OpenAI, or the Herdr project.
+- Open source under Apache-2.0. Independent: not affiliated with Anthropic, OpenAI, or the Herdr and Rex projects.
 - Backends: the machine needs SSH turned on and one of Herdr TUI 0.7.5 or newer (macOS, Linux), Herdr TUI 0.9.3 or newer (native Windows), the Herdr desktop app or Herdr Core (macOS, Linux, native Windows), Tmux 3.3 or newer (macOS, Linux), or a running Rex server (macOS, Linux, native Windows).
 - Chat: Claude Code, Codex, Pi, Oh My Pi, Grok Build, OpenCode, Antigravity CLI, Droid, Amp, and Devin CLI on macOS and Linux, and fewer programs on native Windows. The live terminal shows whatever your Agent runs.
 - Notifications: an end-to-end encrypted push when an Agent goes Blocked or Done, and Live Activities on the Lock Screen and Dynamic Island. On macOS and Linux Hosts they come from the Heeler plugin on Herdr TUI and from the optional Host Helper on Herdr Core, Tmux, and Rex.
@@ -17,10 +17,13 @@ Heeler shows every Agent on every machine in one live list with Blocked first, l
 
 - [Documentation for LLMs](https://docs.heelerapp.com/llms.txt): index of every setup guide
 - [Pairing](https://docs.heelerapp.com/pairing): add a macOS or Linux machine by scanning a Pairing Code
+- [Connect Herdr TUI](https://docs.heelerapp.com/herdr-tui): Herdr TUI on macOS, Linux, and native Windows
 - [Connect Herdr Core](https://docs.heelerapp.com/herdr-core): Herdr desktop and Herdr Core on macOS, Linux, and native Windows
 - [Connect Tmux](https://docs.heelerapp.com/tmux): a Tmux 3.3 or newer server on macOS or Linux
 - [Connect Rex](https://docs.heelerapp.com/rex): a running Rex server on macOS, Linux, or native Windows
-- [Windows setup](https://docs.heelerapp.com/windows-setup): OpenSSH and native Herdr TUI on Windows 11
+- [Windows setup](https://docs.heelerapp.com/windows-setup): OpenSSH and native Herdr TUI, Herdr Core, and Rex on Windows 11
+- [Host Helper](https://docs.heelerapp.com/host-helper): notifications, Live Activity, and Usage for Herdr Core, Tmux, and Rex on macOS and Linux
+- [SELinux](https://docs.heelerapp.com/selinux): allowing SSH Unix socket forwarding on Fedora, RHEL, and derivatives
 - [Chat](https://docs.heelerapp.com/chat): supported programs and Host setup for native Chat
 - [Notifications](https://docs.heelerapp.com/notifications): end-to-end encrypted Agent notifications and Live Activity from Herdr, Tmux, and Rex on macOS and Linux
 - [Usage](https://docs.heelerapp.com/usage): Usage Limits, token usage, and widgets

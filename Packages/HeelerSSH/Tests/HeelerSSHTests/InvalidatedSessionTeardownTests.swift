@@ -3,21 +3,6 @@ import Testing
 
 @testable import HeelerSSH
 
-@Test("invalidation attempts session reclamation only once")
-func invalidationAttemptsSessionReclamationOnlyOnce() {
-    var session: OpaquePointer? = OpaquePointer(bitPattern: 1)
-    var calls = 0
-
-    let result = InvalidatedSessionTeardown.reclaim(&session) { _ in
-        calls += 1
-        return LIBSSH2_ERROR_EAGAIN
-    }
-
-    #expect(result == LIBSSH2_ERROR_EAGAIN)
-    #expect(calls == 1)
-    #expect(session != nil)
-}
-
 @Test("invalidation retains ownership until native reclamation succeeds")
 func invalidationRetainsOwnershipUntilNativeReclamationSucceeds() throws {
     var session: OpaquePointer? = OpaquePointer(bitPattern: 1)

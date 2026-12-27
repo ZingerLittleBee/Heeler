@@ -57,7 +57,7 @@ struct FileDiffView: View {
                 FileDiffListChangeNotice(
                     change: store.listChange, readAt: readAt, isRefreshing: store.isRefreshing
                 ) {
-                    action = Task { await store.reload() }
+                    action = Task { await store.refresh() }
                 }
             }
         }
@@ -79,7 +79,7 @@ private struct FileDiffDocumentView<Footer: View & SendableMetatype>: View {
     /// The Changes list's file: its kind, staging, and line counts.
     let file: ChangedFile
     let refreshError: String?
-    let footer: Footer
+    @ViewBuilder let footer: Footer
     private var rows: [Row] { prepared.rows }
     private var pairedRows: [Row] { prepared.pairedRows }
     private var pairRowIDByLineID: [Int: Int] { prepared.pairRowIDByLineID }
@@ -97,20 +97,6 @@ private struct FileDiffDocumentView<Footer: View & SendableMetatype>: View {
     @State private var restoringTarget: DiffRestoreTarget?
     @State private var anchor = DiffScrollAnchor<Row.ID>()
     @State private var endRecovery = DiffEndRecovery<Row.ID>()
-
-    init(
-        patch: FilePatch,
-        prepared: FileDiffPreparedDocument,
-        file: ChangedFile,
-        refreshError: String?,
-        @ViewBuilder footer: () -> Footer
-    ) {
-        self.patch = patch
-        self.prepared = prepared
-        self.file = file
-        self.refreshError = refreshError
-        self.footer = footer()
-    }
 
     var body: some View {
         let decision = self.decision
@@ -144,8 +130,7 @@ private struct FileDiffDocumentView<Footer: View & SendableMetatype>: View {
                                         .onGeometryChange(for: CGRect.self) { proxy in
                                             proxy.frame(in: .named(DiffScrollSpace.name))
                                         } action: { frame in
-                                            anchor.observePendingFrame(
-                                                frame, for: activeRestoreTarget, probe: DiffScrollSpace.topProbe)
+                                            anchor.observePendingFrame(frame, for: activeRestoreTarget)
                                         }
                                         .onDisappear {
                                             anchor.clearPendingFrame(for: activeRestoreTarget)
@@ -470,25 +455,20 @@ private final class DiffScrollAnchor<ID: Hashable> {
     private var seenColumn: CGFloat?
     private var containerHeight: CGFloat = 0
     private var sampleToken = 0
-    private var sampleProbe: CGFloat = 0
-    private var sampleContainerHeight: CGFloat = 0
     private var samplePendingFrame: CGRect?
     private var correctionAnchorY: CGFloat = 0
 
     func adopt(
         _ proxy: ScrollViewProxy,
-        onRestoreTargetChange: (@MainActor (DiffRestoreTarget?) -> Void)? = nil
+        onRestoreTargetChange: @escaping @MainActor (DiffRestoreTarget?) -> Void
     ) {
         self.proxy = proxy
-        if let onRestoreTargetChange {
-            self.onRestoreTargetChange = onRestoreTargetChange
-        }
+        self.onRestoreTargetChange = onRestoreTargetChange
     }
 
     func noteContainerHeight(_ height: CGFloat) {
         guard height > 1 else { return }
         containerHeight = height
-        sampleContainerHeight = height
     }
 
     func holdIfChanging(layoutKey: String, width: CGFloat?, columnWidth: CGFloat) {
@@ -522,11 +502,9 @@ private final class DiffScrollAnchor<ID: Hashable> {
         top = line
     }
 
-    func observePendingFrame(_ frame: CGRect, for target: DiffRestoreTarget, probe: CGFloat) {
+    func observePendingFrame(_ frame: CGRect, for target: DiffRestoreTarget) {
         guard pendingLine == target.lineID, generation == target.generation else { return }
         sampleToken &+= 1
-        sampleProbe = probe
-        sampleContainerHeight = containerHeight
         samplePendingFrame = frame
     }
 
@@ -579,9 +557,9 @@ private final class DiffScrollAnchor<ID: Hashable> {
             guard sampleToken != tokenAtStart else { continue }
             guard let frame = samplePendingFrame,
                 frame.height > 1,
-                sampleContainerHeight > frame.height + 1
+                containerHeight > frame.height + 1
             else { continue }
-            let probe = sampleProbe
+            let probe = DiffScrollSpace.topProbe
             let holds = frame.minY <= probe && frame.maxY > probe
             if holds {
                 holdStreak += 1
@@ -597,7 +575,7 @@ private final class DiffScrollAnchor<ID: Hashable> {
             lastMinY = frame.minY
             guard settled, corrections < 4 else { continue }
             let desiredMinY = probe - min(CGFloat(8), frame.height * 0.5)
-            let span = sampleContainerHeight - frame.height
+            let span = containerHeight - frame.height
             guard span > 1, desiredMinY.isFinite, frame.minY.isFinite else { continue }
             correctionAnchorY -= (frame.minY - desiredMinY) / span
             correctionAnchorY = min(max(correctionAnchorY, -0.25), 1.25)

@@ -40,31 +40,6 @@ struct ConsoleListPresentationStoreTests {
             repositoryCheckout: checkout)
     }
 
-    @Test func pinnedMultiSessionWorkspaceFloatsAboveUnpinnedAndSurvivesSessionChurn() {
-        let host = Host.fixture(name: "studio")
-        let workspacePins = PinnedWorkspacesStore(defaults: InMemoryUserDefaults())
-        let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
-
-        let initial = [
-            makeAgent(host: host, workspaceID: "w1", paneID: "w1:p1", status: .blocked),
-            makeAgent(host: host, workspaceID: "w2", paneID: "w2:p1", status: .idle),
-            makeAgent(host: host, workspaceID: "w2", paneID: "w2:p2", status: .idle),
-        ]
-        workspacePins.togglePin(hostID: host.id, primaryKey: "w2")
-
-        let cards = ConsoleWorkspaceCard.cards(
-            presentation.workspaceSections(hosts: [host], agents: initial, workspacePins: workspacePins))
-        #expect(cards.map(\.primary.id.workspaceID) == ["w2", "w1"])
-
-        let churned = [
-            makeAgent(host: host, workspaceID: "w1", paneID: "w1:p1", status: .blocked),
-            makeAgent(host: host, workspaceID: "w2", paneID: "w2:p3", status: .idle),
-        ]
-        let afterChurn = ConsoleWorkspaceCard.cards(
-            presentation.workspaceSections(hosts: [host], agents: churned, workspacePins: workspacePins))
-        #expect(afterChurn.map(\.primary.id.workspaceID) == ["w2", "w1"])
-    }
-
     @Test func pinnedRepositoryCardMatchesClosedMainCheckoutAndWorktreeAlias() {
         let host = Host.fixture(name: "studio")
         let workspacePins = PinnedWorkspacesStore(defaults: InMemoryUserDefaults())
@@ -120,35 +95,6 @@ struct ConsoleListPresentationStoreTests {
                 offlineSavedAgentIDs: [offline.id, pinnedOffline.id],
                 workspacePins: workspacePins))
         #expect(cards.map(\.primary.id.workspaceID) == ["pinned-live", "pinned-offline", "live", "offline"])
-    }
-
-    @Test func togglingWorkspacePinClearsFrozenScrollRanksAndInvalidatesCache() async {
-        let host = Host(address: "offline.invalid", username: "reader")
-        let cache = VolatileChatTranscriptCache()
-        let agentA = makeAgent(
-            host: host, workspaceID: "w1", paneID: "w1:p1",
-            session: AgentSessionInfo(agent: "codex", kind: .id, source: "herdr:codex", value: "12345678-1234-4234-8234-123456789abc"))
-        let agentB = makeAgent(
-            host: host, workspaceID: "w2", paneID: "w2:p1",
-            session: AgentSessionInfo(agent: "codex", kind: .id, source: "herdr:codex", value: "22345678-1234-4234-8234-123456789abc"))
-        await cache.saveAgentDirectory([ChatCachedAgent(agentA), ChatCachedAgent(agentB)], for: host)
-
-        let workspacePins = PinnedWorkspacesStore(defaults: InMemoryUserDefaults())
-        let console = ConsoleStore(workspacePins: workspacePins, chatCache: cache)
-        defer { console.setHosts([]) }
-        console.setHosts([host])
-        await console.cachedChats.settled()
-
-        let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
-        let initial = presentation.workspaceCardsWithVisibleIDs(hosts: [host], console: console).cards
-        #expect(initial.map(\.primary.id.workspaceID) == ["w1", "w2"])
-
-        presentation.updateScrollOffsetFromTop(100)
-        #expect(presentation.isOrderFrozen)
-
-        console.toggleWorkspacePin(hostID: host.id, primaryKey: "w2")
-        let afterPin = presentation.workspaceCardsWithVisibleIDs(hosts: [host], console: console).cards
-        #expect(afterPin.map(\.primary.id.workspaceID) == ["w2", "w1"])
     }
 
     @Test(arguments: [false, true])
@@ -285,39 +231,6 @@ struct ConsoleListPresentationStoreTests {
         #expect(updated.map(\.primary.id.workspaceID) == ["w1", "other", "w2"])
         #expect(updated.first { $0.primary.id.workspaceID == "w1" }?.isPinned == true)
         #expect(updated.first { $0.primary.id.workspaceID == "w2" }?.isPinned == false)
-    }
-
-    @Test func pinningRepositoryCardWithLinkedWorktreeDoesNotPinSecondMainWorkspace() throws {
-        let host = Host.fixture(name: "studio")
-        let workspacePins = PinnedWorkspacesStore(defaults: InMemoryUserDefaults())
-        let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
-        let mainCheckout = RepositoryCheckout(
-            repoKey: "/src/heeler/.git", repoName: "heeler", repoRoot: "/src/heeler",
-            checkoutPath: "/src/heeler", isLinkedWorktree: false)
-        let linkedCheckout = RepositoryCheckout(
-            repoKey: "/src/heeler/.git", repoName: "heeler", repoRoot: "/src/heeler",
-            checkoutPath: "/wt/pin", isLinkedWorktree: true)
-        let agents = [
-            makeAgent(host: host, workspaceID: "other", paneID: "other:p1", status: .blocked),
-            makeAgent(host: host, workspaceID: "main1", paneID: "m1:p1", status: .idle, checkout: mainCheckout),
-            makeAgent(host: host, workspaceID: "wt", paneID: "wt:p1", status: .idle, checkout: linkedCheckout),
-            makeAgent(host: host, workspaceID: "main2", paneID: "m2:p1", status: .idle, checkout: mainCheckout),
-        ]
-
-        let initial = ConsoleWorkspaceCard.cards(
-            presentation.workspaceSections(hosts: [host], agents: agents, workspacePins: workspacePins))
-        let repoCard = try #require(initial.first { $0.primary.id.workspaceID == "main1" })
-        let secondMain = try #require(initial.first { $0.primary.id.workspaceID == "main2" })
-        #expect(repoCard.isRepository)
-        #expect(repoCard.primaryPinKey == PinnedWorkspacesStore.repositoryKey("/src/heeler/.git"))
-        #expect(!secondMain.isRepository)
-        #expect(secondMain.primaryPinKey == "main2")
-
-        workspacePins.togglePin(hostID: host.id, primaryKey: repoCard.primaryPinKey, aliasKeys: repoCard.aliasPinKeys)
-        let updated = ConsoleWorkspaceCard.cards(
-            presentation.workspaceSections(hosts: [host], agents: agents, workspacePins: workspacePins))
-        #expect(updated.map(\.primary.id.workspaceID) == ["main1", "other", "main2"])
-        #expect(updated.first { $0.primary.id.workspaceID == "main2" }?.isPinned == false)
     }
 
     @Test func mainCheckoutWithShellOnlyLinkedWorktreeSyncsPinsAcrossAgentsAndTerminals() throws {

@@ -282,12 +282,10 @@ package struct AgyTranscriptLocator: Sendable {
         return try? decoder.decode(String.self, from: wrapped)
     }
 
-    /// `<root>/brain/<id>`.
     package static func folder(in root: String, id: String) -> String {
         RemoteFilePath.join(root, "brain", id)
     }
 
-    /// The full transcript in a conversation's folder.
     package static func transcriptPath(inFolder folder: String) -> String {
         RemoteFilePath.join(folder, ".system_generated", "logs", "transcript_full.jsonl")
     }

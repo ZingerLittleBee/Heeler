@@ -614,12 +614,12 @@ struct HerdrCoreLinkTests {
         let harness = try await Harness()
         let long = Task {
             try await harness.link.call(
-                "terminal.put", params: Self.longParams(bytes: 6_553_600), deadline: .seconds(500))
+                "terminal.put", params: Self.longParams(bytes: 2_621_440), deadline: .seconds(500))
         }
         let request = await harness.socket.nextRequest()
         try await harness.socket.reply(to: request.id)
         _ = try await long.value
-        #expect(await harness.socket.writeTimeouts.last == .seconds(100))
+        #expect(await harness.socket.writeTimeouts.last == .seconds(40))
     }
 
     @Test func aWriteFailureTearsTheLinkDownAndStreamInputInFlightIsOutcomeUnknown() async throws {
@@ -645,14 +645,14 @@ struct HerdrCoreLinkTests {
 
     // MARK: Events over the link
 
-    private func subscribe(_ harness: Harness, sequence: Int = 10, channel: UInt32 = 1) async throws -> HerdrCoreEventStream {
+    private func subscribe(_ harness: Harness, channel: UInt32 = 1) async throws -> HerdrCoreEventStream {
         let stream = Task { try await harness.link.subscribeEvents(deadline: .seconds(5)) }
         let request = await harness.socket.nextRequest()
         #expect(request.method == "events.subscribe")
         try await harness.socket.reply(
             to: request.id,
             result: .object([
-                "seq": .number(Double(sequence)), "terminals": .array([]),
+                "seq": .number(10), "terminals": .array([]),
                 "channel": .number(Double(channel)),
             ]))
         return try await stream.value
@@ -694,21 +694,6 @@ struct HerdrCoreLinkTests {
         #expect(try await events.next() == .removed(terminal: "t1"))
         await harness.socket.waitForCredit(channel: 1, total: bytes.count)
         await stream.end()
-    }
-
-    @Test func eachConnectionGetsAFreshCursor() async throws {
-        let first = try await Harness()
-        let before = try await subscribe(first, sequence: 500)
-        await before.end()
-        await first.link.close()
-
-        // A restarted core's `seq` starts over, and this link must accept it.
-        let second = try await Harness()
-        let after = try await subscribe(second, sequence: 1)
-        var events = after.events.makeAsyncIterator()
-        try await second.socket.deliver(dataFrame(1, removedLine(sequence: 2)))
-        #expect(try await events.next() == .removed(terminal: "t1"))
-        await after.end()
     }
 
     @Test func theBoundedStreamMarksDropsAndKeepsReturningCredit() async throws {

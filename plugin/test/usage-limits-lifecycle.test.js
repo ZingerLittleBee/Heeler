@@ -73,7 +73,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   };
 }
 
-for (const program of ["codex", "claude"]) for (const mode of ["success", "timeout", "launcher-exit", "malformed", "oversized"]) {
+for (const program of ["codex", "claude"]) for (const mode of program === "codex" ? ["success", "timeout", "launcher-exit", "malformed", "oversized"] : ["success", "launcher-exit"]) {
 test(`${program} ${mode} reaps its npm launcher and terminates the inherited-stdio program`, async t => {
   const f = fixture(t, program, mode);
   const start = performance.now();

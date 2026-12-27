@@ -72,7 +72,6 @@ package actor TmuxControlClient {
     private let readTimeout: Duration
     private let writeTimeout: Duration
     private let closeTimeout: Duration
-    private let waitsForFirstOutput: Bool
     private let batchesWrites: Bool
     private var reader: TmuxControlReader
     private var waiters: [Waiter] = []
@@ -102,7 +101,6 @@ package actor TmuxControlClient {
         writeTimeout: Duration = .seconds(10),
         closeTimeout: Duration = .seconds(2),
         reader: TmuxControlReader = TmuxControlReader(),
-        waitsForFirstOutput: Bool = true,
         batchesWrites: Bool = false
     ) {
         self.channel = channel
@@ -111,16 +109,8 @@ package actor TmuxControlClient {
         self.writeTimeout = writeTimeout
         self.closeTimeout = closeTimeout
         self.reader = reader
-        self.waitsForFirstOutput = waitsForFirstOutput
         self.batchesWrites = batchesWrites
         (events, eventSink) = AsyncStream.makeStream(of: Event.self)
-        Task { await self.start() }
-    }
-
-    private func start() {
-        if !waitsForFirstOutput {
-            startWriting()
-        }
         Task { await self.read() }
     }
 

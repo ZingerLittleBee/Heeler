@@ -43,11 +43,6 @@ final class AgentChangesPresentation {
         self.makeStoreIn = makeStoreIn
     }
 
-    /// The Agent menu, which follows the Agent's current directory.
-    convenience init(makeStore: @escaping @MainActor () -> ChangesStore) {
-        self.init(makeStoreIn: { _ in makeStore() })
-    }
-
     /// Opens Changes. `directory` is a Worktree's checkout path; nil follows
     /// the Agent. A second open while one is shown keeps it.
     func open(directory: String? = nil) {
@@ -55,9 +50,7 @@ final class AgentChangesPresentation {
         pendingInsertion = nil
         let store = makeStoreIn(directory)
         store.referencesFollowAgentDirectory = directory == nil
-        if store.copyToPasteboard == nil {
-            store.copyToPasteboard = { UIPasteboard.general.string = $0 }
-        }
+        store.copyToPasteboard = { UIPasteboard.general.string = $0 }
         if insertsReferences {
             store.insertReference = { [weak self, weak store] text in
                 guard let self, let store, self.store === store else { return }

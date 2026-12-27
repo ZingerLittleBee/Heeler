@@ -78,9 +78,6 @@ package struct JSONLLineFramer: Sendable {
         deliveryStart = isDiscardingFragment ? nil : startOffset
     }
 
-    /// The bytes received after the last complete line.
-    package var pendingByteCount: Int { pendingLength }
-
     /// Feeds the next bytes of the file and returns the lines they complete,
     /// in order. Empty lines are skipped but still advance the offset.
     package mutating func append(_ chunk: Data) -> [ChatLine] {

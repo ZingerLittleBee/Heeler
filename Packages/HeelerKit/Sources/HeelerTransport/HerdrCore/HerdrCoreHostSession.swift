@@ -12,14 +12,6 @@ package struct HerdrCoreHolderRestartPolicy: Sendable, Equatable {
         pollInterval: .milliseconds(500), window: .seconds(5))
 
     package var polls: Int { Int(window / pollInterval) }
-
-    package init(
-        pollInterval: Duration,
-        window: Duration
-    ) {
-        self.pollInterval = pollInterval
-        self.window = window
-    }
 }
 
 /// One element of the Host session's update stream, in the order it happened.
@@ -80,7 +72,6 @@ package actor HerdrCoreHostSession {
 
     private let connect: @Sendable () async throws -> any HerdrCoreTransport
     private let keepalive: KeepalivePolicy?
-    private let holderRestart: HerdrCoreHolderRestartPolicy
     private let initialLeakedEnvironmentDelay: Duration?
     private let sleep: Sleep
 
@@ -116,20 +107,17 @@ package actor HerdrCoreHostSession {
         connect: @escaping @Sendable () async throws -> any HerdrCoreTransport,
         reconnectPolicy: ReconnectPolicy = .default,
         keepalive: KeepalivePolicy? = .default,
-        holderRestart: HerdrCoreHolderRestartPolicy = .default,
-        updatesBufferLimit: Int = HerdrCoreEventStream.bufferLimit,
         initialLeakedEnvironmentDelay: Duration? = HerdrCoreHostSession.defaultInitialLeakedEnvironmentDelay,
         sleep: @escaping Sleep = { try await Task.sleep(for: $0) }
     ) {
         self.connect = connect
         self.stateMachine = HostSessionStateMachine(reconnectPolicy: reconnectPolicy)
         self.keepalive = keepalive
-        self.holderRestart = holderRestart
         self.initialLeakedEnvironmentDelay = initialLeakedEnvironmentDelay
         self.sleep = sleep
         (updates, updatesContinuation) = AsyncStream.makeStream(
             of: HerdrCoreHostSessionUpdate.self,
-            bufferingPolicy: .bufferingNewest(updatesBufferLimit))
+            bufferingPolicy: .bufferingNewest(HerdrCoreEventStream.bufferLimit))
         (latencyUpdates, latencyContinuation) = AsyncStream.makeStream(
             of: Void.self, bufferingPolicy: .bufferingNewest(1))
         (leakedEnvironmentUpdates, leakedEnvironmentContinuation) = AsyncStream.makeStream(
@@ -365,7 +353,7 @@ package actor HerdrCoreHostSession {
                 transport = try await ensureTransport(for: generation)
                 if mayAwaitHolder {
                     _ = try await transport.helloAcrossHolderRestart(
-                        policy: holderRestart, sleep: sleep,
+                        sleep: sleep,
                         isWanted: { await self.activationIsCurrent(generation) })
                 } else {
                     _ = try await transport.hello()
@@ -699,7 +687,6 @@ package actor HerdrCoreHostSession {
             now: .now,
             timeout: overrideTimeout ?? (keepalive ?? .default).timeout,
             skipDelayOnFailure: overrideTimeout != nil,
-            replaceOnlyIfExplicitTimeout: true,
             hasExplicitTimeout: overrideTimeout != nil)
         switch decision {
         case .ignored:

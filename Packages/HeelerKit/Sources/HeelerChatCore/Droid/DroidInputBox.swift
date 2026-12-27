@@ -108,11 +108,6 @@ package enum DroidInputBox {
         return nil
     }
 
-    package static func isEmptySpec(_ screen: ANSIScreen) -> Bool {
-        guard case .empty = read(screen) else { return false }
-        return isSpec(screen)
-    }
-
     package static func isSpec(_ screen: ANSIScreen) -> Bool {
         screen.rows.last(where: { $0.trimmedText.hasPrefix("╭") })?.trimmedText.hasPrefix("╭── Spec ") == true
     }

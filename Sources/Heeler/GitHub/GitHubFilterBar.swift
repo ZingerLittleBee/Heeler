@@ -126,15 +126,15 @@ struct GitHubFilterBar: View {
         Menu {
             ForEach(GitHubListFilter.states(for: kind), id: \.self) { state in
                 choice(filter.state == state) { $0.state = state } label: {
-                    Text(state.title(for: kind))
+                    Text(state.title)
                     if let subtitle = state.subtitle(for: kind) { Text(subtitle) }
                 }
             }
         } label: {
-            GitHubFilterChip(title: filter.stateTitle(for: kind), isChanged: filter.state != .open)
+            GitHubFilterChip(title: filter.state.title, isChanged: filter.state != .open)
         }
         .accessibilityLabel(Text("State"))
-        .accessibilityValue(filter.stateTitle(for: kind))
+        .accessibilityValue(filter.state.title)
     }
 
     // MARK: Person

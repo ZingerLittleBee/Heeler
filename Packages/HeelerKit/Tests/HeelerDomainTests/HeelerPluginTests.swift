@@ -400,12 +400,6 @@ struct HeelerPluginPresentationTests {
             session: "", bundled: PluginVersion(0, 6, 0))
         #expect(presentation.value == "0.6.0 · Disabled")
         #expect(try #require(presentation.notice).commands == ["herdr plugin enable heeler"])
-        let named = try #require(
-            HeelerPluginPresentation(
-                .installed(HeelerPluginInstallation(version: "0.6.0", isEnabled: false)),
-                session: "work", bundled: PluginVersion(0, 6, 0)
-            ).notice)
-        #expect(named.commands == ["herdr --session work plugin enable heeler"])
     }
 
     @Test func aStaleManifestAsksForAReinstallUnlessLinked() throws {

@@ -44,13 +44,7 @@ package struct ConsoleTerminal: Identifiable, Equatable, Sendable {
         workspaceOrder: Int,
         tabPosition: Int?,
         snapshotOrder: Int,
-        snapshotAgentKind: String?,
-        isRestarting: Bool = false,
-        gridColumns: Int? = nil,
-        gridRows: Int? = nil,
-        tabLabelIsAutomatic: Bool = false,
-        foregroundCommand: String? = nil,
-        runningCommand: String? = nil
+        snapshotAgentKind: String?
     ) {
         self.hostID = hostID
         self.hostName = hostName
@@ -62,12 +56,6 @@ package struct ConsoleTerminal: Identifiable, Equatable, Sendable {
         self.tabPosition = tabPosition
         self.snapshotOrder = snapshotOrder
         self.snapshotAgentKind = snapshotAgentKind
-        self.isRestarting = isRestarting
-        self.gridColumns = gridColumns
-        self.gridRows = gridRows
-        self.tabLabelIsAutomatic = tabLabelIsAutomatic
-        self.foregroundCommand = foregroundCommand
-        self.runningCommand = runningCommand
     }
 
     package var id: ID { ID(hostID: hostID, paneID: paneID) }

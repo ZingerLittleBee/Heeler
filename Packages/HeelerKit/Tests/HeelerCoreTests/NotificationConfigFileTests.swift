@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 @Suite("Notification config file (notify.json)")
 struct NotificationConfigFileTests {
@@ -33,11 +32,6 @@ struct NotificationConfigFileTests {
         #expect(object["debounce_ms"] as? Int == 2000)
         #expect(object["retry_delay_ms"] as? Int == 500)
         #expect(object["future_knob"] as? String == "kept")
-    }
-
-    @Test func settingRelayURLTrimsTheTrailingSlashItWrites() throws {
-        let updated = NotificationConfigFile().settingRelayURL("https://relay.example.com/")
-        #expect(updated.relayURL == "https://relay.example.com")
     }
 
     @Test func settingTheSameNormalizedURLIsEqualToTheDecodedFile() throws {

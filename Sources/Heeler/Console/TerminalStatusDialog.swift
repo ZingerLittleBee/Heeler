@@ -18,8 +18,6 @@ struct TerminalStatusDialog<Actions: View>: View {
     let systemImage: String
     let title: String
     var message: String?
-    /// The active terminal theme's colours. Defaults to the system palette so
-    /// previews and pixel tests need not carry a theme.
     var palette: TerminalThemePalette = .system
     /// Dims the terminal behind the dialog. Off for transient states, where a
     /// full-screen dim would flash on every reconnect.

@@ -190,12 +190,6 @@ package struct WorktreeRemovalConfirmation: Equatable, Sendable {
             title: String(localized: "Remove \(workspaceLabel) worktree?"),
             message: sentences.joinedAsSentences())
     }
-
-    package init(request: WorktreeRemovalRequest, title: String, message: String) {
-        self.request = request
-        self.title = title
-        self.message = message
-    }
 }
 
 /// How Worktree Details explains a removal that failed.

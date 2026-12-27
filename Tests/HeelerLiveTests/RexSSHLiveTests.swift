@@ -109,7 +109,7 @@ struct RexSSHLiveTests {
         let data = try await transport.openDataChannel()
         try await data.close(timeout: .seconds(2))
 
-        let resumed = try await transport.reconnectControl()
+        let resumed = try await transport.reconnectControl(resuming: true)
         print("Rex over SSH: resumed \(resumed.resumed), same client \(resumed.clientID == control.clientID)")
         #expect(resumed.resumed)
         #expect(resumed.clientID == control.clientID)

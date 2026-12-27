@@ -169,10 +169,6 @@ package final class AgentSessionUsageStore {
             contextWindow = nil
             return
         }
-        if let known = contextWindows[selector] {
-            contextWindow = known
-            return
-        }
         guard resolvingSelector != selector else { return }
         resolvingSelector = selector
         defer { resolvingSelector = nil }

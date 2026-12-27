@@ -165,12 +165,10 @@ struct HarnessConfigEditOffer: View {
 struct HerdrCoreStatusExplanationSheet: View {
     let explanation: HerdrCoreStatusExplanation
     @State private var flow: HarnessConfigEditFlow?
-    private let hostID: Host.ID
     @Environment(\.dismiss) private var dismiss
 
     init(console: ConsoleStore, hostID: Host.ID, explanation: HerdrCoreStatusExplanation) {
         self.explanation = explanation
-        self.hostID = hostID
         _flow = State(initialValue: console.grokBuildEditFlow(for: explanation, on: hostID))
     }
 

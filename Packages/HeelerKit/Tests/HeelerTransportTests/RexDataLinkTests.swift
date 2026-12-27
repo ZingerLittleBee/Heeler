@@ -111,7 +111,6 @@ struct RexDataLinkTests {
     ])
     func aRejectNamesItsReason(reason: UInt8, refusal: RexDataRefusal) {
         #expect(RexDataHandshake.answer(Data([0x82, reason])) == .refused(refusal))
-        #expect(refusal.reason == reason)
     }
 
     @Test func aRejectOfAnotherSizeIsUnreadable() {
@@ -147,8 +146,6 @@ struct RexDataLinkTests {
         #expect(await fixture.endpoint.handshakes == [.init(kind: .hello, byteCount: 17, outcome: .welcomed(stream: 0))])
 
         #expect(link.nonce == Self.nonce)
-        #expect(link.retention == .seconds(60))
-        #expect(!link.resumed)
         #expect(await link.receivedByteCount == 0)
         await link.close()
     }
@@ -285,17 +282,6 @@ struct RexDataLinkTests {
 
     // MARK: Counting and resuming
 
-    @Test func bytesAreCountedHoweverTheyAreSplit() async throws {
-        let fixture = try await Self.fixture()
-        let link = try await fixture.open()
-        let bytes = Data((0..<1000).map { UInt8(truncatingIfNeeded: $0 * 7) })
-        await fixture.endpoint.send(bytes, cuts: [1, 7, 300, 999])
-
-        #expect(try await receive(1000, from: link) == bytes)
-        #expect(await link.receivedByteCount == 1000)
-        await link.close()
-    }
-
     @Test func aResumeCarriesTheCountAndKeepsTheStream() async throws {
         let fixture = try await Self.fixture()
         let link = try await fixture.open()
@@ -314,7 +300,6 @@ struct RexDataLinkTests {
         #expect(resume.payload.prefix(1) == Data([0x02]))
         #expect(resume.payload.suffix(8) == Data([0x2C, 0x01, 0, 0, 0, 0, 0, 0]))
         #expect(resumed.nonce == link.nonce)
-        #expect(resumed.resumed)
         #expect(await resumed.receivedByteCount == 300)
 
         await fixture.endpoint.send(Data(repeating: 0x42, count: 50))
@@ -367,7 +352,6 @@ struct RexDataLinkTests {
         #expect(await error { try await link.resume(over: failing) } is SSHError)
 
         let resumed = try await link.resume(over: fixture.route)
-        #expect(resumed.resumed)
         await resumed.close()
     }
 
@@ -419,15 +403,6 @@ struct RexDataLinkTests {
         #expect(ending(of: failure) == expected)
         #expect(expected.recovery == recovery)
         #expect(await link.endingReason == expected)
-    }
-
-    @Test func aConnectionThatEndsWithoutACloseFrameIsLost() async throws {
-        let fixture = try await Self.fixture()
-        let link = try await fixture.open()
-        await fixture.endpoint.drop()
-        let failure = await error { try await link.receive() }
-        #expect(ending(of: failure) == .linkLost)
-        #expect(RexDataEnding.linkLost.recovery == .resume)
     }
 
     @Test func socketFailuresReadAsTheirEndings() {

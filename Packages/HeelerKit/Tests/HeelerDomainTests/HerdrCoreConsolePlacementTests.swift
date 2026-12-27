@@ -107,12 +107,6 @@ struct HerdrCoreConsolePlacementTests {
         _ transport: ScriptedCoreTransport, memory: HerdrCoreHostMemory = HerdrCoreHostMemory()
     ) -> ConsoleStore {
         ConsoleStore(
-            makeSession: { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions,
-                    connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                    keepalive: nil)
-            },
             makeCoreSession: { _ in
                 HerdrCoreHostSession(connect: { transport }, keepalive: nil)
             },
@@ -151,10 +145,10 @@ struct HerdrCoreConsolePlacementTests {
 
     #if DEBUG
     private static func statusEvent(
-        _ state: String?, terminal: String = "t0", app: String = "claude-code"
+        _ state: String?, app: String = "claude-code"
     ) -> HerdrCoreEvent {
         .status(
-            terminal: terminal,
+            terminal: "t0",
             state.map {
                 HerdrCoreTerminalStatus(state: $0, kind: nil, progress: nil, app: app, title: "", message: "")
             },
@@ -331,80 +325,9 @@ struct HerdrCoreConsolePlacementTests {
         #expect(projection.departedAgentsByPane["t0"]?.agent.kind == "custombot")
     }
 
-    @Test func coreStatusChangeBenchmark() async throws {
-        let quietHosts = (1...4).map {
-            Host(address: "quiet-\($0).example", username: "dev", serverKind: .herdrCore)
-        }
-        let hosts = [host] + quietHosts
-        let busyHostID = host.id
-        let transports = Dictionary(uniqueKeysWithValues: hosts.map { host in
-            let workspaceCount = host.id == busyHostID ? 6 : 3
-            let records = (0..<(workspaceCount * 10)).map {
-                Self.agentRecord("t\($0)", cwd: "/work/workspace-\($0 / 10)")
-            }
-            return (host.id, ScriptedCoreTransport(subscribeResults: [Self.subscribeResult(records)]))
-        })
-        let store = ConsoleStore(
-            prefetchesProcessBoundChats: false,
-            makeCoreSession: { host in
-                HerdrCoreHostSession(
-                    connect: {
-                        guard let transport = transports[host.id] else { throw TransportError.cancelled }
-                        return transport
-                    }, keepalive: nil)
-            })
-        defer { store.setHosts([]) }
-        store.setHosts(hosts)
-        await store.resume()
-        let projection = try #require(store.coreProjection(on: busyHostID))
-        try await waitUntil("all benchmark rows and checkouts") {
-            store.agents.count == 180 && hosts.allSatisfy {
-                store.coreProjection(on: $0.id)?.isAwaitingCheckouts == false
-            }
-        }
-        try #require(store.agents.count == 180)
-        try #require(projection.workspaces.count == 6)
-        store.flushRebuildForBench()
-
-        let id = ConsoleAgent.ID(hostID: busyHostID, paneID: "t0")
-        let blocked = Self.statusEvent("blocked")
-        let working = Self.statusEvent("working")
-        let clock = ContinuousClock()
-        let runs = 51
-        var samples: [Duration] = []
-        for index in 0..<runs {
-            let becomesBlocked = index.isMultiple(of: 2)
-            let start = clock.now
-            projection.applyEventForTesting(becomesBlocked ? blocked : working)
-            store.flushRebuildForBench()
-            samples.append(start.duration(to: clock.now))
-            try #require(store.agents.first { $0.id == id }?.agent.status == (becomesBlocked ? .blocked : .working))
-        }
-        let median = samples.sorted()[runs / 2].components
-        let medianMicroseconds = median.seconds * 1_000_000 + median.attoseconds / 1_000_000_000_000
-        print("PERF core_status_change median_us=\(medianMicroseconds) runs=\(runs)")
-    }
     #endif
 
     // MARK: The document
-
-    @Test func aSnapshotPlacesLabeledTerminalsByTheDocument() async throws {
-        let transport = ScriptedCoreTransport(subscribeResults: [
-            Self.subscribeResult([
-                Self.record("t1", labels: Self.desktop("s1", "tb1")),
-                Self.record("t2", labels: Self.desktop("s2", "tb2")),
-                Self.record("t3", cwd: "/work/headless"),
-            ])
-        ])
-        await transport.setDocument(Self.twoSpaces, version: 3)
-        let store = try await started(transport)
-        defer { store.setHosts([]) }
-
-        #expect(cards(store) == ["Zeta: t2", "Alpha: t1", "headless: t3"])
-        #expect(row(store, "t1")?.displayTabTitle == "Tab \u{201C}main\u{201D}")
-        #expect(await transport.documentReads == ["herdr-app"])
-        #expect(await transport.documentWrites.isEmpty)
-    }
 
     @Test func nothingShowsUntilTheFirstDocumentReadSettles() async throws {
         let transport = ScriptedCoreTransport(subscribeResults: [
@@ -437,12 +360,6 @@ struct HerdrCoreConsolePlacementTests {
                     terminals: [Self.record("t1", cwd: "/work/one", labels: Self.desktop("s1", "tb1"))],
                     answersDocumentReads: false)))
         let store = ConsoleStore(
-            makeSession: { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions,
-                    connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                    keepalive: nil)
-            },
             makeCoreSession: { _ in
                 HerdrCoreHostSession(
                     connect: {
@@ -544,7 +461,6 @@ struct HerdrCoreConsolePlacementTests {
         try await waitUntil("the new order") { cards(store) == ["Alpha Two: t1", "Zeta: t2"] }
         #expect(row(store, "t1")?.displayTabTitle == "Tab \u{201C}renamed\u{201D}")
         #expect(await transport.subscribeCount == 1)
-        #expect(await transport.documentWrites.isEmpty)
     }
 
     @Test func aDeletedDocumentLeavesItsSpacesUnnamed() async throws {

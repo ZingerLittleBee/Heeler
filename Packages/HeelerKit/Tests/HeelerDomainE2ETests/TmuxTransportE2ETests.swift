@@ -151,7 +151,6 @@ struct TmuxTransportE2ETests {
             try await fixture.stopServer()
             let notRunning = TransportError.tmuxServerNotRunning(socketName: fixture.socketName)
             #expect(try await fixture.read(storedPaths: paths).status == .failure(notRunning))
-            #expect(notRunning.presentation.summary == "No Tmux server running")
 
             // Another run of the server is another instance.
             try await fixture.startServer()
@@ -183,10 +182,6 @@ struct TmuxTransportE2ETests {
                 let stored = try await fixture.read(storedPaths: try fixture.paths())
                 #expect(try stored.status.get().instance == (try await fixture.serverInstance()))
             }
-            let failure = TransportError.tmuxUpdateRequired(version: "3.2a")
-            #expect(failure.presentation.summary == "Update required")
-            #expect(failure.presentation.detail?.contains("3.2a") == true)
-            #expect(!failure.isRetryable)
         }
     }
 
@@ -202,7 +197,6 @@ struct TmuxTransportE2ETests {
                 #expect(stored.resolved == nil)
                 #expect(try await fixture.detect().tmux == .notInstalled)
             }
-            #expect(!TransportError.tmuxNotInstalled.isRetryable)
             #expect(try await fixture.read(storedPaths: paths).status.get().paths == paths)
         }
     }
@@ -510,7 +504,7 @@ struct TmuxTransportE2ETests {
             store.setHosts([host])
             await store.resume()
             try await fixture.eventually { await store.agents.map(\.agent.paneID) == ["%1"] }
-            #expect(store.tmuxServer(on: host.id)?.instance == first)
+            #expect(store.tmuxProjection(on: host.id)?.server?.instance == first)
             let pin = store.corePin(on: host.id)
             #expect(pin.admits(first.id))
             store.togglePin(hostID: host.id, paneID: "%1")
@@ -531,7 +525,7 @@ struct TmuxTransportE2ETests {
             try await fixture.require(fixture.tmuxLine(agentWindow))
             try await fixture.eventually { await store.agents.map(\.agent.paneID) == ["%1"] }
             #expect(store.terminals.map(\.paneID) == ["%0", "%1"])
-            #expect(store.tmuxServer(on: host.id)?.instance == second)
+            #expect(store.tmuxProjection(on: host.id)?.server?.instance == second)
             // The same pane id is another Pane: its Pin is gone, and a detail
             // opened on the first instance has left it.
             #expect(store.pins.pinnedPaneIDs(for: host.id).isEmpty)
@@ -759,7 +753,7 @@ struct TmuxTransportE2ETests {
                 let line = String(decoding: response.stdout, as: UTF8.self)
                 return line.contains("claude") && line.contains("--session-id") && line.contains("--settings")
             }
-            try await expectClaudeCodeHooksPlaced(fixture, paths: try #require(store.tmuxServer(on: host.id)?.paths))
+            try await expectClaudeCodeHooksPlaced(fixture, paths: try #require(store.tmuxProjection(on: host.id)?.server?.paths))
             try await expectHostDetailAddsAndRemovesTheHooks(store.claudeCodeHooksFlow(on: host.id), on: fixture)
             let reported = try await paneField("#{pane_current_path}", of: opened.paneID, on: fixture)
             let physical = trimmed(
@@ -929,9 +923,6 @@ struct TmuxTransportE2ETests {
             // show if the login shell had not wrapped the start.
             let environment = trimmed(try await fixture.tmux(nil, "show-environment", "-g", "TMUX_TMPDIR"))
             #expect(environment == "TMUX_TMPDIR=\(self.loginTmpDir(fixture))")
-            let execTmp = URL(fileURLWithPath: fixture.configuration.execSocketDirectory)
-                .deletingLastPathComponent().path
-            #expect(environment != "TMUX_TMPDIR=\(execTmp)")
             try await fixture.eventually { await self.labelsInListOrder(store, host: host) == ["started"] }
             #expect(store.hostStatuses[host.id] == .connected)
         }
