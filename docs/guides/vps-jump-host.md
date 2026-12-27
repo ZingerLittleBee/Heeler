@@ -14,6 +14,12 @@ For a copy-and-check workflow organized by device, start with
 [Set Up Remote Access Through a VPS](vps-jump-host-setup.md). Return here for
 the complete trust model, operational details, and migration procedure.
 
+The commands and paths below use macOS (with `launchd`) as the primary example;
+the same reverse-tunnel architecture applies on Linux (with `systemd`). Native
+Windows reverse tunnels are not covered here; see
+[Windows setup](windows-setup.md) for Windows Hosts (native Windows backends
+connect over SSH `exec` rather than `direct-streamlocal`).
+
 ## Architecture
 
 There are three systems and three distinct SSH identities:
@@ -25,17 +31,17 @@ There are three systems and three distinct SSH identities:
                               v                                   |
 +------------------+    +-----------------------------+    +------------------+
 | iOS              |    | VPS                         |    | macOS            |
-| Heeler     |    | public TCP 22               |    | Remote Login    |
+| Heeler           |    | public TCP 22               |    | Remote Login     |
 |                  |    |                             |    | TCP 22           |
-| Device Key       +--->| restricted Jump account    |    |                  |
-| in Keychain      |    | direct-tcpip only           |    | launchd         |
-|                  |    |          |                  |    | reverse SSH     |
+| Device Key       +--->| restricted Jump account     |    |                  |
+| in Keychain      |    | direct-tcpip only           |    | launchd          |
+|                  |    |          |                  |    | reverse SSH      |
 | verifies both    |    |          v                  |    |                  |
-| host keys        |    | 127.0.0.1:2222 only        +--->| 127.0.0.1:22    |
+| host keys        |    | 127.0.0.1:2222 only         +--->| 127.0.0.1:22     |
 +------------------+    +-----------------------------+    +--------+---------+
-                                                                   |
-                                                                   v
-                                                        Herdr, Tmux, or Rex
+                                                                    |
+                                                                    v
+                                            Herdr TUI, Herdr Core, Tmux, or Rex
 ```
 
 The persistent path is created by the Mac:
@@ -106,6 +112,10 @@ The recommended VPS has two unprivileged accounts:
 - `herdr-jump`: accepts Device Keys and permits local forwarding only to
   `127.0.0.1:2222`.
 
+The `herdr-tunnel` and `herdr-jump` account names are kept as legacy defaults
+for compatibility with the repository's helper scripts
+(`scripts/configure-vps-ssh-client.sh` and `scripts/manage-vps-ssh-client.sh`).
+
 Both accounts deny password login, keyboard-interactive login, shell sessions,
 commands, SFTP, PTY allocation, agent forwarding, X11 forwarding, Unix-socket
 forwarding, user SSH startup scripts, and TUN/TAP tunnels.
@@ -129,9 +139,11 @@ turning either account into a general-purpose VPS login.
 - macOS Remote Login enabled for the intended Mac user.
 - A public-key login path that has been tested before password authentication
   is disabled anywhere.
-- Herdr TUI, Herdr Core, Tmux, or Rex installed on the Mac. For all but Tmux,
-  the Mac's SSH server must permit stream-local forwarding, which is the
-  OpenSSH default.
+- [Herdr TUI](herdr-tui.md), [Herdr Core](herdr-core.md), [Tmux](tmux.md), or
+  [Rex](rex.md) installed on the Host (see
+  [Prepare the Host](overlay-networks.md#prepare-the-host)). For all but Tmux
+  on macOS and Linux, the Host's SSH server must permit stream-local
+  forwarding, which is the OpenSSH default.
 
 The examples use:
 
@@ -467,6 +479,8 @@ hop is a separate security event.
 
 On the last step, leave the Servers you want checked, name the Host if you
 like, and add it. Open the Host and tap a Server for its **Preflight** checks.
+To pair this Jump Host route with a LAN or overlay route on the same Host, see
+[Reach a Host on several routes](host-routes.md).
 
 ## macOS Authentication Hardening
 
@@ -586,7 +600,7 @@ The route target and Host user remain:
 | Port (in Route) | `2222` |
 | User | `MAC_USER` |
 
-Tap **Save** on the route (if adding a new route) and tap **Save** on **Edit Host**. Confirm the new VPS fingerprint when prompted, open the Server's page to complete its **Preflight** checks, and open an Agent through Attach. This is the functional cutover point.
+Tap **Save** on the route (if adding a new route) and tap **Save** on **Edit Host**. Confirm the new VPS fingerprint when prompted, open the Server's page to complete its **Preflight** checks, confirm the session's Agents or Terminals load, and run a command such as `pwd` in a **New Terminal**. This is the functional cutover point.
 
 ### Phase 4: Retire the Old VPS
 
@@ -651,7 +665,7 @@ private key or another Mac credential.
 - [ ] Heeler verifies both VPS and Mac host keys.
 - [ ] Device Key is authorized on both hops.
 - [ ] `ssh` or an equivalent real end-to-end test reaches the Mac.
-- [ ] Heeler preflight and Attach work through the Jump Host.
+- [ ] Heeler preflight passes, Agents or Terminals load, and a **New Terminal** works through the Jump Host.
 
 ## References
 

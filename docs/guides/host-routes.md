@@ -2,6 +2,8 @@
 
 A Host can have more than one route: its LAN address for when you are at home, and an overlay network or a Jump Host for everywhere else. Heeler tries every route each time it connects and uses the first one that reaches the Host, so you never switch anything by hand.
 
+The same multi-route flow works for macOS, Linux, and Windows Hosts across all four backends (Herdr TUI, Herdr Core, Tmux, and Rex); the steps below use a Mac as the example.
+
 ## Add a route
 
 1. Go to **Hosts**, open the Host, and tap **Edit**.
@@ -33,7 +35,7 @@ Open the Host from **Hosts**. **Routes** shows how Heeler reaches it, for all of
 - While Heeler is connecting, tap **Stop** to stop trying. The Host's Servers stay paused until you tap **Reconnect**.
 - When no route reached the Host, each route is marked **Failed** with its own reason, such as a timeout or an overlay network that isn't connected.
 
-A Server's own page holds that Server's checks, plugin and Host Helper. The connection is always shown here, on the Host's page.
+The Host's page also summarizes **Plugin & Helper** status, while each Server's own page holds its checks and host component: **Heeler Plugin** for Herdr TUI, or [Host Helper](host-helper.md) shared by Herdr Core, Tmux, and Rex on macOS and Linux. The connection status is always shown here, on the Host's page.
 
 <a href="images/hosts/routes-in-use.png"><img src="images/hosts/routes-in-use.png" width="300" alt="Host page for Studio Mac with two Servers on and, under Routes, a Reconnect button, 127.0.0.1 marked In Use and 192.168.1.10 not in use"></a>
 

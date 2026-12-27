@@ -1,3 +1,4 @@
+<!-- Translated from docs/guides/overlay-networks.md at aab0c434a -->
 # 通过 Overlay Network 连接 Heeler
 
 当无法直接连接到 Host（运行 Herdr TUI、Herdr Core、Tmux 或 Rex 的 macOS、Linux 或 Windows 机器，例如在蜂窝网络下）时，可以使用 Tailscale、ZeroTier、EasyTier 或 tailcat 建立连接。
@@ -74,6 +75,8 @@ Heeler 会直接加入 Overlay Network，因此手机上无需安装 Tailscale�
 
    设置 `700`/`600` 权限可以避免在共享用户组的 Linux 账户下被 OpenSSH `StrictModes` 拒绝。若使用 **RSA 密钥（RSA Key）**，请用 **拷贝 RSA 公钥** 执行相同操作；若使用 **密码（Password）**，则输入系统账户密码；若使用 **SSH 证书**，可在 **设置 > SSH Identity** 添加证书配置并在 **设备密钥** 下选择。通过[扫码配对](pairing.md)添加的密钥同样可用。
 
+在 macOS 和 Linux 上，Herdr TUI、Herdr Core 和 Rex 通过 SSH `direct-streamlocal` 连接各自的 Unix 套接字（因此请保持允许 stream-local 转发，且不要在 `authorized_keys` 中添加 `no-port-forwarding`），而 Tmux 使用 SSH `exec`。原生 Windows 后端（Herdr TUI、Herdr Core 和 Rex）同样使用 SSH `exec` 而非 `direct-streamlocal`；详见 [Windows 配置](windows-setup.md)。
+
 ## 从 Heeler 连接
 
 当 Mac 与 Heeler 已加入同一个 Overlay Network 后，从服务商指南回到这里继续操作。
@@ -123,7 +126,7 @@ Heeler 会直接加入 Overlay Network，因此手机上无需安装 Tailscale�
 | **Waiting for a network**（EasyTier Config Server） | 在 EasyTier 控制台中为 Heeler 的 Machine ID 分配网络。 |
 | 网络已连接，但 SSH 超时 | 检查路由的 Network、地址和端口；确认 Mac 未休眠且已开启“远程登录”。 |
 | SSH 登录失败 | 检查用户名、“远程登录”访问权限，以及所用的密钥或密码。 |
-| SSH 正常，但后端检查失败 | 打开该 Server 页面查看未通过的具体检查项；通常是该账户下未安装或未启动对应后端，或开启了错误的会话/socket。 |
+| SSH 正常，但后端检查失败 | 打开该 Server 页面查看未通过的具体检查项；通常是该账户下未安装或未启动所选后端（Herdr TUI、Herdr Core、Tmux 或 Rex）、命令不在 `PATH` 中，或开启了错误的 Server。 |
 | 手动关闭网络开关后又自动开启 | 有 Host 路由正在使用该网络。如需保持关闭，请修改对应路由的 **Network** 或移除该 Host。 |
 
 最后核对于 2026-12-07（macOS 与 Linux）。

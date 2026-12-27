@@ -1,3 +1,4 @@
+<!-- Translated from docs/guides/easytier.md at aab0c434a -->
 # 通过 EasyTier 连接 Heeler
 
 EasyTier 将 Heeler 与你的 Host（运行 Herdr TUI、Herdr Core、Tmux 或 Rex 的 macOS、Linux 或 Windows 机器）接入同一个私有 Overlay Network，使 Heeler 能通过 SSH 连接它。Heeler 会直接加入该网络，因此手机上无需安装 EasyTier 应用或配置系统 VPN。

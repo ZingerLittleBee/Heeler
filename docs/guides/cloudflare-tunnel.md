@@ -8,7 +8,11 @@ OpenSSH and your chosen backend, and the Host is set up exactly as in the other 
 This is a different route from [Overlay Networks](overlay-networks.md): you add
 nothing under **Settings > Overlay Networks**, and Heeler gains no new network.
 Cloudflare's own app runs as a system VPN on the phone, which makes the Mac's
-private address reachable; a Host route then points at that address.
+private address reachable; a Host route then points at that address. Because
+Cloudflare Tunnel operates at the SSH layer, the same tunnel works for all four
+backends across macOS, Linux, and Windows (on macOS and Linux, Herdr TUI, Herdr
+Core, and Rex use `direct-streamlocal` inside SSH while Tmux uses SSH `exec`;
+native Windows backends use SSH `exec` rather than `direct-streamlocal`).
 
 Because the phone runs a system VPN, it can't run alongside another VPN app such
 as the official Tailscale client. Heeler's in-app Overlay Networks are not a
@@ -35,7 +39,7 @@ system VPN and keep working next to it.
 
 1. In the [Cloudflare dashboard](https://dash.cloudflare.com/), go to
    **Networking > Tunnels** and select **Create a tunnel**.
-2. Choose **Cloudflared**, name the tunnel (for example `herdr-mac`), and
+2. Choose **Cloudflared**, name the tunnel (for example `heeler-mac`), and
    select **Save tunnel**.
 3. Choose **macOS** and copy the installation command the page shows. It
    installs `cloudflared` and runs it as a background service with the tunnel's
@@ -141,7 +145,7 @@ connects first. See [multiple routes](host-routes.md).
 | Settings were changed, nothing changed on the phone | Wait ten minutes, then disconnect and reconnect the VPN app. |
 | **Can't Connect** with a timeout, on a phone that is on the Mac's own LAN | iOS may have denied local network access to Heeler. Check **Settings > Privacy & Security > Local Network** on the phone. |
 | SSH login fails | Check the username, Remote Login access, and the key or password. |
-| SSH works, backend checks fail | Read the failing check on the Server's page. Usually your backend isn't installed or running for this account, or the wrong session/socket is switched on. |
+| SSH works, backend checks fail | Read the failing check on the Server's page. Usually your backend (Herdr TUI, Herdr Core, Tmux, or Rex) isn't installed or running for this account, isn't on `PATH`, or the wrong Server is switched on. |
 | Another device on the LAN can reach services it shouldn't | A CIDR route exposes every address inside it, and by default every enrolled device may use it. Narrow the route to the Mac's `/32`, and add Gateway network policies under **Traffic policies** to allow only the destinations you want. |
 
 ## Appendix: use a VPS instead of a VPN app
@@ -158,13 +162,13 @@ restricted jump account.
 
    ```sh
    cloudflared tunnel login
-   cloudflared tunnel create herdr-ssh
-   cloudflared tunnel route dns herdr-ssh herdr-ssh.example.com
+   cloudflared tunnel create heeler-ssh
+   cloudflared tunnel route dns heeler-ssh heeler-ssh.example.com
    ```
 
    with a config file, by default `~/.cloudflared/config.yml`, whose ingress rule
-   is `- hostname: herdr-ssh.example.com` and `service: tcp://localhost:22`, run
-   as `cloudflared tunnel run herdr-ssh`. `cloudflared tunnel run` does not take a
+   is `- hostname: heeler-ssh.example.com` and `service: tcp://localhost:22`, run
+   as `cloudflared tunnel run heeler-ssh`. `cloudflared tunnel run` does not take a
    `--hostname` shortcut, so name the hostname in the dashboard or in the config
    file.
 
@@ -177,7 +181,7 @@ restricted jump account.
 
    ```sh
    cloudflared access tcp \
-     --hostname herdr-ssh.example.com \
+     --hostname heeler-ssh.example.com \
      --listener 127.0.0.1:2222 \
      --service-token-id <ID> \
      --service-token-secret <SECRET>

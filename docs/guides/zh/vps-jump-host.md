@@ -1,5 +1,4 @@
-<!-- Translated from docs/guides/vps-jump-host.md at 8c846315 -->
-
+<!-- Translated from docs/guides/vps-jump-host.md at aab0c434a -->
 # VPS Jump Host 与反向隧道部署参考
 
 当运行 Herdr TUI、Herdr Core、Tmux 或 Rex 的 Mac 位于 NAT 之后且没有固定公网地址时，推荐使用本指南介绍的方案从 Heeler 建立连接：以一台公网 VPS 作为受限的 SSH Jump Host（跳板机），由 Mac 主动向 VPS 发起反向 SSH 隧道，并将转发端口仅绑定在 VPS 的本地回环接口（Loopback）上。
@@ -7,6 +6,8 @@
 注意，这不是公网端口映射，绝不能将 Mac 的 SSH 端口直接暴露为 VPS 的公网监听端口。
 
 如果需要按设备组织的复制粘贴分步指南，请先阅读[通过 VPS 配置远程访问](vps-jump-host-setup.md)；需要了解完整的信任模型、运维细节与迁移流程时再回到本文。
+
+下文命令与路径以 macOS（配合 `launchd`）为主例，相同的反向隧道架构同样适用于 Linux（配合 `systemd`）。本文不涵盖原生 Windows 反向隧道配置；Windows Host 请参见 [Windows 配置](windows-setup.md)（原生 Windows 后端通过 SSH `exec` 而非 `direct-streamlocal` 通信）。
 
 ## 架构概览
 
@@ -19,17 +20,17 @@
                               v                                   |
 +------------------+    +-----------------------------+    +------------------+
 | iOS              |    | VPS                         |    | macOS            |
-| Heeler     |    | public TCP 22               |    | Remote Login    |
+| Heeler           |    | public TCP 22               |    | Remote Login     |
 |                  |    |                             |    | TCP 22           |
-| Device Key       +--->| restricted Jump account    |    |                  |
-| in Keychain      |    | direct-tcpip only           |    | launchd         |
-|                  |    |          |                  |    | reverse SSH     |
+| Device Key       +--->| restricted Jump account     |    |                  |
+| in Keychain      |    | direct-tcpip only           |    | launchd          |
+|                  |    |          |                  |    | reverse SSH      |
 | verifies both    |    |          v                  |    |                  |
-| host keys        |    | 127.0.0.1:2222 only        +--->| 127.0.0.1:22    |
+| host keys        |    | 127.0.0.1:2222 only         +--->| 127.0.0.1:22     |
 +------------------+    +-----------------------------+    +--------+---------+
-                                                                   |
-                                                                   v
-                                                        Herdr, Tmux, or Rex
+                                                                    |
+                                                                    v
+                                            Herdr TUI, Herdr Core, Tmux, or Rex
 ```
 
 常驻路由由 Mac 主动建立：
@@ -86,6 +87,8 @@ Heeler 会分别独立校验 Jump Host 和 Host 的主机密钥。在应用内�
 - `herdr-tunnel`：接收来自 Mac 的自动连接，仅允许远程端口转发（Remote Forwarding）。
 - `herdr-jump`：接收 Device Key 连接，仅允许到本地 `127.0.0.1:2222` 的本地端口转发（Local Forwarding）。
 
+`herdr-tunnel` 与 `herdr-jump` 作为历史默认账户名保留，以与仓库中的辅助脚本（`scripts/configure-vps-ssh-client.sh` 和 `scripts/manage-vps-ssh-client.sh`）保持兼容。
+
 两个账户均禁用密码登录、键盘交互登录、Shell 会话、命令执行、SFTP、PTY 分配、Agent 转发、X11 转发、Unix 套接字转发、用户 SSH 启动脚本以及 TUN/TAP 隧道。
 
 其中 `MaxSessions 0` 是关键配置：根据 OpenSSH 官方文档，它会阻止一切 Shell、登录与子系统会话，同时仍然允许端口转发。
@@ -103,7 +106,7 @@ Heeler 会分别独立校验 Jump Host 和 Host 的主机密钥。在应用内�
 - 具备 VPS 的管理员 SSH 或控制台访问权限。
 - 已为目标 Mac 账户开启 macOS“远程登录”。
 - 在任何一端禁用密码认证前，已测试通过公钥登录路径。
-- Mac 上已安装 Herdr TUI、Herdr Core、Tmux 或 Rex。除 Tmux 外，Mac 的 SSH 服务必须允许 `stream-local` 转发，这是 OpenSSH 的默认设置。
+- Host 上已安装 [Herdr TUI](herdr-tui.md)、[Herdr Core](herdr-core.md)、[Tmux](tmux.md) 或 [Rex](rex.md)（参见[准备 Host](overlay-networks.md#准备-host)）。在 macOS 和 Linux 上，除 Tmux 外，Host 的 SSH 服务必须允许 `stream-local` 转发，这是 OpenSSH 的默认设置。
 
 下文示例使用以下参数：
 
@@ -416,7 +419,7 @@ macOS 用户级 LaunchAgent 仅在该用户登录后启动；如果 Mac 重启�
 
 信任 Jump Host 并不代表自动信任 Mac；任何一跳的指纹发生变化都属于独立的安全事件。
 
-在最后一步，保持勾选你要用的 Server，按需为 Host 命名并添加。打开该 Host 并轻点某个 Server 查看其 **Preflight** 预检。
+在最后一步，保持勾选你要用的 Server，按需为 Host 命名并添加。打开该 Host 并轻点某个 Server 查看其 **Preflight** 预检。如需在同一台 Host 上将这条 Jump Host 路由与局域网或 Overlay Network 路由并用，参见[通过多条路由访问 Host](host-routes.md)。
 
 ## macOS 认证加固
 
@@ -519,7 +522,7 @@ sudo ss -ltnp | grep ':2222'
 | Port（在 Route 中） | `2222` |
 | User | `MAC_USER` |
 
-保存路由（如新增路由则轻点 **Save**）并在 **Edit Host** 页面轻点 **Save**。出现提示时核对并确认新 VPS 的指纹，打开该 Server 的页面完成 **Preflight** 预检，并通过 Attach 打开一个 Agent。至此完成功能切换。
+保存路由（如新增路由则轻点 **Save**）并在 **Edit Host** 页面轻点 **Save**。出现提示时核对并确认新 VPS 的指纹，打开该 Server 的页面完成 **Preflight** 预检，确认会话中的 Agent 或终端正常加载，并在 **New Terminal** 中运行 `pwd` 等命令验证。至此完成功能切换。
 
 ### 阶段 4：下线旧 VPS
 
@@ -574,7 +577,7 @@ sudo ss -ltnp | grep ':2222'
 - [ ] Heeler 分别校验了 VPS 与 Mac 的主机密钥。
 - [ ] Device Key 在两跳上均已完成授权。
 - [ ] `ssh` 或等效的端到端实测可连通 Mac。
-- [ ] Heeler 预检与 Attach 均可通过 Jump Host 正常工作。
+- [ ] Heeler 预检通过、Agent 或终端正常加载，且可通过 Jump Host 打开 **New Terminal**。
 
 ## 参考资料
 

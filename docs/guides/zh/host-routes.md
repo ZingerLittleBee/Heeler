@@ -1,7 +1,9 @@
-<!-- Translated from docs/guides/host-routes.md at 058d13ce -->
+<!-- Translated from docs/guides/host-routes.md at aab0c434a -->
 # 通过多条路由访问 Host
 
 一台 Host 可以配置不止一条路由：在家时使用局域网地址，在外时使用 Overlay Network 或跳板机（Jump Host）。每次连接时，Heeler 都会尝试所有路由并采用最先连通 Host 的那一条，因此无需手动切换任何设置。
+
+这套多路由机制同样适用于运行任意后端（Herdr TUI、Herdr Core、Tmux 或 Rex）的 macOS、Linux 和 Windows Host；下文步骤以 Mac 为例。
 
 ## 添加路由
 
@@ -34,7 +36,7 @@
 - 当 Heeler 正在连接时，轻点 **Stop** 可停止尝试。该 Host 的 Server 会保持暂停状态，直到你轻点 **Reconnect**。
 - 当没有任何路由能连上该 Host 时，每条路由都会标记为 **Failed** 并附上各自的原因，例如连接超时或 Overlay Network 尚未连接。
 
-Server 自己的页面上是该 Server 的检查项、插件和 Host Helper。连接状态始终显示在这里，也就是 Host 的页面上。
+Host 页面上也会汇总 **Plugin & Helper** 状态，而每个 Server 自己的页面则提供该 Server 的检查项及对应主机组件：Herdr TUI 使用 **Heeler Plugin**，macOS 和 Linux 上的 Herdr Core、Tmux 和 Rex 共用 [Host Helper](host-helper.md)。连接状态始终显示在这里，也就是 Host 的页面上。
 
 <a href="../images/hosts/routes-in-use.png"><img src="../images/hosts/routes-in-use.png" width="300" alt="Studio Mac 的 Host 页面，两个 Server 均已开启，Routes 下有 Reconnect 按钮，127.0.0.1 标记为 In Use，192.168.1.10 未在使用"></a>
 

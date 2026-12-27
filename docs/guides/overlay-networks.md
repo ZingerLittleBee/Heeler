@@ -74,6 +74,8 @@ Do these steps on the machine Heeler will connect to, signed in as the SSH accou
 
    Setting `700`/`600` permissions prevents OpenSSH `StrictModes` from rejecting the key on shared-group Linux accounts. For **RSA Key**, do the same with **Copy RSA Public Key**. For **Password**, use your system account password. For **SSH Certificates**, add a profile in **Settings > SSH Identity** and select it under **Device Key**. A key enrolled via [QR pairing](pairing.md) also works.
 
+On macOS and Linux, Herdr TUI, Herdr Core, and Rex reach their Unix sockets over SSH `direct-streamlocal` (so keep stream-local forwarding enabled and avoid `no-port-forwarding` in `authorized_keys`), while Tmux uses SSH `exec`. Native Windows backends (Herdr TUI, Herdr Core, and Rex) also connect over SSH `exec` rather than `direct-streamlocal`; see [Windows setup](windows-setup.md).
+
 ## Connect from Heeler
 
 Come here from your provider guide once the Mac and Heeler are on the same network.
@@ -123,7 +125,7 @@ To fill in the address under **More Options**, Tailscale offers **Choose from Ta
 | **Waiting for a network** (EasyTier Config Server) | Assign a network to Heeler's Machine ID in the EasyTier console. |
 | Network is connected, but SSH times out | Check the route's Network, address, and port. Make sure the Mac is awake and Remote Login is on. |
 | SSH login fails | Check the username, Remote Login access, and the key or password. |
-| SSH works, backend checks fail | Read the failing check on the Server's page. Usually the backend isn't installed or running for this account, or the wrong session/socket is switched on. |
+| SSH works, backend checks fail | Read the failing check on the Server's page. Usually the backend (Herdr TUI, Herdr Core, Tmux, or Rex) isn't installed or running for this account, isn't on `PATH`, or the wrong Server is switched on. |
 | Network turns back on after you switch it off | A Host route is using it. To keep it off, change that route's **Network** or remove the Host. |
 
 Last checked on 2026-12-07 on macOS and Linux.

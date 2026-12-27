@@ -1,3 +1,4 @@
+<!-- Translated from docs/guides/vps-jump-host-setup.md at aab0c434a -->
 # 通过 VPS 配置远程访问
 
 当你的 Host（运行 Herdr TUI、Herdr Core、Tmux 或 Rex 的 macOS 或 Linux 机器）位于 NAT 之后、Heeler 无法直接连接时，请按本指南配置反向隧道访问。下方命令以 macOS（使用 `launchd`）为例；Linux 主机请用 OpenSSH 和 `systemd` 服务替代步骤 1 与步骤 12。
@@ -12,12 +13,14 @@ VPS 仅对外暴露常规的 SSH 服务端口；`2222` 端口始终绑定在 VPS
 
 关于设计原理、威胁边界、密钥轮换以及完整的迁移操作手册，请参阅 [VPS Jump Host 与反向隧道部署参考](vps-jump-host.md)。
 
+本指南涵盖 macOS 与 Linux 上的反向 SSH 隧道配置，不包含原生 Windows 隧道步骤；Windows 的 SSH 与后端配置（Herdr TUI、Herdr Core 或 Rex，Tmux 需通过 WSL）请参见 [Windows 配置](windows-setup.md)。另请注意，原生 Windows 后端通过 SSH `exec` 通道通信，而非 `direct-streamlocal`。
+
 ## 开始之前
 
 你需要：
 
 - 一台安装了 Heeler 的 iPhone 或 iPad；
-- 一台开启了 SSH 并安装了后端（Herdr TUI、Herdr Core、Tmux 或 Rex）的 Mac 或 Linux Host；
+- 一台开启了 SSH 并安装了后端的 Mac 或 Linux Host：参见[准备 Host](overlay-networks.md#准备-host)以及 [Herdr TUI](herdr-tui.md)、[Herdr Core](herdr-core.md)、[Tmux](tmux.md) 或 [Rex](rex.md) 配置指南；
 - 一台处于维护周期内的 Debian 或 Ubuntu VPS，并具备管理员权限；
 - VPS 的公网 IP 地址；
 - VPS 的 SSH 服务端口（通常为 `22`）；
@@ -139,7 +142,7 @@ chmod 600 ~/.ssh/authorized_keys
 
 这些选项保留了 Heeler 所需的 PTY、命令执行与 SFTP 能力，同时禁用了 Agent 转发与 X11 转发。
 
-注意不要在此处添加 `no-port-forwarding`。OpenSSH 会将该限制同时作用于 TCP 转发和 Unix 域套接字转发（stream-local），而 Heeler 需要通过 `direct-streamlocal` 通道连接 Herdr TUI、Herdr Core 和 Rex 各自的 Unix 套接字（ADR 0011）。如果加上该选项，即使 SSH 认证成功，该 Server 的检查也会在连接套接字时失败。只有 Tmux 不需要套接字转发。况且该密钥本就可在 Mac 上执行命令，禁用端口转发并不能带来额外防护。
+注意不要在此处添加 `no-port-forwarding`。OpenSSH 会将该限制同时作用于 TCP 转发和 Unix 域套接字转发（stream-local），而 Heeler 需要通过 `direct-streamlocal` 通道连接 Herdr TUI、Herdr Core 和 Rex 各自的 Unix 套接字。如果加上该选项，即使 SSH 认证成功，该 Server 的检查也会在连接套接字时失败。只有 Tmux 不需要套接字转发。况且该密钥本就可在 Mac 上执行命令，禁用端口转发并不能带来额外防护。
 
 检查点：
 
@@ -178,7 +181,7 @@ getent passwd herdr-tunnel
 getent passwd herdr-jump
 ```
 
-这两个账户均不设密码。后续添加的 SSH 策略会禁止它们打开 Shell 或子系统会话，仅放行所需的单一端口转发模式。
+这两个账户均不设密码。后续添加的 SSH 策略会禁止它们打开 Shell 或子系统会话，仅放行所需的单一端口转发模式。这里保留 `herdr-tunnel` 和 `herdr-jump` 作为历史默认账户名，以与仓库中的辅助脚本（`scripts/configure-vps-ssh-client.sh` 与 `scripts/manage-vps-ssh-client.sh`）默认参数保持兼容。
 
 ## 步骤 6：在 VPS 上安装受限公钥
 
@@ -532,16 +535,19 @@ Heeler 会先后分两次独立询问主机密钥确认：
 
 请分别对照各自信任的系统核对指纹，不要因为信任了 VPS 就直接跳过 Mac 指纹核对。
 
-在最后一步，保持勾选你要用的 Server：**Herdr TUI**、**Herdr Core**、**Tmux** 或 **Rex**。正在运行的 Herdr 具名会话会列为 **Herdr TUI · name**。按需为 Host 命名，然后添加它。打开该 Host 并轻点某个 Server，即可查看它的预检（**Preflight**）。
+在最后一步，保持勾选你要用的 Server：**Herdr TUI**、**Herdr Core**、**Tmux** 或 **Rex**。正在运行的具名会话会列为 **Herdr TUI · name** 或 **Herdr Core · name**。按需为 Host 命名，然后添加它。打开该 Host 并轻点某个 Server，即可查看它的预检（**Preflight**）。
 
-预检通过需同时验证以下四项：
+预检通过需验证以下项目：
 
 - Jump Host 认证成功；
 - Mac 认证成功；
-- 该 Server 已安装并正在运行，对 Herdr TUI、Herdr Core 和 Rex 来说即套接字可达；
+- 远端环境检查（Rex 会跳过此项）；
+- 该 Server 已安装并正在运行，在 macOS 和 Linux 上对 Herdr TUI、Herdr Core 和 Rex 来说即 Unix 套接字可达；
 - 协议版本兼容（Tmux 没有这项检查）。
 
-最后打开一个 Agent 的终端，完成功能验收。
+最后确认会话中的 Agent 或终端正常加载，并打开一个 **New Terminal**（例如运行 `pwd` 确认输出 Host 上的目录），完成功能验收。
+
+如需将这条 Jump Host 路由与家庭局域网地址或 Overlay Network 组合使用，让 Heeler 自动选择最先连通的路径，参见[通过多条路由访问 Host](host-routes.md)。
 
 ## 步骤 14：验证自动重连恢复
 
@@ -567,7 +573,7 @@ launchctl print "gui/$(id -u)/dev.herdr.VPS_NAME-reverse-ssh"
 
 输出应显示新的 PID 以及 `state = running`。
 
-在 Heeler 中，在该 Server 的页面上轻点 **Preflight** 旁的 **Run Checks Again** 重新运行预检，或打开一个 Agent。仅进程重启而没有验证应用端连接恢复，不足以证明自动重连正常。
+在 Heeler 中，在该 Server 的页面上轻点 **Preflight** 旁的 **Run Checks Again** 重新运行预检，并确认 Agent 或终端正常加载或 **New Terminal** 可正常工作。仅进程重启而没有验证应用端连接恢复，不足以证明自动重连正常。
 
 ## 步骤 15：加固 Mac 认证配置
 
@@ -608,7 +614,7 @@ PubkeyAuthentication yes
 - [ ] LaunchAgent 状态显示为 `state = running`。
 - [ ] 杀掉隧道进程后会自动拉起新 PID。
 - [ ] Heeler 预检通过。
-- [ ] 可通过 Attach 正常打开 Agent。
+- [ ] Agent 或终端正常加载，且可通过 Jump Host 打开 **New Terminal**。
 
 ## 故障排查
 
@@ -621,7 +627,7 @@ PubkeyAuthentication yes
 | Mac 提示输入密码 | VPS -> Mac | Mac 上未添加该 Device Key，或填错了 Mac 用户名 |
 | Mac 主机密钥发生变化 | 内层 SSH 信任 | 先在 Mac 本机核对主机密钥指纹，再决定是否接受 |
 | VPS 主机密钥发生变化 | 外层 SSH 信任 | 先通过云厂商控制台核对指纹，再决定是否接受 |
-| 应用能连上 Mac 但连不上 Herdr | Mac 应用层 | 检查 Herdr 运行状态、套接字路径以及 `AllowStreamLocalForwarding` |
+| 应用能连上 Host 但连不上后端 | Host 应用层 | 查看该 Server 未通过的预检项，确认所选后端（Herdr TUI、Herdr Core、Tmux 或 Rex）已安装并正在运行。Unix 套接字路径与 `AllowStreamLocalForwarding` 仅适用于 POSIX 套接字后端（Herdr TUI、Herdr Core 和 Rex），不适用于 Tmux 或原生 Windows 的 SSH `exec` 传输。 |
 
 ## 自动化配置更多桌面客户端
 
@@ -655,6 +661,8 @@ scripts/configure-vps-ssh-client.sh \
   --jump-user herdr-jump \
   --tunnel-port TUNNEL_PORT
 ```
+
+（`herdr-jump` 保留为两个辅助脚本中默认的 `--jump-user` 历史值。）
 
 该脚本会：
 
@@ -737,7 +745,7 @@ scripts/manage-vps-ssh-client.sh revoke \
 4. 在 Mac 上创建新的 SSH 别名与第二个 LaunchAgent。
 5. 验证新的回环监听端口与自动重连恢复。
 6. 在 Heeler 中打开该 Host 的路由（或新增一条路由），仅修改 Jump Host 相关字段，并轻点 **Save** 保存 Host。
-7. 测试 **Preflight** 预检与 Attach。
+7. 测试 **Preflight** 预检，确认 Agent 或终端正常加载并打开一个 **New Terminal**。
 8. 确认新路径工作正常后，再停止并移除旧路径。
 
 完整的分阶段切换与回滚流程，请参阅[添加或迁移到新 VPS](vps-jump-host.md#添加或迁移到新-vps)。

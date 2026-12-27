@@ -1,3 +1,4 @@
+<!-- Translated from docs/guides/zerotier.md at aab0c434a -->
 # 通过 ZeroTier 连接 Heeler
 
 本指南介绍如何通过私有 ZeroTier 网络连接你的 Host（运行 Herdr TUI、Herdr Core、Tmux 或 Rex 的 macOS、Linux 或 Windows 机器）。Host 上运行 ZeroTier One；Heeler 会直接加入该网络，因此手机上无需安装 ZeroTier 应用或配置系统 VPN。

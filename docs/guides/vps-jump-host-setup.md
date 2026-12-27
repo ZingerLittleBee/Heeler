@@ -15,12 +15,21 @@ loopback interface and is never opened in a public firewall.
 For design rationale, threat boundaries, key rotation, and a full migration
 runbook, see [VPS Jump Host and Reverse-Tunnel Deployment](vps-jump-host.md).
 
+This guide covers macOS and Linux reverse SSH tunnels. Native Windows Hosts are
+not walked through here; for Windows SSH and backend setup (Herdr TUI, Herdr
+Core, or Rex; Tmux requires WSL), see [Windows setup](windows-setup.md). Note
+that native Windows backends connect over SSH `exec` rather than
+`direct-streamlocal`.
+
 ## Before You Start
 
 You need:
 
 - an iPhone or iPad with Heeler installed;
-- a Mac or Linux Host with SSH and your backend (Herdr TUI, Herdr Core, Tmux, or Rex) installed;
+- a Mac or Linux Host with SSH and your backend installed: see
+  [Prepare the Host](overlay-networks.md#prepare-the-host) and the setup guide
+  for [Herdr TUI](herdr-tui.md), [Herdr Core](herdr-core.md), [Tmux](tmux.md),
+  or [Rex](rex.md);
 - administrator access to a maintained Debian or Ubuntu VPS;
 - the VPS public IP address;
 - the VPS SSH service port, normally `22`;
@@ -152,7 +161,7 @@ disabling agent and X11 forwarding.
 
 Do not add `no-port-forwarding` here. OpenSSH applies it to stream-local
 forwarding as well as TCP, and Heeler reaches Herdr TUI, Herdr Core, and Rex
-through their Unix sockets over `direct-streamlocal` channels (ADR 0011). With
+through their Unix sockets over `direct-streamlocal` channels. With
 that option, the Server's checks fail at its socket even though SSH
 authentication succeeds. Only Tmux works without socket forwarding. The option
 would add little protection anyway, because this key can already run commands
@@ -196,7 +205,10 @@ getent passwd herdr-jump
 ```
 
 The accounts have no password. The SSH policy added later prevents shell and
-subsystem sessions while still permitting the one required forwarding mode.
+subsystem sessions while still permitting the one required forwarding mode. The
+account names `herdr-tunnel` and `herdr-jump` are kept as the legacy defaults
+expected by the helper scripts in this repository
+(`scripts/configure-vps-ssh-client.sh` and `scripts/manage-vps-ssh-client.sh`).
 
 ## Step 6: Install the Restricted Public Keys on the VPS
 
@@ -563,19 +575,26 @@ Confirm each fingerprint through its trusted system. Do not assume that
 trusting the VPS also trusts the Mac.
 
 On the last step, leave the Servers you want checked: **Herdr TUI**,
-**Herdr Core**, **Tmux**, or **Rex**. A named Herdr session that runs is listed
-as **Herdr TUI · name**. Name the Host if you like, and add it. Open the Host
-and tap a Server for its **Preflight** checks.
+**Herdr Core**, **Tmux**, or **Rex**. Running named sessions appear as
+**Herdr TUI · name** or **Herdr Core · name**. Name the Host if you like, and
+add it. Open the Host and tap a Server for its **Preflight** checks.
 
 Successful preflight must verify:
 
 - Jump Host authentication;
 - Mac authentication;
+- remote environment (skipped for Rex);
 - that the Server is installed and running, which for Herdr TUI, Herdr Core,
-  and Rex means its socket is reachable;
+  and Rex on macOS and Linux means its Unix socket is reachable;
 - protocol compatibility (Tmux has no such check).
 
-Open an Agent's terminal to complete functional acceptance.
+Confirm the session's Agents or Terminals load, and open a **New Terminal**
+(for example, check that `pwd` prints a folder on the Host) to complete
+functional acceptance.
+
+To combine this Jump Host route with a home LAN address or an overlay network
+so Heeler picks whichever connects first, see
+[Reach a Host on several routes](host-routes.md).
 
 ## Step 14: Prove Automatic Recovery
 
@@ -602,7 +621,7 @@ launchctl print "gui/$(id -u)/dev.herdr.VPS_NAME-reverse-ssh"
 It must show a new PID and `state = running`.
 
 In Heeler, tap **Run Checks Again** next to **Preflight** on the Server's page,
-or open an Agent. A
+and confirm Agents or Terminals load or a **New Terminal** works. A
 restarted process without a working app connection is not sufficient proof.
 
 ## Step 15: Harden Mac Authentication
@@ -650,7 +669,7 @@ restarting Remote Login.
 - [ ] The LaunchAgent reports `state = running`.
 - [ ] Killing the tunnel process produces a new PID.
 - [ ] Heeler preflight succeeds.
-- [ ] An Agent opens successfully through Attach.
+- [ ] Agents or Terminals load, and a **New Terminal** works through the Jump Host.
 
 ## Troubleshooting
 
@@ -663,7 +682,7 @@ restarting Remote Login.
 | Mac asks for a password | VPS -> Mac | Device Key missing from the Mac or wrong Mac user |
 | Mac host key changed | Inner SSH trust | Verify the Mac host key locally before accepting |
 | VPS host key changed | Outer SSH trust | Verify through the provider console before accepting |
-| App reaches Mac but not Herdr | Mac application layer | Herdr status, socket path, and `AllowStreamLocalForwarding` |
+| App reaches Host but not the backend | Host application layer | Check the Server's failing preflight check and verify the backend (Herdr TUI, Herdr Core, Tmux, or Rex) is installed and running. Unix socket paths and `AllowStreamLocalForwarding` apply only to POSIX socket-based backends (Herdr TUI, Herdr Core, and Rex), not Tmux or native Windows SSH `exec` transports. |
 
 ## Automate Additional Desktop Clients
 
@@ -704,6 +723,8 @@ scripts/configure-vps-ssh-client.sh \
   --jump-user herdr-jump \
   --tunnel-port TUNNEL_PORT
 ```
+
+(`herdr-jump` is kept as the legacy default `--jump-user` in both helper scripts.)
 
 The script:
 
@@ -795,7 +816,7 @@ Do not edit the working path in place:
 4. Create new Mac aliases and a second LaunchAgent.
 5. Validate the new loopback listener and automatic recovery.
 6. In Heeler, open the Host's route (or add a new route), change only the Jump Host fields, and tap **Save** on the Host.
-7. Test **Preflight** and Attach.
+7. Test **Preflight**, confirm Agents or Terminals load, and open a **New Terminal**.
 8. Stop and remove the old path only after the new path works.
 
 See [Adding or Migrating to a New VPS](vps-jump-host.md#adding-or-migrating-to-a-new-vps)

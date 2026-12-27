@@ -1,8 +1,9 @@
+<!-- Translated from docs/guides/cloudflare-tunnel.md at aab0c434a -->
 # 通过 Cloudflare Tunnel 连接 Host
 
 Cloudflare Tunnel 通过一条只由 Host 主动发起的出站连接把你的 Host（运行 Herdr TUI、Herdr Core、Tmux 或 Rex 的 macOS、Linux 或 Windows 机器）接入 Cloudflare，路由器无需开放任何端口。手机上运行的 Cloudflare 客户端 App 再承载 Heeler 的 SSH 会话。Host 上依然需要开启 OpenSSH 并运行你所选的后端，配置与其它指南完全一致。
 
-这与 [Overlay Network](overlay-networks.md) 是两条不同的路径：你不需要在 **Settings > Overlay Networks** 里添加任何内容，Heeler 也不会新增一个网络。Cloudflare 自己的 App 在手机上以系统 VPN 的方式运行，使 Mac 的私有地址变为可达，然后由 Host 的路由指向该地址。
+这与 [Overlay Network](overlay-networks.md) 是两条不同的路径：你不需要在 **Settings > Overlay Networks** 里添加任何内容，Heeler 也不会新增一个网络。Cloudflare 自己的 App 在手机上以系统 VPN 的方式运行，使 Mac 的私有地址变为可达，然后由 Host 的路由指向该地址。由于 Cloudflare Tunnel 工作在 SSH 层，同一条隧道适用于 macOS、Linux 和 Windows 上的全部四种后端（在 macOS 和 Linux 上，Herdr TUI、Herdr Core 和 Rex 在 SSH 内使用 `direct-streamlocal`，Tmux 使用 SSH `exec`；原生 Windows 后端均使用 SSH `exec` 而非 `direct-streamlocal`）。
 
 由于手机上运行的是系统 VPN，它无法与其它 VPN 应用（例如官方 Tailscale 客户端）同时启用。Heeler 内置的 Overlay Network 不属于系统 VPN，可以与它并存。
 
@@ -22,7 +23,7 @@ Cloudflare Tunnel 通过一条只由 Host 主动发起的出站连接把你的 H
 ## 1. 将 Mac 接入 Cloudflare
 
 1. 在 [Cloudflare 控制台](https://dash.cloudflare.com/)中进入 **Networking > Tunnels**，轻点 **Create a tunnel**。
-2. 选择 **Cloudflared**，为隧道命名（例如 `herdr-mac`），轻点 **Save tunnel**。
+2. 选择 **Cloudflared**，为隧道命名（例如 `heeler-mac`），轻点 **Save tunnel**。
 3. 选择 **macOS**，复制页面给出的安装命令。该命令会安装 `cloudflared`，并用隧道的 token 把它注册为后台服务，例如：
 
    ```sh
@@ -92,7 +93,7 @@ Cloudflare Tunnel 通过一条只由 Host 主动发起的出站连接把你的 H
 | 改完设置，手机上没有任何变化 | 等待十分钟，然后断开并重新连接 VPN App。 |
 | 手机就在 Mac 的局域网内，却显示 **Can't Connect** 并超时 | iOS 可能拒绝给 Heeler 本地网络权限。请检查手机上的 **Settings > Privacy & Security > Local Network**。 |
 | SSH 登录失败 | 检查用户名、“远程登录”访问权限，以及所用的密钥或密码。 |
-| SSH 正常，但 Herdr 检查失败 | 查看未通过的具体检查项；通常是该账户下未安装 Herdr，或已开启的 Server 不是 Herdr 正在运行的会话。 |
+| SSH 正常，但后端检查失败 | 查看该 Server 页面上未通过的具体检查项；通常是该账户下未安装或未运行所选后端（Herdr TUI、Herdr Core、Tmux 或 Rex）、命令不在 `PATH` 中，或开启了错误的 Server。 |
 | 局域网内其它设备能访问本不该访问的服务 | CIDR 路由会暴露其中的所有地址，且默认允许组织内每台已注册设备使用它。把路由收窄到 Mac 的 `/32`，并在 **Traffic policies** 中添加 Gateway 网络策略，只放行需要访问的目标。 |
 
 ## 附录：改用 VPS 替代 VPN 应用
@@ -103,11 +104,11 @@ Cloudflare Tunnel 通过一条只由 Host 主动发起的出站连接把你的 H
 
    ```sh
    cloudflared tunnel login
-   cloudflared tunnel create herdr-ssh
-   cloudflared tunnel route dns herdr-ssh herdr-ssh.example.com
+   cloudflared tunnel create heeler-ssh
+   cloudflared tunnel route dns heeler-ssh heeler-ssh.example.com
    ```
 
-   并准备一个配置文件（默认路径 `~/.cloudflared/config.yml`），其 ingress 规则为 `- hostname: herdr-ssh.example.com` 与 `service: tcp://localhost:22`，然后以 `cloudflared tunnel run herdr-ssh` 运行。`cloudflared tunnel run` 不接受 `--hostname` 这类快捷参数，因此主机名要在控制台或配置文件中指定。
+   并准备一个配置文件（默认路径 `~/.cloudflared/config.yml`），其 ingress 规则为 `- hostname: heeler-ssh.example.com` 与 `service: tcp://localhost:22`，然后以 `cloudflared tunnel run heeler-ssh` 运行。`cloudflared tunnel run` 不接受 `--hostname` 这类快捷参数，因此主机名要在控制台或配置文件中指定。
 
 2. **保护该主机名。** 在 **Zero Trust > Access controls > Applications** 中为它添加一个 Self-hosted 应用，并配置 **Service Auth** 策略。在 **Access controls > Service Auth > Service tokens** 中创建 token，把 secret 保存在 VPS 上，不要放进仓库。
 
@@ -115,7 +116,7 @@ Cloudflare Tunnel 通过一条只由 Host 主动发起的出站连接把你的 H
 
    ```sh
    cloudflared access tcp \
-     --hostname herdr-ssh.example.com \
+     --hostname heeler-ssh.example.com \
      --listener 127.0.0.1:2222 \
      --service-token-id <ID> \
      --service-token-secret <SECRET>

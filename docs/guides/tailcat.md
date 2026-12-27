@@ -33,7 +33,7 @@ Use your Mac's SSH port if it is not `22`. The command prints the address again 
 # 🐈 Server listening with saved key "default": tc…
 ```
 
-The tunnel exists only while this command runs, so leave it in a terminal that stays open, such as a Herdr pane. Copy the whole address.
+The tunnel exists only while this command runs, so leave it in a persistent terminal window or run it as a background service independent of your backend session. Copy the whole address.
 
 **It worked if** the line says `saved key "default"`. If it says `new address`, step 1 did not save a key.
 
