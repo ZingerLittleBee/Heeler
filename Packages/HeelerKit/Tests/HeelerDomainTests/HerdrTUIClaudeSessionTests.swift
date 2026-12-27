@@ -17,7 +17,7 @@ struct HerdrTUIClaudeSessionTests {
     private static let old = "e951205e-24af-4a5e-baa7-3ccbebd2de2c"
     private static let new = "9b27a1d4-61c0-45e9-8f12-7ef4120a91b3"
     private static let other = "1c4f0f57-6f0a-4f7e-9d8a-2a2f3b0c9d11"
-    private static let root = "/home/dev/.claude-second"
+    private nonisolated static let root = "/home/dev/.claude-second"
 
     private final class Rig: Sendable {
         let files = VirtualHostFiles()
@@ -30,6 +30,7 @@ struct HerdrTUIClaudeSessionTests {
             var factReads = 0
             var failsProcessInfo = false
             var readsEnvironment = true
+            var configDir: String? = HerdrTUIClaudeSessionTests.root
         }
 
         @MainActor func session() -> HerdrTUIClaudeSession {
@@ -51,7 +52,7 @@ struct HerdrTUIClaudeSessionTests {
                                 (
                                     $0,
                                     state.readsEnvironment
-                                        ? HerdrTUIClaudeSessionTests.facts(start: state.start)
+                                        ? HerdrTUIClaudeSessionTests.facts(start: state.start, configDir: state.configDir)
                                         : HostProcessReader.Facts(start: .value(state.start), variables: [:])
                                 )
                             })
@@ -66,12 +67,12 @@ struct HerdrTUIClaudeSessionTests {
         }
     }
 
-    private nonisolated static func facts(start: String, configDir: String = "/home/dev/.claude-second") -> HostProcessReader.Facts {
+    private nonisolated static func facts(start: String, configDir: String? = root) -> HostProcessReader.Facts {
         .init(
             start: .value(start),
             variables: [
                 "HOME": .value("/home/dev"),
-                "CLAUDE_CONFIG_DIR": .value(configDir),
+                "CLAUDE_CONFIG_DIR": configDir.map { .value($0) } ?? .unset,
             ])
     }
 
@@ -205,6 +206,37 @@ struct HerdrTUIClaudeSessionTests {
         _ = await session.follow(record(Self.old))
 
         #expect(session.configRoot(for: ConversationReference(program: .claude, sessionID: Self.old)) == nil)
+    }
+
+    @Test(arguments: ["/home/dev/.claude", "/home/dev/.claude/", String?.none])
+    func recordsNoConfigFolderForAnAgreeingSessionUnderTheDefaultFolder(configDir: String?) async {
+        let rig = Rig()
+        rig.state.withLock { $0.configDir = configDir }
+        await rig.files.write(
+            #"{"pid":42,"sessionId":"\#(Self.old)","procStart":"1000"}"#,
+            at: "/home/dev/.claude/sessions/42.json")
+        let session = rig.session()
+
+        let followed = await session.follow(record(Self.old))
+
+        #expect(followed.agentSession?.value == Self.old)
+        #expect(session.configRoot(for: ConversationReference(program: .claude, sessionID: Self.old)) == nil)
+    }
+
+    @Test func recordsTheDefaultFolderOfAProcessWhoseSessionChanged() async {
+        let rig = Rig()
+        rig.state.withLock { $0.configDir = "/home/dev/.claude" }
+        await rig.files.write(
+            #"{"pid":42,"sessionId":"\#(Self.new)","procStart":"1000"}"#,
+            at: "/home/dev/.claude/sessions/42.json")
+        let session = rig.session()
+
+        let followed = await session.follow(record(Self.old))
+
+        #expect(followed.agentSession?.value == Self.new)
+        #expect(
+            session.configRoot(for: ConversationReference(program: .claude, sessionID: Self.new))
+                == "/home/dev/.claude")
     }
 
     private static let awaitingFirstMessage: @MainActor (ChatConversationSnapshot) -> Bool = {
