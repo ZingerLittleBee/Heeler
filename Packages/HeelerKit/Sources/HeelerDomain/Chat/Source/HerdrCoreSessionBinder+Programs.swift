@@ -331,6 +331,10 @@ extension HerdrCoreSessionBinder {
         return seconds * 10_000_000 + ticks
     }
 
+    package static func date(ofWindowsFileTime text: String) -> Date? {
+        Int64(text).map { Date(timeIntervalSince1970: Double($0) / 10_000_000 - Double(fileTimeEpochOffset)) }
+    }
+
     /// Seconds from 1601 to 1970.
     private static let fileTimeEpochOffset: Int64 = 11_644_473_600
 

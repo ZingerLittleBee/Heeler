@@ -66,13 +66,13 @@ When a terminal stops, it says why:
 - **Colors, cursor, and history:** Rex terminals keep Rex's own colors and Heeler's cursor shape until the program sets one; scrollback behind a full-screen app appears after it closes.
 - **Wide lines while sized for another device:** While another device holds a wider terminal size, lines wrap and cursor/new output can land on the wrong row until you tap **Fit to Screen**.
 - **Non-systemd Linux:** Use `rex server start` instead of `rex server install`; the optional [Host Helper](host-helper.md) requires `systemd` with linger.
-- **Windows:** **Changes**, **Skills**, worktrees, Host Helper, background Chat reading, and Chat for Amp/Droid/Devin are macOS/Linux only. See [Windows setup](windows-setup.md#supported-features-and-further-checks).
+- **Windows:** **Changes**, **Skills**, worktrees, Host Helper, background Chat reading, and Chat for Amp/Devin are macOS/Linux only. See [Windows setup](windows-setup.md#supported-features-and-further-checks).
 
 </details>
 
 ## Chat
 
-Rex supports all 10 Chat programs on macOS and Linux (7 on Windows: Claude Code, Codex, Grok Build, Pi, Oh My Pi, Antigravity CLI, and OpenCode). See [Chat](chat.md) and [Chat agents](chat-agents.md) for the full matrix and per-agent setup, including `heeler-session.js` for [Pi and Oh My Pi](chat-agents.md#pi-and-oh-my-pi) and foreground verification for [Antigravity CLI and Amp](chat-agents.md#antigravity-cli-and-amp).
+Rex supports all 10 Chat programs on macOS and Linux (8 on Windows: Claude Code, Codex, Grok Build, Pi, Oh My Pi, Antigravity CLI, OpenCode, and Droid). See [Chat](chat.md) and [Chat agents](chat-agents.md) for the full matrix and per-agent setup, including `heeler-session.js` for [Pi and Oh My Pi](chat-agents.md#pi-and-oh-my-pi) and foreground verification for [Antigravity CLI and Amp](chat-agents.md#antigravity-cli-and-amp).
 
 Rex-specific behavior:
 

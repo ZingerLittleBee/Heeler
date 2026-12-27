@@ -2290,6 +2290,7 @@ package final class ConsoleStore {
                     try await self.pasteIntoAgent(text, paneID: paneID, on: hostID)
                 }))
         source.requiresIndependentInputSession = hostProjection is RexConsoleProjection
+        source.isOnNativeWindows = { [weak self] in self?.knownChatPlatform(on: hostID) == .nativeWindows }
         if program == .claude, hostProjection is HostConsoleProjection {
             let live = HerdrTUIClaudeSession(
                 files: files,

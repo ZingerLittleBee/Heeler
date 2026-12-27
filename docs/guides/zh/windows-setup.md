@@ -128,7 +128,7 @@ ssh-keygen -lf "$env:ProgramData\ssh\ssh_host_ed25519_key.pub"
 | --- | --- | --- | --- | --- |
 | **原生 Windows 支持** | 支持 | 支持 | 支持 | 不支持（请在 WSL 中通过 SSH 使用） |
 | **实时 Agent 与终端** | 支持 | 支持 | 支持 | 不适用 |
-| **Chat 支持的程序** | **7 个：** Claude Code、Codex、Grok Build、Pi、Oh My Pi、Antigravity CLI（SFTP，Heeler 0.1.25+），以及 OpenCode（Windows PowerShell） | **7 个：** Claude Code、Codex、Grok Build、Pi、Oh My Pi、Antigravity CLI、OpenCode | **7 个：** Claude Code、Codex、Grok Build、Pi、Oh My Pi、Antigravity CLI、OpenCode | 不适用 |
+| **Chat 支持的程序** | **8 个：** Claude Code、Codex、Grok Build、Pi、Oh My Pi、Antigravity CLI（SFTP，Heeler 0.1.25+），以及 OpenCode 和 Droid（Windows PowerShell） | **8 个：** Claude Code、Codex、Grok Build、Pi、Oh My Pi、Antigravity CLI、OpenCode、Droid | **8 个：** Claude Code、Codex、Grok Build、Pi、Oh My Pi、Antigravity CLI、OpenCode、Droid | 不适用 |
 | **Files 文件浏览器** | 不支持 | 支持 | 支持 | 不适用 |
 | **Worktrees** | 支持 | 不支持 | 不支持 | 不适用 |
 | **Composer 上传（Add Image / Add File）** | 支持（SFTP 至 `AppData\Local\Temp`，图片 16 MiB / 文件 64 MiB） | 支持（`terminal.put`，图片和文件均为 8 MiB） | 支持（SFTP 至 `AppData\Local\Temp`，图片 16 MiB / 文件 64 MiB） | 不适用 |

@@ -296,7 +296,7 @@ package struct HerdrCoreSessionBinder: Sendable {
         tree: HerdrCoreTerminalProcesses,
         cache: ProcessIdentityCache
     ) {
-        guard pid == tree.root || isSupervisedOhMyPi(process, under: tree.root),
+        guard pid == tree.root || isSupervisedOhMyPi(process, under: tree.root) || isOnWindows && program == .droid,
             tree.root == String(key.foregroundPID),
             tree.rootIsForeground,
             tree.sharesScope(pid),
@@ -453,7 +453,9 @@ package struct HerdrCoreSessionBinder: Sendable {
             isOnWindows
                 ? tree.agentOnWindows(isAgent: { $0?.name == "grok" }) : tree.agent(isAgent: { $0?.name == "grok" })
         case .devin: tree.nearestAgent(isAgent: { $0?.name == "devin" })
-        case .droid: tree.agent(isAgent: { $0?.name == "droid" })
+        case .droid:
+            isOnWindows
+                ? tree.agentOnWindows(isAgent: { $0?.name == "droid" }) : tree.agent(isAgent: { $0?.name == "droid" })
         case .amp: tree.agent(isAgent: { $0?.name == "amp" })
         case .opencode:
             isOnWindows
@@ -503,11 +505,12 @@ package struct HerdrCoreSessionBinder: Sendable {
         return nil
     }
 
-    /// The hook atomically replaces one file per foreground Droid. A label can
-    /// wake Chat, but only the process's current record authorizes a send.
+    /// The hook atomically replaces one file per foreground Droid, except on
+    /// Windows, where nothing reads it. A label can wake Chat, but only the
+    /// process's current record authorizes a send.
     package func droidDialogTarget(_ record: HerdrCoreTerminalRecord, scope: String) async throws -> DroidDialogTarget? {
         let directory = record.foreground?.cwd ?? record.cwd
-        if program == .droid, !isOnWindows, let cache = ProcessIdentityCache.current,
+        if program == .droid, let cache = ProcessIdentityCache.current,
             let key = processKey(for: record, cache: cache),
             let cached = cache.lookupProcess(key)
         {
@@ -533,16 +536,15 @@ package struct HerdrCoreSessionBinder: Sendable {
         switch try await checkDroid(pid: pid, start: start, process: process, directory: directory) {
         case .bound(let session, let root, _):
             (id, folder) = (session, root)
-            if !isOnWindows, let cache = ProcessIdentityCache.current,
-                let key = processKey(for: record, cache: cache)
-            {
+            if let cache = ProcessIdentityCache.current, let key = processKey(for: record, cache: cache) {
                 cacheProcessIfEligible(key: key, pid: pid, process: process, tree: tree, cache: cache)
             }
-        case .unavailable(.cannotTellSession(.droid)), .unavailable(.droidSessionUnconfirmed): (id, folder) = (nil, nil)
+        case .unavailable(.cannotTellSession(.droid)), .unavailable(.cannotTellSessionOnWindows(.droid)),
+            .unavailable(.droidSessionUnconfirmed): (id, folder) = (nil, nil)
         default: return nil
         }
         var disabled = false
-        if id == nil, case .value(let home)? = process.variables[Self.homeVariable], RemoteFilePath.isAcceptable(home),
+        if id == nil, !isOnWindows, case .value(let home)? = process.variables[Self.homeVariable], RemoteFilePath.isAcceptable(home),
            let settings = try? await files.read(.init(path: RemoteFilePath.join(home, ".factory", "settings.json"), offset: 0, maxBytes: 256 << 10)) {
             disabled = DroidChatHook.disabled(in: settings.data)
         }
@@ -561,6 +563,13 @@ package struct HerdrCoreSessionBinder: Sendable {
     ) async throws -> ChatSessionEvidence {
         guard case .value(let home)? = process.variables[Self.homeVariable],
               RemoteFilePath.isAcceptable(home) else { return cannotTell }
+        if isOnWindows {
+            guard let active = try await foregroundDroid?(pid, start, home, directory),
+                  let id = ConversationReference.canonicalUUID(active.session),
+                  let folder = DroidTranscriptLocator.reportedFolder(file: active.file, sessionID: id)
+            else { return cannotTell }
+            return .bound(sessionID: id, transcriptRoot: folder, directory: nil)
+        }
         let path = RemoteFilePath.join(home, ".factory", "heeler-session", "\(pid).json")
         let slice = try await files.read(RemoteFileRange(path: path, offset: 0, maxBytes: Self.entryLimit))
         guard slice.length != nil, slice.data.count < Self.entryLimit,

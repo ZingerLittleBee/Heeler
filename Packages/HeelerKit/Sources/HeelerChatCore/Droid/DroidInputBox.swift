@@ -6,7 +6,7 @@ package enum DroidInputBox {
 
     private enum Reading {
         case held(InputBoxState)
-        case composer(rows: [String], columns: Int, cursor: (row: Int, column: Int)?, workingPlaceholder: String? = nil)
+        case composer(rows: [String], columns: Int?, cursor: (row: Int, column: Int)?, workingPlaceholder: String? = nil)
     }
 
     package static func read(_ screen: ANSIScreen) -> InputBoxState {
@@ -24,6 +24,7 @@ package enum DroidInputBox {
     private static func inspect(_ screen: ANSIScreen) -> Reading {
         let rows = screen.rows.map(\.trimmedText)
         if let reason = terminalGuidance(rows) { return .held(.noComposer(reason)) }
+        if let unframed = unframedComposer(screen, rows) { return unframed }
         guard let bottom = rows.lastIndex(where: { border($0, left: "╰", right: "╯") }),
               let top = rows[..<bottom].lastIndex(where: {
                   border($0.replacingOccurrences(of: "╭── Spec ", with: "╭───────"), left: "╭", right: "╮")
@@ -57,6 +58,42 @@ package enum DroidInputBox {
             return .composer(rows: [], columns: rows[top].count - 10, cursor: cursor, workingPlaceholder: hint)
         }
         return .composer(rows: draft, columns: rows[top].count - 10, cursor: cursor)
+    }
+
+    private static func unframedComposer(_ screen: ANSIScreen, _ rows: [String]) -> Reading? {
+        guard let footer = rows.lastIndex(where: { !$0.isEmpty }),
+              rows[footer].replacing(#/^\[⏱ [0-9hms ]+\] /#, with: "").hasPrefix("? for help"),
+              let first = screen.rows[..<footer].lastIndex(where: { unframedPrompt($0) != nil }), first > 1,
+              let prompt = unframedPrompt(screen.rows[first]),
+              rows[first - 1].isEmpty, rows[first - 2].hasPrefix("Auto (") else { return nil }
+        var end = footer
+        while end > first + 1, rows[end - 1].contains(#/^(?:\(\d+\) processes? running|\d+ droids? working)\b/#) { end -= 1 }
+        guard end > first + 1, rows[end - 1].isEmpty else { return nil }
+        var draft: [String] = []
+        var cursor: (row: Int, column: Int)?
+        for index in first..<(end - 1) {
+            let source = screen.rows[index]
+            let indent = index == first ? prompt.count : unframedIndent.count
+            let text = withoutFramePadding(source.text[...])
+            guard index == first || text.isEmpty || text.hasPrefix(unframedIndent) else { return nil }
+            if let caret = source.runs.first(where: { $0.style.isReverse }) {
+                cursor = (draft.count, caret.column - indent)
+            }
+            draft.append(String(text.dropFirst(indent)))
+        }
+        if rows[max(0, first - 6)..<first].contains(where: { $0.hasSuffix("(Press ESC to stop)") }),
+           let hint = draft.lastIndex(where: { $0.hasPrefix("Enter to steer") }) {
+            let placeholder = draft[hint]
+            draft.removeSubrange(hint...)
+            if draft.isEmpty { return .composer(rows: [], columns: nil, cursor: cursor, workingPlaceholder: placeholder) }
+        }
+        return .composer(rows: draft, columns: nil, cursor: cursor)
+    }
+
+    private static let unframedIndent = "   "
+
+    private static func unframedPrompt(_ row: ScreenRow) -> String? {
+        [" > ", " Spec > "].first { (row.text + " ").hasPrefix($0) }
     }
 
     private static func withoutFramePadding(_ row: Substring) -> String {
@@ -97,6 +134,13 @@ package enum DroidInputBox {
         if hint == "Enter send ⇧Enter newline", visible.suffix(8).contains(where: { $0.hasPrefix("── Side chat") }) {
             return String(localized: "Continue the side chat in the Droid terminal. Its messages stay separate from the main session.")
         }
+        if visible.suffix(12).contains(where: { $0.hasPrefix("Bash mode active •") }) {
+            return String(localized: "Exit Bash mode in the Droid terminal to send a Chat message.")
+        }
+        if let prompt = visible.lastIndex(where: { $0.hasPrefix("> /") || $0.hasPrefix("Spec > /") }), prompt > 0,
+           visible[prompt - 1].hasPrefix("Auto ("), visible.dropFirst(prompt + 1).contains(where: { $0.hasPrefix("/") }) {
+            return String(localized: "Finish choosing a slash command in the Droid terminal.")
+        }
         if let bottom = visible.lastIndex(where: { border($0, left: "╰", right: "╯") }), bottom > 1 {
             if visible[bottom - 1].hasPrefix("│ !") || visible[bottom - 1].hasPrefix("│  !") {
                 return String(localized: "Exit Bash mode in the Droid terminal to send a Chat message.")
@@ -109,16 +153,29 @@ package enum DroidInputBox {
     }
 
     package static func isSpec(_ screen: ANSIScreen) -> Bool {
-        screen.rows.last(where: { $0.trimmedText.hasPrefix("╭") })?.trimmedText.hasPrefix("╭── Spec ") == true
+        if unframedComposer(screen, screen.rows.map(\.trimmedText)) != nil {
+            return screen.rows.last { unframedPrompt($0) != nil }.flatMap(unframedPrompt) == " Spec > "
+        }
+        return screen.rows.last(where: { $0.trimmedText.hasPrefix("╭") })?.trimmedText.hasPrefix("╭── Spec ") == true
     }
 
     package static func showsPaste(_ text: String, on screen: ANSIScreen) -> Bool {
-        guard !text.isEmpty, case .composer(let visible, let columns, let cursor, nil) = inspect(screen), columns > 0 else { return false }
+        guard !text.isEmpty, case .composer(let visible, let framed, let cursor, nil) = inspect(screen) else { return false }
+        guard let columns = framed else { return showsUnframedPaste(text, rows: visible) }
+        guard columns > 0 else { return false }
         let expected = wrappedRows(text, columns: columns)
         guard expected.map({ withoutFramePadding($0[...]) }) == visible else { return false }
         // Captures that retain Droid's reverse-video caret distinguish trailing input spaces from frame padding.
         guard let cursor, let last = expected.last else { return true }
         return cursor.row == expected.count - 1 && cursor.column == TerminalCellWidth.width(of: last)
+    }
+
+    private static func showsUnframedPaste(_ text: String, rows: [String]) -> Bool {
+        let shown = rows.joined().filter { !$0.isWhitespace }
+        let pasted = text.filter { !$0.isWhitespace }
+        if shown == pasted { return true }
+        guard let collapsed = shown.wholeMatch(of: /\[(.+)\.\.\.[0-9]+lines\]/) else { return false }
+        return pasted.hasPrefix(collapsed.1)
     }
 
     private static func wrappedRows(_ text: String, columns: Int) -> [String] {
