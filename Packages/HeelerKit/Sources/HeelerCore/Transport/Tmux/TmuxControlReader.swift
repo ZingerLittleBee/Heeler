@@ -27,7 +27,6 @@ package struct TmuxControlReply: Equatable, Sendable {
 package enum TmuxControlNotification: Equatable, Sendable {
     /// `pause-after` paused the pane: tmux drops its output until it continues.
     case paused(pane: String)
-    case continued(pane: String)
     case sessionsChanged
     /// A window left the client's session: closed, or unlinked from it.
     case windowClosed(window: String)
@@ -128,6 +127,7 @@ package struct TmuxControlReader: Sendable {
             }
             open.size += line.count + 1
             guard open.size <= blockLimit else { throw Overflow() }
+            block = nil
             open.lines.append(Data(line))
             block = open
             return nil
@@ -174,7 +174,6 @@ package struct TmuxControlReader: Sendable {
         guard let arguments else { return .other(name: String(decoding: nameBytes, as: UTF8.self)) }
         let subject = String(decoding: firstWord(of: arguments).word, as: UTF8.self)
         if nameBytes.elementsEqual(pauseTag) { return .paused(pane: subject) }
-        if nameBytes.elementsEqual(continueTag) { return .continued(pane: subject) }
         if nameBytes.elementsEqual(windowCloseTag) { return .windowClosed(window: subject) }
         if nameBytes.elementsEqual(unlinkedWindowCloseTag) { return .unlinkedWindowClosed(window: subject) }
         if nameBytes.elementsEqual(layoutChangeTag) { return .layoutChanged(window: subject) }
@@ -258,7 +257,6 @@ package struct TmuxControlReader: Sendable {
     private static let clientDetachedTag = Array("%client-detached".utf8)
     private static let sessionWindowChangedTag = Array("%session-window-changed".utf8)
     private static let pauseTag = Array("%pause".utf8)
-    private static let continueTag = Array("%continue".utf8)
     private static let windowCloseTag = Array("%window-close".utf8)
     private static let unlinkedWindowCloseTag = Array("%unlinked-window-close".utf8)
     private static let layoutChangeTag = Array("%layout-change".utf8)

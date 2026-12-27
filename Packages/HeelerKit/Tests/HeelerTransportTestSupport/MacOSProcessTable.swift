@@ -128,5 +128,4 @@ package actor MacOSProcessTable {
     private static func hex(_ text: String) -> String {
         text.utf8.map { String(format: "%02x", $0) }.joined()
     }
-    package init() {}
 }

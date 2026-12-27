@@ -1,5 +1,4 @@
 import Foundation
-import GhosttyTerminal
 import Testing
 
 @testable import Heeler
@@ -23,7 +22,6 @@ struct HerdrCoreTerminalStoreTests {
     private struct Fixture {
         let scripted: ScriptedCoreHost
         private let box = SessionBox()
-        private let directory = AgentSceneDirectory()
         let host = Host(address: "box.example", username: "dev", serverKind: .herdrCore)
         let console: ConsoleStore
 
@@ -32,12 +30,6 @@ struct HerdrCoreTerminalStoreTests {
             self.scripted = scripted
             let box = box
             console = ConsoleStore(
-                makeSession: { _, subscriptions in
-                    EventsSession(
-                        subscriptions: subscriptions,
-                        connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                        keepalive: nil)
-                },
                 makeCoreSession: { _ in
                     let session = HerdrCoreHostSession(
                         connect: {
@@ -251,19 +243,6 @@ struct HerdrCoreTerminalStoreTests {
         ])
     }
 
-    /// A kept Terminal in the middle of a restart, as a snapshot lists it.
-    private static let restartingRecord: JSONValue = .object([
-        "address": .string("t1"), "cwd": .string("/work/app"), "state": .string("live"),
-        "argv": .array([.string("vim")]), "keep": .bool(true), "title": .string(""),
-        "cols": .number(80), "rows": .number(24), "reason": .string("signaled"),
-    ])
-
-    private static let finishedRecord: JSONValue = .object([
-        "address": .string("t1"), "cwd": .string("/work/app"), "state": .string("finished"),
-        "argv": .array([.string("vim")]), "keep": .bool(false), "title": .string(""),
-        "cols": .number(80), "rows": .number(24), "reason": .string("exited"), "exit_code": .number(0),
-    ])
-
     /// The order a program's end comes in, since a cursor drops what is not newer.
     private static let eventOrder = ["lost", "restarted", "finished", "foreground", "removed"]
 
@@ -367,41 +346,6 @@ struct HerdrCoreTerminalStoreTests {
         await fixture.finish()
     }
 
-    // MARK: A detail over a kept restart
-
-    private static let keptAgentRecord: JSONValue = .object([
-        "address": .string("t1"), "cwd": .string("/work/app"), "state": .string("live"),
-        "argv": .array([.string("claude")]), "keep": .bool(true), "title": .string(""),
-        "cols": .number(80), "rows": .number(24), "pid": .number(7),
-        "foreground": .object([
-            "pid": .number(7), "name": .string("claude"), "argv": .array([.string("claude")]),
-            "cwd": .string("/work/app"),
-        ]),
-        "status": .object(["state": .string("working"), "app": .string("claude-code")]),
-        "labels": .object([:]),
-    ])
-
-    private static let restoredShell = keptRecord(argv: "/bin/zsh", pid: 99)
-
-    /// An Agent no lookup knows, listed only while it reports a status (#555).
-    private static func genericAgentRecord(keep: Bool) -> JSONValue {
-        .object([
-            "address": .string("t1"), "cwd": .string("/work/app"), "state": .string("live"),
-            "argv": .array([.string("/bin/bash")]), "keep": .bool(keep), "title": .string(""),
-            "cols": .number(80), "rows": .number(24), "pid": .number(7),
-            "foreground": .object([
-                "pid": .number(4242), "name": .string("inert"), "argv": .array([.string("/work/app/inert")]),
-                "cwd": .string("/work/app"),
-            ]),
-            "status": .object(["state": .string("idle"), "app": .string("inert")]),
-            "labels": .object([:]),
-        ])
-    }
-
-    private static let clearedStatus: JSONValue = .object([
-        "records": .object([:]), "reported": .bool(true), "status": .null,
-    ])
-
     // MARK: Scrollback
 
     /// The core paints no history unless asked (`history` defaults to 0), and
@@ -448,12 +392,6 @@ struct HerdrCoreTerminalStoreTests {
         await store.stop()
         await fixture.finish()
     }
-
-    private static let paint = "\u{1B}[!p\u{1B}[H\u{1B}[2Jscreen\u{1B}[?9001l"
-    /// Antigravity CLI's first answer to a resize: the screen erased down to
-    /// its status line.
-    private static let cleared = "\u{1B}[?2026h\r\u{1B}[20A\u{1B}[Jstatus\u{1B}[?2026l"
-    private static let reprint = "\u{1B}[2J\u{1B}[3J\u{1B}[H\u{1B}[?2026hhistory\r\n\u{1B}[?2026l"
 
     /// Each take apart, so a test can tell what a surface could draw between them.
     private final class TakeRecordingSink: TerminalByteSink {
@@ -518,10 +456,6 @@ struct HerdrCoreTerminalStoreTests {
         await store.stop()
         await fixture.finish()
     }
-
-    // MARK: Another core at the same socket
-
-    // MARK: A detail and the core it opened on, through the real Console
 
     // MARK: Modes
 
@@ -630,34 +564,5 @@ struct HerdrCoreTerminalStoreTests {
         await fixture.finish()
     }
 
-    private static let agentRecord = agentRecord(address: "t1")
-
-    private static func agentRecord(address: String) -> JSONValue {
-        .object([
-            "address": .string(address), "cwd": .string("/work/app"), "state": .string("live"),
-            "argv": .array([.string("claude")]), "keep": .bool(false), "title": .string(""),
-            "cols": .number(80), "rows": .number(24), "pid": .number(7),
-            "foreground": .object([
-                "pid": .number(40), "name": .string("claude"), "argv": .array([.string("claude")]),
-                "cwd": .string("/work/app"),
-            ]),
-            "status": .object(["state": .string("working"), "app": .string("claude-code")]),
-            "labels": .object([:]),
-        ])
-    }
-
     private typealias CoreAttach = (channel: UInt32, params: JSONValue, socket: FakeCoreSocket)
-
-    // MARK: Shell Terminal windows
-
-    private static func shellRecord(address: String) -> JSONValue {
-        .object([
-            "address": .string(address), "cwd": .string("/work/app"), "state": .string("live"),
-            "argv": .array([.string("/bin/zsh")]), "keep": .bool(false), "title": .string(""),
-            "cols": .number(80), "rows": .number(24), "pid": .number(7),
-        ])
-    }
-
-    private static let shellRecord = shellRecord(address: "t1")
-
 }

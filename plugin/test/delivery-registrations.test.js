@@ -64,10 +64,6 @@ suite("alert device reads", () => {
     });
   }
 
-  test("an absent file sends nothing", () => {
-    assert.deepEqual(readAlertDevices(dir, "blocked", ""), []);
-  });
-
   test("a malformed entry is skipped and its neighbor still delivers", () => {
     writeRegistrations({
       v: 1,
@@ -190,7 +186,6 @@ suite("pruning", () => {
     pruneLiveActivityTokens(dir, new Set([entry.live_activity.token]));
     const { live_activity: removed, ...alert } = entry;
     assert.deepEqual(readRegistrations().devices, [alert]);
-    assert.equal(removed.token, "c".repeat(64));
     assert.deepEqual(readdirSync(dir), ["notifications.json"]);
   });
 

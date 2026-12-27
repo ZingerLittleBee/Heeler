@@ -78,7 +78,7 @@ struct ChatConversationEngineTests {
             var snapshot: ChatConversationSnapshot
             repeat {
                 snapshot = await engine.loadOlder(context: ChatProjectionContext(activity: .idle), automatic: automatic)
-            } while snapshot.older == .loading
+            } while snapshot.older == .loading && !Task.isCancelled
             return snapshot
         }
 
@@ -1283,7 +1283,7 @@ struct ChatConversationEngineTests {
             var snapshot: ChatConversationSnapshot
             repeat {
                 snapshot = await engine.loadOlder(context: ChatProjectionContext(activity: .idle))
-            } while snapshot.older == .loading
+            } while snapshot.older == .loading && !Task.isCancelled
             return snapshot
         }
 

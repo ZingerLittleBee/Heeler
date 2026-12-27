@@ -3,13 +3,9 @@ import Foundation
 import Testing
 
 import HeelerCore
-import HeelerChatCore
 import HeelerTransport
 @testable import HeelerDomain
 import HeelerCoreTestSupport
-import HeelerChatCoreTestSupport
-import HeelerTransportTestSupport
-import HeelerDomainTestSupport
 
 @Suite("Device key certificate store and expiry handling")
 struct DeviceKeyCertificateStoreTests {

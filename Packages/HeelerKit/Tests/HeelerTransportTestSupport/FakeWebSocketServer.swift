@@ -24,14 +24,6 @@ package actor FakeWebSocketServer: HeelerSSHAPIChannel {
         package func field(_ name: String) -> String? {
             fields[name.lowercased()]?.first
         }
-
-        package init(
-            requestLine: String,
-            fields: [String: [String]]
-        ) {
-            self.requestLine = requestLine
-            self.fields = fields
-        }
     }
 
     private enum Inbound {
@@ -54,8 +46,6 @@ package actor FakeWebSocketServer: HeelerSSHAPIChannel {
     /// Set when the client wrote something that is not a frame a client may send.
     package private(set) var clientViolation: WebSocketViolation?
     package private(set) var isClosed = false
-    /// Calls to `read`, to tell a reader that stopped from one still reading.
-    package private(set) var readCount = 0
     /// Calls to `write`, including ones that failed.
     package private(set) var writeCount = 0
     private var writeFailure: (any Error)?
@@ -82,7 +72,6 @@ package actor FakeWebSocketServer: HeelerSSHAPIChannel {
     }
 
     package func read(maximumBytes: Int, timeout: Duration) async throws -> Data? {
-        readCount += 1
         signalChange()
         if let next = try takeInbound(maximumBytes: maximumBytes) { return next }
         guard !isClosed else { throw SSHError.cancelled }
@@ -109,7 +98,7 @@ package actor FakeWebSocketServer: HeelerSSHAPIChannel {
     package func nextUpgradeRequest() async -> UpgradeRequest {
         while true {
             if let upgradeRequest { return upgradeRequest }
-            await waitForChange()
+            guard await changed() else { return UpgradeRequest(requestLine: "", fields: [:]) }
         }
     }
 
@@ -186,7 +175,9 @@ package actor FakeWebSocketServer: HeelerSSHAPIChannel {
 
     /// The next frame the client wrote, in order.
     package func nextFrame() async -> WebSocketFrame {
-        while frameCursor >= frames.count { await waitForChange() }
+        while frameCursor >= frames.count {
+            guard await changed() else { return WebSocketFrame(opcode: .close, payload: Data()) }
+        }
         frameCursor += 1
         return frames[frameCursor - 1]
     }
@@ -196,23 +187,23 @@ package actor FakeWebSocketServer: HeelerSSHAPIChannel {
     package func nextFrameUnlessClosed() async -> WebSocketFrame? {
         while frameCursor >= frames.count {
             if isClosed { return nil }
-            await waitForChange()
+            guard await changed() else { return nil }
         }
         frameCursor += 1
         return frames[frameCursor - 1]
     }
 
     package func waitForWrites(_ count: Int) async {
-        while writeCount < count { await waitForChange() }
+        while writeCount < count, await changed() {}
     }
 
     package func waitUntilClosed() async {
-        while !isClosed { await waitForChange() }
+        while !isClosed, await changed() {}
     }
 
     /// Returns once the client's reader is waiting for bytes with nothing unread.
     package func waitForPendingRead() async {
-        while reader == nil { await waitForChange() }
+        while reader == nil, await changed() {}
     }
 
     // MARK: Internals
@@ -283,6 +274,15 @@ package actor FakeWebSocketServer: HeelerSSHAPIChannel {
 
     private func waitForChange() async {
         await withCheckedContinuation { changeWaiters.append($0) }
+    }
+
+    private func changed() async -> Bool {
+        await withTaskCancellationHandler {
+            await waitForChange()
+        } onCancel: {
+            Task { await self.signalChange() }
+        }
+        return !Task.isCancelled
     }
 
     private func signalChange() {

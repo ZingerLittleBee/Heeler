@@ -32,9 +32,6 @@ struct AppActivityCoordinatorTests {
 
         #expect(coordinator.phase == .active)
         #expect(coordinator.lastAbsenceMayHaveSuspended)
-        #if DEBUG
-        #expect(coordinator.lastAbsenceDuration == .seconds(180))
-        #endif
     }
 
     /// Deliberately configured away from `defaultGracePeriod`, and with an

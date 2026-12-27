@@ -61,13 +61,8 @@ package enum PackedResourceArchive {
                 guard let dataLength = readLength(), dataLength <= count - offset else {
                     return nil
                 }
-                let dataStart = offset
+                table[name] = Data(buffer[offset..<(offset + dataLength)])
                 offset += dataLength
-                if let base = buffer.baseAddress {
-                    table[name] = Data(bytes: base.advanced(by: dataStart), count: dataLength)
-                } else {
-                    table[name] = Data()
-                }
             }
             return table
         }
@@ -229,13 +224,7 @@ package enum LicenseNoticeCatalog {
             throw LicenseNoticeCatalogError.inventoryUnreadable(error.localizedDescription)
         }
 
-        do {
-            return try decodeInventory(from: data)
-        } catch let error as LicenseNoticeCatalogError {
-            throw error
-        } catch {
-            throw LicenseNoticeCatalogError.inventoryMalformed(error.localizedDescription)
-        }
+        return try decodeInventory(from: data)
     }
 
     /// Every notice the inventory names, resolved against `bundle`.

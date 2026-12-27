@@ -3,7 +3,6 @@ import Testing
 
 @testable import HeelerCore
 @testable import HeelerChatCore
-import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 
 /// Grok Build's prompt history as the post-send witness reads it: the
@@ -75,10 +74,6 @@ struct GrokPromptHistoryWitnessTests {
         witness.readLimit = try Self.line("Reply with the word kiwi.", session: Self.other).utf8.count + 10
 
         #expect(try await Self.verdict("Reply with the word kiwi. ", appended: appended, witness: witness) == .unknown)
-        // The other line alone, cut short of a second one, says no more.
-        let alone = try Self.line("Reply with the word kiwi.", session: Self.other)
-            + Self.line("Summarize the README", session: Self.third)
-        #expect(try await Self.verdict("Reply with the word kiwi. ", appended: alone, witness: witness) == .unknown)
     }
 
     /// The mark falls between lines: the send's line starts right at it,
@@ -130,9 +125,5 @@ struct GrokPromptHistoryWitnessTests {
         #expect(try await Self.verdict("Reply with the word kiwi. ", appended: kiwi) == .elsewhere)
         #expect(try await Self.verdict("First line\r\nsecond line ", appended: pasted) == .elsewhere)
         #expect(try await Self.verdict("Reply with the word kiwi, please. ", appended: kiwi) == .unknown)
-    }
-
-    @Test func logPathIsTheGroupsPromptHistory() {
-        #expect(GrokPromptHistoryWitness.witness.logPath(Self.transcript) == Self.history)
     }
 }

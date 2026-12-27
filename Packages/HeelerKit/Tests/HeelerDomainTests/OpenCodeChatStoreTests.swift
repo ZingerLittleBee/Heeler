@@ -137,14 +137,11 @@ struct OpenCodeChatStoreTests {
         let clock: Clock
         let store: AgentChatStore
 
-        init(
-            appleTitle: String = "Apple", terminalTitle: String? = OpenCodeChatStoreTests.appleTitle,
-            screen: String = OpenCodeChatStoreTests.sessionScreen
-        ) throws {
+        init(appleTitle: String = "Apple", terminalTitle: String? = OpenCodeChatStoreTests.appleTitle) throws {
             let database = try Database(title: appleTitle, of: OpenCodeChatStoreTests.apple)
             let agent = OpenCodeChatStoreTests.agent(session: OpenCodeChatStoreTests.apple, title: terminalTitle)
             let server = Server(agent)
-            let pane = try Pane(screen)
+            let pane = try Pane(OpenCodeChatStoreTests.sessionScreen)
             let clock = Clock()
             store = AgentChatStore(
                 agentID: ConsoleAgent.ID(hostID: OpenCodeChatStoreTests.host, paneID: agent.paneID), agent: agent,

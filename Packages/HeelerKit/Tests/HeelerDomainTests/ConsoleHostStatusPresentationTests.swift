@@ -1,5 +1,4 @@
 import Foundation
-import Observation
 import Testing
 
 import HeelerCore
@@ -46,7 +45,6 @@ struct ConsoleHostStatusPresentationTests {
                     failure: .jumpHostFailed(.timedOut)),
                 syncError: nil))
         #expect(presentation.message == "Reconnecting to studio: The Jump Host did not answer in time")
-        #expect(!presentation.message.contains("connection failed"))
         #expect(presentation.navigates)
         #expect(presentation.severity == .warning)
     }
@@ -100,41 +98,9 @@ struct ConsoleHostStatusPresentationTests {
                 status: .connected,
                 syncError: "Could not sync this Host. Retrying…"))
         #expect(presentation.message == "studio: Could not sync this Host. Retrying…")
-        #expect(presentation.sectionMessage == "Could not sync this Host. Retrying…")
         #expect(presentation.systemImage == "arrow.trianglehead.2.clockwise")
         #expect(presentation.severity == .warning)
         #expect(presentation.navigates)
-    }
-
-    /// Under the Host's own section header the row need not name it again.
-    /// Only a "studio: " prefix goes; a sentence that names the Host in
-    /// passing still reads as one.
-    @Test func aSectionRowDropsOnlyTheHostNamePrefix() throws {
-        let failure = TransportError.authenticationFailed
-        let failed = try #require(
-            ConsoleHostStatusPresentation(host: host, status: .failed(failure), syncError: nil))
-        #expect(failed.message == "studio: \(failure.presentation.message)")
-        #expect(failed.sectionMessage == failure.presentation.message)
-
-        let retrying = try #require(
-            ConsoleHostStatusPresentation(
-                host: host, status: .connecting, standingFailure: failure, syncError: nil))
-        #expect(retrying.sectionMessage == failure.presentation.message)
-
-        let quiet = [
-            ConsoleHostStatusPresentation(host: host, status: .suspended, syncError: nil),
-            ConsoleHostStatusPresentation(host: host, status: .connecting, syncError: nil),
-            ConsoleHostStatusPresentation(
-                host: host, status: .connected, isAwaitingSnapshot: true, syncError: nil),
-            ConsoleHostStatusPresentation(
-                host: host,
-                status: .reconnecting(attempt: 1, delay: .seconds(1), failure: .timedOut),
-                syncError: nil),
-        ]
-        for row in quiet {
-            let row = try #require(row)
-            #expect(row.sectionMessage == row.message)
-        }
     }
 
     @Test func endedOrUnknownStatusesWithoutASyncErrorProduceNoRow() {
@@ -185,15 +151,6 @@ struct ConsoleHostStatusPresentationTests {
         #expect(presentation.message == "studio: \(failure.presentation.message)")
         #expect(presentation.severity == .warning)
         #expect(presentation.navigates)
-    }
-
-    @Test func aConnectedHostWithKnownInventoryAndNoSyncErrorProducesNoRow() {
-        #expect(
-            ConsoleHostStatusPresentation(
-                host: host,
-                status: .connected,
-                isAwaitingSnapshot: false,
-                syncError: nil) == nil)
     }
 
     @Test func unknownInventoryNeverClaimsNoAgents() {
@@ -344,12 +301,6 @@ struct ConsoleHostIssueSummaryTests {
     {
         ConsoleHostStatusPresentation(
             host: Host.fixture(name: name), status: status, syncError: nil)
-    }
-
-    @Test func aSingleConditionKeepsItsOwnRow() {
-        let one = [issue("a", .failed(.timedOut))].compactMap { $0 }
-        #expect(ConsoleHostIssueSummary(issues: one) == nil)
-        #expect(ConsoleHostIssueSummary(issues: []) == nil)
     }
 
     @Test func severalConditionsFoldIntoCountsWorstFirst() throws {

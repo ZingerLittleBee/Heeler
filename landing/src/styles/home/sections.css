@@ -558,8 +558,15 @@
     .mq ul { flex-wrap: wrap; width: auto; row-gap: 6px; }
     .mq [aria-hidden] { display: none; }
     .pv-l .ln::after { clip-path: none; }
-    .su::before, .su-n, .pv-ln::before, .pv-x { transition: none; }
-    .x-sk p i, .x-sh i { animation: none; }
+  }
+
+  @media (min-height: 2400px) {
+    .pv-l { color: var(--tx); }
+    .pv-l .ln::after { clip-path: none; }
+    .pv-ln::before { transform: none; }
+    .pv-x { opacity: 1; }
+    .su::before { transform: none; }
+    .su-n { opacity: 1; transform: none; }
   }
 
   /* Without scripts the direct line is already drawn. */

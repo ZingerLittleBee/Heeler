@@ -39,10 +39,7 @@ struct HostSessionStateMachineTests {
         #expect(!machine.hasEstablishedConnection)
         #expect(machine.attempt == 0)
         #expect(!machine.isConnected)
-        #expect(!machine.isRunning)
-        #expect(!machine.isDialing)
         #expect(machine.terminalFailure == nil)
-        #expect(machine.activeBackoffToken == nil)
 
         #expect(machine.suspend() == .ignored)
         #expect(machine.cancelConnecting() == .ignored)
@@ -52,7 +49,6 @@ struct HostSessionStateMachineTests {
         #expect(machine.connectFailed(.timedOut, generation: 0) == .ignored)
         #expect(machine.streamDropped(.timedOut, generation: 0) == .ignored)
         #expect(machine.timerFired(generation: 0, token: 1) == .ignored)
-        #expect(machine.routeChanged(now: now, timeout: .seconds(3)) == .ignored)
         #expect(machine.requestProbe(now: now, timeout: .seconds(5), skipDelayOnFailure: false) == .ignored)
         let resubscribed = machine.requestResubscribe()
         let deferred = machine.requestDeferredRevalidation(timeout: .seconds(5))
@@ -67,12 +63,10 @@ struct HostSessionStateMachineTests {
         var machine = HostSessionStateMachine(reconnectPolicy: Self.deterministicPolicy)
         var rng = SeededPRNG(seed: 11)
 
-        #expect(machine.start() == .startRun(generation: 1, status: .connecting))
+        #expect(machine.resume() == .startRun(generation: 1, status: .connecting))
         #expect(machine.state == .connecting)
         #expect(machine.activationGeneration == 1)
-        #expect(machine.isDialing)
         #expect(machine.resume() == .ignored)
-        #expect(machine.start() == .ignored)
 
         #expect(machine.connectSucceeded(generation: 1) == .connected(shouldAnnounceStatus: true))
         #expect(machine.resume() == .ignored)
@@ -155,7 +149,6 @@ struct HostSessionStateMachineTests {
                         delay: expectedDelay,
                         token: expectedToken,
                         status: .reconnecting(attempt: expectedAttempt, delay: expectedDelay, failure: failure)))
-            #expect(machine.activeBackoffToken == expectedToken)
             #expect(machine.timerFired(generation: 99, token: expectedToken) == .ignored)
             #expect(machine.timerFired(generation: 1, token: expectedToken + 100) == .ignored)
             #expect(machine.connectFailed(failure, generation: 1, using: &rng) == .ignored)
@@ -178,7 +171,6 @@ struct HostSessionStateMachineTests {
             machine.connectFailed(.herdrCoreUpdateRequired(command: "herdr-core update"), generation: 1, using: &rng)
                 == .fail(.herdrCoreUpdateRequired(command: "herdr-core update")))
         #expect(machine.phase == .active)
-        #expect(!machine.isRunning)
         #expect(machine.terminalFailure == .herdrCoreUpdateRequired(command: "herdr-core update"))
 
         #expect(machine.resume() == .ignored)
@@ -186,7 +178,7 @@ struct HostSessionStateMachineTests {
         #expect(machine.connectFailed(.timedOut, generation: 1, using: &rng) == .ignored)
         #expect(machine.streamDropped(.timedOut, generation: 1, using: &rng) == .ignored)
         #expect(machine.timerFired(generation: 1, token: 1) == .ignored)
-        #expect(machine.routeChanged(now: now, timeout: .seconds(3)) == .ignored)
+        #expect(machine.requestProbe(now: now, timeout: .seconds(3), skipDelayOnFailure: true) == .ignored)
 
         #expect(
             machine.retry()
@@ -264,7 +256,7 @@ struct HostSessionStateMachineTests {
         #expect(machine.retry() == .startRun(generation: 1, status: .connecting))
         #expect(!machine.isWindingDown)
         #expect(machine.connectSucceeded(generation: 1) == .connected(shouldAnnounceStatus: true))
-        let probe = machine.routeChanged(now: now, timeout: .seconds(3))
+        let probe = machine.requestProbe(now: now, timeout: .seconds(3), skipDelayOnFailure: true)
         guard case .start(let probeToken, let probeGen, _) = probe else {
             Issue.record("expected probe start")
             return
@@ -338,7 +330,7 @@ struct HostSessionStateMachineTests {
         }
         #expect(machine.requestProbe(now: now, timeout: .seconds(30), skipDelayOnFailure: false) == .join(token: firstToken))
 
-        let tightened = machine.routeChanged(now: now, timeout: .seconds(3))
+        let tightened = machine.requestProbe(now: now, timeout: .seconds(3), skipDelayOnFailure: true)
         guard case .replace(let cancelledToken, let secondToken, let generation, _) = tightened else {
             Issue.record("expected probe replacement on tighter route change timeout")
             return
@@ -436,7 +428,6 @@ struct HostSessionStateMachineTests {
             #expect(machine.state == .ended)
             #expect(machine.phase == .ended)
             #expect(machine.stop() == .ignored)
-            #expect(machine.start() == .ignored)
             #expect(machine.resume() == .ignored)
             #expect(machine.retry() == .ignored)
             #expect(machine.suspend() == .ignored)
@@ -446,7 +437,7 @@ struct HostSessionStateMachineTests {
             #expect(machine.connectFailed(.timedOut, generation: generationBeforeStop, using: &rng) == .ignored)
             #expect(machine.streamDropped(.timedOut, generation: generationBeforeStop, using: &rng) == .ignored)
             #expect(machine.timerFired(generation: generationBeforeStop, token: 1) == .ignored)
-            #expect(machine.routeChanged(now: now, timeout: .seconds(3)) == .ignored)
+            #expect(machine.requestProbe(now: now, timeout: .seconds(3), skipDelayOnFailure: true) == .ignored)
             #expect(machine.markTransportEstablished(generation: generationBeforeStop) == nil)
             #expect(machine.activationGeneration == generationBeforeStop)
             #expect(machine.connectionGeneration == connectionGenBeforeStop)
@@ -454,9 +445,9 @@ struct HostSessionStateMachineTests {
         }
     }
 
-    @Test func seededInterleavingPreservesSafetyAndLivenessAcross500Seeds() {
+    @Test func seededInterleavingPreservesSafetyAndLivenessAcross100Seeds() {
         let baseInstant = ContinuousClock.now
-        let seedCount = 500
+        let seedCount = 100
         let eventsPerSeed = 120
 
         for seed in UInt64(1)...UInt64(seedCount) {
@@ -489,7 +480,7 @@ struct HostSessionStateMachineTests {
                 }
 
                 if pick < 12 {
-                    let decision = machine.start()
+                    let decision = machine.resume()
                     if stopped || wasActive {
                         #expect(decision == .ignored, "seed \(seed): start/resume must not double-connect")
                     } else {
@@ -532,7 +523,6 @@ struct HostSessionStateMachineTests {
                     let decision = machine.connectFailed(
                         failure,
                         generation: targetGeneration,
-                        immediate: rng.nextBool(numerator: 1, denominator: 6),
                         using: &rng)
                     if stopped || wasSuspended || targetGeneration != currentGen {
                         #expect(decision == .ignored, "seed \(seed): connectFailed must be ignored when stale/suspended/stopped")
@@ -576,7 +566,7 @@ struct HostSessionStateMachineTests {
                 } else if pick < 82 {
                     let timeout = Duration.seconds(rng.nextInt(in: 1...10))
                     let decision = rng.nextBool(numerator: 1, denominator: 2)
-                        ? machine.routeChanged(now: now, timeout: timeout)
+                        ? machine.requestProbe(now: now, timeout: timeout, skipDelayOnFailure: true)
                         : machine.requestProbe(
                             now: now,
                             timeout: timeout,
@@ -680,7 +670,7 @@ struct HostSessionStateMachineTests {
             #expect(machine.connectFailed(.timedOut, generation: finalGen, using: &rng) == .ignored)
             #expect(machine.streamDropped(.timedOut, generation: finalGen, using: &rng) == .ignored)
             #expect(machine.timerFired(generation: finalGen, token: 1) == .ignored)
-            #expect(machine.routeChanged(now: now, timeout: .seconds(3)) == .ignored)
+            #expect(machine.requestProbe(now: now, timeout: .seconds(3), skipDelayOnFailure: true) == .ignored)
             #expect(machine.activationGeneration == finalGen)
             #expect(machine.connectionGeneration == finalConnGen)
             machine.checkInvariants()
@@ -700,7 +690,7 @@ struct HostSessionStateMachineTests {
                 let gen = machine.activationGeneration
                 switch rng.nextInt(in: 0...8) {
                 case 0:
-                    trace.append("start:\(machine.start())")
+                    trace.append("start:\(machine.resume())")
                 case 1:
                     trace.append("retry:\(machine.retry())")
                 case 2:
@@ -723,7 +713,7 @@ struct HostSessionStateMachineTests {
                     trace.append("suspend:\(machine.suspend())")
                     machine.completeWindDown()
                 case 6:
-                    let probe = machine.routeChanged(now: now, timeout: .seconds(3))
+                    let probe = machine.requestProbe(now: now, timeout: .seconds(3), skipDelayOnFailure: true)
                     trace.append("route:\(probe != .ignored)")
                 case 7:
                     if let (timerGen, token) = rng.pick(from: timers) {

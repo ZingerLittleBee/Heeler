@@ -28,12 +28,6 @@ package struct ChatSubagentPresentation: Sendable {
         package let kind: String
         package var count: Int
 
-        package init(id: Int, kind: String, count: Int) {
-            self.id = id
-            self.kind = kind
-            self.count = count
-        }
-
         package var label: String {
             let label = ChatSubagentPresentation.label(for: kind)
             return count == 1 ? label : "\(label) ×\(count)"

@@ -32,16 +32,6 @@ package final class HostFilePreview: Identifiable {
         package let portion: TextPortion
         /// Markdown that fits, laid out; nil for anything else.
         package let markdown: [ChatMarkdownBlock]?
-
-        package init(
-            text: String,
-            portion: TextPortion,
-            markdown: [ChatMarkdownBlock]?
-        ) {
-            self.text = text
-            self.portion = portion
-            self.markdown = markdown
-        }
     }
 
     package enum Phase: Equatable {
@@ -70,14 +60,6 @@ package final class HostFilePreview: Identifiable {
         package let id = UUID()
         package let url: URL
         package let export: Export
-
-        package init(
-            url: URL,
-            export: Export
-        ) {
-            self.url = url
-            self.export = export
-        }
     }
 
     package private(set) var path: String
@@ -461,9 +443,11 @@ package final class HostFilePreview: Identifiable {
         var data = Data()
         while UInt64(data.count) < count, data.isEmpty || isWanted(data) {
             try checkCurrentLoad(generation)
+            let remaining = count - UInt64(data.count)
             data.append(
                 try await HostFileCopy.piece(
-                    of: path, at: offset + UInt64(data.count), upTo: count - UInt64(data.count),
+                    of: path, at: offset + UInt64(data.count),
+                    upTo: data.isEmpty ? min(remaining, UInt64(HostFilePace.largestUnpacedPiece)) : remaining,
                     size: size, files: files, pace: pace))
             try checkCurrentLoad(generation)
             if UInt64(data.count) < count {
@@ -574,7 +558,8 @@ package final class HostFilePreview: Identifiable {
 @MainActor
 package final class HostFilePace {
     package static let smallestPiece = 32 << 10
-    package static let largestPiece = 256 << 10
+    package static let largestPiece = 4 << 20
+    package static let largestUnpacedPiece = 256 << 10
     /// The first piece, before the link has carried anything.
     package static let firstPiece = 64 << 10
     /// How long one piece's bytes may hold the link.
@@ -582,8 +567,13 @@ package final class HostFilePace {
     /// A piece asks the Host four things, and one of them carries the file:
     /// its status, its open, the read and its close.
     package static let requestsInPiece = 4
+    package static let fewestRequestsInPiece = 3
+    package static let smallestInFlight = 64 << 10
+    package static let queueTime: Duration = .milliseconds(15)
+    package static let rampRoundTrips = 1.25
 
     package private(set) var pieceBytes = HostFilePace.firstPiece
+    private var bytesInFlight = HostFilePace.smallestInFlight
     /// What a piece costs before its bytes: its requests there and back.
     private var overhead: Duration?
 
@@ -604,27 +594,41 @@ package final class HostFilePace {
 
     /// A piece of `bytes` arrived `elapsed` after it was asked for.
     package func piece(of bytes: Int, took elapsed: Duration) {
-        // No piece costs more before its bytes than a whole one took.
-        if let overhead, elapsed < overhead { self.overhead = elapsed }
+        if let overhead {
+            self.overhead = min(overhead, elapsed * Self.requestsInPiece / Self.fewestRequestsInPiece)
+        }
         // The end of a file, or a short one, says little of the link.
         guard bytes >= Self.smallestPiece else { return }
         // With no round trip measured, all of a piece's time is its bytes'.
         let overhead = self.overhead ?? .zero
-        let carrying = elapsed - overhead
-        // No piece is asked to be more than twice one that arrived, so a
+        let roundTrip = overhead / Self.requestsInPiece
+        var carrying = elapsed - overhead
+        if bytes > Self.largestUnpacedPiece, bytesInFlight > Self.smallestInFlight {
+            carrying -= roundTrip * Self.rampRoundTrips
+        }
+        let shortest = max(.milliseconds(100), roundTrip)
+        let filling = Double(bytes) * ((roundTrip + Self.queueTime) / max(carrying, shortest))
+        let inFlight = max(Self.smallestInFlight, Int(filling))
+        // No piece is asked to be more than four times one that arrived, so a
         // wrong measure cannot ask for one that outlasts its request.
-        let reachable = min(Self.largestPiece, max(pieceBytes, bytes * 2))
+        let reachable = min(Self.largestPiece, max(pieceBytes, bytes * 4))
         // Under this the time is the estimate's own error: the link is fast.
-        guard carrying > max(.milliseconds(100), overhead / 4) else {
+        guard carrying > shortest else {
             pieceBytes = reachable
+            bytesInFlight = max(bytesInFlight, inFlight)
             return
         }
+        bytesInFlight = inFlight
         let carried = Double(bytes) * (Self.linkTime / carrying)
         let fitting = max(Self.smallestPiece, Int(min(Double(reachable), carried)))
         // One piece measures roughly, and a piece sized by one measure
         // swings past the link's speed and back. So the pace moves halfway,
         // unless the link carries under half of it: that is believed at once.
         pieceBytes = carried < Double(pieceBytes) / 2 ? fitting : (pieceBytes + fitting + 1) / 2
+    }
+
+    package func bytesInFlight(forPieceOf bytes: Int) -> Int? {
+        bytes > Self.largestUnpacedPiece ? bytesInFlight : nil
     }
 
     /// A piece outlasted its request: the next try asks for the least.
@@ -638,6 +642,7 @@ package final class HostFilePace {
     /// and on a slower network the pieces are only smaller than they could be.
     package func reset() {
         pieceBytes = Self.firstPiece
+        bytesInFlight = Self.smallestInFlight
     }
 }
 
@@ -664,10 +669,12 @@ package enum HostFileCopy {
         files: ChatHostFiles, pace: HostFilePace
     ) async throws -> Data {
         let wanted = Int(min(UInt64(await pace.pieceBytes), limit))
+        let bytesInFlight = await pace.bytesInFlight(forPieceOf: wanted)
         let asked = ContinuousClock.now
         let slice: RemoteFileSlice
         do {
-            slice = try await files.read(RemoteFileRange(path: path, offset: offset, maxBytes: wanted))
+            slice = try await files.read(
+                RemoteFileRange(path: path, offset: offset, maxBytes: wanted, bytesInFlight: bytesInFlight))
         } catch {
             switch error {
             case TransportError.hostFileTimedOut, TransportError.timedOut: await pace.pieceTimedOut()

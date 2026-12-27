@@ -6,11 +6,6 @@ package struct GitHubCheckout: Sendable, Equatable {
     package struct Remote: Sendable, Equatable {
         package let name: String
         package let url: String
-
-        package init(name: String, url: String) {
-            self.name = name
-            self.url = url
-        }
     }
 
     /// One of the repository's Worktrees, its main checkout among them.
@@ -18,11 +13,6 @@ package struct GitHubCheckout: Sendable, Equatable {
         package let path: String
         /// Nil on a detached HEAD.
         package let branch: String?
-
-        package init(path: String, branch: String?) {
-            self.path = path
-            self.branch = branch
-        }
     }
 
     package let topLevel: String
@@ -44,13 +34,6 @@ package struct GitHubCheckout: Sendable, Equatable {
 
     package func isCheckout(of repository: String, host: String) -> Bool {
         remote(for: repository, host: host) != nil
-    }
-
-    package init(topLevel: String, branch: String?, remotes: [Remote], worktrees: [Worktree] = []) {
-        self.topLevel = topLevel
-        self.branch = branch
-        self.remotes = remotes
-        self.worktrees = worktrees
     }
 }
 

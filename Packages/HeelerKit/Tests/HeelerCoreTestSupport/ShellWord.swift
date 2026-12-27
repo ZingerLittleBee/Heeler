@@ -14,12 +14,6 @@ package struct ShellWord {
     package let isQuotedOnly: Bool
     package let end: String.Index
 
-    package init(value: String, isQuotedOnly: Bool, end: String.Index) {
-        self.value = value
-        self.isQuotedOnly = isQuotedOnly
-        self.end = end
-    }
-
     package static func parse(_ text: Substring) -> ShellWord? {
         var value = ""
         var quotedOnly = true

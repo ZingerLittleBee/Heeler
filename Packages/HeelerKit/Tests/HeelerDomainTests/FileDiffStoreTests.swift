@@ -2,13 +2,9 @@ import Foundation
 import Testing
 
 import HeelerCore
-import HeelerChatCore
-import HeelerTransport
 import HeelerDomain
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
-import HeelerTransportTestSupport
-import HeelerDomainTestSupport
 
 @MainActor
 @Suite("File diff store", .timeLimit(.minutes(1)))

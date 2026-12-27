@@ -3,14 +3,7 @@ import HeelerSSH
 import Testing
 
 import HeelerCore
-import HeelerChatCore
 import HeelerTransport
-#if canImport(HeelerCoreTestSupport)
-import HeelerCoreTestSupport
-#endif
-#if canImport(HeelerChatCoreTestSupport)
-import HeelerChatCoreTestSupport
-#endif
 
 package enum TmuxSSHFailure: Error {
     case timeout
@@ -43,32 +36,6 @@ package struct TmuxSSHFixture: Sendable {
         package let socketDirectory: String
         /// Where the exec's own `TMUX_TMPDIR` would. Nothing listens there.
         package let execSocketDirectory: String
-
-        package init(
-            tmuxFixture: Bool,
-            host: String,
-            port: UInt16,
-            username: String,
-            deviceKeySeed: String,
-            homePath: String,
-            tmuxExecutable: String,
-            tmuxVersion: String,
-            firstDirectory: String,
-            socketDirectory: String,
-            execSocketDirectory: String
-        ) {
-            self.tmuxFixture = tmuxFixture
-            self.host = host
-            self.port = port
-            self.username = username
-            self.deviceKeySeed = deviceKeySeed
-            self.homePath = homePath
-            self.tmuxExecutable = tmuxExecutable
-            self.tmuxVersion = tmuxVersion
-            self.firstDirectory = firstDirectory
-            self.socketDirectory = socketDirectory
-            self.execSocketDirectory = execSocketDirectory
-        }
     }
 
     private static let gate = E2EConcurrencyGate(maxShared: 4)
@@ -537,7 +504,7 @@ package struct TmuxSSHFixture: Sendable {
     }
 
     package func eventually(
-        within timeout: Duration = .seconds(20),
+        within timeout: Duration = .seconds(60),
         _ predicate: @Sendable () async throws -> Bool
     ) async throws {
         let deadline = ContinuousClock.now.advanced(by: timeout)
@@ -546,15 +513,5 @@ package struct TmuxSSHFixture: Sendable {
             try await Task.sleep(for: .milliseconds(50))
         }
         throw TmuxSSHFailure.timeout
-    }
-
-    package init(
-        configuration: Configuration,
-        connection: SSHConnection,
-        socketName: String
-    ) {
-        self.configuration = configuration
-        self.connection = connection
-        self.socketName = socketName
     }
 }

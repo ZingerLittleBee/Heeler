@@ -1543,7 +1543,6 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     }
 
     package func worktreeRemovalRisk(_ request: WorktreeRemovalRequest) async throws -> WorktreeRemovalRisk? {
-        guard supportsProjectOperations else { throw Self.unavailable }
         let (_, projects) = try await projectConnection()
         let git = HerdrCoreWorktreeGit(services: projects, gate: gitGate, checkoutRoot: ".heeler")
         return try await git.removalRisk(ofCheckout: request.identity.checkoutPath)
@@ -1681,7 +1680,6 @@ package final class RexConsoleProjection: ConsoleHostProjection {
                 for path in batch { askedCheckouts.remove(path) }
             }
         }
-        guard !hasEnded, generation == checkoutRefresh else { return }
         checkoutTask = nil
         if noted {
             rebuildRows()
@@ -2155,7 +2153,6 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     }
 
     package func grokBuildProcessVariable(_ name: String, processID: Int) async -> HostProcessReader.Variable {
-        guard supportsProjectOperations, processID > 0 else { return .unavailable }
         let key = String(processID)
         let request = HostProcessReader.Request(pids: [key], valuesOf: [name])
         guard let facts = try? await Self.reads(session).readProcesses(request) else { return .unavailable }
@@ -2307,7 +2304,8 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         let path = RemoteFilePath.windowsForSFTP(range.path)
         guard path != range.path else { return range }
         return RemoteFileRange(
-            path: path, offset: range.offset, maxBytes: range.maxBytes, skipFileSize: range.skipFileSize)
+            path: path, offset: range.offset, maxBytes: range.maxBytes,
+            bytesInFlight: range.bytesInFlight, skipFileSize: range.skipFileSize)
     }
 
     /// New Terminal starts in the account's home directory and browses with

@@ -145,7 +145,6 @@ private struct CodexDialogReader {
             kind = .codexPatch
         case let text where text.hasPrefix("Do you want to approve network access to"):
             kind = .codexNetwork
-            subject.host = text.split(separator: "\"").dropFirst().first.map(String.init)
         default:
             return fail(String(localized: "Heeler does not know the approval \u{201C}\(title.text)\u{201D}."))
         }
@@ -170,8 +169,6 @@ private struct CodexDialogReader {
                 subject.command = String(entry.dropFirst(2))
             } else if let value = value(of: "Reason", in: entry) {
                 subject.reason = value
-            } else if let value = value(of: "Environment", in: entry) {
-                subject.environment = value
             } else if let value = value(of: "Destination", in: entry) {
                 subject.destinations.append(value)
             }

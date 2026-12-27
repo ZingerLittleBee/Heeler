@@ -1,6 +1,5 @@
 name: Heeler
 options:
-  bundleIdPrefix: dev.bybee
   deploymentTarget:
     iOS: "18.0"
   createIntermediateGroups: true
@@ -180,9 +179,7 @@ targets:
         basedOnDependencyAnalysis: false
 
   # Decrypts Agent Notifications before display (ADR 0008, #71). A thin
-  # shell: the logic lives in HeelerNotificationCore, tested from the app
-  # suite. The extension cannot link the app, so the shared sources (and the
-  # few app files they lean on) are compiled in directly.
+  # shell: the logic lives in HeelerExtensionCore.
   HeelerNotificationService:
     type: app-extension
     platform: iOS
@@ -216,8 +213,7 @@ targets:
 
   # Lock-screen / Dynamic Island Live Activity (docs/agents/live-activity-contract.md).
   # Thin WidgetKit shell: attributes, envelope open, and Notification Key
-  # selection live in HeelerActivityCore / HeelerNotificationCore, compiled
-  # in the same way as the notification service extension (the appex cannot
+  # selection live in HeelerExtensionCore (the appex cannot
   # link the app). @main is the WidgetBundle; there is no principal class.
   HeelerWidgets:
     type: app-extension

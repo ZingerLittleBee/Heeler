@@ -118,13 +118,6 @@ package struct DevinSessionPage: Decodable, Sendable {
         package var title: String?
         package var directory: String?
         package var updated: Int
-
-        package init(id: String, title: String? = nil, directory: String? = nil, updated: Int) {
-            self.id = id
-            self.title = title
-            self.directory = directory
-            self.updated = updated
-        }
     }
 
     package struct EarlierWork: Codable, Equatable, Sendable {
@@ -213,45 +206,29 @@ package struct DevinSessionPage: Decodable, Sendable {
         package struct Option: Codable, Equatable, Sendable {
             package var label: String
             package var description: String?
-
-            package init(label: String, description: String? = nil) {
-                self.label = label
-                self.description = description
-            }
         }
         package var header: String?
         package var question: String
         package var options: [Option]
-
-        package init(header: String? = nil, question: String, options: [Option]) {
-            self.header = header
-            self.question = question
-            self.options = options
-        }
     }
 
     package struct Arguments: Codable, Equatable, Sendable {
-        package var file_path, path, content, old_string, new_string, command, description, prompt, plan, subagent_type: String?
+        package var file_path, path, content, old_string, new_string, command, plan: String?
         package var questions: [Question]?
-        package var shell_id, agent_id, task, title: String?
+        package var shell_id, title: String?
         package var is_background: Bool?
         package var timeout: Int?
 
-        package init(file_path: String? = nil, path: String? = nil, content: String? = nil, old_string: String? = nil, new_string: String? = nil, command: String? = nil, description: String? = nil, prompt: String? = nil, plan: String? = nil, subagent_type: String? = nil, questions: [Question]? = nil, shell_id: String? = nil, agent_id: String? = nil, task: String? = nil, title: String? = nil, is_background: Bool? = nil, timeout: Int? = nil) {
+        package init(file_path: String? = nil, path: String? = nil, content: String? = nil, old_string: String? = nil, new_string: String? = nil, command: String? = nil, plan: String? = nil, questions: [Question]? = nil, shell_id: String? = nil, title: String? = nil, is_background: Bool? = nil, timeout: Int? = nil) {
             self.file_path = file_path
             self.path = path
             self.content = content
             self.old_string = old_string
             self.new_string = new_string
             self.command = command
-            self.description = description
-            self.prompt = prompt
             self.plan = plan
-            self.subagent_type = subagent_type
             self.questions = questions
             self.shell_id = shell_id
-            self.agent_id = agent_id
-            self.task = task
             self.title = title
             self.is_background = is_background
             self.timeout = timeout

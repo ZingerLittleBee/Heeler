@@ -62,11 +62,8 @@ struct ShellTerminalView: View {
     /// the keyboard to go down; nil counts every Agent as opening on its
     /// terminal. See `leave(_:)`.
     var chatDepartures: AgentChatDepartures<AgentDeparture>? = nil
-    /// Where this screen hears and measures the keyboard. Nil gives it one of
-    /// its own on UIKit's center; a test passes one it drives.
-    var keyboardInsetOverride: TerminalKeyboardInset? = nil
     var localScreen: (@MainActor (String) -> ANSIScreen?)? = nil
-    var readScreenBatch: (@MainActor @Sendable ([String]) async -> [String: ANSIScreen]?)? = nil
+    var readScreenBatch: TerminalScreenBatch? = nil
     var hostLatency: (@MainActor () -> Duration?)? = nil
     /// The Host's assigned SSH Certificate Profile ID, if any, for certificate renewal in ended dialogs.
     var certificateProfileID: String? = nil
@@ -87,8 +84,7 @@ struct ShellTerminalView: View {
 
     @State private var keyboardControl = TerminalKeyboardControl()
     @State private var keyboardMode: TerminalKeyboardMode = .text
-    @State private var ownKeyboardInset = TerminalKeyboardInset()
-    private var keyboardInset: TerminalKeyboardInset { keyboardInsetOverride ?? ownKeyboardInset }
+    @State private var keyboardInset = TerminalKeyboardInset()
     @State private var isConfirmingClose = false
     @State private var isConfirmingHeaderClose = false
     @State private var passwordPrompts = ShellTerminalPasswordPrompts()
@@ -1013,7 +1009,6 @@ struct ShellTerminalView: View {
                         controller: certRenewal,
                         hostName: hostName,
                         palette: themePalette,
-                        dimsBackground: presentation.dimsBackground,
                         sourceID: "shellTerminal.\(agentID.hostID.uuidString)",
                         accessibilityID: "shellTerminal.renewCertificate",
                         onRenewed: { _, _ in pendingCertRetry = true }
@@ -1029,8 +1024,7 @@ struct ShellTerminalView: View {
                         systemImage: "cable.connector.slash",
                         title: presentation.title,
                         message: presentation.message,
-                        palette: themePalette,
-                        dimsBackground: presentation.dimsBackground
+                        palette: themePalette
                     ) {
                         Button("Reattach") { store.retryTerminal() }
                             .buttonStyle(.terminalStatusPrimary)
@@ -1046,8 +1040,7 @@ struct ShellTerminalView: View {
                     systemImage: "stop.circle",
                     title: presentation.title,
                     message: finishedMessage ?? presentation.message,
-                    palette: themePalette,
-                    dimsBackground: presentation.dimsBackground)
+                    palette: themePalette)
             }
         }
     }
@@ -1087,9 +1080,6 @@ struct ShellTerminalView: View {
     }
 }
 
-/// The input row above the keyboard: paste, the Text/Keys mode control, and
-/// new line. App content rather than a keyboard accessory, so a mode switch
-/// never tears it down and UIKit's candidate-row teardown never moves it.
 /// The shell terminal's navigation, folded into the input row's More button
 /// now that the surface has no title bar. The terminal's title heads the menu
 /// so the path is still readable.
@@ -1175,10 +1165,6 @@ struct ShellTerminalInputRow: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.colorScheme) private var colorScheme
 
-    private var sizeClass: InputShortcutStripPresentation.SizeClass {
-        horizontalSizeClass == .regular ? .regular : .compact
-    }
-
     /// Both sides as wide as the wider one, so the mode control stays
     /// centered.
     private static let sideWidth = InputChromeLayout.shellAccessoryButtonWidth * 2
@@ -1198,7 +1184,9 @@ struct ShellTerminalInputRow: View {
                 Text("Keys").tag(TerminalKeyboardMode.controls)
             }
             .pickerStyle(.segmented)
-            .frame(maxWidth: InputChromeLayout.modePickerMaxWidth(for: sizeClass))
+            .frame(
+                maxWidth: horizontalSizeClass == .regular
+                    ? InputChromeLayout.regularModePickerMaxWidth : InputChromeLayout.compactModePickerMaxWidth)
 
             Spacer(minLength: 4)
 
@@ -1303,7 +1291,7 @@ struct ShellTerminalKeysDock: View {
                 switch selectedTab {
                 case .controls:
                     TerminalFullKeyboard(
-                        isEnabled: true, keyboardControl: control,
+                        keyboardControl: control,
                         send: control.sendTerminalKey)
                 case .appearance:
                     TerminalAppearancePane(

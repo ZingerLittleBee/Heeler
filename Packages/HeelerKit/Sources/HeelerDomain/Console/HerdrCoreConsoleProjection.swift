@@ -2157,6 +2157,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
                 path: RemoteFilePath.windowsForSFTP(range.path),
                 offset: range.offset,
                 maxBytes: range.maxBytes,
+                bytesInFlight: range.bytesInFlight,
                 skipFileSize: range.skipFileSize)
             return try await session.withTransport { $0.hostServices }.readFileSlice(normalized)
         }
@@ -2471,6 +2472,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
                     path: RemoteFilePath.windowsForSFTP(range.path),
                     offset: range.offset,
                     maxBytes: range.maxBytes,
+                    bytesInFlight: range.bytesInFlight,
                     skipFileSize: range.skipFileSize)
                 return try await session.withTransport { $0.hostServices }.readHostFileRange(normalized)
             },

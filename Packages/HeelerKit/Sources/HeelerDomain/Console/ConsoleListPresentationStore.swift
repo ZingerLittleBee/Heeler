@@ -4,9 +4,6 @@ import HeelerExtensionCore
 import HeelerCore
 import HeelerChatCore
 
-/// The Console Agent-list presentations. Flat remains the default so
-/// introducing grouped-list support does not change the existing surface
-/// until the UI explicitly selects it.
 package enum ConsoleListPresentationMode: String, CaseIterable, Identifiable, Sendable {
     case flat
     case grouped
@@ -142,22 +139,6 @@ package struct ConsoleWorkspaceCard: Identifiable, Equatable, Sendable {
         package let isLast: Bool
         /// Right under a card's or checkout's header.
         package let followsHeader: Bool
-
-        package init(
-            id: ID,
-            row: Row,
-            rule: Rule,
-            isFirst: Bool,
-            isLast: Bool,
-            followsHeader: Bool
-        ) {
-            self.id = id
-            self.row = row
-            self.rule = rule
-            self.isFirst = isFirst
-            self.isLast = isLast
-            self.followsHeader = followsHeader
-        }
     }
 
     package let primary: ConsoleWorkspaceSection
@@ -307,14 +288,6 @@ package struct ConsoleWorkspaceCard: Identifiable, Equatable, Sendable {
         }
         return hidden
     }
-
-    package init(
-        primary: ConsoleWorkspaceSection,
-        nested: [ConsoleWorkspaceSection]
-    ) {
-        self.primary = primary
-        self.nested = nested
-    }
 }
 
 /// How a repository's card titles a checkout: the main checkout by its
@@ -403,9 +376,6 @@ package struct ConsoleHostSection: Identifiable, Equatable {
 
     package var hostIDs: [Host.ID] { servers.map(\.hostID) }
     package var id: Host.ID { hostID }
-    /// The Servers' conditions, in their order. Under a header that names
-    /// only the Host, a row of a Host with several Servers says which.
-    package var issues: [ConsoleHostStatusPresentation] { servers.compactMap(\.issue) }
 
     package init(
         hostID: Host.ID,
@@ -593,18 +563,6 @@ package final class ConsoleListPresentationStore {
         package let searched: [ConsoleAgent]
         package let filtered: [ConsoleAgent]
         package let filteredIDs: [ConsoleAgent.ID]
-
-        package init(
-            hostFiltered: [ConsoleAgent],
-            searched: [ConsoleAgent],
-            filtered: [ConsoleAgent],
-            filteredIDs: [ConsoleAgent.ID]
-        ) {
-            self.hostFiltered = hostFiltered
-            self.searched = searched
-            self.filtered = filtered
-            self.filteredIDs = filteredIDs
-        }
     }
 
     private struct FilteredAgentSliceKey: Equatable {
@@ -713,13 +671,8 @@ package final class ConsoleListPresentationStore {
         if position.isAtTopEdge, !isScrollActive {
             hasUserScrolledSinceTop = false
         }
-        let next: Bool
-        if isScrolledFromTop, !isScrollActive, !position.isAtTopEdge {
-            next = true
-        } else {
-            next = resolvedScrolledFromTop(for: position)
-        }
-        setScrolledFromTop(next)
+        if isScrolledFromTop, !isScrollActive, !position.isAtTopEdge { return }
+        setScrolledFromTop(resolvedScrolledFromTop(for: position))
     }
 
     package func updateScrollOffsetFromTop(_ offset: CGFloat, maxOffset: CGFloat = .infinity) {
@@ -1009,10 +962,6 @@ package final class ConsoleListPresentationStore {
         return qualifiers
     }
 
-    private static func repositoryWorkspaceID(_ repoKey: String) -> String {
-        PinnedWorkspacesStore.repositoryKey(repoKey)
-    }
-
     private static func layoutRendersStatus(_ layout: AgentRowLayout) -> Bool {
         let allRows = layout.rows + layout.rowsByAgent.values.flatMap { $0 } + (layout.trailing ?? [])
         return allRows.contains { row in
@@ -1110,7 +1059,7 @@ package final class ConsoleListPresentationStore {
                     guard let info = checkoutByWorkspace[workspaceID], info.isLinkedWorktree,
                         mainCheckoutByRepo[info.repoKey] == nil
                     else { continue }
-                    let standIn = Self.repositoryWorkspaceID(info.repoKey)
+                    let standIn = PinnedWorkspacesStore.repositoryKey(info.repoKey)
                     mainCheckoutByRepo[info.repoKey] = standIn
                     repositoryNames[standIn] = info.repoName
                     checkoutByWorkspace[standIn] = RepositoryCheckout(
@@ -1309,11 +1258,6 @@ package final class ConsoleListPresentationStore {
         persistHostFilter()
     }
 
-    /// Selects `host` with every Server it has on, or drops it.
-    package func toggleHostFilter(_ host: HostMachine) {
-        setHostFilter(host.toggled(in: hostFilter))
-    }
-
     package func clearHostFilter() {
         guard !hostFilter.isEmpty else { return }
         clearFrozenRanks()
@@ -1404,19 +1348,6 @@ package final class ConsoleListPresentationStore {
     /// if any of them was.
     package func isCollapsed(_ hostIDs: [Host.ID]) -> Bool {
         hostIDs.contains(where: collapsedHostIDs.contains)
-    }
-
-    /// Folds one record's section, as a build that listed a section for
-    /// each Server saved it.
-    package func setCollapsed(_ collapsed: Bool, for hostID: Host.ID) {
-        let changed: Bool
-        if collapsed {
-            changed = collapsedHostIDs.insert(hostID).inserted
-        } else {
-            changed = collapsedHostIDs.remove(hostID) != nil
-        }
-        guard changed else { return }
-        persistCollapsedHostIDs()
     }
 
     /// Unfolds the Host of `hostIDs` by dropping every one of them, or folds
@@ -1584,10 +1515,8 @@ package final class ConsoleListPresentationStore {
         hosts: [Host],
         agents: [ConsoleAgent],
         hostStatuses: [Host.ID: EventsSessionStatus] = [:],
-        hostStandingFailures: [Host.ID: TransportError] = [:],
         hostsAwaitingSnapshot: Set<Host.ID> = [],
-        hostSyncErrors: [Host.ID: String] = [:],
-        statusPresentations: [Host.ID: ConsoleHostStatusPresentation]? = nil,
+        statusPresentations: [Host.ID: ConsoleHostStatusPresentation] = [:],
         filteredHostIDs: Set<Host.ID> = [],
         searchQuery: String = ""
     ) -> [ConsoleHostSection] {
@@ -1603,20 +1532,9 @@ package final class ConsoleListPresentationStore {
             guard let first = group.servers.first else { return nil }
             let servers = group.servers.map { host in
                 let isAwaitingSnapshot = hostsAwaitingSnapshot.contains(host.id)
-                let issue: ConsoleHostStatusPresentation? =
-                    if let statusPresentations {
-                        statusPresentations[host.id]
-                    } else {
-                        ConsoleHostStatusPresentation(
-                            host: host,
-                            status: hostStatuses[host.id],
-                            standingFailure: hostStandingFailures[host.id],
-                            isAwaitingSnapshot: isAwaitingSnapshot,
-                            syncError: hostSyncErrors[host.id])
-                    }
                 return ConsoleHostServerState(
                     hostID: host.id, connectionStatus: hostStatuses[host.id],
-                    isAwaitingSnapshot: isAwaitingSnapshot, issue: issue)
+                    isAwaitingSnapshot: isAwaitingSnapshot, issue: statusPresentations[host.id])
             }
             let hostAgents: [ConsoleAgent]
             if group.servers.count == 1 {

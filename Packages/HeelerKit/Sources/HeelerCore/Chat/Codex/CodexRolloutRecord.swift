@@ -50,25 +50,12 @@ package struct CodexItemType: CodexOpenValue {
     }
 }
 
-/// An assistant message's phase. Rendered the same whatever the value;
-/// upstream main adds `partial_answer`.
-package struct CodexMessagePhase: CodexOpenValue {
-    package let rawValue: String
-    package init(rawValue: String) { self.rawValue = rawValue }
-
-    package static let commentary: Self = "commentary"
-    package static let finalAnswer: Self = "final_answer"
-    package static let partialAnswer: Self = "partial_answer"
-}
-
 /// A tool item's status. Most items spell it in snake_case; MCP calls use
 /// camelCase (`inProgress`).
 package struct CodexItemStatus: CodexOpenValue {
     package let rawValue: String
     package init(rawValue: String) { self.rawValue = rawValue }
 
-    package static let inProgress: Self = "in_progress"
-    package static let inProgressCamel: Self = "inProgress"
     package static let completed: Self = "completed"
     package static let failed: Self = "failed"
     package static let declined: Self = "declined"
@@ -199,14 +186,10 @@ package struct CodexCount: Decodable {
 
 /// A rollout line: `{timestamp, ordinal?, type, payload}`.
 package struct CodexEnvelope<Payload: Decodable>: Decodable {
-    package var ordinal: UInt64?
-    package var type: String?
     package var payload: Payload?
 
     package init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodexKey.self)
-        ordinal = container.lenient("ordinal")
-        type = container.lenient("type")
         payload = container.lenient("payload")
     }
 }
@@ -243,7 +226,6 @@ package struct CodexHistoryBase: Equatable, Sendable, Decodable {
 package struct CodexSessionMeta: Equatable, Sendable, Decodable {
     package var id: String?
     package var cwd: String?
-    package var cliVersion: String?
     /// Nil when the key is absent: rollouts from before paginated history.
     package var historyMode: CodexHistoryMode?
     /// True when `history_mode` is present but not a string.
@@ -254,26 +236,10 @@ package struct CodexSessionMeta: Equatable, Sendable, Decodable {
     package var hasMalformedHistoryBase: Bool
     package var subagentHistoryStartOrdinal: UInt64?
 
-    package init(
-        id: String? = nil, cwd: String? = nil, cliVersion: String? = nil,
-        historyMode: CodexHistoryMode? = nil, historyBase: CodexHistoryBase? = nil,
-        subagentHistoryStartOrdinal: UInt64? = nil
-    ) {
-        self.id = id
-        self.cwd = cwd
-        self.cliVersion = cliVersion
-        self.historyMode = historyMode
-        hasMalformedHistoryMode = false
-        self.historyBase = historyBase
-        hasMalformedHistoryBase = false
-        self.subagentHistoryStartOrdinal = subagentHistoryStartOrdinal
-    }
-
     package init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodexKey.self)
         id = container.lenient("id")
         cwd = container.lenient("cwd")
-        cliVersion = container.lenient("cli_version")
         historyMode = container.lenient("history_mode")
         hasMalformedHistoryMode = container.contains("history_mode") && historyMode == nil
         historyBase = container.lenient("history_base")
@@ -362,7 +328,6 @@ package struct CodexRawAsyncQuestion: Decodable {
 
 package struct CodexRawParsedCommand: Decodable {
     package var type: String?
-    package var cmd: String?
     package var name: String?
     package var path: String?
     package var query: String?
@@ -370,7 +335,6 @@ package struct CodexRawParsedCommand: Decodable {
     package init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodexKey.self)
         type = container.lenient("type")
-        cmd = container.lenient("cmd")
         name = container.lenient("name")
         path = container.lenient("path")
         query = container.lenient("query")
@@ -462,12 +426,10 @@ package struct CodexRawDuration: Decodable {
 
 /// A `TurnItem`, flattened: every item type's fields, all optional.
 package struct CodexRawItem: Decodable {
-    package var type: CodexItemType?
     package var id: String?
     package var kind: String?
     // UserMessage, AgentMessage.
     package var content: [CodexRawPart]?
-    package var phase: CodexMessagePhase?
     package var delivery: String?
     package var questions: [CodexRawAsyncQuestion]?
     // Reasoning, Plan, HookPrompt.
@@ -516,11 +478,9 @@ package struct CodexRawItem: Decodable {
 
     package init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodexKey.self)
-        type = container.lenient("type")
         id = container.lenient("id")
         kind = container.lenient("kind")
         content = container.lenient("content", as: CodexLossyArray<CodexRawPart>.self)?.elements
-        phase = container.lenient("phase")
         delivery = container.lenient("delivery")
         questions = container.lenient("questions", as: CodexLossyArray<CodexRawAsyncQuestion>.self)?.elements
         summaryText = container.lenient("summary_text", as: CodexLossyArray<String>.self)?.elements
@@ -581,7 +541,6 @@ package struct CodexRawReviewOutput: Decodable {
 
 /// An `event_msg` payload, flattened over the event types the adapter reads.
 package struct CodexRawEvent: Decodable {
-    package var type: String?
     package var turnID: String?
     /// A turn event's root turn: another turn's id when the turn runs work
     /// forwarded into it, such as a review's reviewer turn.
@@ -600,7 +559,6 @@ package struct CodexRawEvent: Decodable {
     package var imageCount: Int
     package var localImages: [String]
     package var audioCount: Int
-    package var phase: CodexMessagePhase?
     package var delivery: String?
     package var questions: [CodexRawAsyncQuestion]?
     package var text: String?
@@ -628,7 +586,6 @@ package struct CodexRawEvent: Decodable {
 
     package init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodexKey.self)
-        type = container.lenient("type")
         turnID = container.lenient("turn_id")
         rootTurnID = container.lenient("root_turn_id")
         reason = container.lenient("reason")
@@ -647,7 +604,6 @@ package struct CodexRawEvent: Decodable {
         audioCount =
             (container.lenient("audio", as: CodexCount.self)?.count ?? 0)
             + (container.lenient("local_audio", as: CodexCount.self)?.count ?? 0)
-        phase = container.lenient("phase")
         delivery = container.lenient("delivery")
         questions = container.lenient("questions", as: CodexLossyArray<CodexRawAsyncQuestion>.self)?.elements
         text = container.lenient("text")
@@ -714,9 +670,7 @@ package struct CodexRawInvocation: Decodable {
 package struct CodexRawResponse: Decodable {
     package var type: String?
     package var id: String?
-    package var role: String?
     package var name: String?
-    package var namespace: String?
     package var arguments: String?
     package var input: String?
     package var callID: String?
@@ -729,9 +683,7 @@ package struct CodexRawResponse: Decodable {
         let container = try decoder.container(keyedBy: CodexKey.self)
         type = container.lenient("type")
         id = container.lenient("id")
-        role = container.lenient("role")
         name = container.lenient("name")
-        namespace = container.lenient("namespace")
         arguments = container.lenient("arguments")
         input = container.lenient("input")
         callID = container.lenient("call_id")
@@ -763,14 +715,12 @@ package struct CodexRawPassthrough: Decodable {
 
 /// `retained_context` payloads; only `verified_answer` is read.
 package struct CodexRawRetained: Decodable {
-    package var type: String?
     package var turnID: String?
     package var callID: String?
     package var questions: [CodexRawVerifiedQuestion]?
 
     package init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodexKey.self)
-        type = container.lenient("type")
         turnID = container.lenient("turn_id")
         callID = container.lenient("call_id")
         questions = container.lenient("questions", as: CodexLossyArray<CodexRawVerifiedQuestion>.self)?.elements
@@ -897,13 +847,11 @@ package struct CodexAsyncQuestion: Equatable, Sendable {
 /// Assistant output: text, or a set of asynchronous questions.
 package struct CodexAgentContent: Equatable, Sendable {
     package var text: String
-    package var phase: CodexMessagePhase?
     /// Questions asked with `delivery: async`; empty for ordinary text.
     package var questions: [CodexAsyncQuestion]
 
-    package init(text: String, phase: CodexMessagePhase? = nil, questions: [CodexAsyncQuestion] = []) {
+    package init(text: String, questions: [CodexAsyncQuestion] = []) {
         self.text = text
-        self.phase = phase
         self.questions = questions
     }
 }
@@ -934,7 +882,6 @@ package struct CodexToolSnapshot: Equatable, Sendable {
     package var title: String
     package var subtitle: String?
     package var status: ChatToolActivity.Status?
-    package var note: String?
     package var diff: ChatDiffStats?
     package var exitCode: Int?
     package var callID: String?
@@ -943,7 +890,7 @@ package struct CodexToolSnapshot: Equatable, Sendable {
 
     package init(
         kind: ChatToolActivity.Kind, name: String, title: String, subtitle: String? = nil,
-        status: ChatToolActivity.Status?, note: String? = nil, diff: ChatDiffStats? = nil,
+        status: ChatToolActivity.Status?, diff: ChatDiffStats? = nil,
         exitCode: Int? = nil, callID: String? = nil, preview: ChatToolPreview? = nil,
         output: ChatOutputReference? = nil, subagentActivity: ChatSubagentActivity? = nil, imagePath: String? = nil
     ) {
@@ -954,7 +901,6 @@ package struct CodexToolSnapshot: Equatable, Sendable {
         self.title = title
         self.subtitle = subtitle
         self.status = status
-        self.note = note
         self.diff = diff
         self.exitCode = exitCode
         self.callID = callID
@@ -1028,8 +974,6 @@ package struct CodexCallOutput: Equatable, Sendable {
     /// A question call's answers by question id, newline-joined; nil when
     /// the output is not an answer object.
     package var answers: [String: String]?
-    /// Codex closed the question without answers.
-    package var isCancelled: Bool
     /// The user stopped the call: a code-mode `exec` output that starts
     /// "aborted by user".
     package var isAbortedByUser: Bool
@@ -1038,12 +982,11 @@ package struct CodexCallOutput: Equatable, Sendable {
     package var output: ChatOutputReference
 
     package init(
-        callID: String, answers: [String: String]? = nil, isCancelled: Bool = false, isAbortedByUser: Bool = false,
+        callID: String, answers: [String: String]? = nil, isAbortedByUser: Bool = false,
         exitCode: Int? = nil, preview: ChatToolPreview? = nil, output: ChatOutputReference
     ) {
         self.callID = callID
         self.answers = answers
-        self.isCancelled = isCancelled
         self.isAbortedByUser = isAbortedByUser
         self.exitCode = exitCode
         self.preview = preview

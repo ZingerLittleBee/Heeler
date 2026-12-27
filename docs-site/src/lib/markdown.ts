@@ -1352,13 +1352,11 @@ export function rehypeFumadocsElements() {
 
 const fieldTables = [
   ['Field', 'Value'],
-  ['Host field', 'Value'],
   ['Console setting', 'Value'],
   ['Tab', 'Setting'],
   ['Value', 'Example'],
   ['Placeholder', 'Example', 'Meaning'],
   ['字段', '值'],
-  ['Host 字段', '值'],
   ['控制台设置', '值'],
   ['标签页', '设置'],
   ['值', '示例'],
