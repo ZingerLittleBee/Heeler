@@ -79,6 +79,7 @@ extension ConsoleView {
                     },
                     onToggleFolder: { listPresentation.workspaceGroups.toggleCollapsed($0) },
                     onOpenGroup: { ui.workspaceGroupRequest = $0 },
+                    dockRoom: listDockRoom,
                     expansion: ui.railExpansion,
                     joint: joint,
                     entryMenu: { repositoryMenu($0) },

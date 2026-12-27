@@ -175,6 +175,7 @@ extension ConsoleView {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.immediately)
+            .contentMargins(.bottom, listDockRoom, for: .scrollContent)
             .modifier(ConsoleSidebarListTint())
     }
 

@@ -316,14 +316,13 @@ private struct ConsoleRailPlacement: ViewModifier {
 
 private struct ConsoleRailContentFrame: ViewModifier {
     let end: ConsoleRailLayout.Spot
-    let footer: CGFloat
     let least: CGFloat
     let expansion: ConsoleRailExpansion
 
     func body(content: Content) -> some View {
         content.frame(
             width: expansion.openWidth,
-            height: max(end.closed + end.rise * expansion.progress + footer, least),
+            height: max(end.closed + end.rise * expansion.progress, least),
             alignment: .topLeading)
     }
 }
@@ -390,6 +389,7 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
     let onSelect: (ConsoleWorkspaceEntry.ID?) -> Void
     let onToggleFolder: (ConsoleWorkspaceGroup.ID) -> Void
     let onOpenGroup: (ConsoleWorkspaceGroupRequest) -> Void
+    let dockRoom: CGFloat
     let expansion: ConsoleRailExpansion
     let joint: ConsoleRailJoint
     @ViewBuilder let entryMenu: (ConsoleWorkspaceEntry) -> EntryMenu
@@ -397,7 +397,6 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isSidebarColumn) private var isSidebarColumn
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var position = ScrollPosition()
     @State private var visible: ClosedRange<CGFloat> = 0...1
     @State private var dragged: ConsoleWorkspaceEntry.ID?
@@ -411,7 +410,6 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
         let isOpen = expansion.isOpen
         let selectedSpot = layout.spot(of: selectedCell) ?? .init(closed: 0, rise: 0)
         let waiting = layout.waiting(outside: visible, selected: selected, isOpen: isOpen)
-        let isShort = verticalSizeClass == .compact
         ScrollView {
             ZStack(alignment: .topLeading) {
                 ZStack(alignment: .topLeading) {
@@ -441,15 +439,11 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
                             .transition(reduceMotion ? .identity : AnyTransition(ConsoleStaggeredFade()))
                     }
                 }
-                if isShort {
-                    expandButton
-                        .modifier(ConsoleRailPlacement(spot: layout.end, expansion: expansion))
-                }
             }
             .modifier(
                 ConsoleRailContentFrame(
-                    end: layout.end, footer: isShort ? ConsoleRailExpandButton.height : 0,
-                    least: visible.upperBound - visible.lowerBound - 4, expansion: expansion))
+                    end: layout.end, least: visible.upperBound - visible.lowerBound - 4,
+                    expansion: expansion))
             .contentShape(Rectangle())
             .onDrop(
                 of: [ConsoleRailDrop.type],
@@ -492,23 +486,32 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !isShort {
-                expandButton
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background { ConsoleRailShelfFill().ignoresSafeArea(.container, edges: .bottom) }
+            if dockRoom > 0 {
+                Color.clear
+                    .frame(height: dockRoom)
+                    .background {
+                        VStack(spacing: 0) {
+                            LinearGradient(
+                                colors: [ConsoleRepositoryColors.shelf.opacity(0), ConsoleRepositoryColors.shelf],
+                                startPoint: .top, endPoint: .bottom)
+                                .frame(height: 20)
+                            ConsoleRepositoryColors.shelf
+                        }
+                        .padding(.top, -14)
+                        .ignoresSafeArea(.container, edges: .bottom)
+                    }
+                    .allowsHitTesting(false)
             }
         }
         .frame(width: expansion.openWidth)
         .task(id: dropEdge) {
             guard dropEdge != 0 else { return }
             while !Task.isCancelled {
-                let end = layout.end.y(isOpen: isOpen) + (isShort ? ConsoleRailExpandButton.height : 0)
-                let limit = max(0, end - (visible.upperBound - visible.lowerBound))
+                let limit = max(0, layout.end.y(isOpen: isOpen) - (visible.upperBound - visible.lowerBound))
                 position.scrollTo(y: min(max(0, visible.lowerBound + CGFloat(dropEdge) * 24), limit))
                 try? await Task.sleep(for: .milliseconds(60))
             }
         }
-        .ignoresSafeArea(.container, edges: isShort && !isSidebarColumn ? .bottom : [])
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Workspaces")
         .accessibilityIdentifier("console.workspace-rail")
@@ -520,12 +523,6 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
             spot: spot, isInBlock: layout.block(at: spot.closed, isOpen: false) != nil, color: color,
             expansion: expansion, joint: joint)
             .transaction { if reduceMotion { $0.animation = nil } }
-    }
-
-    private var expandButton: some View {
-        ConsoleRailExpandButton(expansion: expansion) {
-            expansion.setOpen(!expansion.isOpen, animated: !reduceMotion)
-        }
     }
 
     @ViewBuilder
@@ -766,42 +763,6 @@ private struct ConsoleRailCellLabel<Icon: View>: View {
         .lineLimit(1)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .opacity(isDimmed ? 0.45 : 1)
-    }
-}
-
-private struct ConsoleRailExpandButton: View {
-    static let height: CGFloat = 48
-
-    let expansion: ConsoleRailExpansion
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "chevron.right")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .rotationEffect(.degrees(-180 * expansion.progress))
-                .frame(width: 30, height: 30)
-                .background(ConsoleRepositoryColors.tile, in: Circle())
-                .frame(width: ConsoleRailLayout.width, height: Self.height)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(ConsoleRailCellStyle())
-        .roundPointerHighlight()
-        .accessibilityLabel(expansion.isOpen ? String(localized: "Hide Names") : String(localized: "Show Names"))
-        .accessibilityIdentifier("console.workspace.expand")
-    }
-}
-
-struct ConsoleRailShelfFill: View {
-    @Environment(\.isSidebarColumn) private var isSidebarColumn
-
-    var body: some View {
-        if isSidebarColumn {
-            ConsoleRepositoryOpaqueFill(isOnPane: false)
-        } else {
-            ConsoleRepositoryColors.shelf
-        }
     }
 }
 

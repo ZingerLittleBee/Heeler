@@ -37,7 +37,7 @@ struct ReadableColumn: ViewModifier {
             .environment(\.isInReadableColumn, inset > 0)
             // `safeAreaPadding` stops at the stack: its pages and bar live
             // in UIKit, so the inset goes onto the navigation controller.
-            .background { NavigationColumnInset(horizontal: inset) }
+            .background { NavigationStackInset(horizontal: inset) }
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.width - proxy.safeAreaInsets.leading - proxy.safeAreaInsets.trailing
             } action: { width in
@@ -70,22 +70,22 @@ extension EnvironmentValues {
     @Entry fileprivate var isInReadableColumn = false
 }
 
-/// Sets the horizontal additional safe area of the NavigationStack it sits
-/// behind. SwiftUI hosts the stack's navigation controller beside this one,
-/// under the same parent.
-private struct NavigationColumnInset: UIViewControllerRepresentable {
-    let horizontal: CGFloat
+/// Sets the additional safe area of the NavigationStack it sits behind, on
+/// the edges it is given. SwiftUI hosts the stack's navigation controller
+/// beside this one, under the same parent.
+struct NavigationStackInset: UIViewControllerRepresentable {
+    var horizontal: CGFloat?
+    var bottom: CGFloat?
 
     func makeUIViewController(context: Context) -> Anchor { Anchor() }
 
     func updateUIViewController(_ anchor: Anchor, context: Context) {
-        anchor.horizontal = horizontal
+        anchor.inset = self
+        anchor.apply()
     }
 
     final class Anchor: UIViewController {
-        var horizontal: CGFloat = 0 {
-            didSet { if horizontal != oldValue { apply() } }
-        }
+        fileprivate var inset = NavigationStackInset()
 
         override func loadView() {
             view = UIView()
@@ -102,14 +102,16 @@ private struct NavigationColumnInset: UIViewControllerRepresentable {
             apply()
         }
 
-        private func apply() {
+        fileprivate func apply() {
             guard let navigation = parent?.children.lazy.compactMap({ $0 as? UINavigationController }).first
             else { return }
             var insets = navigation.additionalSafeAreaInsets
-            guard insets.left != horizontal || insets.right != horizontal else { return }
-            insets.left = horizontal
-            insets.right = horizontal
-            navigation.additionalSafeAreaInsets = insets
+            if let horizontal = inset.horizontal {
+                insets.left = horizontal
+                insets.right = horizontal
+            }
+            if let bottom = inset.bottom { insets.bottom = bottom }
+            if insets != navigation.additionalSafeAreaInsets { navigation.additionalSafeAreaInsets = insets }
         }
     }
 }

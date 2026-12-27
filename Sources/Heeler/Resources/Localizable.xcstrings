@@ -73923,28 +73923,6 @@
         }
       }
     },
-    "Show Names" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "名前を表示"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "显示名称"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "顯示名稱"
-          }
-        }
-      }
-    },
     "Show Password" : {
       "localizations" : {
         "ja" : {
@@ -74029,6 +74007,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "顯示開頭"
+          }
+        }
+      }
+    },
+    "Show Tabs" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タブを表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示标签页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示標籤頁"
           }
         }
       }

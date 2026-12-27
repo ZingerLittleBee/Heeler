@@ -111,6 +111,7 @@ final class ConsoleViewState {
     @ObservationIgnored let detailCrossfade = DetailCrossfade()
     @ObservationIgnored let agentSwitcherScroll = TerminalAgentSwitcherScroll()
     @ObservationIgnored let tabBarRequest = ConsoleTabBarBridge.Request()
+    @ObservationIgnored let tabDock = ConsoleTabDockState()
     @ObservationIgnored let detailDeparture = ConsoleDetailDepartureProbe.Request()
     @ObservationIgnored let compactPop = CompactPop()
     @ObservationIgnored let passTracker = ConsolePassTracker()
@@ -457,6 +458,23 @@ struct ConsoleView: View {
         let _ = PerfTrace.count("ConsoleView.body")
         let _ = whatsNewResume.perform = { resumeFromWhatsNew() }
         tabViewContent
+            .environment(\.tabDockRoom, usesTabDock ? ConsoleTabDock.room : 0)
+            .gesture(ConsoleTabDockDismissal(dock: ui.tabDock, animates: !reduceMotion))
+            .overlay {
+                if usesTabDock {
+                    ConsoleTabDock(
+                        dock: ui.tabDock, tabs: { dockedTabs }, current: { currentTab },
+                        badge: { hostUpdatesBadge }, isShown: { showsTabDock },
+                        onSelect: { tab in
+                            if tab == currentTab {
+                                ConsoleTabReturn.perform(in: ui.tabDock.window)
+                            } else {
+                                selectedTab.wrappedValue = tab
+                            }
+                        })
+                }
+            }
+            .onChange(of: pickedDetail) { _, _ in ui.tabDock.detailDidChange() }
             .modifier(ConsoleStatusBarHost(scheme: { terminalStatusBarColorScheme }))
             .fullScreenCover(item: Bindable(ui).homeOverview, onDismiss: completeHomeOverview) { entry in
                 MainActorContent { homeOverview(from: entry) }
@@ -545,7 +563,7 @@ struct ConsoleView: View {
 
     private var tabViewContent: some View {
         TabView(selection: tabViewSelection) {
-            Tab(ConsoleTab.agents.title, systemImage: "sparkles", value: ConsoleTab.agents) {
+            Tab(ConsoleTab.agents.title, systemImage: ConsoleTab.agents.symbol, value: ConsoleTab.agents) {
                 ConsoleListTabHost(
                     tab: .agents,
                     ui: ui,
@@ -567,10 +585,10 @@ struct ConsoleView: View {
                     Color.clear.toolbarVisibility(.hidden, for: .tabBar)
                 }
             } label: {
-                Label(ConsoleTab.terminals.title, systemImage: "terminal")
+                Label(ConsoleTab.terminals.title, systemImage: ConsoleTab.terminals.symbol)
                     .environment(\.symbolVariants, .none)
             }
-            Tab(ConsoleTab.github.title, systemImage: ConsoleTab.gitHubSymbol, value: ConsoleTab.github) {
+            Tab(ConsoleTab.github.title, systemImage: ConsoleTab.github.symbol, value: ConsoleTab.github) {
                 ConsoleGitHubTabView(
                     deps: deps,
                     ui: ui,
@@ -580,7 +598,7 @@ struct ConsoleView: View {
                     onShowSettings: { showSettings() })
             }
             .hidden(!console.isGitHubEnabled)
-            Tab(ConsoleTab.usage.title, systemImage: "chart.bar.xaxis", value: ConsoleTab.usage) {
+            Tab(ConsoleTab.usage.title, systemImage: ConsoleTab.usage.symbol, value: ConsoleTab.usage) {
                 ConsoleUsageTabView(
                     deps: deps,
                     ui: ui,
@@ -590,7 +608,7 @@ struct ConsoleView: View {
                     onShowSettings: { showSettings() })
             }
             .hidden(!console.isUsageEnabled)
-            Tab(ConsoleTab.hosts.title, systemImage: "server.rack", value: ConsoleTab.hosts) {
+            Tab(ConsoleTab.hosts.title, systemImage: ConsoleTab.hosts.symbol, value: ConsoleTab.hosts) {
                 ConsoleHostsTabView(
                     deps: deps,
                     ui: ui,
@@ -600,6 +618,7 @@ struct ConsoleView: View {
                     onOpenHostFromSettings: { openHostFromSettings($0, opensHostHelper: $1) },
                     onReconnectHost: { await reconnectHost($0) },
                     onReconnectMachine: { await reconnectMachine($0) })
+                    .modifier(ConsoleTabDockRoom(request: tabBarRequest))
             }
             .badge(usesSidebarNavigation ? nil : hostUpdatesBadge)
             Tab(value: ConsoleTab.settings) {
@@ -607,8 +626,9 @@ struct ConsoleView: View {
                     deps: deps,
                     ui: ui,
                     onOpenHostFromSettings: { openHostFromSettings($0, opensHostHelper: $1) })
+                    .modifier(ConsoleTabDockRoom(request: tabBarRequest))
             } label: {
-                Label(ConsoleTab.settings.title, systemImage: "gearshape")
+                Label(ConsoleTab.settings.title, systemImage: ConsoleTab.settings.symbol)
                     .environment(\.symbolVariants, .none)
             }
             .hidden(settingsUnderHosts)
@@ -881,8 +901,34 @@ struct ConsoleView: View {
         horizontalSizeClass == .regular ? terminalStatusBarColorScheme : nil
     }
 
+    var usesTabDock: Bool { !usesSidebarNavigation && !usesFullScreenPush }
+    var listDockRoom: CGFloat { usesTabDock && !usesSplitColumns ? ConsoleTabDock.room : 0 }
+
+    private var dockedTabs: [ConsoleTab] {
+        ConsoleTab.allCases.filter { tab in
+            switch tab {
+            case .github: console.isGitHubEnabled
+            case .usage: console.isUsageEnabled
+            case .settings: !settingsUnderHosts
+            case .agents, .terminals, .hosts: true
+            }
+        }
+    }
+
+    private var showsTabDock: Bool {
+        let tab = currentTab
+        if tab == .github { return gitHubShownSelection == nil }
+        guard tab.isList else { return true }
+        if usesSplitColumns { return splitVisibility(for: tab).isSidebarVisible != false }
+        return pickedDetail == nil || ui.tabDock.isListReturning
+    }
+
+    private func listWillReturn() {
+        if usesTabDock { ui.tabDock.listWillReturn() } else { tabBarRequest.detailWillLeave() }
+    }
+
     var hidesTabBar: Bool {
-        if usesSidebarNavigation { return true }
+        if usesSidebarNavigation || usesTabDock { return true }
         if currentTab == .github { return gitHubShownSelection != nil }
         return pushesDetailOverList && selectedItem.wrappedValue != nil
     }
@@ -968,7 +1014,7 @@ struct ConsoleView: View {
             detailColumnDidDisappear(in: tab)
         }
         if popped {
-            tabBarRequest.detailWillLeave()
+            listWillReturn()
         } else {
             clearSelection()
         }
@@ -994,7 +1040,7 @@ struct ConsoleView: View {
         if compactPop.leaving == nil, let shown = pickedDetail {
             compactPop.leaving = CompactPop.Leaving(tab: tab, detail: shown)
         }
-        tabBarRequest.detailWillLeave()
+        listWillReturn()
     }
 
     func changesDidClose(in tab: ConsoleTab) {

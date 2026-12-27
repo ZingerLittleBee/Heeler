@@ -301,7 +301,7 @@ struct SidebarListChoices: View {
                                 .font(.body.weight(.semibold))
                                 .opacity(list == shown ? 1 : 0)
                                 .accessibilityHidden(true)
-                            Image(systemName: Self.symbol(for: list))
+                            Image(systemName: list.symbol)
                                 .frame(width: symbolWidth)
                                 .accessibilityHidden(true)
                             Text(list.title)
@@ -320,15 +320,6 @@ struct SidebarListChoices: View {
         .padding(.vertical, 6)
         .frame(minWidth: 220)
         .presentationCompactAdaptation(.popover)
-    }
-
-    private static func symbol(for list: ConsoleTab) -> String {
-        switch list {
-        case .terminals: "terminal"
-        case .github: ConsoleTab.gitHubSymbol
-        case .usage: "chart.bar.xaxis"
-        default: "sparkles"
-        }
     }
 }
 

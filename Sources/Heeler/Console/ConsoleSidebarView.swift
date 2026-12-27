@@ -168,6 +168,7 @@ struct ConsoleGitHubTabView: View {
     let onShowSettings: () -> Void
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.tabDockRoom) private var tabDockRoom
     @AppStorage(ConsoleIPadLayoutMode.defaultsKey) private var iPadLayoutMode = ConsoleIPadLayoutMode.sidebar
 
     private var usesSidebarNavigation: Bool {
@@ -275,10 +276,11 @@ struct ConsoleGitHubTabView: View {
             }
             .toolbarVisibility(.hidden, for: .tabBar)
         } else {
-            let hidesBar = shownSelection != nil
+            let hidesBar = tabDockRoom > 0 || shownSelection != nil
             GitHubTabView(
                 store: deps.console.gitHub, path: path, terminals: terminals, send: send,
                 write: write, onAddHost: onShowHosts)
+                .background { NavigationStackInset(bottom: shownSelection == nil ? tabDockRoom : 0) }
                 .background {
                     ConsoleTabBarBridge(chromeScheme: nil, hidesBar: hidesBar, request: ui.tabBarRequest)
                 }
@@ -296,6 +298,7 @@ struct ConsoleUsageTabView: View {
     let onShowSettings: () -> Void
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.tabDockRoom) private var tabDockRoom
     @AppStorage(ConsoleIPadLayoutMode.defaultsKey) private var iPadLayoutMode = ConsoleIPadLayoutMode.sidebar
 
     private var usesSidebarNavigation: Bool {
@@ -379,6 +382,7 @@ struct ConsoleUsageTabView: View {
                 metric: Bindable(ui).usageMetric,
                 limitsRequested: Bindable(ui).usageLimitsRequested,
                 onAddHost: onShowHosts)
+                .modifier(ConsoleTabDockRoom(request: ui.tabBarRequest))
         }
     }
 }
@@ -842,6 +846,7 @@ extension ConsoleView {
                     onRetryIssues: { retryVisibleHostIssues($0) },
                     isRetryingIssues: { isRetryingAnyHost(in: $0) })
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .safeAreaPadding(.bottom, listDockRoom)
                 .overlay(alignment: .bottomTrailing) {
                     MainActorContent { terminalHostIssueCornerOverlay }
                 }
