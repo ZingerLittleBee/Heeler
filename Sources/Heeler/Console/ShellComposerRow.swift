@@ -30,7 +30,7 @@ struct ShellComposerRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 24)
                     .padding(.top, 6)
                     .accessibilityIdentifier("shellTerminal.composerNotice")
             }
@@ -63,7 +63,7 @@ struct ShellComposerRow: View {
             isKeyboardUp: isKeyboardUp,
             toggleKeyboard: toggleKeyboard,
             isToolsKeyboardPresented: isKeysShown,
-            switchKeyboard: isKeyboardUp ? toggleKeys : nil,
+            switchKeyboard: toggleKeys,
             modeControl: .init(
                 systemImage: "rectangle.bottomhalf.inset.filled",
                 accessibilityLabel: AgentDirectInputPresentation.hideComposerAccessibilityLabel,

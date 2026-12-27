@@ -1105,6 +1105,13 @@ struct TerminalAgentSwitcherRow: View {
 
     private var hairline: CGFloat { 1 / max(displayScale, 1) }
 
+    private var keyboardStrip: TerminalKeyboardStripPresentation {
+        TerminalKeyboardStripPresentation(
+            isKeyboardUp: isKeyboardUp,
+            isToolsKeyboardPresented: isToolsKeyboardPresented,
+            offersKeyboardSwitch: switchKeyboard != nil)
+    }
+
     private var rowHeight: CGFloat {
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
         return TerminalAgentSwitcherBar.preferredHeight(for: traits)
@@ -1129,10 +1136,9 @@ struct TerminalAgentSwitcherRow: View {
                     accessibilityHint: modeControl.accessibilityHint,
                     action: modeControl.action)
             }
-            if isKeyboardUp, let switchKeyboard {
+            if keyboardStrip.showsKeyboardSwitch, let switchKeyboard {
                 trailingIconButton(
-                    systemImage: isToolsKeyboardPresented
-                        ? "keyboard" : "wrench.and.screwdriver",
+                    systemImage: keyboardStrip.keyboardSwitchSymbol,
                     pointSize: Self.glyphPointSize,
                     horizontalOffset: 0,
                     accessibilityLabel: isToolsKeyboardPresented
@@ -1140,8 +1146,7 @@ struct TerminalAgentSwitcherRow: View {
                     action: switchKeyboard)
             }
             trailingIconButton(
-                systemImage: isKeyboardUp
-                    ? "keyboard.chevron.compact.down" : "keyboard",
+                systemImage: keyboardStrip.keyboardToggleSymbol,
                 pointSize: Self.glyphPointSize,
                 horizontalOffset: -Self.groupedGlyphOffset,
                 accessibilityLabel: isKeyboardUp ? String(localized: "Dismiss keyboard") : String(localized: "Show keyboard"),

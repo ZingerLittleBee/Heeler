@@ -54,6 +54,23 @@ package struct InputShortcutStripPresentation: Equatable, Sendable {
     }
 }
 
+/// The keyboard icons at the trailing edge of the resident strip, shared by
+/// the Agent strip and the Shell Composer's strip: which ones show and which
+/// glyph each wears.
+package struct TerminalKeyboardStripPresentation: Equatable, Sendable {
+    /// The tools-keyboard switch shows only while a keyboard is up, and only
+    /// where the surface offers one.
+    package let showsKeyboardSwitch: Bool
+    package let keyboardSwitchSymbol: String
+    package let keyboardToggleSymbol: String
+
+    package init(isKeyboardUp: Bool, isToolsKeyboardPresented: Bool, offersKeyboardSwitch: Bool) {
+        showsKeyboardSwitch = isKeyboardUp && offersKeyboardSwitch
+        keyboardSwitchSymbol = isToolsKeyboardPresented ? "keyboard" : "wrench.and.screwdriver"
+        keyboardToggleSymbol = isKeyboardUp ? "keyboard.chevron.compact.down" : "keyboard"
+    }
+}
+
 /// Named layout constants for the five input chromes. Raw pixel widths stay
 /// here so the views do not embed magic numbers.
 package enum InputChromeLayout {
