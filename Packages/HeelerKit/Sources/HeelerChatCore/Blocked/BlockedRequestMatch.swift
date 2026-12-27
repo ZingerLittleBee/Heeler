@@ -381,7 +381,11 @@ package enum BlockedRequestMatch {
     /// Dialogs name a file relative to the project; calls use full paths.
     private static func sameFile(_ path: String, _ shown: String?) -> Bool {
         guard let shown else { return false }
-        let name = (slashed(shown, as: path) as NSString).lastPathComponent
+        let screen = slashed(shown, as: path)
+        if RemoteHostPath.hasWindowsRoot(path), !screen.split(separator: "/").contains("..") {
+            return samePath(path, shown)
+        }
+        let name = (screen as NSString).lastPathComponent
         return !name.isEmpty && name == (slashed(path, as: path) as NSString).lastPathComponent
     }
 
@@ -397,7 +401,7 @@ package enum BlockedRequestMatch {
     }
 
     private static func slashed(_ text: String, as path: String) -> String {
-        RemoteHostPath.isWindowsAbsolute(path) ? text.replacingOccurrences(of: "\\", with: "/") : text
+        RemoteHostPath.hasWindowsRoot(path) ? text.replacingOccurrences(of: "\\", with: "/") : text
     }
 
     private static func asks(_ request: ChatPendingRequest, _ question: String) -> Bool {

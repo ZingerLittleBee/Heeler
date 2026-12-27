@@ -761,7 +761,11 @@ package enum RemoteHostPath {
     }
 
     package static func isWindowsAbsolute(_ path: String) -> Bool {
-        windowsRoot(of: path) != nil && isSafeWindowsPath(path)
+        hasWindowsRoot(path) && isSafeWindowsPath(path)
+    }
+
+    package static func hasWindowsRoot(_ path: String) -> Bool {
+        windowsRoot(of: path) != nil
     }
 
     /// Whether a Terminal or a session can start in this directory: an absolute POSIX
@@ -819,7 +823,7 @@ package enum RemoteHostPath {
     }
 
     package static func windowsRelativePath(_ path: String, to directory: String) -> String? {
-        guard isWindowsAbsolute(path), isWindowsAbsolute(directory) else { return nil }
+        guard hasWindowsRoot(path), hasWindowsRoot(directory) else { return nil }
         let child = path.replacingOccurrences(of: "\\", with: "/")
         let parent = trimmingWindowsSeparators(directory).replacingOccurrences(of: "\\", with: "/")
         let prefix = parent.hasSuffix("/") ? parent : parent + "/"
