@@ -664,6 +664,19 @@ suite("activity-hook: Claude Code Account suggestions", () => {
     }
   });
 
+  test("notes CODEX_HOME of the Codex process herdr 0.9 reports with only argv, name and pid", { skip: environmentReadable }, async () => {
+    const codexHome = agentDirectory(".codex-work");
+    const pid = startProcess({ CODEX_HOME: codexHome, CLAUDE_CONFIG_DIR: agentDirectory("claude-decoy") });
+    writeHerdrStub([listedAgent({ agent: "codex" })], undefined, [], [], processInfo([herdr09Process(pid, "codex", "--yolo")], pid));
+
+    const result = await runHook(statusEvent("working", { agent: "codex" }), { env: usageEnv });
+
+    assert.equal(result.status, 0, result.stderr);
+    const file = JSON.parse(readFileSync(join(stateDir, "usage", "codex-agents.json"), "utf8"));
+    assert.deepEqual(Object.keys(file.directories), [codexHome]);
+    assert.equal(existsSync(agentsPath()), false);
+  });
+
   test("a pane whose processes are not Claude Code, or report no program, suggests nothing", { skip: environmentReadable }, async () => {
     const directory = agentDirectory("other");
     for (const foreground of [
