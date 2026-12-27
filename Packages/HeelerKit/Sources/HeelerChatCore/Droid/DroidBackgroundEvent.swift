@@ -49,7 +49,8 @@ package struct DroidBackgroundEvent {
             if let code = status.wholeMatch(of: /code ([0-9]+)/), let value = Int(code.1) {
                 exitCode = value
             } else if wrapped || outputFile != nil {
-                guard status.wholeMatch(of: /signal (SIG[A-Z0-9]+|[0-9]+)/) != nil else { return nil }
+                guard status.wholeMatch(of: /signal (SIG[A-Z0-9]+|[0-9]+)/) != nil
+                    || (stoppedBy == "user" && status == "unknown (exit code unavailable)") else { return nil }
             } else if stoppedBy != "user" && !status.hasPrefix("code ") && !status.hasPrefix("signal ") {
                 return nil
             }
@@ -168,9 +169,9 @@ package struct DroidScriptBackground {
         }
 
         private static func isInnerID(_ value: String) -> Bool {
-            guard let suffix = value.lastIndex(of: "-"),
+            guard let suffix = value.lastIndex(where: { $0 == "-" || $0 == "_" }),
                   value[value.index(after: suffix)...].wholeMatch(of: /[1-9][0-9]*/) != nil else { return false }
-            return ConversationReference.canonicalUUID(String(value[..<suffix])) != nil
+            return value.hasPrefix("call_") || ConversationReference.canonicalUUID(String(value[..<suffix])) != nil
         }
     }
 
