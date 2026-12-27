@@ -214,26 +214,6 @@ package struct ServerKindDetection: Equatable, Sendable {
         else { return nil }
         return TmuxPaths(executable: executable, socket: socket)
     }
-
-    package init(
-        herdrTUI: HerdrTUIFinding,
-        herdrCore: CoreFinding,
-        tmux: TmuxFinding,
-        rex: RexFinding,
-        tmuxReport: TmuxProbe.Report? = nil,
-        isNativeWindows: Bool,
-        runningNamedCoreSessions: [String] = [],
-        savedMachines: [HerdrSavedMachine] = []
-    ) {
-        self.herdrTUI = herdrTUI
-        self.herdrCore = herdrCore
-        self.tmux = tmux
-        self.rex = rex
-        self.tmuxReport = tmuxReport
-        self.isNativeWindows = isNativeWindows
-        self.runningNamedCoreSessions = runningNamedCoreSessions
-        self.savedMachines = savedMachines
-    }
 }
 
 extension ServerKindDetection.TmuxFinding {

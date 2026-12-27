@@ -6,11 +6,6 @@ import HeelerExtensionCore
 /// One request per connection; decoding is lenient (unknown fields ignored)
 /// because herdr's API has no stability guarantee.
 package enum HerdrWire {
-    /// Encodes a single request line, trailing newline included.
-    package static func requestLine(id: String, method: String) throws -> String {
-        try requestLine(id: id, method: method, params: EmptyParams())
-    }
-
     /// Encodes a single request line with a params payload.
     package static func requestLine<P: Encodable>(id: String, method: String, params: P) throws -> String {
         try encodeRequestLine(id: id, method: method, params: params)

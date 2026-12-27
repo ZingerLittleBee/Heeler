@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 /// The disclosure copy is a cross-surface contract (ADR 0008, #76): the
 /// explainer and the settings section render the same strings, and the ticket

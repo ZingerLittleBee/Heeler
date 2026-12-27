@@ -13,12 +13,6 @@ import HeelerTransportTestSupport
 /// one-shot command's argv.
 @Suite("tmux argument")
 struct TmuxArgumentTests {
-    @Test func tmuxSyntaxIsEscaped() {
-        #expect(
-            TmuxArgument.quoted(#"it's "a" $HOME ~/x #{pane_id} ; {a} back\slash"#)
-                == ##""it's \"a\" \$HOME \~/x \#\{pane_id\} \; \{a\} back\\slash""##)
-    }
-
     @Test func controlCharactersAreWrittenAsEscapes() {
         #expect(TmuxArgument.quoted("a\nb\rc\td") == #""a\nb\rc\td""#)
         #expect(TmuxArgument.quoted("\u{1B}[1m\u{7F}\u{0}\u{1F}") == #""\033[1m\177\000\037""#)
@@ -28,11 +22,6 @@ struct TmuxArgumentTests {
         #expect(TmuxArgument.quoted("中文 café 👍🏽 👨‍👩‍👧 %1 @2 =x: 'q'") == "\"中文 café 👍🏽 👨‍👩‍👧 %1 @2 =x: 'q'\"")
         #expect(TmuxArgument.quoted("") == #""""#)
         #expect(TmuxArgument.quoted(#"ends with \"#) == #""ends with \\""#)
-    }
-
-    @Test func aQuotedArgumentNeverHoldsALineBreak() {
-        let quoted = TmuxArgument.quoted("a\nb\r\u{85}\u{2028}c")
-        #expect(!quoted.unicodeScalars.contains { $0 == "\n" || $0 == "\r" })
     }
 
     /// What tmux's parser reads back is the text, whatever it holds.

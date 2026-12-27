@@ -17,7 +17,6 @@ import HeelerTransport
 /// has seen the turn a record finished, and so whether it reads Done, is
 /// `RexTurnState`'s.
 package enum RexAgentRule {
-    /// The kind of the Agent this terminal hosts, if it hosts one.
     package static func agentKind(in details: RexTerminalDetails) -> String? {
         guard let name = details.program,
             case .known(let kind) = HerdrCoreAgentRule.program(arguments: arguments(of: details), name: name)
@@ -30,7 +29,6 @@ package enum RexAgentRule {
         return [details.argv0 ?? name] + (details.script.map { [$0] } ?? [])
     }
 
-    /// The status of the Agent of `kind` this terminal hosts.
     package static func status(of details: RexTerminalDetails, heldBy kind: String) -> AgentStatus {
         report(of: details, heldBy: kind).map { HerdrCoreAgentRule.agentStatus($0.state) } ?? .unknown
     }

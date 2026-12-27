@@ -2,7 +2,6 @@
 # Sourced by other scripts in this directory. Do not execute directly.
 # Bash 3.2 compatible (macOS /bin/bash).
 
-# Known coding-agent names. Keep in sync with check-pr-attribution usage.
 ATTRIBUTION_AGENT_RE='Claude|Copilot|Cursor|Codex|OpenAI|Devin|Gemini|Jules|Windsurf|Cline|Aider|OpenCode|Codeium|Anthropic'
 
 # Any email address. Domain must start with a letter so paths like icon@2x.png

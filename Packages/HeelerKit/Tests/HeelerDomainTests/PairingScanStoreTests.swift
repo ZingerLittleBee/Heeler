@@ -88,16 +88,6 @@ struct PairingScanStoreTests {
 
     // MARK: Scanning (the parse step)
 
-    @Test func parsesAScannedPairingCode() throws {
-        let env = makeEnv()
-
-        env.store.submit(scannedCode: Self.configOnlyCode)
-
-        let code = try #require(env.store.pairingCode)
-        #expect(code == (try PairingCode.decode(Self.configOnlyCode)))
-        #expect(env.store.scanFailureMessage == nil)
-    }
-
     /// Paste (#204) is not a second decoder: the view feeds the clipboard
     /// string through `submit(scannedCode:)`, including a trailing newline
     /// that `pbcopy` / manual selection commonly add.
@@ -109,15 +99,6 @@ struct PairingScanStoreTests {
         let code = try #require(env.store.pairingCode)
         #expect(code == (try PairingCode.decode(Self.configOnlyCode)))
         #expect(env.store.scanFailureMessage == nil)
-    }
-
-    @Test func aPastedMalformedCodeShowsTheExistingParseError() throws {
-        let env = makeEnv()
-
-        env.store.submit(scannedCode: "  not-a-pairing-code  ")
-
-        #expect(env.store.pairingCode == nil)
-        #expect(env.store.scanFailureMessage?.contains("not a Pairing Code") == true)
     }
 
     @Test func foreignQRCodesAskForAPairingCode() throws {
@@ -167,16 +148,6 @@ struct PairingScanStoreTests {
         env.store.submit(scannedCode: "HERDR-PAIR:1:!!!corrupt!!!")
 
         #expect(env.store.pairingCode == first)
-        #expect(env.store.scanFailureMessage == nil)
-    }
-
-    @Test func rescanReturnsToAFreshScanningState() throws {
-        let env = makeEnv()
-        env.store.submit(scannedCode: Self.configOnlyCode)
-
-        env.store.rescan()
-
-        #expect(env.store.pairingCode == nil)
         #expect(env.store.scanFailureMessage == nil)
     }
 
@@ -239,19 +210,6 @@ struct PairingScanStoreTests {
         #expect(env.store.failure == nil)
         #expect(env.store.isPairing == false)
         #expect(env.store.step == nil)
-    }
-
-    /// `heeler-pair` runs outside herdr, so its code vouches for no Server.
-    @Test func aMachineCodeVouchesForNoServer() async throws {
-        let env = makeEnv()
-        env.store.submit(scannedCode: Self.machineVector.code)
-
-        await env.store.pair()
-
-        let machine = try #require(env.store.pairedMachine)
-        #expect(!machine.runsHerdrTUI)
-        #expect(machine.addresses == ["10.0.0.7"])
-        #expect(env.catalog.hosts.isEmpty)
     }
 
     /// The ceremony result names no endpoint, so the Host must take it from

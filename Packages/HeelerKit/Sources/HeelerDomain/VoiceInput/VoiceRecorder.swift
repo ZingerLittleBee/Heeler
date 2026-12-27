@@ -401,8 +401,6 @@ private final class VoiceAudioController: @unchecked Sendable {
                     continuation.resume(throwing: CancellationError())
                     return
                 }
-                #else
-                _ = builtInMicrophone
                 #endif
                 let engine = AVAudioEngine()
                 let inputNode = engine.inputNode

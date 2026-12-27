@@ -48,28 +48,6 @@ struct SessionDriverStateMachine: Sendable {
                 false
             }
         }
-
-        var reachedEOF: Bool {
-            switch self {
-            case .open:
-                false
-            case .eof, .closingForExitStatus, .closedAwaitingFree:
-                true
-            case .closing(let alreadyClosed):
-                alreadyClosed
-            }
-        }
-
-        var isClosed: Bool {
-            switch self {
-            case .closedAwaitingFree:
-                true
-            case .closing(let alreadyClosed):
-                alreadyClosed
-            case .open, .eof, .closingForExitStatus:
-                false
-            }
-        }
     }
 
     struct ChannelRecord: Equatable, Sendable {
@@ -86,7 +64,6 @@ struct SessionDriverStateMachine: Sendable {
 
     struct ActiveChannelOpen: Equatable, Sendable {
         let id: UInt64
-        let priority: SessionDriver.OperationPriority
         var phase: ChannelOpenPhase
     }
 
@@ -180,7 +157,6 @@ struct SessionDriverStateMachine: Sendable {
         let ptyTeardownWaitersToWake: [UInt64]
         let sftpIdleWaitersToWake: [UInt64]
         let transportSendAdmissionWaitersToWake: [UInt64]
-        let drainedChannelKeys: [ChannelKey]
     }
 
     private(set) var lifecycle: LifecyclePhase = .idle
@@ -212,20 +188,12 @@ struct SessionDriverStateMachine: Sendable {
         lifecycle == .closed || lifecycle == .invalidated
     }
 
-    var isTearingDown: Bool {
-        lifecycle == .closing || lifecycle == .closed || lifecycle == .invalidated
-    }
-
     var isAuthenticated: Bool {
         lifecycle == .authenticated || lifecycle == .forwarding
     }
 
     var isForwarding: Bool {
         lifecycle == .forwarding
-    }
-
-    var canBeginHandshake: Bool {
-        lifecycle == .idle
     }
 
     var canAuthenticate: Bool {
@@ -266,10 +234,6 @@ struct SessionDriverStateMachine: Sendable {
         channels[key]?.priority
     }
 
-    func channelPhase(for key: ChannelKey) -> ChannelPhase? {
-        channels[key]?.phase
-    }
-
     func canAccessChannel(_ key: ChannelKey, allowClosing: Bool = false) -> Bool {
         guard isValid, let record = channels[key] else { return false }
         switch key.kind {
@@ -295,10 +259,6 @@ struct SessionDriverStateMachine: Sendable {
 
     func isChannelOpenAbandoned(id: UInt64) -> Bool {
         activeChannelOpenPhase(id: id) == .abandoned
-    }
-
-    func isSFTPInUse(id: UInt64) -> Bool {
-        (sftpUses[id] ?? 0) > 0
     }
 
     mutating func beginHandshake() -> HandshakeStartDecision {
@@ -378,9 +338,6 @@ struct SessionDriverStateMachine: Sendable {
 
     mutating func allocateTransportSendOwner() -> UInt64 {
         nextTransportSendIdentity &+= 1
-        if nextTransportSendIdentity == 0 {
-            nextTransportSendIdentity = 1
-        }
         return nextTransportSendIdentity
     }
 
@@ -477,9 +434,6 @@ struct SessionDriverStateMachine: Sendable {
         if let existing = transportSendOwner, existing != owner {
             guard isValid else { return .rejectInvalidated }
             nextTransportSendAdmissionWaiterID &+= 1
-            if nextTransportSendAdmissionWaiterID == 0 {
-                nextTransportSendAdmissionWaiterID = 1
-            }
             return .wait(waiterID: nextTransportSendAdmissionWaiterID)
         }
         return .admitted
@@ -504,27 +458,18 @@ struct SessionDriverStateMachine: Sendable {
         return true
     }
 
-    mutating func requestChannelOpenSlot(
-        priority: SessionDriver.OperationPriority
-    ) -> ChannelOpenSlotDecision {
+    mutating func requestChannelOpenSlot() -> ChannelOpenSlotDecision {
         guard canOpenChannel else { return .rejectInvalidated }
         if activeChannelOpen == nil {
             nextChannelOpenID &+= 1
-            if nextChannelOpenID == 0 {
-                nextChannelOpenID = 1
-            }
             let openID = nextChannelOpenID
             activeChannelOpen = ActiveChannelOpen(
                 id: openID,
-                priority: priority,
                 phase: .pending)
             assertInvariants()
             return .acquired(openID: openID)
         }
         nextChannelOpenWaiterID &+= 1
-        if nextChannelOpenWaiterID == 0 {
-            nextChannelOpenWaiterID = 1
-        }
         return .wait(waiterID: nextChannelOpenWaiterID)
     }
 
@@ -683,9 +628,6 @@ struct SessionDriverStateMachine: Sendable {
         switch record.phase {
         case .closingForExitStatus, .closing:
             nextPTYTeardownWaiterID &+= 1
-            if nextPTYTeardownWaiterID == 0 {
-                nextPTYTeardownWaiterID = 1
-            }
             return .waitForTeardown(waiterID: nextPTYTeardownWaiterID)
         case .open, .eof:
             record.phase = .closing(alreadyClosed: false)
@@ -786,9 +728,6 @@ struct SessionDriverStateMachine: Sendable {
         if (sftpUses[id] ?? 0) > 0 {
             guard isValid else { return .rejectInvalidated }
             nextSFTPIdleWaiterID &+= 1
-            if nextSFTPIdleWaiterID == 0 {
-                nextSFTPIdleWaiterID = 1
-            }
             return .wait(waiterID: nextSFTPIdleWaiterID)
         }
         return .idle
@@ -949,12 +888,6 @@ struct SessionDriverStateMachine: Sendable {
     }
 
     private mutating func drainAllState() -> TeardownEffects {
-        let drainedChannelKeys = channels.keys.sorted { lhs, rhs in
-            if lhs.kind != rhs.kind {
-                return Self.channelKindOrder(lhs.kind) < Self.channelKindOrder(rhs.kind)
-            }
-            return lhs.id < rhs.id
-        }
         channels.removeAll()
         sftpUses.removeAll()
         activeChannelOpen = nil
@@ -970,16 +903,6 @@ struct SessionDriverStateMachine: Sendable {
             channelOpenWaitersToWake: openWaiters,
             ptyTeardownWaitersToWake: ptyWaiters,
             sftpIdleWaitersToWake: sftpWaiters,
-            transportSendAdmissionWaitersToWake: sendWaiters,
-            drainedChannelKeys: drainedChannelKeys)
-    }
-
-    private static func channelKindOrder(_ kind: ChannelKind) -> Int {
-        switch kind {
-        case .oneShot: 0
-        case .pty: 1
-        case .streamLocal: 2
-        case .sftp: 3
-        }
+            transportSendAdmissionWaitersToWake: sendWaiters)
     }
 }

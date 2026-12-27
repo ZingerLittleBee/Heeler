@@ -3,31 +3,13 @@ import HeelerCore
 
 package struct OmpSideQuestionFollower: Sendable {
     package struct Limits: Sendable, Equatable {
-        package var maximumEntries: Int
-        package var maxFileBytes: Int
-        package var callBudget: Int
-        package var readsPerCall: Int
-        package var activeInterval: TimeInterval
-        package var idleInterval: TimeInterval
-        package var backoff: [TimeInterval]
-
-        package init(
-            maximumEntries: Int = 200,
-            maxFileBytes: Int = 512 << 10,
-            callBudget: Int = 256 << 10,
-            readsPerCall: Int = 16,
-            activeInterval: TimeInterval = 2,
-            idleInterval: TimeInterval = 10,
-            backoff: [TimeInterval] = [2, 4, 8, 16, 30]
-        ) {
-            self.maximumEntries = maximumEntries
-            self.maxFileBytes = maxFileBytes
-            self.callBudget = callBudget
-            self.readsPerCall = readsPerCall
-            self.activeInterval = activeInterval
-            self.idleInterval = idleInterval
-            self.backoff = backoff
-        }
+        package var maximumEntries = 200
+        package var maxFileBytes = 512 << 10
+        package var callBudget = 256 << 10
+        package var readsPerCall = 16
+        package var activeInterval: TimeInterval = 2
+        package var idleInterval: TimeInterval = 10
+        package var backoff: [TimeInterval] = [2, 4, 8, 16, 30]
     }
 
     private struct StatFingerprint: Equatable, Sendable {
@@ -40,13 +22,11 @@ package struct OmpSideQuestionFollower: Sendable {
             var question: String
             var answer: String
             var status: String
-            var createdAt: Double
             var updatedAt: Double
             var error: String?
         }
 
         var id: String
-        var leafId: String?
         var question: String
         var answer: String
         var status: String
@@ -66,7 +46,7 @@ package struct OmpSideQuestionFollower: Sendable {
         var settledStat: StatFingerprint?
     }
 
-    private var limits: Limits
+    private let limits = Limits()
     private var trackedTranscriptPath: String?
     private var entries: [String: CachedEntry] = [:]
     private var unreadableFiles: [String: StatFingerprint] = [:]
@@ -74,10 +54,6 @@ package struct OmpSideQuestionFollower: Sendable {
     private var nextRetryDate: Date?
     private var lastListDate: Date?
     private var lastPollDate: Date?
-
-    package init(limits: Limits = Limits()) {
-        self.limits = limits
-    }
 
     package mutating func wake() {
         if failures == 0 {
@@ -110,8 +86,7 @@ package struct OmpSideQuestionFollower: Sendable {
         transcriptPath: String,
         files: ChatHostFiles,
         expectingActivity: Bool = false,
-        at date: Date,
-        isCancellation: (any Error) -> Bool
+        at date: Date
     ) async -> ChatSideQuestionPoll {
         if trackedTranscriptPath != transcriptPath {
             reset()
@@ -196,7 +171,7 @@ package struct OmpSideQuestionFollower: Sendable {
                     slice = try await files.read(
                         RemoteFileRange(path: filePath, offset: 0, maxBytes: limits.maxFileBytes + 1))
                 } catch {
-                    if isCancellation(error) { return snapshot(isLive: true) }
+                    if HostFilesFailure.isCancellation(error) { return snapshot(isLive: true) }
                     if case .hostFileUnreadable? = error as? TransportError {
                         entries.removeValue(forKey: file.name)
                         unreadableFiles[file.name] = settled ? fingerprint : nil
@@ -228,7 +203,7 @@ package struct OmpSideQuestionFollower: Sendable {
                     settledStat: (!decoded.hasRunningTurn && settled) ? fingerprint : nil)
             }
         } catch {
-            if isCancellation(error) { return snapshot(isLive: true) }
+            if HostFilesFailure.isCancellation(error) { return snapshot(isLive: true) }
             Self.backOff(
                 failures: &failures, nextRetryDate: &nextRetryDate,
                 delays: limits.backoff, at: date)

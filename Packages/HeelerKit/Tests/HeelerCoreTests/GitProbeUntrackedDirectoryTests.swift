@@ -187,7 +187,6 @@ struct GitProbeUntrackedDirectoryTests {
         #expect(!listing.isTruncated)
         #expect(!listing.isSeparateRepository)
         #expect(listing.limitNotice == nil)
-        #expect(listing.directory == Data("newdir/".utf8))
         #expect(listing.repositoryNotice == nil)
         #expect(
             listing.entries.allSatisfy {

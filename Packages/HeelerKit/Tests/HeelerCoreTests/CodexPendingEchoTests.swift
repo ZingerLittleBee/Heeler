@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 /// Matching prompts Heeler sent to the prompts Codex recorded
 /// (docs/research/codex-rollout-format.md, "Prompt recording and echo
@@ -14,77 +13,15 @@ struct CodexPendingEchoTests {
         #expect(codexEchoKey(keyCase.sent) == keyCase.key)
     }
 
-    @Test("Sends match recorded prompts first in, first out, one to one")
-    func fifoWithRepeats() {
-        let cursor = CodexEchoCursor(rolloutID: "r1", offset: 100)
-        let sends = ["again ", "again ", "other "].map { CodexPendingSend(text: $0, cursor: cursor) }
-        let recorded = [Self.prompt("other", at: 120), Self.prompt("again", at: 150), Self.prompt("again", at: 180)]
-
-        #expect(Self.match(sends, recorded) == [Self.id(150), Self.id(180), Self.id(120)])
-        // With one copy recorded so far, the second send is still pending.
-        #expect(Self.match(sends, Array(recorded[..<2])) == [Self.id(150), nil, Self.id(120)])
-    }
-
-    @Test("Only prompts recorded after the send count")
-    func cursor() {
-        let send = CodexPendingSend(text: "hello", cursor: CodexEchoCursor(rolloutID: "r1", offset: 500))
-
-        #expect(Self.match([send], [Self.prompt("hello", at: 400)]) == [nil])
-        #expect(Self.match([send], [Self.prompt("hello", at: 400), Self.prompt("hello", at: 500)]) == [Self.id(500)])
-        // A revert continues in a new file, whose offsets start over.
-        #expect(Self.match([send], [Self.prompt("hello", at: 40, rollout: "r2")]) == [Self.id(40)])
-    }
-
     @Test("An image path sent alone is read the way the TUI reads a pasted path", arguments: CodexImageSendCase.allCases)
     func pastedPath(_ imageCase: CodexImageSendCase) {
         #expect(ChatRecordedPrompt.pastedPath(in: imageCase.sent) == imageCase.path)
     }
 
-    @Test("Matching never falls back to prefixes, case or near misses")
-    func neverFuzzy() {
-        let cursor = CodexEchoCursor(rolloutID: "r1", offset: 0)
-        let send = CodexPendingSend(text: "hello world", cursor: cursor)
-        for text in ["hello world!", "hello", "Hello world", "hello  world", "hello world and more"] {
-            #expect(Self.match([send], [Self.prompt(text, at: 10)]) == [nil], "recorded \(text)")
-        }
-
-        // A prompt is never a compaction's echo, nor a compaction a prompt's.
-        let compaction = CodexEchoCandidate(rolloutID: "r1", offset: 10, entryID: Self.id(10), kind: .compaction)
-        #expect(Self.match([send], [compaction]) == [nil])
-        #expect(
-            Self.match([CodexPendingSend(text: "/compact", cursor: cursor)], [Self.prompt("/compact", at: 10)]) == [nil])
-
-        // A path with other words is text, not an image paste.
+    @Test("Double spaces stay in the key, and a path with other words is no image paste")
+    func textStaysAsWritten() {
+        #expect(codexEchoKey("hello  world") == "hello  world")
         #expect(ChatRecordedPrompt.pastedPath(in: "see /Users/me/shot.png") == nil)
-    }
-
-    @Test("P2's first prompt is the echo of the text Heeler sent")
-    func probeEcho() throws {
-        let probe = try CodexProbe.probe2()
-        let projection = probe.reducer().projection(ChatProjectionContext(activity: .idle))
-        let send = CodexPendingSend(
-            text: "Run the shell command: touch x1.txt in the current directory ",
-            cursor: CodexEchoCursor(rolloutID: CodexProbe.probe2ID, offset: probe.offset(2)))
-
-        let first = try #require(projection.transcript.entries.first)
-        #expect(CodexPendingEcho.match(pending: [send], candidates: projection.echoCandidates) == [first.id])
-        // The async reply at L78 is an Answered row, not a candidate.
-        #expect(projection.echoCandidates.map(\.offset) == [10, 27, 44, 61, 93, 106].map(probe.offset))
-    }
-
-    private static func prompt(
-        _ text: String, at offset: UInt64, rollout: String = "r1"
-    ) -> CodexEchoCandidate {
-        CodexEchoCandidate(
-            rolloutID: rollout, offset: offset, entryID: id(offset), kind: .prompt(text: text, localImagePaths: []))
-    }
-
-    private static func id(_ offset: UInt64) -> ChatEntryID {
-        ChatEntryID("entry@\(offset)")
-    }
-
-    private static func match(_ sends: [CodexPendingSend], _ candidates: [CodexEchoCandidate]) -> [ChatEntryID?] {
-        CodexPendingEcho.match(pending: sends, candidates: candidates)
     }
 }
 

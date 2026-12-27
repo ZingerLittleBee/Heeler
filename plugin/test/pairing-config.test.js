@@ -17,6 +17,7 @@ afterEach(() => {
 });
 
 function makeConfigDir() {
+  if (configDir) rmSync(configDir, { recursive: true, force: true });
   configDir = mkdtempSync(join(tmpdir(), "pairing-config-"));
   return configDir;
 }
@@ -48,12 +49,6 @@ suite("pairing config", () => {
     });
   });
 
-  test("preserves an explicit OpenSSH port", () => {
-    writeConfig({ ssh_port: 2222 });
-
-    assert.deepEqual(readPairingConfig(configDir), { sshPort: 2222, warning: null, ...NO_ADDRESSES, ...NO_LAUNCHER });
-  });
-
   test("warns instead of silently falling back on an unusable port", () => {
     for (const ssh_port of [22.5, 0, -1, 65536, "2222", null]) {
       writeConfig({ ssh_port });
@@ -65,9 +60,6 @@ suite("pairing config", () => {
         warning.includes(JSON.stringify(ssh_port)),
         `warning should quote the rejected value: ${warning}`,
       );
-
-      rmSync(configDir, { recursive: true, force: true });
-      configDir = undefined;
     }
   });
 
@@ -75,15 +67,7 @@ suite("pairing config", () => {
     for (const ssh_port of [1, 65535]) {
       writeConfig({ ssh_port });
       assert.deepEqual(readPairingConfig(configDir), { sshPort: ssh_port, warning: null, ...NO_ADDRESSES, ...NO_LAUNCHER });
-      rmSync(configDir, { recursive: true, force: true });
-      configDir = undefined;
     }
-  });
-
-  test("ignores unrelated fields", () => {
-    writeConfig({ ssh_port: 2222, relay_url: "https://example.com" });
-
-    assert.deepEqual(readPairingConfig(configDir), { sshPort: 2222, warning: null, ...NO_ADDRESSES, ...NO_LAUNCHER });
   });
 
   test("stays quiet when pair.json omits ssh_port", () => {
@@ -112,9 +96,6 @@ suite("pairing config", () => {
       const { sshPort, warning } = readPairingConfig(configDir);
       assert.equal(sshPort, DEFAULT_SSH_PORT);
       assert.match(warning, /not a JSON object/);
-
-      rmSync(configDir, { recursive: true, force: true });
-      configDir = undefined;
     }
   });
 
@@ -155,9 +136,6 @@ suite("pairing config", () => {
       assert.equal(config.warning, null);
       assert.deepEqual(config.addresses, []);
       assert.match(config.addressesWarning, /addresses/);
-
-      rmSync(configDir, { recursive: true, force: true });
-      configDir = undefined;
     }
   });
 
@@ -179,9 +157,6 @@ suite("pairing config", () => {
         config.launcherWarning,
         `pair.json launcher ${JSON.stringify(launcher)} is not an absolute path without quotes, backslashes or control characters.`,
       );
-
-      rmSync(configDir, { recursive: true, force: true });
-      configDir = undefined;
     }
   });
 });

@@ -66,10 +66,6 @@ final class TerminalPreviewStore {
         return created
     }
 
-    func preview(for paneID: String) -> Preview {
-        slot(for: paneID).preview
-    }
-
     func cardDidAppear(_ paneID: String, on page: TerminalOverviewScope) {
         appearedPaneIDs[page, default: []].insert(paneID)
         if shownPages.contains(page) { refreshNowIfLoading([paneID]) }

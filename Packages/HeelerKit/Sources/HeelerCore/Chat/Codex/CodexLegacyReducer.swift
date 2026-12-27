@@ -352,7 +352,6 @@ package extension CodexToolSnapshot {
         snapshot.exitCode = end.exitCode ?? exitCode
         snapshot.preview = end.preview ?? preview
         snapshot.status = end.status ?? status
-        snapshot.note = end.note ?? note
         snapshot.imagePath = end.imagePath ?? imagePath
         return snapshot
     }

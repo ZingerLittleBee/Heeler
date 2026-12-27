@@ -234,17 +234,12 @@ package enum OMPDialogParser {
 
     // MARK: HTML form dialog (OMP 19.2.1+)
 
-    private struct HTMLFormProgress {
-        let answered: Int
-        let total: Int
-    }
-
-    /// `Ask · 1 of 2 answered` -> `(1, 2)`.
-    private static func htmlFormProgress(from title: String) -> HTMLFormProgress? {
+    /// `Ask · 1 of 2 answered` -> `2`.
+    private static func htmlFormProgress(from title: String) -> Int? {
         guard let match = title.wholeMatch(of: /Ask · (\d+) of (\d+) answered/),
-            let answered = Int(match.1), let total = Int(match.2), total > 0
+            let total = Int(match.2), total > 0
         else { return nil }
-        return HTMLFormProgress(answered: answered, total: total)
+        return total
     }
 
     /// Oh My Pi 19.2.1's `HtmlFormDialog`: one section without `├─…┤` rules,
@@ -255,7 +250,7 @@ package enum OMPDialogParser {
     /// trailing `Submit` row (or a `⚠ Sending your message skips…` warning
     /// when the composer below holds a draft).
     private static func htmlForm(
-        _ panel: OMPPanel, progress: HTMLFormProgress?, on screen: ANSIScreen
+        _ panel: OMPPanel, progress: Int?, on screen: ANSIScreen
     ) -> DialogParseResult {
         let unsupported = String(
             localized: "Heeler doesn't know this question's layout. Answer it in the terminal.")
@@ -289,8 +284,6 @@ package enum OMPDialogParser {
             blocks.removeLast()
         }
 
-        // Locate the single open field block (choice, select dropdown, or
-        // text/number/textarea).
         let openBlockIndices = blocks.indices.filter { index in
             isHTMLOpenFieldBlock(blocks[index])
         }
@@ -316,10 +309,10 @@ package enum OMPDialogParser {
             let allQuestions = foldedBefore + [parsed.question] + foldedAfter
             let questionHeaders: [String]
             let pageProgress: String?
-            if let progress, progress.total > 1 {
-                if allQuestions.count == progress.total {
+            if let progress, progress > 1 {
+                if allQuestions.count == progress {
                     questionHeaders = allQuestions
-                    pageProgress = "Question \(foldedBefore.count + 1)/\(progress.total)"
+                    pageProgress = "Question \(foldedBefore.count + 1)/\(progress)"
                 } else {
                     questionHeaders = allQuestions.count > 1 ? allQuestions : []
                     pageProgress = nil
@@ -433,8 +426,6 @@ package enum OMPDialogParser {
         return (isFocused, ())
     }
 
-    /// Whether `block` is an open HTML form field (choice list, select
-    /// dropdown, or single-/multi-line text bar).
     private static func isHTMLOpenFieldBlock(_ block: [OMPPanel.Line]) -> Bool {
         block.contains(where: isHTMLChoiceStart) || block.contains(where: isHTMLBarLine)
     }
@@ -557,7 +548,6 @@ package enum OMPDialogParser {
     private static func parseHTMLSelectValue(
         _ line: OMPPanel.Line
     ) -> (label: String, currentIndex: Int, total: Int)? {
-        guard isHTMLBarLine(line) else { return nil }
         let afterBar = line.text.dropFirst().trimmingCharacters(in: .whitespaces)
         guard let match = afterBar.wholeMatch(of: #/‹\s+(.+?)\s+›\s+(\d+)\/(\d+)/#),
             let current = Int(match.2), let total = Int(match.3),
@@ -861,8 +851,6 @@ package enum OMPDialogParser {
     /// Reads any user-typed text from an `Other:` row, ignoring the reverse-video
     /// caret space and the dim `type your own` placeholder.
     private static func typedOtherText(in line: OMPPanel.Line, rawLabel: String) -> String? {
-        // Inspect the row's runs after `Other:` so an inverted caret space and
-        // dim placeholder never read as typed text.
         var seenOther = false
         var buffer = ""
         var nonPlaceholder = ""
@@ -1011,7 +999,6 @@ package enum OMPDialogParser {
             question = headerLines.map(\.text).joined(separator: " ")
             body = [question]
         }
-        guard !question.isEmpty else { return nil }
         let focusedOptions = options.filter(\.isFocused)
         guard focusedOptions.count <= 1 else { return nil }
         let focusedOrdinal = focusedOptions.first?.ordinal
@@ -1110,7 +1097,6 @@ package enum OMPDialogParser {
             }
         }
         let question = questionParts.filter { !$0.isEmpty }.joined(separator: " ")
-        guard !question.isEmpty else { return nil }
 
         // Answer summary rows follow the question (pills with background fill,
         // or plain answer text; an error-flagged field puts its error line
@@ -1243,7 +1229,6 @@ package enum OMPDialogParser {
     }
 }
 
-/// An OMP panel as `OMPDialogParser` finds it.
 private struct OMPPanel {
     /// The zero-based screen rows from the top border, or the screen's top
     /// when the border is off screen, through the bottom border.

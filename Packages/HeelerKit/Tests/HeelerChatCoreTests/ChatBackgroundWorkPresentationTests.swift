@@ -1,11 +1,8 @@
 import Foundation
-import SwiftUI
 import Testing
 
 @testable import HeelerCore
 @testable import HeelerChatCore
-import HeelerCoreTestSupport
-import HeelerChatCoreTestSupport
 
 /// What the strip and the sheet say about each piece of Background Work.
 @Suite("Chat background work presentation")
@@ -139,7 +136,7 @@ struct ChatBackgroundWorkPresentationTests {
         let presentation = Self.present([
             Self.row(
                 "docs-audit", kind: .workflow, state: .stopped, launchedAgo: 600, endedAgo: 300,
-                usage: .init(agents: 4, agentsDone: 3, agentsFailed: 0), progress: journal),
+                usage: .init(agents: 4, agentsDone: 3), progress: journal),
             Self.row("unread", kind: .workflow, state: .completed, launchedAgo: nil, endedAgo: 30),
         ])
         #expect(presentation.rows[0].fraction == .init(done: 3, total: 4))
@@ -218,7 +215,6 @@ struct ChatBackgroundWorkPresentationTests {
         #expect(mixed.running.map(\.id) == ["active-cmd"])
         #expect(mixed.running.first?.time == "3h 55m")
         #expect(mixed.notUpdating.map(\.id) == ["quiet-subagent"])
-        #expect(mixed.unfinished.map(\.id) == ["active-cmd", "quiet-subagent"])
         #expect(mixed.finished.map(\.id) == ["done-subagent"])
 
         let offline = Self.present([

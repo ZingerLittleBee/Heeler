@@ -189,15 +189,13 @@ struct ChatArtifactsListView: View {
                 Image(systemName: failure == .unavailable ? "externaldrive.badge.xmark" : "exclamationmark.triangle")
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(
-                        failure == .unavailable
-                            ? String(localized: "This Host's SSH server offers no SFTP, so session files couldn't be listed.")
-                            : failure.fileMessage
-                    )
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                }
+                Text(
+                    failure == .unavailable
+                        ? String(localized: "This Host's SSH server offers no SFTP, so session files couldn't be listed.")
+                        : failure.fileMessage
+                )
+                .font(.footnote)
+                .foregroundStyle(.secondary)
                 Spacer(minLength: 8)
                 Button(failure == .unavailable ? "Check Again" : "Try Again") {
                     Task { await chat.refreshArtifactsAsync(retryingSFTP: true) }
@@ -427,9 +425,6 @@ struct ChatArtifactsListView: View {
     }
 
     private func rowSubtitle(for artifact: ChatArtifact) -> String? {
-        if case .transcriptEntry = artifact.target {
-            return nil
-        }
         guard let subtitle = artifact.subtitle?.trimmingCharacters(in: .whitespacesAndNewlines),
               !subtitle.isEmpty,
               subtitle != artifact.title,
@@ -490,7 +485,6 @@ struct ChatArtifactsListView: View {
     ) -> some Gesture {
         DragGesture(minimumDistance: 24, coordinateSpace: .local)
             .onEnded { value in
-                guard tabs.count > 1 else { return }
                 let dx = value.translation.width
                 let dy = value.translation.height
                 let predictedDX = value.predictedEndTranslation.width
@@ -506,7 +500,6 @@ struct ChatArtifactsListView: View {
         tabs: [ChatArtifact.Kind?],
         selection: Binding<ChatArtifact.Kind?>
     ) {
-        guard tabs.count > 1 else { return }
         let currentIndex = tabs.firstIndex(of: selection.wrappedValue) ?? 0
         let nextIndex = currentIndex + step
         guard tabs.indices.contains(nextIndex) else { return }
@@ -648,20 +641,15 @@ private struct ChatArtifactRow: View {
         }
     }
 
-    @ViewBuilder
     private var trailingAccessory: some View {
-        switch artifact.target {
-        case .webURL:
-            Image(systemName: "arrow.up.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.tertiary)
-                .accessibilityHidden(true)
-        case .hostFile, .transcriptEntry:
-            Image(systemName: "chevron.forward")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.tertiary)
-                .accessibilityHidden(true)
+        let symbol = switch artifact.target {
+        case .webURL: "arrow.up.right"
+        case .hostFile, .transcriptEntry: "chevron.forward"
         }
+        return Image(systemName: symbol)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.tertiary)
+            .accessibilityHidden(true)
     }
 }
 

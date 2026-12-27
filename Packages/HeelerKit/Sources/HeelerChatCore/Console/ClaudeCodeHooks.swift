@@ -14,7 +14,6 @@ import HeelerCore
 package enum ClaudeCodeHooks: CommandHookSettings {
     package static let addEditID = "claude-code.hooks"
     package static let removeEditID = "claude-code.hooks.remove"
-    /// A product name, persisted with each applied edit, so never localized.
     package static let harness = "Claude Code"
     /// What every command running Heeler's script holds.
     package static let marker = "/heeler/claude-code/hook.sh"
@@ -153,7 +152,7 @@ package extension CommandHookSettings {
         guard hooks.count <= 1 else { return .refused(reason: mixedFormReason) }
         guard let hooksMember = hooks.first else {
             let item: (String) -> String = { indent in
-                "\"hooks\": " + hooksObject(script: script, style: style.nested(at: indent))
+                "\"hooks\": " + hooksObject(script: script, style: style, indent: indent)
             }
             return .change(to: tree.replacing([insertion(into: tree.root, span: rootSpan, items: [item], tree: tree, style: style)]))
         }
@@ -191,13 +190,13 @@ package extension CommandHookSettings {
         "{\n  \"hooks\": {\n" + eventLines(script: script, using: included).map { "    " + $0 }.joined(separator: ",\n") + "\n  }\n}\n"
     }
 
-    /// The hooks object alone, opening on a line indented by `style.indent`.
-    private static func hooksObject(script: String, style: HookSettingsStyle) -> String {
+    /// The hooks object alone, opening on a line indented by `indent`.
+    private static func hooksObject(script: String, style: HookSettingsStyle, indent: String) -> String {
         let events = eventLines(script: script)
         guard style.multiline else { return "{" + events.joined(separator: ", ") + "}" }
-        let inner = style.indent + style.unit
+        let inner = indent + style.unit
         return "{" + style.newline + events.map { inner + $0 }.joined(separator: "," + style.newline)
-            + style.newline + style.indent + "}"
+            + style.newline + indent + "}"
     }
 
     /// New elements at the end of a container. `items` get the indentation of
@@ -212,7 +211,7 @@ package extension CommandHookSettings {
             // of its own unless the file is on one line.
             let isObject = if case .object = container { true } else { false }
             let interior = (span.lowerBound + 1)..<(span.upperBound - 1)
-            guard isObject, style.multiline || container.isRoot(of: tree) else {
+            guard isObject, style.multiline else {
                 return .init(range: interior, text: items.map { $0("") }.joined(separator: ", "))
             }
             let indent = tree.lineIndent(at: span.lowerBound)
@@ -359,8 +358,6 @@ package enum CommandHookPresence: Equatable, Sendable {
 private struct HookSettingsStyle {
     var newline: String
     var unit: String
-    /// The indentation of the line a new block opens on.
-    var indent = ""
     var multiline: Bool
 
     init(tree: JSONTextTree) {
@@ -368,12 +365,6 @@ private struct HookSettingsStyle {
         unit = tree.indentUnit ?? "  "
         // An empty root has no layout of its own, and gets the whole block's.
         multiline = tree.isMultiline || tree.root.elementSpans.isEmpty
-    }
-
-    func nested(at indent: String) -> HookSettingsStyle {
-        var style = self
-        style.indent = indent
-        return style
     }
 }
 
@@ -405,8 +396,6 @@ package struct JSONTextTree {
             case .string, .other: []
             }
         }
-
-        package func isRoot(of tree: JSONTextTree) -> Bool { span == tree.root.span }
     }
 
     package struct Member {
