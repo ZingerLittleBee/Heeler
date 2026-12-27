@@ -55,7 +55,7 @@
     },
     {
       "path": "extensions/opencode/tui.js",
-      "sha256": "ddc78a8e3318a14561346c76ff5882835974abadfa5cc2db294a510e7fe1510c"
+      "sha256": "48216ef371144fed3b30acbc238b5c74d878dfd74ef75b0e98f0268bd2002bba"
     },
     {
       "path": "main.js",

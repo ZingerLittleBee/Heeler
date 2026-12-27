@@ -200,7 +200,7 @@ extension ChatUnavailableReason {
     private static let unbrokenNoExtensions = "\u{2011}\u{2011}no\u{2011}extensions"
 
     package var offersOpenCodePluginEdit: Bool {
-        self == .cannotTellSession(.opencode)
+        self == .cannotTellSession(.opencode) || self == .cannotTellSessionOnWindows(.opencode)
     }
 
     package var offersHeelersExtension: Bool {

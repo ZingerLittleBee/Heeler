@@ -384,10 +384,18 @@ extension HerdrCoreSessionBinder {
             return .bound(sessionID: session, transcriptRoot: nil, directory: nil)
         }
         guard let label = record.labels[HerdrCoreLaunch.sessionHintLabel],
-            let session = OpenCodeSessionID(label), let argv = record.foreground?.argv,
+            let session = OpenCodeSessionID(label), let argv = launchArguments(of: process, in: record),
             zip(argv, argv.dropFirst()).contains(where: { $0 == "-s" && $1 == label })
         else { return cannotTell }
         return .bound(sessionID: session.rawValue, transcriptRoot: nil, directory: nil)
+    }
+
+    private func launchArguments(
+        of process: HostProcessReader.Facts, in record: HerdrCoreTerminalRecord
+    ) -> [String]? {
+        guard isOnWindows else { return record.foreground?.argv }
+        guard case .value(let arguments) = process.argumentVector else { return nil }
+        return arguments
     }
 
     func checkCachedOpenCode(

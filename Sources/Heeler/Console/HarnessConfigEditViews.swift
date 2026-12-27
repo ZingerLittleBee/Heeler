@@ -10,7 +10,7 @@ struct HarnessConfigChangeLines: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(verbatim: path)
+            Text(verbatim: WindowsStagePath.windowsPath(fromSFTP: path) ?? path)
                 .font(.footnote.monospaced())
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("harness-edit.path")
@@ -53,7 +53,7 @@ struct HarnessConfigFolderLines: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(verbatim: path)
+            Text(verbatim: WindowsStagePath.windowsPath(fromSFTP: path) ?? path)
                 .font(.footnote.monospaced())
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("harness-edit.folder")

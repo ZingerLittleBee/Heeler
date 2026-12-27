@@ -135,7 +135,7 @@ package struct HerdrCoreSessionBinder: Sendable {
         }
         guard
             let tree = try await readTerminalProcesses(
-                of: record, ask: processAsk, from: isUnsampledLaunch ? record.pid : nil)
+                of: record, ask: checkAsk(for: record), from: isUnsampledLaunch ? record.pid : nil)
         else {
             return await evidenceWithoutProcesses(in: record)
         }
@@ -424,6 +424,17 @@ package struct HerdrCoreSessionBinder: Sendable {
         }
     }
 
+    private func checkAsk(for record: HerdrCoreTerminalRecord) -> ProcessAsk {
+        var ask = processAsk
+        if program == .opencode, isOnWindows,
+            let session = record.labels[HerdrCoreLaunch.sessionHintLabel].flatMap(OpenCodeSessionID.init)
+        {
+            ask.arguments = ["-s", session.rawValue]
+            ask.preservesArgumentOrder = true
+        }
+        return ask
+    }
+
     /// The process that is this program's Agent, by ADR 0034's rule for it. Nil when
     /// two are equally near, or, for Pi and Oh My Pi, when no process is named for it.
     package func agentProcess(in tree: HerdrCoreTerminalProcesses) -> String? {
@@ -444,7 +455,10 @@ package struct HerdrCoreSessionBinder: Sendable {
         case .devin: tree.nearestAgent(isAgent: { $0?.name == "devin" })
         case .droid: tree.agent(isAgent: { $0?.name == "droid" })
         case .amp: tree.agent(isAgent: { $0?.name == "amp" })
-        case .opencode: tree.agent(isAgent: { $0?.name == "opencode" })
+        case .opencode:
+            isOnWindows
+                ? tree.agentOnWindows(isAgent: { $0?.name == "opencode" })
+                : tree.agent(isAgent: { $0?.name == "opencode" })
         case .pi, .omp: piFamilyAgent(in: tree)
         // A native binary that calls itself `agy`, with nothing of its own under
         // it at the prompt (agy 1.5.3, `host-evidence/agy`). Windows never asks:
