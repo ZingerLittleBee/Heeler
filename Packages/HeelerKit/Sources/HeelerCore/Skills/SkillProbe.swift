@@ -44,12 +44,20 @@ package enum SkillProbe {
     package static func command(for sources: [ResolvedSource]) -> String {
         let loops = sources.enumerated().map { index, source in
             "for f in \"$\(index + 1)\"\(glob(for: source.layout)); do "
-                + "[ -f \"$f\" ] || continue; "
-                + "printf \"\(fileMarker(sourceIndex: index))%s\\n\" \"$f\"; "
-                + "head -c \(maximumBytesPerFile) \"$f\"; "
-                + "printf \"\\n\(endMarker)\\n\"; done"
+                + "[ -f \"$f\" ] && show \(fileMarker(sourceIndex: index)) \"$f\"; done"
         }
-        let script = loops.joined(separator: "; ") + "; exit 0"
+        let throughFrontmatter =
+            "perl -C0 -0ne \"chomp; print qq(\\$_\\n); s/.*?=//s; \\$b = q(); "
+            + "read \\$h, \\$b, \(maximumBytesPerFile) if open \\$h, q(<), \\$_; "
+            + "\\$b =~ s/\\A(?:.*?^[ \\t\\r]*(?:---|\\.\\.\\.)[ \\t\\r]*\\n){2}\\K.*//ms; "
+            + "print qq(\\$b\\n\(endMarker)\\n)\""
+        let script =
+            "files() { \(loops.joined(separator: "; ")); }; "
+            + "show() { printf \"%s%s\\0\" \"$1\" \"$2\"; }; "
+            + "files \"$@\" | \(throughFrontmatter) 2>/dev/null || { "
+            + "show() { printf \"%s%s\\n\" \"$1\" \"$2\"; "
+            + "head -c \(maximumBytesPerFile) \"$2\"; "
+            + "printf \"\\n\(endMarker)\\n\"; }; files \"$@\"; }; exit 0"
         let arguments = sources.map(\.quotedDirectory).joined(separator: " ")
         return "/bin/sh -c '\(script)' herdr-skills-probe \(arguments)"
     }
