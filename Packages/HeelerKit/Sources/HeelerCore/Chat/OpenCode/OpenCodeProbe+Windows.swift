@@ -117,7 +117,7 @@ package extension OpenCodeProbe {
                 if (data == null || !Regex.IsMatch(data, @"^([A-Za-z]:|\\\\)[\\\\/]")) data = home + @"\\.local\\share";
                 string folder = data + @"\\opencode";
                 string file = declared.Length == 0 ? folder + @"\\opencode.db"
-                    : declared[0] == '~' ? home + declared.Substring(1) : declared;
+                    : declared[0] == '~' ? home + declared.Substring(1).Replace('/', '\\\\') : declared;
                 bool open = File.Exists(file + "-wal") && File.Exists(file + "-shm");
                 bool immutable = flags[0] == '1' && !File.Exists(file + "-wal") && !File.Exists(file + "-shm")
                     && Regex.IsMatch(file, "^[A-Za-z]:[^?#%]*$");
