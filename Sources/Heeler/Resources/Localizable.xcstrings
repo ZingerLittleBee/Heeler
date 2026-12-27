@@ -101635,24 +101635,24 @@
         }
       }
     },
-    "With In-App Banners off, Heeler shows no alert while it is open. Live Activity and alerts in the background are unchanged." : {
+    "With In-App Banners off, alerts while Heeler is open appear as iOS banners, the same as in the background." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "アプリ内バナーをオフにすると、Heeler を開いている間はアラートを表示しません。ライブアクティビティとバックグラウンドでのアラートは変わりません。"
+            "value" : "アプリ内バナーをオフにすると、Heeler を開いている間のアラートも、バックグラウンドと同じ iOS バナーで表示されます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "关闭应用内横幅后，Heeler 打开时不显示任何提醒。实时活动和后台提醒不受影响。"
+            "value" : "关闭应用内横幅后，Heeler 打开时的提醒会和后台一样显示为 iOS 横幅。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "關閉 App 內橫幅後，Heeler 開啟時不顯示任何提醒。即時動態和背景提醒不受影響。"
+            "value" : "關閉 App 內橫幅後，Heeler 開啟時的提醒會和背景一樣顯示為 iOS 橫幅。"
           }
         }
       }

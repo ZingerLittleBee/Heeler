@@ -62,7 +62,7 @@ struct NotificationSettingsView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(NotificationPrivacyCopy.liveActivityFooter)
                         if !choices.inAppBanners {
-                            Text("With In-App Banners off, Heeler shows no alert while it is open. Live Activity and alerts in the background are unchanged.")
+                            Text("With In-App Banners off, alerts while Heeler is open appear as iOS banners, the same as in the background.")
                         }
                         if choices.liveActivity, !liveActivities.areActivitiesEnabled {
                             Text(NotificationPrivacyCopy.liveActivityDisabledHint)

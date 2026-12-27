@@ -23,6 +23,9 @@ final class PushRegistrationDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication,
         willFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
+        notificationCenterDelegate.showsInAppBanners = { [unowned self] in
+            appModel.notificationPreferences.choices?.inAppBanners ?? true
+        }
         UNUserNotificationCenter.current().delegate = notificationCenterDelegate
         return true
     }
