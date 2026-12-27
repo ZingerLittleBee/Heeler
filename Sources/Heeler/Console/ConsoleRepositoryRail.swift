@@ -291,17 +291,16 @@ struct ConsoleRailTab: Shape {
 private struct ConsoleRailTabFill: View {
     let spot: ConsoleRailLayout.Spot
     let isInBlock: Bool
+    let color: Color
     let expansion: ConsoleRailExpansion
     let joint: ConsoleRailJoint
-
-    @Environment(\.isSidebarColumn) private var isSidebarColumn
 
     var body: some View {
         ConsoleRailTab(
             y: spot.closed + spot.rise * expansion.progress, progress: expansion.progress,
             openWidth: expansion.openWidth, isInBlock: isInBlock, offset: joint.offset, stretch: joint.stretch
         )
-        .fill(ConsoleRepositoryColors.pane(inSidebar: isSidebarColumn))
+        .fill(color)
         .allowsHitTesting(false)
     }
 }
@@ -415,18 +414,20 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
         let isShort = verticalSizeClass == .compact
         ScrollView {
             ZStack(alignment: .topLeading) {
-                ForEach(layout.blocks) { @Sendable block in
-                    MainActorContent {
-                        ConsoleRailBlock(
-                            height: block.height, isTarget: drop == .group(block.id), expansion: expansion)
-                            .modifier(ConsoleRailPlacement(spot: block.spot, expansion: expansion))
+                ZStack(alignment: .topLeading) {
+                    ForEach(layout.blocks) { @Sendable block in
+                        MainActorContent {
+                            ConsoleRailBlock(
+                                height: block.height, isTarget: drop == .group(block.id), expansion: expansion)
+                                .modifier(ConsoleRailPlacement(spot: block.spot, expansion: expansion))
+                        }
+                    }
+                    if isSidebarColumn {
+                        tabFill(in: layout, .black).blendMode(.destinationOut)
                     }
                 }
-                ConsoleRailTabFill(
-                    spot: selectedSpot,
-                    isInBlock: layout.block(at: selectedSpot.closed, isOpen: false) != nil,
-                    expansion: expansion, joint: joint)
-                    .transaction { if reduceMotion { $0.animation = nil } }
+                .compositingGroup()
+                tabFill(in: layout, ConsoleRepositoryColors.pane(inSidebar: isSidebarColumn))
                 ForEach(layout.headings) { @Sendable heading in
                     MainActorContent {
                         ConsoleRailHeading(heading: heading, expansion: expansion)
@@ -511,6 +512,14 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Workspaces")
         .accessibilityIdentifier("console.workspace-rail")
+    }
+
+    private func tabFill(in layout: ConsoleRailLayout, _ color: Color) -> some View {
+        let spot = layout.spot(of: selectedCell) ?? .init(closed: 0, rise: 0)
+        return ConsoleRailTabFill(
+            spot: spot, isInBlock: layout.block(at: spot.closed, isOpen: false) != nil, color: color,
+            expansion: expansion, joint: joint)
+            .transaction { if reduceMotion { $0.animation = nil } }
     }
 
     private var expandButton: some View {

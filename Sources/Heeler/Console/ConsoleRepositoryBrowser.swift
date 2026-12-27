@@ -419,13 +419,18 @@ private struct ConsoleRepositoryPaneSurface: ViewModifier {
                     }
                 }
                 .opacity(progress * 0.6)
-                .contentShape(Rectangle())
-                .onTapGesture(perform: onClose)
-                .allowsHitTesting(isOpen)
-                .accessibilityElement()
-                .accessibilityLabel("Hide Names")
-                .accessibilityAddTraits(.isButton)
-                .accessibilityHidden(!isOpen)
+                .allowsHitTesting(false)
+            }
+            .overlay {
+                if isOpen {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture(perform: onClose)
+                        .accessibilityElement()
+                        .accessibilityLabel("Hide Names")
+                        .accessibilityAddTraits(.isButton)
+                        .transition(.identity)
+                }
             }
         if isInSidebar {
             covered.background { fill }.clipShape(shape)

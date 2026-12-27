@@ -77,7 +77,6 @@ struct ConsoleRepositorySearchReveal: View {
             .offset(y: isShown ? 0 : min(0, pulled - pull.searchFieldHeight))
             .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: isShown)
             .allowsHitTesting(isShown)
-            .accessibilityHidden(!isShown)
     }
 }
 
