@@ -4,7 +4,6 @@ import Testing
 @testable import HeelerCore
 @testable import HeelerChatCore
 import HeelerCoreTestSupport
-import HeelerChatCoreTestSupport
 
 /// Oh My Pi 18.11.1's panels as captured live: the tool approval is a known
 /// dialog, other titled panels hold sending as excerpts, and tool renderings

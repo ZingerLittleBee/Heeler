@@ -117,7 +117,6 @@ package struct CommitDetail: Sendable, Equatable {
     package let totals: ChangesTotals
     package let isFileListTruncated: Bool
 
-    package var shortID: String { CommitID.short(id) }
     package var isMerge: Bool { parents.count > 1 }
     package var listedFiles: ArraySlice<ChangedFile> { files.prefix(CheckoutChanges.displayLimit) }
 

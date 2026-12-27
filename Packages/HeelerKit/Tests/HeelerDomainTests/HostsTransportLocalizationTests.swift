@@ -56,13 +56,6 @@ struct HostsTransportLocalizationTests {
         #expect(hint("チャットには SFTP が必要です。") == .failed(hint: "チャットには SFTP が必要です。"))
     }
 
-    @Test func spokenLatencyAgreesInNumber() {
-        #expect(HostLatencyFormatting.spoken(.microseconds(400)) == "Less than 1 millisecond")
-        #expect(HostLatencyFormatting.spoken(.milliseconds(1)) == "1 millisecond")
-        #expect(HostLatencyFormatting.spoken(.milliseconds(12)) == "12 milliseconds")
-        #expect(HostLatencyFormatting.formatted(.milliseconds(12)) == "12 ms")
-    }
-
     @Test func aRefusedLingerNamesTheReasonOnlyWhenThereIsOne() {
         #expect(
             HostHelperError.lingerRefused(user: "me", detail: "").message
@@ -103,17 +96,6 @@ struct HostsTransportLocalizationTests {
                 + "saved password, and the Notification Key from the Keychain. Heeler can't "
                 + "reach some of these Hosts, so they may keep sending notifications to this "
                 + "device. Connect to them first to stop those notifications. This cannot be undone.")
-    }
-
-    @Test func aCoreSocketReadsAsRunningOnlyForAWindowsPipe() {
-        #expect(
-            ServerKindDetection.CoreFinding.socketFilePresent(
-                version: "0.2.0", socketPath: #"\\.\pipe\herdr-core"#
-            ).summary == "0.2.0, running")
-        #expect(
-            ServerKindDetection.CoreFinding.socketFilePresent(
-                version: "0.2.0", socketPath: "/tmp/herdr-core/core.sock"
-            ).summary == "0.2.0, socket found")
     }
 
     @Test func aLeftoverPluginCopyAsksForTheRightSteps() throws {

@@ -232,8 +232,6 @@ jobs:
           elif [[ "${{ github.event_name }}" == "pull_request" ]]; then
             git diff --quiet HEAD^1 HEAD -- \
               Packages/HeelerKit Packages/HeelerSSH Tests/HeelerTests/ChatFixtures .github/workflows/ci.yml || run=true
-          elif [[ "${{ github.event.before }}" =~ ^0+$ ]]; then
-            run=true
           else
             git fetch --quiet --no-tags --depth=1 origin "${{ github.event.before }}"
             git diff --quiet "${{ github.event.before }}" HEAD -- \
@@ -321,8 +319,6 @@ jobs:
               app=false
             fi
             git diff --quiet HEAD^1 HEAD -- Packages/HeelerSSH .github/workflows/ci.yml || pkg=true
-          elif [[ "${{ github.event.before }}" =~ ^0+$ ]]; then
-            pkg=true
           else
             git fetch --quiet --no-tags --depth=1 origin "${{ github.event.before }}"
             git diff --quiet "${{ github.event.before }}" HEAD -- Packages/HeelerSSH .github/workflows/ci.yml || pkg=true

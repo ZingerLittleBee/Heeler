@@ -19,10 +19,10 @@ struct DNSServiceAddressResolverTests {
                 to: SSHEndpoint(host: "stalled-resolution.invalid", port: 22),
                 until: ContinuousClock.now + .milliseconds(50),
                 resolver: DNSServiceAddressResolver(functions: fixture.functions),
-                makeSocket: { _, _, _ in
+                operations: .live(makeSocket: { _, _, _ in
                     socketCalls.increment()
                     return -1
-                })
+                }))
         }
 
         // Resource release is the contract; allow a loaded runner time to resume.
@@ -40,10 +40,10 @@ struct DNSServiceAddressResolverTests {
                 to: SSHEndpoint(host: "stalled-resolution.invalid", port: 22),
                 until: ContinuousClock.now + .seconds(30),
                 resolver: DNSServiceAddressResolver(functions: fixture.functions),
-                makeSocket: { _, _, _ in
+                operations: .live(makeSocket: { _, _, _ in
                     socketCalls.increment()
                     return -1
-                })
+                }))
         }
         defer { task.cancel() }
         try await fixture.waitUntilScheduled()

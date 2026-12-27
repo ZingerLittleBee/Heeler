@@ -9,14 +9,6 @@ package enum ClaudePermissionMode {
     package struct ProcessIdentity: Equatable, Sendable {
         package let pid: String
         package let start: String
-
-        package init(
-            pid: String,
-            start: String
-        ) {
-            self.pid = pid
-            self.start = start
-        }
     }
 
     package struct Launch: Equatable, Sendable {
@@ -109,18 +101,6 @@ package enum ClaudePermissionMode {
         package var reachedTarget = false
         package var completedCycle = false
         package var feedbackTimedOut = false
-
-        package init(
-            mode: String? = nil,
-            reachedTarget: Bool = false,
-            completedCycle: Bool = false,
-            feedbackTimedOut: Bool = false
-        ) {
-            self.mode = mode
-            self.reachedTarget = reachedTarget
-            self.completedCycle = completedCycle
-            self.feedbackTimedOut = feedbackTimedOut
-        }
     }
 
     /// One key at a time, waiting for a changed footer before the next. Returning

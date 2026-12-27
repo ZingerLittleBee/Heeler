@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 @Suite struct WebSocketFrameTests {
     private static func bytes(_ hex: String) -> Data {

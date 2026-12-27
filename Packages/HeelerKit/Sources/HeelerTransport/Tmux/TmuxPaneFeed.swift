@@ -33,8 +33,6 @@ package struct TmuxPaneFeed: Sendable {
         case paintFailed
     }
 
-    package typealias BracketedPaste = TmuxBracketedPaste
-
     private enum Purpose: Equatable, Sendable {
         case paint(generation: UInt64, step: TmuxPanePaint.Step)
         case resume
@@ -102,7 +100,7 @@ package struct TmuxPaneFeed: Sendable {
         beginPaint()
     }
 
-    package var bracketedPaste: BracketedPaste {
+    package var bracketedPaste: TmuxBracketedPaste {
         switch outputModes.bracketedPasteSetting ?? paintBracketedPaste {
         case true: .enabled
         case false: .disabled

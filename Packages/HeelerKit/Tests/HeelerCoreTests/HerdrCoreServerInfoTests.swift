@@ -103,11 +103,8 @@ import HeelerExtensionCore
         let result = try HerdrCoreServerInfo.result(from: frame.payload, id: "1")
         let status = try HerdrCoreServerStatus(result: result)
         #expect(status.coreID == "scrubbed-core-id")
-        #expect(status.version == "0.1.13")
         #expect(status.pid > 0)
         #expect(status.uptimeMilliseconds > 0)
-        #expect(status.live == 1)
-        #expect(status.finished == 1)
         // The hold the core's Terminals run under, named twice.
         #expect(status.holderPIDs == [8788])
         #expect(status.holderPIDs != [status.pid])

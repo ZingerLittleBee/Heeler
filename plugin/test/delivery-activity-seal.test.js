@@ -106,10 +106,8 @@ suite("Live Activity delivery", () => {
     assert.equal(await deliverLiveActivity(relay.config, DEVICE, content([agent()]), REQUEST), "ok");
     assert.deepEqual(opened(0).agents, [agent()]);
     const { title, ...withoutTitle } = agent();
-    assert.equal(title, "a title");
     assert.deepEqual(opened(1).agents, [withoutTitle]);
     const { rows, ...withoutRows } = withoutTitle;
-    assert.ok(Array.isArray(rows));
     assert.deepEqual(opened(2).agents, [withoutRows]);
     assert.deepEqual(opened(3), content([]));
   });

@@ -97,7 +97,6 @@ package actor TmuxPaneAttach {
         let client = TmuxControlClient(
             channel: channel,
             closeCommand: TmuxAttachScript.killSession(session: session),
-            waitsForFirstOutput: true,
             batchesWrites: true)
         let attach = TmuxPaneAttach(
             client: client, session: session, pane: pane, request: request, onActivity: onActivity)
@@ -309,9 +308,7 @@ package actor TmuxPaneAttach {
             return
         }
         if case .ended(let end) = event {
-            if startResult == nil {
-                finishStart(.failure(Self.startFailure(end)))
-            }
+            finishStart(.failure(Self.startFailure(end)))
             finishOutput(isClosing ? .success(()) : Self.outcome(of: end))
             return
         }
@@ -642,7 +639,6 @@ package actor TmuxPaneAttach {
             if lastSizedWindow != nil {
                 lastSizedWindow = (initial.windowWidth, initial.windowHeight)
             }
-            guard isViewed, sizesWindow, viewColumns == targetColumns, viewRows == targetRows else { return }
             if !ignoringSize,
                 let settled,
                 settled.geometry == initial,
@@ -877,7 +873,7 @@ package actor TmuxPaneAttach {
         return reply
     }
 
-    package func bracketedPaste() -> TmuxPaneFeed.BracketedPaste {
+    package func bracketedPaste() -> TmuxBracketedPaste {
         feed?.bracketedPaste ?? .disabled
     }
 

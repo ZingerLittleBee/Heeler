@@ -243,10 +243,6 @@ package final class DiagnosticsRingBuffer: Sendable {
         }
     }
 
-    package var count: Int {
-        state.withLock { $0.count }
-    }
-
     package var totalRecorded: UInt64 {
         state.withLock { $0.totalRecorded }
     }
@@ -265,14 +261,5 @@ package final class DiagnosticsRingBuffer: Sendable {
             state.count = 0
             state.totalRecorded = 0
         }
-    }
-
-    package func formattedText() -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        formatter.timeZone = TimeZone(identifier: "UTC")
-        return snapshot()
-            .map { "[\(formatter.string(from: $0.timestamp))] #\($0.id) \($0.message)" }
-            .joined(separator: "\n")
     }
 }

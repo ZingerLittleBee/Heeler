@@ -35,24 +35,13 @@ enum AgentActivitySurface {
 
 enum AgentActivityStatusStyle {
     static func ink(for status: String, on surface: AgentActivitySurface) -> Color {
-        Color(uiColor: resolvedUIColor(for: status, role: .ink, on: surface))
+        Color(uiColor: resolvedUIColor(for: status, on: surface))
     }
-
-    static func wash(for status: String, on surface: AgentActivitySurface) -> Color {
-        Color(uiColor: resolvedUIColor(for: status, role: .wash, on: surface))
-    }
-
-    private enum Role { case ink, wash }
 
     private static func resolvedUIColor(
-        for status: String, role: Role, on surface: AgentActivitySurface
+        for status: String, on surface: AgentActivitySurface
     ) -> UIColor {
-        let agentStatus = paletteStatus(for: status)
-        let uiColor: UIColor
-        switch role {
-        case .ink: uiColor = agentStatus.inkUIColor
-        case .wash: uiColor = agentStatus.tintUIColor
-        }
+        let uiColor = paletteStatus(for: status).inkUIColor
         switch surface {
         case .lockScreen:
             return uiColor
@@ -82,15 +71,7 @@ enum AgentActivitySemanticStyle {
         }
     }
 
-    static func secondary(on surface: AgentActivitySurface) -> Color {
-        switch surface {
-        case .lockScreen:
-            Color(uiColor: .secondaryLabel)
-        case .island:
-            Color(uiColor: UIColor.secondaryLabel.resolvedColor(
-                with: UITraitCollection(userInterfaceStyle: .dark)))
-        }
-    }
+    static let secondary = Color(uiColor: .secondaryLabel)
 }
 
 // MARK: - Lock screen
@@ -251,7 +232,7 @@ struct AgentActivityLockScreenView: View {
             if let byline = text.byline {
                 Text(verbatim: byline)
                     .font(.system(size: 12))
-                    .foregroundStyle(AgentActivitySemanticStyle.secondary(on: .lockScreen))
+                    .foregroundStyle(AgentActivitySemanticStyle.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(height: 16)
@@ -295,7 +276,7 @@ struct AgentActivityLockScreenView: View {
                     .font(.system(size: 11.5))
                 }
             }
-            .foregroundStyle(AgentActivitySemanticStyle.secondary(on: .lockScreen))
+            .foregroundStyle(AgentActivitySemanticStyle.secondary)
             .lineLimit(1)
             .minimumScaleFactor(0.7)
             .layoutPriority(1)
@@ -777,9 +758,7 @@ struct AgentActivityIslandSummary: View {
 }
 
 enum AgentActivityNarration {
-    static func rowLabel(
-        for agent: AgentActivityDetails.AgentDetail, on surface: AgentActivitySurface = .island
-    ) -> String {
+    static func rowLabel(for agent: AgentActivityDetails.AgentDetail) -> String {
         let rows = AgentActivityFields.rows(for: agent).map { $0.map(\.text).joined() }
         let status = AgentActivityCopy.lockScreenStatus(agent.status)
         return (rows.filter { !$0.isEmpty } + [status]).joined(separator: ", ")
@@ -806,7 +785,7 @@ struct AgentActivityLinked<Content: View>: View {
             }
             .buttonStyle(.plain)
             .tint(AgentActivitySemanticStyle.primary(on: surface))
-            .accessibilityLabel(AgentActivityNarration.rowLabel(for: agent, on: surface))
+            .accessibilityLabel(AgentActivityNarration.rowLabel(for: agent))
             .accessibilityHint("Opens this Agent in Heeler")
         } else {
             content
@@ -821,7 +800,7 @@ enum AgentActivityFields {
     static func rows(for agent: AgentActivityDetails.AgentDetail) -> [[AgentActivityDetails.Field]] {
         if let configured = agent.rows { return Array(configured.prefix(3)) }
         let kind = AgentNotificationIdentity.kindLabel(agent.kind)
-        if let workspace = agent.displayWorkspace {
+        if let workspace = agent.workspace {
             return [[.init(text: workspace)], [.init(text: kind)]]
         }
         return [[.init(text: kind)]]
@@ -949,8 +928,7 @@ enum AgentActivityFields {
     }
 
     private func previewIslandCompact(
-        counts: AgentActivityAttributes.ContentState.Counts,
-        colorScheme: ColorScheme = .light
+        counts: AgentActivityAttributes.ContentState.Counts
     ) -> some View {
         let island = AgentActivityIslandPresentation(
             presentation: .countsOnly(counts: counts), hostID: "preview",
@@ -964,13 +942,12 @@ enum AgentActivityFields {
         .padding(.horizontal, 9)
         .frame(height: 37)
         .background(Color.black, in: Capsule())
-        .environment(\.colorScheme, colorScheme)
+        .environment(\.colorScheme, .light)
         .padding()
     }
 
     private func previewIslandMinimal(
-        counts: AgentActivityAttributes.ContentState.Counts,
-        colorScheme: ColorScheme = .light
+        counts: AgentActivityAttributes.ContentState.Counts
     ) -> some View {
         let island = AgentActivityIslandPresentation(
             presentation: .countsOnly(counts: counts), hostID: "preview",
@@ -978,13 +955,12 @@ enum AgentActivityFields {
         return AgentActivityMinimal(presentation: island)
             .frame(width: 37, height: 37)
             .background(Color.black, in: Circle())
-            .environment(\.colorScheme, colorScheme)
+            .environment(\.colorScheme, .light)
             .padding()
     }
 
     private func previewIslandExpanded(
-        _ presentation: AgentActivityPresentation,
-        colorScheme: ColorScheme = .light
+        _ presentation: AgentActivityPresentation
     ) -> some View {
         let hostName: String
         if case .detailed(let details, _) = presentation {
@@ -1011,7 +987,7 @@ enum AgentActivityFields {
         .padding(.vertical, 14)
         .frame(width: 408)
         .background(Color.black, in: RoundedRectangle(cornerRadius: 44, style: .continuous))
-        .environment(\.colorScheme, colorScheme)
+        .environment(\.colorScheme, .light)
         .padding()
     }
 

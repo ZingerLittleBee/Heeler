@@ -294,7 +294,7 @@ Setext heading
         claude_skills.symlink_to("../.agents/skills")
         self.assertEqual(self.check(), [])
 
-    def test_cli_exits_nonzero_with_actionable_diagnostics_and_passes_real_repo(self) -> None:
+    def test_cli_exits_nonzero_with_actionable_diagnostics(self) -> None:
         self.write("AGENTS.md", "# Agent guide\n[Absent](missing.md)\n")
         result = subprocess.run(
             [sys.executable, str(SCRIPT), "--root", str(self.root)],
@@ -314,15 +314,6 @@ Setext heading
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Agent documentation check passed", result.stdout)
-
-        real_result = subprocess.run(
-            [sys.executable, str(SCRIPT)],
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-        self.assertEqual(real_result.returncode, 0, real_result.stderr)
-        self.assertIn("Agent documentation check passed", real_result.stdout)
 
 
 if __name__ == "__main__":

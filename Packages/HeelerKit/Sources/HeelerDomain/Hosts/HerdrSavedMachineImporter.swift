@@ -43,25 +43,9 @@ package enum HerdrSavedMachineImportError: Error, Equatable, Sendable {
 }
 
 package struct HerdrSavedMachineDraft: Identifiable, Equatable, Sendable {
-    package let id: UUID
+    package let id = UUID()
     package let draft: HostDraft
     package let preferredServer: HostServerKey
-    package let sourceHostName: String
-    package let savedMachine: HerdrSavedMachine
-
-    package init(
-        id: UUID = UUID(),
-        draft: HostDraft,
-        preferredServer: HostServerKey,
-        sourceHostName: String,
-        savedMachine: HerdrSavedMachine
-    ) {
-        self.id = id
-        self.draft = draft
-        self.preferredServer = preferredServer
-        self.sourceHostName = sourceHostName
-        self.savedMachine = savedMachine
-    }
 }
 
 package enum HerdrSavedMachineImporter {
@@ -81,9 +65,6 @@ package enum HerdrSavedMachineImporter {
         resolved: SSHConfigResolution
     ) -> Result<HerdrSavedMachineDraft, HerdrSavedMachineImportBlock> {
         let eligibleRoutes = source.representative.routes.filter { !$0.usesJumpHost }
-        guard !eligibleRoutes.isEmpty else {
-            return .failure(.sourceUsesJumpHost)
-        }
         if let proxyJump = resolved.proxyJump {
             return .failure(.targetUsesProxyJump(proxyJump))
         }
@@ -110,9 +91,7 @@ package enum HerdrSavedMachineImporter {
         return .success(
             HerdrSavedMachineDraft(
                 draft: draft,
-                preferredServer: savedMachine.targetServerKey,
-                sourceHostName: source.name,
-                savedMachine: savedMachine))
+                preferredServer: savedMachine.targetServerKey))
     }
 
     package static func matchingMachine(
@@ -128,7 +107,6 @@ package enum HerdrSavedMachineImporter {
                         address: $0.address.trimmingCharacters(in: .whitespaces).lowercased(),
                         port: $0.port)
                 })
-        guard !sourceEndpoints.isEmpty else { return nil }
 
         let targetEndpoint = savedMachine.parsedTargetEndpoint
         let expectedName = savedMachine.displayName

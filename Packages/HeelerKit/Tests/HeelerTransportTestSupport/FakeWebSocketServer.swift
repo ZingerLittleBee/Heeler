@@ -24,14 +24,6 @@ package actor FakeWebSocketServer: HeelerSSHAPIChannel {
         package func field(_ name: String) -> String? {
             fields[name.lowercased()]?.first
         }
-
-        package init(
-            requestLine: String,
-            fields: [String: [String]]
-        ) {
-            self.requestLine = requestLine
-            self.fields = fields
-        }
     }
 
     private enum Inbound {
@@ -54,8 +46,6 @@ package actor FakeWebSocketServer: HeelerSSHAPIChannel {
     /// Set when the client wrote something that is not a frame a client may send.
     package private(set) var clientViolation: WebSocketViolation?
     package private(set) var isClosed = false
-    /// Calls to `read`, to tell a reader that stopped from one still reading.
-    package private(set) var readCount = 0
     /// Calls to `write`, including ones that failed.
     package private(set) var writeCount = 0
     private var writeFailure: (any Error)?
@@ -82,7 +72,6 @@ package actor FakeWebSocketServer: HeelerSSHAPIChannel {
     }
 
     package func read(maximumBytes: Int, timeout: Duration) async throws -> Data? {
-        readCount += 1
         signalChange()
         if let next = try takeInbound(maximumBytes: maximumBytes) { return next }
         guard !isClosed else { throw SSHError.cancelled }

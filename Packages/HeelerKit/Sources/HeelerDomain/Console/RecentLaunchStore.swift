@@ -24,11 +24,6 @@ package struct RecentLaunchStore {
 
         package var saved: [String] = []
         package var recent: [String] = []
-
-        package init(saved: [String] = [], recent: [String] = []) {
-            self.saved = saved
-            self.recent = recent
-        }
     }
 
     private struct RememberedDirectory: Codable, Equatable, Sendable {

@@ -3,12 +3,9 @@ import Testing
 
 import HeelerCore
 import HeelerChatCore
-import HeelerTransport
 import HeelerDomain
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
-import HeelerTransportTestSupport
-import HeelerDomainTestSupport
 
 @Suite("Droid Chat")
 struct DroidChatTests {
@@ -240,7 +237,7 @@ struct DroidChatTests {
             terminal.target = owner
             terminal.screen = empty
             let composer = AgentComposerStore(target: "pane") { _ in Issue.record("Stale send reached the terminal"); throw TransportError.cancelled }
-            composer.bindDroidDraft(to: session)
+            composer.bindChatDraft(to: session)
             composer.replaceDraft(with: "Keep this draft")
             var policy = ComposerDeliveryPolicy.chat(rules: .init(program: .droid, commands: []),
                 activity: { .idle }, readScreen: { terminal.screen }, droidTarget: { await terminal.target })
@@ -437,7 +434,7 @@ struct DroidChatTests {
 
     @MainActor @Test func aLostHerdrPromptReceiptDoesNotReplayTheDraft() async throws {
         let composer = AgentComposerStore(target: "fixture") { _ in throw TransportError.cancelled }
-        composer.bindDroidDraft(to: session)
+        composer.bindChatDraft(to: session)
         let screen = try ScreenFixture.screen("droid-01-idle")
         let target = DroidDialogTarget(scope: "server/pane", pid: "1", start: "birth", directory: "/repo", sessionID: session)
         let policy = ComposerDeliveryPolicy.chat(rules: .init(program: .droid, commands: []),

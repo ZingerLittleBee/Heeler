@@ -1,5 +1,4 @@
 import Foundation
-import HeelerOverlay
 import HeelerSSH
 import Synchronization
 import Testing

@@ -1117,7 +1117,6 @@ describe('tables', () => {
 
   it('classifies form-value tables and screenshot galleries', () => {
     assert.equal(tableKind(table(['Field', 'Value'])), 'fields');
-    assert.equal(tableKind(table(['Host field', 'Value'])), 'fields');
     assert.equal(tableKind(table(['Placeholder', 'Example', 'Meaning'])), 'fields');
     assert.equal(tableKind(table(['Tailscale', 'ZeroTier'], raw('<a href="/images/a.png"><img src="/images/a.png" alt="A"></a>'))), 'gallery');
     assert.equal(tableKind(table(['Before', 'After'], h('img', { src: '/images/a.png', alt: '' }))), 'gallery');

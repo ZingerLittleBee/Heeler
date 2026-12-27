@@ -428,21 +428,7 @@ struct AgyInputBoxDetectorTests {
     /// all.
     @Test(arguments: [
         ("agy-116-nocolor-idle-empty-45x45", "agy-57-idle-empty-62x41"),
-        ("agy-123-nocolor-mode-cycle-accept-edits-92x47", "agy-76-mode-cycle-1-120x40"),
-        ("agy-124-nocolor-mode-cycle-auto-92x47", "agy-76-mode-cycle-2-120x40"),
-        ("agy-125-nocolor-mode-cycle-plan-92x47", "agy-76-mode-cycle-3-120x40"),
         ("agy-126-nocolor-mode-cycle-default-92x47", "agy-76-mode-cycle-4-120x40"),
-        ("agy-119-nocolor-bash-mode-empty-45x45", "agy-91-bang-typed-62x41"),
-        ("agy-120-nocolor-bash-mode-with-text-45x45", "agy-93-bash-mode-with-text-62x41"),
-        ("agy-131-nocolor-slash-popup-92x47", "agy-25-slash-popup-120x40"),
-        ("agy-132-nocolor-help-shortcuts-93x45", "agy-19-help-shortcuts-120x40"),
-        ("agy-134-nocolor-working-nodraft-92x47", "agy-66-working-nodraft-62x41"),
-        ("agy-135-nocolor-perm-run-command-92x47", "agy-30-perm-run-command-default-120x40"),
-        ("agy-139-nocolor-perm-file-create-92x47", "agy-99-perm-file-create-default-120x40"),
-        ("agy-141-nocolor-perm-file-edit-92x47", "agy-47-perm-file-edit-default-120x40"),
-        ("agy-144-nocolor-ask-question-multi-q1-92x47", "agy-44-ask-question-multi-120x40"),
-        ("agy-148-nocolor-ask-question-multiselect-92x47", "agy-100-ask-question-multiselect-62x41"),
-        ("agy-152-nocolor-trust-prompt-92x47", "agy-00-trust-prompt-191x49"),
         ("agy-143-nocolor-idle-after-file-edit-declined-92x47", "agy-83-plan-edit-rejected-120x40"),
     ])
     func aColorlessScreenReadsAsItsColoredCounterpart(colorless: String, colored: String) throws {

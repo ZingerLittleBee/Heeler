@@ -128,14 +128,6 @@ package struct GitHubSendTarget: Identifiable {
             .sorted { rank($0.element) == rank($1.element) ? $0.offset < $1.offset : rank($0.element) < rank($1.element) }
             .map(\.element)
     }
-
-    package init(
-        agent: ConsoleAgent,
-        mark: Mark?
-    ) {
-        self.agent = agent
-        self.mark = mark
-    }
 }
 
 /// One Send to Agent: which Agent gets the item, with what message. Picking

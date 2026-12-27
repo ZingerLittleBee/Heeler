@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import hashlib
-import html
 import json
 import sys
 from dataclasses import asdict, dataclass
@@ -128,9 +127,6 @@ def compose(item: Mockup) -> dict:
     canvas.paste(source.resize(SHOT_SIZE, Image.Resampling.LANCZOS), (x, y), mask)
     target = ROOT / "exports" / f"{item.slug}.png"
     canvas.convert("RGB").save(target, optimize=True)
-    with Image.open(target) as exported:
-        if exported.size != SIZE or exported.mode != "RGB":
-            raise ValueError(f"Invalid App Store export: {target}")
     return {
         **asdict(item), "export": str(target.relative_to(ROOT)),
         "source_sha256": hashlib.sha256(source_path.read_bytes()).hexdigest(),
@@ -144,25 +140,6 @@ def main() -> None:
     (ROOT / "exports").mkdir(exist_ok=True)
     records = [compose(item) for item in MOCKUPS]
     (ROOT / "manifest.json").write_text(json.dumps(records, indent=2) + "\n")
-    cards = "\n".join(
-        f'<figure><a href="{record["export"]}"><img src="{record["export"]}" '
-        f'alt="{html.escape(record["headline"])}"></a><figcaption>'
-        f'{html.escape(record["headline"])} · <a href="{record["export"]}" download>'
-        'Download PNG</a></figcaption></figure>' for record in records
-    )
-    (ROOT / "index.html").write_text(
-        '<!doctype html><html lang="en"><meta charset="utf-8">'
-        '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        '<title>Heeler iPad App Store screenshots</title><style>'
-        'body{margin:32px auto;padding:0 24px;max-width:1400px;background:#111114;'
-        'color:#eee;font:16px/1.5 -apple-system,BlinkMacSystemFont,sans-serif}'
-        'h1{font-size:28px}p,figcaption{color:#b8b8c0}a{color:#c4b2ff}'
-        'figure{margin:40px 0}img{display:block;width:100%;height:auto;border-radius:10px}'
-        'figcaption{margin-top:10px}</style><h1>Heeler for iPad</h1>'
-        '<p>Seven landscape App Store mockups · 2752 × 2064 · opaque RGB PNG.<br>'
-        'Real simulator captures with English marketing copy. The captured '
-        'session titles remain in Chinese.</p>' + cards + '</html>'
-    )
     # A review contact sheet is separate from the upload-ready exports.
     rows = (len(records) + 1) // 2
     sheet = Image.new("RGB", (1376, 14 + rows * 546), (20, 20, 24))

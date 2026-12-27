@@ -137,7 +137,6 @@ actor ZeroTierRuntime: ZeroTierNetworkRuntime {
         }
 
         let result = try await BlockingCall.wait(for: task, timeout: deadline.remaining)
-        bootFinished(result)
         switch result {
         case .started(let running):
             if let requested, requested != running {
@@ -261,19 +260,9 @@ actor ZeroTierRuntime: ZeroTierNetworkRuntime {
         var isEmpty: Bool { orbits.isEmpty && local.isEmpty }
     }
 
-    /// Local moon IDs currently added (or being added), for tests.
-    func localMoonIDs() -> [UInt64] {
-        localMoons.added.values.sorted()
-    }
-
     /// Moon IDs currently orbited through a seed, for tests.
     func orbitedMoonIDs() -> [UInt64] {
         moonOrbits.orbited.keys.sorted()
-    }
-
-    /// Refused local moon adds awaiting a retry, for tests and diagnostics.
-    func localMoonFailures() -> [ZeroTierPlanet: ZeroTierLocalMoons.Failure] {
-        localMoons.failures
     }
 
     /// Queues the moon changes, then a network join or leave, on
@@ -354,10 +343,6 @@ actor ZeroTierRuntime: ZeroTierNetworkRuntime {
         return await Self.call { control.snapshot(networkID) }
     }
 
-    func isJoined(_ networkID: UInt64) -> Bool {
-        networkReferences[networkID] != nil
-    }
-
     /// Why a joined network is not usable yet.
     enum NotReady: Error, Equatable {
         /// The controller refused this node; it may still authorize it.
@@ -394,10 +379,7 @@ actor ZeroTierRuntime: ZeroTierNetworkRuntime {
     static func generateIdentity() throws -> Data {
         var buffer = [CChar](repeating: 0, count: identityBufferLength)
         var length = UInt32(identityBufferLength)
-        let status = buffer.withUnsafeMutableBufferPointer { pointer -> Int32 in
-            guard let base = pointer.baseAddress else { return ZTS_ERR_ARG.rawValue }
-            return zts_id_new(base, &length)
-        }
+        let status = zts_id_new(&buffer, &length)
         guard status == ZTS_ERR_OK.rawValue, length > 0, Int(length) < identityBufferLength else {
             throw OverlayError.startFailed("ZeroTier could not generate an identity.")
         }
@@ -431,10 +413,7 @@ actor ZeroTierRuntime: ZeroTierNetworkRuntime {
         for family in [ZTS_AF_INET, ZTS_AF_INET6] {
             guard zts_addr_is_assigned(networkID, UInt32(family)) == 1 else { continue }
             var buffer = [CChar](repeating: 0, count: Int(ZTS_IP_MAX_STR_LEN))
-            let result = buffer.withUnsafeMutableBufferPointer { pointer -> Int32 in
-                guard let base = pointer.baseAddress else { return ZTS_ERR_ARG.rawValue }
-                return zts_addr_get_str(networkID, UInt32(family), base, UInt32(pointer.count))
-            }
+            let result = zts_addr_get_str(networkID, UInt32(family), &buffer, UInt32(buffer.count))
             if result == ZTS_ERR_OK.rawValue {
                 let address = buffer.withUnsafeBufferPointer { pointer in
                     pointer.baseAddress.map { String(cString: $0) } ?? ""
@@ -472,11 +451,8 @@ actor ZeroTierRuntime: ZeroTierNetworkRuntime {
         }
 
         if let identity {
-            var buffer = identityBuffer(identity)
-            let status = buffer.withUnsafeMutableBufferPointer { pointer -> Int32 in
-                guard let base = pointer.baseAddress else { return ZTS_ERR_ARG.rawValue }
-                return zts_init_from_memory(base, UInt32(pointer.count))
-            }
+            let buffer = identityBuffer(identity)
+            let status = zts_init_from_memory(buffer, UInt32(buffer.count))
             guard status == ZTS_ERR_OK.rawValue else {
                 return .rejected(.invalidConfiguration("ZeroTier rejected the stored identity."))
             }
@@ -498,10 +474,7 @@ actor ZeroTierRuntime: ZeroTierNetworkRuntime {
     private static func currentIdentity() -> String? {
         var buffer = [CChar](repeating: 0, count: identityBufferLength)
         var length = UInt32(identityBufferLength)
-        let status = buffer.withUnsafeMutableBufferPointer { pointer -> Int32 in
-            guard let base = pointer.baseAddress else { return ZTS_ERR_ARG.rawValue }
-            return zts_node_get_id_pair(base, &length)
-        }
+        let status = zts_node_get_id_pair(&buffer, &length)
         guard status == ZTS_ERR_OK.rawValue, length > 0 else { return nil }
         let identity = buffer.withUnsafeBufferPointer { pointer in
             pointer.baseAddress.map { String(cString: $0) } ?? ""
@@ -521,11 +494,8 @@ actor ZeroTierRuntime: ZeroTierNetworkRuntime {
     }
 
     static func isValidIdentity(_ identity: String) -> Bool {
-        var buffer = identityBuffer(identity)
-        return buffer.withUnsafeMutableBufferPointer { pointer -> Bool in
-            guard let base = pointer.baseAddress else { return false }
-            return zts_id_pair_is_valid(base, UInt32(pointer.count)) == 1
-        }
+        let buffer = identityBuffer(identity)
+        return zts_id_pair_is_valid(buffer, UInt32(buffer.count)) == 1
     }
 
     /// `identity.secret` text from stored bytes: UTF-8, surrounding

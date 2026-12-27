@@ -125,7 +125,7 @@ struct HandOffSheet: View {
 
     private func agentRow(_ agent: ConsoleAgent) -> some View {
         let mark = AgentKindMark(kind: agent.agent.kind)
-        let title = AgentTerminalView.displayTitle(for: agent)
+        let title = AgentTerminalDisplayTitle.title(for: agent)
         // An Agent with no title of its own is named by its program already.
         let program = title.caseInsensitiveCompare(mark.label) == .orderedSame ? nil : mark.label
         let detail = [program, agent.workspaceLabel].compactMap { $0 }.joined(separator: " · ")
@@ -183,7 +183,6 @@ struct HandOffSheet: View {
     }
 }
 
-/// Presents Hand Off for a request, from the Agents list or an Agent's detail.
 struct HandOffSheetPresenter: ViewModifier {
     @Binding var request: HandOffRequest?
     let console: ConsoleStore

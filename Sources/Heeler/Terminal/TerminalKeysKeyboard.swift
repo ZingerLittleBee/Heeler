@@ -43,14 +43,6 @@ struct TerminalSkillsContext {
     /// cannot host, so the screen owns the presentation and the keyboard
     /// only asks — the Snippets-management arrangement.
     let viewContent: (AgentSkill) -> Void
-
-    init(
-        store: SkillsPaneStore,
-        viewContent: @escaping (AgentSkill) -> Void = { _ in }
-    ) {
-        self.store = store
-        self.viewContent = viewContent
-    }
 }
 
 /// What a tools keyboard needs from the app to fill its Snippets, Skills,
@@ -64,16 +56,6 @@ struct TerminalKeysContext {
     /// Opens the Snippets management surface. That means leaving the keyboard,
     /// so the screen owns the presentation and the keyboard only asks.
     let manageSnippets: () -> Void
-
-    init(
-        settings: TerminalSettings,
-        skills: TerminalSkillsContext? = nil,
-        manageSnippets: @escaping () -> Void
-    ) {
-        self.settings = settings
-        self.skills = skills
-        self.manageSnippets = manageSnippets
-    }
 
     var tabs: [TerminalKeysTab] {
         TerminalKeysTab.allCases.filter { tab in

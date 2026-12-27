@@ -6,16 +6,8 @@ import HeelerCore
 struct LocalMachinePickerView: View {
     let onPick: (ResolvedMachine) -> Void
 
-    @State private var model: LocalMachinePickerModel
+    @State private var model = LocalMachinePickerModel()
     @Environment(\.dismiss) private var dismiss
-
-    init(
-        model: LocalMachinePickerModel = LocalMachinePickerModel(),
-        onPick: @escaping (ResolvedMachine) -> Void
-    ) {
-        _model = State(initialValue: model)
-        self.onPick = onPick
-    }
 
     var body: some View {
         NavigationStack {
@@ -89,23 +81,14 @@ struct LocalMachinePickerView: View {
     }
 }
 
-private struct LocalMachinePickerSheet: ViewModifier {
-    @Binding var isPresented: Bool
-    let onPick: (ResolvedMachine) -> Void
-
-    func body(content: Content) -> some View {
-        content.sheet(isPresented: $isPresented) {
-            LocalMachinePickerView(onPick: onPick)
-        }
-    }
-}
-
 extension View {
     /// Presents the picker `HostRouteFields` asks for. Apply it to the whole
     /// Form, for the reason `overlayPeerPicker` is.
     func localMachinePicker(
         isPresented: Binding<Bool>, onPick: @escaping (ResolvedMachine) -> Void
     ) -> some View {
-        modifier(LocalMachinePickerSheet(isPresented: isPresented, onPick: onPick))
+        sheet(isPresented: isPresented) {
+            LocalMachinePickerView(onPick: onPick)
+        }
     }
 }
