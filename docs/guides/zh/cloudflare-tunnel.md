@@ -1,11 +1,9 @@
 <!-- Translated from docs/guides/cloudflare-tunnel.md at b5abad6e8 -->
 # 通过 Cloudflare Tunnel 连接 Host
 
-Cloudflare Tunnel 通过一条只由 Host 主动发起的出站连接把你的 Host（运行 Herdr TUI、Herdr Core、Tmux 或 Rex 的 macOS、Linux 或 Windows 机器）接入 Cloudflare，路由器无需开放任何端口。手机上运行的 Cloudflare 客户端 App 再承载 Heeler 的 SSH 会话。Host 上依然需要开启 OpenSSH 并运行你所选的后端，配置与其它指南完全一致。
+Cloudflare Tunnel 通过一条只由 Host 主动发起的出站连接把你的 Host 接入 Cloudflare，路由器无需开放任何端口。手机上运行的 Cloudflare 客户端 App 再承载 Heeler 的 SSH 会话。
 
-这与 [Overlay Network](overlay-networks.md) 是两条不同的路径：你不需要在 **Settings > Overlay Networks** 里添加任何内容，Heeler 也不会新增一个网络。Cloudflare 自己的 App 在手机上以系统 VPN 的方式运行，使 Mac 的私有地址变为可达，然后由 Host 的路由指向该地址。由于 Cloudflare Tunnel 工作在 SSH 层，同一条隧道适用于 macOS、Linux 和 Windows 上的全部四种后端（在 macOS 和 Linux 上，Herdr TUI、Herdr Core 和 Rex 在 SSH 内使用 `direct-streamlocal`，Tmux 使用 SSH `exec`；原生 Windows 后端均使用 SSH `exec` 而非 `direct-streamlocal`）。
-
-由于手机上运行的是系统 VPN，它无法与其它 VPN 应用（例如官方 Tailscale 客户端）同时启用。Heeler 内置的 Overlay Network 不属于系统 VPN，可以与它并存。
+这与 [Overlay Network](overlay-networks.md) 是两条不同的路径：你不需要在 **Settings > Overlay Networks** 里添加任何内容。Cloudflare 自己的 App 在手机上以系统 VPN 的方式运行，使 Host 的私有地址可通过常规 **Direct** 路由访问。由于它占用了 iOS 系统 VPN 通道，无法与其它 VPN 应用（例如官方 Tailscale 客户端）同时启用（Heeler 内置的 Overlay Network 不属于系统 VPN，可以与它并存）。
 
 ## 选择方案
 
@@ -17,7 +15,7 @@ Cloudflare Tunnel 通过一条只由 Host 主动发起的出站连接把你的 H
 ## 开始之前
 
 - 一个已开通 Zero Trust 的 Cloudflare 账号，并因此拥有 team name。个人免费计划通常足够；如果某项功能需要更高计划，控制台会明确提示。
-- Host 已完成 [SSH 与后端准备](overlay-networks.md#准备-host)（Windows 请参考 [Windows 配置](windows-setup.md)），并记下它的私有地址，例如 `192.168.1.10`。Heeler 连接的就是这个地址。（下方第 1 步以 macOS 的 `cloudflared` 为例；Linux 或 Windows 请在 Cloudflare 控制台选择对应系统。）
+- Host 已完成 [SSH 与后端准备](add-a-host-manually.md#准备-host)（Windows 请参考 [Windows 配置](windows-setup.md)），并记下它的私有地址，例如 `192.168.1.10`。（下方第 1 步以 macOS 的 `cloudflared` 为例；Linux 或 Windows 请在 Cloudflare 控制台选择对应系统。）
 - 支持多条路由（Host Routes）的当前版本 Heeler，以及你要用来连接的手机或 iPad。
 
 ## 1. 将 Mac 接入 Cloudflare
@@ -65,7 +63,7 @@ Cloudflare Tunnel 通过一条只由 Host 主动发起的出站连接把你的 H
 
 ## 4. 在 Heeler 中添加 Host
 
-按[准备 Host](overlay-networks.md#准备-host) 中的说明，在 Mac 上准备好后端、账户与登录方式，然后按以下步骤添加 Host：
+按[准备 Host](add-a-host-manually.md#准备-host) 中的说明，在 Mac 上准备好后端、账户与登录方式，然后按以下步骤添加 Host：
 
 1. 打开 **Hosts** 并轻点 **+**。填写第 2 步的地址。在 **More Options** 下，**Network** 保持 **Direct**，端口保持 `22`，**Jump Host** 留空。（**Direct** 表示由 Heeler 自己发起连接，是 VPN App 让该地址变得可达。）
 2. 填写 **User** 和登录方式，然后轻点 **Connect**。
@@ -85,6 +83,11 @@ Cloudflare Tunnel 通过一条只由 Host 主动发起的出站连接把你的 H
 
 ## 故障排查
 
+如遇隧道 Inactive/Down、Split Tunnels 配置不匹配、本地网络权限拒绝或 SSH 超时，请查看下方排查项。
+
+<details>
+<summary>展开 Cloudflare Tunnel 故障排查</summary>
+
 | 现象 | 处理方法 |
 | --- | --- |
 | 隧道显示 **Inactive**、**Down** 或 **Degraded** | Mac 上的后台服务没有运行。重新执行控制台给出的安装命令，然后查看 **Networking > Tunnels**。 |
@@ -96,9 +99,16 @@ Cloudflare Tunnel 通过一条只由 Host 主动发起的出站连接把你的 H
 | SSH 正常，但后端检查失败 | 查看该 Server 页面上未通过的具体检查项；通常是该账户下未安装或未运行所选后端（Herdr TUI、Herdr Core、Tmux 或 Rex）、命令不在 `PATH` 中，或开启了错误的 Server。 |
 | 局域网内其它设备能访问本不该访问的服务 | CIDR 路由会暴露其中的所有地址，且默认允许组织内每台已注册设备使用它。把路由收窄到 Mac 的 `/32`，并在 **Traffic policies** 中添加 Gateway 网络策略，只放行需要访问的目标。 |
 
+</details>
+
 ## 附录：改用 VPS 替代 VPN 应用
 
-这条路径不需要在手机上安装任何 App，但需要托管在 Cloudflare 的域名和一台小型 VPS。iOS 无法运行 `cloudflared`，因此任意 TCP 隧道的客户端部分需要运行在你已经控制的机器上，Heeler 再把它当作 Jump Host 使用。受限跳板账户的做法参见[跳板机指南](vps-jump-host-setup.md)。
+这条路径不需要在手机上安装任何 App，但需要托管在 Cloudflare 的域名和一台运行 `cloudflared access tcp` 作为 Jump Host 的小型 VPS。
+
+<details>
+<summary>展开 VPS 客户端 cloudflared 配置步骤</summary>
+
+iOS 无法运行 `cloudflared`，因此任意 TCP 隧道的客户端部分需要运行在你已经控制的机器上，Heeler 再把它当作 Jump Host 使用。受限跳板账户的做法参见[跳板机指南](vps-jump-host-setup.md)。
 
 1. **发布 Mac 的 SSH 端口。** 可以在控制台中为隧道添加公开主机名（**Networking > Tunnels**，**Routes > Add route > Published application**，服务类型 **TCP**，地址 `localhost:22`），也可以在本地管理：
 
@@ -127,6 +137,8 @@ Cloudflare Tunnel 通过一条只由 Host 主动发起的出站连接把你的 H
 4. **在 Heeler 中添加 Host**，把路由的 **Jump Host** 设为该 VPS，地址填 `127.0.0.1`，端口填 `2222`。Heeler 先登录 VPS，向它请求这个回环端口，然后与 Mac 单独完成一次 SSH 握手。
 
 如果始终收不到 SSH banner，且 VPS 日志中显示浏览器登录而不是使用 service token，说明你遇到了 `cloudflared` 的已知回归（[cloudflared#1674](https://github.com/cloudflare/cloudflared/issues/1674)）：该版本中 `access tcp` 忽略了 service token。请固定使用可用的版本，并在确认该 issue 后再升级。
+
+</details>
 
 ## Cloudflare 能看到什么
 

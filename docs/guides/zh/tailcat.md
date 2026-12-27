@@ -1,13 +1,13 @@
 <!-- Translated from docs/guides/tailcat.md at b5abad6e8 -->
 # 通过 tailcat 连接 Heeler
 
-本指南介绍如何通过 [tailcat](https://github.com/tailscale/tailcat) 连接你的 Host（运行 Herdr TUI、Herdr Core、Tmux 或 Rex 的 macOS、Linux 或 Windows 机器）：它是一条只通向一台机器的隧道，不需要账号，也没有网络要管理。Host 上运行 `tailcat serve` 并打印一个地址；Heeler 用这个地址连接，因此手机上无需安装其他应用或配置系统 VPN。
+本指南介绍如何通过 [tailcat](https://github.com/tailscale/tailcat) 连接你的 Host：它是一条只通向一台机器的隧道，不需要账号，也没有网络要管理。Host 上运行 `tailcat serve` 并打印一个地址；Heeler 用这个地址连接，因此手机上无需安装其他应用或配置系统 VPN。
 
 你需要使用在 **设置 > 叠加网络 > 添加网络（Settings > Overlay Networks > Add Network）** 中提供 **tailcat** 的 Heeler 版本。
 
 ## 开始之前
 
-- 完成[准备 Host](overlay-networks.md#准备-host)：开启 SSH、启动所选后端、配置登录方式，并记下 SSH 指纹。
+- 完成[准备 Host](add-a-host-manually.md#准备-host)：开启 SSH、启动所选后端、配置登录方式，并记下 SSH 指纹。
 - 在 macOS 上通过 [Homebrew](https://brew.sh/) 安装 tailcat，或在 Linux / Windows 上参阅 [tailcat 安装指南](https://github.com/tailscale/tailcat/blob/main/INSTALL.md)。
 - 配置期间请保持 Host 处于唤醒状态。
 
@@ -68,6 +68,11 @@ tailcat 隧道只能到达运行 `tailcat serve` 的那台机器，所以这里�
 
 ## 故障排查
 
+如遇 `tc` 地址无效、隧道无响应、端口不匹配或预共享密钥错误，请查看下方排查项。
+
+<details>
+<summary>展开 tailcat 故障排查</summary>
+
 | 问题 | 处理方法 |
 | --- | --- |
 | **Add Network** 中没有 **tailcat** | 更新 Heeler；当前版本还不支持。 |
@@ -79,7 +84,14 @@ tailcat 隧道只能到达运行 `tailcat serve` 的那台机器，所以这里�
 | 隧道已连接，但 SSH 登录失败 | 检查用户名、“远程登录”的访问权限以及密钥或密码。 |
 | 切出 Heeler 后隧道断开 | 预期行为，切出约 20 秒后会自动断开；返回应用时 Host 会自动重连。 |
 
+</details>
+
 ## 停用或移除隧道
+
+关闭开关即可断开连接，也可以从 Heeler 删除隧道、停止 `tailcat serve` 或轮换密钥使旧地址失效。
+
+<details>
+<summary>展开停用与吊销密钥步骤</summary>
 
 关闭隧道的开关即可断开连接并保留配置。如需删除隧道，请先迁移或移除正在使用它的 Host，再打开隧道并选择 **…** > **Delete Network**。
 
@@ -89,5 +101,7 @@ tailcat 隧道只能到达运行 `tailcat serve` 的那台机器，所以这里�
 tailcat genkey --delete --key=default
 tailcat genkey --key=default --fixed-region
 ```
+
+</details>
 
 命令已对照 tailcat v0.7.0 核对（2026-11-15）。
