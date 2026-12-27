@@ -119,8 +119,12 @@ package enum ChatImageCandidates {
         var files: [String] = []
         var directories: [String] = []
         let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'`()[]{}<>|;&,="))
-        let tokens = text.prefix(4_096).components(separatedBy: separators).flatMap { word in
-            drivePath(startingAt: word).map { [$0] } ?? word.components(separatedBy: ":")
+        let homePath = RemoteFilePath.windowsForSFTP(home ?? "")
+        let isWindows = ChatWindowsPath.belowDrive(String(homePath.dropFirst())) != nil
+        let words: [String] = text.prefix(4_096).components(separatedBy: separators)
+        let tokens = words.flatMap { word -> [String] in
+            if isWindows, let path = drivePath(startingAt: word) { return [path] }
+            return word.components(separatedBy: ":")
         }
         for token in tokens where token.contains("/") {
             var word = token
@@ -146,8 +150,8 @@ package enum ChatImageCandidates {
     }
 
     private static func drivePath(startingAt word: String) -> String? {
-        let path = word.prefix(2) + word.dropFirst(2).prefix { $0 != ":" }
-        guard let below = ChatWindowsPath.belowDrive(String(path)) else { return nil }
-        return "/\(word.prefix(2))\(below)"
+        let parts = word.split(separator: ":", maxSplits: 2, omittingEmptySubsequences: false)
+        guard parts.count > 1, let below = ChatWindowsPath.belowDrive("\(parts[0]):\(parts[1])") else { return nil }
+        return "/\(parts[0]):\(below)"
     }
 }

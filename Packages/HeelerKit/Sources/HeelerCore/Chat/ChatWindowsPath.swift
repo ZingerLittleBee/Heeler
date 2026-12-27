@@ -15,7 +15,7 @@ package enum ChatWindowsPath {
         let components = path.split(separator: "\\", omittingEmptySubsequences: false)
         let isAnchored = components.first.map { $0 == "." || $0 == ".." || $0 == "~" } ?? false
         for (index, component) in components.enumerated() {
-            guard let first = component.first, !isRegistryRoot(component) else { return nil }
+            guard let first = component.first, !first.isWhitespace, !isRegistryRoot(component) else { return nil }
             guard index > 0 else { continue }
             if first == ".", !isAnchored { return nil }
             if escapeLetters.contains(first), component.dropFirst().first.map({ $0 == "." }) ?? true { return nil }
