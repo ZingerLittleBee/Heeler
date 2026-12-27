@@ -190,11 +190,11 @@ repository root.
 
 ### Published guides
 
-`pairing`, `overlay-networks`, `tailscale`, `zerotier`, `easytier`,
-`tailcat`, `cloudflare-tunnel`, `vps-jump-host-setup`, `vps-jump-host`, `herdr-tui`, `herdr-core`,
-`tmux`, `rex`, `host-helper`, `updates`, `host-routes`, `windows-setup`, `selinux`,
-`agents-and-terminals`, `chat`, `chat-troubleshooting`, `notifications`,
-`voice-input`, and `usage`.
+`pairing`, `herdr-tui`, `herdr-core`, `tmux`, `rex`, `host-helper`,
+`windows-setup`, `selinux`, `overlay-networks`, `tailscale`, `zerotier`,
+`easytier`, `tailcat`, `cloudflare-tunnel`, `vps-jump-host-setup`,
+`vps-jump-host`, `host-routes`, `agents-and-terminals`, `chat`,
+`chat-troubleshooting`, `notifications`, `voice-input`, `usage`, and `updates`.
 Maintainer documents in `docs/guides/` (`releasing.md`,
 `native-windows-testing.md`, `herdr-core-testing.md`, `adhoc-install.md`), ADRs, and everything
 else under `docs/` stay GitHub-only; links to them point at GitHub.

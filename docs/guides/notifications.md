@@ -96,7 +96,7 @@ Every Host you add is on. Heeler writes the setting to each Host over SSH the ne
 | **Registering with Apple** doesn't go away | Check the device's internet connection. After **Could not register for push notifications.**, tap **Try Again**. |
 | **Applies when connected** under a Host | Heeler hasn't reached the Host since you changed a setting. Open the Host from **Hosts** and let it connect. |
 | **The Heeler plugin is missing or turned off on this Host.** | Install the plugin with the command above, or turn it on from the **Herdr TUI** Server's page, then open **Settings > Notifications > Hosts** again. |
-| A Host under **Needs Setup** names the Host Helper | Tap it to open the Host Helper, and fix the status with the [Host Helper guide](host-helper.md#install-the-helper). |
+| A Host under **Needs Setup** names the Host Helper | Tap it to open the Host Helper, and fix the status with the [Host Helper guide](host-helper.md#check-or-repair). |
 | Notifications stopped after the Mac restarted (Herdr Core, Tmux, or Rex) | Open Heeler and let the Host connect. After a restart, the Host Helper runs again once Heeler reads it. |
 | Notifications stop after you log out of Linux | The Host Helper reads **Linger Off**. Tap **Turn On Linger**. |
 | Nothing from Herdr TUI after the Host restarted | The plugin runs inside Herdr TUI, so start Herdr TUI again. |

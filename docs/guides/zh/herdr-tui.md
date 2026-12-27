@@ -86,7 +86,7 @@ Heeler 会直接将你的 Herdr TUI 会话映射到控制台中：
 | **Idle** | 在提示符处等待。 |
 | **Blocked** | 等待你的回答。 |
 | **Error** | 上报了错误，并与 **Blocked** 一起排序。 |
-| **Done** | 在当前设备未打开该 Agent 时完成了一轮对话。打开该 Agent 仅会清除当前设备上的 **Done**。 |
+| **Done** | 在当前设备未打开该 Agent 时完成了一轮对话。打开该 Agent 会在 Herdr TUI 服务端清除 **Done**。 |
 | **Unknown** | 尚未上报状态。如果该程序应当上报状态，请在 Host 上检查 `herdr integration status`。 |
 
 ## 启动项目
@@ -95,7 +95,7 @@ Heeler 会直接将你的 Herdr TUI 会话映射到控制台中：
 - **New Terminal：** 在所选工作区中打开一个 shell 窗格。
 - **New Workspace：** 在 Herdr TUI 中新建工作区。
 - **重命名、移动与复制 Pane ID：** 在行菜单或 **More** 菜单中使用 **Rename Agent**、**Rename Workspace**、**Rename Tab**、**Move to Workspace**、**Close Tab** 和 **Copy Pane ID**。
-- **Worktrees：** 在 macOS 和 Linux 上，在 **New Agent** 中开启 **Start in a new worktree** 可在独立工作区中检出新 worktree。原生 Windows 暂不支持 worktree。
+- **Worktrees：** 在 **New Agent** 中开启 **Start in a new worktree** 可在独立工作区中检出新 worktree（支持 macOS、Linux 和原生 Windows）。
 
 ## 使用 Agent
 
@@ -168,6 +168,6 @@ herdr integration install claude
 
 - Heeler 插件以及依赖它的 Agent 通知、Live Activity、Usage 和 Claude Code Answers 需要 macOS 或 Linux。
 - 扫码配对需要 macOS 或 Linux。Windows Host 请手动添加。
-- 在原生 Windows 上，**Files** 文件浏览器、**Changes**、**Skills**、**Worktrees** 和 **Resume** 暂不提供（通过 SFTP 上传附件和 7 个程序的 Chat 仍可使用）。
+- 在原生 Windows 上，**Files** 文件浏览器、**Changes**、**Skills** 和 **Resume** 暂不提供（**Worktrees**、通过 SFTP 上传附件和 7 个程序的 Chat 仍可使用）。
 
 最后核对于 2026-12-27，核对依据为 Herdr 0.9.5 和 Heeler 插件 0.16.0。

@@ -185,10 +185,11 @@ ssh <username>@<windows-address> "rex --version"          # Rex
 | **实时 Agent 与终端** | 支持 | 支持 | 支持 | 不适用 |
 | **Chat 支持的程序** | **7 个：** Claude Code、Codex、Grok Build、Pi、Oh My Pi、Antigravity CLI、Droid（Heeler 0.1.25+，通过 SFTP 读取对话文件） | **4 个：** Claude Code、Grok Build、Pi、Oh My Pi | **4 个：** Claude Code、Grok Build、Pi、Oh My Pi | 不适用 |
 | **Files 文件浏览器** | 不支持 | 支持 | 支持 | 不适用 |
+| **Worktrees** | 支持 | 不支持 | 不支持 | 不适用 |
 | **Composer 上传（Add Image / Add File）** | 支持（SFTP 至 `AppData\Local\Temp`，图片上限 16 MiB，文件上限 64 MiB） | 支持（`terminal.put`，图片和文件上限均为 8 MiB） | 支持（SFTP 至 `AppData\Local\Temp`，图片上限 16 MiB，文件上限 64 MiB） | 不适用 |
 | **Pi / Oh My Pi 的 Chat 扩展** | 通过 Herdr 集成 | 应用内 **Add Heeler's Extension…** 面板 | 应用内 **Add Heeler's Extension…** 面板 | 不适用 |
-| **语音输入与端口预览** | 支持 | 支持 | 支持 | 不适用 |
-| **扫码配对、插件 / Host Helper、通知、Live Activity、Usage、Changes、Skills、Worktrees、Resume / Choose a Conversation** | Windows 上暂不提供 | Windows 上暂不提供 | Windows 上暂不提供 | 不适用 |
+| **语音输入** | 支持 | 支持 | 支持 | 不适用 |
+| **扫码配对、插件 / Host Helper、通知、Live Activity、Usage、端口预览、Changes、Skills、Resume / Choose a Conversation** | Windows 上暂不提供 | Windows 上暂不提供 | Windows 上暂不提供 | 不适用 |
 
 请在连接前保持后端处于运行状态；Heeler 不会自动启动 Windows 后端。各后端的日常使用与故障排查，参见[连接 Herdr TUI](herdr-tui.md)、[连接 Herdr Core 的原生 Windows 一节](herdr-core.md#原生-windows)和[连接 Rex](rex.md)。
 

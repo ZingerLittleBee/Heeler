@@ -85,7 +85,7 @@ Heeler maps your Herdr TUI session directly into the Console:
 | **Idle** | Waiting at its prompt. |
 | **Blocked** | Waiting for your answer. |
 | **Error** | Reported an error and sorts with **Blocked**. |
-| **Done** | Finished a turn while closed here. Opening the Agent clears **Done** on this device only. |
+| **Done** | Finished a turn while closed here. Opening the Agent clears **Done** on the Herdr TUI server. |
 | **Unknown** | No status reported yet. Check `herdr integration status` on the Host if the program should report status. |
 
 ## Starting things
@@ -94,7 +94,7 @@ Heeler maps your Herdr TUI session directly into the Console:
 - **New Terminal:** Opens a shell pane in the chosen Workspace.
 - **New Workspace:** Creates a new Workspace in Herdr TUI.
 - **Rename, Move, and Copy Pane ID:** Use **Rename Agent**, **Rename Workspace**, **Rename Tab**, **Move to Workspace**, **Close Tab**, and **Copy Pane ID** from a row or **More** menu.
-- **Worktrees:** On macOS and Linux, turn on **Start in a new worktree** in **New Agent** to check out a worktree in its own Workspace. Worktrees are not available on native Windows.
+- **Worktrees:** Turn on **Start in a new worktree** in **New Agent** to check out a worktree in its own Workspace (supported on macOS, Linux, and native Windows).
 
 ## Working with an Agent
 
@@ -167,6 +167,6 @@ Replace `claude` with `codex`, `pi`, `omp`, `grok`, `opencode`, `antigravity-cli
 
 - The Heeler plugin, and with it Agent Notifications, Live Activity, Usage, and Claude Code Answers, needs macOS or Linux.
 - QR pairing needs macOS or Linux. Add a Windows Host by hand.
-- On native Windows, the **Files** browser, **Changes**, **Skills**, **Worktrees**, and **Resume** are unavailable (Composer uploads over SFTP and 7-program Chat still work).
+- On native Windows, the **Files** browser, **Changes**, **Skills**, and **Resume** are unavailable (**Worktrees**, Composer uploads over SFTP, and 7-program Chat still work).
 
 Last checked on 2026-12-27 against Herdr 0.9.5 and Heeler plugin 0.16.0.

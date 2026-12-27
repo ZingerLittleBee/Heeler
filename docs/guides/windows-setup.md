@@ -184,10 +184,11 @@ On native Windows, all three supported backends connect over SSH `exec` (no `dir
 | **Live Agents & Terminals** | Yes | Yes | Yes | N/A |
 | **Chat programs** | **7:** Claude Code, Codex, Grok Build, Pi, Oh My Pi, Antigravity CLI, Droid (reads conversation files over SFTP, Heeler 0.1.25+) | **4:** Claude Code, Grok Build, Pi, Oh My Pi | **4:** Claude Code, Grok Build, Pi, Oh My Pi | N/A |
 | **Files browser** | No | Yes | Yes | N/A |
+| **Worktrees** | Yes | No | No | N/A |
 | **Composer uploads (Add Image / Add File)** | Yes (SFTP to `AppData\Local\Temp`, up to 16 MiB images / 64 MiB files) | Yes (`terminal.put`, up to 8 MiB images and files) | Yes (SFTP to `AppData\Local\Temp`, up to 16 MiB images / 64 MiB files) | N/A |
 | **Pi / Oh My Pi Chat extension** | Via Herdr integration | In-app **Add Heeler's Extension…** sheet | In-app **Add Heeler's Extension…** sheet | N/A |
-| **Voice Input & Port Preview** | Yes | Yes | Yes | N/A |
-| **QR pairing, Plugin / Host Helper, Notifications, Live Activity, Usage, Changes, Skills, Worktrees, Resume / Choose a Conversation** | Not available on Windows | Not available on Windows | Not available on Windows | N/A |
+| **Voice Input** | Yes | Yes | Yes | N/A |
+| **QR pairing, Plugin / Host Helper, Notifications, Live Activity, Usage, Port Preview, Changes, Skills, Resume / Choose a Conversation** | Not available on Windows | Not available on Windows | Not available on Windows | N/A |
 
 Keep your backend running before connecting; Heeler never starts a Windows backend automatically. For backend-specific usage and troubleshooting, see [Connect Herdr TUI](herdr-tui.md), [Native Windows in Connect Herdr Core](herdr-core.md#native-windows), and [Connect Rex](rex.md).
 

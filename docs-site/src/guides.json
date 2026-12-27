@@ -134,7 +134,7 @@
       },
       "herdr-tui": {
         "seoTitle": "Herdr TUI on iPhone and iPad: Connect over SSH",
-        "seoDescription": "Connect Heeler over SSH to Herdr TUI on macOS, Linux or Windows. Add the Heeler plugin for QR pairing, notifications and Usage, and set up native Chat."
+        "seoDescription": "Connect Heeler over SSH to Herdr TUI on macOS, Linux or Windows. Pair by QR code, set up native Chat, and add the Heeler plugin for notifications and Usage."
       },
       "herdr-core": {
         "seoTitle": "Install & Connect Herdr Core & Desktop on iOS",
@@ -219,7 +219,7 @@
         "seoDescription": "用 tailcat 隧道从 iPhone 通过 SSH 连接 Mac、Linux 或 Windows 主机：运行 tailcat serve，在 Heeler 填入地址即可连接，无需账号与 VPN。"
       },
       "cloudflare-tunnel": {
-        "seoTitle": "Cloudflare Tunnel：iPhone SSH 连接主机",
+        "seoTitle": "Cloudflare Tunnel：iPhone 远程 SSH",
         "seoDescription": "用 Cloudflare Tunnel 经 SSH 连接主机，免开端口，通过 Cloudflare One Agent 或 VPS 承载。"
       },
       "vps-jump-host-setup": {
@@ -236,7 +236,7 @@
       },
       "herdr-tui": {
         "seoTitle": "手机远程控制 Herdr TUI：通过 SSH 连接",
-        "seoDescription": "通过 SSH 把 Heeler 连接到 macOS、Linux 或 Windows 上的 Herdr TUI。装上 Heeler 插件即可扫码配对、接收通知和查看用量，并配置原生 Chat。"
+        "seoDescription": "通过 SSH 连接 macOS、Linux 或 Windows 上的 Herdr TUI，支持扫码配对与原生 Chat；安装插件可接收通知并查看用量。"
       },
       "herdr-core": {
         "seoTitle": "手机远程控制 Herdr Core 与 Herdr 桌面端",
@@ -251,11 +251,11 @@
         "seoDescription": "通过 SSH 连接 macOS、Linux 或 Windows 上运行中的 Rex 服务端，在 iPhone 和 iPad 上打开终端、新建终端，并使用原生 Chat。"
       },
       "host-helper": {
-        "seoTitle": "Host Helper：Herdr Core、Tmux 与 Rex",
+        "seoTitle": "Host Helper：Herdr Core、Tmux、Rex",
         "seoDescription": "在 macOS 或 Linux 上安装共享的 Host Helper，为 Herdr Core、Tmux 与 Rex 开启推送通知、实时活动与用量统计。"
       },
       "windows-setup": {
-        "seoTitle": "Windows 11 配置 OpenSSH、Herdr 与 Rex",
+        "seoTitle": "Windows 11 配置 OpenSSH、Herdr、Rex",
         "seoDescription": "在原生 Windows 11 上配置 OpenSSH、设备密钥及 Herdr TUI、Herdr Core 或 Rex，含各后端能力对比；Tmux 需通过 WSL。"
       },
       "agents-and-terminals": {

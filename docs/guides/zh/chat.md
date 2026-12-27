@@ -100,7 +100,7 @@ Heeler 会记住你的选择，之后打开的 Agent 都会先显示 Chat，直�
 - **命令。** 输入 `/` 可以选择 `/compact` 或 Agent 的技能。其他命令请在终端中运行。
 - **按钮。** 收起的输入框只显示 **+** 和麦克风，轻点输入框即可显示其余按钮。要移动、隐藏或显示某个按钮，前往 **Settings > Composer Buttons**，打开一台 Host，再轻点这个按钮。
 - **Shell 命令。** 轻点 **Command Mode**（**!** 按钮），输入命令，不用带 `!`。支持 Claude Code、Codex、Antigravity CLI、Pi、Oh My Pi、Grok Build 和 OpenCode。Agent 工作时发出的命令可能显示 **Queued**，直到这一轮结束。
-- **模型和推理强度。** 使用 Claude Code、Codex 和 Antigravity CLI 时，轻点 Agent 顶部的标题，选择 **Model** 或 **Effort**。**Model** 和 **Effort** 按钮默认隐藏，在 **Settings > Composer Buttons** 中显示后，也可通过 Host 上的 Heeler 扩展用于 Pi 和 Oh My Pi：在 Herdr TUI 上通过 [Heeler 插件](herdr-tui.md#heeler-插件)安装，在 macOS 和 Linux 的 Herdr Core、Tmux 和 Rex 上通过 [Host Helper](host-helper.md) 安装，在原生 Windows 的 Herdr Core 和 Rex（以及未装 Helper 的 macOS/Linux Rex）上通过应用内的 **Add Heeler's Extension…** 面板安装。Agent 工作时做出的选择，会在它空闲后生效。
+- **模型和推理强度。** 使用 Claude Code、Codex 和 Antigravity CLI 时，轻点 Agent 顶部的标题，选择 **Model** 或 **Effort**。**Model** 和 **Effort** 按钮默认隐藏，在 **Settings > Composer Buttons** 中显示后，也可在 macOS 和 Linux 上用于 Pi 和 Oh My Pi：在 Herdr TUI 上通过 Herdr 自带的 `pi` / `omp` 集成，在 Herdr Core、Tmux 和 Rex 上通过 Heeler 的 `heeler-session.js` 扩展（由 [Host Helper](host-helper.md) 安装，或在未装 Helper 的 macOS / Linux Rex 上通过应用内的 **Add Heeler's Extension…** 面板安装）。在原生 Windows 上，**Add Heeler's Extension…** 仅用于会话绑定，不支持切换模型和推理强度。Agent 工作时做出的选择，会在它空闲后生效。
 - **图片和文件。** 在 macOS 和 Linux 的全部四种后端，以及原生 Windows 的 Herdr TUI、Herdr Core 和 Rex Host 上，轻点 **+**，再选择 **Add Image**、**Take Photo**、**Paste Image** 或 **Add File**。Take Photo 会打开相机：最多连拍 10 张，然后轻点 **Done**。拍下的照片不会存入相册。Paste Image 使用剪贴板里的图片，直接把图片粘贴到消息里也一样。Heeler 会把它上传到 Host，并把路径加到你的消息里。通过 SFTP 上传支持**图片最大 16 MiB、文件最大 64 MiB**（macOS 和 Linux 上的全部四种后端，以及原生 Windows 上的 Herdr TUI 和 Rex）；原生 Windows 上的 **Herdr Core** 通过 `terminal.put` 上传，图片和文件上限均为 **8 MiB**。
 
 ### Devin CLI
@@ -143,7 +143,7 @@ Chat 暂缓发送某条消息时（例如以 `!` 开头的消息），会保留�
 
 ## 给另一个 Agent 发消息
 
-不用离开当前的 Chat，就能给同一台 Host 上的另一个 Agent 发消息。支持 macOS 和 Linux 上的全部四种后端（Herdr TUI、Herdr Core、Tmux 和 Rex）。
+不用离开当前的 Chat，就能给同一台 Host 上的另一个 Agent 发消息。直接输入式投递支持所有支持 Chat 输入的后端（macOS 和 Linux 上的 Herdr TUI、Herdr Core、Tmux 和 Rex，以及原生 Windows 上的 Herdr TUI、Herdr Core 和 Rex）；而 Claude Code 的原生投递（依赖 `python3`）需要 macOS 或 Linux。
 
 1. 轻点输入框，再轻点 **Send To**（弯箭头），选择一个 Agent。输入框上方会出现 **To …**。
 2. 输入消息并轻点 **Send**。Chat 会显示 **Sent to …**，之后的消息又会发给当前这个 Agent。
