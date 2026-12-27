@@ -16,7 +16,7 @@ struct FileDiffSideBySideRow: View {
             FileDiffSideBySideCell(
                 line: row.left, number: row.left?.oldNumber, numberDigits: numberDigits,
                 wordChanges: row.left.flatMap { wordChanges[$0.id] } ?? [],
-                showsContextMenu: showsCellMenu(isLeft: true))
+                showsContextMenu: !isContextRow)
             Rectangle()
                 .fill(Color(uiColor: .separator))
                 .frame(width: DiffLayoutPolicy.dividerWidth)
@@ -25,7 +25,7 @@ struct FileDiffSideBySideRow: View {
             FileDiffSideBySideCell(
                 line: row.right, number: row.right?.newNumber, numberDigits: numberDigits,
                 wordChanges: row.right.flatMap { wordChanges[$0.id] } ?? [],
-                showsContextMenu: showsCellMenu(isLeft: false))
+                showsContextMenu: !isContextRow)
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .top)
@@ -42,11 +42,6 @@ struct FileDiffSideBySideRow: View {
     private var isContextRow: Bool {
         guard let left = row.left, let right = row.right else { return false }
         return left.id == right.id
-    }
-
-    private func showsCellMenu(isLeft: Bool) -> Bool {
-        guard !isContextRow else { return false }
-        return isLeft ? row.left != nil : row.right != nil
     }
 }
 

@@ -129,7 +129,7 @@ package struct CodexRolloutBuilder {
     /// have, ahead of `history_mode`.
     package init(
         _ dialect: Dialect = .paginated, threadID: String = "thread-1", cwd: String = "/work",
-        historyMode: CodexJSON? = nil, historyBase: (rolloutID: String, endOrdinal: Int, endOffset: Int)? = nil,
+        historyBase: (rolloutID: String, endOrdinal: Int, endOffset: Int)? = nil,
         subagentHistoryStartOrdinal: Int? = nil, metaPadding: Int = 0, firstOrdinal: UInt64 = 0
     ) {
         self.dialect = dialect
@@ -141,9 +141,7 @@ package struct CodexRolloutBuilder {
         if metaPadding > 0 {
             payload.append(("base_instructions", ["text": .string(String(repeating: "x", count: metaPadding))]))
         }
-        if let historyMode {
-            payload.append(("history_mode", historyMode))
-        } else if dialect == .paginated {
+        if dialect == .paginated {
             payload.append(("history_mode", "paginated"))
         }
         if let historyBase {
@@ -182,20 +180,12 @@ package struct CodexRolloutBuilder {
     // MARK: Raw lines
 
     /// One envelope line. Paginated lines take the next ordinal unless
-    /// `ordinal` overrides it (`.some(nil)` writes none).
-    package mutating func record(_ type: String, _ payload: CodexJSON, ordinal: UInt64?? = .none) {
+    /// `writesOrdinal` is false.
+    package mutating func record(_ type: String, _ payload: CodexJSON, writesOrdinal: Bool = true) {
         var members: [(String, CodexJSON)] = [("timestamp", "2026-10-06T00:00:00.000Z")]
-        if dialect == .paginated {
-            switch ordinal {
-            case .none:
-                members.append(("ordinal", .number(Int(nextOrdinal))))
-                nextOrdinal += 1
-            case .some(.some(let value)):
-                members.append(("ordinal", .number(Int(value))))
-                nextOrdinal = value + 1
-            case .some(.none):
-                break
-            }
+        if dialect == .paginated, writesOrdinal {
+            members.append(("ordinal", .number(Int(nextOrdinal))))
+            nextOrdinal += 1
         }
         members.append(("type", .string(type)))
         members.append(("payload", payload))
@@ -207,12 +197,12 @@ package struct CodexRolloutBuilder {
         lines.append(text)
     }
 
-    package mutating func event(_ type: String, _ fields: [(String, CodexJSON)] = [], ordinal: UInt64?? = .none) {
-        record("event_msg", .object([("type", .string(type))] + fields), ordinal: ordinal)
+    package mutating func event(_ type: String, _ fields: [(String, CodexJSON)] = [], writesOrdinal: Bool = true) {
+        record("event_msg", .object([("type", .string(type))] + fields), writesOrdinal: writesOrdinal)
     }
 
-    package mutating func response(_ type: String, _ fields: [(String, CodexJSON)], ordinal: UInt64?? = .none) {
-        record("response_item", .object([("type", .string(type))] + fields), ordinal: ordinal)
+    package mutating func response(_ type: String, _ fields: [(String, CodexJSON)]) {
+        record("response_item", .object([("type", .string(type))] + fields))
     }
 
     // MARK: Paginated records
@@ -239,13 +229,13 @@ package struct CodexRolloutBuilder {
     }
 
     /// `item_completed` with `item` as the turn item.
-    package mutating func item(_ turnID: String, _ item: CodexJSON, ordinal: UInt64?? = .none) {
+    package mutating func item(_ turnID: String, _ item: CodexJSON, writesOrdinal: Bool = true) {
         event(
             "item_completed",
             [
                 ("thread_id", "thread-1"), ("turn_id", .string(turnID)), ("item", item),
                 ("completed_at_ms", 1_791_266_142_000),
-            ], ordinal: ordinal)
+            ], writesOrdinal: writesOrdinal)
     }
 
     package mutating func userMessage(_ turnID: String, id: String, text: String, extraParts: [CodexJSON] = []) {

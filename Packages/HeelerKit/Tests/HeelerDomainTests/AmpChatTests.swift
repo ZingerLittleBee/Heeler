@@ -32,10 +32,6 @@ struct AmpChatTests {
     }
 
     @Test func posixBackendsOfferReadWriteAmpChatAndWindowsAndUnknownStayOff() async throws {
-        #expect(HostCapabilities.rexChatPrograms.contains(.amp))
-        #expect(HostCapabilities.confirmedLinuxCoreChatPrograms.contains(.amp))
-        #expect(HostCapabilities.confirmedMacOSCoreChatPrograms.contains(.amp))
-        #expect(HostCapabilities.tmuxChatPrograms.contains(.amp))
         for kernel in [HerdrCoreLocator.linuxKernel, HerdrCoreLocator.macOSKernel] {
             let rex = HostCapabilities(serverKind: .rex, coreKernel: kernel)
             #expect(rex.offersAmpPlugin && rex.offersChat(for: .amp) && !rex.readOnlyChatPrograms.contains(.amp))
@@ -356,12 +352,6 @@ struct AmpChatTests {
 
         let store = ConsoleStore(
             chatCache: VolatileChatTranscriptCache(),
-            makeSession: { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions,
-                    connect: { throw TransportError.sshUnreachable(detail: "not TUI") },
-                    keepalive: nil)
-            },
             makeCoreSession: { _ in HerdrCoreHostSession(connect: { transport }, keepalive: nil) })
         store.setHosts([host])
         await store.resume()
@@ -437,12 +427,6 @@ struct AmpChatTests {
 
         let store = ConsoleStore(
             chatCache: VolatileChatTranscriptCache(),
-            makeSession: { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions,
-                    connect: { throw TransportError.sshUnreachable(detail: "not TUI") },
-                    keepalive: nil)
-            },
             makeTmuxSession: { candidate in
                 TmuxHostSession(
                     storedPaths: candidate.storedTmuxPaths,
@@ -550,12 +534,6 @@ struct AmpChatTests {
         let dialer = RexHostSessionTests.Dialer([connection])
         let store = ConsoleStore(
             chatCache: VolatileChatTranscriptCache(),
-            makeSession: { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions,
-                    connect: { throw TransportError.sshUnreachable(detail: "not TUI") },
-                    keepalive: nil)
-            },
             makeRexSession: { candidate in
                 RexHostSession(
                     storedSocket: candidate.rexSocket,

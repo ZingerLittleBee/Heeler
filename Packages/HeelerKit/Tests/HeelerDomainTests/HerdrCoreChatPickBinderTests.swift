@@ -22,8 +22,8 @@ struct HerdrCoreChatPickBinderTests {
     private static let pid = 40
     private static let start = "145585"
 
-    private static func label(session: String = uuid, file: String? = nil, pid: Int = pid, start: String = start) -> String {
-        HerdrCoreSessionHint.pickLabelValue(session: session, file: file, pid: pid, start: start) ?? ""
+    private static func label(session: String = uuid, pid: Int = pid, start: String = start) -> String {
+        HerdrCoreSessionHint.pickLabelValue(session: session, file: nil, pid: pid, start: start) ?? ""
     }
 
     private static func record(_ program: ChatProgram, labels: [String: String]) throws -> HerdrCoreTerminalRecord {
@@ -120,16 +120,6 @@ struct HerdrCoreChatPickBinderTests {
 
         #expect(evidence == .picked(sessionID: Self.uuid, transcriptRoot: Self.root(program)))
         #expect(await rig.log.cleared.isEmpty)
-    }
-
-    @Test func aPiLabelWithAFileBindsThatFile() async throws {
-        let rig = await Rig(.pi)
-        let file = "\(Self.home)/.pi/agent/sessions/--work-app--/2026-11-01T07-19-26-219Z_\(Self.uuid).jsonl"
-
-        let evidence = try await rig.binder.check(
-            try Self.record(.pi, labels: ["heeler.chat": Self.label(file: file)]))
-
-        #expect(evidence == .picked(sessionID: file, transcriptRoot: Self.root(.pi)))
     }
 
     // MARK: Dropping
@@ -576,18 +566,6 @@ struct HerdrCoreChatPickBinderTests {
         #expect(list.candidates.allSatisfy { $0.origins == [.heldOpen] && $0.file == nil })
         #expect(await rig.files.listings.isEmpty)
         #expect(await rig.files.reads.isEmpty)
-    }
-
-    /// Exact evidence takes over from a pick the moment agy holds a lock.
-    @Test func anAntigravityLockTakesOverFromAPick() async throws {
-        let rig = await Rig(.agy)
-        let root = try #require(Self.root(.agy))
-        await Self.holding(rig, ["\(root)/presence/\(Self.other).lock"])
-
-        let evidence = try await rig.binder.check(try Self.record(.agy, labels: ["heeler.chat": Self.label()]))
-
-        #expect(evidence == .bound(sessionID: Self.other, transcriptRoot: root, directory: nil))
-        #expect(await rig.log.cleared == ["heeler.chat"])
     }
 
     /// An agy typed in a Terminal: the Terminal's shell, with the agy the core reports

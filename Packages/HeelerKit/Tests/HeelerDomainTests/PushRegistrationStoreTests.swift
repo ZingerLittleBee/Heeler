@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 import Testing
 import UserNotifications
 
@@ -129,6 +128,3 @@ struct PushRegistrationStoreTests {
         #expect(client.registerCallCount == 1)
     }
 }
-
-/// Scripted stand-in for the system push boundary.
-

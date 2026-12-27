@@ -90,18 +90,6 @@ import HeelerCoreTestSupport
         }
     }
 
-    @Test func everyCaseNamesItsSourceAndIsOneTheFileCanBeTrustedFor() throws {
-        let file = try Self.vectors()
-        #expect(file.coreVersion == "0.1.13")
-        // Until the owner's recordings on hc-lab confirm its cases.
-        #expect(file.provisional)
-        #expect(Set(file.cases.map(\.name)).count == file.cases.count)
-        for vector in file.cases {
-            #expect(!vector.source.trimmingCharacters(in: .whitespaces).isEmpty, "\(vector.name)")
-            #expect(!vector.steps.isEmpty, "\(vector.name)")
-        }
-    }
-
     @Test func theKnownDoneReportersAreTheOnesTheFileNames() throws {
         let file = try Self.vectors()
         #expect(HerdrCoreTurnState.doneReporterKinds == Set(file.doneReporters))

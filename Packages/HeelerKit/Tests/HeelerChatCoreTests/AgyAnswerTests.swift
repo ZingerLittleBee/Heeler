@@ -233,25 +233,12 @@ private final class AgyTestHTTPServer: Sendable {
                 break
             }
         }
-        if body.count > contentLength {
-            body = Data(body.prefix(contentLength))
-        }
         return (method, body)
     }
 
     private static func writeResponse(_ response: Response, to clientFD: Int32) {
-        let reason: String
-        switch response.statusCode {
-        case 200: reason = "OK"
-        case 404: reason = "Not Found"
-        case 500: reason = "Internal Server Error"
-        default: reason = "Error"
-        }
         let bodyData = response.body.map { Data($0.utf8) } ?? Data()
-        var header = "HTTP/1.1 \(response.statusCode) \(reason)\r\n"
-        if response.body != nil {
-            header += "Content-Type: application/json\r\n"
-        }
+        var header = "HTTP/1.1 \(response.statusCode) Status\r\n"
         header += "Content-Length: \(bodyData.count)\r\nConnection: close\r\n\r\n"
         var payload = Data(header.utf8)
         payload.append(bodyData)

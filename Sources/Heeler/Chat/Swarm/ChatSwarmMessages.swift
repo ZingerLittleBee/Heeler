@@ -41,8 +41,6 @@ struct ChatSwarmMessages: View {
         VStack(spacing: 0) {
             if let filter = panel.filter {
                 ChatSwarmFilterStrip(filter: filter, swarm: swarm, panel: panel)
-                    .dynamicTypeSize(textSize)
-                    .fontDesign(font.design)
                     .onGeometryChange(for: CGFloat.self) { proxy in
                         proxy.size.height
                     } action: { height in
@@ -75,8 +73,7 @@ struct ChatSwarmMessages: View {
             heights: messages.heights,
             chrome: context.chrome,
             jumpRequest: jumpRequest,
-            hooks: hooks,
-            accessibilityIdentifier: "chat.swarm.messages.list"
+            hooks: hooks
         ) { item in
             ChatSwarmMessageItemView(item: item, context: context)
         }

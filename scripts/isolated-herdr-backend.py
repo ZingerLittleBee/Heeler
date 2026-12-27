@@ -264,7 +264,6 @@ class State:
     relay_port: int | None = None
     relay: ProcessRecord | None = None
     plugin: str | None = None
-    started_at: float = 0.0
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), indent=2, sort_keys=True) + "\n"
@@ -279,7 +278,7 @@ class State:
             servers={name: ProcessRecord(**value) for name, value in raw.get("servers", {}).items()},
             ssh_port=raw.get("ssh_port"), sshd=record(raw.get("sshd")),
             relay_port=raw.get("relay_port"), relay=record(raw.get("relay")),
-            plugin=raw.get("plugin"), started_at=raw.get("started_at", 0.0),
+            plugin=raw.get("plugin"),
         )
 
     def records(self) -> list[ProcessRecord]:
@@ -332,12 +331,12 @@ def wait_for_exit(pid: int, seconds: float) -> bool:
     return process_command(pid) is None
 
 
-def wait_until(predicate, seconds: float, interval: float = 0.2) -> bool:
+def wait_until(predicate, seconds: float) -> bool:
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         if predicate():
             return True
-        time.sleep(interval)
+        time.sleep(0.2)
     return predicate()
 
 
@@ -485,17 +484,11 @@ def start_relay(state: State, port: int) -> None:
         raise BackendError(f"The fake relay did not listen on {port}; see {log}")
 
 
-def write_notify_config(root: Path, relay_port: int) -> Path:
+def write_notify_config(root: Path, relay_port: int) -> None:
     directory = root / "home" / ".config" / "herdr" / "plugins" / "config" / PLUGIN_ID
     directory.mkdir(parents=True, exist_ok=True)
-    target = directory / "notify.json"
-    config = {}
-    if target.exists():
-        config = json.loads(target.read_text())
-    config.update(RELAY_NOTIFY_CONFIG)
-    config["relay_url"] = f"http://127.0.0.1:{relay_port}"
-    target.write_text(json.dumps(config, indent=2) + "\n")
-    return target
+    config = {**RELAY_NOTIFY_CONFIG, "relay_url": f"http://127.0.0.1:{relay_port}"}
+    (directory / "notify.json").write_text(json.dumps(config, indent=2) + "\n")
 
 
 def start_server(state: State, session: str) -> None:
@@ -570,8 +563,7 @@ def command_start(args: argparse.Namespace) -> int:
         npm = Path(node).with_name("npm")
         if npm.exists():
             os.symlink(npm, root / "bin" / "npm")
-    state = State(root=str(root), user=current_user(), herdr=herdr, sessions=sessions,
-                  started_at=time.time())
+    state = State(root=str(root), user=current_user(), herdr=herdr, sessions=sessions)
     save_state(state)
     try:
         if args.plugin:

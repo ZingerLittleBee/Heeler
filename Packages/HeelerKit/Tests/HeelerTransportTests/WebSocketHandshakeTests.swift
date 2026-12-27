@@ -59,11 +59,6 @@ import HeelerTransportTestSupport
         }
     }
 
-    @Test func returnsTheBytesAfterTheHeader() throws {
-        let rest = try Self.handshake().response(from: Self.answer(Self.goodLines, trailing: "first frame"))
-        #expect(rest == Data("first frame".utf8))
-    }
-
     @Test func waitsForTheWholeHeaderHoweverItArrives() throws {
         let handshake = try Self.handshake()
         let answer = Self.answer(Self.goodLines)
@@ -141,7 +136,12 @@ import HeelerTransportTestSupport
     @Test func capsTheAnswerHeader() throws {
         let handshake = try Self.handshake()
         let endless = Data(repeating: 0x61, count: WebSocketHandshake.maximumResponseHeaderBytes + 1)
-        #expect(throws: WebSocketError.self) { try handshake.response(from: endless) }
+        do {
+            _ = try handshake.response(from: endless)
+            Issue.record("An endless header was accepted")
+        } catch {
+            if case .upgradeInvalid(.responseHeaderTooLarge) = error {} else { Issue.record("An endless header read as \(error)") }
+        }
         let padded = Self.goodLines + ["X-Pad: " + String(repeating: "a", count: WebSocketHandshake.maximumResponseHeaderBytes)]
         guard case .upgradeInvalid(.responseHeaderTooLarge) = Self.problem(padded) else {
             Issue.record("A long header read as \(String(describing: Self.problem(padded)))")

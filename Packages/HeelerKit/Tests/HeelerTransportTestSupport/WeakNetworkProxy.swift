@@ -1,14 +1,5 @@
 import Darwin
 import Foundation
-import HeelerCore
-import HeelerChatCore
-import HeelerTransport
-#if canImport(HeelerCoreTestSupport)
-import HeelerCoreTestSupport
-#endif
-#if canImport(HeelerChatCoreTestSupport)
-import HeelerChatCoreTestSupport
-#endif
 
 /// One impairment recipe for `scripts/fixtures/weak-network-proxy.py`.
 ///
@@ -58,20 +49,6 @@ package struct WeakNetworkProfile: Sendable, Codable, Equatable {
         latencyMillis: 50,
         bandwidthBytesPerSecond: 64,
         segmentBytes: 32)
-
-    package init(
-        latencyMillis: Double = 0,
-        jitterMillis: Double = 0,
-        jitterSeed: Int = 0,
-        bandwidthBytesPerSecond: Int = 0,
-        segmentBytes: Int = 0
-    ) {
-        self.latencyMillis = latencyMillis
-        self.jitterMillis = jitterMillis
-        self.jitterSeed = jitterSeed
-        self.bandwidthBytesPerSecond = bandwidthBytesPerSecond
-        self.segmentBytes = segmentBytes
-    }
 }
 
 package struct WeakNetworkProxyStats: Sendable, Equatable {
@@ -80,20 +57,6 @@ package struct WeakNetworkProxyStats: Sendable, Equatable {
     package var cutConnections: Int
     package var bytesToServer: Int
     package var bytesToClient: Int
-
-    package init(
-        acceptedConnections: Int,
-        liveConnections: Int,
-        cutConnections: Int,
-        bytesToServer: Int,
-        bytesToClient: Int
-    ) {
-        self.acceptedConnections = acceptedConnections
-        self.liveConnections = liveConnections
-        self.cutConnections = cutConnections
-        self.bytesToServer = bytesToServer
-        self.bytesToClient = bytesToClient
-    }
 }
 
 package enum WeakNetworkProxyError: Error, Equatable {
@@ -288,7 +251,6 @@ package struct WeakNetworkProxyControl: Sendable {
     }
 
     private struct ControlResponse: Decodable {
-        package var ok: Bool?
         package var error: String?
         package var profile: WeakNetworkProfile?
         package var cutConnections: Int?
@@ -296,14 +258,6 @@ package struct WeakNetworkProxyControl: Sendable {
         package var liveConnections: Int?
         package var bytesToServer: Int?
         package var bytesToClient: Int?
-    }
-
-    package init(
-        host: String,
-        port: UInt16
-    ) {
-        self.host = host
-        self.port = port
     }
 }
 

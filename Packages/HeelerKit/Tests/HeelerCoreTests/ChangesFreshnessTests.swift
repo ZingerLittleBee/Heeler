@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 @MainActor
 @Suite("Changes freshness", .serialized, .timeLimit(.minutes(1)))

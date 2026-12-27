@@ -51,7 +51,6 @@ while IFS= read -r commit || [[ -n "${commit}" ]]; do
   if [[ -n "${matches}" ]]; then
     failed=1
     while IFS= read -r line || [[ -n "${line}" ]]; do
-      [[ -z "${line}" ]] && continue
       echo "::error::Commit ${short} has disallowed attribution or an email address"
       echo "  ${short}  ${line}"
       echo "  Fix: git rebase -i ${base_sha}  # drop the matching line, then force-push"

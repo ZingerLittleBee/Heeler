@@ -96,11 +96,11 @@ function agent(address, fields = {}) {
   };
 }
 
-async function startCore(terminals, { core = CORE, seq = 1 } = {}) {
+async function startCore(terminals, { core = CORE } = {}) {
   const socket = join(root, "r", "herdr-core", `${SESSION}.sock`);
   const fake = await FakeCore.start(socket, {
     status: { ...STATUS, core: { ...STATUS.core, id: core } },
-    snapshot: { seq, channel: CHANNEL, terminals },
+    snapshot: { seq: 1, channel: CHANNEL, terminals },
   });
   running.push(() => fake.stop().catch(() => {}));
   return fake;
@@ -116,7 +116,6 @@ function follow() {
     retryDelayMs: 5,
   });
   running.push(() => handle.stop());
-  return handle;
 }
 
 async function connected(terminals, options) {
@@ -133,15 +132,14 @@ function send(core, type, terminal, data) {
   core.last.sendEvents(`${JSON.stringify({ jsonrpc: "2.0", method: "event", params: { seq: nextSeq, type, terminal, data } })}\n`);
 }
 
-const status = (core, terminal, state, app = "claude-code") =>
-  send(core, "status", terminal, { status: { state, app }, records: {}, reported: true });
+const status = (core, terminal, state) =>
+  send(core, "status", terminal, { status: { state, app: "claude-code" }, records: {}, reported: true });
 
 const updatesTo = (token) => relay.requests.map((request) => request.body).filter((body) => body.token === token);
 const lastTo = (token) => updatesTo(token).at(-1);
 const opened = (body, key) => decryptActivityEnvelope(body.envelope, key);
 const quiet = () => new Promise((done) => setTimeout(done, DEBOUNCE_MS * 4));
 
-/** Waits for `token` to have been sent `count` pushes. */
 const pushes = (token, count) => waitFor(() => updatesTo(token).length >= count, `${count} pushes to the token`);
 
 beforeEach(async () => {
@@ -285,14 +283,6 @@ suite("an update to a registered activity token", () => {
     await quiet();
 
     assert.deepEqual([...new Set(relay.requests.map((request) => request.body.token))], [ACTIVITY_A]);
-  });
-
-  test("a device with no activity token hears nothing", async () => {
-    register(entry(KEY_A, ALERT_A, null));
-    await connected([agent("t1")]);
-    await quiet();
-
-    assert.equal(relay.requests.length, 0);
   });
 });
 

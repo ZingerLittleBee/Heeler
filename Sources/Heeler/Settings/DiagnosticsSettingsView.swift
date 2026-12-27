@@ -15,7 +15,7 @@ struct DiagnosticsExportTransferable: Transferable, Sendable {
                 metricStore: item.metricStore,
                 latencyStore: item.latencyStore,
                 app: item.appMetadata)
-            return try bundle.encodeJSON(prettyPrinted: true)
+            return try bundle.encodeJSON()
         }
         .suggestedFileName { _ in
             DiagnosticsExportBundle.suggestedFilename()
@@ -34,21 +34,11 @@ final class DiagnosticsSettingsModel {
     private(set) var recentEvents: [SSHDiagnosticEvent] = []
     private(set) var isRefreshing = false
 
-    @ObservationIgnored private let ringBuffer: DiagnosticsRingBuffer
-    @ObservationIgnored private let metricStore: MetricKitPayloadStore
-    @ObservationIgnored private let latencyStore: HostLatencySampleStore
+    @ObservationIgnored private let ringBuffer = DiagnosticsRingBuffer.shared
+    @ObservationIgnored private let metricStore = MetricKitPayloadStore.shared
+    @ObservationIgnored private let latencyStore = HostLatencySampleStore.shared
 
     private static let previewLimit = 25
-
-    init(
-        ringBuffer: DiagnosticsRingBuffer = .shared,
-        metricStore: MetricKitPayloadStore = .shared,
-        latencyStore: HostLatencySampleStore = .shared
-    ) {
-        self.ringBuffer = ringBuffer
-        self.metricStore = metricStore
-        self.latencyStore = latencyStore
-    }
 
     var hasData: Bool {
         sshEventCount > 0 || metricPayloadCount > 0 || latencySampleCount > 0
@@ -91,20 +81,8 @@ final class DiagnosticsSettingsModel {
 }
 
 struct DiagnosticsSettingsView: View {
-    @State private var model: DiagnosticsSettingsModel
+    @State private var model = DiagnosticsSettingsModel()
     @State private var confirmsClear = false
-
-    init(
-        ringBuffer: DiagnosticsRingBuffer = .shared,
-        metricStore: MetricKitPayloadStore = .shared,
-        latencyStore: HostLatencySampleStore = .shared
-    ) {
-        _model = State(
-            initialValue: DiagnosticsSettingsModel(
-                ringBuffer: ringBuffer,
-                metricStore: metricStore,
-                latencyStore: latencyStore))
-    }
 
     var body: some View {
         Form {

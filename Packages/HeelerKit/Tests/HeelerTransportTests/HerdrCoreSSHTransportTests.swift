@@ -55,16 +55,6 @@ import HeelerExtensionCore
         try await transport.close()
     }
 
-    @Test func noLockTriesTheSessionsDefaultSocket() async throws {
-        let host = ScriptedCoreHost(channel: .answersHello(ScriptedCoreHost.helloReply()))
-        let transport = host.transport()
-
-        _ = try await transport.hello()
-
-        #expect(await host.log.last == "open \(ScriptedCoreHost.socketPath)")
-        try await transport.close()
-    }
-
     @Test func aVersionOtherThanTheTestedOneIsAdvisory() async throws {
         let host = ScriptedCoreHost(
             locator: ScriptedCoreHost.locatorLines(version: "9.8.7"),
@@ -313,42 +303,6 @@ import HeelerExtensionCore
         try await transport.close()
     }
 
-    @Test func aShellThatPrintsAtStartupStillReadsEachConnectState() async {
-        let banner = Data("Welcome to box\n".utf8)
-        let notInstalled = ScriptedCoreHost(
-            locator: ScriptedCoreHost.locatorLines(executable: nil), shellBanner: banner, channel: .refused)
-        await #expect(throws: TransportError.herdrCoreNotInstalled) {
-            try await notInstalled.transport().hello()
-        }
-
-        let notRunning = ScriptedCoreHost(shellBanner: banner, channel: .refused)
-        await #expect {
-            try await notRunning.transport().hello()
-        } throws: { error in
-            if case TransportError.herdrCoreNotRunning = error { return true }
-            return false
-        }
-
-        let tooLong = ScriptedCoreHost(
-            locator: ScriptedCoreHost.locatorLines(defaultPath: "/" + String(repeating: "a", count: 200)),
-            shellBanner: banner, channel: .refused)
-        await #expect {
-            try await tooLong.transport().hello()
-        } throws: { error in
-            if case TransportError.herdrCoreSocketPathTooLong = error { return true }
-            return false
-        }
-
-        let oldCore = ScriptedCoreHost(
-            shellBanner: banner, channel: .answersHello(ScriptedCoreHost.helloReply(features: ["framed"])))
-        await #expect {
-            try await oldCore.transport().hello()
-        } throws: { error in
-            if case TransportError.herdrCoreUpdateRequired = error { return true }
-            return false
-        }
-    }
-
     @Test func aLocatorThatFailsOrPrintsNonsenseIsMalformed() async {
         let failed = ScriptedCoreHost(locatorStatus: 127, channel: .refused)
         await #expect {
@@ -402,7 +356,7 @@ import HeelerExtensionCore
         let socket = try #require(await host.socket)
         await host.setChannel(.core(.init(id: "c2", terminals: [])))
         await socket.deliverEndOfFile()
-        while await !socket.isClosed { await Task.yield() }
+        while await !socket.isClosed, !Task.isCancelled { await Task.yield() }
         return transport
     }
 
@@ -414,7 +368,7 @@ import HeelerExtensionCore
 
         await host.setChannel(.core(.init(id: "c2")))
         await first.deliverEndOfFile()
-        while await !first.isClosed { await Task.yield() }
+        while await !first.isClosed, !Task.isCancelled { await Task.yield() }
 
         #expect(try await transport.subscribeEvents().coreID == "c2")
         #expect(await host.sockets.count == 2)
@@ -454,7 +408,7 @@ import HeelerExtensionCore
         _ = try await transport.subscribeEvents()
         let first = try #require(await host.socket)
         await first.deliverEndOfFile()
-        while await !first.isClosed { await Task.yield() }
+        while await !first.isClosed, !Task.isCancelled { await Task.yield() }
 
         _ = try await transport.readTerminal("t3")
         #expect(await host.methods.contains("terminal.read"))

@@ -26,10 +26,6 @@ package protocol HostHelperHost: Sendable {
 }
 
 package extension HostHelperHost {
-    package func runHostHelperBinaryScript(_ script: HostHelperBinaryScript, input: Data) async throws -> GitExecResult {
-        throw HostHelperError.unsupportedPlatform
-    }
-
     func readHostHelperFileUnchecked(at path: String) async throws -> Data? {
         nil
     }
@@ -53,14 +49,9 @@ package protocol HostHelperConnection: Sendable {
     func close() async throws
 }
 
-/// What an install is going to write, which the install sheet lists. It is the
-/// only description of the install: the installer works from it.
+/// What an install is going to write, which the install sheet lists.
 package struct HostHelperInstallPlan: Sendable, Equatable {
     package let layout: HostHelperLayout
-    package let replacesHelper: Bool
-    package let nodePath: String
-    /// Names launchd's domain on a Mac.
-    package let uid: String
     /// The tmux Host's stored paths, written into the Helper directory so its
     /// follower and extensions find the server.
     package let tmuxPaths: TmuxPaths?
@@ -76,22 +67,19 @@ package struct HostHelperInstallPlan: Sendable, Equatable {
         guard reading.unsupportedPlatform == nil, let layout = reading.layout else {
             throw HostHelperError.unsupportedPlatform
         }
-        guard let nodePath = reading.nodePath else { throw HostHelperError.nodeMissing }
+        guard reading.nodePath != nil else { throw HostHelperError.nodeMissing }
         guard let extensionFolders = reading.probe?.extensionFolders else {
             throw HostHelperError.extensionFoldersUnreadable
         }
-        uid = reading.probe?.uid ?? ""
-        if layout.manager == .launchd, uid.isEmpty { throw HostHelperError.unreadableHost }
+        if layout.manager == .launchd, (reading.probe?.uid ?? "").isEmpty { throw HostHelperError.unreadableHost }
         home = reading.probe?.locations.home ?? ""
         dataHome = reading.probe?.locations.dataHome ?? ""
         self.layout = layout
-        self.nodePath = nodePath
         self.tmuxPaths = tmuxPaths
         self.rexSocket = rexSocket.flatMap { $0.isWindowsPipe ? nil : $0 }
         self.extensionFolders = extensionFolders.map(\.path)
         helperFiles = reading.replacesHelper
             ? (bundle.manifest.files.map(\.path) + [HostHelperScript.manifestFileName]) : []
-        replacesHelper = reading.replacesHelper
     }
 
     private let helperFiles: [String]
@@ -113,15 +101,6 @@ package struct HostHelperInstallPlan: Sendable, Equatable {
         extensionFolders.map { "\($0)/\(HostHelperScript.extensionFileName)" }
     }
 
-    package var outsideFiles: [String] { layout.serviceFiles + extensionFiles }
-
-    package var folderChain: [String] {
-        var extra: [String] = []
-        if let tmuxPathsFile { extra.append((tmuxPathsFile as NSString).deletingLastPathComponent) }
-        if let rexSocketFile { extra.append((rexSocketFile as NSString).deletingLastPathComponent) }
-        return layout.folderChain(reaching: extensionFolders + extra)
-    }
-
     package var files: [String] { locations.flatMap(\.paths).sorted() }
 
     package var locations: [HostHelperFileLocation] {
@@ -136,14 +115,6 @@ package struct HostHelperInstallPlan: Sendable, Equatable {
         ]
         return all.filter { !$0.paths.isEmpty }
     }
-
-    package var unitText: String {
-        HostHelperUnit.text(nodePath: nodePath, mainPath: layout.main)
-    }
-
-    package func launchAgentPropertyList() throws -> Data {
-        try HostHelperLaunchAgent.propertyList(nodePath: nodePath, mainPath: layout.main, logPath: layout.log)
-    }
 }
 
 /// Installs, reads and removes the Host Helper on a Linux or macOS Host (ADR
@@ -151,8 +122,6 @@ package struct HostHelperInstallPlan: Sendable, Equatable {
 package struct HostHelperInstaller: Sendable {
     package let host: any HostHelperHost
     package var nonce: @Sendable () -> String = { UUID().uuidString }
-    /// Holds the script a read runs to find the extension folders.
-    package var bundle: @Sendable () throws -> HostHelperBundle = { try HostHelperBundle.load() }
     /// The wait between two reads of a LaunchAgent's health.
     package var healthGap: @Sendable () async throws -> Void = { try await Task.sleep(for: HostHelperLaunchAgent.healthGap) }
 
@@ -254,7 +223,6 @@ package struct HostHelperInstaller: Sendable {
         let header = HostHelperFastInstallHeader(
             nonce: installNonce,
             bundledVersion: bundle.manifest.version,
-            hintNodePath: reading?.nodePath,
             tmuxSocketName: tmuxSocketName,
             tmuxPathsJSON: tmuxPathsJSON,
             rexSocketJSON: rexSocketJSON)
@@ -343,7 +311,7 @@ package struct HostHelperInstaller: Sendable {
         case .systemd:
             // No user manager means nothing runs, and nothing can be asked to stop.
             if let health = probe.health, health.isLoaded {
-                try await systemctl(["disable", "--now", HostHelperScript.unitName], step: String(localized: "Stopping the service"))
+                try await check(.systemctl(["disable", "--now", HostHelperScript.unitName]), step: String(localized: "Stopping the service"))
             }
             try await check(.removeFiles(record.safeFiles), step: String(localized: "Deleting the files"))
             if probe.health != nil {
@@ -381,7 +349,6 @@ package struct HostHelperInstaller: Sendable {
         }
     }
 
-    @discardableResult
     private func tidy(
         _ layout: HostHelperLayout, record: HostHelperInstallRecord?, quietMinutes: Int?
     ) async -> [String]? {
@@ -461,10 +428,6 @@ package struct HostHelperInstaller: Sendable {
         return (String(text[..<space]), String(text[text.index(after: space)...]))
     }
 
-    private func systemctl(_ arguments: [String], step: String) async throws {
-        try await check(.systemctl(arguments), step: step)
-    }
-
     private func check(_ step: HostHelperScript.Step, step name: String) async throws {
         let result = try await run(step)
         guard result.exitStatus == 0 else {
@@ -507,12 +470,10 @@ package struct HostHelperInstaller: Sendable {
     package init(
         host: any HostHelperHost,
         nonce: @escaping @Sendable () -> String = { UUID().uuidString },
-        bundle: @escaping @Sendable () throws -> HostHelperBundle = { try HostHelperBundle.load() },
         healthGap: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: HostHelperLaunchAgent.healthGap) }
     ) {
         self.host = host
         self.nonce = nonce
-        self.bundle = bundle
         self.healthGap = healthGap
     }
 }

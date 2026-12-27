@@ -13,12 +13,6 @@ struct AcknowledgementsView: View {
     private let failureMessage: String?
     private let sourceRevision: BuildSourceRevision?
 
-    init(notices: [LicenseNotice], sourceRevision: BuildSourceRevision? = nil) {
-        self.notices = notices
-        self.failureMessage = nil
-        self.sourceRevision = sourceRevision
-    }
-
     init(bundle: Bundle = .main) {
         do {
             self.notices = try LicenseNoticeCatalog.bundledNotices(in: bundle)

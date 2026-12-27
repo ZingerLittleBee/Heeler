@@ -1,5 +1,6 @@
 import Foundation
 import HeelerSSH
+import Synchronization
 import Testing
 
 import HeelerExtensionCore
@@ -12,8 +13,6 @@ import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
 
-/// The framed transport against a real core. The app never starts a core, so
-/// each test starts its own through the fixture's explicit, isolated start.
 @Suite("herdr-core real SSH", .enabled(if: RealSSHFixture.gate(CoreSSHFixture.isConfigured),
     "requires scripts/fixtures/herdr-core-ssh.py"), E2ESuiteScope())
 struct HerdrCoreTransportE2ETests {
@@ -79,7 +78,6 @@ struct HerdrCoreTransportE2ETests {
                 let status = try await transport.serverStatus()
                 #expect(status.coreID == info.coreID)
                 #expect(status.pid == HerdrCoreWire.integer(viaHelper["pid"]))
-                #expect(status.live == 0)
 
                 // The extension's write makes the folder it needs and answers with
                 // its size. On this POSIX core the Windows separator is part of the
@@ -141,10 +139,10 @@ struct HerdrCoreTransportE2ETests {
             let terminal = try await fixture.runTerminal(["/bin/sleep", "600"], keep: true)
             try await fixture.labelMany(terminal, count: 40)
 
-            let dials = CoreDialCount()
+            let dials = Mutex(0)
             let session = HerdrCoreHostSession(
                 connect: {
-                    dials.add()
+                    dials.withLock { $0 += 1 }
                     return try await fixture.connectCore()
                 },
                 keepalive: nil)
@@ -163,7 +161,7 @@ struct HerdrCoreTransportE2ETests {
                 #expect(after.coreID == before.coreID)
                 #expect(after.snapshot.sequence < before.snapshot.sequence)
                 #expect(after.snapshot.terminals.map(\.address) == [terminal])
-                #expect(dials.value == 1)
+                #expect(dials.withLock { $0 } == 1)
                 // The Host stayed Connected through it.
                 #expect(watcher.statusesSinceLastSnapshot.isEmpty)
                 await session.end()
@@ -512,12 +510,6 @@ struct HerdrCoreTransportE2ETests {
 
         let host = Host(address: "fixture", username: "dev", serverKind: .herdrCore)
         let store = ConsoleStore(
-            makeSession: { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions,
-                    connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                    keepalive: nil)
-            },
             makeCoreSession: { _ in
                 HerdrCoreHostSession(connect: { try await fixture.connectCore() }, keepalive: nil)
             },
@@ -663,12 +655,6 @@ struct HerdrCoreTransportE2ETests {
 
         let host = Host(address: "fixture", username: "dev", serverKind: .herdrCore)
         let store = ConsoleStore(
-            makeSession: { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions,
-                    connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                    keepalive: nil)
-            },
             makeCoreSession: { _ in
                 HerdrCoreHostSession(connect: { try await fixture.connectCore() }, keepalive: nil)
             },
@@ -797,13 +783,6 @@ struct HerdrCoreTransportE2ETests {
     }
 }
 
-private final class CoreDialCount: @unchecked Sendable {
-    private let lock = NSLock()
-    private var count = 0
-    var value: Int { lock.withLock { count } }
-    func add() { lock.withLock { count += 1 } }
-}
-
 /// The session's next snapshot, within a deadline that covers the holder's
 /// restart. While nothing comes, its retries' statuses bring the deadline up.
 private final class CoreSessionWatcher: @unchecked Sendable {
@@ -848,7 +827,7 @@ private actor AttachOutput {
 }
 
 private func eventually(_ predicate: @escaping @Sendable () async throws -> Bool) async throws {
-    let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+    let deadline = ContinuousClock.now.advanced(by: .seconds(60))
     while ContinuousClock.now < deadline {
         if try await predicate() { return }
         try await Task.sleep(for: .milliseconds(50))

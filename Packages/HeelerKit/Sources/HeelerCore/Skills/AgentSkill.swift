@@ -505,8 +505,4 @@ package enum SkillSourceCatalog {
             []
         }
     }
-
-    package static func supports(_ kind: SupportedAgentKind) -> Bool {
-        !sources(for: kind).isEmpty
-    }
 }

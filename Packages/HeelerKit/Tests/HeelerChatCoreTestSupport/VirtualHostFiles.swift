@@ -2,9 +2,6 @@ import Foundation
 
 import HeelerCore
 import HeelerChatCore
-#if canImport(HeelerCoreTestSupport)
-import HeelerCoreTestSupport
-#endif
 
 /// A path-keyed Host file system with the SFTP semantics Chat relies on:
 /// stat follows symlinks and reports nil for a missing path, listings report

@@ -138,7 +138,7 @@ struct AgentDetailHeader: View {
     @ViewBuilder
     private var leadingSlot: some View {
         if controlPlacement != .verticalToolbar, isExpanded, let onBack {
-            AgentDetailHeaderButton("Back", systemImage: "chevron.left", action: onBack)
+            AgentDetailHeaderButton(title: "Back", systemImage: "chevron.left", action: onBack)
                 .headerGlass(in: .circle)
                 .frame(width: slotWidth, alignment: .leading)
                 .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
@@ -963,7 +963,7 @@ extension AgentDetailHeaderTitle {
     /// the home folder's name rather than shortening it to `~`.
     init(_ agent: ConsoleAgent, sessionID: String? = nil) {
         self.init(
-            title: AgentTerminalView.displayTitle(for: agent),
+            title: AgentTerminalDisplayTitle.title(for: agent),
             kind: agent.agent.kind,
             directory: agent.agent.cwd.isEmpty ? nil : agent.agent.cwd,
             sessionID: sessionID?.isEmpty == false ? sessionID : nil)
@@ -1002,42 +1002,16 @@ struct AgentDetailHeaderBackAction {
 
 @MainActor
 struct AgentDetailHeaderAction: Identifiable {
-    let actionID: String
+    nonisolated let id: String
     let title: LocalizedStringKey
     let systemImage: String
     var subtitle: String?
-    let showsInRow: Bool
-    let isInTerminalMenu: Bool
-    let role: ButtonRole?
-    let isDisabled: Bool
-    let confirmation: AgentDetailHeaderConfirmation?
+    var showsInRow = false
+    var isInTerminalMenu = false
+    var role: ButtonRole?
+    var isDisabled = false
+    var confirmation: AgentDetailHeaderConfirmation?
     let perform: () -> Void
-
-    init(
-        id: String? = nil,
-        title: LocalizedStringKey,
-        systemImage: String,
-        subtitle: String? = nil,
-        showsInRow: Bool = false,
-        isInTerminalMenu: Bool = false,
-        role: ButtonRole? = nil,
-        isDisabled: Bool = false,
-        confirmation: AgentDetailHeaderConfirmation? = nil,
-        perform: @escaping () -> Void
-    ) {
-        actionID = id ?? systemImage
-        self.title = title
-        self.systemImage = systemImage
-        self.subtitle = subtitle
-        self.showsInRow = showsInRow
-        self.isInTerminalMenu = isInTerminalMenu
-        self.role = role
-        self.isDisabled = isDisabled
-        self.confirmation = confirmation
-        self.perform = perform
-    }
-
-    nonisolated var id: String { actionID }
 }
 
 @MainActor
@@ -1075,12 +1049,6 @@ struct AgentDetailHeaderButton: View {
     let title: LocalizedStringKey
     let systemImage: String
     let action: () -> Void
-
-    init(_ title: LocalizedStringKey, systemImage: String, action: @escaping () -> Void) {
-        self.title = title
-        self.systemImage = systemImage
-        self.action = action
-    }
 
     var body: some View {
         Button(action: action) {

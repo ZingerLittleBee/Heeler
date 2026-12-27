@@ -3,7 +3,6 @@ import Synchronization
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 /// A program's reprint of its history in an attach's output, in the bytes
 /// Antigravity CLI 1.5.13 sends through herdr-core 0.1.21

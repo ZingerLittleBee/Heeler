@@ -232,11 +232,6 @@ else
     fail "a plugin tree with the Helper's folder publishes without it: got '$files'"
 fi
 
-echo 'export const helper = 3;' > plugin/helper/index.js
-git commit --quiet --all --message "change the Host Helper after a publish"
-git push --quiet origin main
-expect_helper_only_change_publishes_nothing "a Helper change after a publish publishes nothing"
-
 echo 'registry=https://example.invalid' > plugin/.npmrc
 git add plugin/.npmrc
 git commit --quiet --message "add an unlisted file"

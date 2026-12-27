@@ -87,7 +87,7 @@ package final class AgentComposerStopStore {
     package private(set) var leftRunning: String?
     /// Stop stays Send for a moment after a send emptied the draft.
     package private(set) var isHeldAfterSend = false
-    @ObservationIgnored private let sendHold: Duration
+    private static let sendHold: Duration = .seconds(1)
     @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
     @ObservationIgnored private let now: @Sendable () -> ContinuousClock.Instant
     /// Bumped by every tap and every status change, so a wait that was
@@ -105,11 +105,9 @@ package final class AgentComposerStopStore {
     @ObservationIgnored private var lastAttemptEnded: ContinuousClock.Instant?
 
     package init(
-        sendHold: Duration = .seconds(1),
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }
     ) {
-        self.sendHold = sendHold
         self.sleep = sleep
         self.now = now
     }
@@ -168,7 +166,7 @@ package final class AgentComposerStopStore {
         let holdGeneration = holdGeneration
         isHeldAfterSend = true
         let sleep = sleep
-        let hold = sendHold
+        let hold = Self.sendHold
         return Task { [weak self] in
             try? await sleep(hold)
             guard let self, self.holdGeneration == holdGeneration else { return }

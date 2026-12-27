@@ -93,6 +93,24 @@ struct HerdrCorePinsTests {
         Issue.record("Timed out waiting for \(what)", sourceLocation: sourceLocation)
     }
 
+    private func waitUntil(
+        _ what: String, afterDetecting paneID: String, on transport: ScriptedTransport,
+        _ condition: @MainActor () -> Bool,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) async throws {
+        var budget = PollBudget(.seconds(15))
+        while budget.hasTimeLeft {
+            await transport.emit(HerdrEvent(
+                kind: GlobalEventKind.paneAgentDetected.kind,
+                data: .object(["pane_id": .string(paneID)])))
+            for _ in 0..<60 {
+                if condition() { return }
+                try await budget.nextPoll()
+            }
+        }
+        Issue.record("Timed out waiting for \(what)", sourceLocation: sourceLocation)
+    }
+
     private func listed(_ store: ConsoleStore, on host: Host? = nil) -> [String] {
         store.agents.filter { $0.hostID == (host ?? self.host).id }.map(\.agent.paneID)
     }
@@ -341,10 +359,7 @@ struct HerdrCorePinsTests {
         store.togglePin(hostID: tuiHost.id, paneID: "w1:p1")
 
         await transport.setSnapshot(.fixture(agents: [.fixture(paneID: "w1:p2"), .fixture(paneID: "w1:p3")]))
-        #expect(await transport.emit(HerdrEvent(
-            kind: GlobalEventKind.paneAgentDetected.kind,
-            data: .object(["pane_id": .string("w1:p3")]))) == true)
-        try await waitUntil("the snapshot without it") {
+        try await waitUntil("the snapshot without it", afterDetecting: "w1:p3", on: transport) {
             store.agents.contains { $0.agent.paneID == "w1:p3" }
                 && !store.agents.contains { $0.agent.paneID == "w1:p1" }
         }
@@ -353,10 +368,7 @@ struct HerdrCorePinsTests {
         #expect(persistedPins(on: defaults, for: tuiHost) == ["w1:p1"])
 
         await transport.setSnapshot(.fixture(agents: [.fixture(paneID: "w1:p1"), .fixture(paneID: "w1:p2")]))
-        #expect(await transport.emit(HerdrEvent(
-            kind: GlobalEventKind.paneAgentDetected.kind,
-            data: .object(["pane_id": .string("w1:p1")]))) == true)
-        try await waitUntil("the same pane id back, at the top") {
+        try await waitUntil("the same pane id back, at the top", afterDetecting: "w1:p1", on: transport) {
             store.agents.first?.agent.paneID == "w1:p1"
         }
     }
