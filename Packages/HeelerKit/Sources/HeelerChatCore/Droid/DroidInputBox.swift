@@ -249,8 +249,14 @@ package struct DroidSendVerification: Sendable {
               !requiresSpec || (program == .devin ? DevinInputBox.isPlan(screen) : DroidInputBox.isSpec(screen))
         else { return text == nil ? .unconfirmedInputBox(held) : .notSubmitted(afterPaste) }
         if let text {
-            let matches = program == .devin ? DevinInputBox.showsPaste(text, on: screen) : DroidInputBox.showsPaste(text, on: screen)
-            return matches ? nil : .notSubmitted(afterPaste)
+            func matches(_ screen: ANSIScreen) -> Bool {
+                program == .devin ? DevinInputBox.showsPaste(text, on: screen) : DroidInputBox.showsPaste(text, on: screen)
+            }
+            if matches(screen) { return nil }
+            guard let redrawn = try? await readScreen(), !Task.isCancelled, matches(redrawn) else {
+                return .notSubmitted(afterPaste)
+            }
+            return nil
         }
         let box = program == .devin ? DevinInputBox.read(screen) : DroidInputBox.read(screen)
         if case .empty = box { return nil }
