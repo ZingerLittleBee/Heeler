@@ -54,8 +54,8 @@ package extension HostProcessReader {
     }
 
     /// One read on a native Windows Host through `run`, which runs the script
-    /// as one bounded exec: a core's, or a Rex Host's, whose Chat reads processes
-    /// the same way (ADR 0056). A script the read refuses to build throws
+    /// as one bounded exec: a core's, or a Rex or Herdr TUI Host's, whose Chat reads
+    /// processes the same way (ADR 0056). A script the read refuses to build throws
     /// before anything runs; an exec that fails, or output cut short or
     /// garbled, answers nothing, so Chat says it cannot tell.
     static func readWindows(

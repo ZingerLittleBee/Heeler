@@ -921,7 +921,8 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         let binder = chatBinder(at: address, details: details, program: .claude, server: activeServer)
         let ask = HerdrCoreSessionBinder.ProcessAsk(
             namesOf: [ChatTranscriptOffVariable.childSession.rawValue],
-            arguments: ClaudePermissionMode.argumentWords, preservesArgumentOrder: true)
+            arguments: ClaudePermissionMode.argumentWords + binder.processAsk.arguments,
+            preservesArgumentOrder: true)
         guard
             let tree = try await binder.readTerminalProcesses(of: chatRecord(at: address, details: details), ask: ask),
             let pid = binder.agentProcess(in: tree), let facts = tree.facts[pid],
