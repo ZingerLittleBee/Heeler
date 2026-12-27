@@ -241,27 +241,35 @@ package struct DroidSendVerification: Sendable {
         }
         let readTarget = readTarget
         let readScreen = readScreen
+        let start = ContinuousClock.now
         async let targetResult = readTarget()
         async let screenResult = readScreen()
         guard let liveTarget = (try? await targetResult) ?? nil, liveTarget == target,
               !Task.isCancelled,
-              let screen = try? await screenResult, !Task.isCancelled,
-              !requiresSpec || (program == .devin ? DevinInputBox.isPlan(screen) : DroidInputBox.isSpec(screen))
+              let screen = try? await screenResult, !Task.isCancelled
         else { return text == nil ? .unconfirmedInputBox(held) : .notSubmitted(afterPaste) }
-        if let text {
-            func matches(_ screen: ANSIScreen) -> Bool {
-                program == .devin ? DevinInputBox.showsPaste(text, on: screen) : DroidInputBox.showsPaste(text, on: screen)
+        func refusal(on screen: ANSIScreen) -> ComposerRefusal? {
+            guard !requiresSpec || (program == .devin ? DevinInputBox.isPlan(screen) : DroidInputBox.isSpec(screen))
+            else { return text == nil ? .unconfirmedInputBox(held) : .notSubmitted(afterPaste) }
+            if let text {
+                let isShown = program == .devin
+                    ? DevinInputBox.showsPaste(text, on: screen) : DroidInputBox.showsPaste(text, on: screen)
+                return isShown ? nil : .notSubmitted(afterPaste)
             }
-            if matches(screen) { return nil }
-            guard let redrawn = try? await readScreen(), !Task.isCancelled, matches(redrawn) else {
-                return .notSubmitted(afterPaste)
-            }
-            return nil
+            let box = program == .devin ? DevinInputBox.read(screen) : DroidInputBox.read(screen)
+            if case .empty = box { return nil }
+            return .unconfirmedInputBox(box.holdReason(for: program))
         }
-        let box = program == .devin ? DevinInputBox.read(screen) : DroidInputBox.read(screen)
-        if case .empty = box { return nil }
-        return .unconfirmedInputBox(box.holdReason(for: program))
+        let first = refusal(on: screen)
+        let isStale = ContinuousClock.now - start >= Self.screenLifetime
+        guard first == nil ? isStale : text != nil else { return first }
+        guard let latest = try? await readScreen(), !Task.isCancelled else {
+            return text == nil ? .unconfirmedInputBox(held) : .notSubmitted(afterPaste)
+        }
+        return refusal(on: latest)
     }
+
+    private static let screenLifetime: Duration = .seconds(1)
 
     package init(
         target: DroidDialogTarget,
