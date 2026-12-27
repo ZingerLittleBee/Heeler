@@ -136,12 +136,12 @@ Chat 暂缓发送某条消息时（例如以 `!` 开头的消息），会保留�
 
 不用离开当前的 Chat，就能给同一台 Host 上的另一个 Agent 发消息。
 
-1. 轻点输入框，再轻点 **Send To**（弯箭头），选择一个 Agent。Chat 会显示 **Next message goes to …**。
+1. 轻点输入框，再轻点 **Send To**（弯箭头），选择一个 Agent。输入框上方会出现 **To …**。
 2. 输入消息并轻点 **Send**。Chat 会显示 **Sent to …**，之后的消息又会发给当前这个 Agent。
 
 Claude Code Agent（2.1.224 或更新版本，且 Host 上有 `python3`）收到的消息显示为 **Message from @…**。其他 Agent 收到的是直接输入的文字，后面附一行说明发送和接收的 Pane。如果 Claude Code 把消息扣下等待批准，轻点 **Open terminal**，在 5 分钟内到终端里批准。
 
-输入 `@` 会列出这台 Host 上的 Agent，并把你所选 Agent 的 Pane ID 加到消息里。它不会向那个 Agent 发送任何内容。
+输入 `@` 会列出这台 Host 上的 Agent，并把你所选 Agent 的名称加到消息里，发出时会带上它的 Pane ID。它不会向那个 Agent 发送任何内容。
 
 ## 把工作交给另一个 Agent
 

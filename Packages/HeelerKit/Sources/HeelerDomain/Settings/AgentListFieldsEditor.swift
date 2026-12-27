@@ -8,8 +8,7 @@ import HeelerCore
 /// the Agent List Fields screen can edit inline and persist immediately.
 /// Hosts without a saved choice show their herdr fields, or Heeler's
 /// fallback when the plugin has none. A Host that does not follow a plugin
-/// starts from Heeler's own fields for its kind (`withoutPlugin`) and never
-/// asks for plugin fields.
+/// starts from Heeler's own fields and never asks for plugin fields.
 @MainActor
 @Observable
 package final class AgentListFieldsEditor {
@@ -37,7 +36,6 @@ package final class AgentListFieldsEditor {
     private let fetch: Fetch
     private let pluginSnapshot: @MainActor (Host.ID) -> AgentRowLayoutSnapshot?
     private let followsPlugin: @MainActor (Host.ID) -> Bool
-    private let withoutPlugin: @MainActor (Host.ID) -> AgentRowLayout
     package private(set) var isEditing = false
     package private(set) var drafts: [Host.ID: AgentRowLayout] = [:]
     package private(set) var syncStates: [Host.ID: SyncState] = [:]
@@ -49,27 +47,24 @@ package final class AgentListFieldsEditor {
         snapshots: HerdrSidebarSnapshotStore,
         fetch: @escaping Fetch,
         pluginSnapshot: (@MainActor (Host.ID) -> AgentRowLayoutSnapshot?)? = nil,
-        followsPlugin: @escaping @MainActor (Host.ID) -> Bool = { _ in true },
-        withoutPlugin: @escaping @MainActor (Host.ID) -> AgentRowLayout = { _ in .hostWithoutPluginDefault }
+        followsPlugin: @escaping @MainActor (Host.ID) -> Bool = { _ in true }
     ) {
         self.layouts = layouts
         self.snapshots = snapshots
         self.fetch = fetch
         self.pluginSnapshot = pluginSnapshot ?? { [snapshots] hostID in snapshots.snapshot(for: hostID) }
         self.followsPlugin = followsPlugin
-        self.withoutPlugin = withoutPlugin
     }
 
     /// The editor Settings › Agent List Fields opens on the Console's
     /// layouts: a Host that follows no plugin starts from the rows the
-    /// Console starts it from (`ConsoleStore.rowLayoutWithoutPlugin`).
+    /// Console starts it from.
     package convenience init(console: ConsoleStore) {
         self.init(
             layouts: console.rowLayouts, snapshots: console.sidebarSnapshots,
             fetch: { [console] hostID in await console.refreshSidebarLayout(for: hostID) },
             pluginSnapshot: { [console] hostID in console.effectiveSidebarSnapshot(for: hostID) },
-            followsPlugin: { [console] hostID in console.followsSidebarPlugin(hostID) },
-            withoutPlugin: { [console] hostID in console.rowLayoutWithoutPlugin(for: hostID) })
+            followsPlugin: { [console] hostID in console.followsSidebarPlugin(hostID) })
     }
 
     /// The Console's layout for this Host, or its draft while editing.
@@ -77,7 +72,7 @@ package final class AgentListFieldsEditor {
         if isEditing, let draft = drafts[hostID] { return draft }
         return layouts.resolvedLayout(
             for: hostID, pluginSnapshot: pluginSnapshot(hostID),
-            followsPlugin: followsPlugin(hostID), withoutPlugin: withoutPlugin(hostID))
+            followsPlugin: followsPlugin(hostID))
     }
 
     package func source(for hostID: Host.ID) -> LayoutSource {

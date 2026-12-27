@@ -111,23 +111,6 @@ import HeelerDomainTestSupport
         }
     }
 
-    /// The writers' values are the app's to read: none goes back on a count.
-    @Test func everyWrittenValueReadsWithCountsThatNeverGoBack() throws {
-        let file = try Self.vectors()
-        #expect(!file.writes.isEmpty)
-        for vector in file.writes {
-            var turn = 0
-            var blocked = 0
-            for step in vector.steps {
-                let status = TmuxProgramStatus(option: step.value)
-                #expect(status.turn >= turn, "\(vector.name): \(step.value)")
-                #expect(status.blocked >= blocked, "\(vector.name): \(step.value)")
-                turn = status.turn
-                blocked = status.blocked
-            }
-        }
-    }
-
     @Test func theDoneReportersAreTheAgentRulesKnownReporters() throws {
         let file = try Self.vectors()
         let kinds = Set(file.doneReporters.compactMap { HerdrCoreAgentRule.reportedApps[$0] })

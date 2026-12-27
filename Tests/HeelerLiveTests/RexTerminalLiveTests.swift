@@ -196,7 +196,7 @@ struct RexTerminalLiveTests {
             guard index < serverScreen.count, localRows[index] != serverScreen[index],
                 let extra = localRows[index].last, String(localRows[index].dropLast()) == serverScreen[index]
             else { return false }
-            return extra == serverScreen[safe: index + 1]?.first && Self.isWide(extra)
+            return extra == serverScreen.dropFirst(index + 1).first?.first && Self.isWide(extra)
         }
         let rowsMatchApartFromWideWraps =
             localRows.count == serverScreen.count
@@ -604,11 +604,5 @@ final class GhosttyReplica {
     func tearDown() {
         window.isHidden = true
         window.rootViewController = nil
-    }
-}
-
-extension Array {
-    fileprivate subscript(safe index: Int) -> Element? {
-        indices.contains(index) ? self[index] : nil
     }
 }

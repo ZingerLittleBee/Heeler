@@ -140,12 +140,6 @@ package final class AppActivityCoordinator {
     /// return that the Background Grace Period elapsed while no Swift task ran.
     package private(set) var lastAbsenceMayHaveSuspended = false
 
-    #if DEBUG
-    /// Retained only for the on-device recovery diagnostic. Release behavior
-    /// consumes `lastAbsenceMayHaveSuspended`, not this presentation detail.
-    package private(set) var lastAbsenceDuration: Duration?
-    #endif
-
     /// Every transition, in order and exactly once each. Buffered rather than
     /// latest-value: a background→foreground round trip that completes before
     /// the consumer gets to run must still produce both the teardown and the
@@ -185,9 +179,6 @@ package final class AppActivityCoordinator {
         let absenceDuration = leftForegroundAt.map { now() - $0 }
         lastAbsenceMayHaveSuspended = observedSuspensionDuringAbsence
             || absenceDuration.map { $0 >= gracePeriod } == true
-        #if DEBUG
-        lastAbsenceDuration = absenceDuration
-        #endif
         leftForegroundAt = nil
         observedSuspensionDuringAbsence = false
         activationCount &+= 1

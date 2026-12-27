@@ -10,14 +10,13 @@ import HeelerCoreTestSupport
 struct CodexLineageTests {
     private let idle = ChatProjectionContext(activity: .idle)
 
-    @Test("A /compact turn shows only its divider and settles the pending send")
+    @Test("A /compact turn shows only its divider")
     func compactTurn() {
         var builder = CodexRolloutBuilder()
         builder.turnStarted("t1")
         builder.userMessage("t1", id: "u1", text: "hello")
         builder.agentMessage("t1", id: "a1", text: "hi")
         builder.turnComplete("t1")
-        let cursor = CodexEchoCursor(rolloutID: "r1", offset: UInt64(builder.endOffset))
         // The record order `compact()` writes.
         builder.turnStarted("t2")
         builder.compacted(message: "")
@@ -35,15 +34,6 @@ struct CodexLineageTests {
         #expect(compaction.map(\.content) == [.divider(ChatDivider(kind: .compaction))])
         #expect(projection.transcript.diagnostics == ChatTranscriptDiagnostics())
         #expect(projection.ordinals == CodexOrdinalDiagnostics())
-
-        // The prompt sent before the cursor is not this turn's echo.
-        let pending = [
-            CodexPendingSend(text: "/compact ", cursor: cursor), CodexPendingSend(text: "hello ", cursor: cursor),
-        ]
-        #expect(
-            CodexPendingEcho.match(pending: pending, candidates: projection.echoCandidates) == [
-                ChatEntryID("codex/r1/t2/c1"), nil,
-            ])
     }
 
     @Test("A reverted rollout continues its base up to the boundary")

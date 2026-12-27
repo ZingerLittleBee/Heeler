@@ -37,19 +37,7 @@ package struct AgyBackgroundTaskStop {
         /// that found new lines took up to 5.8 s over SFTP (live, 31 reads).
         package var transcript: Duration = .seconds(8)
 
-        package init(
-            turnEnd: Duration = .seconds(3),
-            step: Duration = .seconds(3),
-            kill: Duration = .seconds(2),
-            poll: Duration = .milliseconds(150),
-            transcript: Duration = .seconds(8)
-        ) {
-            self.turnEnd = turnEnd
-            self.step = step
-            self.kill = kill
-            self.poll = poll
-            self.transcript = transcript
-        }
+        package init() {}
     }
 
     /// The turn Chat's transcript leaves open, as last read.

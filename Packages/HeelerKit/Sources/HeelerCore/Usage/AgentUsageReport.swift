@@ -8,14 +8,6 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
         package let coveredThrough: String?
         package let skippedArchives: Int
         package let unreadableFiles: Int?
-
-        package init(state: String, coveredFrom: String?, coveredThrough: String?, skippedArchives: Int, unreadableFiles: Int?) {
-            self.state = state
-            self.coveredFrom = coveredFrom
-            self.coveredThrough = coveredThrough
-            self.skippedArchives = skippedArchives
-            self.unreadableFiles = unreadableFiles
-        }
     }
 
     package struct Tokens: Codable, Equatable, Sendable {
@@ -43,12 +35,10 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
         package var models: [Part]? = nil
         package var directories: [Part]? = nil
 
-        package init(tokens: Tokens, estimatedCostUSD: Double?, unpricedTokens: Int64?, models: [Part]? = nil, directories: [Part]? = nil) {
+        package init(tokens: Tokens, estimatedCostUSD: Double?, unpricedTokens: Int64?) {
             self.tokens = tokens
             self.estimatedCostUSD = estimatedCostUSD
             self.unpricedTokens = unpricedTokens
-            self.models = models
-            self.directories = directories
         }
     }
 
@@ -113,13 +103,11 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
         package var models: [Part]? = nil
         package var directories: [Part]? = nil
 
-        package init(date: String, tokens: Tokens, estimatedCostUSD: Double?, unpricedTokens: Int64?, models: [Part]? = nil, directories: [Part]? = nil) {
+        package init(date: String, tokens: Tokens, estimatedCostUSD: Double?, unpricedTokens: Int64?) {
             self.date = date
             self.tokens = tokens
             self.estimatedCostUSD = estimatedCostUSD
             self.unpricedTokens = unpricedTokens
-            self.models = models
-            self.directories = directories
         }
     }
 
@@ -130,22 +118,6 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
         package let estimatedCostUSD: Double?
         package let unpricedTokens: Int64
         package let costSource: String?
-
-        package init(
-            model: String,
-            priced: Bool,
-            tokens: Tokens,
-            estimatedCostUSD: Double?,
-            unpricedTokens: Int64,
-            costSource: String? = nil
-        ) {
-            self.model = model
-            self.priced = priced
-            self.tokens = tokens
-            self.estimatedCostUSD = estimatedCostUSD
-            self.unpricedTokens = unpricedTokens
-            self.costSource = costSource
-        }
     }
 
     package struct Directory: Codable, Equatable, Sendable {
@@ -153,13 +125,6 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
         package let tokens: Tokens
         package let estimatedCostUSD: Double?
         package let unpricedTokens: Int64
-
-        package init(path: String, tokens: Tokens, estimatedCostUSD: Double?, unpricedTokens: Int64) {
-            self.path = path
-            self.tokens = tokens
-            self.estimatedCostUSD = estimatedCostUSD
-            self.unpricedTokens = unpricedTokens
-        }
     }
 
     package struct Program: Codable, Equatable, Sendable {
@@ -170,15 +135,6 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
             package let daily: [Daily]?
             package let models: [Model]?
             package let directories: [Directory]?
-
-            package init(state: String, reason: String?, totals: Totals?, daily: [Daily]?, models: [Model]?, directories: [Directory]?) {
-                self.state = state
-                self.reason = reason
-                self.totals = totals
-                self.daily = daily
-                self.models = models
-                self.directories = directories
-            }
         }
         package struct UsageLimits: Codable, Equatable, Sendable {
             package struct Window: Codable, Equatable, Sendable, Identifiable {
@@ -189,19 +145,6 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
                 package let resetsAt: String?
                 package let expired: Bool
                 package let group: String?
-
-                package init(
-                    id: String, label: String?, durationMinutes: Int?, usedPercent: Double?, resetsAt: String?,
-                    expired: Bool, group: String? = nil
-                ) {
-                    self.id = id
-                    self.label = label
-                    self.durationMinutes = durationMinutes
-                    self.usedPercent = usedPercent
-                    self.resetsAt = resetsAt
-                    self.expired = expired
-                    self.group = group
-                }
             }
 
             package let state: String
@@ -342,24 +285,6 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
         package static func displayName(for program: String) -> String {
             knownDisplayName(for: program) ?? program
         }
-
-        package init(
-            program: String,
-            tokenUsage: TokenUsage,
-            usageLimits: UsageLimits,
-            accounts: [Account]? = nil,
-            accountSuggestions: [AccountSuggestion]?,
-            reportedDisplayName: String? = nil,
-            capabilities: Capabilities? = nil
-        ) {
-            self.program = program
-            self.reportedDisplayName = reportedDisplayName
-            self.capabilities = capabilities
-            self.tokenUsage = tokenUsage
-            self.usageLimits = usageLimits
-            self.accounts = accounts
-            self.accountSuggestions = accountSuggestions
-        }
     }
 
     package struct Account: Codable, Equatable, Sendable, Identifiable {
@@ -491,12 +416,6 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
             try container.encode(name, forKey: .name)
             try container.encode(source.rawValue, forKey: .source)
         }
-
-        package init(directory: String, name: String, source: Source) {
-            self.directory = directory
-            self.name = name
-            self.source = source
-        }
     }
 
     private final class Identity: Sendable {}
@@ -570,10 +489,6 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
 
     package var claudeProgram: Program? { programs?.first { $0.program == "claude" } }
 
-    package var codexProgram: Program? { programs?.first { $0.program == "codex" } }
-
-    package var agyProgram: Program? { programs?.first { $0.program == "agy" } }
-
     package var hasRecordedUsage: Bool {
         (programs ?? []).contains { $0.tokenUsage.state == "ok" }
     }
@@ -628,6 +543,7 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
         let programs = (snapshot.programs ?? []).map { entry in
             Program(
                 program: entry.program,
+                reportedDisplayName: nil, capabilities: nil,
                 tokenUsage: emptyTokenUsage,
                 usageLimits: entry.usageLimits,
                 accounts: entry.accounts,
@@ -679,6 +595,7 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
             } else {
                 mergedPrograms.append(Program(
                     program: entry.program,
+                    reportedDisplayName: nil, capabilities: nil,
                     tokenUsage: emptyTokenUsage,
                     usageLimits: entry.usageLimits,
                     accounts: entry.accounts,
@@ -1050,13 +967,8 @@ package enum AgentUsageCalendarDay {
 
     package static func date(_ day: String) -> Date? {
         let bytes = Array(day.utf8)
-        guard bytes.count >= 5 else { return nil }
         guard let firstDash = bytes.firstIndex(of: 45),
-            firstDash > 0,
-            let secondDash = bytes[(firstDash + 1)...].firstIndex(of: 45),
-            secondDash > firstDash + 1,
-            secondDash + 1 < bytes.count,
-            bytes[(secondDash + 1)...].firstIndex(of: 45) == nil
+            let secondDash = bytes[(firstDash + 1)...].firstIndex(of: 45)
         else { return nil }
         guard let year = parseInt(bytes[..<firstDash]),
             let month = parseInt(bytes[(firstDash + 1)..<secondDash]),
@@ -1120,30 +1032,6 @@ package enum AgentUsageCalendarDay {
     }
 }
 
-package enum ChatProgramUsageSupport: Equatable, Sendable {
-    case counted
-    case notCounted(reason: String)
-}
-
-package extension ChatProgram {
-    var usageSupport: ChatProgramUsageSupport {
-        switch self {
-        case .claude, .codex, .agy, .omp, .pi:
-            .counted
-        case .opencode:
-            .notCounted(reason: "SQLite session store scanner not added yet")
-        case .devin:
-            .notCounted(reason: "SQLite session store scanner not added yet")
-        case .grok:
-            .notCounted(reason: "Local transcript scanner not added yet")
-        case .droid:
-            .notCounted(reason: "Local transcript scanner not added yet")
-        case .amp:
-            .notCounted(reason: "Thread usage reader not added yet")
-        }
-    }
-}
-
 package enum AgentUsageError: Error, Equatable {
     case unsupportedVersion
     case invalidReport
@@ -1154,12 +1042,6 @@ package struct AgentUsageLimitsSnapshot: Codable, Equatable, Sendable {
         package let claude: Bool
         package let codex: Bool
         package let agy: Bool
-
-        package init(claude: Bool, codex: Bool, agy: Bool) {
-            self.claude = claude
-            self.codex = codex
-            self.agy = agy
-        }
     }
 
     package struct Program: Codable, Equatable, Sendable {

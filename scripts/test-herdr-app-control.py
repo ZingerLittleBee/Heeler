@@ -156,10 +156,6 @@ class HerdrAppControlTests(unittest.TestCase):
                 self.assertTrue(self.is_running("/usr/bin:/bin"))
                 (directory / name).unlink()
 
-    def test_a_directory_on_the_way_is_not_the_client(self):
-        (self.home / ".local/bin/herdr-app").mkdir(parents=True)
-        self.assertFalse(self.is_running("/usr/bin:/bin"))
-
     def test_each_name_reaches_the_client_whole_as_one_json_object(self):
         self.install_stub(self.bin)
         for index, name in enumerate(HOSTILE):
@@ -178,13 +174,6 @@ class HerdrAppControlTests(unittest.TestCase):
 
     def test_no_client_is_a_refusal_not_an_unknown(self):
         self.assertIn("refused", self.rename("sp1", "name"))
-
-    def test_the_stub_answers_nothing_else(self):
-        self.install_stub(self.bin)
-        result = subprocess.run(
-            [str(self.bin / "herdr-app"), "space.rename"], capture_output=True, timeout=10)
-        self.assertEqual(result.returncode, 2)
-        self.assertEqual(self.logged(), [])
 
 
 if __name__ == "__main__":

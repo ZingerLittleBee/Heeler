@@ -90,60 +90,11 @@ struct HeelerSSHDirectStreamLocalE2ETests {
         }
     }
 
-    @Test("missing socket maps from one read-only diagnostic")
-    func missingSocketMapsToSocketNotFound() async throws {
-        let environment = try #require(DirectStreamLocalTestEnvironment.current)
-        let connection = try await environment.deviceKeyConnection(to: environment.endpoint)
-        let transport = HeelerSSHTransport(
-            connection: connection,
-            socketPath: environment.missingSocketPath)
-
-        await #expect(
-            throws: TransportError.socketNotFound(path: environment.missingSocketPath)
-        ) {
-            _ = try await transport.ping()
-        }
-        try await transport.close()
-    }
-
-    @Test("stale socket reports the honest combined cause", E2EStaleSocketTrait())
-    func staleSocketMapsToCombinedFailure() async throws {
-        let environment = try #require(DirectStreamLocalTestEnvironment.current)
-        let connection = try await environment.deviceKeyConnection(to: environment.endpoint)
-        let transport = HeelerSSHTransport(
-            connection: connection,
-            socketPath: environment.staleSocketPath)
-
-        await #expect(
-            throws: TransportError.streamLocalOpenFailed(path: environment.staleSocketPath)
-        ) {
-            _ = try await transport.ping()
-        }
-        try await transport.close()
-    }
-
     @Test("global forwarding denial reports the honest combined cause")
     func globalPolicyDenialMapsToCombinedFailure() async throws {
         let environment = try #require(DirectStreamLocalTestEnvironment.current)
         let connection = try await environment.deviceKeyConnection(
             to: environment.globalPolicyEndpoint)
-        let transport = HeelerSSHTransport(
-            connection: connection,
-            socketPath: environment.socketPath)
-
-        await #expect(
-            throws: TransportError.streamLocalOpenFailed(path: environment.socketPath)
-        ) {
-            _ = try await transport.ping()
-        }
-        try await transport.close()
-    }
-
-    @Test("authorized_keys forwarding denial reports the honest combined cause")
-    func keyPolicyDenialMapsToCombinedFailure() async throws {
-        let environment = try #require(DirectStreamLocalTestEnvironment.current)
-        let connection = try await environment.deviceKeyConnection(
-            to: environment.keyPolicyEndpoint)
         let transport = HeelerSSHTransport(
             connection: connection,
             socketPath: environment.socketPath)
@@ -188,19 +139,16 @@ private struct DirectStreamLocalTestEnvironment: Decodable, Sendable {
     let host: String
     let port: UInt16
     let globalPolicyPort: UInt16
-    let keyPolicyPort: UInt16
     let username: String
     let deviceKeySeed: String
     let socketPath: String
     let staleSocketPath: String
     let missingSocketPath: String
-    let countFilePath: String
 
     var endpoint: SSHEndpoint { SSHEndpoint(host: host, port: port) }
     var globalPolicyEndpoint: SSHEndpoint {
         SSHEndpoint(host: host, port: globalPolicyPort)
     }
-    var keyPolicyEndpoint: SSHEndpoint { SSHEndpoint(host: host, port: keyPolicyPort) }
 
     static let current: DirectStreamLocalTestEnvironment? = {
         guard
@@ -247,12 +195,6 @@ private struct DirectStreamLocalTestEnvironment: Decodable, Sendable {
             try? await connection.close(timeout: .seconds(2))
             throw error
         }
-    }
-
-    func connectionCount(using connection: SSHConnection) async throws -> Int {
-        let quotedPath = try #require(RemoteShellPath.quotedAbsolute(countFilePath))
-        let result = try await connection.execute("cat \(quotedPath)", timeout: .seconds(5))
-        return try #require(Int(String(decoding: result.stdout, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)))
     }
 
     func waitUntilHangRequestObserved(

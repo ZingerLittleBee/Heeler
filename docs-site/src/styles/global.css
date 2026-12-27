@@ -11,7 +11,7 @@
  * independent. */
 @font-face {
   font-family: 'Geist';
-  src: url('./fonts/Geist-Variable.woff2') format('woff2-variations');
+  src: url('./fonts/Geist-Variable.woff2') format('woff2');
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
@@ -19,7 +19,7 @@
 
 @font-face {
   font-family: 'Geist Mono';
-  src: url('./fonts/GeistMono-Variable.woff2') format('woff2-variations');
+  src: url('./fonts/GeistMono-Variable.woff2') format('woff2');
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
@@ -151,11 +151,6 @@ html[data-astro-transition]::view-transition-new(root) {
    the colours at once instead; the sidebar's hover fade is back afterwards. */
 html[data-astro-transition] :is(#nd-sidebar, #nd-sidebar-mobile) a {
   transition: none;
-}
-
-html > body[data-scroll-locked] {
-  margin-right: 0px !important;
-  --removed-body-scroll-bar-size: 0px !important;
 }
 
 /* Screenshots carry a fixed width attribute from the guides; never overflow. */

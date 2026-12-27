@@ -15,10 +15,6 @@ package struct SeededPRNG: RandomNumberGenerator, Sendable {
         return z ^ (z >> 31)
     }
 
-    package mutating func split() -> SeededPRNG {
-        SeededPRNG(seed: next())
-    }
-
     package mutating func nextBool(numerator: Int = 1, denominator: Int = 2) -> Bool {
         guard denominator > 0, numerator > 0 else { return false }
         guard numerator < denominator else { return true }
@@ -27,10 +23,6 @@ package struct SeededPRNG: RandomNumberGenerator, Sendable {
 
     package mutating func nextUInt8() -> UInt8 {
         UInt8(truncatingIfNeeded: next())
-    }
-
-    package mutating func nextUInt16() -> UInt16 {
-        UInt16(truncatingIfNeeded: next())
     }
 
     package mutating func nextUInt32() -> UInt32 {
@@ -177,7 +169,6 @@ package enum ByteMutator {
     package static func mutate(
         _ data: Data,
         steps: Int = 1,
-        donor: Data? = nil,
         rng: inout SeededPRNG
     ) -> Data {
         var current = data
@@ -195,7 +186,7 @@ package enum ByteMutator {
             case 4:
                 current = deleteSlice(current, rng: &rng)
             case 5:
-                let other = donor ?? rng.nextBytes(countRange: 1...32)
+                let other = rng.nextBytes(countRange: 1...32)
                 current = splice(current, with: other, rng: &rng)
             default:
                 current = injectControlBytes(current, rng: &rng)
@@ -622,14 +613,6 @@ package enum FuzzGenerators {
         }
         return out
     }
-
-    package static func base64URLString(rng: inout SeededPRNG, byteCount: Int) -> String {
-        rng.nextBytes(count: byteCount)
-            .base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-")
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "=", with: "")
-    }
 }
 
 package enum FuzzShrinker {
@@ -756,24 +739,6 @@ package struct FuzzFailure: Error, CustomStringConvertible, Sendable {
     package let reason: String
     package let originalSummary: String
     package let shrunkSummary: String?
-
-    package init(
-        label: String,
-        baseSeed: UInt64,
-        iteration: Int,
-        caseSeed: UInt64,
-        reason: String,
-        originalSummary: String,
-        shrunkSummary: String? = nil
-    ) {
-        self.label = label
-        self.baseSeed = baseSeed
-        self.iteration = iteration
-        self.caseSeed = caseSeed
-        self.reason = reason
-        self.originalSummary = originalSummary
-        self.shrunkSummary = shrunkSummary
-    }
 
     package var description: String {
         let baseHex = String(format: "0x%016llX", baseSeed)

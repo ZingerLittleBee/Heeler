@@ -10,7 +10,7 @@ struct UsageWidget: Widget {
             kind: UsageWidgetSnapshotStore.usageKind, intent: UsageWidgetIntent.self,
             provider: UsageWidgetProvider()
         ) { entry in
-            UsageWidgetFamilyReader { UsageWidgetView(entry: entry, family: $0) }
+            UsageWidgetView(entry: entry)
                 .usageWidgetBackground()
         }
         .configurationDisplayName("Usage")
@@ -30,7 +30,7 @@ struct UsageLimitsWidget: Widget {
             kind: UsageWidgetSnapshotStore.limitsKind, intent: UsageLimitsWidgetIntent.self,
             provider: UsageLimitsWidgetProvider()
         ) { entry in
-            UsageWidgetFamilyReader { UsageLimitsWidgetView(entry: entry, family: $0) }
+            UsageLimitsWidgetView(entry: entry)
                 .usageWidgetBackground()
         }
         .configurationDisplayName("Usage Limits")
@@ -40,14 +40,6 @@ struct UsageLimitsWidget: Widget {
             .accessoryCircular, .accessoryRectangular, .accessoryInline,
         ])
     }
-}
-
-/// Hands the views their family, which tests cannot set in the environment.
-private struct UsageWidgetFamilyReader<Content: View>: View {
-    @ViewBuilder let content: (WidgetFamily) -> Content
-    @Environment(\.widgetFamily) private var family
-
-    var body: some View { content(family) }
 }
 
 extension View {

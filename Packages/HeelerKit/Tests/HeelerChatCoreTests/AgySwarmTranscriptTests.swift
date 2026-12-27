@@ -3,7 +3,6 @@ import Testing
 
 @testable import HeelerCore
 @testable import HeelerChatCore
-import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 
 @Suite("Agy swarm transcript")
@@ -95,8 +94,7 @@ struct AgySwarmTranscriptTests {
     ) async throws -> AgySwarmEvidence {
         try #require(
             await follower.look(
-                root: root, coordinatorID: coordinatorID, files: files, now: { date },
-                isCancellation: { _ in false }))
+                root: root, coordinatorID: coordinatorID, files: files, now: { date }))
     }
 
     @Test func followerFallsBackToFullTranscriptWhenCompactIsMissingAndStaysIncremental() async throws {

@@ -123,9 +123,7 @@ enum ZeroTierPeers {
         var capacity = max(16, Int(heeler_zt_peers(nil, 0)) + 8)
         for _ in 0..<4 {
             var buffer = [heeler_zt_peer](repeating: heeler_zt_peer(), count: capacity)
-            let total = buffer.withUnsafeMutableBufferPointer { pointer -> Int32 in
-                heeler_zt_peers(pointer.baseAddress, UInt32(pointer.count))
-            }
+            let total = heeler_zt_peers(&buffer, UInt32(buffer.count))
             guard total >= 0 else { return [] }
             if Int(total) <= capacity {
                 return buffer.prefix(Int(total)).map(raw)

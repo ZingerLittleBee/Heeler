@@ -4,7 +4,7 @@ Agents in the Herdr desktop app belong to Herdr Core, a server separate from [He
 
 ## Before you start
 
-- [Heeler](https://apps.apple.com/app/id6797263135) installed on your iPhone or iPad.
+- [Heeler](https://apps.apple.com/app/id6797263135) installed on your iPhone or iPad (see [Herdr on iPhone and iPad](https://heelerapp.com/herdr) for an overview and how Heeler compares with the official Herdr app).
 - SSH enabled on the Host: [Prepare the Host](overlay-networks.md#prepare-the-host) for macOS or Linux, or [Windows setup](windows-setup.md#1-enable-ssh) for Windows.
 - The Herdr desktop app or standalone Herdr Core installed and running (see [Install and start Herdr Core](#install-and-start-herdr-core) below).
 - Optional: [Node.js](https://nodejs.org/) 20 or newer on macOS or Linux if you plan to use QR pairing (`npx -y heeler-pair@latest`) or the [Host Helper](#host-helper). On Ubuntu 24.04 and Debian 12, `sudo apt install nodejs` installs Node 18, which is too old; install Node 20+ via [NodeSource](https://nodesource.com/), `fnm`, `nvm`, or Homebrew.

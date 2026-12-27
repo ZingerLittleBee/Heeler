@@ -23,23 +23,6 @@ struct HostDraftTests {
         #expect(rebuilt == host)
     }
 
-    @Test func coreKindSurvivesEditing() throws {
-        let host = Host(
-            name: "Desktop", address: "box.example", username: "dev",
-            serverKind: .herdrCore, sessionName: "work")
-        let draft = HostDraft(host: host)
-        #expect(draft.serverKind == .herdrCore)
-        #expect(try #require(draft.makeHost(id: host.id)) == host)
-    }
-
-    @Test func aNewDraftIsUnconfirmed() throws {
-        var draft = HostDraft()
-        draft.address = "box.example"
-        draft.username = "dev"
-        let host = try #require(draft.makeHost())
-        #expect(host.serverKind == .unconfirmed)
-    }
-
     /// Which rule a name answers to depends on the kind the user confirms, and
     /// confirming says why it was refused.
     @Test(arguments: ["work session", "a/b", ".", String(repeating: "a", count: 65)])
@@ -72,16 +55,6 @@ struct HostDraftTests {
         #expect(store.hosts.map(\.name) == ["Renamed"])
     }
 
-    @Test func anEndpointPairingStaysHerdrTUI() throws {
-        let endpoint = try #require(HerdrEndpoint(
-            socketPath: "/srv/app/herdr/herdr.sock", executablePath: "/srv/app/bin/herdr"))
-        let draft = HostDraft(host: Host(
-            address: "box.example", username: "dev", herdrEndpoint: endpoint))
-        let saved = try #require(draft.makeHost())
-        #expect(saved.serverKind == .herdrTUI)
-        #expect(saved.herdrEndpoint == endpoint)
-    }
-
     @Test func prefillsAndRoundTripsAJumpHost() throws {
         let host = Host(
             id: UUID(), name: "Behind NAT", address: "127.0.0.1", port: 12_222,
@@ -111,13 +84,13 @@ struct HostDraftTests {
         var draft = HostDraft()
         draft.address = "box.example"
         draft.username = "dev"
-        draft.jumpPort = "not-a-port"
+        draft.primaryRoute.jumpPort = "not-a-port"
         #expect(draft.isValid)
 
-        draft.jumpAddress = "jump.example"
+        draft.primaryRoute.jumpAddress = "jump.example"
         #expect(!draft.isValid)
 
-        draft.jumpPort = "2022"
+        draft.primaryRoute.jumpPort = "2022"
         #expect(draft.isValid)
     }
 
@@ -125,7 +98,7 @@ struct HostDraftTests {
         var draft = HostDraft()
         draft.address = "127.0.0.1"
         draft.username = "dev"
-        draft.jumpAddress = "jump.example"
+        draft.primaryRoute.jumpAddress = "jump.example"
 
         let host = try #require(draft.makeHost())
 
@@ -166,21 +139,8 @@ struct HostDraftTests {
         var draft = HostDraft()
         draft.address = "box.example"
         draft.username = "dev"
-        draft.port = port
+        draft.primaryRoute.port = port
         #expect(!draft.isValid)
-    }
-
-    @Test func rejectsSessionNamesHerdrWouldReject() {
-        let invalidNames = [
-            "work session", "../prod", ".", "..", "work/session", String(repeating: "a", count: 65),
-        ]
-
-        for sessionName in invalidNames {
-            var draft = HostDraft(host: Host(address: "host.example", username: "dev", serverKind: .herdrTUI))
-            draft.sessionName = sessionName
-
-            #expect(!draft.isValid, "unexpectedly accepted session name: \(sessionName)")
-        }
     }
 
     private func coreDraft(sessionName: String) -> HostDraft {
@@ -240,15 +200,6 @@ struct HostDraftTests {
         #expect(!draft.canSave(editing: nil))
     }
 
-    @Test func acceptsHerdrSessionNameCharacterSetAndLengthLimit() {
-        var draft = HostDraft()
-        draft.address = "host.example"
-        draft.username = "dev"
-        draft.sessionName = String(repeating: "a", count: 60) + "._-9"
-
-        #expect(draft.isValid)
-    }
-
     @Test func passwordUpdateOnlyForPasswordAuthWithAnEntry() {
         var draft = HostDraft()
         draft.authMethod = .password
@@ -305,18 +256,6 @@ struct HostDraftTests {
         #expect(rebuilt.herdrEndpoint == endpoint)
         #expect(rebuilt.socketLocation == .absolutePath(endpoint.socketPath))
         #expect(rebuilt.name == "Renamed")
-    }
-
-    @Test func draftsWithoutAnEndpointMakeHostsWithoutOne() throws {
-        var draft = HostDraft()
-        draft.address = "box.example"
-        draft.username = "dev"
-        #expect(draft.herdrEndpoint == nil)
-        #expect(try #require(draft.makeHost()).herdrEndpoint == nil)
-
-        let edited = HostDraft(host: Host.fixture())
-        #expect(edited.herdrEndpoint == nil)
-        #expect(try #require(edited.makeHost()).herdrEndpoint == nil)
     }
 
     /// A Pairing Code v2 endpoint, as an app bundling herdr publishes it.

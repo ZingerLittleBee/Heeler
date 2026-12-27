@@ -96,7 +96,7 @@ struct AgentDetailStatusChrome: View {
                 Spacer(minLength: 8)
                 if let store {
                     ChangesRowTotals(
-                        store: store, font: .caption2,
+                        source: .store(store), font: .caption2,
                         identifier: "agent-status-changes")
                     .modifier(OpensChanges(open: open))
                 }

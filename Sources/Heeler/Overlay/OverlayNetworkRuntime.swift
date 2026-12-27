@@ -81,10 +81,6 @@ actor OverlayNetworkRuntime {
         let spec: OverlayNodeSpec
     }
 
-    private struct Retirement {
-        let task: Task<Void, Never>
-    }
-
     /// What this process's single libzt node was given. libzt keeps the
     /// identity of its first start until the app exits, so later ZeroTier
     /// nodes must match it (ADR 0021). Planets are per network and need no
@@ -177,7 +173,7 @@ actor OverlayNetworkRuntime {
     private var connectionEpochs: [UUID: UInt64] = [:]
     private let hibernationLimit: Duration
     private var networkChangedWhileHibernated: Set<UUID> = []
-    private var retirements: [UUID: Retirement] = [:]
+    private var retirements: [UUID: Task<Void, Never>] = [:]
     /// The catalog entry each network's on-disk state was last validated
     /// against. A change that invalidates a Tailscale login (new auth key,
     /// new coordination server) deletes the state before the next node,
@@ -244,13 +240,7 @@ actor OverlayNetworkRuntime {
     }
 
     func reconcile(after delay: Duration) async {
-        if delay > .zero {
-            do {
-                try await Task.sleep(for: delay)
-            } catch {
-                return
-            }
-        }
+        try? await Task.sleep(for: delay)
         guard !Task.isCancelled else { return }
         await reconcile()
     }
@@ -339,7 +329,7 @@ actor OverlayNetworkRuntime {
     }
 
     private func forgetRetirement(_ networkID: UUID, _ task: Task<Void, Never>) {
-        guard retirements[networkID]?.task == task else { return }
+        guard retirements[networkID] == task else { return }
         retirements[networkID] = nil
         settleIdleState()
     }
@@ -596,15 +586,8 @@ actor OverlayNetworkRuntime {
         return await entry.node.diagnostics()
     }
 
-    /// The peers the network's node reports once it is online, for choosing
-    /// a Host from the network. A node that is not online is started first
-    /// when `startIfNeeded` (bounded by `timeout`), as the Settings Connect
-    /// button does — except a signed-out Tailscale network, which only
-    /// Connect in Settings may sign in again. Throws `TransportError`:
-    /// `.notReady` when the node is not online and may not be started, or
-    /// came up without being usable yet (sign-in, approval, assignment).
     func peers(
-        networkID: UUID, startIfNeeded: Bool, timeout: Duration = .seconds(30)
+        networkID: UUID, timeout: Duration = .seconds(30)
     ) async throws -> [OverlayPeer] {
         let published = try publishedNetwork(networkID)
         let network = published.network
@@ -612,10 +595,6 @@ actor OverlayNetworkRuntime {
         if !isOnline {
             if network.kind == .tailscale, isSignedOut(networkID) {
                 throw TransportError.overlayFailed(network: network.displayName, reason: .signedOut)
-            }
-            guard startIfNeeded else {
-                throw TransportError.overlayFailed(
-                    network: network.displayName, reason: .notReady(String(localized: "The network is not connected")))
             }
             try await start(networkID: networkID, timeout: timeout)
             try checkCancellation()
@@ -648,12 +627,6 @@ actor OverlayNetworkRuntime {
     /// The revision is unchanged: the settings still apply. Throws
     /// `TransportError` when the server-side logout failed.
     func logout(networkID: UUID, timeout: Duration) async throws {
-        let initial = try publishedNetwork(networkID)
-        guard initial.network.kind == .tailscale else {
-            throw TransportError.overlayFailed(
-                network: initial.network.displayName,
-                reason: .misconfigured(String(localized: "Only Tailscale networks have a sign-in to sign out of")))
-        }
         let wasSignedOut = signedOut.contains(networkID)
         signedOut.insert(networkID)
         let node: any OverlayNode
@@ -670,7 +643,7 @@ actor OverlayNetworkRuntime {
         networkChangedWhileHibernated.remove(networkID)
         nodes[networkID] = nil
         connectionEpochs[networkID, default: 0] &+= 1
-        let previous = retirements[networkID]?.task
+        let previous = retirements[networkID]
         let logout = Task { () -> (any Error)? in
             await previous?.value
             var failure: (any Error)?
@@ -684,10 +657,10 @@ actor OverlayNetworkRuntime {
             return failure
         }
         let task = Task { _ = await logout.value }
-        retirements[networkID] = Retirement(task: task)
+        retirements[networkID] = task
         let failure = await logout.value
         await task.value
-        if retirements[networkID]?.task == task {
+        if retirements[networkID] == task {
             retirements[networkID] = nil
         }
         startFailures[networkID] = nil
@@ -752,7 +725,7 @@ actor OverlayNetworkRuntime {
         for task in suspendTasks {
             await task.value
         }
-        for (id, retirement) in retirements where retirementTasks.contains(retirement.task) {
+        for (id, retirement) in retirements where retirementTasks.contains(retirement) {
             retirements[id] = nil
         }
     }
@@ -794,7 +767,7 @@ actor OverlayNetworkRuntime {
         for task in tasks {
             await task.value
         }
-        for (id, retirement) in retirements where tasks.contains(retirement.task) {
+        for (id, retirement) in retirements where tasks.contains(retirement) {
             retirements[id] = nil
         }
     }
@@ -875,7 +848,7 @@ actor OverlayNetworkRuntime {
         let deadline = ContinuousClock.now.advanced(by: waitLimit)
         for (id, task) in tasks {
             if await Self.waitForRetirement(task, until: deadline),
-                retirements[id]?.task == task
+                retirements[id] == task
             {
                 retirements[id] = nil
             }
@@ -917,12 +890,12 @@ actor OverlayNetworkRuntime {
             // again, rather than sitting on Connecting with nothing to say.
             // The new node is still never built beside the old one.
             if let retirement = retirements[networkID] {
-                guard await Self.waitForRetirement(retirement.task, until: deadline) else {
+                guard await Self.waitForRetirement(retirement, until: deadline) else {
                     throw TransportError.overlayFailed(
                         network: published.network.displayName,
                         reason: .notReady(String(localized: "Its previous session is still shutting down")))
                 }
-                if retirements[networkID]?.task == retirement.task {
+                if retirements[networkID] == retirement {
                     retirements[networkID] = nil
                 }
                 continue
@@ -1064,7 +1037,7 @@ actor OverlayNetworkRuntime {
     private func retire(_ networkID: UUID, _ entry: Entry) async {
         let task = beginRetirement(networkID, entry)
         await task.value
-        if retirements[networkID]?.task == task {
+        if retirements[networkID] == task {
             retirements[networkID] = nil
         }
     }
@@ -1080,7 +1053,7 @@ actor OverlayNetworkRuntime {
         hibernated.remove(networkID)
         hibernatedAt[networkID] = nil
         networkChangedWhileHibernated.remove(networkID)
-        let previous = retirements[networkID]?.task
+        let previous = retirements[networkID]
         let task = Task {
             await previous?.value
             let kind = entry.node.kind.rawValue
@@ -1099,7 +1072,7 @@ actor OverlayNetworkRuntime {
                 Self.removeState(for: networkID, in: self.stateRoot)
             }
         }
-        retirements[networkID] = Retirement(task: task)
+        retirements[networkID] = task
         return task
     }
 
@@ -1111,8 +1084,8 @@ actor OverlayNetworkRuntime {
     /// wait with a deadline (`entry(for:until:)`).
     private func awaitRetirements(blocking networkID: UUID) async -> Bool {
         guard let retirement = retirements[networkID] else { return false }
-        await retirement.task.value
-        if retirements[networkID]?.task == retirement.task {
+        await retirement.value
+        if retirements[networkID] == retirement {
             retirements[networkID] = nil
         }
         return true

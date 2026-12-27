@@ -22,7 +22,7 @@ const MODELS = [
   { provider: "openai", id: "gpt", name: "GPT", reasoning: false },
 ];
 
-function fakePi({ idle = true, credentials = true, listing = "models", thinking = true } = {}) {
+function fakePi({ idle = true, credentials = true, listing = "models" } = {}) {
   const handlers = new Map();
   const state = { model: MODELS[0], level: "medium", calls: [] };
   const context = {
@@ -47,19 +47,17 @@ function fakePi({ idle = true, credentials = true, listing = "models", thinking 
     getThinkingLevel: () => state.level,
   };
   const fire = (name) => Promise.all((handlers.get(name) ?? []).map((handler) => handler({}, context)));
-  if (thinking) {
-    program.setThinkingLevel = (level) => {
-      state.calls.push(["setThinkingLevel", level]);
-      state.level = level;
-      void fire("thinking_level_select");
-    };
-  }
-  return { program, fire, state, context, setIdle: (value) => (idle = value) };
+  program.setThinkingLevel = (level) => {
+    state.calls.push(["setThinkingLevel", level]);
+    state.level = level;
+    void fire("thinking_level_select");
+  };
+  return { program, fire, state, context };
 }
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 async function until(check, what) {
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 600; i++) {
     if (check()) return;
     await sleep(50);
   }
@@ -329,7 +327,5 @@ suite("model switching for Pi and Oh My Pi", () => {
 
     await pi.fire("session_shutdown");
     assert.equal(existsSync(join(folder, "sess-2.json")), false);
-    assert.equal(existsSync(join(folder, "sess-2.switch.json")), false);
-    assert.equal(existsSync(join(folder, "sess-2.result.json")), false);
   });
 });

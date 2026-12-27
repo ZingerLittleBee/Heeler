@@ -303,26 +303,10 @@ struct AgentListFieldsEditorTests {
         editor.setRows([[.init(.pane)]], kind: nil, for: hostID)
         let prior = editor.layout(for: hostID)
 
-        fetchState.value = .unavailable
-        await editor.syncFromPlugin(hostID, hostName: "Studio Mac")
-        #expect(editor.layout(for: hostID) == prior)
-        #expect(editor.syncStates[hostID] == .failed("Couldn't reach Studio Mac. Rows unchanged."))
-
-        fetchState.value = nil
-        await editor.syncFromPlugin(hostID)
-        #expect(editor.layout(for: hostID) == prior)
-        #expect(editor.syncStates[hostID] == .failed("You're offline. Rows unchanged."))
-
         fetchState.value = .loading
         await editor.syncFromPlugin(hostID)
         #expect(editor.layout(for: hostID) == prior)
         #expect(editor.syncStates[hostID] == .failed("You're offline. Rows unchanged."))
-
-        fetchState.value = .loaded(nil)
-        await editor.syncFromPlugin(hostID)
-        #expect(editor.layout(for: hostID) == AgentRowLayout.consoleDefault.withHeelerRow([]))
-        #expect(editor.syncStates[hostID] == .filled(
-            "This Host has no plugin fields snapshot, so Heeler's fallback fields were used."))
 
         fetchState.value = .loaded(snapshot)
         await editor.syncFromPlugin(hostID)

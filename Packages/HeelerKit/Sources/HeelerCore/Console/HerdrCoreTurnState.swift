@@ -144,9 +144,5 @@ package struct HerdrCoreTurnState: Codable, Equatable, Sendable {
         word == "idle" || word == "done"
     }
 
-    package init(last: Mark? = nil, ended: Mark? = nil, seen: Mark? = nil) {
-        self.last = last
-        self.ended = ended
-        self.seen = seen
-    }
+    package init() {}
 }

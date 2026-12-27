@@ -89,6 +89,12 @@ struct AgyDialogParserTests {
         "agy-204-tokyo-night-trust-prompt-93x13": .agyWorkspaceTrust,
     ]
 
+    private static var recolorableDialogs: [String] {
+        ScreenFixture.agy.filter { stem in
+            dialogs[stem] != nil && !["nocolor", "plain", "tokyo-night"].contains(where: stem.contains)
+        }
+    }
+
     @Test(arguments: ScreenFixture.agy)
     func everyCaptureReadsAsItsDialogOrNone(_ stem: String) throws {
         let result = BlockedDialogParser.parse(try ScreenFixture.screen(stem), program: .agy)
@@ -738,9 +744,9 @@ struct AgyDialogParserTests {
         #expect(dialog.rows.lowerBound == 0)
     }
 
-    /// Every capture in agy's default colors parses alike redrawn in
+    /// Every dialog capture in agy's default colors parses alike redrawn in
     /// 24-bit ones with nothing dim, as another color scheme draws it.
-    @Test(arguments: ScreenFixture.agy.filter { !["nocolor", "plain", "tokyo-night"].contains(where: $0.contains) })
+    @Test(arguments: recolorableDialogs)
     func aCaptureParsesAlikeInAnotherColorScheme(_ stem: String) throws {
         let screen = try ScreenFixture.screen(stem)
 

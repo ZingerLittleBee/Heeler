@@ -32,7 +32,7 @@ struct AgentUsageLimitsView: View {
     private func hasLiveWindow(now: Date) -> Bool {
         (limits.windows ?? []).contains { window in
             !window.expired && window.usedPercent != nil
-                && date(window.resetsAt).map { $0 > now } != false
+                && AgentUsageLimitsCopy.date(window.resetsAt).map { $0 > now } != false
         }
     }
 
@@ -90,7 +90,7 @@ struct AgentUsageLimitsView: View {
                     }
                 }
             } else {
-                Text(unavailableMessage)
+                Text(AgentUsageLimitsCopy.unavailableMessage(limits, program: program))
                     .font(.subheadline).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -98,7 +98,7 @@ struct AgentUsageLimitsView: View {
     }
 
     private func windowView(_ window: AgentUsageReport.Program.UsageLimits.Window, now: Date) -> some View {
-        let reset = date(window.resetsAt)
+        let reset = AgentUsageLimitsCopy.date(window.resetsAt)
         // The plugin decides expiry when it answers; a reset that passes
         // while the page is open expires the reading here.
         let expired = window.expired || reset.map { $0 <= now } == true
@@ -156,7 +156,7 @@ struct AgentUsageLimitsView: View {
     }
 
     private func windowColumn(_ window: AgentUsageReport.Program.UsageLimits.Window, now: Date) -> some View {
-        let reset = date(window.resetsAt)
+        let reset = AgentUsageLimitsCopy.date(window.resetsAt)
         let expired = window.expired || reset.map { $0 <= now } == true
         return VStack(alignment: .leading, spacing: 3) {
             Text(windowName(window))
@@ -198,7 +198,7 @@ struct AgentUsageLimitsView: View {
     }
 
     private func windowName(_ window: AgentUsageReport.Program.UsageLimits.Window) -> String {
-        Self.windowName(window, program: program)
+        AgentUsageLimitsCopy.windowName(window, program: program)
     }
 
     private struct WindowGroup: Identifiable {
@@ -220,29 +220,15 @@ struct AgentUsageLimitsView: View {
         return groups
     }
 
-    nonisolated static func windowName(
-        _ window: AgentUsageReport.Program.UsageLimits.Window, program: String
-    ) -> String {
-        AgentUsageLimitsCopy.windowName(window, program: program)
-    }
-
     private func retrySummary(now: Date) -> String {
-        guard let retry = date(limits.retryAt), retry > now else { return String(localized: "Waiting to retry") }
+        guard let retry = AgentUsageLimitsCopy.date(limits.retryAt), retry > now else { return String(localized: "Waiting to retry") }
         return String(localized: "Retry after \(timestamp(retry))")
-    }
-
-    private var unavailableMessage: String { Self.unavailableMessage(limits, program: program) }
-
-    nonisolated static func unavailableMessage(
-        _ limits: AgentUsageReport.Program.UsageLimits, program: String
-    ) -> String {
-        AgentUsageLimitsCopy.unavailableMessage(limits, program: program)
     }
 
     private static var relativeFormatters: [String: RelativeDateTimeFormatter] = [:]
 
     private func sourceSummary(now: Date) -> String? {
-        guard let observed = date(limits.observedAt) else { return nil }
+        guard let observed = AgentUsageLimitsCopy.date(limits.observedAt) else { return nil }
         guard limits.source == "lastSession" else {
             return String(localized: "Updated \(elapsed(since: observed, now: now)) ago")
         }
@@ -272,15 +258,8 @@ struct AgentUsageLimitsView: View {
     private func timestamp(_ value: Date) -> String {
         value.formatted(.dateTime.month(.abbreviated).day().hour().minute().locale(locale))
     }
-
-    private func date(_ value: String?) -> Date? { Self.date(value) }
-
-    nonisolated static func date(_ value: String?) -> Date? {
-        AgentUsageLimitsCopy.date(value)
-    }
 }
 
-/// Composed by the full Usage page alongside its coverage and pricing notes.
 struct CodexUsageLimitsNote: View {
     var body: some View {
         Text("Codex shows only its default limit group.")
