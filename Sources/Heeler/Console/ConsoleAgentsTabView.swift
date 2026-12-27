@@ -1044,7 +1044,7 @@ extension ConsoleView {
             .padding(.top, 8)
             .padding(.bottom, 24)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(ConsoleRepositoryColors.pane)
         .modifier(
             ConsoleAgentListScrollFreeze(
                 presentation: listPresentation,
@@ -1072,7 +1072,7 @@ extension ConsoleView {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 12)
-                .background(ListCard.fill, in: cardShape)
+                .background(ConsoleWorkspaceCardMetrics.fill(inSidebar: false), in: cardShape)
         }
         .buttonStyle(.plain)
         .contentShape(.hoverEffect, cardShape)
@@ -1123,7 +1123,7 @@ extension ConsoleView {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(ListCard.fill, in: cardShape)
+        .background(ConsoleWorkspaceCardMetrics.fill(inSidebar: false), in: cardShape)
         .clipShape(cardShape)
     }
 
