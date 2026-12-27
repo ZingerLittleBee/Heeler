@@ -159,7 +159,7 @@ struct AgySwarmDigestEvents: Sendable {
             case .plan(let plan):
                 next.plans.append(plan)
             case .addition(let member, let isFork):
-                next.additions.append(.init(step: event.step, date: event.date, member: member, isFork: isFork))
+                next.additions.append(.init(date: event.date, member: member, isFork: isFork))
             case .kill(let member):
                 stopped.append(.init(member: member, date: event.date))
             case .restart:

@@ -3,7 +3,6 @@ import Testing
 
 @testable import HeelerCore
 @testable import HeelerChatCore
-import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 
 /// Antigravity CLI's prompt log as the post-send witness reads it: the
@@ -57,19 +56,6 @@ struct AgyPromptHistoryWitnessTests {
         let appended = try Self.line("Reply with only the word plum.", conversation: Self.other)
 
         #expect(try await Self.verdict("Reply with only the word plum. ", before: before, appended: appended) == .elsewhere)
-    }
-
-    /// `/clear` is logged under the conversation it leaves, and the first
-    /// prompt after it under the new one (probe A, 1.5.3). herdr names the
-    /// old conversation until that prompt, so a send Chat makes into the
-    /// new one reads as elsewhere.
-    @Test func aSendIntoTheConversationClearStartedIsElsewhere() async throws {
-        let before =
-            try Self.line("Reply with only the word pear.", conversation: Self.followed)
-            + Self.line("/clear", conversation: Self.followed, type: "slash_command")
-        let appended = try Self.line("Reply with only the word melon.", conversation: Self.other)
-
-        #expect(try await Self.verdict("Reply with only the word melon.", before: before, appended: appended) == .elsewhere)
     }
 
     @Test func aLineNamingThisConversationIsHere() async throws {

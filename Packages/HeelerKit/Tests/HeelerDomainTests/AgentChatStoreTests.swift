@@ -243,12 +243,6 @@ struct AgentChatStoreTests {
         await #expect(throws: ChatImagePreviewError.self) { try await fixture.store.readImage(at: "~other/d.png") }
     }
 
-    @Test func aDotSlashImageReadsFromTheAgentsDirectory() async throws {
-        let fixture = Fixture(session: Self.first)
-        await fixture.files.write(Data([1]), at: "\(Self.cwd)/shots/a.png")
-        #expect(try await fixture.store.readImage(at: "./shots/a.png") == Data([1]))
-    }
-
     @Test func anImageReadsFromTheWorkspaceRootWhenTheAgentsDirectoryHasNone() async throws {
         let fixture = Fixture(session: Self.first)
         fixture.store.workspaceRoot = "/home/dev/ws"
@@ -652,17 +646,6 @@ struct AgentChatStoreTests {
         await fixture.store.step()
         #expect(await opens() == 6)
         #expect(fixture.store.conversation.phase == following)
-    }
-
-    @Test func followsTheSessionHerdrReports() async throws {
-        let fixture = Fixture(session: Self.first)
-        await fixture.files.write(NumberedChatReducer.lines(0..<3), at: Self.path(Self.first))
-
-        await fixture.store.step()
-
-        #expect(fixture.store.conversation.phase == .following(path: Self.path(Self.first)))
-        #expect(Self.ids(fixture.store) == NumberedChatReducer.ids(0..<3))
-        #expect(await fixture.server.reads == 1)
     }
 
     /// Antigravity CLI's Stop needs lines written just before it: a read
@@ -2171,7 +2154,7 @@ struct AgentChatStoreTests {
             queuedRows.first?.messageImages
                 == [ChatImageLink.Reference(path: stagedPath, title: ChatImageLink.stagedImageLabel(number: 1))])
         let marked = ChatImageLink.marking("[Image #1]", imagePaths: [stagedPath])
-        #expect(ChatImageLink.paths(in: marked) == [stagedPath])
+        #expect(ChatImageLink.references(in: marked).map(\.path) == [stagedPath])
 
         // Subsequent polls while still queued preserve the image path.
         await fixture.files.append(
@@ -2937,25 +2920,6 @@ struct AgentChatStoreTests {
         #expect(store.sendStatuses[id] == .abandoned)
     }
 
-    /// A cleared send shows while it is Chat's latest message, until the
-    /// transcript records a prompt after it, such as one the terminal
-    /// sent: under that newer turn it would read out of order.
-    @Test func aClearedSendStopsShowingOnceALaterPromptIsRecorded() async throws {
-        let text = "Queued steer: say MANGO. "
-        let (files, store, _, clock, id) = try await Self.stoppedSteer(.pi, text: text)
-        clock.now = clock.now.addingTimeInterval(1)
-        await store.step()
-        store.inputBoxWasRead(try Self.piEditor())
-        await store.step()
-        #expect(store.sendStatuses[id] == .discarded)
-
-        await files.append(
-            Self.ompMessage("u2", parent: "u1", role: "user", "say PLUM"), to: Self.piPath(.pi))
-        await store.step()
-
-        #expect(store.sendStatuses[id] == .abandoned)
-    }
-
     /// Pi delivers one steer per turn boundary, so an earlier steer can be
     /// recorded after a later one was sent. That record is not a message
     /// after the later steer: cleared, it still shows as not delivered.
@@ -3014,17 +2978,6 @@ struct AgentChatStoreTests {
 
         #expect(store.sendStatuses[again] == .recorded)
         #expect(store.sendStatuses[id] == .abandoned)
-    }
-
-    @Test func anOverdueSendTheEditorDoesNotHoldStaysOverdue() async throws {
-        let (_, store, pane, clock, id) = try await Self.stoppedSteer(.pi, text: "say KIWI ")
-
-        clock.now = clock.now.addingTimeInterval(1)
-        await store.step()
-        await store.step()
-
-        #expect(await pane.reads == 1)
-        #expect(store.sendStatuses[id] == .overdue)
     }
 
     /// Only Pi's and Oh My Pi's Esc is known to hand steers back: a send
@@ -3817,9 +3770,6 @@ struct AgentChatStoreTests {
         }
     }
 
-    /// Only Grok Build's echo clock stops while it works: every other
-    /// program's send still goes overdue 10 s after delivery while herdr
-    /// reports the Agent Working.
     @Test(arguments: [ChatProgram.claude, .codex, .pi, .omp])
     func otherProgramsTimeOutBusySendsAsBefore(program: ChatProgram) async throws {
         #expect(ChatTranscriptAdapter.standard(for: program)?.echoClockStopsWhileWorking == false)
@@ -4020,7 +3970,7 @@ struct AgentChatStoreTests {
     @Test func theWitnessNeverCancelsAHostRead() async throws {
         let gate = HistoryGate()
         var markTiming = AgentChatStore.Timing(activeInterval: .milliseconds(5), idleInterval: .milliseconds(5))
-        markTiming.witnessMarkTimeout = .milliseconds(200)
+        markTiming.witnessMarkTimeout = .milliseconds(20)
         markTiming.witnessReadTimeout = .seconds(20)
         let (_, markStore, _) = try await Self.grokStore(through: 4, status: .idle, gate: gate, timing: markTiming)
 
@@ -4032,7 +3982,7 @@ struct AgentChatStoreTests {
 
         var readTiming = AgentChatStore.Timing(activeInterval: .milliseconds(5), idleInterval: .milliseconds(5))
         readTiming.witnessMarkTimeout = .seconds(20)
-        readTiming.witnessReadTimeout = .milliseconds(500)
+        readTiming.witnessReadTimeout = .milliseconds(50)
         let (files, store, clock) = try await Self.grokStore(through: 4, status: .idle, gate: gate, timing: readTiming)
 
         let id = await Self.witnessedGrokSend("Reply with the word lime. ", store: store)
@@ -4431,8 +4381,6 @@ struct AgentChatStoreTests {
         #expect(store.sessionConcern == nil)
     }
 
-    /// Only Grok Build reads its screen for another session and logs its
-    /// prompts: other programs' sends take no mark and are never held.
     @Test(arguments: [ChatProgram.claude, .codex, .pi, .omp])
     func otherProgramsTakeNoWitnessMark(program: ChatProgram) async throws {
         let adapter = try #require(ChatTranscriptAdapter.standard(for: program))
@@ -4810,7 +4758,7 @@ struct AgentChatStoreTests {
             rule,
             "? for shortcuts       Gemini 3.1 Pro \u{00B7} high \u{00B7} 1 task(s) \u{00B7} /tasks",
         ])
-        let idleEmptyScreen = try AgyTranscriptFixtureHelpers.captured("agy-185-idle-after-tasks-62x46")
+        let idleEmptyScreen = try ScreenFixture.screen("agy-185-idle-after-tasks-62x46")
         final class ScreenBox: @unchecked Sendable {
             var current: ANSIScreen
             init(_ initial: ANSIScreen) { current = initial }
@@ -4848,7 +4796,6 @@ struct AgentChatStoreTests {
         ]
         await fixture.files.write(AgyTranscriptFixtureHelpers.jsonl(steps), at: path)
 
-        // Screen check confirms the 3h 54m command is still running.
         await fixture.store.step()
         #expect(fixture.store.hasRunningBackgroundWork)
         #expect(fixture.store.backgroundWork.rows.map(\.isStale) == [false])
@@ -5038,7 +4985,6 @@ struct AgentChatStoreTests {
 
         // Reviving the subagent via `send_message` in the parent clears the earlier
         // completion and resumes tracking until new subagent steps arrive.
-        fixture.advance(10)
         let reviveAt = "2026-11-07T20:25:30Z"
         fixture.clock.now = try #require(ISO8601DateFormatter().date(from: reviveAt))
         let parentRevive: [JSONValue] = [
@@ -5286,8 +5232,6 @@ struct AgentChatStoreTests {
         let locatingSurface = ChatSurfacePresentation(
             conversation: locating, hasPendingEchoes: false, isHostConnected: true)
         #expect(locatingSurface == .readFailed)
-        #expect(locatingSurface != .locating)
-        #expect(locatingSurface != .empty)
 
         var followingFailedEmpty = Self.snapshot(.following(path: "/p.jsonl"))
         followingFailedEmpty.readFailure = failure

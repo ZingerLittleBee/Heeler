@@ -400,13 +400,6 @@ package struct GitHubCLIOutcome: Sendable, Equatable {
         package let exitStatus: Int32?
         package let output: Data
         package let errorOutput: String
-
-        package init(route: Route, exitStatus: Int32?, output: Data, errorOutput: String) {
-            self.route = route
-            self.exitStatus = exitStatus
-            self.output = output
-            self.errorOutput = errorOutput
-        }
     }
 
     package var isMac: Bool { system == "Darwin" }

@@ -184,17 +184,14 @@ extension ChatUnavailableReason {
         }
     }
 
-    package func guideURL(
-        launchNotice: ChatLaunchNotice?,
-        localization: String = Bundle.main.preferredLocalizations.first ?? "en"
-    ) -> URL? {
-        if let notice = self.launchNotice(launchNotice) { return notice.guideURL(localization: localization) }
+    package func guideURL(launchNotice: ChatLaunchNotice?) -> URL? {
+        if let notice = self.launchNotice(launchNotice) { return notice.guideURL() }
         switch self {
         case .codexSharedDaemon, .codexReportedElsewhere:
-            return ChatTroubleshootingGuide.url(for: .codexSharedServer, localization: localization)
+            return ChatTroubleshootingGuide.url(for: .codexSharedServer)
         case .cannotTellSession, .multipleSessions, .cannotTellSessionOnWindows, .cannotReadProcessesOnWindows,
             .extensionNotLoaded, .cannotTellSessionOnRex:
-            return ChatTroubleshootingGuide.url(for: .cannotTellConversation, localization: localization)
+            return ChatTroubleshootingGuide.url(for: .cannotTellConversation)
         default:
             return nil
         }
@@ -565,11 +562,8 @@ package enum ChatTroubleshootingGuide {
         case cannotTellConversation
     }
 
-    package static func url(
-        for section: Section,
-        localization: String = Bundle.main.preferredLocalizations.first ?? "en"
-    ) -> URL? {
-        let isChinese = localization == "zh-Hans"
+    package static func url(for section: Section) -> URL? {
+        let isChinese = Bundle.main.preferredLocalizations.first == "zh-Hans"
         var url = URLComponents()
         url.scheme = "https"
         url.host = "docs.heelerapp.com"

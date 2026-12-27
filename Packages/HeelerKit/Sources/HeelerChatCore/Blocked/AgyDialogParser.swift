@@ -141,11 +141,10 @@ package enum AgyDialogParser {
     private static func permissionOptions(_ sheet: AgyOptionSheet) -> [DialogOption]? {
         var options: [DialogOption] = []
         for row in sheet.rows {
-            guard let number = row.number, let role = DialogRowScanner.permissionRole(for: row.label, shortcut: nil)
-            else { return nil }
+            guard let role = DialogRowScanner.permissionRole(for: row.label, shortcut: nil) else { return nil }
             options.append(
                 DialogOption(
-                    ordinal: options.count + 1, number: number, label: row.label,
+                    ordinal: options.count + 1, number: row.ordinal, label: row.label,
                     detail: role == .decline ? String(localized: "Ends the turn") : nil, role: role,
                     isFocused: row.isFocused))
         }
@@ -179,12 +178,11 @@ package enum AgyDialogParser {
         else { return nil }
         var options: [DialogOption] = []
         for row in sheet.rows {
-            guard let number = row.number else { return nil }
             if row.label == writeIn {
                 guard row.ordinal == sheet.rows.count else { return nil }
                 options.append(
                     DialogOption(
-                        ordinal: row.ordinal, number: number, label: writeIn, role: .otherText,
+                        ordinal: row.ordinal, number: row.ordinal, label: writeIn, role: .otherText,
                         isFocused: row.isFocused, input: .placeholder(writeIn)))
                 continue
             }
@@ -202,7 +200,7 @@ package enum AgyDialogParser {
             }
             options.append(
                 DialogOption(
-                    ordinal: row.ordinal, number: number, label: label, detail: detail, role: .answer,
+                    ordinal: row.ordinal, number: row.ordinal, label: label, detail: detail, role: .answer,
                     isFocused: row.isFocused, isChecked: checked))
         }
         // A question is single-select or multi-select throughout.
@@ -378,7 +376,6 @@ private struct AgyDialogFrame {
 private struct AgyOptionSheet {
     struct Row {
         let ordinal: Int
-        let number: Int?
         let label: String
         let isFocused: Bool
     }
@@ -411,7 +408,7 @@ private struct AgyOptionSheet {
                     guard focused == nil else { return nil }
                     focused = option.number
                 }
-                rows.append(Row(ordinal: option.number, number: option.number, label: "", isFocused: isFocused))
+                rows.append(Row(ordinal: option.number, label: "", isFocused: isFocused))
                 labels.append(row.text(from: option.labelColumn).trimmingCharacters(in: .whitespaces))
                 index += 1
                 continue
@@ -453,7 +450,7 @@ private struct AgyOptionSheet {
             focus.inputText = typed.isEmpty ? nil : typed
         }
         self.rows = zip(rows, labels).map { row, label in
-            Row(ordinal: row.ordinal, number: row.number, label: label, isFocused: row.isFocused)
+            Row(ordinal: row.ordinal, label: label, isFocused: row.isFocused)
         }
         self.focus = focus
     }

@@ -30,8 +30,7 @@ struct ChatArtifactDirectoryFollowerTests {
             forceRefresh: forceRefresh,
             files: files,
             limits: limits,
-            at: date,
-            isCancellation: { $0 is CancellationError })
+            at: date)
     }
 
     @Test("Valid .url.json emits a page webURL artifact without metadata")
@@ -466,8 +465,7 @@ struct ChatArtifactDirectoryFollowerTests {
                 list: { _ in nil },
                 read: { _ in RemoteFileSlice(data: Data(), length: nil) },
                 home: { "/home/dev" }),
-            at: Self.settledDate,
-            isCancellation: { $0 is CancellationError })
+            at: Self.settledDate)
         #expect(empty.items.isEmpty)
 
         await host.clearRecords()

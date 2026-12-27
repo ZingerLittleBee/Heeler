@@ -6,12 +6,6 @@ package struct AgentModelChoice: Equatable, Sendable, Identifiable {
     package var id: String
     package var title: String
     package var supportedEfforts: [String] = []
-
-    package init(id: String, title: String, supportedEfforts: [String] = []) {
-        self.id = id
-        self.title = title
-        self.supportedEfforts = supportedEfforts
-    }
 }
 
 /// Codex's visible model catalog (`$CODEX_HOME/models_cache.json`) with a
@@ -171,11 +165,6 @@ package struct CodexModelCatalog: Equatable, Sendable {
             else { return nil }
             return Self.decode(data)
         }
-    }
-
-    package init(choices: [AgentModelChoice], knownTitles: [String: String] = [:]) {
-        self.choices = choices
-        self.knownTitles = knownTitles
     }
 }
 

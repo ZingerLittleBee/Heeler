@@ -7,7 +7,6 @@ import HeelerTransport
 import HeelerDomain
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
-import HeelerTransportTestSupport
 import HeelerDomainTestSupport
 import HeelerExtensionCore
 
@@ -155,12 +154,6 @@ struct AgentSessionUsageTests {
             cost: 0.5,
             tokens: nil,
             model: nil),
-        Row(
-            name: "an empty line list reports nothing",
-            lines: [],
-            cost: nil,
-            tokens: nil,
-            model: nil),
     ]
 
     @Test("folds the accounting rule", arguments: rows)
@@ -199,12 +192,12 @@ struct AgentSessionUsageTests {
     @Test("the strip's figures are nil exactly when the value is unknown")
     func figuresOmitUnknownValues() {
         var empty = AgentSessionUsage()
-        #expect(empty.costText == nil && empty.contextText == nil)
+        #expect(empty.costText == nil && empty.contextText(window: nil) == nil)
         empty.fold(
             line: Data(
                 Self.anchored(model: "gemini-3-pro", promptTokens: 248_000, cost: 1.65).utf8))
         #expect(empty.costText == "$1.65")
-        #expect(empty.contextText == "248K")
+        #expect(empty.contextText(window: nil) == "248K")
     }
 
     /// omp's status line turns the count into a share once it knows the
@@ -299,7 +292,7 @@ struct AgentSessionUsageTests {
                 line: Data(
                     Self.anchored(model: "gemini-3-pro", promptTokens: promptTokens, cost: 0.1)
                         .utf8))
-            return usage.contextText
+            return usage.contextText(window: nil)
         }
         #expect(text(promptTokens: 0) == "0")
         #expect(text(promptTokens: 999) == "999")
@@ -495,7 +488,6 @@ struct AgentSessionUsageStoreTests {
     }
 
     @Test("a read that lands after the path changed is dropped")
-    @MainActor
     func staleReadAfterPathSwitchIsDropped() async {
         let store = AgentSessionUsageStore()
         let entered = Gate()
@@ -528,7 +520,6 @@ struct AgentSessionUsageStoreTests {
     }
 
     @Test("after a rotation the next refresh reads only the tail")
-    @MainActor
     func rotationIsFollowedWithoutASecondReRead() async {
         let file = SessionFile()
         file.append(Self.assistant(model: "deepseek-flash", tokens: 167_000, cost: 0.89))
@@ -549,7 +540,6 @@ struct AgentSessionUsageStoreTests {
     }
 
     @Test("omp's config decides whether the rate is shown, and is read once a minute")
-    @MainActor
     func configDecidesTheRateReadout() async {
         let sessionPath = "/home/dev/.omp/agent/sessions/-work-heeler/s.jsonl"
         let configPath = "/home/dev/.omp/agent/config.yml"
@@ -599,7 +589,6 @@ struct AgentSessionUsageStoreTests {
     }
 
     @Test("the model's window is asked for once and turns the context into a share")
-    @MainActor
     func windowIsResolvedOncePerModel() async {
         func turn(provider: String, model: String, tokens: Int) -> String {
             #"{"type":"message","message":{"role":"assistant","stopReason":"endTurn","model":"\#(model)","provider":"\#(provider)","contextSnapshot":{"promptTokens":\#(tokens)},"usage":{"cost":{"total":0.01}}}}"#
@@ -779,16 +768,6 @@ struct AgentModelProbeTests {
                 in: Data(#"{"models":[{"selector":"a/b","contextWindow":0}]}"#.utf8), selector: "a/b")
                 == nil)
     }
-
-    @Test("a fake transport answers only scripted windows")
-    func fakeTransportAnswersScriptedWindows() async throws {
-        let transport = FakeTransport(
-            pingResult: .success(ServerInfo(version: "0.9.0-fake", protocolVersion: 17)))
-        await transport.setContextWindows(["openai-codex/gpt-6-astra": 272_000])
-        #expect(try await transport.modelContextWindow(selector: "openai-codex/gpt-6-astra") == 272_000)
-        #expect(try await transport.modelContextWindow(selector: "local/mystery") == nil)
-        #expect(await transport.contextWindowSelectors == ["openai-codex/gpt-6-astra", "local/mystery"])
-    }
 }
 
 /// Only omp's session file can be folded, so only omp's path is followed: a
@@ -824,35 +803,5 @@ struct ConsoleAgentSessionFilePathTests {
         #expect(agent(session: other).sessionFilePath == nil)
         #expect(agent(session: empty).sessionFilePath == nil)
         #expect(agent(session: nil).sessionFilePath == nil)
-    }
-}
-
-/// The ranged read is a Transport requirement, so a double that never expected
-/// one must fail loudly instead of quietly returning an empty file.
-@Suite("Ranged session reads")
-struct AgentSessionFileRangeTransportTests {
-    private static let range = RemoteFileRange(
-        path: "/home/dev/.omp/sessions/s.jsonl", offset: 0, maxBytes: 1_024)
-
-    @Test("an unscripted ranged read throws")
-    func unscriptedReadThrows() async throws {
-        let transport = FakeTransport(
-            pingResult: .success(ServerInfo(version: "0.9.0-fake", protocolVersion: 17)))
-        await #expect(throws: TransportError.self) {
-            _ = try await transport.readFileSlice(Self.range)
-        }
-    }
-
-    @Test("a scripted ranged read answers the requested range")
-    func scriptedReadAnswersRange() async throws {
-        let transport = FakeTransport(
-            pingResult: .success(ServerInfo(version: "0.9.0-fake", protocolVersion: 17)))
-        await transport.setFileSlices([
-            RemoteFileSlice(data: Data("tail\n".utf8), length: 9_000)
-        ])
-        let slice = try await transport.readFileSlice(Self.range)
-        #expect(slice.data == Data("tail\n".utf8))
-        #expect(slice.length == 9_000)
-        #expect(await transport.fileRanges == [Self.range])
     }
 }

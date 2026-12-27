@@ -843,12 +843,6 @@ struct RexChatTests {
                     ("extensions/opencode/\($0)", Data("// \($0)\n".utf8))
                 }))
         let store = ConsoleStore(
-            makeSession: { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions,
-                    connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                    keepalive: nil)
-            },
             makeRexSession: { _ in
                 RexHostSession(
                     storedSocket: host.rexSocket, connect: { try await dialer.dial($0, $1) },

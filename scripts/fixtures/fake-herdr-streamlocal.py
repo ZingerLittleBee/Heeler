@@ -307,8 +307,6 @@ class Server:
         if method != "agent.start":
             return None
         if behavior in ("ok", "renamefail"):
-            # `renamefail` scripts a refusal for the rename only; the
-            # launch it decorates must go through like `ok`.
             return None
         if behavior == "startdrop":
             return None
@@ -503,12 +501,6 @@ class Server:
                 "type": "agent_prompted",
                 "agent": self._agent(pane_id, "workspace-1", status="working"),
             }
-        if method == "agent.send_keys":
-            # Thin ok-envelope RPC; key-spelling contract is asserted in unit
-            # tests against the spellings Monitor ships (enter/esc/ctrl+c/…).
-            return {"type": "ok"}
-        if method == "pane.close":
-            return {"type": "ok"}
         if method == "tab.create":
             return {
                 "type": "tab_created",
@@ -543,8 +535,6 @@ class Server:
                     "pane-workspace", "tab-workspace", "workspace-new"
                 ),
             }
-        if method == "workspace.close":
-            return {"type": "ok"}
         if method == "agent.start":
             pane_id = params.get("pane_id", "pane-new") if isinstance(params, dict) else "pane-new"
             workspace_id = (

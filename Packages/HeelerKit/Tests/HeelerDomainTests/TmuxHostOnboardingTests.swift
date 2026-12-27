@@ -64,7 +64,7 @@ struct TmuxHostOnboardingTests {
         #expect(store.phase == .finished)
         #expect(store.serverKindSummary == "Tmux 3.7b")
         #expect(store.pluginStatus == .unsupportedServerKind)
-        #expect(store.hostHelper?.status == .notInstalled)
+        #expect(store.hostHelper?.currentReading?.status == .notInstalled)
         #expect(await connector.transports.isEmpty)
         #expect(await connector.capturedSettings.last?.serverKind == .tmux)
         #expect(await connector.capturedSettings.last?.tmuxPaths == ScriptedTmuxHost.paths())
@@ -209,19 +209,19 @@ struct TmuxHostOnboardingTests {
         let helper = try #require(store.hostHelper)
         #expect(failedCheck(store)?.0 == .serverRunning)
         #expect(store.host.storedTmuxPaths == ScriptedTmuxHost.paths("work"))
-        #expect(helper.status == .notInstalled)
+        #expect(helper.currentReading?.status == .notInstalled)
 
         let pathsFile = "\(await tmux.dataHome)/heeler/host-helper/tmux/work/paths.json"
         #expect(helper.plan?.files.contains(pathsFile) == true)
 
         await helper.install()
         #expect(helper.failure == nil)
-        #expect(helper.status == .installed(version: HostHelperCompatibility.bundled, updateAvailable: false))
+        #expect(helper.currentReading?.status == .installed(version: HostHelperCompatibility.bundled, updateAvailable: false))
         #expect(await tmux.helper.files[pathsFile]?.contents == TmuxClaudeCodeHooks.storedPaths(ScriptedTmuxHost.paths("work")))
 
         await helper.remove()
         #expect(helper.failure == nil)
-        #expect(helper.status == .notInstalled)
+        #expect(helper.currentReading?.status == .notInstalled)
         #expect(await tmux.helper.filePaths() == [pathsFile])
     }
 
@@ -238,7 +238,7 @@ struct TmuxHostOnboardingTests {
         await store.runChecks()
 
         let helper = try #require(store.hostHelper)
-        #expect(helper.status == .installed(version: HostHelperCompatibility.bundled, updateAvailable: false))
+        #expect(helper.currentReading?.status == .installed(version: HostHelperCompatibility.bundled, updateAvailable: false))
         #expect(helper.plan == nil)
         #expect(
             await tmux.helper.files[workPathsFile]?.contents

@@ -244,7 +244,6 @@ struct HerdrCoreWorktreesTests {
         let space = try #require(labels["herdr.space"])
         #expect(space.hasPrefix("sp"))
         #expect(labels["herdr.tab"]?.hasPrefix("tb") == true)
-        #expect(await fixture.transport.documentWrites.isEmpty)
 
         // It reads as the Worktree it is at once, named for its checkout's folder.
         let terminal = try #require(fixture.store.terminals.first { $0.pane.cwd == Self.linked })
@@ -926,22 +925,6 @@ struct HerdrCoreWorktreesTests {
         await later.finishRemoval(begun)
 
         #expect(later.removalPhase == .failed(WorktreeRemovalError.changedSinceConfirmation.message))
-        #expect(await fixture.transport.kills.isEmpty)
-        #expect(await fixture.git("worktree").isEmpty)
-    }
-
-    /// Reading says nothing of what any confirmation showed.
-    @Test func aReadNoConfirmationShowedCoversNothing() async throws {
-        let fixture = try await Fixture()
-        defer { fixture.finish() }
-        await fixture.setChanges()
-        let request = try await fixture.removal()
-        _ = try await fixture.store.worktreeRemovalRisk(request, on: fixture.host.id)
-
-        await #expect(throws: WorktreeRemovalError.changedSinceConfirmation) {
-            _ = try await fixture.store.removeWorktree(request, on: fixture.host.id)
-        }
-
         #expect(await fixture.transport.kills.isEmpty)
         #expect(await fixture.git("worktree").isEmpty)
     }

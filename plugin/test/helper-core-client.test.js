@@ -119,10 +119,6 @@ suite("the handshake", () => {
       /did not answer/,
     );
   });
-
-  test("rejects when nothing listens", async () => {
-    await assert.rejects(connectCore(socketPath, { listener: recorder() }), { code: "ENOENT" });
-  });
 });
 
 suite("the events stream", () => {

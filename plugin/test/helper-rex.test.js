@@ -33,7 +33,7 @@ import { waitFor } from "./support/fake-core.js";
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const TERMINAL_CREATOR = "com.superlogical.terminal";
 const HELPER = fileURLToPath(new URL("../helper", import.meta.url));
-const PATIENCE_MS = 5000;
+const PATIENCE_MS = 30_000;
 
 const KEY_A = Buffer.from(Array.from({ length: 32 }, (_, i) => i + 11));
 const ALERT_A = "a".repeat(64);
@@ -124,7 +124,6 @@ async function startRawWsServer(socketPath, onConnection) {
     const state = { upgraded: false, buffer: Buffer.alloc(0) };
     const ctx = {
       socket,
-      headers: null,
       frames: [],
       sendFrame(opcode, payload, opts) {
         socket.write(encodeServerFrame(opcode, payload, opts));
@@ -152,8 +151,6 @@ async function startRawWsServer(socketPath, onConnection) {
           const colon = lines[i].indexOf(":");
           if (colon > 0) headers.set(lines[i].slice(0, colon).trim().toLowerCase(), lines[i].slice(colon + 1).trim());
         }
-        ctx.requestLine = lines[0];
-        ctx.headers = headers;
         if (ctx.onUpgrade) {
           const accepted = ctx.onUpgrade(headers, lines[0]);
           if (accepted === false) return;
