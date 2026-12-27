@@ -1860,10 +1860,11 @@ package actor HeelerSSHTransport: Transport {
     }
 
     package func paneProcessInfo(paneID: String) async throws -> PaneProcessInfo {
-        try await request(
+        let info = try await request(
             method: "pane.process_info", params: PaneProcessInfoParams(paneID: paneID),
             decoding: PaneProcessInfoResponse.self, priority: .background
         ).processInfo
+        return isWindowsHost ? info.namingWindowsPrograms : info
     }
 
     /// Runs one Chat file operation on the held session-file SFTP channel.
