@@ -448,7 +448,7 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         let foreground = try await foregroundRead.get()
         if try await isOnNativeWindows() {
             return try await windowsDroidTarget(
-                of: agent, foreground: foreground, known: known, knownSession: try await knownSession.get(),
+                of: agent, foreground: foreground, known: known, knownSession: await knownSession,
                 generation: generation)
         }
         let candidates = (foreground.foregroundProcesses ?? []).filter { ($0.name as NSString).lastPathComponent == "droid" }
@@ -473,20 +473,17 @@ package final class HostConsoleProjection: ConsoleHostProjection {
 
     private func windowsDroidTarget(
         of agent: Agent, foreground: PaneProcessInfo, known: WindowsDroid?,
-        knownSession: DroidForegroundSession?, generation: UInt64
+        knownSession: Result<DroidForegroundSession?, any Error>, generation: UInt64
     ) async throws -> DroidDialogTarget? {
         guard let group = foreground.foregroundProcessGroupID,
               let process = foreground.foregroundProcesses?.first(where: { $0.pid == group }),
               let cwd = process.cwd ?? agent.foregroundCwd else { return nil }
         var droid = known
-        var session = knownSession
-        if known?.launcher != group || session == nil {
+        var session = known?.launcher == group ? try knownSession.get() : nil
+        if session == nil {
             droid = try await windowsDroid(startedBy: group)
             windowsDroids[agent.paneID] = droid
-            if droid != known {
-                session = nil
-                if let droid { session = try await windowsSession(of: droid) }
-            }
+            if let droid, droid != known { session = try await windowsSession(of: droid) }
             guard try await processInfo(paneID: agent.paneID).foregroundProcessGroupID == group else { return nil }
         }
         guard let droid, generation == transportGeneration else { return nil }
