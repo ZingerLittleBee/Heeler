@@ -285,6 +285,7 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
                 ConsoleRailTab(y: selectedY)
                     .fill(ConsoleRepositoryColors.pane(inSidebar: isSidebarColumn))
                     .allowsHitTesting(false)
+                    .transaction { if reduceMotion { $0.animation = nil } }
                 ForEach(layout.dividers, id: \.self) { @Sendable y in
                     Capsule()
                         .fill(Color(uiColor: .separator))
@@ -297,7 +298,7 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
                         cellView(cell)
                             .frame(width: ConsoleRailLayout.width, height: ConsoleRailLayout.pitch)
                             .offset(y: cell.y)
-                            .transition(ConsoleStaggeredFade())
+                            .transition(reduceMotion ? .identity : AnyTransition(ConsoleStaggeredFade()))
                     }
                 }
             }
