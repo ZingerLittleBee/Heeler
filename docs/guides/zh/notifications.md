@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/notifications.md at 0a425a359 -->
+<!-- Translated from docs/guides/notifications.md at 7d8fe70b9 -->
 # 接收 Agent 通知与 Live Activity
 
 当 Agent 进入 **Blocked**、**Error** 或 **Done** 时，即使 Heeler 已关闭，iPhone 或 iPad 也能收到端到端加密推送，并在锁屏的 Live Activity 上追踪活跃 Agent。由 macOS 或 Linux Host 发送（原生 Windows 暂不支持）。

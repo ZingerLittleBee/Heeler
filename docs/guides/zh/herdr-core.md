@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/herdr-core.md at c6b404c5c -->
+<!-- Translated from docs/guides/herdr-core.md at a15070056 -->
 # 连接 Herdr Core
 
 通过 SSH 将 Heeler 连接到 macOS、无界面 Linux 或[原生 Windows](#原生-windows) 上的 Herdr Core（Herdr 桌面端底层的服务端）。

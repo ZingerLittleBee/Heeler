@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/herdr-tui.md at c6b404c5c -->
+<!-- Translated from docs/guides/herdr-tui.md at a15070056 -->
 # 连接 Herdr TUI
 
 通过 SSH 将 Heeler 连接到 macOS、Linux（Herdr 0.7.5+）或原生 Windows（Herdr 0.9.3+）上的 Herdr TUI（`herdr`）。

@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/chat-agents.md at c6b404c5c -->
+<!-- Translated from docs/guides/chat-agents.md at 7d8fe70b9 -->
 # Chat 支持的 Agent 与兼容性
 
 在 Herdr TUI、Herdr Core、Tmux 和 Rex 上使用 [Chat](chat.md) 时，各编程 Agent 的配置、兼容性与行为说明。

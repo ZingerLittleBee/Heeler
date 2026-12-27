@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/selinux.md at c6b404c5c -->
+<!-- Translated from docs/guides/selinux.md at a15070056 -->
 # Fedora 或 RHEL 主机上的 SELinux
 
 在启用 SELinux enforcing 模式的 Fedora、RHEL、CentOS Stream、AlmaLinux 和 Rocky Linux 上放行 SSH `direct-streamlocal` socket 转发。

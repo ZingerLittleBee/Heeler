@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/tmux.md at c6b404c5c -->
+<!-- Translated from docs/guides/tmux.md at a15070056 -->
 # 连接 Tmux
 
 通过 SSH 将 Heeler 连接到 macOS 或 Linux 上运行的 Tmux 服务端（**Tmux 3.3 或更新版本**），与 [Herdr TUI](herdr-tui.md)、[Herdr Core](herdr-core.md) 和 [Rex](rex.md) 并列使用。每个 Tmux socket 在 Heeler 中都是该 Host 的独立 Server。原生 Windows 不支持 Tmux（请在 WSL 中通过 SSH 运行）。

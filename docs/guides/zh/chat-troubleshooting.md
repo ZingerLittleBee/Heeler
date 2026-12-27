@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/chat-troubleshooting.md at f2dc44852 -->
+<!-- Translated from docs/guides/chat-troubleshooting.md at 7d8fe70b9 -->
 # Chat 疑难排解
 
 这里是 [Chat](chat.md) 中常见提示与故障的处理方法。如果某个界面 Chat 无法直接处理，轻点 **Show Agent Terminal** 切回终端继续即可。

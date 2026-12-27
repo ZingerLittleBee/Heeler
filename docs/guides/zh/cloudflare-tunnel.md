@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/cloudflare-tunnel.md at b5abad6e8 -->
+<!-- Translated from docs/guides/cloudflare-tunnel.md at bf43cef5b -->
 # 通过 Cloudflare Tunnel 连接 Host
 
 Cloudflare Tunnel 通过一条只由 Host 主动发起的出站连接把你的 Host 接入 Cloudflare，路由器无需开放任何端口。手机上运行的 Cloudflare 客户端 App 再承载 Heeler 的 SSH 会话。

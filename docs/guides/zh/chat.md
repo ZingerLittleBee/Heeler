@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/chat.md at 9dcc1b3ff -->
+<!-- Translated from docs/guides/chat.md at 7d8fe70b9 -->
 # 在 Chat 中使用 Agent
 
 在 iPhone 或 iPad 上以原生消息界面阅读编程 Agent 对话并通过 SSH 回复。macOS 和 Linux 上的四种后端均支持 10 款 Agent（Windows 支持其中一部分），配置见 [Chat 支持的 Agent](chat-agents.md) 与 [Windows 配置](windows-setup.md)。

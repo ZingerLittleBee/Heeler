@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/agents-and-terminals.md at 9dcc1b3ff -->
+<!-- Translated from docs/guides/agents-and-terminals.md at 7d8fe70b9 -->
 # 浏览 Agents 与 Terminals
 
 Heeler 的 **Agents** 和 **Terminals** 标签页汇总了所有 Host 上运行的任务。你可以分组、筛选、搜索、置顶重要项，也可以打开 **Overview** 一览所有实时画面。

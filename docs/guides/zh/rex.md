@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/rex.md at c6b404c5c -->
+<!-- Translated from docs/guides/rex.md at a15070056 -->
 # 连接 Rex
 
 通过 SSH 将 Heeler 连接到 macOS、Linux 或 Windows 上正在运行的 [Rex](https://www.superlogical.com/rex/docs/linux/installation) 终端会话服务端（支持 API revision 12–24）。

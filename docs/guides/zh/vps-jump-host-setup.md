@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/vps-jump-host-setup.md at b5abad6e8 -->
+<!-- Translated from docs/guides/vps-jump-host-setup.md at bf43cef5b -->
 # 通过 VPS 配置远程访问
 
 当你的 Host 位于 NAT 之后、Heeler 无法直接连接时，请按本指南配置反向隧道访问。下方命令以 macOS（使用 `launchd`）为例；Linux 主机请用 OpenSSH 和 `systemd` 服务替代步骤 1 与步骤 12。Windows 主机请参见 [Windows 配置](windows-setup.md)。

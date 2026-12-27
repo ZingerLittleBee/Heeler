@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/tailscale.md at aab0c434a -->
+<!-- Translated from docs/guides/tailscale.md at bf43cef5b -->
 # 通过 Tailscale 连接 Heeler
 
 Heeler 内置 Tailscale 节点，可自行加入你的 tailnet，因此 iPhone 或 iPad 上无需安装 Tailscale 应用，也不会占用 iOS 系统 VPN 通道。

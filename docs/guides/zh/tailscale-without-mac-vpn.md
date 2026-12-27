@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/tailscale-without-mac-vpn.md at c6b404c5c -->
+<!-- Translated from docs/guides/tailscale-without-mac-vpn.md at bf43cef5b -->
 # 不在 Mac 上配置 VPN 运行 Tailscale
 
 在 Mac 终端中以用户态模式运行 Tailscale，无需在 macOS 上安装系统 VPN 配置或网络扩展。Heeler 仍会加入同一个 tailnet，并通过 Mac 的常规 SSH 登录。

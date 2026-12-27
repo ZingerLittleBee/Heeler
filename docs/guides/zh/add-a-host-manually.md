@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/add-a-host-manually.md at c6b404c5c -->
+<!-- Translated from docs/guides/add-a-host-manually.md at a15070056 -->
 # 手动添加 Host
 
 通过 SSH 手动将 Heeler 连接到 macOS、Linux 或 Windows 主机。在 macOS 或 Linux 上，你也可以跳过表单直接[扫码配对](pairing.md)；Windows 主机请先按 [Windows 配置](windows-setup.md#1-启用-ssh)开启 OpenSSH。

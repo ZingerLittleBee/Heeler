@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/usage.md at f2dc44852 -->
+<!-- Translated from docs/guides/usage.md at 7d8fe70b9 -->
 # 查看 Usage 与 Usage Limits
 
 在 iPhone 或 iPad 上查看 macOS 和 Linux Host 的 Claude Code、Codex、Antigravity CLI 用量额度（Usage Limits）与重置时间、最近 30 天 Token 用量及估算 API 费用，并添加到主屏和锁屏小组件。原生 Windows 暂不支持。

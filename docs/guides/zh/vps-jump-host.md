@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/vps-jump-host.md at b5abad6e8 -->
+<!-- Translated from docs/guides/vps-jump-host.md at bf43cef5b -->
 # VPS Jump Host 与反向隧道部署参考
 
 通过受限 SSH Jump Host（跳板机）连接位于 NAT 之后的 Mac 或 Linux Host 时所用的架构参考、信任边界、安全策略、密钥轮换与 VPS 迁移手册。

@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/voice-input.md at f2dc44852 -->
+<!-- Translated from docs/guides/voice-input.md at 7d8fe70b9 -->
 # 使用 Voice Input
 
 轻点 Composer 中的麦克风即可开口输入，转写文字会直接插入 Agent 终端或 [Chat](chat.md) 草稿的光标处。Voice Input 运行在 iPhone 或 iPad 本机，支持所有 Host（含原生 Windows），无需在 Host 上安装任何组件。

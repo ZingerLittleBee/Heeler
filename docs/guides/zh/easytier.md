@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/easytier.md at aab0c434a -->
+<!-- Translated from docs/guides/easytier.md at bf43cef5b -->
 # 通过 EasyTier 连接 Heeler
 
 EasyTier 将 Heeler 与你的 Host 接入同一个私有 Overlay Network，无需注册账号，手机上也无需安装 EasyTier 应用或配置系统 VPN。

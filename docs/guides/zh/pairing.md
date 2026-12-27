@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/pairing.md at c6b404c5c -->
+<!-- Translated from docs/guides/pairing.md at a15070056 -->
 # 扫码配对 Host
 
 扫描一个二维码，即可通过 SSH 将 iPhone 或 iPad 连接到 macOS 或 Linux Host。`heeler-pair` 会自动写入设备密钥、校验 SSH 主机密钥指纹，并检测 [Herdr TUI](herdr-tui.md)、[Herdr Core](herdr-core.md)、[Tmux](tmux.md) 和 [Rex](rex.md)。

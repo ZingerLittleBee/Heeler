@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/windows-setup.md at c6b404c5c -->
+<!-- Translated from docs/guides/windows-setup.md at a15070056 -->
 # Windows 配置
 
 在 Windows 11 上配置 OpenSSH，并将 Heeler 手动连接到原生 [Herdr TUI](herdr-tui.md)、[Herdr Core](herdr-core.md#原生-windows) 或 [Rex](rex.md)。
