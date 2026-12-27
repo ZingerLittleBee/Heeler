@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 @Suite("Worktree removal value model")
 struct WorktreeRemovalTests {

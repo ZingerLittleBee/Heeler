@@ -24,11 +24,6 @@ package enum ClaudeAnswer {
     package struct Waiting: Equatable, Sendable {
         package let name: String
         package let input: Data
-
-        package init(name: String, input: Data) {
-            self.name = name
-            self.input = input
-        }
     }
 
     package actor Availability {

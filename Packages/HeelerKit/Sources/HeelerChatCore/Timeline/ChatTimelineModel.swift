@@ -127,7 +127,7 @@ package final class ChatTimelineModel {
         state = ChatTimelineState(rowBuilderEpoch: builder.epoch)
     }
 
-    /// Resolves once every request so far is published, for tests.
+    /// Resolves once every request so far is published.
     package func settled() async {
         await worker?.value
     }

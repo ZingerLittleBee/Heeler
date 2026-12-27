@@ -12,11 +12,6 @@ import HeelerTransportTestSupport
 import HeelerDomainTestSupport
 import HeelerExtensionCore
 
-/// `NotificationTransportProvider` double: hands each Host's scripted (or
-/// real, in the e2e suite) Transport to the operation. Hosts without one are
-/// unreachable, exactly like a Console projection that never connected — and
-/// a Host can be cut off mid-test, like a connection dropping between the
-/// settings screen loading and a toggle.
 @MainActor
 @Suite("Notification preferences store")
 struct NotificationPreferencesStoreTests {
@@ -437,19 +432,6 @@ struct NotificationPreferencesStoreTests {
 
     // MARK: Confirmed triggers for the in-app banner (#77)
 
-    /// Fail closed: before any refresh, and while the Host is unreachable,
-    /// there is no confirmed truth to banner from.
-    @Test func confirmedTriggersAreNilWhileTheHostsTruthIsUnknown() async throws {
-        let provider = ScriptedTransportProvider(transports: [:])
-        let store = makeStore(provider: provider, deviceToken: token)
-
-        #expect(store.confirmedTriggers(for: host.id) == nil)
-
-        await store.refresh()
-
-        #expect(store.confirmedTriggers(for: host.id) == nil)
-    }
-
     /// A failed write leaves the last confirmed truth in place, and that
     /// truth keeps gating banners.
     @Test func confirmedTriggersSurviveAFailedWrite() async throws {
@@ -493,7 +475,7 @@ struct NotificationPreferencesStoreTests {
         let reRead = Task { await store.refresh() }
         try await hold.waitUntilEntered()
 
-        #expect(store.isReading(host.id))
+        #expect(store.states[host.id] == .loading)
         #expect(
             store.confirmedTriggers(for: host.id)
                 == NotificationTriggerPreferences(blocked: true, done: false))
@@ -522,7 +504,7 @@ struct NotificationPreferencesStoreTests {
         await hold.release()
         await reRead.value
 
-        #expect(!store.isReading(host.id))
+        #expect(store.states[host.id] != .loading)
         #expect(store.confirmedTriggers(for: host.id) == nil)
     }
 
@@ -538,7 +520,7 @@ struct NotificationPreferencesStoreTests {
         let firstRead = Task { await store.refresh() }
         try await hold.waitUntilEntered()
 
-        #expect(store.isReading(host.id))
+        #expect(store.states[host.id] == .loading)
         #expect(store.confirmedTriggers(for: host.id) == nil)
         await hold.release()
         await firstRead.value

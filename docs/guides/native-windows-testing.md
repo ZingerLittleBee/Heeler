@@ -1,5 +1,8 @@
 # Native Windows host testing
 
+> [!NOTE]
+> This is an internal maintainer and QA checklist kept on GitHub only (not published on `docs.heelerapp.com`).
+
 Use this checklist to validate the manual SSH connection work for
 [#399](https://github.com/ZingerLittleBee/Heeler/issues/399) on Windows 11.
 Run it against the Heeler build containing that change. Sections 1 to 8 are
@@ -219,11 +222,10 @@ With Heeler connected to `heeler-win-test`:
    between sessions.
 5. Put the app in the background, bring it back, and use **Reconnect**. Confirm
    the current snapshot loads and later changes still arrive.
-6. Enable Live Activities in Heeler and keep the app in the foreground.
-   Start and finish an agent prompt. Confirm the Host's Live Activity reflects
-   the current eligible-agent counts and states. Foreground updates use the
-   app's API events and do not require the Windows pairing plugin. This check
-   does not cover background push updates or Agent Notifications.
+6. Verify that **Live Activity** and **Agent Notifications** remain unavailable
+   for the native Windows Host: neither foreground nor background Live Activity
+   runs on native Windows for any backend, because no Notification Key is
+   registered on Windows.
 
 Expected result: requests and the long-lived event subscription reach the
 selected Windows session through `remote-api-bridge`. A successful `ping`
@@ -430,9 +432,10 @@ the version under test.
    the Session's name: its state is `%LOCALAPPDATA%\herdr-core\<session>` and its pipe
    `\\.\pipe\herdr-core-<user>-<session>.sock`.
 3. The Console lists the core's Terminals and Agents, each in a card named for
-   its directory. Rename and Worktrees are not offered, and neither is Chat until
-   a build lists a program (step 24). An Agent with a directory offers neither
-   Changes nor Skills, under More, in the header or on its status line.
+   its directory. Rename and Worktrees are not offered; Chat is available for
+   Claude Code, Grok Build, Pi, and Oh My Pi (step 24). An Agent with a
+   directory offers neither Changes nor Skills, under More, in the header or on
+   its status line.
 4. Open an Agent. Direct Input types into it and its output follows.
 5. Open a Shell Terminal. Rotate or resize it, run a full-screen program, and
    scroll back.
@@ -565,10 +568,13 @@ in the run under [herdr-core Host results](#herdr-core-host-results), as Windows
 PowerShell 5.1 through sshd. Sign in to each program yourself. Never open Claude
 Code's `.key` files.
 
-24. In a local build, put one program in
-    `HostCapabilities.confirmedWindowsCoreChatPrograms`. Codex and OpenCode are not
-    candidates, and stay off even if listed. The other programs still offer the
-    terminal alone. On a native Windows Herdr TUI Host, no Agent offers Chat.
+24. In a local build, verify the enabled programs in
+    `HostCapabilities.confirmedWindowsCoreChatPrograms` (Claude Code, Grok
+    Build, Pi, and Oh My Pi). Codex and OpenCode are not candidates on native
+    Windows Herdr Core, and stay off. On a native Windows Herdr TUI Host, 7
+    file-based programs offer Chat (Claude Code, Codex, Grok Build, Pi, Oh My
+    Pi, Antigravity CLI, and Droid). Native Windows Rex supports the same 4
+    Chat programs as Herdr Core (Claude Code, Grok Build, Pi, and Oh My Pi).
 25. Start Claude Code from New Agent, reach its prompt, send one message and open
     Chat. It shows that conversation. On the machine, in PowerShell, compare
     `(Get-Process -Id <pid>).StartTime.ToFileTimeUtc()` of `claude.exe` with
@@ -732,21 +738,31 @@ Code's `.key` files.
 ## Scope and results
 
 The acceptance scope is manual SSH access to existing native Windows herdr
-sessions, API/event synchronization, live terminal control, and foreground
-Live Activity synchronization. Section 9 has its own scope: herdr-core Hosts.
+sessions, API/event synchronization, and live terminal control. Section 9 has
+its own scope: herdr-core Hosts.
+
+Native Windows **Rex** also connects over SSH `exec` through a `rex.exe` stdio
+bridge to its Windows named pipe (no Unix socket forwarding). It supports the
+same 4 Chat programs as native Windows Herdr Core (Claude Code, Grok Build, Pi,
+and Oh My Pi), Files browsing, and SFTP uploads (up to 16 MiB for images and
+64 MiB for files), with no Host Helper, notifications, Live Activity, Usage,
+Changes, Skills, or Resume.
 
 The Windows pairing plugin, its Bootstrap Key forced command, and automatic
 Device Key enrollment are excluded. The plugin manifest still excludes
 Windows, so `heeler.pair` returning `platform_unsupported` is not a failure of
 the manual connection path.
 
-On a native Windows Herdr TUI Host, Changes, Skills, uploads/file staging, and
-notification registration are explicitly unavailable in this implementation.
-Their app guards must return an unavailable result instead of running POSIX remote scripts or
-writing unsupported remote files. Agent Notifications and background Live
-Activity push updates are unsupported because the Windows plugin is excluded.
-Foreground Live Activity updates remain in scope through API events. A herdr-core
-Host stages files through `terminal.put` (ADR 0032, section 9 steps 14 and 15).
+On a native Windows Herdr TUI Host, Changes, Skills, Files browsing, Resume,
+and notification registration are unavailable. Their app guards must return an
+unavailable result instead of running POSIX remote scripts or writing
+unsupported remote files. Agent Notifications and Live Activity (both
+foreground and background) are unsupported on native Windows for all backends
+(Herdr TUI, Herdr Core, and Rex) because no Notification Key is registered on
+Windows. Composer uploads work over SFTP on native Windows Herdr TUI and Rex
+(up to 16 MiB images / 64 MiB files), while a native Windows herdr-core Host
+stages files through `terminal.put` (up to 8 MiB; ADR 0032, section 9 steps 14
+and 15).
 
 As a final boundary check, try each unavailable feature on a Herdr TUI Host and
 record its app message. It must fail promptly without disconnecting the Host or preventing
@@ -763,7 +779,7 @@ Record each result separately:
 | Inherited client socket override isolation | | | N/A | |
 | Initial workspace/agent snapshot | | | | |
 | Event updates after connect/reconnect | | | | |
-| Foreground Live Activity updates | | | | |
+| Live Activity / Notifications unavailable on Windows | | | N/A | |
 | Agent terminal output and input | | | | |
 | Shell terminal output and input | | | | |
 | Chinese/emoji and multiline paste | | | | |

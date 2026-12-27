@@ -90,16 +90,10 @@ const rewriteLinks: Plugin<[RawMarkdownOptions], Root> = (options) => (tree, fil
   });
 };
 
-// unified types a plugin's compiler for any unist node; this one gets the mdast root.
-function isRoot(node: { type: string }): node is Root {
-  return node.type === 'root';
-}
-
 /** Unified plugin: compiles the tree back to its source text, with the replacements applied. */
 const compileSource: Plugin<[], Root, string> = function () {
   this.compiler = (tree, file) => {
-    if (!isRoot(tree)) throw new Error(`Expected an mdast root, got ${tree.type}`);
-    return createStringifier(file).stringify(tree);
+    return createStringifier(file).stringify(tree as Root);
   };
 };
 

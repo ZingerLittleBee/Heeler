@@ -21,11 +21,6 @@ package enum CodexAnswer {
 
         package let prompt: Prompt
         package let reply: Reply
-
-        package init(prompt: Prompt, reply: Reply) {
-            self.prompt = prompt
-            self.reply = reply
-        }
     }
 
     package enum Outcome: Equatable, Sendable {

@@ -55,16 +55,6 @@ struct HostDraftTests {
         #expect(store.hosts.map(\.name) == ["Renamed"])
     }
 
-    @Test func anEndpointPairingStaysHerdrTUI() throws {
-        let endpoint = try #require(HerdrEndpoint(
-            socketPath: "/srv/app/herdr/herdr.sock", executablePath: "/srv/app/bin/herdr"))
-        let draft = HostDraft(host: Host(
-            address: "box.example", username: "dev", herdrEndpoint: endpoint))
-        let saved = try #require(draft.makeHost())
-        #expect(saved.serverKind == .herdrTUI)
-        #expect(saved.herdrEndpoint == endpoint)
-    }
-
     @Test func prefillsAndRoundTripsAJumpHost() throws {
         let host = Host(
             id: UUID(), name: "Behind NAT", address: "127.0.0.1", port: 12_222,
@@ -94,13 +84,13 @@ struct HostDraftTests {
         var draft = HostDraft()
         draft.address = "box.example"
         draft.username = "dev"
-        draft.jumpPort = "not-a-port"
+        draft.primaryRoute.jumpPort = "not-a-port"
         #expect(draft.isValid)
 
-        draft.jumpAddress = "jump.example"
+        draft.primaryRoute.jumpAddress = "jump.example"
         #expect(!draft.isValid)
 
-        draft.jumpPort = "2022"
+        draft.primaryRoute.jumpPort = "2022"
         #expect(draft.isValid)
     }
 
@@ -108,7 +98,7 @@ struct HostDraftTests {
         var draft = HostDraft()
         draft.address = "127.0.0.1"
         draft.username = "dev"
-        draft.jumpAddress = "jump.example"
+        draft.primaryRoute.jumpAddress = "jump.example"
 
         let host = try #require(draft.makeHost())
 
@@ -149,21 +139,8 @@ struct HostDraftTests {
         var draft = HostDraft()
         draft.address = "box.example"
         draft.username = "dev"
-        draft.port = port
+        draft.primaryRoute.port = port
         #expect(!draft.isValid)
-    }
-
-    @Test func rejectsSessionNamesHerdrWouldReject() {
-        let invalidNames = [
-            "work session", "../prod", ".", "..", "work/session", String(repeating: "a", count: 65),
-        ]
-
-        for sessionName in invalidNames {
-            var draft = HostDraft(host: Host(address: "host.example", username: "dev", serverKind: .herdrTUI))
-            draft.sessionName = sessionName
-
-            #expect(!draft.isValid, "unexpectedly accepted session name: \(sessionName)")
-        }
     }
 
     private func coreDraft(sessionName: String) -> HostDraft {

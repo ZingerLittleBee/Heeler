@@ -2,10 +2,8 @@ import Testing
 
 @testable import HeelerCore
 @testable import HeelerChatCore
-import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 
-@MainActor
 @Suite("Chat subagent presentation", .serialized)
 struct ChatSubagentPresentationTests {
     @Test func historyPreservesLifecycleBoundariesAndCopyIncludesIdentity() {

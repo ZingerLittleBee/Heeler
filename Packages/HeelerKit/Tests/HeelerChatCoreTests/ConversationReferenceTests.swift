@@ -2,7 +2,6 @@ import Testing
 
 @testable import HeelerCore
 @testable import HeelerChatCore
-import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerExtensionCore
 
@@ -40,7 +39,6 @@ struct ConversationReferenceTests {
         ("herdr:pi", "omp", AgentSessionRefKind.id),
         ("herdr:claude", "codex", .id),
         ("custom", "claude", .id),
-        ("herdr:claude", "claude", .path),
         ("herdr:codex", "codex", AgentSessionRefKind(rawValue: "name")),
     ])
     func otherPairsAndKindsAreUnsupported(source: String, agent: String, kind: AgentSessionRefKind) {

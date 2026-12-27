@@ -125,6 +125,7 @@ actor SessionDriver {
     private struct SFTPState {
         let handle: OpaquePointer
         var files: [UInt64: OpaquePointer] = [:]
+        var closing: Set<UInt64> = []
     }
     private enum SFTPCompensationPhase {
         case unlink
@@ -195,6 +196,7 @@ actor SessionDriver {
     private var nextStreamLocalTimeoutHookForTesting: (@Sendable () async throws -> Void)?
     private var nextExecChannelAllocatedHoldForTesting: (@Sendable () async throws -> Void)?
     private var nextExecCleanupHoldForTesting: (@Sendable () async throws -> Void)?
+    private var nextSFTPReadCloseHoldForTesting: (@Sendable () async -> Void)?
     private var nextCompensationUnlinkPhaseHookForTesting: (@Sendable () async throws -> Void)?
     private var nextCompensationStatPhaseHookForTesting: (@Sendable () async throws -> Void)?
     private var nextCompensationShutdownHoldForTesting: (@Sendable () async throws -> Void)?
@@ -893,7 +895,7 @@ actor SessionDriver {
                     var parkedOutbound = false
                     while offset < data.count && turnWritten < Self.maxWriteBurstPerTurnBytes {
                         let currentOffset = offset
-                        let written = writeChannel(channel, data: data, offset: currentOffset)
+                        let written = Self.rawChannelWrite(channel, data: data, offset: currentOffset)
                         let disposition = notePacketProducingWriteLazy(
                             written,
                             owner: owner,
@@ -1672,7 +1674,7 @@ actor SessionDriver {
                     var parkedOutbound = false
                     while offset < data.count && turnWritten < Self.maxWriteBurstPerTurnBytes {
                         let currentOffset = offset
-                        let written = writeChannel(channel, data: data, offset: currentOffset)
+                        let written = Self.rawChannelWrite(channel, data: data, offset: currentOffset)
                         let disposition = notePacketProducingWriteLazy(
                             written,
                             owner: owner,
@@ -2178,62 +2180,108 @@ actor SessionDriver {
         }
 
         let deadline = ContinuousClock.now.advanced(by: timeout)
-        let result: (data: Data, length: UInt64?)? = try await withSFTPUse(id: id, deadline: deadline) {
-            guard
-                let fileID = try await openSFTPHandleIfPresent(
-                    sftpID: id,
-                    path: path,
-                    kind: .fileForReading,
-                    deadline: deadline)
-            else { return nil }
-
-            do {
-                if offset > 0 {
-                    try await seekSFTPFileToStart(sftpID: id, fileID: fileID, offset: offset)
-                }
-                var contents = Data()
-                var reachedEOF = false
-                while contents.count < maxBytes {
-                    guard
-                        let chunk = try await readSFTPFileChunk(
-                            sftpID: id,
-                            fileID: fileID,
-                            wanted: maxBytes - contents.count,
-                            deadline: deadline)
-                    else {
-                        reachedEOF = true
-                        break
-                    }
-                    contents.append(chunk.prefix(maxBytes - contents.count))
-                }
-                let reportedSize: UInt64?
-                if reachedEOF, !contents.isEmpty || offset == 0 {
-                    reportedSize = offset + UInt64(contents.count)
-                } else if skipFileSize {
-                    reportedSize = nil
-                } else {
-                    reportedSize = try await sftpFileSizeWithinUse(
-                        sftpID: id,
-                        fileID: fileID,
-                        deadline: deadline)
-                }
-                try await closeSFTPFileWithinUse(
-                    sftpID: id,
-                    fileID: fileID,
-                    timeout: timeout)
-                return (contents, reportedSize)
-            } catch {
-                try? await closeSFTPFileWithinUse(
-                    sftpID: id,
-                    fileID: fileID,
-                    timeout: .seconds(2))
-                throw normalize(error)
-            }
+        try await enterSFTPUse(id: id, deadline: deadline)
+        let result: (data: Data, length: UInt64?)?
+        do {
+            result = try await readSFTPFileRangeWithinUse(
+                id: id,
+                path: path,
+                offset: offset,
+                maxBytes: maxBytes,
+                skipFileSize: skipFileSize,
+                timeout: timeout,
+                deadline: deadline)
+        } catch {
+            await leaveSFTPUse(id: id)
+            throw error
         }
-        guard let result else { return SSHSFTPFileSlice(data: Data(), length: nil) }
+        guard let result else {
+            await leaveSFTPUse(id: id)
+            return SSHSFTPFileSlice(data: Data(), length: nil)
+        }
         return SSHSFTPFileSlice(
             data: result.data,
             length: result.length ?? offset + UInt64(result.data.count))
+    }
+
+    private func readSFTPFileRangeWithinUse(
+        id: UInt64,
+        path: String,
+        offset: UInt64,
+        maxBytes: Int,
+        skipFileSize: Bool,
+        timeout: Duration,
+        deadline: ContinuousClock.Instant
+    ) async throws -> (data: Data, length: UInt64?)? {
+        guard
+            let fileID = try await openSFTPHandleIfPresent(
+                sftpID: id,
+                path: path,
+                kind: .fileForReading,
+                deadline: deadline)
+        else { return nil }
+
+        do {
+            if offset > 0 {
+                try await seekSFTPFileToStart(sftpID: id, fileID: fileID, offset: offset)
+            }
+            var contents = Data()
+            var reachedEOF = false
+            while contents.count < maxBytes {
+                guard
+                    let chunk = try await readSFTPFileChunk(
+                        sftpID: id,
+                        fileID: fileID,
+                        wanted: maxBytes - contents.count,
+                        deadline: deadline)
+                else {
+                    reachedEOF = true
+                    break
+                }
+                contents.append(chunk.prefix(maxBytes - contents.count))
+            }
+            let reportedSize: UInt64?
+            if reachedEOF, !contents.isEmpty || offset == 0 {
+                reportedSize = offset + UInt64(contents.count)
+            } else if skipFileSize {
+                reportedSize = nil
+            } else {
+                reportedSize = try await sftpFileSizeWithinUse(
+                    sftpID: id,
+                    fileID: fileID,
+                    deadline: deadline)
+            }
+            Task.detached { [self] in
+                await self.closeReadHandleAfterReturn(
+                    sftpID: id,
+                    fileID: fileID,
+                    timeout: timeout)
+            }
+            return (contents, reportedSize)
+        } catch {
+            try? await closeSFTPFileWithinUse(
+                sftpID: id,
+                fileID: fileID,
+                timeout: .seconds(2))
+            throw normalize(error)
+        }
+    }
+
+    private func closeReadHandleAfterReturn(
+        sftpID: UInt64,
+        fileID: UInt64,
+        timeout: Duration
+    ) async {
+        await withDiagnosticPhase("SFTP close file \(fileID) after read") {
+#if DEBUG
+            await holdSFTPReadCloseForTestingIfNeeded()
+#endif
+            try? await closeSFTPFileWithinUse(
+                sftpID: sftpID,
+                fileID: fileID,
+                timeout: timeout)
+            await leaveSFTPUse(id: sftpID)
+        }
     }
 
     func readSFTPFileHeadAndTail(
@@ -2522,7 +2570,6 @@ actor SessionDriver {
 
     private enum SFTPOpenKind {
         case fileForReading
-        case directory
     }
 
     private func openSFTPHandleIfPresent(
@@ -2540,7 +2587,6 @@ actor SessionDriver {
         let (flags, openType): (UInt, Int32) =
             switch kind {
             case .fileForReading: (UInt(LIBSSH2_FXF_READ), Int32(LIBSSH2_SFTP_OPENFILE))
-            case .directory: (0, Int32(LIBSSH2_SFTP_OPENDIR))
             }
         let owner = allocateTransportSendOwner()
         var isOnSFTP = false
@@ -2806,37 +2852,23 @@ actor SessionDriver {
             guard Self.isValidSFTPPath(path) else { throw SSHError.channelFailed }
             let deadline = ContinuousClock.now.advanced(by: timeout)
             return try await withSFTPUse(id: id, deadline: deadline) {
-                guard
-                    let dirID = try await openSFTPHandleIfPresent(
-                        sftpID: id,
-                        path: path,
-                        kind: .directory,
-                        deadline: deadline)
-                else {
-                    throw SSHError.sftpFailure(
-                        status: UInt64(LIBSSH2_FX_NO_SUCH_FILE))
-                }
-                do {
-                    var rawEntries: [(name: String, isDirectory: Bool)] = []
-                    while let entry = try await readSFTPDirEntry(
-                        sftpID: id,
-                        fileID: dirID,
-                        deadline: deadline)
-                    {
-                        rawEntries.append((entry.name, entry.isDirectory))
+                var rawEntries: [(name: String, isDirectory: Bool)] = []
+                let refusal = try await readSFTPDirectory(
+                    sftpID: id,
+                    exchange: SFTPDirectoryExchange(
+                        path: path, nameLimit: 512, longNameLimit: 512, now: .now),
+                    deadline: deadline,
+                    timeout: timeout
+                ) { step in
+                    switch step {
+                    case .restart: rawEntries = []
+                    case .undecodableBatch: throw SSHError.sftpFailure(status: 0)
+                    case .entry(let entry, let isDirectory): rawEntries.append((entry.name, isDirectory))
                     }
-                    try await closeSFTPFileWithinUse(
-                        sftpID: id,
-                        fileID: dirID,
-                        timeout: timeout)
-                    return SSHSFTPDirectoryListing(rawEntries: rawEntries)
-                } catch {
-                    try? await closeSFTPFileWithinUse(
-                        sftpID: id,
-                        fileID: dirID,
-                        timeout: .seconds(2))
-                    throw normalize(error)
+                    return true
                 }
+                if let refusal { throw SSHError.sftpFailure(status: refusal) }
+                return SSHSFTPDirectoryListing(rawEntries: rawEntries)
             }
         }
     }
@@ -2882,10 +2914,8 @@ actor SessionDriver {
     /// Lists the entries of one directory that match `query`, with the
     /// attributes readdir reported for each. A missing directory is nil.
     ///
-    /// Names are decoded into a 1 KiB buffer without the `ls -l` long entry,
-    /// which libssh2 permits; a batch the client still cannot decode loses
-    /// only that batch, so the listing reports `scanIncomplete` instead of
-    /// failing whole.
+    /// A batch the client cannot decode loses only that batch, so the listing
+    /// reports `scanIncomplete` instead of failing whole.
     func listSFTPEntries(
         id: UInt64,
         path: String,
@@ -2896,121 +2926,61 @@ actor SessionDriver {
             guard Self.isValidSFTPPath(path) else { throw SSHError.channelFailed }
             let deadline = ContinuousClock.now.advanced(by: timeout)
             return try await withSFTPUse(id: id, deadline: deadline) {
-                let opened: UInt64?
-                do {
-                    opened = try await openSFTPHandleIfPresent(
-                        sftpID: id,
-                        path: path,
-                        kind: .directory,
-                        deadline: deadline)
-                } catch SSHError.sftpFailure(let status) where Self.isMissingPathStatus(status) {
-                    opened = nil
-                }
-                guard let dirID = opened else { return nil }
-                do {
-                    var matches: [SSHSFTPEntry] = []
-                    var truncated = false
-                    let trimThreshold =
-                        query.maximumEntries <= Int.max / 2 ? query.maximumEntries * 2 : Int.max
-                    var scanned = 0
-                    var lostBatches = 0
-                    var incomplete = false
-                    scan: while true {
-                        switch try await readSFTPEntry(
-                            sftpID: id,
-                            fileID: dirID,
-                            deadline: deadline)
-                        {
-                        case .end:
-                            break scan
-                        case .lostBatch:
-                            incomplete = true
-                            lostBatches += 1
-                            if lostBatches >= Self.maximumLostReaddirBatches { break scan }
-                        case .entry(let entry):
-                            scanned += 1
-                            if query.matches(entry) {
-                                matches.append(entry)
-                                if matches.count >= trimThreshold {
-                                    matches.sort(by: query.sortOrder.isOrderedBefore)
-                                    matches.removeSubrange(query.maximumEntries...)
-                                    truncated = true
-                                }
-                            }
-                            if scanned >= query.maximumScanned {
-                                incomplete = true
-                                break scan
+                var matches: [SSHSFTPEntry] = []
+                var truncated = false
+                let trimThreshold =
+                    query.maximumEntries <= Int.max / 2 ? query.maximumEntries * 2 : Int.max
+                var scanned = 0
+                var lostBatches = 0
+                var incomplete = false
+                let refusal = try await readSFTPDirectory(
+                    sftpID: id,
+                    exchange: SFTPDirectoryExchange(
+                        path: path, nameLimit: 1_024, maximumEntries: query.maximumScanned, now: .now),
+                    deadline: deadline,
+                    timeout: timeout
+                ) { step in
+                    switch step {
+                    case .restart:
+                        matches = []
+                        truncated = false
+                        scanned = 0
+                        lostBatches = 0
+                        incomplete = false
+                        return true
+                    case .undecodableBatch:
+                        incomplete = true
+                        lostBatches += 1
+                        return lostBatches < Self.maximumLostReaddirBatches
+                    case .entry(let entry, _):
+                        scanned += 1
+                        if query.matches(entry) {
+                            matches.append(entry)
+                            if matches.count >= trimThreshold {
+                                matches.sort(by: query.sortOrder.isOrderedBefore)
+                                matches.removeSubrange(query.maximumEntries...)
+                                truncated = true
                             }
                         }
+                        if scanned >= query.maximumScanned { incomplete = true }
+                        return scanned < query.maximumScanned
                     }
-                    try await closeSFTPFileWithinUse(
-                        sftpID: id,
-                        fileID: dirID,
-                        timeout: timeout)
-                    matches.sort(by: query.sortOrder.isOrderedBefore)
-                    let isTruncated = truncated || matches.count > query.maximumEntries
-                    return SSHSFTPEntryListing(
-                        entries: Array(matches.prefix(query.maximumEntries)),
-                        truncated: isTruncated,
-                        scanIncomplete: incomplete)
-                } catch {
-                    try? await closeSFTPFileWithinUse(
-                        sftpID: id,
-                        fileID: dirID,
-                        timeout: .seconds(2))
-                    throw normalize(error)
                 }
+                if let refusal {
+                    if Self.isMissingPathStatus(refusal) { return nil }
+                    throw SSHError.sftpFailure(status: refusal)
+                }
+                matches.sort(by: query.sortOrder.isOrderedBefore)
+                let isTruncated = truncated || matches.count > query.maximumEntries
+                return SSHSFTPEntryListing(
+                    entries: Array(matches.prefix(query.maximumEntries)),
+                    truncated: isTruncated,
+                    scanIncomplete: incomplete)
             }
         }
     }
 
     private static let maximumLostReaddirBatches = 64
-
-    private enum ReaddirStep {
-        case entry(SSHSFTPEntry)
-        case lostBatch
-        case end
-    }
-
-    /// Reads one readdir entry with its attributes for `listSFTPEntries`.
-    private func readSFTPEntry(
-        sftpID: UInt64,
-        fileID: UInt64,
-        deadline: ContinuousClock.Instant
-    ) async throws -> ReaddirStep {
-        var nameBuffer = [CChar](repeating: 0, count: 1_024)
-        var attributes = LIBSSH2_SFTP_ATTRIBUTES()
-        let read = try await readSFTPDirectory(
-            sftpID: sftpID,
-            fileID: fileID,
-            deadline: deadline
-        ) { dir in
-            nameBuffer.withUnsafeMutableBufferPointer { namePointer in
-                withUnsafeMutablePointer(to: &attributes) { attributesPointer in
-                    libssh2_sftp_readdir_ex(
-                        dir,
-                        namePointer.baseAddress,
-                        namePointer.count,
-                        nil,
-                        0,
-                        attributesPointer)
-                }
-            }
-        }
-        switch read {
-        case .undecodableBatch:
-            // libssh2 could not decode a name in the current batch and
-            // dropped the rest of it; the next call asks for a new one.
-            return .lostBatch
-        case .name(let length):
-            if length == 0 { return .end }
-            let nameData = Data(nameBuffer.prefix(Int(length)).map { UInt8(bitPattern: $0) })
-            let name =
-                String(data: nameData, encoding: .utf8)
-                ?? String(decoding: nameData, as: UTF8.self)
-            return .entry(SSHSFTPEntry(name: name, status: Self.fileStatus(of: attributes)))
-        }
-    }
 
     private static func fileStatus(of attributes: LIBSSH2_SFTP_ATTRIBUTES) -> SSHSFTPFileStatus {
         let flags = attributes.flags
@@ -3026,178 +2996,116 @@ actor SessionDriver {
         status == UInt64(LIBSSH2_FX_NO_SUCH_FILE) || status == UInt64(LIBSSH2_FX_NO_SUCH_PATH)
     }
 
-    private enum SFTPDirectoryRead {
-        case name(length: Int32)
-        case undecodableBatch(status: UInt64)
-    }
-
     private func readSFTPDirectory(
         sftpID: UInt64,
-        fileID: UInt64,
+        exchange unstarted: SFTPDirectoryExchange,
         deadline: ContinuousClock.Instant,
-        _ readdir: @escaping (OpaquePointer) -> Int32
-    ) async throws -> SFTPDirectoryRead {
+        timeout: Duration,
+        _ visit: (SFTPDirectoryExchange.Step) throws -> Bool
+    ) async throws -> UInt64? {
+        for fileID in sftpClients[sftpID]?.closing ?? [] {
+            try? await closeSFTPFileWithinUse(
+                sftpID: sftpID, fileID: fileID, timeout: ContinuousClock.now.duration(to: deadline))
+        }
+        if let openFile = sftpClients[sftpID]?.files.keys.first {
+            _ = try? await sftpFileStatusWithinUse(sftpID: sftpID, fileID: openFile, deadline: deadline)
+        }
         let priority = sftpPriority(for: sftpID)
         await acquireOperation(priority: priority)
         defer { releaseOperation() }
-        let owner = allocateTransportSendOwner()
-        var isOnSFTP = false
-        var completed = false
-        var abandonedUntil: ContinuousClock.Instant?
-        func abandon() {
-            abandonedUntil = min(
-                deadline,
-                ContinuousClock.now.advanced(by: Self.abandonedChannelOpenBudget))
-        }
-        func drive() -> Int32? {
-            guard let dir = sftpClients[sftpID]?.files[fileID] else { return nil }
-            return readdir(dir)
-        }
+        let writeOwner = allocateTransportSendOwner()
+        let readOwner = allocateTransportSendOwner()
+        var exchange = unstarted
+        var limit = deadline
+        var hasStarted = false
 
         do {
-            while true {
-                if isOnSFTP, abandonedUntil == nil, Task.isCancelled { abandon() }
-                if let abandonedUntil {
-                    if ContinuousClock.now >= abandonedUntil {
-                        throw SSHError.channelFailed
-                    }
-                } else {
-                    try checkProgress(deadline: deadline)
+            while !exchange.isFinished {
+                if hasStarted, exchange.failure == nil, Task.isCancelled {
+                    exchange.stop(SSHError.cancelled, now: .now)
+                    limit = min(limit, ContinuousClock.now.advanced(by: Self.abandonedChannelOpenBudget))
+                }
+                let isWanted = exchange.failure == nil
+                if isWanted {
+                    try checkProgress(deadline: limit)
+                } else if ContinuousClock.now >= limit {
+                    throw noteTimedOut()
                 }
                 do {
-                    try await waitForTransportSendAdmission(
-                        owner: owner,
-                        deadline: abandonedUntil ?? deadline,
-                        cancellable: abandonedUntil == nil,
-                        priority: priority)
-                } catch {
-                    if isOnSFTP, abandonedUntil == nil, error as? SSHError == .cancelled {
-                        abandon()
-                        continue
-                    }
-                    if abandonedUntil != nil {
-                        throw SSHError.channelFailed
-                    }
-                    throw error
-                }
-                let session = try requireSession()
-                guard
-                    let state = sftpClients[sftpID],
-                    let dir = state.files[fileID]
-                else {
-                    throw missingSFTPResource
-                }
-                let count = readdir(dir)
-                let disposition = notePacketProducingResult(
-                    count,
-                    owner: owner,
-                    session: session,
-                    drain: { readdir(dir) })
-                if count == LIBSSH2_ERROR_EAGAIN {
-                    isOnSFTP = true
-                    do {
-                        try await waitForSessionYielding(
-                            session,
-                            deadline: abandonedUntil ?? deadline,
-                            cancellable: abandonedUntil == nil,
-                            priority: priority)
-                    } catch {
-                        if abandonedUntil == nil, error as? SSHError == .cancelled {
-                            abandon()
-                            continue
+                    if !exchange.outbound.isEmpty, transportSendOwner != readOwner {
+                        try await waitForTransportSendAdmission(
+                            owner: writeOwner, deadline: limit, cancellable: isWanted, priority: priority)
+                        let channel = try sftpChannel(sftpID)
+                        let outbound = exchange.outbound
+                        hasStarted = true
+                        let written = Self.rawChannelWrite(channel, data: outbound, offset: 0)
+                        let disposition = notePacketProducingWriteLazy(
+                            written, owner: writeOwner, session: try requireSession(),
+                            makeDrain: { { Self.rawChannelWriteOnce(channel, data: outbound, offset: 0) } })
+                        applyTransportSendOwnerDisposition(disposition)
+                        if written > 0 {
+                            exchange.didWrite(written)
+                        } else if written != Int(LIBSSH2_ERROR_EAGAIN) {
+                            throw sftpChannelFailure(written)
                         }
-                        if abandonedUntil != nil {
+                    }
+                    var received = Data()
+                    if transportSendOwner != writeOwner {
+                        try await waitForTransportSendAdmission(
+                            owner: readOwner, deadline: limit, cancellable: isWanted, priority: priority)
+                        let channel = try sftpChannel(sftpID)
+                        received = try readAvailableDrainingNoting(
+                            channel: channel, stream: 0, maximumBytes: Self.maxRetainedReadScratchBytes,
+                            owner: readOwner, session: try requireSession(), failure: sftpChannelFailure)
+                        if received.isEmpty, libssh2_channel_eof(channel) == 1 {
                             throw SSHError.channelFailed
                         }
-                        throw error
                     }
+                    if received.isEmpty {
+                        try await waitForSessionYielding(
+                            try requireSession(), deadline: limit, cancellable: isWanted, priority: priority)
+                    } else {
+                        let wasClosing = exchange.isClosing
+                        try exchange.receive(received, now: .now, visit)
+                        if isWanted, exchange.isClosing != wasClosing {
+                            limit = exchange.isClosing ? ContinuousClock.now.advanced(by: timeout) : deadline
+                        }
+                        releaseOperation()
+                        await Task.yield()
+                        await acquireOperation(priority: priority)
+                    }
+                } catch SSHError.cancelled where hasStarted && isWanted {
                     continue
                 }
-                if count < 0, isConnectionLoss(libssh2_session_last_errno(session)) {
-                    invalidateResources()
-                    throw SSHError.connectionInvalidated
-                }
-                completed = true
-                applyTransportSendOwnerDisposition(disposition)
-                if disposition == .invalidate { throw SSHError.connectionInvalidated }
-                if abandonedUntil != nil { throw SSHError.cancelled }
-                if count >= 0 { return .name(length: count) }
-                let lastError = UInt64(libssh2_sftp_last_error(state.handle))
-                if count == LIBSSH2_ERROR_PROTO { return .undecodableBatch(status: lastError) }
-                guard let status = Self.serverSFTPStatus(code: count, lastError: { lastError }) else {
-                    throw SSHError.channelFailed
-                }
-                throw SSHError.sftpFailure(status: status)
             }
         } catch {
-            if transportSendOwner == owner {
-                await finishOwnedSendIfNeeded(owner: owner, drive: drive)
+            let normalized = normalize(error)
+            if normalized == .connectionInvalidated { invalidateResources() }
+            await finishOwnedSendIfNeeded(owner: writeOwner) {
+                guard let channel = try? sftpChannel(sftpID) else { return nil }
+                return Self.rawChannelWriteOnce(channel, data: exchange.outbound, offset: 0)
             }
-            if isOnSFTP, !completed, valid {
-                await retireDesyncedSFTPClient(id: sftpID)
+            await finishOwnedSendIfNeeded(owner: readOwner) {
+                guard let channel = try? sftpChannel(sftpID) else { return nil }
+                return Self.rawChannelReadOnce(
+                    channel, stream: 0, maximumBytes: Self.maxRetainedReadScratchBytes)
             }
-            throw error
+            guard hasStarted, valid else { throw normalized }
+            await retireDesyncedSFTPClient(id: sftpID)
+            throw exchange.failure == nil ? normalized : SSHError.channelFailed
         }
+        if let failure = exchange.failure { throw failure }
+        return exchange.refusal
     }
 
-    /// Reads one readdir entry from an open directory handle. Returns `nil`
-    /// at end of directory.
-    private func readSFTPDirEntry(
-        sftpID: UInt64,
-        fileID: UInt64,
-        deadline: ContinuousClock.Instant
-    ) async throws -> SSHSFTPDirectoryEntry? {
-        var nameBuffer = [CChar](repeating: 0, count: 512)
-        var longBuffer = [CChar](repeating: 0, count: 512)
-        var attributes = LIBSSH2_SFTP_ATTRIBUTES()
-        let read = try await readSFTPDirectory(
-            sftpID: sftpID,
-            fileID: fileID,
-            deadline: deadline
-        ) { dir in
-            nameBuffer.withUnsafeMutableBufferPointer { namePointer in
-                longBuffer.withUnsafeMutableBufferPointer { longPointer in
-                    withUnsafeMutablePointer(to: &attributes) { attributesPointer in
-                        libssh2_sftp_readdir_ex(
-                            dir,
-                            namePointer.baseAddress,
-                            namePointer.count,
-                            longPointer.baseAddress,
-                            longPointer.count,
-                            attributesPointer)
-                    }
-                }
-            }
-        }
-        switch read {
-        case .undecodableBatch(let status):
-            throw SSHError.sftpFailure(status: status)
-        case .name(let length):
-            if length == 0 { return nil }
-            let nameData = Data(nameBuffer.prefix(Int(length)).map { UInt8(bitPattern: $0) })
-            let name =
-                String(data: nameData, encoding: .utf8)
-                ?? String(decoding: nameData, as: UTF8.self)
-            return SSHSFTPDirectoryEntry(
-                name: name,
-                isDirectory: isSFTPDirectory(
-                    attributes: attributes,
-                    longEntry: longBuffer))
-        }
+    private func sftpChannel(_ sftpID: UInt64) throws -> OpaquePointer {
+        guard valid, let sftp = sftpClients[sftpID]?.handle, let channel = libssh2_sftp_get_channel(sftp)
+        else { throw missingSFTPResource }
+        return channel
     }
 
-    /// Directory test for one readdir entry. SFTP servers normally fill in
-    /// the permissions bits; when they do not, fall back to the `ls -l`
-    /// style long entry, whose first character is `d` for directories.
-    private func isSFTPDirectory(
-        attributes: LIBSSH2_SFTP_ATTRIBUTES,
-        longEntry: [CChar]
-    ) -> Bool {
-        if attributes.flags & UInt(LIBSSH2_SFTP_ATTR_PERMISSIONS) != 0 {
-            return attributes.permissions & UInt(LIBSSH2_SFTP_S_IFMT)
-                == UInt(LIBSSH2_SFTP_S_IFDIR)
-        }
-        return longEntry.first == CChar(UInt8(ascii: "d"))
+    private func sftpChannelFailure(_ result: Int) -> SSHError {
+        isConnectionLoss(Int32(clamping: result)) ? .connectionInvalidated : .channelFailed
     }
 
     func openSFTPFileForWriting(
@@ -3968,13 +3876,18 @@ actor SessionDriver {
         deadline: ContinuousClock.Instant
     ) async throws {
         let owner = allocateTransportSendOwner()
-        func drive() -> Int32? {
-            guard let file = sftpClients[sftpID]?.files[fileID] else { return nil }
+        sftpClients[sftpID]?.closing.insert(fileID)
+        func close(_ file: OpaquePointer) -> Int32 {
             let result = libssh2_sftp_close_handle(file)
-            if result == 0 {
+            if result != LIBSSH2_ERROR_EAGAIN {
                 sftpClients[sftpID]?.files[fileID] = nil
+                sftpClients[sftpID]?.closing.remove(fileID)
             }
             return result
+        }
+        func drive() -> Int32? {
+            guard let file = sftpClients[sftpID]?.files[fileID] else { return nil }
+            return close(file)
         }
         while true {
             try await checkProgressFinishingOwnedSend(
@@ -3993,16 +3906,15 @@ actor SessionDriver {
             }
             guard let file = sftpClients[sftpID]?.files[fileID] else { return }
             let session = try requireSession()
-            let result = libssh2_sftp_close_handle(file)
+            let result = close(file)
             let disposition = notePacketProducingResult(
                 result,
                 owner: owner,
                 session: session,
-                drain: { libssh2_sftp_close_handle(file) })
+                drain: drive)
             if result != LIBSSH2_ERROR_EAGAIN {
                 applyTransportSendOwnerDisposition(disposition)
                 guard result == 0 else { throw SSHError.channelFailed }
-                sftpClients[sftpID]?.files[fileID] = nil
                 return
             }
             do {
@@ -4765,6 +4677,12 @@ actor SessionDriver {
         nextExecCleanupHoldForTesting = hold
     }
 
+    func holdNextSFTPReadCloseForTesting(
+        _ hold: @escaping @Sendable () async -> Void
+    ) {
+        nextSFTPReadCloseHoldForTesting = hold
+    }
+
     func holdNextOutboundWriteParkForTesting(
         _ hold: @escaping @Sendable () async -> Void
     ) {
@@ -5391,11 +5309,7 @@ actor SessionDriver {
         }
     }
 
-    static func writeBridge(_ data: Data, descriptor: Int32) throws -> BridgeWriteResult {
-        try writeBridge(data, offset: 0, descriptor: descriptor)
-    }
-
-    private static func writeBridge(_ data: Data, offset: Int, descriptor: Int32) throws -> BridgeWriteResult {
+    static func writeBridge(_ data: Data, offset: Int = 0, descriptor: Int32) throws -> BridgeWriteResult {
         let count = data.count - offset
         guard count > 0 else { return .blocked }
         let (written, writeErrno) = data.withUnsafeBytes { bytes -> (Int, Int32) in
@@ -5768,13 +5682,6 @@ actor SessionDriver {
     /// invalidates. Cancellation and timeout never clear ownership by themselves.
     private func finishOwnedSendIfNeeded(
         owner: UInt64,
-        drive: () -> Int32
-    ) async {
-        await finishOwnedSendIfNeeded(owner: owner, drive: { drive() as Int32? })
-    }
-
-    private func finishOwnedSendIfNeeded(
-        owner: UInt64,
         drive: () -> Int32?
     ) async {
         guard transportSendOwner == owner else { return }
@@ -5844,7 +5751,7 @@ actor SessionDriver {
         if cancellable, Task.isCancelled { throw SSHError.cancelled }
         let openID: UInt64
         while true {
-            switch stateMachine.requestChannelOpenSlot(priority: priority) {
+            switch stateMachine.requestChannelOpenSlot() {
             case .rejectInvalidated:
                 throw SSHError.connectionInvalidated
             case .acquired(let acquiredID):
@@ -6235,14 +6142,6 @@ actor SessionDriver {
             return 0
         }
         return libssh2_session_last_errno(session)
-    }
-
-    private func writeChannel(
-        _ channel: OpaquePointer,
-        data: Data,
-        offset: Int
-    ) -> Int {
-        Self.rawChannelWrite(channel, data: data, offset: offset)
     }
 
     private func writeChannelOnce(
@@ -6656,7 +6555,7 @@ actor SessionDriver {
                     let channel = try resolveChannel(identity)
                     let session = try requireSession()
                     let currentOffset = inputOffset
-                    let written = writeChannel(channel, data: input, offset: currentOffset)
+                    let written = Self.rawChannelWrite(channel, data: input, offset: currentOffset)
                     let disposition = notePacketProducingWrite(
                         written,
                         owner: writeOwner,
@@ -6848,7 +6747,7 @@ actor SessionDriver {
                     let channel = try resolveChannel(identity)
                     let session = try requireSession()
                     let currentOffset = requestOffset
-                    let written = writeChannel(channel, data: request, offset: currentOffset)
+                    let written = Self.rawChannelWrite(channel, data: request, offset: currentOffset)
                     let disposition = notePacketProducingWrite(
                         written,
                         owner: writeOwner,
@@ -6980,51 +6879,13 @@ actor SessionDriver {
         failure: (Int) -> SSHError = { _ in .channelFailed }
     ) throws -> Data {
         guard maximumBytes > 0 else { return Data() }
-        if maximumBytes <= Self.maxRetainedReadScratchBytes {
-            if readScratch.count < maximumBytes {
-                readScratch = [UInt8](repeating: 0, count: maximumBytes)
-            }
-            var totalRead = 0
-            while totalRead < maximumBytes {
-                let remaining = maximumBytes - totalRead
-                let count = readScratch.withUnsafeMutableBytes { bytes -> Int in
-                    guard let baseAddress = bytes.baseAddress else { return 0 }
-                    return libssh2_channel_read_ex(
-                        channel,
-                        stream,
-                        baseAddress.advanced(by: totalRead).assumingMemoryBound(to: CChar.self),
-                        remaining)
-                }
-                let disposition = notePacketProducingWriteLazy(
-                    count,
-                    owner: owner,
-                    session: session,
-                    clearOnEAGAINWithoutOutbound: true,
-                    makeDrain: { { Self.rawChannelReadOnce(channel, stream: stream, maximumBytes: remaining) } })
-                applyTransportSendOwnerDisposition(disposition)
-                if count > 0 {
-                    totalRead += count
-                    continue
-                }
-                if count == 0 || count == Int(LIBSSH2_ERROR_EAGAIN) {
-                    break
-                }
-                if totalRead > 0 {
-                    break
-                }
-                throw failure(count)
-            }
-            guard totalRead > 0 else { return Data() }
-            return readScratch.withUnsafeBytes { bytes in
-                guard let baseAddress = bytes.baseAddress else { return Data() }
-                return Data(bytes: baseAddress, count: totalRead)
-            }
+        if readScratch.count < maximumBytes {
+            readScratch = [UInt8](repeating: 0, count: maximumBytes)
         }
-        var buffer = [UInt8](repeating: 0, count: maximumBytes)
         var totalRead = 0
         while totalRead < maximumBytes {
             let remaining = maximumBytes - totalRead
-            let count = buffer.withUnsafeMutableBytes { bytes -> Int in
+            let count = readScratch.withUnsafeMutableBytes { bytes -> Int in
                 guard let baseAddress = bytes.baseAddress else { return 0 }
                 return libssh2_channel_read_ex(
                     channel,
@@ -7052,7 +6913,7 @@ actor SessionDriver {
             throw failure(count)
         }
         guard totalRead > 0 else { return Data() }
-        return buffer.withUnsafeBytes { bytes in
+        return readScratch.withUnsafeBytes { bytes in
             guard let baseAddress = bytes.baseAddress else { return Data() }
             return Data(bytes: baseAddress, count: totalRead)
         }
@@ -7104,73 +6965,25 @@ actor SessionDriver {
         return totalDiscarded
     }
 
-    private func readAvailableNoting(
-        channel: OpaquePointer,
-        stream: Int32,
-        maximumBytes: Int,
-        owner: UInt64,
-        session: OpaquePointer,
-        failure: (Int) -> SSHError = { _ in .channelFailed }
-    ) throws -> Data {
-        let (count, chunk) = rawChannelReadCapturing(
-            channel: channel,
-            stream: stream,
-            maximumBytes: maximumBytes,
-            capture: true)
-        let disposition = notePacketProducingWriteLazy(
-            count,
-            owner: owner,
-            session: session,
-            clearOnEAGAINWithoutOutbound: true,
-            makeDrain: { { Self.rawChannelReadOnce(channel, stream: stream, maximumBytes: maximumBytes) } })
-        applyTransportSendOwnerDisposition(disposition)
-        if count > 0 { return chunk ?? Data() }
-        if count == 0 || count == Int(LIBSSH2_ERROR_EAGAIN) { return Data() }
-        throw failure(count)
-    }
-
-    private func readOnce(
-        channel: OpaquePointer,
-        stream: Int32,
-        maximumBytes: Int
-    ) -> Int32 {
-        let count = rawChannelReadCapturing(
-            channel: channel,
-            stream: stream,
-            maximumBytes: maximumBytes,
-            capture: false).count
-        if count == Int(LIBSSH2_ERROR_EAGAIN) { return LIBSSH2_ERROR_EAGAIN }
-        if count >= 0 { return 0 }
-        return Int32(clamping: count)
-    }
-
     private func rawChannelReadCapturing(
         channel: OpaquePointer,
         stream: Int32,
         maximumBytes: Int,
         capture: Bool
     ) -> (count: Int, data: Data?) {
-        if maximumBytes <= Self.maxRetainedReadScratchBytes {
-            if readScratch.count < maximumBytes {
-                readScratch = [UInt8](repeating: 0, count: maximumBytes)
-            }
-            let count = readScratch.withUnsafeMutableBytes { bytes -> Int in
-                guard let baseAddress = bytes.baseAddress else { return 0 }
-                return libssh2_channel_read_ex(
-                    channel,
-                    stream,
-                    baseAddress.assumingMemoryBound(to: CChar.self),
-                    min(bytes.count, maximumBytes))
-            }
-            if capture, count > 0 {
-                return (count, Data(readScratch.prefix(count)))
-            }
-            return (count, nil)
+        if readScratch.count < maximumBytes {
+            readScratch = [UInt8](repeating: 0, count: maximumBytes)
         }
-        var buffer = [UInt8](repeating: 0, count: maximumBytes)
-        let count = rawChannelRead(channel: channel, stream: stream, buffer: &buffer)
+        let count = readScratch.withUnsafeMutableBytes { bytes -> Int in
+            guard let baseAddress = bytes.baseAddress else { return 0 }
+            return libssh2_channel_read_ex(
+                channel,
+                stream,
+                baseAddress.assumingMemoryBound(to: CChar.self),
+                min(bytes.count, maximumBytes))
+        }
         if capture, count > 0 {
-            return (count, Data(buffer.prefix(count)))
+            return (count, Data(readScratch.prefix(count)))
         }
         return (count, nil)
     }
@@ -7479,6 +7292,18 @@ actor SessionDriver {
         deadline: ContinuousClock.Instant,
         _ body: () async throws -> T
     ) async throws -> T {
+        try await enterSFTPUse(id: id, deadline: deadline)
+        do {
+            let result = try await body()
+            await leaveSFTPUse(id: id)
+            return result
+        } catch {
+            await leaveSFTPUse(id: id)
+            throw error
+        }
+    }
+
+    private func enterSFTPUse(id: UInt64, deadline: ContinuousClock.Instant) async throws {
         let priority = sftpPriority(for: id)
         await acquireOperation(priority: priority)
         do {
@@ -7492,18 +7317,12 @@ actor SessionDriver {
             throw error
         }
         releaseOperation()
-        do {
-            let result = try await body()
-            await acquireOperation(priority: priority)
-            endSFTPUse(id)
-            releaseOperation()
-            return result
-        } catch {
-            await acquireOperation(priority: priority)
-            endSFTPUse(id)
-            releaseOperation()
-            throw error
-        }
+    }
+
+    private func leaveSFTPUse(id: UInt64) async {
+        await acquireOperation(priority: sftpPriority(for: id))
+        endSFTPUse(id)
+        releaseOperation()
     }
 
     private func holdOwnedLoopTopForTestingIfNeeded(owner: UInt64) async throws {
@@ -7873,6 +7692,12 @@ actor SessionDriver {
         guard let hold = nextExecChannelAllocatedHoldForTesting else { return }
         nextExecChannelAllocatedHoldForTesting = nil
         try await hold()
+    }
+
+    private func holdSFTPReadCloseForTestingIfNeeded() async {
+        guard let hold = nextSFTPReadCloseHoldForTesting else { return }
+        nextSFTPReadCloseHoldForTesting = nil
+        await hold()
     }
 
     private func holdExecCleanupForTestingIfNeeded() async throws {

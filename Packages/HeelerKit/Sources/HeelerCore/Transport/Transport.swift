@@ -41,6 +41,8 @@ package protocol Transport: HostServices, HostNotificationFiles, AmpChatHost {
     /// Reads a Pane's recent terminal output for the Console card snippet.
     func readPane(_ params: PaneReadParams) async throws -> PaneReadResult
 
+    func readPanes(_ params: [PaneReadParams]) async throws -> [PaneReadResult?]?
+
     /// Reads an Agent's terminal output. Unlike `pane.read`, this preserves
     /// history semantics for alternate-screen Agents: history-capable sources
     /// fail honestly while the Agent is working instead of silently degrading
@@ -288,6 +290,10 @@ package extension Transport {
 
     func movePane(_ params: PaneMoveParams) async throws -> PaneMoveResponse {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Move to Workspace"))
+    }
+
+    func readPanes(_ params: [PaneReadParams]) async throws -> [PaneReadResult?]? {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Overview"))
     }
 
     func availableAgentKinds() async throws -> [SupportedAgentKind] {
@@ -796,41 +802,6 @@ package enum RemoteHostPath {
         return String(path[..<end])
     }
 
-    /// A folder label that recognizes the Host's separators rather than the
-    /// local device's POSIX path conventions. Roots keep their useful name.
-    package static func middleTruncated(_ path: String, limit: Int = 26) -> String {
-        guard path.count > limit else { return path }
-        let separator: Character = windowsRoot(of: path)?.separator ?? "/"
-        var components = path.split(separator: separator, omittingEmptySubsequences: false).map(String.init)
-        guard components.count > 2, let last = components.popLast() else {
-            return "…" + path.suffix(max(limit - 1, 1))
-        }
-        let ellipsis = "\(separator)…\(separator)"
-        var head = [components.removeFirst()]
-        if head == [""], !components.isEmpty { head.append(components.removeFirst()) }
-        var tail = [last]
-        func joined(_ head: [String], _ tail: [String]) -> String {
-            head.joined(separator: String(separator)) + ellipsis + tail.joined(separator: String(separator))
-        }
-        guard joined(head, tail).count <= limit else {
-            let lastOnly = "…\(separator)" + last
-            return lastOnly.count <= limit ? lastOnly : "…" + path.suffix(max(limit - 1, 1))
-        }
-        while !components.isEmpty {
-            let withTail = joined(head, [components.last ?? ""] + tail)
-            let withHead = joined(head + [components.first ?? ""], tail)
-            if tail.count <= head.count || withHead.count > limit, withTail.count <= limit {
-                tail.insert(components.removeLast(), at: 0)
-            } else if withHead.count <= limit {
-                head.append(components.removeFirst())
-            } else {
-                break
-            }
-        }
-        if components.isEmpty { return path }
-        return joined(head, tail)
-    }
-
     package static func abbreviatingHome(_ path: String, home: String?) -> String {
         guard var home, !home.isEmpty else { return path }
         while home.count > 1, let last = home.last, last == "/" || last == "\\" { home.removeLast() }
@@ -842,6 +813,8 @@ package enum RemoteHostPath {
         return "~" + path.dropFirst(home.count)
     }
 
+    /// A folder label that recognizes the Host's separators rather than the
+    /// local device's POSIX path conventions. Roots keep their useful name.
     package static func lastComponent(of path: String) -> String {
         let root = windowsRoot(of: path)
         let rootEnd = root?.end ?? (path.hasPrefix("/") ? path.index(after: path.startIndex) : path.startIndex)

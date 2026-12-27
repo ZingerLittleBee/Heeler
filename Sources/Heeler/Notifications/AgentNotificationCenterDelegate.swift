@@ -19,16 +19,9 @@ final class AgentNotificationCenterDelegate: NSObject, UNUserNotificationCenterD
     @unchecked Sendable
 {
     private let directory: AgentSceneDirectory
-    private let loadKeys: @Sendable () -> [NotificationKeyRecord]
 
-    init(
-        directory: AgentSceneDirectory,
-        loadKeys: @escaping @Sendable () -> [NotificationKeyRecord] = {
-            (try? NotificationKeyStore.appShared.allRecords()) ?? []
-        }
-    ) {
+    init(directory: AgentSceneDirectory) {
         self.directory = directory
-        self.loadKeys = loadKeys
     }
 
     /// Foreground pushes never present (#77): while the app is foregrounded
@@ -56,7 +49,8 @@ final class AgentNotificationCenterDelegate: NSObject, UNUserNotificationCenterD
         let target: AgentNotificationTarget? =
             isDefaultTap
             ? AgentNotificationRouting.target(
-                userInfo: response.notification.request.content.userInfo, keys: loadKeys())
+                userInfo: response.notification.request.content.userInfo,
+                keys: (try? NotificationKeyStore.appShared.allRecords()) ?? [])
             : nil
         let complete = UncheckedSendable(completionHandler)
         Task { @MainActor [directory] in

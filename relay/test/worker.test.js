@@ -56,10 +56,6 @@ function apnsOk(id = "0BAD0C6E-0000-0000-0000-000000000000") {
   return new Response(null, { status: 200, headers: { "apns-id": id } });
 }
 
-/**
- * Stub the network edge: replace global fetch, record every outbound call,
- * and answer with `respond`.
- */
 function stubApns(t, respond = () => apnsOk()) {
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, init) => {
@@ -294,7 +290,6 @@ suite("rate limits", () => {
     assert.equal(limited.headers.get("retry-after"), "60");
     assert.equal(calls.length, 2);
 
-    // Another IP is not affected.
     const other = await relay.fetch(pushRequest(goodBody, { ip: "198.51.100.9" }), env);
     assert.equal(other.status, 200);
   });
@@ -313,7 +308,6 @@ suite("rate limits", () => {
     assert.equal(limited.status, 429);
     assert.equal(calls.length, 2);
 
-    // Another token from yet another IP still goes through.
     const other = await relay.fetch(
       pushRequest({ ...goodBody, token: "cd".repeat(32) }, { ip: "203.0.113.100" }),
       env,
@@ -627,7 +621,9 @@ suite("alert path compatibility", () => {
     const relay = createRelay();
     const res = await relay.fetch(pushRequest(goodBody), baseEnv);
     assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { apnsId: "0BAD0C6E-0000-0000-0000-000000000000" });
 
+    assert.equal(calls.length, 1);
     const call = calls[0];
     assert.equal(call.url, `https://api.push.apple.com/3/device/${goodBody.token}`);
     assert.equal(call.init.method, "POST");

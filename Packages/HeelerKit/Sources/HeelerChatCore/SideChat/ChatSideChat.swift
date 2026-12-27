@@ -139,9 +139,7 @@ package struct ChatSideChat: Equatable, Sendable {
     private var askEpoch = 0
     private var firstSeenEpochs: [String: Int] = [:]
 
-    package init(entries: [Entry] = []) {
-        self.entries = entries
-    }
+    package init() {}
 
     package var activeEntry: Entry? {
         entries.last { $0.state.isActive }

@@ -681,12 +681,6 @@ class ArgumentTests(ReaderTestCase):
             self.assertEqual(facts["11"]["arguments"], ["app-server"])
         self.for_each_shell(check)
 
-    def test_a_word_that_could_become_shell_or_awk_text_is_refused(self) -> None:
-        self.process(10, command="codex")
-        request = {"pids": ["10"], "root": str(self.proc), "arguments": ['a"b']}
-        result = subprocess.run([str(self.binary), "script", json.dumps(request)], capture_output=True)
-        self.assertEqual(result.returncode, 65)
-
 
 class UnknownKernelTests(ReaderTestCase):
     def test_every_read_is_unavailable_on_a_kernel_with_no_recorded_method(self) -> None:

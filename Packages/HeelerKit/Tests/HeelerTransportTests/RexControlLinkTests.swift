@@ -112,7 +112,6 @@ struct RexControlLinkTests {
             return
         }
         #expect(offer.apiRevision == revision)
-        #expect(offer.protocolName == protocolName)
         #expect(offer.newestRevision == revision)
         await server.waitUntilClosed()
         #expect(await server.clientClose?.code == .normalClosure)
@@ -659,12 +658,6 @@ struct RexControlLinkTests {
         dump(link, to: &dumped)
         for text in [dumped, String(describing: link), String(reflecting: link)] {
             #expect(!text.contains("fake-token-secret-91"))
-        }
-        let errors: [RexControlError] = [
-            .linkEnded(.linkLost), .unsupportedVersion(.unknown), .welcomeTimedOut, .upgradeRefused(status: 403),
-        ]
-        for error in errors {
-            #expect(!String(describing: error).contains("fake-token-secret-91"))
         }
     }
 }

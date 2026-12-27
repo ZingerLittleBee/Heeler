@@ -10,8 +10,6 @@ package enum RexTerminalSignal: Sendable, Equatable {
     /// Another client owns the block now, or none does, and the server's
     /// reason, such as `take`, or `lost` for an owner whose link dropped.
     case ownerChanged(String?, reason: String?)
-    /// An event the block's creator raised, such as a title or process change.
-    case blockEvent(name: String, payload: JSONValue?)
     /// The connection the terminal opened on is gone, or its control client
     /// was replaced by one with no attachments: a new attach starts afresh.
     case connectionReset
@@ -251,8 +249,6 @@ package final class RexTerminalHub: Sendable {
             return .blockClosed
         case .blockOwnerChanged(let blockID, let owner, _, let reason) where blockID == address.blockID:
             return .ownerChanged(owner, reason: reason)
-        case .blockEvent(let blockID, _, let name, let payload) where blockID == address.blockID:
-            return .blockEvent(name: name, payload: payload)
         default:
             return nil
         }
@@ -743,8 +739,6 @@ package actor RexTerminalAttach {
                 asked = nil
                 askForSize(afterSettling: false)
             }
-        case .blockEvent:
-            break
         case .connectionReset:
             await end(.connectionReset)
         case .serverChanged:
@@ -1012,14 +1006,6 @@ private struct RexOwnershipAnswer: Decodable {
         package enum CodingKeys: String, CodingKey {
             case blockID = "block_id"
             case owner
-        }
-
-        package init(
-            blockID: String?,
-            owner: String?
-        ) {
-            self.blockID = blockID
-            self.owner = owner
         }
     }
 

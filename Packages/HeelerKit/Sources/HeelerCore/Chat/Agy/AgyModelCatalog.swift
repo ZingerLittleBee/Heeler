@@ -222,15 +222,13 @@ package enum AgyModelCatalog {
     /// Resolves a `PLANNER_RESPONSE` `"model"` slug (such as
     /// `"gemini-4-carbon-high"` or `"gemini-pro-orchestrator"`) into the
     /// display family and optional adjustable effort.
-    package static func resolveModelSlug(
-        _ rawSlug: String, in choices: [Choice] = defaultChoices
-    ) -> (model: String, effort: String?)? {
+    package static func resolveModelSlug(_ rawSlug: String) -> (model: String, effort: String?)? {
         let slug = rawSlug.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !slug.isEmpty, slug != "None" else { return nil }
         if slug.contains(" ") {
-            return resolveDisplayLabel(slug, in: choices)
+            return resolveDisplayLabel(slug, in: defaultChoices)
         }
-        for choice in choices {
+        for choice in defaultChoices {
             for effort in choice.efforts {
                 if choice.variantSlugs[effort]?.caseInsensitiveCompare(slug) == .orderedSame {
                     return (choice.title, effort)
