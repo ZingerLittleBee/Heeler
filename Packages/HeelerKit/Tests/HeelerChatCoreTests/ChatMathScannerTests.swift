@@ -1,0 +1,204 @@
+import Testing
+
+@testable import HeelerChatCore
+
+@Suite("Chat math scanner")
+struct ChatMathScannerTests {
+    private func formulas(_ markdown: String) -> [ChatMathFormula] {
+        ChatMathScanner.scan(markdown).formulas
+    }
+
+    private func latex(_ markdown: String, _ kind: ChatMathFormula.Kind) -> [String] {
+        formulas(markdown).filter { $0.kind == kind }.map(\.latex)
+    }
+
+    private func isUntouched(_ markdown: String) -> Bool {
+        ChatMathScanner.scan(markdown) == ChatMathScanner.Scan(text: markdown, formulas: [])
+    }
+
+    @Test(
+        "A formula alone on its lines is display math",
+        arguments: [
+            "$$E = mc^2$$",
+            "$$\nE = mc^2\n$$",
+            "\\[E = mc^2\\]",
+            "\\[\n  E = mc^2\n\\]",
+            "Energy:\n$$E = mc^2$$\nwhere",
+            "Energy: $$\nE = mc^2\n$$",
+            "- $$E = mc^2$$",
+            "1. Energy\n\n   \\[\n   E = mc^2\n   \\]",
+            "> $$\n> E = mc^2\n> $$",
+        ])
+    func display(_ markdown: String) {
+        #expect(latex(markdown, .display) == ["E = mc^2"])
+        #expect(formulas(markdown).count == 1)
+    }
+
+    @Test(
+        "A formula within a sentence is inline math",
+        arguments: [
+            "Let $x$ be real.",
+            "Let \\(x\\) be real.",
+            "Let $$x$$ be real.",
+            "($x$)",
+            "**$x$**",
+            "the $x$-axis",
+            "设$x$为实数",
+            "# On $x$",
+            "| a | b |\n| - | - |\n| $x$ | 1 |",
+        ])
+    func inline(_ markdown: String) {
+        #expect(latex(markdown, .inline) == ["x"])
+        #expect(formulas(markdown).count == 1)
+    }
+
+    @Test(
+        "Inline formulas keep their contents",
+        arguments: [
+            "a + b", "x, y", "n - 1", "f(x)", "2 - x", "3", "\\alpha", "a_1 < b_2", "\\$5 + x", "\\frac{1}{2}",
+        ])
+    func inlineContents(_ source: String) {
+        #expect(latex("So $\(source)$ holds.", .inline) == [source])
+    }
+
+    @Test("Backslashes, underscores and rows survive")
+    func backslashes() {
+        let body = "\\begin{aligned}\na_1 &= b_1 \\\\[2pt]\nc_1 &= d_1\n\\end{aligned}"
+        #expect(latex("\\[\n\(body)\n\\]", .display) == [body])
+    }
+
+    @Test("Punctuation after a display formula joins it")
+    func punctuation() {
+        #expect(
+            formulas("$$x + 1$$.") == [ChatMathFormula(kind: .display, latex: "x + 1.", source: "$$x + 1$$.")])
+    }
+
+    @Test(
+        "Prices, shell variables and escapes are untouched",
+        arguments: [
+            "It costs $5 and $10.",
+            "Between $5-$10 or $5/$10.",
+            "Pay $5 now or 10$ later",
+            "Pay $5 million, not 6$.",
+            "From US$5 to US$6",
+            "$HOME and $PATH",
+            "$HOME/bin:$PATH",
+            "\"$HOME\"/\"$USER\"",
+            "cp $SRC $DST",
+            "$1$2 ${A}${B} $(pwd)$(id)",
+            "kill $$",
+            "kill $$ and echo $$",
+            "PID=$$; echo $$",
+            "$$ is the PID, and $$ again",
+            "\\$x\\$",
+            "$$$ and $$$",
+            "\\[optional\\] and \\(optional\\)",
+            "a \\\\(b\\\\)",
+            "$ x $",
+            "$$$$",
+        ])
+    func notMath(_ markdown: String) {
+        #expect(isUntouched(markdown))
+    }
+
+    @Test(
+        "Code and links are untouched",
+        arguments: [
+            "```\n$$x$$\n```",
+            "```sh\necho $x$\n\n$$\ny\n$$\n```",
+            "~~~\n```\n$$x$$\n~~~",
+            "````\n```\n$$x$$\n````",
+            "- item\n\n  ```\n  $$x$$\n  ```",
+            "> ```\n> $$x$$\n> ```",
+            "```\n$$x$$",
+            "Text\n\n    $$x$$\n    \\[y\\]",
+            "`$x$` and ``\\(`x\\)``",
+            "`$$` then `$$`",
+            "`a\n$x$ b`",
+            "$`x`$",
+            "[a](/b$x$c) https://a.b/$x$/",
+        ])
+    func code(_ markdown: String) {
+        #expect(isUntouched(markdown))
+    }
+
+    @Test("Math after code is found")
+    func afterCode() {
+        #expect(latex("```\n$a$\n```\n$b$ `$c$` $d$\n\n    $e$\n\n$f$", .inline) == ["b", "d", "f"])
+        #expect(latex("> ```\n> $a$\n\n$b$", .inline) == ["b"])
+    }
+
+    @Test(
+        "An unfinished formula is kept as source",
+        arguments: [
+            "$$", "$$\n", "$$\nE = mc^2", "\\[", "\\[\nE = m", "\\[ \\frac{a", "$$\nE = mc^2\n$",
+        ])
+    func unfinished(_ formula: String) {
+        let scan = ChatMathScanner.scan("So\n\n\(formula)")
+        #expect(scan.formulas.map(\.kind) == [.unrendered])
+        #expect(ChatMathScanner.restoring(scan.text, formulas: scan.formulas) == "So\n\n\(formula)")
+    }
+
+    @Test("Every prefix of a streamed message restores to itself")
+    func streaming() {
+        let message = "Let $x_1$ be\n\n$$\n\\frac{a}{b}\n$$\n\n- \\(y\\) and `$z$`\n- \\[\n  a \\\\\n  b\n  \\]\n"
+        for end in message.indices {
+            let prefix = String(message[..<end])
+            let scan = ChatMathScanner.scan(prefix)
+            #expect(ChatMathScanner.restoring(scan.text, formulas: scan.formulas) == prefix)
+        }
+        #expect(formulas(message).map(\.kind) == [.inline, .display, .inline, .display])
+    }
+
+    @Test("A blank line ends a formula")
+    func blankLine() {
+        #expect(latex("$$\na\n\nb\n$$", .display).isEmpty)
+        #expect(latex("$$\na\n\n$b$", .inline) == ["b"])
+    }
+
+    @Test("A quoted formula loses its quote markers")
+    func quoted() {
+        #expect(
+            formulas("> > \\[\n> > a\n> > > b\n> > \\]")
+                == [ChatMathFormula(kind: .display, latex: "a\n> b", source: "\\[\na\n> b\n\\]")])
+    }
+
+    @Test("Pipes in a table end its cells unless escaped")
+    func tables() {
+        let head = "| a | b |\n| - | - |\n"
+        #expect(isUntouched("\(head)| $a | b$ |"))
+        #expect(latex("\(head)| $\\|a\\|$ | b |", .inline) == ["|a|"])
+        #expect(latex("So $|a|$ holds.", .inline) == ["|a|"])
+    }
+
+    @Test(
+        "Formulas too long or too deep to draw safely are kept as source",
+        arguments: [
+            String(repeating: "x+", count: 3_000),
+            String(repeating: "{", count: 50) + String(repeating: "}", count: 50),
+            String(repeating: "\\sqrt", count: 50) + " x",
+            String(repeating: "\\left(", count: 50) + String(repeating: "\\right)", count: 50),
+        ])
+    func undrawable(_ body: String) {
+        let source = "$$\(body)$$"
+        #expect(formulas(source) == [ChatMathFormula(kind: .unrendered, latex: "", source: source)])
+    }
+
+    @Test("Placeholders split and restore text")
+    func placeholders() {
+        let scan = ChatMathScanner.scan("a $x$ b $y$")
+        #expect(ChatMathScanner.pieces(of: scan.text) == [.text("a "), .formula(0), .text(" b "), .formula(1)])
+        #expect(ChatMathScanner.restoring(scan.text, formulas: scan.formulas) == "a $x$ b $y$")
+        #expect(isUntouched("\u{E002}0\u{E003} $x$"))
+        #expect(ChatMathScanner.pieces(of: "\u{E002}0") == [.text("\u{E002}0")])
+    }
+
+    @Test(
+        "Large hostile sources scan quickly", .timeLimit(.minutes(1)),
+        arguments: ["$", "$a ", "\\[", "\\(a ", "`", "](", "$$ a\n", "> ", "$$\n", "- $$a\n"])
+    func hostile(_ unit: String) {
+        let source = String(repeating: unit, count: 48 * 1_024 / unit.utf8.count)
+        let scan = ChatMathScanner.scan(source)
+        #expect(ChatMathScanner.restoring(scan.text, formulas: scan.formulas).utf8.count <= source.utf8.count)
+    }
+}

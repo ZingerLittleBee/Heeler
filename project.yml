@@ -48,6 +48,9 @@ packages:
   GhosttyTerminal:
     url: https://github.com/Lakr233/libghostty-spm.git
     revision: "3404c8a2e6403d0a5e730eb08abdaa1c865a83e9"
+  SwiftMath:
+    url: https://github.com/mgriebling/SwiftMath.git
+    exactVersion: 1.8.1
 
 targets:
   Heeler:
@@ -171,11 +174,14 @@ targets:
       - package: HeelerSSH
       - package: HeelerOverlay
       - package: GhosttyTerminal
+      - package: SwiftMath
       - target: HeelerNotificationService
       - target: HeelerWidgets
     postBuildScripts:
       - name: Pack Bundled Resources
         script: python3 "${SRCROOT}/scripts/pack-bundled-resources.py" "${SRCROOT}" "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}"
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/SwiftMath_SwiftMath.bundle
         basedOnDependencyAnalysis: false
 
   # Decrypts Agent Notifications before display (ADR 0008, #71). A thin

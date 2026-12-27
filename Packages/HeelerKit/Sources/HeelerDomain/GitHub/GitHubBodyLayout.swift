@@ -303,7 +303,7 @@ extension GitHubBody {
             var shown: [Int] = []
             for block in blocks {
                 switch block.kind {
-                case .code, .thematicBreak:
+                case .code, .math, .thematicBreak:
                     continue
                 case .html:
                     shown += Placeholders.find(in: block.text[...]).map(\.index)
@@ -359,7 +359,7 @@ extension GitHubBody {
                 elements.append(.block(ChatMarkdownBlock(
                     kind: .code(language: language), content: AttributedString(text), text: text,
                     listDepth: block.listDepth, quoteDepth: block.quoteDepth, blankLineBefore: block.blankLineBefore)))
-            case .thematicBreak:
+            case .math, .thematicBreak:
                 elements.append(.block(block))
             case .table:
                 addTable(block)

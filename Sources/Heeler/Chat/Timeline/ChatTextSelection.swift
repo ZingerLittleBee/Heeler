@@ -689,6 +689,23 @@ struct ChatSelectableTextBuilder {
                 } else {
                     add(plain(block.text, font: body, color: color), style, .text, leading: body.leading, separatorCopy: separator)
                 }
+            case .math(let latex):
+                let style = Self.style(indent: x, before: gap)
+                if ChatMathRenderer.drawing(latex, size: body.pointSize, isDisplay: true) != nil {
+                    let attachment = ChatSelectableTableAttachment { width in
+                        ChatMathRenderer.displayImage(latex, size: body.pointSize, color: color, fitting: width)
+                    }
+                    let piece = NSMutableAttributedString(attachment: attachment)
+                    piece.addAttributes(
+                        [.font: UIFont.systemFont(ofSize: 1), .chatSelectableCopy: block.text],
+                        range: NSRange(location: 0, length: piece.length))
+                    add(piece, style, .text, leading: 0, separatorCopy: separator)
+                } else {
+                    let font = typography.font(.footnote, monospaced: true)
+                    add(
+                        plain(block.text, font: font, color: color), style, .text, leading: font.leading,
+                        separatorCopy: separator)
+                }
             case .thematicBreak:
                 let height = 1 / max(displayScale, 1) + 8
                 let style = Self.style(indent: x, before: gap)
@@ -780,6 +797,16 @@ struct ChatSelectableTextBuilder {
             if intent.contains(.stronglyEmphasized) { runFont = Self.weighted(runFont, .bold) }
             if intent.contains(.emphasized) { runFont = Self.italic(runFont) }
             if intent.contains(.code) { runFont = Self.monospaced(runFont) }
+            if run.link == nil, let mark = run[ChatMathAttribute.self],
+                let formula = ChatMathRenderer.inlineAttachment(mark.formula.latex, font: runFont, color: color)
+            {
+                let piece = NSMutableAttributedString(attributedString: formula)
+                piece.addAttribute(
+                    .chatSelectableCopy, value: mark.formula.source, range: NSRange(location: 0, length: piece.length))
+                result.append(piece)
+                previousPath = nil
+                continue
+            }
             let path = opensImages ? run[ChatImageLink.PathAttribute.self] : nil
             var attributes: [NSAttributedString.Key: Any] = [.font: runFont, .foregroundColor: color]
             if intent.contains(.strikethrough) {
