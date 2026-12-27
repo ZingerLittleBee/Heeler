@@ -205,7 +205,7 @@ struct ShellTerminalView: View {
         Self.keyboardPresentation(
             mode: keyboardMode,
             insetHeight: keyboardInset.height,
-            keyboardIsUp: keyboardControl.isKeyboardUp)
+            keyboardIsUp: keyboardControl.isKeyboardUp || isComposerFocused)
     }
 
     /// Switching back to Text re-presents the system keyboard in place, and
