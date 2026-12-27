@@ -445,6 +445,7 @@ struct QuestionFormTests {
         #expect(await hook.choices == [.answers(["Red, Blue", "Medium\nplease"])])
         #expect(await tui.keys.isEmpty)
         #expect(store.content == .none)
+        #expect(store.confirmedAnswerCount == 1)
     }
 
     @Test(arguments: [nil, ClaudeAnswer.Outcome.absent])
@@ -494,6 +495,7 @@ struct QuestionFormTests {
 
         #expect(await hook.choices == [.denyWithNote("Use marker c instead")])
         #expect(recovered.isEmpty)
+        #expect(store.confirmedAnswerCount == 0)
     }
 
     @Test func ompFormDataIsKeyedByControlName() throws {
@@ -666,6 +668,7 @@ struct QuestionFormTests {
         #expect(store.progress == .ready)
         #expect(store.notice == nil)
         #expect(store.content == .none)
+        #expect(store.confirmedAnswerCount == 1)
     }
 
     @Test func codexSubmitsEveryAnswerWithTheLast() async throws {
@@ -680,6 +683,7 @@ struct QuestionFormTests {
         #expect(await tui.state == .submitted)
         #expect(store.progress == .ready)
         #expect(store.notice == nil)
+        #expect(store.confirmedAnswerCount == 1)
     }
 
     @Test func aPageAskingSomethingElseStopsBeforeItsKeys() async throws {
@@ -1269,6 +1273,7 @@ struct QuestionFormTests {
         await checkedStore.perform(.submitSelection([1, 2]), shownCard: checkedCard)
         #expect(await checkedHost.sent == [["down"], ["space"], ["enter"]])
         #expect(checkedStore.notice == nil)
+        #expect(checkedStore.confirmedAnswerCount == 0)
 
         let focusedSecondDialog = try #require(BlockedDialogParser.parse(Self.ompFocusedSecondScreen, program: .omp).dialog)
         #expect(QuestionForm(card: BlockedCard(dialog: focusedSecondDialog, request: Self.ompRequest)) == nil)
@@ -1293,6 +1298,7 @@ struct QuestionFormTests {
         await focusedStore.perform(.choose(ordinal: 1), shownCard: focusedCard)
         #expect(await focusedHost.sent == [["up"], ["enter"]])
         #expect(focusedStore.notice == nil)
+        #expect(focusedStore.confirmedAnswerCount == 0)
     }
 
     @Test func ompSubmitRefusesWithAccurateNoticeWhenFirstQuestionChangesBeforeSubmit() async throws {

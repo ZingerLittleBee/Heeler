@@ -160,6 +160,12 @@ When the Agent asks for permission or asks a question, a card takes the place of
 
 Answer in the terminal when Codex asks "Implement this plan?", or to type your own answer in Grok Build or OpenCode. Pi has cards for its folder trust prompt and, with Heeler's extension on the Host, for its question add-on (`@juicesharp/rpiv-ask-user-question`). For Pi's other prompts, the card shows keys to press instead of buttons.
 
+### After I answer
+
+The button at the left end of the Agent strip, below the message box, chooses what happens after you answer a card. **Stay on this screen** is the default and leaves you on the Agent you answered. **Go to the next Agent that needs you** opens the next Blocked Agent a moment after the answer. Tap the button to switch, or set it in **Settings > Appearance > Chat > After I answer**. A label shows the choice for a moment.
+
+The next Agent comes from a fixed order: pinned Agents first, then the Agents list in its usual order. Only Blocked Agents on connected Hosts count, hidden Hosts are skipped, an Agent in Error is never opened, and the order wraps around without returning to the Agent you just answered. A form with several questions goes after **Submit Answers** on its last step. Declining, pressing Esc and answering in the terminal never move you. When no other Agent is waiting you stay, and the label says so.
+
 ### Claude Code Answers
 
 On a Herdr TUI Host, Chat can hand your answers to Claude Code directly instead of pressing keys in its terminal. The Host needs [Heeler plugin](herdr-tui.md#the-heeler-plugin) 0.16.0 or later.

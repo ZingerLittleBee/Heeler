@@ -161,6 +161,12 @@ Hand Off 需要 Chat 能显示这个 Agent 的对话，并且 Host 能接收文�
 
 Codex 询问 "Implement this plan?" 时，或者要在 Grok Build、OpenCode 中输入自己的答案时，请在终端中回答。Pi 的文件夹信任提示有卡片；Host 上装了 Heeler 的扩展时，它的提问插件（`@juicesharp/rpiv-ask-user-question`）也有卡片。对于 Pi 的其他提示，卡片上显示的是可以按的键，而不是按钮。
 
+### 回答之后
+
+Agent 条最左边、输入框下方的按钮，用来选择回答卡片之后要做什么。默认是 **Stay on this screen**，留在刚回答的 Agent 上。选 **Go to the next Agent that needs you** 时，回答后稍等片刻会打开下一个处于 Blocked 状态的 Agent。轻点按钮即可切换，也可以在 **Settings > Appearance** 的 **After I answer** 中设置。切换时会短暂显示一个标签。
+
+下一个 Agent 按固定顺序选取：先是置顶的 Agent，再按 Agents 列表的常规顺序。只计算已连接 Host 上处于 Blocked 状态的 Agent，被隐藏的 Host 会跳过，处于 Error 状态的 Agent 不会被打开，顺序会循环，但不会回到你刚回答的那个 Agent。含多个问题的表单在最后一步的 **Submit Answers** 之后才会切换。拒绝、按 Esc 和在终端中回答都不会切换。没有其他 Agent 在等待时你会留在原处，标签也会这样说明。
+
 ### Claude Code Answers
 
 在 Herdr TUI Host 上，Chat 可以把你的回答直接交给 Claude Code，而不是在它的终端里按键。Host 上需要 [Heeler 插件](herdr-tui.md#heeler-插件) 0.16.0 或更新版本。

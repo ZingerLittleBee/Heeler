@@ -189,6 +189,7 @@ struct AgentComposerView: View {
     let prepareKeyboardPresentation: (AgentComposerKeyboardPresentation) -> Void
     /// Optional Hide Composer control on the switcher trail.
     var modeControl: TerminalAgentSwitcherModeControl? = nil
+    var stripLeading: AnyView? = nil
     var keyboardHandoffID: UUID?
     var isKeyboardHandoffCurrent: (UUID) -> Bool = { _ in false }
     var onFirstResponderRequest: (UUID, Bool) -> Void = { _, _ in }
@@ -332,7 +333,8 @@ struct AgentComposerView: View {
                             toggleKeyboard: dismissOrPresentKeyboard,
                             isToolsKeyboardPresented: isToolsKeyboardPresented,
                             switchKeyboard: keyboardSwitchAction,
-                            modeControl: modeControl)
+                            modeControl: modeControl,
+                            leading: stripLeading)
                     }
                     // What the card holds keeps to its corners; the glass behind
                     // it draws its own edge.
@@ -1632,6 +1634,7 @@ private struct ComposerSwitcherSlot: View {
     let isToolsKeyboardPresented: Bool
     let switchKeyboard: (() -> Void)?
     let modeControl: TerminalAgentSwitcherModeControl?
+    let leading: AnyView?
 
     var body: some View {
         let base = provider?() ?? fallback
@@ -1651,7 +1654,8 @@ private struct ComposerSwitcherSlot: View {
             toggleKeyboard: toggleKeyboard,
             isToolsKeyboardPresented: isToolsKeyboardPresented,
             switchKeyboard: switchKeyboard,
-            modeControl: modeControl)
+            modeControl: modeControl,
+            leading: leading)
     }
 }
 

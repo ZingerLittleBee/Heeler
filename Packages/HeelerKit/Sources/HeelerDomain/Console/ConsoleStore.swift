@@ -5476,6 +5476,14 @@ package final class ConsoleStore {
         Dictionary(catalog.enumerated().map { ($0.element.id, $0.offset) }) { first, _ in first }
     }
 
+    package func nextBlockedAgent(after current: ConsoleAgent.ID, hostFilter: Set<Host.ID>) -> AfterAnswerRing.Target? {
+        AfterAnswerRing.next(
+            after: current, in: agents, serverOrder: catalogServerOrder(),
+            pinRank: { [pins] in pins.pinRank(hostID: $0.hostID, paneID: $0.agent.paneID) },
+            isConnected: { [self] in hostStatuses[$0] == .connected },
+            hostFilter: hostFilter)
+    }
+
     private func rebuildAgentOrder(deferListPublicationIfScrolling: Bool = false) {
         if deferListPublicationIfScrolling, isAgentListScrollActive {
             hasDeferredAgentOrderRebuild = true

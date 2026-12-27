@@ -1128,6 +1128,7 @@ struct TerminalAgentSwitcherRow: View {
     var switchKeyboard: (() -> Void)?
     /// Optional Hide Composer / Show Composer.
     var modeControl: TerminalAgentSwitcherModeControl?
+    var leading: AnyView?
     /// Matches `UIPasteControl`'s fixed glyph size in the row below. The
     /// optically smaller Composer symbol is corrected at its call site.
     private static let glyphPointSize: CGFloat = 12
@@ -1147,6 +1148,12 @@ struct TerminalAgentSwitcherRow: View {
 
     var body: some View {
         HStack(spacing: 0) {
+            if let leading {
+                leading
+                Rectangle()
+                    .fill(Color(uiColor: .separator))
+                    .frame(width: hairline, height: min(rowHeight - 16, max(20, rowHeight * 0.5)))
+            }
             StripRepresentable(switcher: switcher, scroll: scroll)
             Rectangle()
                 .fill(Color(uiColor: .separator))

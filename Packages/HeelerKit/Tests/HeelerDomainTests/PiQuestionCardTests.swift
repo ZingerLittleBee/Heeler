@@ -122,6 +122,7 @@ struct PiQuestionCardTests {
                 == #"{"answers":[{"optionIndexes":[1],"questionIndex":0},{"optionIndexes":[0,1],"questionIndex":1,"text":"Green"}]}"#)
         #expect(await host.keys.isEmpty)
         #expect(store.content == .none)
+        #expect(store.confirmedAnswerCount == 1)
         store.update(transcript: ChatTranscript(entries: [], pendingRequests: [Self.request]))
         await store.refresh()
         #expect(store.content == .none)
@@ -135,6 +136,7 @@ struct PiQuestionCardTests {
         #expect(store.notice == "no answer for question 2")
         #expect(store.content == .card(card))
         #expect(store.progress == .ready)
+        #expect(store.confirmedAnswerCount == 0)
     }
 
     @Test func anExtensionThatHasNoSuchQuestionStepsAsideForTheTerminal() async throws {
@@ -154,6 +156,7 @@ struct PiQuestionCardTests {
         await store.perform(.dismiss, shownCard: card)
         #expect(await host.delivered.map(\.1) == [#"{"cancel":true}"#])
         #expect(await host.keys.isEmpty)
+        #expect(store.confirmedAnswerCount == 0)
     }
 
     @Test func theStemSpellsACallIdTheWayTheExtensionDoes() {

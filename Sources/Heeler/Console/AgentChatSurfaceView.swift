@@ -61,6 +61,7 @@ struct AgentChatSurfaceView: View {
     }
     private var codexModelCatalog: CodexModelCatalog { chat?.codexModelCatalog ?? .fallback }
     @State private var backgroundWorkHeight: CGFloat = 0
+    @State private var afterAnswerTask: Task<Void, Never>?
     @State private var mountedWindow = WindowReference()
     @State private var windowControlsHeight: CGFloat = 0
     @State private var sideSafeArea = EdgeInsets()
@@ -370,6 +371,7 @@ struct AgentChatSurfaceView: View {
             if presentation != .timeline { detailCrossfade?.contentDidAppear() }
         }
         .onDisappear {
+            afterAnswerTask?.cancel()
             closer.didLeaveScreen(
                 reportingTo: console.outcomeReporter(
                     on: agent.hostID, title: String(localized: "Couldn't Close Agent")))
@@ -463,6 +465,10 @@ struct AgentChatSurfaceView: View {
             guard isReplaced, presentationModel.composerKeyboardPresentation == .tools else { return }
             prepareComposerKeyboardPresentation(.hidden)
             presentationModel.composerKeyboardPresentation = .hidden
+        }
+        .onChange(of: chat?.blocked.confirmedAnswerCount) { old, new in
+            guard let old, let new, new > old else { return }
+            applyAfterAnswerMode()
         }
         .onChange(of: supportsCommandMode) { _, supported in
             if !supported, composer.isCommandMode {
@@ -1172,6 +1178,7 @@ struct AgentChatSurfaceView: View {
             }
         }
         .overlay { swarmPanelHost }
+        .overlay { AfterAnswerLabel() }
     }
 
     private var chatSurface: some View {
@@ -2406,6 +2413,7 @@ struct AgentChatSurfaceView: View {
             skills: nil,
             keyboardPresentation: $presentationModel.composerKeyboardPresentation,
             prepareKeyboardPresentation: prepareComposerKeyboardPresentation,
+            stripLeading: AnyView(AfterAnswerToggle()),
             sendPolicy: chatSendPolicy,
             commandSendPolicy: supportsCommandMode ? { commandSendPolicy } : nil,
             commandMenu: commands,
@@ -4026,6 +4034,24 @@ struct AgentChatSurfaceView: View {
         composer.setCommandMode(false)
         if keyboardIsUp { keyboardHandoff.arm(for: agent.id, mode: .text) }
         selectSurface(.terminal)
+    }
+
+    private func applyAfterAnswerMode() {
+        guard AfterAnswerMode.current() == .next else { return }
+        afterAnswerTask?.cancel()
+        afterAnswerTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled, isOnStage(), AfterAnswerMode.current() == .next else { return }
+            guard let target = console.nextBlockedAgent(after: agent.id, hostFilter: hostFilter) else {
+                AfterAnswerFeedback.shared.say(AfterAnswerLabelText.noOtherAgent)
+                return
+            }
+            let title = AgentNotificationIdentity.title(
+                workspace: target.agent.workspaceLabel, kind: target.agent.agent.kind)
+            switchToAgent(target.agent.id)
+            AfterAnswerFeedback.shared.say(
+                AfterAnswerLabelText.wentTo(title, othersWaiting: target.othersWaiting))
+        }
     }
 
     /// The selection change rebuilds the detail; the next Agent's surface
