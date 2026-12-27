@@ -87,11 +87,11 @@ Everyday terminals and Chat work without it. On macOS and Linux, install the sha
 Follow [Windows setup](windows-setup.md) for OpenSSH, Device Key, and the full Windows capability matrix. Herdr Core specifics on Windows:
 
 - **Start and path:** Heeler looks for `%LOCALAPPDATA%\Programs\herdr-core\herdr-core.exe` and connects when its named pipe exists. Start the desktop app or run the Server page's command in a non-administrator PowerShell window. **New Agent** runs through Windows PowerShell and reads its profile (not PowerShell 7's).
-- **Uploads and limits:** Composer **Add Image / Add File** uploads through `terminal.put` into `%LOCALAPPDATA%\herdr-core\<session>\files\<terminal>\` with an **8 MiB** cap for both images and files. **Chat** supports 4 programs (Claude Code, Grok Build, Pi, Oh My Pi). **Rename Workspace**, **Worktrees**, **Changes**, **Skills**, **Choose a Conversation**, automatic config edits, and **Host Helper** are unavailable on Windows.
+- **Uploads and limits:** Composer **Add Image / Add File** uploads through `terminal.put` into `%LOCALAPPDATA%\herdr-core\<session>\files\<terminal>\` with an **8 MiB** cap for both images and files. **Chat** supports 5 programs (Claude Code, Codex, Grok Build, Pi, Oh My Pi). **Rename Workspace**, **Worktrees**, **Changes**, **Skills**, **Choose a Conversation**, automatic config edits, and **Host Helper** are unavailable on Windows.
 
 ## Chat
 
-Herdr Core needs no integration installed on the Host and supports all 10 Chat programs on macOS and Linux (4 on native Windows): see [Chat](chat.md) and [Chat agents](chat-agents.md) for the full matrix and per-agent setup.
+Herdr Core needs no integration installed on the Host and supports all 10 Chat programs on macOS and Linux (5 on native Windows): see [Chat](chat.md) and [Chat agents](chat-agents.md) for the full matrix and per-agent setup.
 
 - **Background reading & fallback:** On macOS and Linux, Heeler reads identified conversations in the background (except OpenCode, Amp, and Devin CLI, which read while open) and offers **Choose a Conversation** when Chat cannot prove the session.
 - **Pi and Oh My Pi:** Install [Host Helper](host-helper.md) on macOS/Linux, or use **Add Heeler's Extension…** in Chat on Windows to write `heeler-session.js` and restart the Agent (see [Pi and Oh My Pi](chat-agents.md#pi-and-oh-my-pi)).
