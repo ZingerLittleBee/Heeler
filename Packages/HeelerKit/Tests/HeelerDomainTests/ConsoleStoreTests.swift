@@ -2676,6 +2676,30 @@ struct ConsoleStoreTests {
         #expect(store.pins.isPinned(hostID: host.id, paneID: "w2:p1"))
     }
 
+    @Test func closeTabTakesTheWholeTabInOneCallAndOnlyItsPins() async throws {
+        let host = Host.fixture()
+        let transport = ScriptedTransport(
+            snapshot: .fixture(agents: [
+                .fixture(paneID: "w1:p1", status: .idle),
+                .fixture(paneID: "w1:p2", status: .idle),
+                .fixture(paneID: "w2:p1", status: .idle, workspaceID: "w2"),
+            ]))
+        let store = makeStore(transports: [host.id: transport])
+        store.setHosts([host])
+        defer { store.setHosts([]) }
+        await store.resume()
+        try await waitUntil("all agents should arrive") { store.agents.count == 3 }
+        for paneID in ["w1:p1", "w1:p2", "w2:p1"] { store.togglePin(hostID: host.id, paneID: paneID) }
+
+        try await store.closeTab("w1:t1", on: host.id)
+
+        #expect(await transport.closedTabs == [TabTarget(tabID: "w1:t1")])
+        #expect(await transport.closedPanes.isEmpty)
+        #expect(!store.pins.isPinned(hostID: host.id, paneID: "w1:p1"))
+        #expect(!store.pins.isPinned(hostID: host.id, paneID: "w1:p2"))
+        #expect(store.pins.isPinned(hostID: host.id, paneID: "w2:p1"))
+    }
+
     @Test func closeAgentAloneInItsTabClosesTheTabAndDropsItsPin() async throws {
         // tab.close (#8 swipe action): an Agent whose pane is its tab's last
         // takes the tab with it, and its pin must not dangle onto an id

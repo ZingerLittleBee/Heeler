@@ -3510,7 +3510,24 @@ package final class ConsoleStore {
             rebuild()
             return
         }
-        let tabID = agent.agent.tabID
+        try await closeWholeTab(agent.agent.tabID, on: hostID, alsoClosing: [agent])
+    }
+
+    package func closeTab(_ tabID: String, on hostID: Host.ID) async throws {
+        let shells = terminals.filter { $0.hostID == hostID && $0.tabID == tabID && !$0.isAgent }
+        try await closeWholeTab(tabID, on: hostID)
+        for shell in shells {
+            pins.removePin(hostID: hostID, paneID: shell.paneID)
+            await terminalConnections.remove(
+                hostID: hostID,
+                identity: ShellTerminalIdentity(
+                    paneID: shell.paneID, tabID: shell.tabID, terminalID: shell.terminalID))
+        }
+    }
+
+    private func closeWholeTab(
+        _ tabID: String, on hostID: Host.ID, alsoClosing listed: [ConsoleAgent] = []
+    ) async throws {
         let closing = agents.filter { $0.hostID == hostID && $0.agent.tabID == tabID }
         let pinnedPaneIDs = closing
             .map(\.agent.paneID)
@@ -3519,7 +3536,7 @@ package final class ConsoleStore {
         for paneID in pinnedPaneIDs {
             pins.removePin(hostID: hostID, paneID: paneID)
         }
-        forgetFiles(openedBy: terminalIDs(of: closing + [agent]), on: hostID)
+        forgetFiles(openedBy: terminalIDs(of: closing + listed), on: hostID)
         rebuild()
     }
 

@@ -399,7 +399,8 @@ struct WorkspaceTerminalDetailView: View {
                 try await console.readTerminalScreen(paneID, on: hostID)
             },
             agentStatus: { [console] target in console.agentStatus(of: target) },
-            opensOnChat: { target in target.agentID.map(opensOnChat) ?? false })
+            opensOnChat: { target in target.agentID.map(opensOnChat) ?? false },
+            closer: WorkspacePaneCloser(console: console))
     }
 
     /// A new tab opens beside this one, in its directory.

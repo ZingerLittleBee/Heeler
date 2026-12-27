@@ -609,6 +609,25 @@ extension TerminalListProjection {
     }
 }
 
+package struct TerminalTabGroup: Identifiable, Equatable {
+    package let id: String
+    package let title: String
+    package let shortTitle: String
+    package let terminals: [ConsoleTerminal]
+
+    package static func groups(of terminals: [ConsoleTerminal]) -> [Self] {
+        var order: [String] = []
+        let byTab = Dictionary(grouping: terminals, by: \.tabID)
+        for terminal in terminals where !order.contains(terminal.tabID) { order.append(terminal.tabID) }
+        return order.compactMap { id in
+            guard let members = byTab[id], let first = members.first else { return nil }
+            return Self(id: id, title: first.customTabLabel ?? first.displayTabTitle,
+                shortTitle: first.customTabLabel ?? first.tabPosition.map(String.init) ?? first.displayTabTitle,
+                terminals: members)
+        }
+    }
+}
+
 package enum TerminalOverviewScope: CaseIterable, Identifiable, Sendable {
     case all
     case agents

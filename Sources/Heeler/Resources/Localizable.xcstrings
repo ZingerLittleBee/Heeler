@@ -20651,6 +20651,28 @@
         }
       }
     },
+    "Closes all %lld terminals in this tab and stops what they are running." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このタブの%lld個のターミナルをすべて閉じ、実行中の処理を停止します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭此标签页中的全部 %lld 个终端，并停止其中正在运行的内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉此分頁中的全部 %lld 個終端機，並停止其中正在執行的內容。"
+          }
+        }
+      }
+    },
     "Closes the pane running “%@”. The tab's other panes stay open." : {
       "localizations" : {
         "ja" : {
@@ -50754,6 +50776,28 @@
         }
       }
     },
+    "New Tab" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新規タブ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建标签页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增分頁"
+          }
+        }
+      }
+    },
     "New Terminal" : {
       "localizations" : {
         "ja" : {
@@ -78811,6 +78855,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "分頁名稱"
+          }
+        }
+      }
+    },
+    "Tab actions" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タブの操作"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标签页操作"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分頁操作"
           }
         }
       }
