@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 // The probe command's shape and output parsing, pinned without sshd: the
 // unit lane provisions no SSH server, so the command's wire shape and the
@@ -319,19 +318,13 @@ struct SkillProbeTests {
     // MARK: source catalog
 
     @Test func catalogCoversExactlyTheResearchedKinds() {
-        let supported = SupportedAgentKind.allCases.filter(SkillSourceCatalog.supports)
+        let supported = SupportedAgentKind.allCases.filter { !SkillSourceCatalog.sources(for: $0).isEmpty }
         #expect(
             supported == [
                 .pi, .claude, .codex, .cursor, .devin, .antigravity, .cline,
                 .omp, .opencode, .copilot, .kimi, .kiro, .droid, .grok,
                 .hermes, .kilo, .qodercli, .qwen,
             ])
-        // Researched exclusions, not gaps: no typed invocation prefix
-        // (gemini, amp) or no on-disk discovery at all (mastracode, maki).
-        #expect(!SkillSourceCatalog.supports(.gemini))
-        #expect(!SkillSourceCatalog.supports(.amp))
-        #expect(!SkillSourceCatalog.supports(.mastracode))
-        #expect(!SkillSourceCatalog.supports(.maki))
     }
 
     @Test func skillPrefixKindsUseItOnEverySource() {

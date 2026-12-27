@@ -58,14 +58,8 @@ source = open(path, encoding="utf-8").read()
 dependency = re.compile(
     r'let nativesDependency: Package\.Dependency =\n\s*\.package\((?:path: "[^"]*"'
     r'|url: "https://github\.com/[^/"]+/heeler-overlay-natives\.git", exact: "[^"]*")\)\n')
-comment = re.compile(r'// TODO\(heeler-overlay-natives 1\.0\.0\):.*?// Always depend on an exact release; never on a branch or a range\.\n',
-                     re.S)
 if not dependency.search(source):
     sys.exit("Package.swift: no nativesDependency declaration to replace")
-source = comment.sub(
-    "// Upgrade with `scripts/use-overlay-natives-release.sh <version>` (repository\n"
-    "// root). Always depend on an exact release; never on a branch or a range.\n",
-    source)
 source = dependency.sub(
     'let nativesDependency: Package.Dependency =\n'
     f'    .package(url: "https://github.com/ZingerLittleBee/heeler-overlay-natives.git", exact: "{version}")\n',

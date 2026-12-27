@@ -114,9 +114,7 @@ extension ConsoleView {
 
     @ViewBuilder
     var agentHostIssueCornerOverlay: some View {
-        if ConsoleHostIssuePlacement(mode: listPresentation.mode) == .floatingCorner,
-            !hosts.consoleHosts.isEmpty
-        {
+        if !hosts.consoleHosts.isEmpty {
             let issues = visibleHostIssues
             ConsoleHostIssueCornerBadge(
                 issues: issues,
@@ -134,9 +132,7 @@ extension ConsoleView {
 
     @ViewBuilder
     var terminalHostIssueCornerOverlay: some View {
-        if ConsoleHostIssuePlacement(mode: terminalPresentation.mode) == .floatingCorner,
-            !hosts.consoleHosts.isEmpty
-        {
+        if !hosts.consoleHosts.isEmpty {
             let issues = visibleTerminalHostIssues
             ConsoleHostIssueCornerBadge(
                 issues: issues,
@@ -299,6 +295,8 @@ extension ConsoleView {
                 let primary = card.primary
                 let title = card.isRepository ? primary.checkout?.repoName ?? primary.title : primary.title
                 let subtitle = [primary.hostName, primary.pathText].compactMap { $0 }.joined(separator: " · ")
+                let isPinned = console.workspacePins.isPinned(
+                    hostID: primary.id.hostID, workspaceKeys: card.pinKeys)
                 return ConsoleWorkspaceRowKey(
                     pass: pass,
                     placed: placed,
@@ -310,21 +308,12 @@ extension ConsoleView {
                         subtitle: subtitle,
                         agentCount: card.agents.count,
                         isCollapsed: card.isCollapsed,
+                        isPinned: isPinned,
                         accessibilityValue: card.accessibilityValue,
                         checkouts: summarySlicesForCollapsed),
-                    collapsedSummaries: summariesForCollapsed ?? [])
+                    collapsedSummaries: summariesForCollapsed ?? [],
+                    isPinned: isPinned)
             case .summary:
-                let summaries = summariesForCollapsed ?? (card.isRepository ? checkoutSummaries(card) : [])
-                let slices = summariesForCollapsed != nil
-                    ? summarySlicesForCollapsed
-                    : summaries.map { summary in
-                        ConsoleWorkspaceRowKey.CheckoutSummarySlice(
-                            id: summary.id,
-                            title: summary.title,
-                            checkout: summary.checkout,
-                            statuses: summary.agents.map(\.agent.status),
-                            accessibilityText: summary.accessibilityText)
-                    }
                 return ConsoleWorkspaceRowKey(
                     pass: pass,
                     placed: placed,
@@ -333,8 +322,8 @@ extension ConsoleView {
                     foldState: foldState,
                     slice: .summary(
                         statusItems: ConsoleHostAgentStatusCounts(agents: card.agents).items,
-                        checkouts: slices),
-                    collapsedSummaries: summaries)
+                        checkouts: summarySlicesForCollapsed),
+                    collapsedSummaries: summariesForCollapsed ?? [])
             case .checkout(let section):
                 let title = checkoutTitle(section)
                 return ConsoleWorkspaceRowKey(
@@ -444,10 +433,24 @@ extension ConsoleView {
                 card: card, title: title,
                 subtitle: [primary.hostName, primary.pathText].compactMap { $0 }.joined(separator: " · "),
                 checkouts: key.collapsedSummaries,
+                isPinned: key.isPinned,
                 onToggle: { toggleWorkspaceSection(primary.id) }
             )
             .modifier(ConsoleWorkspaceCardRow(placed: placed, indent: .icon, top: 8, bottom: 4))
             .selectionDisabled()
+            .contextMenu {
+                workspacePinMenuButton(card, isPinned: key.isPinned)
+            }
+            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                Button {
+                    toggleWorkspacePinAfterSwipe(card)
+                } label: {
+                    Label(
+                        PinMenuCopy.workspace(isPinned: key.isPinned),
+                        systemImage: key.isPinned ? "pin.slash.fill" : "pin.fill")
+                }
+                .tint(.orange)
+            }
         case .summary:
             ConsoleWorkspaceCardSummary(
                 card: card,
@@ -739,7 +742,7 @@ extension ConsoleView {
                 togglePinAfterSwipe(currentAgent(agent))
             } label: {
                 Label(
-                    isPinned ? "Unpin" : "Pin",
+                    PinMenuCopy.agent(isPinned: isPinned),
                     systemImage: isPinned ? "pin.slash.fill" : "pin.fill")
             }
             .tint(.orange)
@@ -767,6 +770,31 @@ extension ConsoleView {
             withAnimation(reduceMotion ? nil : .snappy) {
                 console.togglePin(hostID: agent.hostID, paneID: agent.agent.paneID)
             }
+        }
+    }
+
+    func workspacePinMenuButton(_ card: ConsoleWorkspaceCard, isPinned: Bool) -> some View {
+        Button(
+            PinMenuCopy.workspace(isPinned: isPinned),
+            systemImage: PinMenuCopy.symbol(isPinned: isPinned)
+        ) {
+            toggleWorkspacePin(card)
+        }
+    }
+
+    func toggleWorkspacePin(_ card: ConsoleWorkspaceCard) {
+        withAnimation(reduceMotion ? nil : .snappy) {
+            console.toggleWorkspacePin(
+                hostID: card.primary.id.hostID,
+                primaryKey: card.primaryPinKey,
+                aliasKeys: card.aliasPinKeys)
+        }
+    }
+
+    func toggleWorkspacePinAfterSwipe(_ card: ConsoleWorkspaceCard) {
+        Task {
+            try? await Task.sleep(for: .milliseconds(1000))
+            toggleWorkspacePin(card)
         }
     }
 
@@ -894,7 +922,7 @@ extension ConsoleView {
         guard agentSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return []
         }
-        return filteredHostIssues
+        return Self.filteredHostIssues(hosts: hosts, console: console, hostFilter: hostFilter)
     }
 
     var visibleTerminalHostIssues: [ConsoleHostStatusPresentation] {
@@ -903,10 +931,6 @@ extension ConsoleView {
         }
         return terminalPresentation.projection(hosts: hosts.consoleHosts, console: console)
             .issues(filteredHostIDs: hostFilter)
-    }
-
-    var filteredHostIssues: [ConsoleHostStatusPresentation] {
-        Self.filteredHostIssues(hosts: hosts, console: console, hostFilter: hostFilter)
     }
 
     static func filteredHostIssues(
@@ -932,13 +956,6 @@ extension ConsoleView {
         let filtered = filteredHosts
         guard filtered.count == 1 else { return "" }
         return filtered.first?.name ?? ""
-    }
-
-    var newTerminalHostID: Host.ID? {
-        Self.newTerminalHostID(
-            offered: hosts.consoleHosts.offeringNewItem(
-                listsTerminals: true, capabilities: { console.capabilities(for: $0) }),
-            filteredTo: filteredHosts)
     }
 
     static func newTerminalHostID(offered: [Host], filteredTo filtered: [HostMachine]) -> Host.ID? {
@@ -1138,9 +1155,13 @@ extension ConsoleView {
                 card: card, title: title,
                 subtitle: [primary.hostName, primary.pathText].compactMap { $0 }.joined(separator: " · "),
                 checkouts: key.collapsedSummaries,
+                isPinned: key.isPinned,
                 onToggle: { toggleWorkspaceSection(primary.id) }
             )
             .modifier(ConsoleWorkspaceGridRow(placed: placed, indent: .icon, top: 8, bottom: 4))
+            .contextMenu {
+                workspacePinMenuButton(card, isPinned: key.isPinned)
+            }
         case .summary:
             ConsoleWorkspaceCardSummary(
                 card: card,
@@ -1224,8 +1245,8 @@ extension ConsoleView {
         newAgentOrigin: StartAgentStore.LaunchOrigin?
     ) -> some View {
         Button(
-            isPinned ? "Unpin" : "Pin",
-            systemImage: isPinned ? "pin.slash" : "pin"
+            PinMenuCopy.agent(isPinned: isPinned),
+            systemImage: PinMenuCopy.symbol(isPinned: isPinned)
         ) {
             console.togglePin(
                 hostID: agent.hostID, paneID: agent.agent.paneID)

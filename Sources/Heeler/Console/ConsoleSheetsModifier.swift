@@ -20,22 +20,6 @@ struct ConsoleHostsTabRequest {
 }
 
 enum ConsoleActiveSheet: Identifiable {
-    enum Kind: Equatable {
-        case titleRename
-        case tabRename
-        case movePane
-        case handOff
-        case gitHubSend
-        case gitHubWrite
-        case startAgent
-        case resumeConversation
-        case newTerminal
-        case connectionDetail
-        case hostIssues
-        case hosts
-        case settings
-    }
-
     case titleRename(AgentTitleRenameStore)
     case tabRename(TabRenameRequest)
     case movePane(MovePaneRequest)
@@ -49,24 +33,6 @@ enum ConsoleActiveSheet: Identifiable {
     case hostIssues
     case hosts
     case settings
-
-    var kind: Kind {
-        switch self {
-        case .titleRename: .titleRename
-        case .tabRename: .tabRename
-        case .movePane: .movePane
-        case .handOff: .handOff
-        case .gitHubSend: .gitHubSend
-        case .gitHubWrite: .gitHubWrite
-        case .startAgent: .startAgent
-        case .resumeConversation: .resumeConversation
-        case .newTerminal: .newTerminal
-        case .connectionDetail: .connectionDetail
-        case .hostIssues: .hostIssues
-        case .hosts: .hosts
-        case .settings: .settings
-        }
-    }
 
     var id: String {
         switch self {
@@ -118,13 +84,11 @@ struct ConsoleDeferredAuxiliaryHost: View {
     let usesSidebarNavigation: Bool
     let currentTab: () -> ConsoleTab
     let shownListTab: () -> ConsoleTab
-    let settingsUnderHosts: () -> Bool
     let isPresentingOverConsole: @MainActor () -> Bool
     let onPickFromList: (ConsoleSelection?) -> Void
     let onRouterPathChanged: ([ConsoleAgent.ID], [ConsoleAgent.ID]) -> Void
     let onRepeatLandings: () -> Void
     let onUsesSidebarChanged: (Bool) -> Void
-    let onSelectTab: (ConsoleTab) -> Void
     let onSelectAgent: (ConsoleAgent.ID) -> Void
     let onOpenStartedAgent: (ConsoleAgent.ID) -> Void
     let onOpenStartedTerminal: (ConsoleTerminal) -> Void
@@ -153,13 +117,11 @@ struct ConsoleDeferredAuxiliaryHost: View {
                 usesSidebarNavigation: usesSidebarNavigation,
                 currentTab: currentTab,
                 shownListTab: shownListTab(),
-                settingsUnderHosts: settingsUnderHosts(),
                 isPresentingOverConsole: isPresentingOverConsole,
                 onPickFromList: onPickFromList,
                 onRouterPathChanged: onRouterPathChanged,
                 onRepeatLandings: onRepeatLandings,
                 onUsesSidebarChanged: onUsesSidebarChanged,
-                onSelectTab: onSelectTab,
                 onSelectAgent: onSelectAgent,
                 onOpenStartedAgent: onOpenStartedAgent,
                 onOpenStartedTerminal: onOpenStartedTerminal,
@@ -198,13 +160,11 @@ struct ConsoleAuxiliaryHosts: View {
     let usesSidebarNavigation: Bool
     let currentTab: () -> ConsoleTab
     let shownListTab: ConsoleTab
-    let settingsUnderHosts: Bool
     let isPresentingOverConsole: @MainActor () -> Bool
     let onPickFromList: (ConsoleSelection?) -> Void
     let onRouterPathChanged: ([ConsoleAgent.ID], [ConsoleAgent.ID]) -> Void
     let onRepeatLandings: () -> Void
     let onUsesSidebarChanged: (Bool) -> Void
-    let onSelectTab: (ConsoleTab) -> Void
     let onSelectAgent: (ConsoleAgent.ID) -> Void
     let onOpenStartedAgent: (ConsoleAgent.ID) -> Void
     let onOpenStartedTerminal: (ConsoleTerminal) -> Void
@@ -266,7 +226,6 @@ struct ConsoleAuxiliaryHosts: View {
 
     private func updateSheetActions() {
         sheetActions.currentTab = currentTab
-        sheetActions.onSelectTab = onSelectTab
         sheetActions.onSelectAgent = onSelectAgent
         sheetActions.onOpenStartedAgent = onOpenStartedAgent
         sheetActions.onOpenStartedTerminal = onOpenStartedTerminal
@@ -284,7 +243,6 @@ struct ConsoleAuxiliaryHosts: View {
 @MainActor
 private final class ConsoleSheetActions {
     var currentTab: () -> ConsoleTab = { .agents }
-    var onSelectTab: (ConsoleTab) -> Void = { _ in }
     var onSelectAgent: (ConsoleAgent.ID) -> Void = { _ in }
     var onOpenStartedAgent: (ConsoleAgent.ID) -> Void = { _ in }
     var onOpenStartedTerminal: (ConsoleTerminal) -> Void = { _ in }
@@ -326,7 +284,7 @@ private struct ConsoleSheetHost: View {
             get: { activeSheet },
             set: { next in
                 guard next == nil else { return }
-                clearSheet(ui.lastPresentedSheetKind ?? activeSheet?.kind)
+                clearSheet(ui.lastPresentedSheet ?? activeSheet)
             })
     }
 
@@ -339,7 +297,6 @@ private struct ConsoleSheetHost: View {
                     ui: ui,
                     currentTab: { actions.currentTab() },
                     shownListTab: shownListTab,
-                    onSelectTab: { actions.onSelectTab($0) },
                     onSelectAgent: { actions.onSelectAgent($0) },
                     onOpenStartedAgent: { actions.onOpenStartedAgent($0) },
                     onOpenStartedTerminal: { actions.onOpenStartedTerminal($0) },
@@ -354,8 +311,8 @@ private struct ConsoleSheetHost: View {
             }
     }
 
-    private func clearSheet(_ kind: ConsoleActiveSheet.Kind?) {
-        switch kind {
+    private func clearSheet(_ sheet: ConsoleActiveSheet?) {
+        switch sheet {
         case .titleRename: ui.titleRename = nil
         case .tabRename: ui.tabRename = nil
         case .movePane: ui.movePaneRequest = nil
@@ -374,8 +331,8 @@ private struct ConsoleSheetHost: View {
     }
 
     private func handleDismiss() {
-        let dismissed = ui.lastPresentedSheetKind
-        ui.lastPresentedSheetKind = nil
+        let dismissed = ui.lastPresentedSheet
+        ui.lastPresentedSheet = nil
         switch dismissed {
         case .newTerminal:
             ui.gitHubTerminalHostID = nil
@@ -411,7 +368,6 @@ private struct ConsoleSheetDestinationView: View {
     let ui: ConsoleViewState
     let currentTab: () -> ConsoleTab
     let shownListTab: ConsoleTab
-    let onSelectTab: (ConsoleTab) -> Void
     let onSelectAgent: (ConsoleAgent.ID) -> Void
     let onOpenStartedAgent: (ConsoleAgent.ID) -> Void
     let onOpenStartedTerminal: (ConsoleTerminal) -> Void
@@ -433,7 +389,7 @@ private struct ConsoleSheetDestinationView: View {
     var body: some View {
         content
             .onAppear {
-                ui.lastPresentedSheetKind = sheet.kind
+                ui.lastPresentedSheet = sheet
             }
     }
 
@@ -565,8 +521,6 @@ private struct ConsoleSheetDestinationView: View {
                 ConsoleHostsTabView(
                     deps: deps,
                     ui: ui,
-                    settingsUnderHosts: false,
-                    selectTab: onSelectTab,
                     onOpenUsage: onOpenUsage,
                     onOpenHostFromSettings: onOpenHostFromSettings,
                     onReconnectHost: onReconnectHost,
@@ -972,20 +926,8 @@ extension ConsoleViewState {
 }
 
 extension ConsoleView {
-    var isConsoleSheetUp: Bool { ui.isConsoleSheetUp }
-
-    var sheetPresentation: ConsoleSheetPresentation {
-        ConsoleSheetPresentation(horizontalSizeClass: horizontalSizeClass)
-    }
-
     func connectionDetail(for id: Host.ID) -> HostConnectionDetailPresentation? {
-        connectionDetail(for: ConsoleConnectionDetailRequest(id: id))
-    }
-
-    func connectionDetail(
-        for request: ConsoleConnectionDetailRequest
-    ) -> HostConnectionDetailPresentation? {
-        Self.connectionDetail(for: request, hosts: hosts, console: console)
+        Self.connectionDetail(for: ConsoleConnectionDetailRequest(id: id), hosts: hosts, console: console)
     }
 
     static func connectionDetail(
@@ -1117,16 +1059,6 @@ extension ConsoleView {
         }
     }
 
-    func confirmTabClose() {
-        guard let agent = pendingTabClose else { return }
-        pendingTabClose = nil
-        closeTabNow(agent)
-    }
-
-    func savedChatRemovalMessage(for agent: ConsoleAgent) -> String {
-        Self.savedChatRemovalMessage(for: agent, in: console)
-    }
-
     static func savedChatRemovalMessage(for agent: ConsoleAgent, in console: ConsoleStore) -> String {
         SavedChatRemovalCopy.message(
             naming: AgentCardPresentation(
@@ -1146,10 +1078,6 @@ extension ConsoleView {
     static func closeScope(for agent: ConsoleAgent, in console: ConsoleStore) -> TerminalCloseScope {
         if console.closesWorkspaceWithTab(of: agent) { return .workspace }
         return console.closesTab(of: agent) ? .tab : .pane
-    }
-
-    func tabCloseMessage(for agent: ConsoleAgent) -> String {
-        Self.tabCloseMessage(for: agent, in: console)
     }
 
     static func tabCloseMessage(for agent: ConsoleAgent, in console: ConsoleStore) -> String {

@@ -172,6 +172,11 @@ package struct GrokTranscriptLocator: Sendable {
         path.split(separator: "/", omittingEmptySubsequences: false).dropLast(2).joined(separator: "/")
     }
 
+    package static func btwHistoryPath(forTranscript path: String) -> String {
+        let directory = path.split(separator: "/", omittingEmptySubsequences: false).dropLast().joined(separator: "/")
+        return RemoteFilePath.join(directory, "btw_history.jsonl")
+    }
+
     // MARK: Helpers
 
     private enum Look {
@@ -245,9 +250,8 @@ package struct GrokTranscriptLocator: Sendable {
         }
     }
 
-    package init(files: ChatHostFiles, groupBudget: Int = 200) {
+    package init(files: ChatHostFiles) {
         self.files = files
-        self.groupBudget = groupBudget
     }
 }
 

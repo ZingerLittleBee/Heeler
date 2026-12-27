@@ -22,9 +22,15 @@ struct AgentChatSurfacePresentationModelTests {
         #expect(model.isPresentingModal(certRenewalPendingManualPaste: false))
         model.isShowingBackgroundWork = false
 
-        model.isShowingSwarm = true
+        model.openPanel = .swarm
+        model.isSwarmFullScreen = true
+        #expect(!model.isPresentingModal(certRenewalPendingManualPaste: false))
+
+        model.openPanel = .sideChat
+        #expect(!model.isPresentingModal(certRenewalPendingManualPaste: false))
+        model.isSideChatFullScreen = true
         #expect(model.isPresentingModal(certRenewalPendingManualPaste: false))
-        model.isShowingSwarm = false
+        model.openPanel = nil
 
         model.isShowingSteps = true
         #expect(model.isPresentingModal(certRenewalPendingManualPaste: false))
@@ -96,7 +102,7 @@ struct AgentChatSurfacePresentationModelTests {
             )
         }
 
-        while model.switchQuestion == nil {
+        while model.switchQuestion == nil, !Task.isCancelled {
             await Task.yield()
         }
         #expect(model.isPresentingModal(certRenewalPendingManualPaste: false))
@@ -246,7 +252,7 @@ struct AgentChatSurfacePresentationModelTests {
                 pollInterval: .milliseconds(10)
             )
         }
-        while model.switchQuestion == nil {
+        while model.switchQuestion == nil, !Task.isCancelled {
             await Task.yield()
         }
 
@@ -264,21 +270,6 @@ struct AgentChatSurfacePresentationModelTests {
         #expect(model.switchQuestion == nil)
         #expect(model.checkAgain == nil)
         #expect(!model.hasActiveStageExit)
-    }
-
-    @Test func aRefusedSideQuestionKeepsItsNoticeUntilTheDraftIsEdited() {
-        let model = AgentChatSurfacePresentationModel()
-        model.sideChatDraft = "typed meanwhile"
-
-        model.restoreSideQuestion("Why?", notice: "The Agent is busy.")
-
-        #expect(model.sideChatDraft == "Why?\ntyped meanwhile")
-        #expect(model.sideChatNotice == "The Agent is busy.")
-
-        model.editSideChatDraft("Why now?")
-
-        #expect(model.sideChatDraft == "Why now?")
-        #expect(model.sideChatNotice == nil)
     }
 
     @Test func switchQuestionParsesScreenDialogAndRejectsUnrelatedScreens() throws {

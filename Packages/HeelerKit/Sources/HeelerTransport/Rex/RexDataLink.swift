@@ -121,12 +121,6 @@ package struct RexDataRoute: Sendable {
         self.control = control
         self.openChannel = openChannel
     }
-
-    /// The transport's current control link, and channels under its attach slots.
-    package init(transport: any RexTransport) {
-        control = { await transport.control }
-        openChannel = { try await transport.openDataChannel() }
-    }
 }
 
 /// One connection of a Rex terminal's data stream (ADR 0051): a WebSocket
@@ -186,10 +180,6 @@ package actor RexDataLink {
 
     /// Marks the stream's own control sequences. The same after a resume.
     package nonisolated let nonce: UInt64
-    /// How long a dropped stream waits on the server for a resume.
-    package nonisolated let retention: Duration
-    /// This connection continues a stream an earlier one opened.
-    package nonisolated let resumed: Bool
 
     private let webSocket: WebSocketLink
     private let token: RexDataResumeToken
@@ -203,15 +193,13 @@ package actor RexDataLink {
     private var resumeSpent = false
 
     private init(
-        webSocket: WebSocketLink, welcome: RexDataWelcome, receivedByteCount: UInt64, resumed: Bool,
+        webSocket: WebSocketLink, welcome: RexDataWelcome, receivedByteCount: UInt64,
         options: Options, sleep: @escaping Sleep
     ) {
         self.webSocket = webSocket
         nonce = welcome.nonce
-        retention = welcome.retention
         token = welcome.resumeToken
         self.receivedByteCount = receivedByteCount
-        self.resumed = resumed
         self.options = options
         self.sleep = sleep
     }
@@ -283,7 +271,7 @@ package actor RexDataLink {
                     let welcome = try await exchange(
                         RexDataHandshake.hello(ticket), on: webSocket, options: options, sleep: sleep)
                     return RexDataLink(
-                        webSocket: webSocket, welcome: welcome, receivedByteCount: 0, resumed: false,
+                        webSocket: webSocket, welcome: welcome, receivedByteCount: 0,
                         options: options, sleep: sleep)
                 } catch RexDataLinkError.ended(.linkLost) {
                     liveSocket = try await upgrade(try await route.openChannel(), options: options, sleep: sleep)
@@ -294,7 +282,7 @@ package actor RexDataLink {
             let welcome = try await exchange(
                 RexDataHandshake.hello(ticket), on: liveSocket, options: options, sleep: sleep)
             return RexDataLink(
-                webSocket: liveSocket, welcome: welcome, receivedByteCount: 0, resumed: false, options: options,
+                webSocket: liveSocket, welcome: welcome, receivedByteCount: 0, options: options,
                 sleep: sleep)
         }
         let channel = try await route.openChannel()
@@ -336,7 +324,7 @@ package actor RexDataLink {
             let welcome = try await exchange(
                 RexDataHandshake.hello(ticket), on: webSocket, options: options, sleep: sleep)
             return RexDataLink(
-                webSocket: webSocket, welcome: welcome, receivedByteCount: 0, resumed: false, options: options,
+                webSocket: webSocket, welcome: welcome, receivedByteCount: 0, options: options,
                 sleep: sleep)
         }
         let ticket: RexDataTicket
@@ -355,7 +343,7 @@ package actor RexDataLink {
         }
         let welcome = try await exchange(RexDataHandshake.hello(ticket), on: webSocket, options: options, sleep: sleep)
         return RexDataLink(
-            webSocket: webSocket, welcome: welcome, receivedByteCount: 0, resumed: false, options: options,
+            webSocket: webSocket, welcome: welcome, receivedByteCount: 0, options: options,
             sleep: sleep)
     }
 
@@ -537,7 +525,7 @@ package actor RexDataLink {
             throw RexDataLinkError.resumedAnotherStream
         }
         return RexDataLink(
-            webSocket: webSocket, welcome: welcome, receivedByteCount: receivedByteCount, resumed: true,
+            webSocket: webSocket, welcome: welcome, receivedByteCount: receivedByteCount,
             options: options, sleep: sleep)
     }
 

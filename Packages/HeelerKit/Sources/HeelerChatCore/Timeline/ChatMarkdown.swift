@@ -144,6 +144,11 @@ package struct ChatMarkdownBlock: Sendable, Equatable {
         self.blankLineBefore = blankLineBefore
     }
 
+    package var codeSource: String? {
+        guard case .code = kind else { return nil }
+        return text
+    }
+
     package static func == (lhs: ChatMarkdownBlock, rhs: ChatMarkdownBlock) -> Bool {
         lhs.table == rhs.table
             && lhs.kind == rhs.kind
@@ -249,16 +254,6 @@ package enum ChatBareLink {
         package let link: String
         package let url: URL
         package let rest: String
-
-        package init(
-            link: String,
-            url: URL,
-            rest: String
-        ) {
-            self.link = link
-            self.url = url
-            self.rest = rest
-        }
     }
 
     package static func split(_ text: String, linkingTo url: URL) -> Split? {

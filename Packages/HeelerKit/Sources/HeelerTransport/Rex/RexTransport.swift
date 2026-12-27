@@ -95,11 +95,6 @@ extension RexTransport {
     package func abandon() async {
         await close()
     }
-
-    /// Replaces the control link, resuming its client.
-    package func reconnectControl() async throws -> RexControlLink {
-        try await reconnectControl(resuming: true)
-    }
 }
 
 package struct RexHostHelperConnection: HostHelperConnection {
@@ -109,16 +104,6 @@ package struct RexHostHelperConnection: HostHelperConnection {
 
     package func close() async throws {
         await transport.close()
-    }
-
-    package init(
-        transport: any RexTransport,
-        hostServices: any HostServices,
-        hostHelperHost: any HostHelperHost
-    ) {
-        self.transport = transport
-        self.hostServices = hostServices
-        self.hostHelperHost = hostHelperHost
     }
 }
 
@@ -148,6 +133,7 @@ package protocol RexHostReads: HostFileHeadAndTailReading, OpenCodeReading, Droi
     func readProcesses(_ request: HostProcessReader.Request) async throws -> [String: HostProcessReader.Facts]
     func scanConversations(_ request: HostConversationScan.Request) async throws -> HostConversationScan.Listing
     func skimTranscript(_ request: HostTranscriptSkim.Request) async throws -> HostTranscriptSkim.Page
+    func scanSwarm(_ request: HostSwarmScan.Request) async throws -> HostSwarmScan.Page
 }
 
 extension RexHostReads {
@@ -156,6 +142,10 @@ extension RexHostReads {
     }
 
     package func skimTranscript(_ request: HostTranscriptSkim.Request) async throws -> HostTranscriptSkim.Page {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+    }
+
+    package func scanSwarm(_ request: HostSwarmScan.Request) async throws -> HostSwarmScan.Page {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
     }
 }
@@ -595,6 +585,10 @@ private struct RexReadsOnly: RexHostReads {
 
     package func skimTranscript(_ request: HostTranscriptSkim.Request) async throws -> HostTranscriptSkim.Page {
         try await connection.skimTranscript(request)
+    }
+
+    package func scanSwarm(_ request: HostSwarmScan.Request) async throws -> HostSwarmScan.Page {
+        try await connection.scanSwarm(request)
     }
 }
 

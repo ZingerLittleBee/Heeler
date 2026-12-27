@@ -14,15 +14,19 @@ struct ChatImageThumbnail: View {
     private static let cornerRadius: CGFloat = 8
 
     let path: String
+    var caption: String?
     let thumbnails: ChatImageThumbnails?
+    var height: CGFloat = Self.height
+    var maximumWidth: CGFloat = Self.maximumWidth
+    var fillsWidth = true
     /// Opens the sheet, with the picture shown so far.
     let open: (UIImage?) -> Void
 
     var body: some View {
         content
-            .frame(maxWidth: Self.maximumWidth, alignment: .leading)
-            .frame(height: Self.height, alignment: .topLeading)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: maximumWidth, alignment: .leading)
+            .frame(width: fillsWidth ? nil : pictureWidth, height: height, alignment: .topLeading)
+            .frame(maxWidth: fillsWidth ? .infinity : nil, alignment: .leading)
             .onAppear { thumbnails?.appear(path) }
             .onDisappear { thumbnails?.disappear(path) }
             .onChange(of: path) { old, new in
@@ -31,8 +35,15 @@ struct ChatImageThumbnail: View {
             }
     }
 
+    private var pictureWidth: CGFloat {
+        guard let size = thumbnails?.pictureSize(of: path), size.height > 0 else {
+            return min(Self.placeholderWidth, maximumWidth)
+        }
+        return min(height * size.width / size.height, maximumWidth)
+    }
+
     private var name: String {
-        RemoteHostPath.lastComponent(of: path)
+        caption ?? RemoteHostPath.lastComponent(of: path)
     }
 
     @ViewBuilder
@@ -104,7 +115,7 @@ struct ChatImageThumbnail: View {
     private func placeholder(@ViewBuilder _ content: () -> some View) -> some View {
         RoundedRectangle(cornerRadius: Self.cornerRadius)
             .fill(Color(uiColor: .tertiarySystemFill))
-            .frame(maxWidth: Self.placeholderWidth, maxHeight: .infinity)
+            .frame(maxWidth: fillsWidth ? Self.placeholderWidth : .infinity, maxHeight: .infinity)
             .overlay {
                 content()
                     .padding(12)

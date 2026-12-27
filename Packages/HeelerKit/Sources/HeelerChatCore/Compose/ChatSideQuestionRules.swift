@@ -4,11 +4,19 @@ import HeelerCore
 package enum ChatSideQuestionRules {
     package static let command = "/btw"
     package static let recordedQuestionCap = 4000
+    package static let genericFailure = String(localized: "The side question failed.")
 
     package static func supports(_ program: ChatProgram) -> Bool {
         switch program {
-        case .agy: true
-        case .grok, .claude, .codex, .pi, .omp, .opencode, .droid, .devin, .amp: false
+        case .agy, .grok, .omp: true
+        case .claude, .codex, .pi, .opencode, .droid, .devin, .amp: false
+        }
+    }
+
+    package static func dismissesFinishedOverlay(_ program: ChatProgram) -> Bool {
+        switch program {
+        case .omp: true
+        case .agy, .grok, .claude, .codex, .pi, .opencode, .droid, .devin, .amp: false
         }
     }
 
@@ -54,15 +62,37 @@ package enum ChatSideQuestionRules {
         if shownText.hasSuffix("…") {
             return askedText.hasPrefix(String(shownText.dropLast()))
         }
+        if shownText.hasSuffix("...") {
+            return askedText.hasPrefix(String(shownText.dropLast(3)))
+        }
         return shownText == askedText || askedText.hasPrefix(shownText)
     }
 
-    package static func typedRefusal(_ trimmed: String, program: ChatProgram) -> ComposerRefusal? {
+    package enum Availability: Equatable, Sendable {
+        case available
+        case awaitingFirstMessage
+        case unavailable
+    }
+
+    package static func typedRefusal(
+        _ trimmed: String,
+        program: ChatProgram,
+        availability: Availability = .available
+    ) -> ComposerRefusal? {
         guard hasCommand(program) else { return nil }
         let name = trimmed.dropFirst().prefix { !$0.isWhitespace }
         guard trimmed.hasPrefix("/"), name.lowercased() == "btw" else { return nil }
         if supports(program) {
-            return .invalidText(String(localized: "Ask this in Side Chat instead."))
+            switch availability {
+            case .available:
+                return .invalidText(String(localized: "Ask this in Side Chat instead."))
+            case .awaitingFirstMessage:
+                return .invalidText(
+                    String(localized: "Side Chat opens after the first message. Send one first, or ask in the terminal.")
+                )
+            case .unavailable:
+                return .invalidText(String(localized: "Side Chat isn't available right now. Ask in the terminal."))
+            }
         }
         return .invalidText(String(localized: "Chat can't follow \(program.chatName) side questions yet. Ask in the terminal."))
     }

@@ -115,11 +115,6 @@ package enum AgentLayoutTokensEditing {
         row(rowIndex, in: rows(.leading, of: layout)) + row(rowIndex, in: rows(.trailing, of: layout))
     }
 
-    /// True for every Console row slot, whether or not `rows` reaches it.
-    package static func isValidRow(_ rowIndex: Int, in rows: [AgentRow]) -> Bool {
-        AgentRowSlot.forRow(rowIndex) != nil
-    }
-
     /// The slot's fields; empty when the layout has no row there yet.
     package static func row(_ rowIndex: Int, in rows: [AgentRow]) -> AgentRow {
         rows.indices.contains(rowIndex) ? rows[rowIndex] : []
@@ -263,8 +258,8 @@ package enum AgentLayoutTokensEditing {
         return token
     }
 
-    package static func canAddField(to row: AgentRow, rows: [AgentRow], rowIndex: Int) -> Bool {
-        isValidRow(rowIndex, in: rows) && row.count < AgentRowLayout.maximumTokensPerRow
+    package static func canAddField(to row: AgentRow, rowIndex: Int) -> Bool {
+        AgentRowSlot.forRow(rowIndex) != nil && row.count < AgentRowLayout.maximumTokensPerRow
     }
 
     /// `nil` when `rowIndex` is outside the Console's row slots. A slot past
@@ -272,7 +267,7 @@ package enum AgentLayoutTokensEditing {
     package static func replacingRow(
         in rows: [AgentRow], at rowIndex: Int, change: (inout AgentRow) -> Void
     ) -> [AgentRow]? {
-        guard isValidRow(rowIndex, in: rows) else { return nil }
+        guard AgentRowSlot.forRow(rowIndex) != nil else { return nil }
         var row = self.row(rowIndex, in: rows)
         change(&row)
         var next = rows

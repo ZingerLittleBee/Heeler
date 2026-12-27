@@ -166,19 +166,8 @@ package struct ChatSendProfile: Sendable {
     /// The program's own refusal of the draft without its invisible
     /// characters (`clean`) and of that text trimmed, checked after the
     /// shared rules and the exit words.
-    package var refusal: @Sendable (_ clean: String, _ trimmed: String) -> ComposerRefusal?
-    /// How the input box takes each menu command.
-    package var submission: @Sendable (ChatCommand) -> ChatCommandSubmission
-
-    package init(
-        exitWords: Set<String>,
-        refusal: @escaping @Sendable (_ clean: String, _ trimmed: String) -> ComposerRefusal? = { _, _ in nil },
-        submission: @escaping @Sendable (ChatCommand) -> ChatCommandSubmission = { _ in .trailingSpace }
-    ) {
-        self.exitWords = exitWords
-        self.refusal = refusal
-        self.submission = submission
-    }
+    package var refusal: @Sendable (_ clean: String, _ trimmed: String) -> ComposerRefusal? = { _, _ in nil }
+    package var submission: @Sendable (ChatCommand) -> ChatCommandSubmission = { _ in .trailingSpace }
 
     package static func standard(for program: ChatProgram) -> ChatSendProfile {
         switch program {
@@ -203,12 +192,9 @@ package struct ChatSendProfile: Sendable {
                         return .commandUnavailable(
                             String(localized: "Describe what the swarm should work on after /swarm."))
                     }
-                    if lower == "/swarm board" || lower.hasPrefix("/swarm board ") {
+                    if ChatSendRules.opensSwarmBoard(trimmed) {
                         return .commandUnavailable(
-                            String(
-                                localized:
-                                    "Open the Swarm bar above the input box to view the board in Chat, or use the terminal for /swarm board."
-                            ))
+                            String(localized: "This conversation has no swarm yet. Describe a task after /swarm to start one."))
                     }
                     return nil
                 })
@@ -265,19 +251,39 @@ package struct ChatSendRules: Sendable {
     package let program: ChatProgram
     package let commands: [ChatCommand]
     package let profile: ChatSendProfile
+    package let sideChatAvailability: ChatSideQuestionRules.Availability
 
     /// Oh My Pi offers a paste of this many lines as an attachment menu,
     /// whose Enter picks an entry instead of submitting.
     fileprivate static let ompLargePasteLines = 100
 
-    package init(program: ChatProgram, commands: [ChatCommand]) {
-        self.init(program: program, commands: commands, profile: .standard(for: program))
+    package init(
+        program: ChatProgram,
+        commands: [ChatCommand],
+        sideChatAvailability: ChatSideQuestionRules.Availability = .available
+    ) {
+        self.init(
+            program: program,
+            commands: commands,
+            profile: .standard(for: program),
+            sideChatAvailability: sideChatAvailability)
     }
 
-    package init(program: ChatProgram, commands: [ChatCommand], profile: ChatSendProfile) {
+    package init(
+        program: ChatProgram,
+        commands: [ChatCommand],
+        profile: ChatSendProfile,
+        sideChatAvailability: ChatSideQuestionRules.Availability = .available
+    ) {
         self.program = program
         self.commands = commands
         self.profile = profile
+        self.sideChatAvailability = sideChatAvailability
+    }
+
+    package static func opensSwarmBoard(_ draft: String) -> Bool {
+        let words = removingInvisibles(draft).lowercased().split(whereSeparator: \.isWhitespace)
+        return words.count >= 2 && words[0] == "/swarm" && words[1] == "board"
     }
 
     package enum Reading: Equatable {
@@ -331,7 +337,11 @@ package struct ChatSendRules: Sendable {
             return .refused(
                 .unsafeText(String(localized: "Sending this would exit \(program.chatName). Open the terminal to exit.")))
         }
-        if let refusal = ChatSideQuestionRules.typedRefusal(trimmed, program: program) { return .refused(refusal) }
+        if let refusal = ChatSideQuestionRules.typedRefusal(
+            trimmed, program: program, availability: sideChatAvailability
+        ) {
+            return .refused(refusal)
+        }
         if let refusal = profile.refusal(clean, trimmed) { return .refused(refusal) }
         guard trimmed.hasPrefix("/") else { return .text }
         let afterSlash = trimmed.dropFirst()

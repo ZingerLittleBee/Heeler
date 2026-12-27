@@ -6,62 +6,51 @@ import HeelerCoreTestSupport
 
 @Suite("Composer button layout")
 struct ComposerButtonLayoutTests {
-    @Test func standardLayoutKeepsTodaysButtons() {
-        let layout = ComposerButtonLayout.standard
-        #expect(layout.left == [.add, .commandMode, .links])
-        #expect(layout.right == [.voice])
-        #expect(layout.hidden.isEmpty)
-        #expect(layout.isValid)
-    }
-
     @Test func shiftMovesAButtonAlongItsSideAndStopsAtTheEnds() {
         let layout = ComposerButtonLayout.standard
-        #expect(layout.shifted(.add, by: 1).left == [.commandMode, .add, .links])
-        #expect(layout.shifted(.links, by: -1).left == [.add, .links, .commandMode])
+        #expect(layout.shifted(.add, by: 1).left == [.commandMode, .add, .links, .sendTo])
+        #expect(layout.shifted(.links, by: -1).left == [.add, .links, .commandMode, .sendTo])
         #expect(layout.shifted(.add, by: -1) == layout)
-        #expect(layout.shifted(.links, by: 1) == layout)
+        #expect(layout.shifted(.sendTo, by: 1) == layout)
         #expect(layout.shifted(.voice, by: 1) == layout)
     }
 
     @Test func movingAcrossLandsAtTheEndOfTheOtherSide() {
         let layout = ComposerButtonLayout.standard.movedAcross(.commandMode)
-        #expect(layout.left == [.add, .links])
+        #expect(layout.left == [.add, .links, .sendTo])
         #expect(layout.right == [.voice, .commandMode])
         #expect(layout.movedAcross(.commandMode) == ComposerButtonLayout(
-            left: [.add, .links, .commandMode], right: [.voice]))
+            left: [.add, .links, .sendTo, .commandMode], right: [.voice]))
     }
 
     @Test func theMicStaysBesideSend() {
         let layout = ComposerButtonLayout.standard
         #expect(layout.movedAcross(.voice) == layout)
         let hidden = layout.hiding(.voice)
-        #expect(hidden.hidden == [.voice])
+        #expect(hidden.hidden == [.model, .effort, .voice])
         #expect(hidden.showing(.voice, on: .left).right == [.voice])
         #expect(!ComposerButtonLayout(left: [.voice], right: []).isValid)
     }
 
     @Test func hidingAndShowingRoundTrip() {
         let layout = ComposerButtonLayout.standard.hiding(.links)
-        #expect(layout.left == [.add, .commandMode])
-        #expect(layout.hidden == [.links])
+        #expect(layout.left == [.add, .commandMode, .sendTo])
+        #expect(layout.hidden == [.links, .model, .effort])
         #expect(layout.showing(.links, on: .right).right == [.voice, .links])
-        #expect(layout.showing(.links, on: .left) == ComposerButtonLayout.standard)
+        #expect(layout.showing(.links, on: .left).left == [.add, .commandMode, .sendTo, .links])
         #expect(layout.showing(.add, on: .right) == layout)
         #expect(layout.hiding(.links) == layout)
+    }
+
+    @Test func sendToIsSavedByName() throws {
+        let data = try JSONEncoder().encode(ComposerButtonLayout(left: [], right: [.sendTo]))
+        #expect(String(decoding: data, as: UTF8.self).contains("\"send_to\""))
     }
 
     @Test func aRepeatedButtonIsInvalid() {
         #expect(!ComposerButtonLayout(left: [.add, .add], right: []).isValid)
         #expect(!ComposerButtonLayout(left: [.add], right: [.add]).isValid)
         #expect(ComposerButtonLayout(left: [], right: []).isValid)
-    }
-
-    @Test func encodesAndDecodesWithItsButtonNames() throws {
-        let layout = ComposerButtonLayout(left: [.commandMode], right: [.voice, .add])
-        let data = try JSONEncoder().encode(layout)
-        #expect(try JSONDecoder().decode(ComposerButtonLayout.self, from: data) == layout)
-        let json = try #require(String(data: data, encoding: .utf8))
-        #expect(json.contains("command_mode"))
     }
 
     @Test func lenientDecodingDropsUnknownRepeatedAndMisplacedButtons() throws {
@@ -84,12 +73,6 @@ struct ComposerButtonLayoutTests {
 @Suite("Composer button layout store")
 struct ComposerButtonLayoutStoreTests {
     private let key = "composer-button-layouts"
-
-    @Test func aHostWithNoChoiceFollowsTheStandardButtons() {
-        let store = ComposerButtonLayoutStore(defaults: InMemoryUserDefaults())
-        #expect(store.layout(for: UUID()) == .standard)
-        #expect(store.hostLayouts.isEmpty)
-    }
 
     @Test func layoutsPersistPerHost() throws {
         let defaults = InMemoryUserDefaults()

@@ -257,7 +257,7 @@ package extension InputBoxState {
             case .droid, .devin:
                 String(localized: "The Agent's input box already has text. Send or clear it in the terminal first. Sending anyway adds your message to it.")
             case .claude:
-                String(localized: "The Agent's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first. Sending anyway adds your message to it.")
+                String(localized: "The Agent's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first. Sending anyway sends that text and your message together, as one message.")
             case .codex:
                 String(localized: "The Agent's input box already has text, such as a draft or a message Stop returned. Send or clear it in the terminal first. Sending anyway adds your message to it.")
             case .pi, .omp:
@@ -283,10 +283,8 @@ package extension InputBoxState {
             } else {
                 String(localized: "The Agent is showing a dialog. Answer it in the terminal first. Sending anyway presses Enter in the dialog.")
             }
-        case .noComposer(let reason):
+        case .noComposer(let reason), .unknown(let reason):
             reason
-        case .unknown(let reason):
-            reason.isEmpty ? String(localized: "Heeler can't find the Agent's input box on screen.") : reason
         }
     }
 }

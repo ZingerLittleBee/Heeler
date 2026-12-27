@@ -31,10 +31,6 @@ package protocol HeelerSSHAttachChannel: Sendable {
     func close(timeout: Duration) async throws
 }
 
-extension HeelerSSHAttachChannel {
-    package func close(timeout: Duration) async throws {}
-}
-
 extension SSHPTYChannel: HeelerSSHAttachChannel {}
 
 package protocol HeelerSSHAPIChannel: Sendable {
@@ -86,20 +82,6 @@ package struct HeelerSSHNotificationFileStateForTesting: Sendable, Equatable {
     package let ordinarySessionCount: Int
     package let connectionChannelCount: Int
     package let writeIsDelayed: Bool
-
-    package init(
-        activeClientCount: Int,
-        temporaryPaths: [String],
-        ordinarySessionCount: Int,
-        connectionChannelCount: Int,
-        writeIsDelayed: Bool
-    ) {
-        self.activeClientCount = activeClientCount
-        self.temporaryPaths = temporaryPaths
-        self.ordinarySessionCount = ordinarySessionCount
-        self.connectionChannelCount = connectionChannelCount
-        self.writeIsDelayed = writeIsDelayed
-    }
 }
 
 /// Internal staging milestones for deterministic test barriers. Not user-visible
@@ -317,7 +299,6 @@ package final class HeelerSSHAttachOutputGate: Sendable {
                         let bytes: Data
                         if state.bufferedIndex < state.buffered.count, first.count < Self.coalesceByteCap {
                             var combined = Data()
-                            let remaining = state.buffered.count - state.bufferedIndex
                             var planned = first.count
                             var endIndex = state.bufferedIndex
                             while endIndex < state.buffered.count,
@@ -335,7 +316,6 @@ package final class HeelerSSHAttachOutputGate: Sendable {
                                     state.bufferedBytes -= chunk.count
                                 }
                                 state.bufferedIndex = endIndex
-                                _ = remaining
                                 bytes = combined
                             } else {
                                 bytes = first
@@ -396,8 +376,6 @@ package final class HeelerSSHAttachOutputGate: Sendable {
     package init() {}
 }
 
-/// Raw script output owned by the app transport layer. GitProbe interprets
-/// framing and command statuses; a nonzero channel status is still a result.
 /// The libssh2-backed app Transport. Unix API traffic uses direct-streamlocal
 /// and terminals use PTY exec. Native Windows uses official API and terminal
 /// controller exec streams with a shared session-channel budget (ADR 0018).
@@ -418,14 +396,6 @@ package actor HeelerSSHTransport: Transport {
     /// protocol 20.
     package static let generatedProtocolVersion = 22
     package static let maximumResponseBytes = 1_048_576
-    /// Paths and shell syntax belong on stdin, never in the login shell's
-    /// command line. In particular, do not prepend an environment assignment.
-    package static let gitScriptCommand = GitProbe.shellInvocation
-    package static let maxConcurrentForwardingChannels =
-        SSHChannelAdmission.Limits.production.ordinaryForwarding
-    package static let maxConcurrentExecChannels =
-        SSHChannelAdmission.Limits.production.ordinarySession
-    package static let maxConnectionChannels = SSHChannelAdmission.Limits.production.connection
 
     private let connection: SSHConnection
     package nonisolated let routeID: UUID?
@@ -539,20 +509,196 @@ package actor HeelerSSHTransport: Transport {
     /// How long a race gives the direct routes before it also starts the
     /// routes through an Overlay Network or a Jump Host (ADR 0022).
     package static let routeRaceStagger: Duration = .milliseconds(400)
+    private static let preferredRouteDirectHeadStart: Duration = .milliseconds(80)
+    private static let sftpStreamReadChunkBytes = 2 * 1_024 * 1_024
     private static let streamReadSafetyTimeout: Duration = .seconds(120)
 
-    /// Establishes the libssh2 Transport through the same app-owned
-    /// credentials and TOFU policy as the production connection path.
-    ///
-    /// With several routes, they race only as far as a verified host key:
-    /// the first route whose Host presents the trusted key wins, the others
-    /// are cancelled, and only the winner authenticates against the Host.
-    /// A Jump Host is authenticated on its own route, since nothing past it
-    /// is reachable otherwise.
-    ///
-    /// A catalog Host with several routes races them only while no
-    /// connection to it stands: after that every dial takes the route those
-    /// connections hold (ADR 0058).
+    private final class DirectRouteHeadStartGate: Sendable {
+        private struct State {
+            var remainingDirectRoutes: Int
+            var waiter: CheckedContinuation<Void, any Error>?
+            var isOpened: Bool
+            var isCancelled = false
+        }
+
+        private let state: Mutex<State>
+
+        init(directCount: Int) {
+            self.state = Mutex(State(
+                remainingDirectRoutes: directCount,
+                waiter: nil,
+                isOpened: directCount <= 0))
+        }
+
+        func noteDirectFailure() {
+            let waiter = state.withLock { state -> CheckedContinuation<Void, any Error>? in
+                guard !state.isOpened, !state.isCancelled else { return nil }
+                state.remainingDirectRoutes -= 1
+                guard state.remainingDirectRoutes <= 0 else { return nil }
+                state.isOpened = true
+                let current = state.waiter
+                state.waiter = nil
+                return current
+            }
+            waiter?.resume()
+        }
+
+        func wait(for duration: Duration) async throws {
+            try Task.checkCancellation()
+            let timer = Task {
+                do {
+                    try await Task.sleep(for: duration)
+                } catch {
+                    return
+                }
+                self.openOnTimeout()
+            }
+            defer { timer.cancel() }
+            try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation {
+                    (continuation: CheckedContinuation<Void, any Error>) in
+                    let action = state.withLock { state -> Int in
+                        if Task.isCancelled || state.isCancelled {
+                            state.isCancelled = true
+                            return -1
+                        }
+                        if state.isOpened {
+                            return 1
+                        }
+                        state.waiter = continuation
+                        return 0
+                    }
+                    if action == 1 {
+                        continuation.resume()
+                    } else if action == -1 {
+                        continuation.resume(throwing: CancellationError())
+                    }
+                }
+            } onCancel: {
+                timer.cancel()
+                let waiter = state.withLock { state -> CheckedContinuation<Void, any Error>? in
+                    state.isCancelled = true
+                    let current = state.waiter
+                    state.waiter = nil
+                    return current
+                }
+                waiter?.resume(throwing: CancellationError())
+            }
+        }
+
+        private func openOnTimeout() {
+            let waiter = state.withLock { state -> CheckedContinuation<Void, any Error>? in
+                guard !state.isOpened, !state.isCancelled else { return nil }
+                state.isOpened = true
+                let current = state.waiter
+                state.waiter = nil
+                return current
+            }
+            waiter?.resume()
+        }
+    }
+
+    private final class LocalFileChunkReader: Sendable {
+        private struct State {
+            var handle: FileHandle?
+            var bytesRead: Int64 = 0
+        }
+
+        private let expectedByteCount: Int64
+        private let chunkSize: Int
+        private let state: Mutex<State>
+
+        init(url: URL, expectedByteCount: Int64, chunkSize: Int) throws {
+            let handle: FileHandle
+            do {
+                handle = try FileHandle(forReadingFrom: url)
+            } catch {
+                throw AttachmentStagingError.localReadFailed
+            }
+            let size: UInt64
+            do {
+                size = try handle.seekToEnd()
+                try handle.seek(toFileOffset: 0)
+            } catch {
+                try? handle.close()
+                throw AttachmentStagingError.localReadFailed
+            }
+            guard Int64(size) == expectedByteCount else {
+                try? handle.close()
+                throw AttachmentStagingError.byteCountMismatch
+            }
+            self.expectedByteCount = expectedByteCount
+            self.chunkSize = chunkSize
+            self.state = Mutex(State(handle: handle))
+        }
+
+        func close() {
+            state.withLock { state in
+                if let handle = state.handle {
+                    state.handle = nil
+                    try? handle.close()
+                }
+            }
+        }
+
+        deinit {
+            close()
+        }
+
+        func readNextChunk() throws -> Data? {
+            try Task.checkCancellation()
+            let chunk = try state.withLock { state -> Data? in
+                guard let handle = state.handle else {
+                    throw AttachmentStagingError.transferFailed
+                }
+                let remaining = expectedByteCount - state.bytesRead
+                if remaining <= 0 {
+                    let extra: Data?
+                    do {
+                        extra = try handle.read(upToCount: 1)
+                    } catch {
+                        throw AttachmentStagingError.transferFailed
+                    }
+                    if let extra, !extra.isEmpty {
+                        throw AttachmentStagingError.byteCountMismatch
+                    }
+                    return nil
+                }
+                let requested = min(chunkSize, Int(min(remaining, Int64(Int.max))))
+                let data: Data?
+                do {
+                    data = try handle.read(upToCount: requested)
+                } catch {
+                    throw AttachmentStagingError.transferFailed
+                }
+                guard let data, !data.isEmpty else {
+                    throw AttachmentStagingError.byteCountMismatch
+                }
+                state.bytesRead += Int64(data.count)
+                return data
+            }
+            try Task.checkCancellation()
+            return chunk
+        }
+    }
+
+    private nonisolated static func runOffActorCancellable<T: Sendable>(
+        _ operation: @escaping @Sendable () throws -> T
+    ) async throws -> T {
+        try Task.checkCancellation()
+        let task = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            let value = try operation()
+            try Task.checkCancellation()
+            return value
+        }
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
     package static func connect(settings: SSHTransportSettings) async throws -> HeelerSSHTransport {
         guard let lease = settings.routeLease, settings.routes.count > 1 else {
             return try await dial(settings, following: nil, preferredRoute: nil).connection
@@ -561,7 +707,11 @@ package actor HeelerSSHTransport: Transport {
         return try await lease.leases.connect(
             to: lease.host,
             dial: { leased in
-                try await dial(settings, following: leased, preferredRoute: preferredRoute, routeLease: lease)
+                try await dial(
+                    settings,
+                    following: leased,
+                    preferredRoute: preferredRoute,
+                    routeLease: lease)
             },
             isAlive: { await $0.isConnected },
             close: { try? await $0.close() })
@@ -596,7 +746,9 @@ package actor HeelerSSHTransport: Transport {
             index = leased
         } else {
             let won = try await race(
-                settings: settings, preferredRoute: preferredRoute, gate: gate)
+                settings: settings,
+                preferredRoute: preferredRoute,
+                gate: gate)
             connection = won.connection
             index = won.index
             if let routeLease {
@@ -688,21 +840,44 @@ package actor HeelerSSHTransport: Transport {
         return route
     }
 
-    /// The winning route's index in `settings.routes` and its connection.
     private static func race(
-        settings: SSHTransportSettings, preferredRoute: Int?, gate: HostKeyVerificationGate
+        settings: SSHTransportSettings,
+        preferredRoute: Int?,
+        gate: HostKeyVerificationGate
     ) async throws -> (index: Int, connection: SSHConnection) {
         let routes = settings.routes
-        let hasDirectRoute = routes.contains(where: \.isDirect)
+        let directCount = routes.reduce(0) { $0 + ($1.isDirect ? 1 : 0) }
+        let hasDirectRoute = directCount > 0
+        let validPreferredRoute: Int? = if let preferredRoute, routes.indices.contains(preferredRoute) {
+            preferredRoute
+        } else {
+            nil
+        }
+        let preferredNeedsHeadStart =
+            hasDirectRoute
+            && validPreferredRoute.map { !routes[$0].isDirect } == true
+        let headStartGate = preferredNeedsHeadStart
+            ? DirectRouteHeadStartGate(directCount: directCount)
+            : nil
         do {
             let won = try await RouteRace.first(
                 count: routes.count,
                 isDeferred: { index in
-                    hasDirectRoute && !routes[index].isDirect && index != preferredRoute
+                    hasDirectRoute && !routes[index].isDirect && index != validPreferredRoute
                 },
                 stagger: routeRaceStagger,
                 attempt: { index in
-                    try await reach(routes[index], settings: settings, gate: gate)
+                    if preferredNeedsHeadStart, index == validPreferredRoute, let headStartGate {
+                        try await headStartGate.wait(for: preferredRouteDirectHeadStart)
+                    }
+                    do {
+                        return try await reach(routes[index], settings: settings, gate: gate)
+                    } catch {
+                        if let headStartGate, routes[index].isDirect {
+                            headStartGate.noteDirectFailure()
+                        }
+                        throw error
+                    }
                 },
                 discard: { connection in
                     try? await connection.close(timeout: .seconds(2))
@@ -1264,10 +1439,32 @@ package actor HeelerSSHTransport: Transport {
         return AgyModelCatalog.parse(result.stdout)
     }
 
+    package func runPiModelBridge(_ script: Data) async throws -> String {
+        let result = try await runBoundedScript(
+            script, feature: String(localized: "Chat"), deadline: .seconds(14), remoteSeconds: 12,
+            timeoutMarkerPrefix: "__HEELER_PI_MODEL_TIMEOUT_", timedOut: .hostFileTimedOut, priority: .interactive)
+        return String(decoding: result.stdout, as: UTF8.self)
+    }
+
     package func runPiQuestionAnswer(_ script: Data) async throws -> String {
         let result = try await runBoundedScript(
             script, feature: String(localized: "Chat"), deadline: .seconds(8), remoteSeconds: 6,
             timeoutMarkerPrefix: "__HEELER_PI_ANSWER_TIMEOUT_", timedOut: .hostFileTimedOut, priority: .interactive)
+        return String(decoding: result.stdout, as: UTF8.self)
+    }
+
+    package func runAgyMemberScript(_ script: Data, isAnswer: Bool) async throws -> String {
+        let result = try await runBoundedScript(
+            script, feature: String(localized: "Chat"), deadline: .seconds(8), remoteSeconds: 6,
+            timeoutMarkerPrefix: "__HEELER_AGY_MEMBERS_TIMEOUT_", timedOut: .hostFileTimedOut,
+            priority: isAnswer ? .interactive : .background)
+        return String(decoding: result.stdout, as: UTF8.self)
+    }
+
+    package func runAgentMessage(_ script: Data) async throws -> String {
+        let result = try await runBoundedScript(
+            script, feature: String(localized: "Chat"), deadline: .seconds(14), remoteSeconds: 12,
+            timeoutMarkerPrefix: "__HEELER_AGENT_MESSAGE_TIMEOUT_", timedOut: .hostFileTimedOut, priority: .interactive)
         return String(decoding: result.stdout, as: UTF8.self)
     }
 
@@ -2271,7 +2468,8 @@ package actor HeelerSSHTransport: Transport {
             try Self.notificationWriteError(error)
         }
         pooledNotificationFileOperations.insert(operationID)
-        var temporaryPath: String? = "\(path)\(HostHelperScript.temporarySuffix)\(UUID().uuidString.lowercased())"
+        let currentTemporaryPath = "\(path)\(HostHelperScript.temporarySuffix)\(UUID().uuidString.lowercased())"
+        var temporaryPath: String? = currentTemporaryPath
         notificationTemporaryPaths[operationID] = temporaryPath
 
         do {
@@ -2281,10 +2479,6 @@ package actor HeelerSSHTransport: Transport {
                     0o700,
                     at: configDirectory,
                     over: sftp)
-            }
-            guard let currentTemporaryPath = temporaryPath else {
-                throw NotificationRegistrationError.writeFailed(
-                    detail: String(localized: "The private temporary file is unavailable."))
             }
             let file = try await sftp.openFileForWriting(
                 at: currentTemporaryPath,
@@ -2759,12 +2953,8 @@ package actor HeelerSSHTransport: Transport {
     }
 
     package func readHeelerPlugin() async throws -> HeelerPluginInstallation? {
-        try await readHeelerPlugin(forceRefresh: false)
-    }
-
-    package func readHeelerPlugin(forceRefresh: Bool) async throws -> HeelerPluginInstallation? {
         try await requirePOSIXHost(feature: String(localized: "The Heeler plugin"))
-        if !forceRefresh, let inFlight = heelerPluginFetchTask {
+        if let inFlight = heelerPluginFetchTask {
             return try await inFlight.value
         }
         let generation = heelerPluginCacheGeneration
@@ -2775,21 +2965,13 @@ package actor HeelerSSHTransport: Transport {
                 decoding: PluginListResult.self)
             return HeelerPluginInstallation(result)
         }
-        if !forceRefresh {
-            heelerPluginFetchTask = task
-        }
-        do {
-            let installation = try await task.value
-            if !forceRefresh, heelerPluginCacheGeneration == generation {
+        heelerPluginFetchTask = task
+        defer {
+            if heelerPluginCacheGeneration == generation {
                 heelerPluginFetchTask = nil
             }
-            return installation
-        } catch {
-            if !forceRefresh, heelerPluginCacheGeneration == generation {
-                heelerPluginFetchTask = nil
-            }
-            throw error
         }
+        return try await task.value
     }
 
     /// Executes an already resolved plugin installation, so one read lists
@@ -3637,7 +3819,7 @@ package actor HeelerSSHTransport: Transport {
             }
             try? await sftp.close(timeout: .seconds(2))
             await admitted.lease.release()
-            if Task.isCancelled { throw AttachmentStagingError.cancelled }
+            if Task.isCancelled || error is CancellationError { throw AttachmentStagingError.cancelled }
             if let stagingError = error as? AttachmentStagingError {
                 throw stagingError
             }
@@ -3672,13 +3854,16 @@ package actor HeelerSSHTransport: Transport {
         enforcesPermissions: Bool = true,
         progress: @escaping @Sendable (AttachmentStageProgress) async -> Void
     ) async throws {
-        let localFile: FileHandle
-        do {
-            localFile = try FileHandle(forReadingFrom: localURL)
-        } catch {
-            throw AttachmentStagingError.localReadFailed
+        try Task.checkCancellation()
+        let chunkBytes = Self.sftpStreamReadChunkBytes
+        let reader = try await Self.runOffActorCancellable {
+            try LocalFileChunkReader(
+                url: localURL,
+                expectedByteCount: byteCount,
+                chunkSize: chunkBytes)
         }
-        defer { try? localFile.close() }
+        defer { reader.close() }
+        try Task.checkCancellation()
 
         let remoteFile = try await sftp.openFileForWriting(
             at: remotePath,
@@ -3691,29 +3876,21 @@ package actor HeelerSSHTransport: Transport {
 #if DEBUG
             await signalStagingPhaseForTesting(.payloadWriteReady)
 #endif
-            let chunkSize = 1_024 * 1_024
             let transferred = Atomic<Int64>(0)
-            while transferred.load(ordering: .relaxed) < byteCount {
-                try Task.checkCancellation()
-                let current = transferred.load(ordering: .relaxed)
-                let remaining = byteCount - current
-                let requested = min(chunkSize, Int(remaining))
-                guard
-                    let data = try localFile.read(upToCount: requested),
-                    !data.isEmpty
-                else {
-                    throw AttachmentStagingError.byteCountMismatch
-                }
-                try await remoteFile.write(data, timeout: requestTimeout) { written in
+            try await remoteFile.writeStream(
+                expectedBytes: byteCount,
+                timeout: requestTimeout,
+                nextChunk: {
+                    try await Self.runOffActorCancellable {
+                        try reader.readNextChunk()
+                    }
+                },
+                onProgress: { written in
                     let total = transferred.add(Int64(written), ordering: .relaxed).newValue
                     await progress(AttachmentStageProgress(
                         transferredBytes: total,
                         totalBytes: byteCount))
-                }
-            }
-            guard try localFile.read(upToCount: 1)?.isEmpty != false else {
-                throw AttachmentStagingError.byteCountMismatch
-            }
+                })
             try await remoteFile.close(timeout: requestTimeout)
         } catch {
             try? await remoteFile.close(timeout: .seconds(2))
@@ -3754,10 +3931,6 @@ package actor HeelerSSHTransport: Transport {
             guard connected else { return false }
             return await connection.isConnected
         }
-    }
-
-    package func connectionMetrics() async -> SSHConnectionMetrics {
-        await connection.metrics()
     }
 
     package func close() async throws {
@@ -4473,7 +4646,7 @@ package actor HeelerSSHTransport: Transport {
                     let execution = Task.detached {
                         do {
                             return try await self.connection.execute(
-                                Self.gitScriptCommand,
+                                GitProbe.shellInvocation,
                                 input: input,
                                 timeout: exchangeTimeout,
                                 interactive: isInteractive)
@@ -4998,10 +5171,7 @@ package actor HeelerSSHTransport: Transport {
                     }
                 }
             }
-        } catch SSHError.cancelled {
-            streamFailure = nil
-        } catch is CancellationError {
-            streamFailure = nil
+        } catch SSHError.cancelled, is CancellationError {
         } catch {
             let failure = await mapOperationError(error)
             ackFailure = failure
@@ -5301,13 +5471,9 @@ package actor HeelerSSHTransport: Transport {
                 output: output,
                 requestTimeout: requestTimeout,
                 dropsStartupProbe: dropsStartupProbe)
-            failure = nil
         } catch is CancellationError {
-            failure = nil
         } catch {
-            if Task.isCancelled || sawCleanEnd {
-                failure = nil
-            } else {
+            if !Task.isCancelled {
                 await noteOperationFailure(error)
                 failure = Self.attachFailure(
                     error, attachCommand: attachCommand, launcher: herdrLauncher)
@@ -5493,7 +5659,7 @@ extension HeelerSSHTransport: TmuxHostConnection {
         let channel = try await channelAdmission.admitSessionExec {
             do {
                 return try await self.connection.openExec(
-                    command: Self.gitScriptCommand,
+                    command: GitProbe.shellInvocation,
                     timeout: timeout,
                     interactive: false)
             } catch {
@@ -5520,7 +5686,7 @@ extension HeelerSSHTransport: TmuxHostConnection {
         let timeout = requestTimeout
         let channel = try await channelAdmission.admitAttachExec {
             do {
-                return try await self.connection.openExec(command: Self.gitScriptCommand, timeout: timeout)
+                return try await self.connection.openExec(command: GitProbe.shellInvocation, timeout: timeout)
             } catch {
                 throw await self.mapOperationError(error)
             }
@@ -5623,18 +5789,10 @@ extension HeelerSSHTransport: HostHelperHost {
                     priority: .background)
             }
             hostHelperProbeTask = (nonce: probeNonce, task: task)
-            do {
-                let result = try await task.value
-                if hostHelperProbeCacheGeneration == generation {
-                    hostHelperProbeTask = nil
-                }
-                return result
-            } catch {
-                if hostHelperProbeCacheGeneration == generation {
-                    hostHelperProbeTask = nil
-                }
-                throw error
+            defer {
+                if hostHelperProbeCacheGeneration == generation { hostHelperProbeTask = nil }
             }
+            return try await task.value
         default:
             if Self.isMutatingHostHelperStep(script.step) {
                 invalidateHostHelperProbeCache()
@@ -5869,6 +6027,23 @@ extension HeelerSSHTransport: HerdrCoreHostConnection {
         return try HostTranscriptSkim.parse(stdout: result.stdout, request: request)
     }
 
+    package func scanSwarm(_ request: HostSwarmScan.Request) async throws -> HostSwarmScan.Page {
+        guard !transcriptSkimUnavailable, try await hostPlatform() == .posix, !transcriptSkimUnavailable else {
+            throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+        }
+        let result = try await runBoundedScript(
+            HostSwarmScan.script(request), feature: String(localized: "Chat"),
+            deadline: HostSwarmScan.deadline, remoteSeconds: HostSwarmScan.remoteSeconds,
+            timeoutMarkerPrefix: "__HEELER_SWARM_SCAN_TIMEOUT_", timedOut: .hostFileTimedOut,
+            priority: .background)
+        if result.exitStatus == HostSwarmScan.unavailableStatus {
+            transcriptSkimUnavailable = true
+            throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+        }
+        guard result.exitStatus == 0 else { throw HostSwarmScan.Failure.unusable }
+        return try HostSwarmScan.parse(stdout: result.stdout, request: request)
+    }
+
     private func runWindowsProcessRead(_ command: String) async throws -> GitExecResult {
         let bound = WindowsHostExec.processRead.bound
         let result = try await withRequestDeadline(timeout: bound) {
@@ -6079,20 +6254,6 @@ package struct SessionFileClientPool<Client: Sendable> {
         package let lease: SSHChannelAdmissionLease
         package var readsInFlight = 0
         package var isCondemned = false
-
-        package init(
-            id: UInt64,
-            client: Client,
-            lease: SSHChannelAdmissionLease,
-            readsInFlight: Int = 0,
-            isCondemned: Bool = false
-        ) {
-            self.id = id
-            self.client = client
-            self.lease = lease
-            self.readsInFlight = readsInFlight
-            self.isCondemned = isCondemned
-        }
     }
 
     private var nextID: UInt64 = 0
@@ -6176,11 +6337,7 @@ package struct SessionFileClientPool<Client: Sendable> {
         return drained
     }
 
-    package init(
-        currentID: UInt64? = nil
-    ) {
-        self.currentID = currentID
-    }
+    package init() {}
 }
 
 /// Whether a gh exec reached SSH, which decides what its failure means.
@@ -6259,7 +6416,7 @@ extension HeelerSSHTransport: PortPreviewConnection {
 extension HeelerSSHTransport {
     package func readHostSystemMetrics() async throws -> HostSystemMetrics {
         try requireConnected()
-        let nonce = HostSystemMetricsProbe.makeNonce()
+        let nonce = HostListeningPorts.makeNonce()
         let onWindows: Bool
         if isWindowsHost {
             onWindows = true

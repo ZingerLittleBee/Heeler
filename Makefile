@@ -11,7 +11,7 @@ ARCHIVE := build/Heeler.xcarchive
 DERIVED_DEVICE ?= build/DerivedData-device
 DERIVED_SIMULATOR ?= build/DerivedData-simulator
 DERIVED ?= $(DERIVED_DEVICE)
-APP_ID  := dev.bybee.heeler
+APP_ID  ?= $(strip $(shell awk -F= '/^[[:space:]]*HEELER_BUNDLE_ID[[:space:]]*=/{v=$$2; sub(/\/\/.*/,"",v); gsub(/^[[:space:]]+|[[:space:]]+$$/,"",v); if (v!="") id=v} END{print (id!=""?id:"dev.bybee.heeler")}' /dev/null $(wildcard Configs/Signing.xcconfig) $(wildcard Configs/Local.xcconfig)))
 SIM     ?= iPhone 17
 SIM_IPAD ?= iPad Pro 13-inch (M5)
 SIM_DESTINATION ?= platform=iOS Simulator,name=$(SIM)
@@ -21,7 +21,7 @@ TEST_FLAGS ?=
 TEST_SELECTOR ?=
 TEST_XCTESTRUN ?=
 export TEST_FLAGS TEST_SELECTOR TEST_XCTESTRUN TOOL_TESTS
-export VERSION BUILD TAG DRY_RUN YES SKIP_CI_CHECK
+export VERSION BUILD TAG DRY_RUN YES SKIP_CI_CHECK BUILDER
 export ADHOC_DIR ADHOC_URL ADHOC_UDID ADHOC_IPA ADHOC_PUBLISH_URL
 BUILD_FLAGS ?=
 IOS_WATCH_DEBOUNCE ?= 1s
@@ -44,8 +44,8 @@ LOCAL_BUILD_ARGS = -clonedSourcePackagesDirPath .ci/source-packages \
 
 # First physical iPhone / iPad paired with devicectl; override with
 # `make install DEVICE=<udid>` or `make install-ipad DEVICE_IPAD=<udid>`.
-DEVICE ?= $(shell python3 scripts/find-ios-device.py iPhone)
-DEVICE_IPAD ?= $(shell python3 scripts/find-ios-device.py iPad)
+DEVICE ?= $(eval DEVICE := $(shell python3 scripts/find-ios-device.py iPhone))$(DEVICE)
+DEVICE_IPAD ?= $(eval DEVICE_IPAD := $(shell python3 scripts/find-ios-device.py iPad))$(DEVICE_IPAD)
 RUFF ?= $(if $(shell command -v ruff 2>/dev/null),ruff,$(if $(shell command -v uvx 2>/dev/null),uvx ruff,ruff))
 
 .PHONY: help generate source-packages resolve build test test-app test-overlay-unit test-ipad test-ci-app test-ci-package test-ci-macos-unit test-ci-macos-session-weak test-ci-macos-transport test-ci-ios-simulator test-ci-overlay-unit test-tools test-weak-network-proxy verify-core-linux-host check-agent-docs check-test-membership check-invariants check-pr-diff check-lint simulator-ui build-device install install-ipad watch-ios-device sim sim-ipad build-sim sim-id archive upload testflight testflight-retry release-status release-check bump publish plugin pair-cli clean check-device check-device-ipad ssh-artifacts verify-ssh-artifacts testflight-changelog testflight-notes testflight-beta
@@ -86,7 +86,8 @@ CI_APP_BUILD = -project $(PROJECT) -scheme $(SCHEME) -configuration Debug \
 	COMPILATION_CACHE_ENABLE_CACHING=YES \
 	'COMPILATION_CACHE_CAS_PATH=$(CURDIR)/.ci/app-compilation-cache' \
 	GCC_GENERATE_DEBUGGING_SYMBOLS=NO COMPILER_INDEX_STORE_ENABLE=NO \
-	SWIFT_EMIT_LOC_STRINGS=NO ENABLE_DEBUG_DYLIB=NO ENABLE_PREVIEWS=NO
+	SWIFT_EMIT_LOC_STRINGS=NO ENABLE_DEBUG_DYLIB=NO ENABLE_PREVIEWS=NO \
+	'OTHER_SWIFT_FLAGS=$$(inherited) -driver-batch-count $(shell expr 2 '*' "$$(sysctl -n hw.ncpu)")'
 
 .PHONY: build-ci-app-only
 build-ci-app-only: ## Compile the committed app and extensions, without the test bundle or a Simulator
@@ -292,16 +293,16 @@ test-adhoc: ## Verify Ad Hoc packaging, publishing and download service
 	python3 scripts/test-adhoc-publish.py
 	node --test adhoc-host/test/*.test.mjs
 
-testflight: ## Cut and push a build tag; CI uploads (VERSION=X.Y.Z DRY_RUN=1 YES=1 SKIP_CI_CHECK=1)
+testflight: ## Cut and push a build tag; CI uploads (VERSION=X.Y.Z BUILDER=xcode-cloud DRY_RUN=1 YES=1 SKIP_CI_CHECK=1)
 	@python3 scripts/testflight.py cut
 
-testflight-retry: ## Resume the original candidate run safely (TAG=builds/X.Y.Z/N)
+testflight-retry: ## Resume the original candidate run, or finish an Xcode Cloud build's record (TAG=builds/X.Y.Z/N)
 	@python3 scripts/testflight.py retry
 
 release-status: ## Read recorded candidate state, not live store status (TAG=builds/X.Y.Z/N)
 	@python3 scripts/testflight.py status
 
-release-check: ## Dispatch signing/validation rehearsal, no upload (VERSION=X.Y.Z)
+release-check: ## Start a signing/validation rehearsal, no upload (VERSION=X.Y.Z, or BUILDER=xcode-cloud on a pushed branch)
 	@python3 scripts/testflight.py check
 
 testflight-changelog: ## List merged changes without a changelog entry and check the notes (VERSION=X.Y.Z)

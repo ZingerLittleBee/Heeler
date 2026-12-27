@@ -20,13 +20,14 @@ package extension AgentInfo {
         kind: String = "claude",
         title: String = "Task",
         revision: Int = 1,
-        name: String? = nil
+        name: String? = nil,
+        tokens: [String: String]? = nil
     ) -> AgentInfo {
         AgentInfo(
             agentStatus: status, focused: false, paneID: paneID, revision: revision,
             tabID: "\(workspaceID):t1", terminalID: "term_\(paneID)",
             workspaceID: workspaceID, agent: kind, cwd: "/work/\(workspaceID)",
-            name: name, terminalTitleStripped: title)
+            name: name, terminalTitleStripped: title, tokens: tokens)
     }
 }
 

@@ -81,6 +81,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
 
     private let memory: HerdrCoreHostMemory
     private let pins: PinnedAgentsStore
+    private let workspacePins: PinnedWorkspacesStore?
     private let onLatencyChange: (@MainActor @Sendable () -> Void)?
     private let onChange: @MainActor @Sendable () -> Void
     private var records: [HerdrCoreTerminalRecord] = []
@@ -165,6 +166,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         session: HerdrCoreHostSession,
         memory: HerdrCoreHostMemory,
         pins: PinnedAgentsStore,
+        workspacePins: PinnedWorkspacesStore? = nil,
         gitGate: GitExecGate,
         herdrAppRename: Bool,
         chatTypingClock: BlockedCardClock = .live,
@@ -179,6 +181,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         self.memory = memory
         kernel = memory.kernel(for: host.id)
         self.pins = pins
+        self.workspacePins = workspacePins
         self.gitGate = gitGate
         self.herdrAppRename = herdrAppRename
         self.chatTypingClock = chatTypingClock
@@ -204,6 +207,10 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             for await _ in session.latencyUpdates {
                 guard !Task.isCancelled, let self, !self.hasEnded else { return }
                 self.latency = session.currentLatency
+                HostLatencySampleStore.shared.record(
+                    session.currentLatency,
+                    routeID: session.currentRouteID,
+                    routes: self.host.routes)
                 if let onLatencyChange = self.onLatencyChange {
                     onLatencyChange()
                 } else {
@@ -356,6 +363,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         case .snapshot(let snapshot, let coreID):
             if let known = memory.coreID(for: host.id), known != coreID {
                 pins.removePins(hostID: host.id)
+                workspacePins?.removeWorkspaceIDPins(hostID: host.id)
                 lastKnownAgentsByPane = [:]
                 shownAgents = []
                 droppedPicks = [:]
@@ -2221,6 +2229,17 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         return ClaudePermissionMode.Launch(pid: pid, facts: facts)
     }
 
+    package func agyProcessIDs(paneID: String) async throws -> [Int] {
+        guard hasInventory, departedAgentsByPane[paneID] == nil else { return [] }
+        let core = inventoryCore
+        let record = try await inventoryTransport().terminalRecord(paneID)
+        let binder = chatBinder(paneID: paneID, program: .agy, core: core)
+        guard let tree = try await binder.readTerminalProcesses(of: record, ask: .init()),
+            binder.agentProcess(in: tree) != nil, inventoryCore == core
+        else { return [] }
+        return tree.facts.keys.compactMap { Int($0) }
+    }
+
     private func chatBinder(paneID: String, program: ChatProgram, core: String?) -> HerdrCoreSessionBinder {
         let session = session
         return HerdrCoreSessionBinder(
@@ -2453,6 +2472,9 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         }
         files.skimTranscript = { request in
             try await session.withTransport { $0.hostServices }.skimTranscript(request)
+        }
+        files.scanSwarm = { request in
+            try await session.withTransport { $0.hostServices }.scanSwarm(request)
         }
         files.readHeadAndTail = { path, headBytes, tailBytes, expectedSize in
             try await session.withTransport { $0.hostServices }.readHostFileHeadAndTailResult(

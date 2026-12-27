@@ -1,5 +1,4 @@
 import Foundation
-import GhosttyTerminal
 import Testing
 
 @testable import Heeler
@@ -512,7 +511,6 @@ struct TmuxAttachE2ETests {
                         == [doomedSessionName, liveSessionName, "main", userPrefixed].sorted())
 
                 try await cleanLeftoversViaConsole(
-                    expectingGone: doomedSessionName,
                     preserving: [liveSessionName, "main", userPrefixed].sorted(),
                     on: fixture)
 
@@ -534,7 +532,7 @@ struct TmuxAttachE2ETests {
 
     @MainActor
     private func cleanLeftoversViaConsole(
-        expectingGone gone: String, preserving expected: [String], on fixture: TmuxSSHFixture
+        preserving expected: [String], on fixture: TmuxSSHFixture
     ) async throws {
         let defaults = InMemoryUserDefaults()
         let (store, host) = try console(over: fixture, on: defaults)
@@ -544,8 +542,6 @@ struct TmuxAttachE2ETests {
             try await fixture.eventually {
                 try await fixture.sessionNames() == expected
             }
-            let sessions = try await fixture.sessionNames()
-            #expect(!sessions.contains(gone))
             store.setHosts([])
         } catch {
             store.setHosts([])

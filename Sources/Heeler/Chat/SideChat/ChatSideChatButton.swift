@@ -35,7 +35,7 @@ struct ChatSideChatButton: View {
             .frame(width: AgentDetailHeader.controlSize, height: AgentDetailHeader.controlSize)
             .contentShape(.rect)
         }
-        .buttonStyle(ChatSideChatButtonStyle())
+        .buttonStyle(ChatFloatingIconButtonStyle())
         .hoverEffect(.highlight)
         .accessibilityLabel(Text("Side Chat"))
         .accessibilityValue(accessibilityValue)
@@ -65,7 +65,7 @@ struct ChatSideChatButton: View {
     }
 }
 
-private struct ChatSideChatButtonStyle: ButtonStyle {
+struct ChatFloatingIconButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
@@ -80,18 +80,32 @@ struct ChatSideChatSpinner: View {
     var lineWidth: CGFloat = 2
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isSidebarListShown) private var isSidebarListShown
 
     var body: some View {
-        TimelineView(.animation(paused: reduceMotion)) { context in
-            let turns = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.1) / 1.1
+        if reduceMotion {
             Circle()
                 .trim(from: 0.08, to: 0.78)
                 .stroke(
                     Color(uiColor: AgentStatusPalette.yellowInk),
                     style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
                 )
-                .rotationEffect(.degrees(reduceMotion ? -30 : turns * 360))
+                .rotationEffect(.degrees(-30))
                 .frame(width: diameter, height: diameter)
+        } else {
+            Color.clear
+                .frame(width: diameter, height: diameter)
+                .overlay {
+                    SpinningArcLayerView(
+                        lineWidth: lineWidth,
+                        strokeColor: AgentStatusPalette.yellowInk,
+                        startAngle: 0.08 * 2 * .pi,
+                        trimFraction: 0.70,
+                        period: 1.1,
+                        isSpinning: scenePhase == .active && isSidebarListShown)
+                        .frame(width: diameter + lineWidth, height: diameter + lineWidth)
+                }
         }
     }
 }

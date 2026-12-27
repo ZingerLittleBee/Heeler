@@ -2,12 +2,9 @@ import Foundation
 import Testing
 
 import HeelerCore
-import HeelerChatCore
-import HeelerTransport
 import HeelerDomain
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
-import HeelerTransportTestSupport
 import HeelerDomainTestSupport
 import HeelerExtensionCore
 
@@ -74,6 +71,7 @@ struct ConsoleTerminalInventoryTests {
         store.setHosts([host])
         await store.resume()
         try await waitUntil { store.terminals.count == 1 }
+        try await transport.waitForLiveSubscription(containing: [.global(.paneCreated)])
         #expect(await store.waitForTerminal(paneID: "moved", on: host.id, timeout: .zero) == nil)
 
         let moved = Task { await store.waitForTerminal(paneID: "moved", on: host.id) }
@@ -376,6 +374,7 @@ struct ConsoleTerminalInventoryTests {
         store.setHosts([host])
         await store.resume()
         try await waitUntil { store.terminals.count == 1 }
+        try await transport.waitForLiveSubscription(containing: [.global(.paneCreated)])
         let gate = ScriptedTransportCallGate()
         await transport.gateNextSnapshot(using: gate)
         #expect(

@@ -31,6 +31,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { installClaudeAnswerHook } from "./claude-answers.js";
 import { encryptNotificationEnvelope } from "./notification-envelope.js";
 import { readNotificationConfig } from "./notification-config.js";
 import { refreshSidebarSnapshotForEvent } from "./sidebar-config.js";
@@ -210,6 +211,7 @@ function requireEnv(name) {
 async function main() {
   const configDir = requireEnv("HERDR_PLUGIN_CONFIG_DIR");
   refreshSidebarSnapshotForEvent(configDir);
+  installClaudeAnswerHook();
   const eventJson = requireEnv("HERDR_PLUGIN_EVENT_JSON");
   const session = hookSession();
   const stateDir = sessionStateDir(requireEnv("HERDR_PLUGIN_STATE_DIR"), session);

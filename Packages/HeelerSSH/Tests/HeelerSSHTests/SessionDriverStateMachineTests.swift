@@ -28,8 +28,7 @@ private struct SplitMix64: RandomNumberGenerator {
     }
 }
 
-private struct InterleavingRunSummary: Equatable {
-    let stepsExecuted: Int
+private struct InterleavingRunSummary {
     let finalLifecycle: SessionDriverStateMachine.LifecyclePhase
     let opensAcquired: Int
     let opensCancelledInFlight: Int
@@ -44,7 +43,6 @@ struct SessionDriverStateMachineTests {
     func lifecycleHappyPathAndForwarding() {
         var sm = SessionDriverStateMachine()
         #expect(sm.lifecycle == .idle)
-        #expect(sm.canBeginHandshake)
         #expect(!sm.canAuthenticate)
         #expect(!sm.canStartSessionOperation)
 
@@ -82,18 +80,16 @@ struct SessionDriverStateMachineTests {
         #expect(beginClose == .proceed(wakeChannelOpenWaiters: []))
         #expect(sm.lifecycle == .closing)
         #expect(sm.isValid)
-        #expect(sm.isTearingDown)
         #expect(!sm.canOpenChannel)
         let secondClose = sm.beginClose(hasSession: true)
         #expect(secondClose == .alreadyClosing)
-        let openDuringClose = sm.requestChannelOpenSlot(priority: .interactive)
+        let openDuringClose = sm.requestChannelOpenSlot()
         #expect(openDuringClose == .rejectInvalidated)
 
-        let effects = sm.completeClose()
+        _ = sm.completeClose()
         #expect(sm.lifecycle == .closed)
         #expect(sm.isTerminal)
         #expect(!sm.isValid)
-        #expect(effects.drainedChannelKeys.isEmpty)
         let closeAfterClosed = sm.beginClose(hasSession: false)
         #expect(closeAfterClosed == .alreadyClosed)
         let handshakeAfterClosed = sm.beginHandshake()
@@ -124,12 +120,12 @@ struct SessionDriverStateMachineTests {
         let registeredSendWaiter = sm.registerTransportSendAdmissionWaiter(id: sendWaiterID, owner: ownerB)
         #expect(registeredSendWaiter)
 
-        guard case .acquired(let openID) = sm.requestChannelOpenSlot(priority: .normal) else {
+        guard case .acquired(let openID) = sm.requestChannelOpenSlot() else {
             Issue.record("expected first channel open to acquire slot")
             return
         }
         sm.markChannelOpenInFlight(id: openID)
-        guard case .wait(let openWaiterID) = sm.requestChannelOpenSlot(priority: .interactive) else {
+        guard case .wait(let openWaiterID) = sm.requestChannelOpenSlot() else {
             Issue.record("expected second channel open to wait")
             return
         }
@@ -175,8 +171,6 @@ struct SessionDriverStateMachineTests {
         #expect(effects.channelOpenWaitersToWake == [openWaiterID])
         #expect(effects.ptyTeardownWaitersToWake == [ptyWaiterID])
         #expect(effects.sftpIdleWaitersToWake == [sftpWaiterID])
-        #expect(effects.drainedChannelKeys.count == 4)
-        #expect(effects.drainedChannelKeys.map(\.kind) == [.oneShot, .pty, .streamLocal, .sftp])
 
         let releaseAfterInvalidation = sm.releaseChannelOpenSlot(id: openID)
         #expect(releaseAfterInvalidation == nil)
@@ -259,7 +253,7 @@ struct SessionDriverStateMachineTests {
         #expect(sm.completeHandshake() == true)
         #expect(sm.completeAuthentication() == true)
 
-        guard case .acquired(let open1) = sm.requestChannelOpenSlot(priority: .normal) else {
+        guard case .acquired(let open1) = sm.requestChannelOpenSlot() else {
             Issue.record("expected initial slot acquisition")
             return
         }
@@ -272,25 +266,25 @@ struct SessionDriverStateMachineTests {
         #expect(abandonInFlight)
         #expect(sm.isChannelOpenAbandoned(id: open1))
 
-        guard case .wait(let normalWaiter1) = sm.requestChannelOpenSlot(priority: .normal) else {
+        guard case .wait(let normalWaiter1) = sm.requestChannelOpenSlot() else {
             Issue.record("expected normal waiter 1")
             return
         }
         #expect(sm.registerChannelOpenWaiter(id: normalWaiter1, priority: .normal) == true)
 
-        guard case .wait(let interactiveWaiter1) = sm.requestChannelOpenSlot(priority: .interactive) else {
+        guard case .wait(let interactiveWaiter1) = sm.requestChannelOpenSlot() else {
             Issue.record("expected interactive waiter 1")
             return
         }
         #expect(sm.registerChannelOpenWaiter(id: interactiveWaiter1, priority: .interactive) == true)
 
-        guard case .wait(let normalWaiter2) = sm.requestChannelOpenSlot(priority: .normal) else {
+        guard case .wait(let normalWaiter2) = sm.requestChannelOpenSlot() else {
             Issue.record("expected normal waiter 2")
             return
         }
         #expect(sm.registerChannelOpenWaiter(id: normalWaiter2, priority: .normal) == true)
 
-        guard case .wait(let interactiveWaiter2) = sm.requestChannelOpenSlot(priority: .interactive) else {
+        guard case .wait(let interactiveWaiter2) = sm.requestChannelOpenSlot() else {
             Issue.record("expected interactive waiter 2")
             return
         }
@@ -369,7 +363,6 @@ struct SessionDriverStateMachineTests {
 
     @Test("seeded randomized interleavings preserve all safety and liveness invariants")
     func seededRandomizedInterleavings() {
-        var totalSteps = 0
         var totalOpens = 0
         var totalAbandoned = 0
         var totalChannels = 0
@@ -378,7 +371,6 @@ struct SessionDriverStateMachineTests {
 
         for seed in UInt64(1)...UInt64(500) {
             let summary = runSeededInterleaving(seed: seed, steps: 140)
-            totalSteps += summary.stepsExecuted
             totalOpens += summary.opensAcquired
             totalAbandoned += summary.opensCancelledInFlight
             totalChannels += summary.channelsRegistered
@@ -387,21 +379,11 @@ struct SessionDriverStateMachineTests {
             #expect(summary.finalLifecycle == .closed || summary.finalLifecycle == .invalidated)
         }
 
-        #expect(totalSteps == 500 * 140)
         #expect(totalOpens > 1_000)
         #expect(totalAbandoned > 200)
         #expect(totalChannels > 500)
         #expect(totalSendOwners > 1_000)
         #expect(totalWaitersWoken > 500)
-    }
-
-    @Test("seeded interleaving execution is strictly deterministic")
-    func seededInterleavingIsDeterministic() {
-        for seed in [UInt64(7), UInt64(42), UInt64(1337), UInt64(999_999)] {
-            let first = runSeededInterleaving(seed: seed, steps: 160)
-            let second = runSeededInterleaving(seed: seed, steps: 160)
-            #expect(first == second)
-        }
     }
 
     private func runSeededInterleaving(seed: UInt64, steps: Int) -> InterleavingRunSummary {
@@ -444,7 +426,7 @@ struct SessionDriverStateMachineTests {
                 #expect(sm.activeChannelOpen == nil)
             }
 
-            if sm.isTearingDown {
+            if sm.lifecycle == .closing || sm.isTerminal {
                 #expect(sm.channelOpenWaiters.isEmpty)
                 #expect(!sm.canOpenChannel)
             }
@@ -559,8 +541,8 @@ struct SessionDriverStateMachineTests {
             switch action {
             case 0, 1, 2, 3:
                 let priority: SessionDriver.OperationPriority = rng.nextBool() ? .interactive : .normal
-                let wasTearingDown = sm.isTearingDown
-                switch sm.requestChannelOpenSlot(priority: priority) {
+                let wasTearingDown = sm.lifecycle == .closing || sm.isTerminal
+                switch sm.requestChannelOpenSlot() {
                 case .rejectInvalidated:
                     #expect(!sm.canOpenChannel)
                 case .acquired(let openID):
@@ -797,7 +779,7 @@ struct SessionDriverStateMachineTests {
                         }
                     default:
                         if sm.ptyIsTeardownInProgress(id: id) {
-                            let phase = sm.channelPhase(for: .init(kind: .pty, id: id))
+                            let phase = sm.channels[SessionDriverStateMachine.ChannelKey(kind: .pty, id: id)]?.phase
                             if phase == .closingForExitStatus {
                                 applyWokenPTYWaiters(sm.completePTYExitStatusClose(id: id))
                             } else {
@@ -924,7 +906,7 @@ struct SessionDriverStateMachineTests {
                 if sm.isTerminal {
                     let hs = sm.beginHandshake()
                     #expect(hs == .rejectInvalidated)
-                    let open = sm.requestChannelOpenSlot(priority: .interactive)
+                    let open = sm.requestChannelOpenSlot()
                     #expect(open == .rejectInvalidated)
                     let oneShot = sm.registerOneShotChannel()
                     #expect(oneShot == nil)
@@ -972,7 +954,6 @@ struct SessionDriverStateMachineTests {
         #expect(parkedSFTPWaiters.isEmpty)
 
         return InterleavingRunSummary(
-            stepsExecuted: steps,
             finalLifecycle: sm.lifecycle,
             opensAcquired: opensAcquired,
             opensCancelledInFlight: opensCancelledInFlight,

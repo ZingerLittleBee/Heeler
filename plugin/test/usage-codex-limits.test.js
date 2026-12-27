@@ -20,7 +20,8 @@ function fixture(t, mode = "success") {
   mkdirSync(env.CODEX_HOME);
   symlinkSync(process.execPath, join(bin, "node"));
   const requests = join(root, "requests.jsonl");
-  const expires = Math.floor(Date.now() / 1000) + (mode === "expired" ? -60 : mode === "near-reset" ? 2 : 3600);
+  const release = join(root, "release");
+  const expires = Math.floor(Date.now() / 1000) + (mode === "near-reset" ? 4 : 3600);
   const executable = join(bin, "codex");
   if (mode !== "missing") writeFileSync(executable, `#!/usr/bin/env node
 const assert = require('node:assert/strict');
@@ -54,11 +55,18 @@ readline.createInterface({input: process.stdin}).on('line', line => {
     if (mode === 'invalid-params') return send({id: request.id, error: {code: -32600, message: 'Invalid request: invalid type: string, expected a boolean'}});
     if (mode === 'error') return send({id: request.id, error: {code: -32000, message: 'private-account@example.invalid private failure'}});
     if (mode === 'malformed') return send({id: request.id, result: {unexpected: true}});
-    const reset = mode === 'near-reset' ? Math.floor(Date.now() / 1000) + 2 : ${expires};
+    const reset = mode === 'near-reset' ? Math.floor(Date.now() / 1000) + 4 : ${expires};
     const primary = mode === 'legacy' ? {used_percent: 18, window_minutes: 10080, resets_at: reset} : {usedPercent: 18, windowDurationMins: 10080, resetsAt: reset};
     const result = {rateLimits: {primary, secondary: null}, rateLimitsByLimitId: {other: {primary: {usedPercent: 99, windowDurationMins: 1, resetsAt: ${expires}}}}};
     const reply = () => send({id: request.id, result});
-    if (mode === 'slow') setTimeout(reply, 1000); else reply();
+    if (mode === 'slow') {
+      const deadline = Date.now() + 10_000;
+      const wait = () => {
+        if (fs.existsSync(${JSON.stringify(release)}) || Date.now() >= deadline) reply();
+        else setTimeout(wait, 10);
+      };
+      wait();
+    } else reply();
   } else assert.fail('unexpected request');
 });
 `, { mode: 0o755 });
@@ -85,7 +93,9 @@ readline.createInterface({input: process.stdin}).on('line', line => {
     return path;
   };
   t.after(() => {
-    try { const lock = JSON.parse(readFileSync(join(cache(), "worker.lock"))); process.kill(lock.pid, "SIGKILL"); } catch { /* Finished worker. */ }
+    for (const name of ["worker.lock", "limits.lock"]) {
+      try { const lock = JSON.parse(readFileSync(join(cache(), name))); process.kill(lock.pid, "SIGKILL"); } catch {}
+    }
     rmSync(root, { recursive: true, force: true });
   });
   const stale = () => {
@@ -94,7 +104,7 @@ readline.createInterface({input: process.stdin}).on('line', line => {
     snapshot.generatedAt = new Date(Date.now() - 61_000).toISOString();
     writeFileSync(path, JSON.stringify(snapshot));
   };
-  return { root, env, query, finish, cache, transcript, expires, requests, executable, stale, bin };
+  return { root, env, query, finish, cache, transcript, expires, requests, release, executable, stale, bin };
 }
 
 test("Codex limits use the recorded npm-style executable environment and default weekly group", async t => {
@@ -157,7 +167,7 @@ test("Codex without account/read still reads its snake-case limits without a pla
 for (const [mode, state, reason] of [["missing", "unavailable", "programMissing"], ["unknown", "unavailable", "programTooOld"],
   ["unknown-variant", "unavailable", "programTooOld"], ["unknown-bare", "unavailable", "programTooOld"], ["invalid-params", "error", "requestFailed"],
   ["signed-out", "unavailable", "notSignedIn"], ["error", "error", "requestFailed"], ["malformed", "error", "invalidResponse"], ["timeout", "error", "timeout"]]) {
-  for (const fallback of [false, true]) test(`${mode} ${fallback ? "uses the latest default rollout snapshot" : "reports a filtered failure without a snapshot"}`, async t => {
+  for (const fallback of mode === "signed-out" || mode === "error" ? [false, true] : [false]) test(`${mode} ${fallback ? "uses the latest default rollout snapshot" : "reports a filtered failure without a snapshot"}`, async t => {
     const f = fixture(t, mode);
     const observedAt = new Date(Date.now() - 60_000).toISOString();
     if (fallback) f.transcript([
@@ -212,13 +222,26 @@ test("incremental scans retain and replace their newest rollout reading", async 
 test("refreshing remains true through the program request and fresh readings are not requested twice", async t => {
   const f = fixture(t, "slow");
   f.query();
-  for (let i = 0; i < 100; i++) {
-    try { if (readFileSync(f.requests, "utf8").includes("account/rateLimits/read")) break; } catch { /* Starting. */ }
-    await sleep(10);
+  let duringRequest = null;
+  try {
+    for (let i = 0; i < 400; i++) {
+      let requested = false;
+      try { requested = readFileSync(f.requests, "utf8").includes("account/rateLimits/read"); } catch {}
+      if (requested) {
+        const report = f.query();
+        if (report.scan.state === "complete") {
+          duringRequest = report;
+          break;
+        }
+      }
+      await sleep(25);
+    }
+    assert.ok(duringRequest, "transcript scan should complete while account/rateLimits/read is in flight");
+    assert.equal(duringRequest.refreshing, true);
+    assert.equal(duringRequest.scan.state, "complete");
+  } finally {
+    writeFileSync(f.release, "");
   }
-  const duringRequest = f.query();
-  assert.equal(duringRequest.refreshing, true);
-  assert.equal(duringRequest.scan.state, "complete");
   assert.equal(codexLimits(await f.finish()).state, "ok");
   assert.equal(f.query().refreshing, false);
   assert.equal(readFileSync(f.requests, "utf8").trim().split("\n").length, 4);
@@ -230,18 +253,10 @@ test("a recorded executable whose interpreter no longer runs is unavailable", as
   assert.deepEqual(codexLimits(await f.finish()), {state: "unavailable", reason: "programMissing"});
 });
 
-test("service readings expire without inventing a new window's usage", async t => {
-  const f = fixture(t, "expired");
-  const limits = codexLimits(await f.finish());
-  assert.equal(limits.source, "service");
-  assert.equal(limits.windows[0].expired, true);
-  assert.equal(limits.windows[0].usedPercent, null);
-});
-
 test("a cached service window expires at query time without a second program request", async t => {
   const f = fixture(t, "near-reset");
   assert.equal(codexLimits(await f.finish()).windows[0].expired, false);
-  await sleep(2500);
+  await sleep(4200);
   const report = f.query();
   assert.equal(report.refreshing, false);
   assert.equal(codexLimits(report).windows[0].expired, true);

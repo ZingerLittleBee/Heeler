@@ -1,4 +1,4 @@
-import { REPORTED_APPS, agentIn, normalizedProgramState } from "../core/agent-rule.js";
+import { REPORTED_APPS, agentIn, mayName, normalizedProgramState } from "../core/agent-rule.js";
 import { DONE_REPORTER_KINDS } from "../core/turn-state.js";
 import { tmuxKindLabel } from "../tmux/turn-state.js";
 
@@ -69,9 +69,12 @@ export function rexAgentKind(pane) {
 export function rexAgentReport(pane, kind) {
   const report = pane?.status ?? null;
   if (report === null || !Number.isSafeInteger(report.ownerPid)) return null;
-  if (report.ownerPid !== pane.pid || report.ownerName !== pane.program) return null;
+  if (report.ownerPid !== pane.pid) return null;
   const app = (report.app ?? "").trim().toLowerCase();
-  if (Object.hasOwn(REPORTED_APPS, app) && REPORTED_APPS[app] !== kind) return null;
+  const reported = Object.hasOwn(REPORTED_APPS, app) ? REPORTED_APPS[app] : null;
+  if (reported !== null && reported !== kind) return null;
+  const isRenamed = reported !== null && mayName(report.ownerName, kind) && mayName(pane.program, kind);
+  if (report.ownerName !== pane.program && !isRenamed) return null;
   return report;
 }
 

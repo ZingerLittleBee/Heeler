@@ -31,7 +31,6 @@ package enum AgentUsageHostHelperNeed: Error, Equatable, Sendable {
 /// Transcript paths and credentials never enter this protocol.
 package enum AgentUsageProbe {
     package static let limitsSnapshotFileName = "limits-snapshot.json"
-    package static var limitsOnlyUnsupportedLine: String { HostHelperScript.limitsOnlyUnsupportedLine }
 
     package static func script(
         pluginRoot: String, timeZone: String, claudeLimits: Bool,
@@ -179,7 +178,7 @@ package enum AgentUsageProbe {
             + (forceRefresh ? " --refresh" : "")
         let supportGate = skipFlagProbes
             ? ""
-            : "    grep -q 'limits-only' \(query) 2>/dev/null || { printf '\(limitsOnlyUnsupportedLine)\\n'; return 0; }\n"
+            : "    grep -q 'limits-only' \(query) 2>/dev/null || { printf '\(HostHelperScript.limitsOnlyUnsupportedLine)\\n'; return 0; }\n"
         let dirTrailer = configDirectory == nil
             ? "\n  if [ -n \"$HERDR_PLUGIN_CONFIG_DIR\" ]; then printf '%s:%s\\n' '__HEELER_USAGE_DIR_\(nonce)' \"$HERDR_PLUGIN_CONFIG_DIR\"; fi"
             : ""
@@ -234,7 +233,7 @@ package enum AgentUsageProbe {
     package static func parseLimits(stdout: Data, nonce: String) throws -> AgentUsageLimitsSnapshot? {
         let body = try framedBody(stdout: stdout, nonce: nonce)
         let trimmed = String(decoding: body, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed == limitsOnlyUnsupportedLine { return nil }
+        if trimmed == HostHelperScript.limitsOnlyUnsupportedLine { return nil }
         return try AgentUsageLimitsSnapshot.decode(body)
     }
 
@@ -254,7 +253,7 @@ package enum AgentUsageProbe {
         case "helper-absent": throw AgentUsageHostHelperNeed.notInstalled
         case "helper-outdated": throw AgentUsageHostHelperNeed.outdated
         case HostHelperScript.serviceNodeGoneLine: throw AgentUsageHostHelperNeed.nodeGone
-        case limitsOnlyUnsupportedLine: return nil
+        case HostHelperScript.limitsOnlyUnsupportedLine: return nil
         default: return try AgentUsageLimitsSnapshot.decode(body).readThroughHostHelper()
         }
     }

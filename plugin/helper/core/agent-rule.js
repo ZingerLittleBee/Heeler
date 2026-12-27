@@ -431,6 +431,11 @@ function programOf(record) {
   return program;
 }
 
+export function mayName(name, kind) {
+  const program = typeof name === "string" && name !== "" ? read([name]) : SHELL_PROGRAM;
+  return program.known !== undefined ? program.known === kind : program.other !== undefined;
+}
+
 export function normalizedProgramState(reported, app, kind, message) {
   if (
     reported === "blocked" &&

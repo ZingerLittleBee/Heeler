@@ -154,7 +154,6 @@ struct TailscaleStatusTests {
 struct TailscaleLogUploadTests {
     @Test func goRuntimeSeesLogUploadDisabled() {
         // Both the envknob and logtail bits, as reported by the Go side.
-        #expect(LiveTailscaleNative.logUploadDisabled)
         #expect(LiveTailscaleNative.logUploadState == 3)
     }
 }

@@ -87,6 +87,36 @@ package struct ComposerImageAttachment: Identifiable, Equatable, Sendable {
 
     package nonisolated static func makePreview(
         from prepared: PreparedImage,
+        thumbnailCGImage: CGImage?,
+        maximumThumbnailPixelSize: Int = 120
+    ) -> Preview {
+        if let thumbnailCGImage {
+            return Preview(
+                fileURL: prepared.fileURL,
+                pixelWidth: prepared.pixelWidth,
+                pixelHeight: prepared.pixelHeight,
+                byteCount: prepared.byteCount,
+                thumbnail: HeelerPlatformImage(cgImage: thumbnailCGImage))
+        }
+        return makePreview(
+            from: prepared,
+            maximumThumbnailPixelSize: maximumThumbnailPixelSize)
+    }
+
+    package nonisolated static func makePendingVideoPreview(
+        from prepared: PreparedFile
+    ) -> Preview {
+        Preview(
+            fileURL: prepared.fileURL,
+            pixelWidth: 0,
+            pixelHeight: 0,
+            byteCount: prepared.byteCount,
+            thumbnail: nil,
+            durationSeconds: nil)
+    }
+
+    package nonisolated static func makePreview(
+        from prepared: PreparedImage,
         maximumThumbnailPixelSize: Int = 120
     ) -> Preview {
         let thumbnail: HeelerPlatformImage?
@@ -101,7 +131,7 @@ package struct ComposerImageAttachment: Identifiable, Equatable, Sendable {
                 kCGImageSourceThumbnailMaxPixelSize: maximumThumbnailPixelSize,
             ]
             if let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
-                thumbnail = HeelerPlatformImageFactory.make(cgImage: cgImage)
+                thumbnail = HeelerPlatformImage(cgImage: cgImage)
             } else {
                 thumbnail = nil
             }
@@ -148,7 +178,7 @@ package struct ComposerImageAttachment: Identifiable, Equatable, Sendable {
             width: maximumThumbnailPixelSize,
             height: maximumThumbnailPixelSize)
         if let cgImage = try? await generator.image(at: .zero).image {
-            thumbnail = HeelerPlatformImageFactory.make(cgImage: cgImage)
+            thumbnail = HeelerPlatformImage(cgImage: cgImage)
         } else {
             thumbnail = nil
         }
@@ -159,10 +189,6 @@ package struct ComposerImageAttachment: Identifiable, Equatable, Sendable {
             byteCount: prepared.byteCount,
             thumbnail: thumbnail,
             durationSeconds: durationSeconds)
-    }
-
-    package static func title(at index: Int) -> String {
-        title(for: .image, number: index + 1)
     }
 
     package static func title(for kind: MediaKind, number: Int) -> String {
@@ -205,10 +231,6 @@ package struct ComposerImageAttachment: Identifiable, Equatable, Sendable {
             return String(format: "%d:%02d:%02d", hours, minutes, remainder)
         }
         return String(format: "%d:%02d", minutes, remainder)
-    }
-
-    package func previewTitle(at index: Int) -> String {
-        previewTitle(number: index + 1)
     }
 
     package func previewTitle(number: Int) -> String {

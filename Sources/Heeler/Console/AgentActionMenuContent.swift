@@ -269,6 +269,51 @@ struct AgentActionMenuContent: View {
     }
 }
 
+enum ComposerControlStyle {
+    static let secondaryTint = Color(uiColor: .label).opacity(0.72)
+}
+
+struct ComposerAddMenu: View {
+    let actions: AgentComposerActions
+    let tint: Color
+    var isDisabled = false
+
+    @State private var dispatcher = AgentActionMenuDispatcher()
+
+    private struct Key: Equatable, Sendable {
+        let snapshot: AgentActionMenuSnapshot
+        let isDisabled: Bool
+    }
+
+    var body: some View {
+        let snapshot = AgentActionMenuSnapshot(
+            actions: actions, sections: AgentActionMenuPolicy.composerAddSections)
+        let _ = dispatcher.update(actions: actions)
+        KeyedContent(key: Key(snapshot: snapshot, isDisabled: isDisabled)) {
+            Menu {
+                AgentActionMenuContent(snapshot: snapshot, dispatcher: dispatcher)
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 32, height: 32)
+                    .background(tint.opacity(0.14), in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(.circle)
+                    .accessibilityLabel("Add")
+            }
+            .buttonStyle(.plain)
+            .disabled(isDisabled)
+            .opacity(isDisabled ? 0.38 : 1)
+            .accessibilityHint(
+                actions.showSkills != nil
+                    ? Text("Adds an image, a file, a skill or a snippet to the draft")
+                    : Text("Adds an image, a file or a snippet to the draft"))
+        }
+        .equatable()
+    }
+}
+
 extension Label where Title == Text, Icon == Image {
     @MainActor
     init(_ title: String, glyph: AgentGlyph, role: ButtonRole? = nil) {

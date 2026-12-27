@@ -286,7 +286,8 @@ extension ConsoleStore {
         let path: String?
         switch conversation.phase {
         case .locating:
-            throw HandOffError.notRead
+            guard !conversation.transcript.entries.isEmpty else { throw HandOffError.notRead }
+            path = nil
         case .unavailable(let reason):
             // Messages Chat still shows from an earlier read are worth handing off.
             guard !conversation.transcript.entries.isEmpty else {

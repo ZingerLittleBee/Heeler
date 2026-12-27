@@ -36,12 +36,17 @@ package struct OpenCodeQuery: Equatable, Sendable {
     package var kind: Kind
     package var tables: Tables = .v2
     package var readsClosedStore = false
+    package var database: String?
 
-    package init(session: OpenCodeSessionID? = nil, kind: Kind, tables: Tables = .v2, readsClosedStore: Bool = false) {
+    package init(
+        session: OpenCodeSessionID? = nil, kind: Kind, tables: Tables = .v2, readsClosedStore: Bool = false,
+        database: String? = nil
+    ) {
         self.session = session
         self.kind = kind
         self.tables = tables
         self.readsClosedStore = readsClosedStore
+        self.database = database
     }
 }
 
@@ -99,7 +104,6 @@ package enum OpenCodeQueryResponse: Equatable, Sendable {
 /// Everything one query printed between its markers, as lines for the
 /// reducer (`{"k":"session",…}`, `{"k":"inbox",…}` and `{"k":"row",…}`).
 package struct OpenCodeRecords: Equatable, Sendable {
-    package var sqliteVersion: String?
     package var eventSeq: Int64?
     package var sessionLine: Data?
     package var inboxLine: Data?
@@ -118,8 +122,7 @@ package struct OpenCodeRecords: Equatable, Sendable {
     /// On a `recentSessions` read, newest first.
     package var recentSessions: [OpenCodeRecentSession] = []
 
-    package init(sqliteVersion: String? = nil, eventSeq: Int64? = nil, sessionLine: Data? = nil, inboxLine: Data? = nil, rows: [OpenCodeRowLine], firstSeq: Int64? = nil, windowCount: Int? = nil, overflow: Bool, ignoredLines: Int, recentSessions: [OpenCodeRecentSession] = []) {
-        self.sqliteVersion = sqliteVersion
+    package init(eventSeq: Int64? = nil, sessionLine: Data? = nil, inboxLine: Data? = nil, rows: [OpenCodeRowLine], firstSeq: Int64? = nil, windowCount: Int? = nil, overflow: Bool, ignoredLines: Int, recentSessions: [OpenCodeRecentSession] = []) {
         self.eventSeq = eventSeq
         self.sessionLine = sessionLine
         self.inboxLine = inboxLine
@@ -139,13 +142,6 @@ package struct OpenCodeRecentSession: Decodable, Equatable, Sendable {
     /// Milliseconds since the epoch.
     package let updated: Int64
     package var directory: String?
-
-    package init(id: String, title: String?, updated: Int64, directory: String? = nil) {
-        self.id = id
-        self.title = title
-        self.updated = updated
-        self.directory = directory
-    }
 }
 
 package struct OpenCodeRowLine: Equatable, Sendable {
@@ -170,6 +166,7 @@ package struct OpenCodeRowLine: Equatable, Sendable {
 package enum OpenCodeStoreProblem: Equatable, Sendable {
     /// No database at the default path, shown with `~` for the home directory.
     case noStore(path: String)
+    case noDeclaredStore(path: String)
     /// The Host has neither `sqlite3` nor a usable `python3`.
     case noReader
     /// The reader's SQLite is older than 3.25, lacks JSON1, or cannot parse

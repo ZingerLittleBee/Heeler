@@ -7,13 +7,8 @@ import HeelerCoreTestSupport
 @MainActor
 @Suite("Notification relay settings")
 struct NotificationRelaySettingsTests {
-    /// A throwaway defaults domain per test, so persistence is real but isolated.
-    private func makeDefaults() -> UserDefaults {
-        InMemoryUserDefaults()
-    }
-
     @Test func emptyByDefaultMeansNoCustomURL() {
-        let settings = NotificationRelaySettings(defaults: makeDefaults())
+        let settings = NotificationRelaySettings(defaults: InMemoryUserDefaults())
         #expect(settings.rawValue.isEmpty)
         #expect(settings.relayURL == nil)
         #expect(!settings.hasInvalidEntry)
@@ -23,7 +18,7 @@ struct NotificationRelaySettingsTests {
     }
 
     @Test func acceptsAnHTTPSBaseURL() {
-        let settings = NotificationRelaySettings(defaults: makeDefaults())
+        let settings = NotificationRelaySettings(defaults: InMemoryUserDefaults())
         settings.rawValue = "https://relay.example.com"
         #expect(settings.relayURL?.absoluteString == "https://relay.example.com")
         #expect(!settings.hasInvalidEntry)
@@ -31,7 +26,7 @@ struct NotificationRelaySettingsTests {
     }
 
     @Test func acceptsButFlagsAnHTTPBaseURLAsInsecure() {
-        let settings = NotificationRelaySettings(defaults: makeDefaults())
+        let settings = NotificationRelaySettings(defaults: InMemoryUserDefaults())
         settings.rawValue = "http://relay.example.com"
         #expect(settings.relayURL?.absoluteString == "http://relay.example.com")
         #expect(!settings.hasInvalidEntry)
@@ -39,7 +34,7 @@ struct NotificationRelaySettingsTests {
     }
 
     @Test func acceptsAPathPrefixAndTrimsSurroundingWhitespace() {
-        let settings = NotificationRelaySettings(defaults: makeDefaults())
+        let settings = NotificationRelaySettings(defaults: InMemoryUserDefaults())
         settings.rawValue = "  https://example.com/herdr-relay  "
         #expect(settings.relayURL?.absoluteString == "https://example.com/herdr-relay")
     }
@@ -53,7 +48,7 @@ struct NotificationRelaySettingsTests {
     }
 
     @Test func flagsANonEmptyButInvalidEntry() {
-        let settings = NotificationRelaySettings(defaults: makeDefaults())
+        let settings = NotificationRelaySettings(defaults: InMemoryUserDefaults())
         settings.rawValue = "relay.example.com"
         #expect(settings.relayURL == nil)
         #expect(settings.hasInvalidEntry)
@@ -61,7 +56,7 @@ struct NotificationRelaySettingsTests {
     }
 
     @Test func persistsAndReloadsTheRawValue() {
-        let defaults = makeDefaults()
+        let defaults = InMemoryUserDefaults()
         let first = NotificationRelaySettings(defaults: defaults)
         first.rawValue = "https://relay.example.com"
 
@@ -70,7 +65,7 @@ struct NotificationRelaySettingsTests {
     }
 
     @Test func clearingTheFieldRemovesThePersistedValue() {
-        let defaults = makeDefaults()
+        let defaults = InMemoryUserDefaults()
         let first = NotificationRelaySettings(defaults: defaults)
         first.rawValue = "https://relay.example.com"
         first.rawValue = ""
@@ -81,7 +76,7 @@ struct NotificationRelaySettingsTests {
     }
 
     @Test func migratesThePreviousProductionRelayToTheCurrentDefault() {
-        let defaults = makeDefaults()
+        let defaults = InMemoryUserDefaults()
         defaults.set(
             "https://herdr-push-relay.69709991236.workers.dev/",
             forKey: "notification-relay-url")

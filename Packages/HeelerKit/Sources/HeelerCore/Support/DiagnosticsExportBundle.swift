@@ -91,6 +91,13 @@ package struct DiagnosticsExportBundle: Codable, Sendable, Equatable {
         }
     }
 
+    package struct LatencySection: Codable, Sendable, Equatable {
+        package let capacity: Int
+        package let retainedCount: Int
+        package let summaries: [HostLatencySummary]
+        package let samples: [HostLatencySample]
+    }
+
     package static let currentSchemaVersion = 1
 
     package let schemaVersion: Int
@@ -98,30 +105,35 @@ package struct DiagnosticsExportBundle: Codable, Sendable, Equatable {
     package let app: AppMetadata
     package let sshDiagnostics: SSHSection
     package let metricKit: MetricKitSection
+    package let latency: LatencySection?
 
     package init(
         schemaVersion: Int = DiagnosticsExportBundle.currentSchemaVersion,
         exportedAt: Date,
         app: AppMetadata,
         sshDiagnostics: SSHSection,
-        metricKit: MetricKitSection
+        metricKit: MetricKitSection,
+        latency: LatencySection? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.exportedAt = exportedAt
         self.app = app
         self.sshDiagnostics = sshDiagnostics
         self.metricKit = metricKit
+        self.latency = latency
     }
 
     package static func capture(
         ringBuffer: DiagnosticsRingBuffer = .shared,
         metricStore: MetricKitPayloadStore = .shared,
+        latencyStore: HostLatencySampleStore = .shared,
         app: AppMetadata,
         exportedAt: Date = Date()
     ) -> DiagnosticsExportBundle {
         let events = ringBuffer.snapshot()
         let stats = metricStore.stats()
         let payloads = metricStore.loadAll()
+        let samples = latencyStore.snapshot()
         return DiagnosticsExportBundle(
             exportedAt: exportedAt,
             app: app,
@@ -135,47 +147,19 @@ package struct DiagnosticsExportBundle: Codable, Sendable, Equatable {
                 maxPayloads: metricStore.maxPayloads,
                 retainedCount: payloads.count,
                 totalBytes: stats.totalBytes,
-                payloads: payloads))
+                payloads: payloads),
+            latency: LatencySection(
+                capacity: latencyStore.capacity,
+                retainedCount: samples.count,
+                summaries: HostLatencySummary.summarize(samples),
+                samples: samples))
     }
 
-    package func encodeJSON(prettyPrinted: Bool = true) throws -> Data {
+    package func encodeJSON() throws -> Data {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        if prettyPrinted {
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        } else {
-            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        }
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         return try encoder.encode(self)
-    }
-
-    package static func decodeJSON(_ data: Data) throws -> DiagnosticsExportBundle {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return try decoder.decode(DiagnosticsExportBundle.self, from: data)
-    }
-
-    package func formattedTextSummary() -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        formatter.timeZone = TimeZone(identifier: "UTC")
-
-        var lines: [String] = [
-            "Heeler Diagnostics Report (schema v\(schemaVersion))",
-            "Exported: \(formatter.string(from: exportedAt))",
-            "App: \(app.version) (\(app.build)) [\(app.configuration)]",
-            "Platform: \(app.deviceModel) OS \(app.osVersion)",
-            "SSH Events: \(sshDiagnostics.retainedCount) retained (total \(sshDiagnostics.totalRecorded), dropped \(sshDiagnostics.droppedCount))",
-            "MetricKit Payloads: \(metricKit.retainedCount) retained (\(metricKit.totalBytes) bytes)",
-        ]
-        if !sshDiagnostics.events.isEmpty {
-            lines.append("")
-            lines.append("SSH Diagnostics:")
-            for event in sshDiagnostics.events {
-                lines.append("[\(formatter.string(from: event.timestamp))] #\(event.id) \(event.message)")
-            }
-        }
-        return lines.joined(separator: "\n")
     }
 
     package static func suggestedFilename(at date: Date = Date()) -> String {

@@ -22,12 +22,13 @@ package enum ChatRowID: Hashable, Sendable {
     /// apart from the settled id, so a group opened while it ran settles
     /// closed.
     case liveGroup(ChatEntryID)
+    case swarm(ChatEntryID, ChatSwarmRow.Kind)
 
     /// Whether the row folds others away rather than showing an entry.
     package var isHeader: Bool {
         switch self {
         case .liveTurn, .turn, .group, .liveGroup: true
-        case .entry, .pending, .olderHistory: false
+        case .entry, .pending, .olderHistory, .swarm: false
         }
     }
 }
@@ -90,6 +91,7 @@ package struct ChatRow: Identifiable, Sendable {
         case olderHistory(ChatOlderHistory)
         case turnHeader(ChatTurnHeader)
         case toolGroup(ChatToolGroup)
+        case swarm(ChatSwarmRow)
     }
 
     package let id: ChatRowID
@@ -123,15 +125,11 @@ package struct ChatRow: Identifiable, Sendable {
         case .notice, .divider, .turnHeader: .system
         case .pending: .pending
         case .olderHistory: .olderStatus
-        case .toolGroup: .tool
+        case .toolGroup, .swarm: .tool
         }
     }
 
     /// The text the row wraps, for the layout's first guess at its height.
-    package var extent: ChatRowExtent? {
-        estimatedExtent()
-    }
-
     package func estimatedExtent(groupLineLimit: Int? = 2) -> ChatRowExtent? {
         switch content {
         case .assistant(let source, let blocks):
@@ -160,7 +158,7 @@ package struct ChatRow: Identifiable, Sendable {
                     minimumLines: Self.explicitNewlineLines(in: text))
             }
         case .pending(let echo):
-            let statusChrome: CGFloat = echo.state == .sent ? 0 : 22
+            let statusChrome: CGFloat = (echo.state == .sending || echo.state == .sent) ? 0 : 22
             return ChatRowExtent(
                 textBytes: echo.text.utf8.count, blocks: 1, chrome: topSpacing + 20 + statusChrome, inset: 76,
                 minimumLines: Self.explicitNewlineLines(in: echo.text))
@@ -381,12 +379,6 @@ package struct ChatRow: Identifiable, Sendable {
         return diffs
     }
 
-    /// The image files the row's message names by path or carried, as
-    /// written and each once (`ChatImageLink`).
-    package var messageImagePaths: [String] {
-        messageImages.map(\.path)
-    }
-
     /// What Copy and Select Text take: the whole message as written, the
     /// Markdown source for the model's text. Nil for rows without text.
     package var copyText: String? {
@@ -408,32 +400,10 @@ package struct ChatRow: Identifiable, Sendable {
                 [notice.title, notice.rawDetail ?? notice.detail].compactMap { $0 }.joined(separator: "\n")
             case .pending(let echo): echo.text
             case .toolGroup(let group): group.summary
-            case .divider, .olderHistory, .turnHeader: nil
+            case .divider, .olderHistory, .turnHeader, .swarm: nil
             }
         guard let text, !text.isEmpty else { return nil }
         return text
-    }
-
-    package init(
-        id: ChatRowID,
-        content: Content,
-        revision: Int,
-        topSpacing: CGFloat,
-        isNested: Bool = false,
-        isMuted: Bool = false,
-        precomputedMarkedText: AttributedString? = nil,
-        precomputedMessageImages: [ChatImageLink.Reference]? = nil,
-        precomputedInlineDiffs: [String: ChatFileDiff] = [:]
-    ) {
-        self.id = id
-        self.content = content
-        self.revision = revision
-        self.topSpacing = topSpacing
-        self.isNested = isNested
-        self.isMuted = isMuted
-        self.precomputedMarkedText = precomputedMarkedText
-        self.precomputedMessageImages = precomputedMessageImages
-        self.precomputedInlineDiffs = precomputedInlineDiffs
     }
 
     package var selectsTextInPlace: Bool {
@@ -455,16 +425,6 @@ package struct ChatRowPlacement: Hashable, Sendable {
     package var topSpacing: CGFloat
     package var isNested: Bool
     package var isMuted: Bool
-
-    package init(
-        topSpacing: CGFloat,
-        isNested: Bool,
-        isMuted: Bool
-    ) {
-        self.topSpacing = topSpacing
-        self.isNested = isNested
-        self.isMuted = isMuted
-    }
 }
 
 /// The header of a turn: how long the running turn has worked, or the
@@ -485,16 +445,6 @@ package struct ChatTurnHeader: Hashable, Sendable {
     package var isFoldable: Bool {
         if case .worked = state { true } else { false }
     }
-
-    package init(
-        state: State,
-        isOpen: Bool,
-        stepCount: Int
-    ) {
-        self.state = state
-        self.isOpen = isOpen
-        self.stepCount = stepCount
-    }
 }
 
 /// Consecutive tool calls shown as one summary row (ADR 0024).
@@ -511,25 +461,30 @@ package struct ChatToolGroup: Hashable, Sendable {
     package var isRunning: Bool
     package var calls: Int
     package var isOpen: Bool
+}
 
-    package init(
-        summary: String,
-        kind: ChatToolActivity.Kind,
-        added: Int? = nil,
-        removed: Int? = nil,
-        failed: Int,
-        isRunning: Bool,
-        calls: Int,
-        isOpen: Bool
-    ) {
-        self.summary = summary
-        self.kind = kind
-        self.added = added
-        self.removed = removed
-        self.failed = failed
-        self.isRunning = isRunning
-        self.calls = calls
-        self.isOpen = isOpen
+package struct ChatSwarmRow: Hashable, Sendable {
+    package enum Kind: Hashable, Sendable {
+        case started
+        case finished
+        case passed
+    }
+
+    package enum Subject: Hashable, Sendable {
+        case started(tasks: Int)
+        case finished(text: String)
+        case passed(members: [String])
+    }
+
+    package var subject: Subject
+    package var round: Int?
+
+    package var kind: Kind {
+        switch subject {
+        case .started: .started
+        case .finished: .finished
+        case .passed: .passed
+        }
     }
 }
 

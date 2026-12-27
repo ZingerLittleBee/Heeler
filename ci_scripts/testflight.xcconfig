@@ -1,0 +1,7 @@
+DEBUG_INFORMATION_FORMAT = dwarf-with-dsym
+SWIFT_OPTIMIZATION_LEVEL = -Osize
+SWIFT_COMPILATION_MODE = wholemodule
+LLVM_LTO = YES_THIN
+SWIFT_LTO = YES_THIN
+
+#include? "testflight.generated.xcconfig"

@@ -1,9 +1,6 @@
 import SwiftUI
 import HeelerDomain
 
-
-
-
 /// Below a core Host's checks: its Start or the instructions it has instead,
 /// and what came of the last Start.
 struct HerdrCoreStartSection: View {
@@ -138,6 +135,3 @@ struct HerdrCoreStartSection: View {
             set: { _ in })
     }
 }
-
-
-

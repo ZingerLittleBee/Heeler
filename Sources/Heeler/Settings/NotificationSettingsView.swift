@@ -42,6 +42,10 @@ struct NotificationSettingsView: View {
                         "Live Activity",
                         isOn: Binding(get: { choices.liveActivity }, set: { choices.setLiveActivity($0) }))
                         .accessibilityIdentifier("settings.notifications.liveActivity")
+                    Toggle(
+                        "In-App Banner Sound",
+                        isOn: Binding(get: { choices.bannerSound }, set: { choices.setBannerSound($0) }))
+                        .accessibilityIdentifier("settings.notifications.bannerSound")
                     if offersDetailedAlerts {
                         Toggle(
                             "Detailed Alerts",

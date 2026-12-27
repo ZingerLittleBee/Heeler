@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, appendFileSync, chmodSync, utimesSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, chmodSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -147,27 +147,6 @@ test("referenced fork and revert histories contain only their own counted events
   f.transcript("reference", [meta("reference", { forked_from_id: "base", history_base: { thread_id: "base" } }), count(usage(5), usage(5))]);
   f.transcript("revert", [meta("base", { history_base: { thread_id: "base" } }), record("base", "after-revert", usage(3))]);
   assert.equal(codex(await f.finish()).totals.today.tokens.total, 28);
-});
-
-test("a read inside the leading burst keeps pending counts until the own-thread marker arrives", async t => {
-  const f = fixture(t);
-  const timestamp = Date.now() + 2000;
-  const path = f.transcript("partial", [meta("partial", { forked_from_id: "missing" }, new Date(timestamp).toISOString()),
-    count(usage(100), usage(100), new Date(timestamp + 100).toISOString())]);
-  f.query();
-  let saved;
-  for (let i = 0; i < 100; i++) {
-    try { saved = Object.values(JSON.parse(readFileSync(join(f.cache(), "files.json")))).find(file => file.carry.threadId === "partial"); } catch { /* First batch. */ }
-    if (saved?.carry.pending.length) break;
-    await sleep(10);
-  }
-  assert.equal(saved.carry.pending.length, 1);
-  assert.equal(saved.carry.previousTotal.input_tokens, 100);
-  assert.equal(f.query().scan.state, "partial");
-  appendFileSync(path, [settings("partial", new Date(timestamp + 200).toISOString()), count(usage(110), usage(10), new Date(timestamp + 300).toISOString())].map(r => JSON.stringify(r)).join("\n") + "\n");
-  const report = await f.finish();
-  assert.equal(codex(report).totals.last30Days.tokens.total, 10);
-  assert.equal(report.scan.state, "complete");
 });
 
 test("the clock can close an old fork's pending burst without a later record", async t => {

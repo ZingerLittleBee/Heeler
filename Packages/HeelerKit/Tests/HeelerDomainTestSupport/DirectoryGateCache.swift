@@ -33,5 +33,4 @@ package actor DirectoryGateCache: ChatTranscriptCache {
     package func removeHost(_ hostID: UUID) async { await backing.removeHost(hostID) }
     package func removeAll() async { await backing.removeAll() }
     package func diskUsage() async -> Int64 { await backing.diskUsage() }
-    package func prune() async { await backing.prune() }
 }

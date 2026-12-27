@@ -4,9 +4,9 @@ Show a Pairing Code so [Heeler](https://heelerapp.com), the iOS app for
 coding Agents over SSH, can add this machine by scanning it. No address,
 key or fingerprint to type.
 
-Use it on a Mac or Linux machine that runs tmux, herdr-core, or Rex. A machine
-that runs Herdr TUI can use Heeler's herdr plugin instead; both end the same
-way.
+Use it on a Mac or Linux machine that runs Herdr TUI, herdr-core, tmux, or
+Rex. On Herdr TUI, you can also optionally pair from Heeler's herdr plugin
+popup; both end the same way.
 
 ```sh
 npx -y heeler-pair@latest

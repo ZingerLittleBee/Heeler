@@ -8,6 +8,7 @@ struct AgentSurfaceModalState {
     var isSelectingPhoto = false
     var isTakingPhoto = false
     var isSelectingFile = false
+    private(set) var draftKind = AgentComposerSession.DraftKind.message
     var selectedPhotos: [PhotosPickerItem] = []
     var isStartingAgent = false
     var tabRename: TabRenameRequest?
@@ -21,6 +22,13 @@ struct AgentSurfaceModalState {
     var isRenamingWorkspace = false
     var closeErrorMessage: String?
     var fileImportErrorMessage: String?
+
+    mutating func present(
+        _ sheet: WritableKeyPath<AgentSurfaceModalState, Bool>, for kind: AgentComposerSession.DraftKind = .message
+    ) {
+        draftKind = kind
+        self[keyPath: sheet] = true
+    }
 
     var isPresenting: Bool {
         isSelectingPhoto
@@ -67,11 +75,11 @@ struct AgentSurfaceSheetsModifier: ViewModifier {
             .onChange(of: modals.selectedPhotos) { _, items in
                 guard !items.isEmpty else { return }
                 modals.selectedPhotos = []
-                session.enqueuePickedMedia(items.map(PickedMedia.from))
+                session.enqueuePickedMedia(items.map(PickedMedia.from), into: modals.draftKind)
             }
             .fullScreenCover(isPresented: $modals.isTakingPhoto) {
                 ComposerCameraView { selections in
-                    session.enqueuePickedMedia(selections.map { .image($0) })
+                    session.enqueuePickedMedia(selections.map { .image($0) }, into: modals.draftKind)
                 }
             }
             .fileImporter(
@@ -80,7 +88,7 @@ struct AgentSurfaceSheetsModifier: ViewModifier {
             ) { result in
                 switch result {
                 case .success(let url):
-                    session.staging.begin(.file(url))
+                    session.staging(for: modals.draftKind).begin(.file(url))
                 case .failure(let error):
                     modals.fileImportErrorMessage = error.localizedDescription
                 }

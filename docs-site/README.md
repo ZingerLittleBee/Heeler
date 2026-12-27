@@ -171,7 +171,7 @@ languages, so keep following them in new guides and translations:
   combinations in bold or code (**Control-C**) become `<kbd>`, and bold menu
   paths such as **Settings > General** get chevrons.
 - **Tables.** "Field | Value" (`字段 | 值`) tables and the other header rows
-  listed in `FIELD_TABLE_HEADERS` get a form-values layout; a table of
+  listed in `fieldTables` get a form-values layout; a table of
   screenshots becomes a gallery.
 - **Screenshots and `<details>`.** A screenshot link opens the image in a
   lightbox instead of leaving the page, and `<details>` looks like
@@ -190,12 +190,15 @@ repository root.
 
 ### Published guides
 
-`pairing`, `overlay-networks`, `tailscale`, `zerotier`, `easytier`,
-`tailcat`, `cloudflare-tunnel`, `vps-jump-host-setup`, `vps-jump-host`, `herdr-core`,
-`tmux`, `rex`, `updates`, `host-routes`, `windows-setup`, `selinux`, `chat`,
-`chat-troubleshooting`, `notifications`, `voice-input`, and `usage`.
+`pairing`, `add-a-host-manually`, `herdr-tui`, `herdr-core`, `tmux`, `rex`,
+`host-helper`, `windows-setup`, `overlay-networks`, `tailscale`,
+`tailscale-without-mac-vpn`, `zerotier`, `easytier`, `tailcat`,
+`cloudflare-tunnel`, `vps-jump-host-setup`, `host-routes`,
+`agents-and-terminals`, `chat`, `notifications`, `voice-input`, `usage`,
+`chat-agents`, `chat-troubleshooting`, `selinux`, `vps-jump-host`, and
+`updates`.
 Maintainer documents in `docs/guides/` (`releasing.md`,
-`native-windows-testing.md`, `herdr-core-testing.md`), ADRs, and everything
+`native-windows-testing.md`, `herdr-core-testing.md`, `adhoc-install.md`), ADRs, and everything
 else under `docs/` stay GitHub-only; links to them point at GitHub.
 
 ### Adding or updating a guide
@@ -212,7 +215,9 @@ else under `docs/` stay GitHub-only; links to them point at GitHub.
    single-line sidebar labels under `sidebarTitles` (`en` and `zh`) if the H1
    is long.
 4. Add `<GuideCard slug="<slug>">One sentence.</GuideCard>` to its section in
-   both `content/index.mdx` and `content/zh/index.mdx`.
+   both `content/index.mdx` and `content/zh/index.mdx`. Sidebar-only sub-guides
+   (such as `tailscale-without-mac-vpn`) may omit homepage `<GuideCard>`
+   entries.
 5. When editing an existing English guide, update `docs/guides/zh/<slug>.md`
    and bump the commit SHA in its top `<!-- Translated from ... -->` comment.
    To inspect what changed since a translation was last synced, compare the

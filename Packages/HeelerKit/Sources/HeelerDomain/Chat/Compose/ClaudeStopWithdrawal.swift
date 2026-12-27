@@ -8,18 +8,6 @@ package struct ClaudeStopWithdrawal: Sendable {
         package var armed: Duration = .milliseconds(700)
         package var cleared: Duration = .seconds(1)
         package var poll: Duration = .milliseconds(100)
-
-        package init(
-            returned: Duration = .seconds(2),
-            armed: Duration = .milliseconds(700),
-            cleared: Duration = .seconds(1),
-            poll: Duration = .milliseconds(100)
-        ) {
-            self.returned = returned
-            self.armed = armed
-            self.cleared = cleared
-            self.poll = poll
-        }
     }
 
     package static let clearingKey = "esc"
@@ -33,12 +21,10 @@ package struct ClaudeStopWithdrawal: Sendable {
     package init(
         text: String,
         io: BlockedScreenIO,
-        timing: Timing = Timing(),
         clock: BlockedCardClock = .live
     ) {
         self.text = text
         self.io = io
-        self.timing = timing
         self.clock = clock
     }
 

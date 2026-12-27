@@ -333,6 +333,7 @@ package struct OpenCodeRecordSource: ChatTranscriptSource {
         let reason: ChatSessionStoreProblem =
             switch problem {
             case .noStore(let path): .noStore(path: path)
+            case .noDeclaredStore(let path): .noDeclaredStore(path: path)
             case .noReader: .noReader
             case .readerTooOld(let version): .readerTooOld(version)
             case .storeClosed: .storeClosed

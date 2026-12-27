@@ -61,6 +61,10 @@ package enum AgentComposerKeyboardPull {
     package static func isFlickDown(translation: CGFloat, predictedTranslation: CGFloat) -> Bool {
         translation > 0 && predictedTranslation >= flickDistance
     }
+
+    package static func isFlickUp(translation: CGFloat, predictedTranslation: CGFloat) -> Bool {
+        isFlickDown(translation: -translation, predictedTranslation: -predictedTranslation)
+    }
 }
 
 package enum SavedChatRemovalCopy {

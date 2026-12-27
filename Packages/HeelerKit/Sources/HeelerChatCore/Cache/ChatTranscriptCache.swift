@@ -120,6 +120,7 @@ package struct ChatCacheDocument: Codable, Equatable, Sendable {
     package var olderAwaitsUser: Bool?
     package var artifacts: [ChatArtifact]?
     package var artifactScanCoverageStart: UInt64?
+    package var hasSwarmActivity: Bool?
     /// The app localization the entries' own words are in. Reducers word
     /// notices, tool rows and Background Work as they read, so a document
     /// saved under another language is discarded rather than shown beside
@@ -146,6 +147,7 @@ package struct ChatCacheDocument: Codable, Equatable, Sendable {
         olderAwaitsUser: Bool? = nil,
         artifacts: [ChatArtifact]? = nil,
         artifactScanCoverageStart: UInt64? = nil,
+        hasSwarmActivity: Bool? = nil,
         localization: String? = ChatCacheDocument.currentLocalization
     ) {
         formatVersion = Self.currentFormatVersion
@@ -172,10 +174,10 @@ package struct ChatCacheDocument: Codable, Equatable, Sendable {
         self.olderAwaitsUser = olderAwaitsUser
         self.artifacts = artifacts
         self.artifactScanCoverageStart = artifactScanCoverageStart
+        self.hasSwarmActivity = hasSwarmActivity
         self.localization = localization
     }
 
-    /// Whether the entries are worded in `localization`.
     package func isWorded(in localization: String) -> Bool {
         (self.localization ?? Self.untranslatedLocalization) == localization
     }
@@ -197,18 +199,6 @@ package struct ChatCachePolicy: Equatable, Sendable {
     package var maxAge: TimeInterval = 30 * 86_400
     /// A larger document keeps only its newest entries that fit.
     package var maxDocumentBytes = 16_000_000
-
-    package init(
-        totalBudget: Int64 = 300_000_000,
-        lowWater: Int64 = 270_000_000,
-        maxAge: TimeInterval = 30 * 86_400,
-        maxDocumentBytes: Int = 16_000_000
-    ) {
-        self.totalBudget = totalBudget
-        self.lowWater = lowWater
-        self.maxAge = maxAge
-        self.maxDocumentBytes = maxDocumentBytes
-    }
 }
 
 /// Where Chat keeps conversations between visits, so a Chat opens instantly
@@ -238,13 +228,10 @@ package protocol ChatTranscriptCache: DeviceCache {
     /// Deletes one explicitly removed Host's documents and refuses later saves
     /// for it.
     func removeHost(_ hostID: UUID) async
-    func prune() async
 }
 
 package extension ChatTranscriptCache {
-    func loadAgentDirectory(for host: HeelerCore.Host) async -> ChatAgentDirectory.Contents { .init() }
     func loadAgentDirectorySync(for host: HeelerCore.Host) -> ChatAgentDirectory.Contents? { nil }
-    func saveAgentDirectory(_ contents: ChatAgentDirectory.Contents, for host: HeelerCore.Host) async {}
     func agentDirectoryBelongs(to host: HeelerCore.Host) async -> Bool { true }
 }
 
@@ -315,6 +302,4 @@ package actor VolatileChatTranscriptCache: ChatTranscriptCache {
     }
 
     package func diskUsage() -> Int64 { 0 }
-
-    package func prune() {}
 }

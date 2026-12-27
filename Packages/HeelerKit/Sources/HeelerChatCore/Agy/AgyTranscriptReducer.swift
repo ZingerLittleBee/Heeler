@@ -19,7 +19,7 @@ import HeelerCore
 /// ended, so turns record when they started only, and Chat shows no time
 /// worked rather than one that leaves out the reply.
 package struct AgyTranscriptReducer: ChatTranscriptReducer {
-    package static let revision = 12
+    package static let revision = 14
 
     private var steps: [UInt64: AgyStep] = [:]
     private var orderedSteps: [AgyStep] = []
@@ -316,6 +316,7 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
         var calls: [Int] = []
         /// The latest step it holds.
         var lastStep: AgyStep?
+        var swarm = ChatTurnSwarm()
 
         var hasSteps: Bool { lastStep != nil }
         var hasSettled: Bool { hasReply || isParkedOnSwarmWait }
@@ -333,7 +334,7 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
         let activity: ChatAgentActivity
         let windowStart: UInt64
         var transcript = ChatTranscript()
-        var open: OpenTurn?
+        var open: OpenTurn
         var calls: [AgyToolCall] = []
         /// The latest planner response's calls still waiting for a result,
         /// first in line first.
@@ -348,6 +349,8 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
         var stepCallHistory: [Int: (previous: ChatStepList?, applied: ChatStepList?)] = [:]
         /// The steps read so far, for a step agy wrote twice.
         var seenSteps: Set<Int> = []
+        var boardSteps: Set<Int> = []
+        var openBoardNotice: String?
 
         init(activity: ChatAgentActivity, windowStart: UInt64 = 0) {
             self.activity = activity
@@ -396,12 +399,16 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
         }
 
         mutating func finish() -> ChatTranscript {
-            if let open, open.hasSettled {
+            if open.hasSettled {
                 close(open, ending: .completed, interruptedNotice: false)
-            } else if let open {
+            } else {
                 // agy writes nothing on Esc, so a turn Stop just ended reads
                 // as still open.
                 transcript.openTurnBackgroundCommands = open.calls.compactMap { calls[$0].backgroundCommand }
+                recordSwarm(of: open)
+            }
+            if !transcript.hasSwarmActivity {
+                for index in transcript.turns.indices { transcript.turns[index].swarm = nil }
             }
             resolveTools()
             return transcript
@@ -421,13 +428,24 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
             let request = step.request
             let text = request?.text ?? ""
             let images = step.media.filter { $0.mimeType?.hasPrefix("image/") == true }.count
+            let isPromptCut = (step.isTruncated || step.isContentShortened) && request?.isComplete != true
             open = OpenTurn(turn: nil, isAboveWindow: false, startedAt: step.createdAt, isCompact: text == "/compact")
+            open.swarm.isPrompt = true
+            open.swarm.heading = ChatTurnSwarm.promptHeading(in: text)
             let id = Self.id(step)
-            let content: ChatEntry.Content =
-                text.isEmpty && images == 0
-                ? .notice(ChatNotice(kind: .system, title: String(localized: "Message exceeds the preview limit")))
-                : .user(ChatUserMessage(text: text, imageCount: images))
-            place(content, id: id, step)
+            if text.isEmpty && images == 0 {
+                place(
+                    .notice(ChatNotice(kind: .system, title: String(localized: "Message exceeds the preview limit"))),
+                    id: id, step)
+            } else {
+                let shownText = isPromptCut && !text.hasSuffix("…") ? text + "…" : text
+                place(.user(ChatUserMessage(text: shownText, imageCount: images)), id: id, step)
+                if isPromptCut {
+                    place(
+                        .notice(ChatNotice(kind: .system, title: String(localized: "Message exceeds the preview limit"))),
+                        id: Self.id(step, "truncated"), step)
+                }
+            }
             transcript.latestPromptOffset = step.offset
             if let request, request.isComplete, !request.text.isEmpty {
                 transcript.recordedPrompts.append(ChatRecordedPrompt(offset: step.offset, text: request.text, entryID: id))
@@ -440,7 +458,6 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
         /// The next prompt closes the open turn: with its reply it
         /// completed; without one, Esc, Ctrl+C or a declined call ended it.
         private mutating func closeForNextPrompt() {
-            guard let open else { return }
             if open.hasSettled {
                 close(open, ending: .completed, interruptedNotice: false)
             } else if open.hasSteps {
@@ -451,7 +468,6 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
                     close(open, ending: .interrupted, interruptedNotice: !declined)
                 }
             }
-            self.open = nil
         }
 
         private mutating func close(_ turn: OpenTurn, ending: ChatTurn.Ending, interruptedNotice: Bool) {
@@ -465,11 +481,19 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
                         id: ChatEntryID("agy:\(last.stepIndex ?? 0):interrupted"), sourceOffset: last.offset,
                         content: .notice(ChatNotice(kind: .interrupted, title: String(localized: "Interrupted")))))
             }
+            recordSwarm(of: turn)
             if let index = turn.turn {
                 transcript.turns[index].ending = ending
             } else if turn.isAboveWindow, turn.hasSteps, transcript.precedingTurnEnd == nil {
                 transcript.precedingTurnEnd = ChatTurnEnd(ending: ending)
             }
+        }
+
+        private mutating func recordSwarm(of turn: OpenTurn) {
+            guard let index = turn.turn else { return }
+            var swarm = turn.swarm
+            swarm.isParked = turn.isParkedOnSwarmWait && !turn.hasReply
+            transcript.turns[index].swarm = swarm == ChatTurnSwarm() ? nil : swarm
         }
 
         // MARK: Agent steps
@@ -479,18 +503,32 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
                 transcript.model = resolved.model
                 transcript.effort = resolved.effort
             }
-            ensureOpen()
             note(step)
             // Calls an earlier response left without a result never get one.
             for index in pending where calls[index].turnEnd == nil {
                 calls[index].turnEnd = .movedOn
             }
             pending.removeAll()
+            let isContentCut = step.isTruncated || step.isContentShortened
             if let thinking = step.thinking, !thinking.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                place(.reasoning(ChatReasoning(text: thinking)), id: Self.id(step, "thinking"), step)
+                let shownThinking =
+                    (step.isTruncated || step.isThinkingShortened)
+                    ? Self.truncatedMarkdown(thinking)
+                    : thinking
+                place(.reasoning(ChatReasoning(text: shownThinking)), id: Self.id(step, "thinking"), step)
             }
             if let text = step.content, !text.isEmpty {
-                place(.assistant(ChatAssistantMessage(text: text)), id: Self.id(step, "text"), step)
+                let shownText = isContentCut ? Self.truncatedMarkdown(text) : withoutOpenBoardNotice(text, in: step)
+                place(.assistant(ChatAssistantMessage(text: shownText)), id: Self.id(step, "text"), step)
+                if isContentCut {
+                    place(
+                        .notice(ChatNotice(kind: .system, title: String(localized: "Message exceeds the preview limit"))),
+                        id: Self.id(step, "truncated"), step)
+                }
+            } else if isContentCut, !step.isPlannerError, step.calls.isEmpty {
+                place(
+                    .notice(ChatNotice(kind: .system, title: String(localized: "Message exceeds the preview limit"))),
+                    id: Self.id(step, "truncated"), step)
             }
             if step.isPlannerError {
                 let entryID = Self.id(step, "error")
@@ -500,21 +538,22 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
                         Self.notice(
                             kind: .error, title: String(localized: "Antigravity CLI hit an error"), text: errorText)),
                     id: entryID, step)
-                open?.hasReply = false
-                open?.isParkedOnSwarmWait = false
-                open?.endedInError = true
-                open?.lastPlannerError = (entryID: entryID, detail: errorText)
+                open.hasReply = false
+                open.isParkedOnSwarmWait = false
+                open.endedInError = true
+                open.lastPlannerError = (entryID: entryID, detail: errorText)
                 return
             }
-            open?.endedInError = false
-            open?.lastPlannerError = nil
+            open.endedInError = false
+            open.lastPlannerError = nil
             for (position, call) in step.calls.enumerated() {
                 if AgyToolCall.swarmTools.contains(call.name) {
                     transcript.hasSwarmActivity = true
                 }
                 let entryID = Self.id(step, "tool:\(position)")
                 let index = calls.count
-                let agyCall = AgyToolCall(entryID: entryID, call: call, offset: step.offset, createdAt: step.createdAt)
+                var agyCall = AgyToolCall(entryID: entryID, call: call, offset: step.offset, createdAt: step.createdAt)
+                agyCall.readsSavedBoard = agyCall.savedOutputStep.map { boardSteps.contains($0) } ?? false
                 calls.append(agyCall)
                 if let parsed = agyCall.parsedSteps {
                     let previous = transcript.steps
@@ -523,22 +562,26 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
                     transcript.steps = next
                 }
                 pending.append(index)
-                open?.calls.append(index)
+                open.calls.append(index)
                 let placeholder = ChatToolActivity(kind: .other, name: call.name, title: call.name, status: .running)
                 place(.tool(placeholder), id: entryID, step)
             }
-            open?.hasReply = step.calls.isEmpty
-            open?.isParkedOnSwarmWait = false
+            open.hasReply = step.calls.isEmpty
+            open.isParkedOnSwarmWait = false
+        }
+
+        private func withoutOpenBoardNotice(_ text: String, in step: AgyStep) -> String {
+            guard let openBoardNotice, step.calls.isEmpty, !step.isPlannerError else { return text }
+            return AgyToolCall.dropping(notice: openBoardNotice, endingReply: text)
         }
 
         private mutating func readResult(_ step: AgyStep) {
             // A result above the window's first response has no call to
             // show it with.
             guard !pending.isEmpty else { return }
-            ensureOpen()
             note(step)
-            open?.lastPlannerError = nil
-            open?.endedInError = false
+            open.lastPlannerError = nil
+            open.endedInError = false
             let index = pending.removeFirst()
             calls[index].result = step
             if step.status == .error, let entry = stepCallHistory[index], transcript.steps == entry.applied {
@@ -547,7 +590,7 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
             if step.status == .running {
                 if calls[index].name == "schedule" {
                     waits.append(index)
-                    if let taskID = Self.backgroundTaskID(in: step.resultBody) {
+                    if let taskID = AgyTranscriptReducer.backgroundTaskID(in: step.resultBody) {
                         calls[index].taskID = taskID
                         tasks[taskID] = index
                         // Standing daemon crons (`IsDaemon: true`) are meant to
@@ -567,7 +610,7 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
                                     launchedAt: step.createdAt ?? calls[index].callCreatedAt))
                         }
                     }
-                } else if let taskID = Self.backgroundTaskID(in: step.resultBody) {
+                } else if let taskID = AgyTranscriptReducer.backgroundTaskID(in: step.resultBody) {
                     calls[index].taskID = taskID
                     tasks[taskID] = index
                     // Daemons (`IsDaemon: true`) are meant to outlive turns
@@ -590,7 +633,7 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
             guard step.status == .done else { return }
             switch calls[index].name {
             case "invoke_subagent":
-                guard let subagentID = Self.launchedSubagentID(in: step.resultBody) else { return }
+                guard let subagentID = AgyTranscriptReducer.launchedSubagentID(in: step.resultBody) else { return }
                 calls[index].subagentID = subagentID
                 subagents[subagentID] = index
                 let role = calls[index].args?["Role"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
@@ -623,7 +666,14 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
             case "manage_task":
                 readManageTask(callIndex: index, result: step)
             case "swarm_wait":
-                open?.isParkedOnSwarmWait = true
+                open.isParkedOnSwarmWait = true
+            case "swarm":
+                openBoardNotice = calls[index].openBoardNotice ?? openBoardNotice
+                if let member = calls[index].addedMember { open.swarm.added.append(member) }
+            case "post_message":
+                if let post = calls[index].boardPost { open.swarm.posts.append(post) }
+            case "read_board":
+                if let stepIndex = step.stepIndex { boardSteps.insert(stepIndex) }
             default:
                 break
             }
@@ -663,7 +713,7 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
                     transcript.backgroundWork[workIndex].endedAt = result.createdAt ?? calls[callIndex].callCreatedAt
                 }
             case "list":
-                for entry in Self.jsonArray(in: result.resultBody) {
+                for entry in AgyTranscriptReducer.jsonArray(in: result.resultBody) {
                     guard let subagentID = entry["conversationId"]?.stringValue, !subagentID.isEmpty else { continue }
                     let state = entry["state"]?.stringValue
                     let lastStepTime = entry["lastStepTime"]?.stringValue.flatMap(AgyStep.date)
@@ -734,7 +784,7 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
                 transcript.backgroundWork[workIndex].lastActivityAt =
                     [transcript.backgroundWork[workIndex].lastActivityAt, seenAt].compactMap(\.self).max()
             case "list":
-                for entry in Self.jsonArray(in: result.resultBody) {
+                for entry in AgyTranscriptReducer.jsonArray(in: result.resultBody) {
                     guard let taskID = entry["taskId"]?.stringValue, !taskID.isEmpty else { continue }
                     guard entry["isDaemon"] != .bool(true) else { continue }
                     let toolName = entry["toolName"]?.stringValue ?? ""
@@ -850,10 +900,11 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
                         || text.hasPrefix("You have just started. Your assignment")
                 {
                     transcript.hasSwarmActivity = true
-                    if let open, open.hasSettled {
+                    if open.hasSettled {
                         close(open, ending: .completed, interruptedNotice: false)
                         self.open = OpenTurn(
                             turn: nil, isAboveWindow: false, startedAt: step.createdAt, isCompact: false)
+                        self.open.swarm.isWake = true
                     }
                 }
                 // Messages from other agents and reminders are the agent's
@@ -886,9 +937,8 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
             for index in stoppedSubagents {
                 calls[index].stoppedByRestart = true
             }
-            ensureOpen()
             note(step)
-            open?.lastPlannerError = nil
+            open.lastPlannerError = nil
             addNotice(
                 ChatNotice(
                     kind: .system,
@@ -959,7 +1009,7 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
             // ended before that prompt: it shows at the end of the turn
             // before, where a held finish falls. The open turn's latest step
             // stays the prompt, so a second held end follows the first.
-            if let open, let turn = open.turn, open.lastStep?.kind == .userInput,
+            if let turn = open.turn, open.lastStep?.kind == .userInput,
                 let prompt = transcript.entries.lastIndex(where: { $0.id == transcript.turns[turn].firstEntryID })
             {
                 let promptOffset = transcript.entries[prompt].sourceOffset
@@ -976,20 +1026,19 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
                 triggeredBy: [end.taskID, step.systemMessage?.sender].compactMap(\.self),
                 excluding: end.taskID, offset: step.offset, step: step)
             endBackgroundWork(id: Self.taskWorkID(end.taskID), state: workState, offset: step.offset, step: step)
-            if open?.hasReply ?? true {
-                if let open { close(open, ending: .completed, interruptedNotice: false) }
+            if open.hasReply {
+                close(open, ending: .completed, interruptedNotice: false)
                 open = OpenTurn(turn: nil, isAboveWindow: false, startedAt: step.createdAt, isCompact: false)
             }
             note(step)
-            open?.lastPlannerError = nil
+            open.lastPlannerError = nil
             addNotice(notice, step)
         }
 
         private mutating func readCheckpoint(_ step: AgyStep) {
-            let opensWindow = open.map { $0.isAboveWindow && !$0.hasSteps } ?? false
-            ensureOpen()
+            let opensWindow = open.isAboveWindow && !open.hasSteps
             note(step)
-            open?.lastPlannerError = nil
+            open.lastPlannerError = nil
             place(.divider(.compaction(summary: Self.summary(in: step.content))), id: Self.id(step), step)
             // `/compact` is answered by its checkpoint; one agy makes by
             // itself comes mid-turn, between a result and a planner
@@ -998,19 +1047,18 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
             // off above it, so it counts as the reply too: a planner
             // response after it takes that back, and only a prompt right
             // after it, as `/compact` gets, keeps it.
-            if open?.isCompact == true || opensWindow {
-                open?.hasReply = true
-                open?.endedInError = false
+            if open.isCompact || opensWindow {
+                open.hasReply = true
+                open.endedInError = false
             }
         }
 
         private mutating func readError(_ step: AgyStep) {
-            ensureOpen()
             note(step)
             let rawText = step.error ?? step.content.map { $0.hasPrefix("Error: ") ? String($0.dropFirst(7)) : $0 }
             let trimmed = rawText?.trimmingCharacters(in: .whitespacesAndNewlines)
             let text = (trimmed?.isEmpty == false) ? trimmed : nil
-            if let previous = open?.lastPlannerError,
+            if let previous = open.lastPlannerError,
                 Self.isFollowUpError(text, of: previous.detail),
                 let entryIndex = transcript.entries.lastIndex(where: { $0.id == previous.entryID })
             {
@@ -1023,9 +1071,9 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
                     Self.notice(kind: .error, title: String(localized: "Antigravity CLI hit an error"), text: text),
                     step)
             }
-            open?.lastPlannerError = nil
-            open?.hasReply = false
-            open?.endedInError = true
+            open.lastPlannerError = nil
+            open.hasReply = false
+            open.endedInError = true
         }
 
         private static func isFollowUpError(_ errorText: String?, of plannerError: String?) -> Bool {
@@ -1071,18 +1119,6 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
             }
         }
 
-        static func backgroundTaskID(in body: String) -> String? {
-            AgyTranscriptReducer.backgroundTaskID(in: body)
-        }
-
-        static func launchedSubagentID(in body: String) -> String? {
-            AgyTranscriptReducer.launchedSubagentID(in: body)
-        }
-
-        static func jsonArray(in body: String) -> [JSONValue] {
-            AgyTranscriptReducer.jsonArray(in: body)
-        }
-
         private static func taskWorkID(_ taskID: String) -> String { "agy:task:\(taskID)" }
         private static func subagentWorkID(_ subagentID: String) -> String { "agy:subagent:\(subagentID)" }
 
@@ -1118,13 +1154,6 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
 
         // MARK: Entries
 
-        /// A step that is not a prompt: it belongs to the open turn, and
-        /// after a turn's reply it opens one the agent started.
-        private mutating func ensureOpen() {
-            guard open == nil else { return }
-            open = OpenTurn(turn: nil, isAboveWindow: false, startedAt: nil, isCompact: false)
-        }
-
         /// Notes the open turn's latest step, and its start when nothing
         /// opened it yet. A wait sent to the background before it is then
         /// followed.
@@ -1133,20 +1162,18 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
                 calls[index].isFollowed = true
             }
             waits.removeAll()
-            guard var open else { return }
             open.lastStep = step
             if !open.isAboveWindow, open.startedAt == nil { open.startedAt = step.createdAt }
-            self.open = open
         }
 
         /// Appends an entry; the open turn's first entry starts it.
         private mutating func place(_ content: ChatEntry.Content, id: ChatEntryID, _ step: AgyStep) {
             transcript.entries.append(ChatEntry(id: id, sourceOffset: step.offset, content: content))
-            guard var open, open.turn == nil, !open.isAboveWindow else { return }
+            transcript.entryDates[id] = step.createdAt
+            guard open.turn == nil, !open.isAboveWindow else { return }
             open.turn = transcript.turns.count
             transcript.turns.append(ChatTurn(firstEntryID: id, startedAt: open.startedAt ?? step.createdAt))
             if open.lastStep == nil { open.lastStep = step }
-            self.open = open
         }
 
         private mutating func addNotice(_ notice: ChatNotice, _ step: AgyStep) {
@@ -1163,6 +1190,33 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
         private static func notice(kind: ChatNotice.Kind, title: String, text: String?) -> ChatNotice {
             let detail = text.map { ChatToolPreview(capping: $0).text }
             return ChatNotice(kind: kind, title: title, detail: detail, rawDetail: detail == text ? nil : text)
+        }
+
+        private static func truncatedMarkdown(_ text: String) -> String {
+            var openFence: String?
+            for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+                let trimmed = line.drop { $0 == " " || $0 == "\t" }
+                if let active = openFence {
+                    if trimmed.hasPrefix(active),
+                        trimmed.drop(while: { $0 == active.first }).allSatisfy(\.isWhitespace)
+                    {
+                        openFence = nil
+                    }
+                } else if trimmed.hasPrefix("```") {
+                    openFence = String(trimmed.prefix { $0 == "`" })
+                } else if trimmed.hasPrefix("~~~") {
+                    openFence = String(trimmed.prefix { $0 == "~" })
+                }
+            }
+            var result = text
+            if let openFence {
+                if !result.hasSuffix("\n") { result += "\n" }
+                result += openFence
+            }
+            if !result.hasSuffix("…") {
+                result += "\n\n…"
+            }
+            return result
         }
 
         /// The `<summary>` a checkpoint holds, without the instructions agy

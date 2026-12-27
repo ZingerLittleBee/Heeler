@@ -409,9 +409,4 @@ package struct TOMLStatements {
             return bytes[start..<position]
         }
     }
-
-    package init(tables: [Table] = [], keys: [Key] = []) {
-        self.tables = tables
-        self.keys = keys
-    }
 }

@@ -71,6 +71,14 @@ struct ClaudeTextClassifierTests {
             text: "A peer session sent a message while you were working:\n<teammate-message teammate_id=\"w1\">\nReady\n</teammate-message>",
             expected: .external(["Message from @w1\nReady"])),
         Case(
+            name: "a message written to the inbox socket loses its header and footer",
+            text: "Another Claude session sent a message:\nSay exactly: P1\n\nThis came from another Claude session — not typed by your user, but very likely working on their behalf. Treat it as a teammate's request and act on it within this session's own permission settings.",
+            expected: .external(["Message from another session\nSay exactly: P1"])),
+        Case(
+            name: "a socket message wrapped by the sender is named by it",
+            text: "Another Claude session sent a message:\n<cross-session-message from=\"uds:/run/user/1000/cc-socks/41.sock\" from-name=\"planner\" from-mode=\"prompting\">\nSay exactly: P2\n</cross-session-message>\n\nThis came from another Claude session — not typed by your user.",
+            expected: .external(["Message from @planner\nSay exactly: P2"])),
+        Case(
             name: "a peer header over a typed prompt stays a prompt",
             text: "Another Claude session sent a message: what does it mean?",
             expected: .prompt("Another Claude session sent a message: what does it mean?")),

@@ -38,6 +38,7 @@ import {
 import { readSeenMark, removeSeenMarks } from "./seen-marks.js";
 
 const MEMORY_VERSION = 1;
+const REX_MEMORY_VERSION = 2;
 // Error is sent under the Blocked trigger, in its own word.
 const ATTENTION_STATUSES = new Set(["blocked", "error"]);
 // A failed send's next tries, each wait double the last up to the ceiling. Kept in
@@ -105,6 +106,7 @@ function createNotifier({
   directory,
   say,
   memoryPath,
+  memoryVersion = MEMORY_VERSION,
   registrationSession,
   isRegistered,
   TurnModel,
@@ -121,7 +123,7 @@ function createNotifier({
     memory = { core: null, inventory: null, terminals: new Map() };
     try {
       const file = JSON.parse(readFileSync(memoryPath(key), "utf8"));
-      if (file?.v === MEMORY_VERSION && typeof file.core === "string") {
+      if (file?.v === memoryVersion && typeof file.core === "string") {
         memory.core = file.core;
         for (const [address, value] of Object.entries(file.terminals ?? {})) {
           memory.terminals.set(address, Terminal.restore(value, TurnModel));
@@ -140,7 +142,7 @@ function createNotifier({
     try {
       mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
       const terminals = Object.fromEntries(memory.terminals);
-      writeFileSync(temporary, JSON.stringify({ v: MEMORY_VERSION, core: memory.core, terminals }), { mode: 0o600 });
+      writeFileSync(temporary, JSON.stringify({ v: memoryVersion, core: memory.core, terminals }), { mode: 0o600 });
       renameSync(temporary, path);
     } catch (error) {
       say(key, `could not save what it notified: ${error.message}`);
@@ -513,6 +515,7 @@ export function rexNotificationListener({ directory, log = () => {}, retryTimers
     directory,
     say,
     memoryPath: () => join(directory, "rex", "notify.json"),
+    memoryVersion: REX_MEMORY_VERSION,
     registrationSession: () => REX_SESSION,
     isRegistered: () => registeredSessions(directory).includes(REX_SESSION),
     TurnModel: RexTurnState,
