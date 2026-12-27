@@ -75,6 +75,10 @@ package enum DroidTaskPanel {
 
     private static let latestOutput = "--- Latest output ---"
 
+    package static func isProcessCount(_ line: String) -> Bool {
+        line.wholeMatch(of: /\([1-9][0-9]*\) process(?:es)? running \(press ↓ to view\)/) != nil
+    }
+
     private static func process(_ line: String) -> Process? {
         guard let match = line.wholeMatch(of: /(?:bash: )?(.+) \(pid: ([1-9][0-9]*)\)/) else { return nil }
         return .init(pid: String(match.2), command: String(match.1))

@@ -47,7 +47,7 @@ package enum DroidInputBox {
         // Menus can leave the input frame on screen and replace the status footer.
         let footer = rows[(bottom + 1)...].filter { !$0.isEmpty }
         guard let status = footer.last,
-              footer.count == 1 || (footer.count == 2 && footer[0].wholeMatch(of: /\(\d+\) processes? running \(press ↓ to view\)/) != nil),
+              footer.count == 1 || (footer.count == 2 && DroidTaskPanel.isProcessCount(footer[0])),
               (status.contains("MCP ") && (status.contains("| IDE ") || status.hasSuffix("| TMUX ⧉") || status.hasSuffix("| GHOSTTY ᗣ")))
                 || ["? for help TMUX ⧉", "? for help GHOSTTY ᗣ", "? for help IDE ◌"]
                     .contains(status.replacing(#/^\[⏱ [0-9hms ]+\] /#, with: "").split(whereSeparator: \.isWhitespace).joined(separator: " ")) else {
@@ -67,7 +67,7 @@ package enum DroidInputBox {
               let prompt = unframedPrompt(screen.rows[first]),
               rows[first - 1].isEmpty, rows[first - 2].hasPrefix("Auto (") else { return nil }
         var end = footer
-        while end > first + 1, rows[end - 1].contains(#/^(?:\(\d+\) processes? running|\d+ droids? working)\b/#) { end -= 1 }
+        while end > first + 1, rows[end - 1].contains(#/^(?:\(\d+\) process(?:es)? running|\d+ droids? working)\b/#) { end -= 1 }
         guard end > first + 1, rows[end - 1].isEmpty else { return nil }
         var draft: [String] = []
         var cursor: (row: Int, column: Int)?
