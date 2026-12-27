@@ -2053,7 +2053,7 @@ struct AgentComposerTextEditor: UIViewRepresentable {
         // Written only when it changes: SwiftUI asks for this size many
         // times a layout, and the write alone has the text view lay out.
         let scrolls = lineLimit > 1 && measured.height > maximumHeight
-        if width.isFinite, uiView.isScrollEnabled != scrolls {
+        if width.isFinite, width > 0, uiView.isScrollEnabled != scrolls {
             uiView.isScrollEnabled = scrolls
         }
         return CGSize(width: width, height: height)
