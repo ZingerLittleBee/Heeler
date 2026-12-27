@@ -55,7 +55,7 @@ extension DroidChatLiveTests {
                 try await Task.sleep(for: .milliseconds(300))
             }
             try #require(ready, "Droid has no confirmed composer for \(fixture.pane), \(chat.conversation.phase)")
-            composer.bindDroidDraft(to: chat.droidSessionID)
+            composer.bindChatDraft(to: chat.droidSessionID)
             composer.replaceDraft(with: message)
             chat.draftDidChange(to: message)
             let result = await composer.send(policy: policy)
@@ -90,7 +90,7 @@ extension DroidChatLiveTests {
             activity: { ChatAgentActivity(chat.agent.status) }, readScreen: io.readScreen, droidTarget: io.droidTarget, displayedDroidTarget: { chat.displayedDroidTarget },
             confirmSession: {
                 if let reason = await chat.confirmSessionBeforeSend() { return reason }
-                return composer.droidDraftMatches(chat.droidSessionID) ? nil : "Session changed"
+                return composer.draftMatches(chat.droidSessionID) ? nil : "Session changed"
             })
         return .init(chat: chat, projection: projection, fixture: fixture, composer: composer, policy: policy)
     }
@@ -301,17 +301,17 @@ extension DroidChatLiveTests {
                 guard case .refused = result else { Issue.record("Unexpected send from A: \(result)"); return }
                 if reconnect { a.chat.resume() }
                 try await a.wait { a.chat.droidSessionID != nil && a.chat.droidSessionID != original }
-                a.composer.bindDroidDraft(to: a.chat.droidSessionID)
+                a.composer.bindChatDraft(to: a.chat.droidSessionID)
                 #expect(a.composer.draft.isEmpty)
                 #expect(!a.chat.conversation.transcript.recordedPrompts.contains { $0.text.contains(draft) })
                 try await desktop("/resume " + original, in: pane, projection: projection)
                 try await a.wait { a.chat.droidSessionID == original }
-                a.composer.bindDroidDraft(to: original)
+                a.composer.bindChatDraft(to: original)
                 #expect(a.composer.draft == draft)
             }
             try await desktop("/resume " + copy, in: pane, projection: projection)
             try await a.wait { a.chat.droidSessionID == copy && a.reply("A_\(token)") }
-            a.composer.bindDroidDraft(to: copy)
+            a.composer.bindChatDraft(to: copy)
             #expect(a.composer.draft.isEmpty)
         }
     }
@@ -494,7 +494,7 @@ extension DroidChatLiveTests {
             let live = try await self.live("attach", lab: lab, host: host, projection: projection)
             defer { live.chat.end() }
             try await live.wait { live.chat.droidSessionID != nil }
-            live.composer.bindDroidDraft(to: live.chat.droidSessionID)
+            live.composer.bindChatDraft(to: live.chat.droidSessionID)
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: folder) }

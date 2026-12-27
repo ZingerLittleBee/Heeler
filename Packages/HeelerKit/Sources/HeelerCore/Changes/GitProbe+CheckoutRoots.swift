@@ -128,9 +128,6 @@ package extension GitProbe {
 /// which repository a Checkout belongs to is for Worktrees, off there (ADR 0032).
 /// Nothing here has run on a Windows machine. See `docs/agents/herdr-compatibility.md`.
 package extension GitProbe {
-    /// What `cmd.exe` takes, and OpenSSH starts an exec through the account's shell.
-    private static let windowsCommandLimit = PowerShellCommand.windowsCommandLimit
-
     /// Each directory is entered, not handed to `-C`: Windows PowerShell 5.1 ends a
     /// quoted native argument early at a trailing backslash. A directory it cannot
     /// enter stays unanswered rather than asking about wherever this already is.
@@ -164,7 +161,7 @@ package extension GitProbe {
     /// entry, so it names itself.
     static func windowsCheckoutRootBatches(_ directories: [String], nonce: String) -> [[String]] {
         func fits(_ batch: [String]) -> Bool {
-            windowsCheckoutRootsCommand(directories: batch, nonce: nonce).count <= windowsCommandLimit
+            windowsCheckoutRootsCommand(directories: batch, nonce: nonce).count <= PowerShellCommand.windowsCommandLimit
         }
         var batches: [[String]] = []
         var batch: [String] = []

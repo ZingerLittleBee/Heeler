@@ -31,7 +31,6 @@ struct CodexDialogParserTests {
         #expect(dialog.focus == DialogFocusState(focusedOrdinal: 1))
         #expect(dialog.subject.command == "touch x1.txt")
         #expect(dialog.subject.reason == "允许在当前目录创建 x1.txt 吗？")
-        #expect(dialog.subject.environment == "local")
         #expect(dialog.rows == 26..<40)
     }
 

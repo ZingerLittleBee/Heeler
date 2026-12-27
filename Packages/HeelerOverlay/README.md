@@ -31,13 +31,6 @@ connect).
 .package(url: "https://github.com/ZingerLittleBee/heeler-overlay-natives.git", exact: "<version>")
 ```
 
-Until its first release (1.0.0) is published, the manifest uses a path
-dependency on a sibling checkout instead (`../../../heeler-overlay-natives`,
-next to this repository), whose development manifest serves the frameworks
-its `scripts/build.sh` wrote to `build/Artifacts`. A path dependency never
-appears in `Package.resolved`, and CI cannot resolve it; the switch to the
-release is one command (below).
-
 ### Upgrading
 
 1. In heeler-overlay-natives: change the sources, build, verify, and cut a
@@ -222,8 +215,7 @@ and the Rust crates and standard library linked into CEasyTier are listed in
 
 ## Runtime notes
 
-- Every native call runs on a dedicated thread, never on the cooperative
-  pool (`BlockingCall`). `tailscale_dial` cannot be cancelled: a dial that
+- Every native call runs off the cooperative pool (`BlockingCall`). A dial that
   outlives its deadline closes the descriptor it eventually returns.
 - tsnet does not refuse an address no peer owns; the dial hangs until its
   deadline. So a Tailscale dial to an IP literal first checks the network map
@@ -328,7 +320,7 @@ and the Rust crates and standard library linked into CEasyTier are listed in
   the network the server sent was refused, and `.online` once that network
   has an address, even if the server becomes unreachable. `start` keeps
   polling while it waits and, at its timeout, throws the wait reason. Its
-  details carry the machine ID as `nodeID` and the assigned network's name.
+  details carry the machine ID as `nodeID` and the assigned networks.
 
 ## Tests
 

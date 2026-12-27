@@ -85,9 +85,7 @@ package enum ClaudeDialogRows {
         return ScreenFixture.synthetic(rows)
     }
 
-    package static func quotedBashScreen(
-        countdown: String, focused: Int = 1, feedbackOrdinal: Int? = nil, feedbackText: String? = nil
-    ) -> ANSIScreen {
+    package static func quotedBashScreen(countdown: String) -> ANSIScreen {
         let width = 58
         let bar = SGR.reset + " " + SGR.dim + "│" + SGR.reset + " "
         let dashed = SGR.reset + SGR.fg(80, 80, 80) + String(repeating: "╌", count: width) + SGR.reset
@@ -120,28 +118,10 @@ package enum ClaudeDialogRows {
             "",
             " Do you want to proceed?",
         ]
-        for (index, label) in ["Yes", "No"].enumerated() {
-            let ordinal = index + 1
-            let number = "\(ordinal). "
-            if ordinal == focused, feedbackOrdinal == ordinal {
-                let placeholder = ordinal == 1 ? "and tell Claude what to do next" : "and tell Claude what to do differently"
-                let field: String
-                if let feedbackText {
-                    field = feedbackText + SGR.reverse + " " + SGR.reset
-                } else {
-                    field = SGR.reverse + String(placeholder.prefix(1)) + SGR.reset + SGR.dim + String(placeholder.dropFirst()) + SGR.reset
-                }
-                rows.append(
-                    SGR.reset + " " + SGR.claudeAccent + "❯ " + SGR.claudeInactive + number + SGR.claudeAccent
-                        + "\(label), " + SGR.reset + field)
-            } else if ordinal == focused {
-                rows.append(
-                    SGR.reset + " " + SGR.claudeAccent + "❯ " + SGR.claudeInactive + number + SGR.claudeAccent + label
-                        + SGR.reset)
-            } else {
-                rows.append(SGR.reset + "   " + SGR.claudeInactive + number + SGR.reset + label)
-            }
-        }
+        rows += [
+            "\(SGR.reset) \(SGR.claudeAccent)❯ \(SGR.claudeInactive)1. \(SGR.claudeAccent)Yes\(SGR.reset)",
+            "\(SGR.reset)   \(SGR.claudeInactive)2. \(SGR.reset)No",
+        ]
         rows += ["", SGR.reset + " " + SGR.claudeInactive + "Esc to cancel · Tab to amend" + SGR.reset]
         return ScreenFixture.synthetic(rows)
     }

@@ -213,21 +213,11 @@ package struct OpenCodeStep: Decodable, Sendable {
 
         package var index: Int
         package var kind: Kind
-
-        package init(index: Int, kind: Kind) {
-            self.index = index
-            self.kind = kind
-        }
     }
 
     package struct Retry: Sendable {
         package var attempt: Int?
         package var error: OpenCodeError?
-
-        package init(attempt: Int? = nil, error: OpenCodeError? = nil) {
-            self.attempt = attempt
-            self.error = error
-        }
     }
 
     package var items: [Item]
@@ -476,7 +466,7 @@ package struct OpenCodeCompaction: Decodable, Sendable {
     package var status: String?
     /// `manual` for `/compact`, `auto` for one OpenCode started.
     package var reason: String?
-    package var summary: String?
+    package var summary: ChatParsedText<ChatDivider>?
     /// Why it failed: `compaction.unavailable` when there was nothing new
     /// to compact, `aborted` when the user stopped a `/compact`. The source
     /// keeps the first 16 Ki characters of its message.
@@ -486,7 +476,7 @@ package struct OpenCodeCompaction: Decodable, Sendable {
         let container = try decoder.container(keyedBy: OpenCodeKey.self)
         status = container.lenient(String.self, "status")
         reason = container.lenient(String.self, "reason")
-        summary = container.lenient(String.self, "summary")
+        summary = container.lenient(String.self, "summary").map(ChatParsedText.init)
         error = container.lenient(OpenCodeError.self, "error")
     }
 }

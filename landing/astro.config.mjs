@@ -8,9 +8,7 @@ import sitemap from '@astrojs/sitemap';
 export default defineConfig({
   site: 'https://heelerapp.com',
   integrations: [
-    sitemap({
-      filter: (page) => !/\/404(?:\.html)?\/?$/.test(page),
-    }),
+    sitemap(),
     {
       name: 'canonical-redirects',
       hooks: {

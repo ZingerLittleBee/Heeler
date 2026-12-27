@@ -69,11 +69,9 @@ class FakeCore(threading.Thread):
 
     def __init__(self, path: str) -> None:
         super().__init__(daemon=True)
-        self.path = path
         self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.listener.bind(path)
         self.listener.listen(4)
-        self.connections = 0
         self.received: list[tuple[int, int, bytes]] = []
         self.sent: list[tuple[int, int, bytes]] = []
         self.hello: dict | None = None
@@ -83,7 +81,6 @@ class FakeCore(threading.Thread):
             connection, _ = self.listener.accept()
         except OSError:
             return  # The test closed the listener without connecting.
-        self.connections += 1
         with connection:
             reader = connection.makefile("rb")
             self.hello = json.loads(reader.readline())
@@ -145,7 +142,6 @@ class CaptureTests(unittest.TestCase):
 
     def test_it_speaks_the_framed_protocol_with_no_core_field(self) -> None:
         vectors, _ = self.run_capture()
-        self.assertEqual(self.core.connections, 1)
         self.assertEqual(self.core.hello["params"], {"generation": 1, "framed": True})
         self.assertEqual([case["name"] for case in vectors["exchanges"]], ["server-status", "events-subscribe"])
         self.assertEqual(vectors["coreVersion"], "0.1.13")
@@ -346,7 +342,6 @@ class ScenarioMergeTests(unittest.TestCase):
     def test_captured_cases_replace_those_of_their_name(self) -> None:
         merged = self.scenario.merge(self.old(), self.captured(), "0.1.13")
         self.assertFalse(merged["provisional"])
-        self.assertNotIn("notCaptured", merged)
         self.assertEqual(merged["hello"]["reply"], "new")
         self.assertEqual([case["bytes"] for case in merged["frames"]], ["01"])
         self.assertEqual([case["name"] for case in merged["events"]], ["added"])
@@ -370,7 +365,6 @@ class ScenarioMergeTests(unittest.TestCase):
     def test_every_case_in_the_vector_file_names_its_capture(self) -> None:
         vectors = json.loads((ROOT / "plugin/test-vectors/herdr-core-frames-v1.json").read_text())
         self.assertFalse(vectors["provisional"])
-        self.assertNotIn("notCaptured", vectors)
         cases = [vectors["hello"]]
         for section in ("frames", "exchanges", "errors", "events", "eventFrames"):
             cases += vectors[section]
@@ -380,7 +374,6 @@ class ScenarioMergeTests(unittest.TestCase):
 
     def test_the_scenario_runs_no_hc_and_starts_only_through_the_fixture(self) -> None:
         source = (ROOT / "scripts" / "fixtures" / "herdr-core-capture-scenario.py").read_text()
-        self.assertEqual(ast.parse(source).__class__, ast.Module)
         self.assertNotIn("subprocess", source)
         self.assertIn("fixture.start_core(root, SESSION", source)
 

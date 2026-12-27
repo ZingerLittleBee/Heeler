@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 @Suite struct RemoteHostEnvironmentTests {
     @Test func noisyWindowsProbeUsesUserProfileAndConfig() throws {

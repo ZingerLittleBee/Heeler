@@ -123,9 +123,6 @@ struct ConsoleDetailPresentationTests {
         // `.paneGone` — the defect, and what this pins against.
         #expect(presentation.cause == .hostFailed)
         #expect(presentation.message == "\(host.displayName): \(Self.socketGuidance)")
-        // The Host name proves the other collection is live too: it is read
-        // from the `HostStore`, not from the status map.
-        #expect(presentation.message.hasPrefix(host.displayName))
         console.setHosts([])
     }
 
@@ -181,7 +178,6 @@ struct ConsoleDetailPresentationTests {
         #expect(presentation.title == "Loading Agents…")
         #expect(presentation.renderingMode == .progress)
         #expect(presentation.message == "\(host.displayName): Fetching the latest Agents.")
-        #expect(!presentation.message.contains("has exited, or the pane was closed"))
     }
 
     /// The selection's own Host decides. Reading any-failed-Host, or the first
@@ -232,7 +228,6 @@ struct ConsoleDetailPresentationTests {
         #expect(onDropped.cause == .hostReconnecting)
         #expect(onDropped.title == "Reconnecting…")
         #expect(onDropped.message == "\(dropped.displayName): \(Self.reconnectingSummary)")
-        #expect(!onDropped.message.contains("has exited, or the pane was closed"))
     }
 
     /// A reconnecting Host says so, rather than reporting the Agent as gone

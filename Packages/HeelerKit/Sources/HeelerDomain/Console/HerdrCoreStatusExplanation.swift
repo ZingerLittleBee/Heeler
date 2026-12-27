@@ -48,10 +48,7 @@ package struct HerdrCoreStatusExplanation: Equatable, Sendable {
         }
         offersGrokBuildEdit = agent.kind == "grok"
         if let noted {
-            let release = noted.release
-            text = program.map {
-                String(localized: "\($0) hasn't reported a status. It reports one from version \(release), so an older version stays Unknown.")
-            } ?? String(localized: "This program hasn't reported a status. It reports one from version \(release), so an older version stays Unknown.")
+            text = String(localized: "\(noted.program) hasn't reported a status. It reports one from version \(noted.release), so an older version stays Unknown.")
         } else {
             text = program.map { String(localized: "\($0) hasn't reported a status.") }
                 ?? String(localized: "This program hasn't reported a status.")

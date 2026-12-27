@@ -183,7 +183,7 @@ struct HostOnboardingView: View {
         .navigationTitle(store.host.serverKey?.label ?? store.host.displayName)
         .navigationBarTitleDisplayMode(.inline)
         .pluginNoticeSheet(
-            pluginPresentation.notice, isPresented: $isShowingPluginNotice,
+            store.pluginPresentation.notice, isPresented: $isShowingPluginNotice,
             actionState: store.pluginAction,
             runAction: { action in Task { await store.runPluginAction(action) } },
             runChecks: { Task { await store.runChecks() } })
@@ -520,16 +520,12 @@ struct HostOnboardingView: View {
         }
     }
 
-    private var pluginPresentation: HeelerPluginPresentation {
-        store.pluginPresentation
-    }
-
     /// The installed version. When the user has something to do on the Host
     /// (install, update, enable, or replace the plugin) the row carries an
     /// icon and opens the details.
     @ViewBuilder
     private var pluginRow: some View {
-        let presentation = pluginPresentation
+        let presentation = store.pluginPresentation
         if let notice = presentation.notice {
             Button {
                 isShowingPluginNotice = true
@@ -651,8 +647,6 @@ struct HostOnboardingView: View {
         }
     }
 }
-
-
 
 private struct PreflightCheckRow: View {
     let title: String

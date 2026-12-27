@@ -279,7 +279,7 @@ def run_child_with_signals(arguments: list[str]) -> int:
 def run(arguments: list[str]) -> int:
     result_bundle, selectors = prepare_test_arguments(arguments)
     udid = pin_destination(arguments)
-    if udid is None or os.environ.get("HEELER_SIMULATOR_ACCESSIBILITY_MANAGED") == "1":
+    if udid is None:
         if result_bundle is not None:
             print(f"==> App test result bundle: {result_bundle}", flush=True)
         status = run_child_with_signals(arguments)

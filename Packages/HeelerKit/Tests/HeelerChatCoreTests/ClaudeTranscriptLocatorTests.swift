@@ -38,10 +38,7 @@ struct ClaudeTranscriptLocatorTests {
         let result = try await ClaudeTranscriptLocator(files: files.hostFiles())
             .locate(sessionID: Self.sessionID, directories: [Self.cwd], configRoot: root)
 
-        #expect(
-            result == .success(
-                ClaudeTranscriptLocation(
-                    projectDirectory: "\(root)/projects/\(key)", transcriptPath: path, sessionID: Self.sessionID)))
+        #expect(result == .success(ClaudeTranscriptLocation(transcriptPath: path)))
         #expect(await files.statuses == [path])
     }
 
@@ -75,11 +72,7 @@ struct ClaudeTranscriptLocatorTests {
 
         let result = try await Self.locate(files)
 
-        #expect(
-            result == .success(
-                ClaudeTranscriptLocation(
-                    projectDirectory: "\(Self.projects)/-private-tmp-heeler-tmp-chat2-probe-claude",
-                    transcriptPath: path, sessionID: Self.sessionID)))
+        #expect(result == .success(ClaudeTranscriptLocation(transcriptPath: path)))
         // One stat, one head read; no listing.
         #expect(await files.listings.isEmpty)
         #expect(await files.statuses == [path])
@@ -250,11 +243,7 @@ struct ClaudeTranscriptLocatorTests {
 
         let result = try await Self.locate(files)
 
-        #expect(
-            result == .success(
-                ClaudeTranscriptLocation(
-                    projectDirectory: "\(Self.workProjects)/\(Self.cwdKey)", transcriptPath: path,
-                    sessionID: Self.sessionID)))
+        #expect(result == .success(ClaudeTranscriptLocation(transcriptPath: path)))
         // ~/.claude's own key is tried first, then the Account's.
         #expect(await files.statuses == [Self.transcriptPath(key: Self.cwdKey), path])
     }
@@ -299,17 +288,6 @@ struct ClaudeTranscriptLocatorTests {
         await files.write(try ChatFixture.data("claude/probe2-transcript.jsonl"), at: path)
 
         #expect(try await Self.locate(files).get().transcriptPath == path)
-    }
-
-    @Test func subagentPathsStayInsideTheSessionDirectory() {
-        let location = ClaudeTranscriptLocation(
-            projectDirectory: "\(Self.projects)/-k", transcriptPath: "\(Self.projects)/-k/s.jsonl",
-            sessionID: Self.sessionID)
-        #expect(
-            location.subagentTranscriptPath(agentID: "a9985bf0a8b4ebbe3")
-                == "\(Self.projects)/-k/\(Self.sessionID)/subagents/agent-a9985bf0a8b4ebbe3.jsonl")
-        #expect(location.subagentTranscriptPath(agentID: "../x") == nil)
-        #expect(location.subagentTranscriptPath(agentID: "") == nil)
     }
 
     @Test func workflowJournalsSitInsideTheSessionDirectory() {

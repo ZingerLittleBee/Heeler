@@ -135,7 +135,6 @@ case "script":
 case "parse-probe":
     let probe = try HostHelperProbe(stdout: FileHandle.standardInput.readDataToEndOfFile(), nonce: nonce)
     let summary: [String: Any] = [
-        "kernel": probe.kernel,
         "user": probe.user,
         "home": probe.locations.home,
         "data": probe.locations.dataHome,
@@ -157,7 +156,6 @@ case "parse-probe":
         "manifest": probe.manifest.map { String(decoding: $0, as: UTF8.self) } ?? "",
         "record": probe.record.map { String(decoding: $0, as: UTF8.self) } ?? "",
         "hashes": probe.hashes,
-        "hashToolMissing": probe.hashToolMissing,
         "serviceNodeGone": probe.serviceNodeGone,
         "leftovers": probe.leftovers,
     ]
@@ -252,8 +250,6 @@ def node_stub(exec_path: str, version: str = "22.1.0") -> str:
     """A `node` that says it is the binary at exec_path, as a link or shim to it would."""
     return f"""#!/bin/sh
 case "$2" in
-process.versions.node) echo {version} ;;
-process.execPath) echo '{exec_path}' ;;
 *process.execPath*process.versions.node*) printf '%s\\n%s\\n' '{exec_path}' '{version}' ;;
 esac
 """
@@ -550,8 +546,6 @@ class ProbeTests(HelperScriptCase):
 
 class ServiceNodeTests(HelperScriptCase):
     """Whether the Node.js the service names can still run, which a live process never shows."""
-
-    LABEL = "dev.bybee.heeler.host-helper"
 
     def node_path(self, name: str = "node", exists: bool = True) -> Path:
         node = self.root / "keg 24%" / "bin" / name

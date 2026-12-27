@@ -8,11 +8,6 @@ import Testing
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
-@testable import HeelerCore
-@testable import HeelerChatCore
-@testable import HeelerTransport
-import HeelerCoreTestSupport
-import HeelerChatCoreTestSupport
 @testable import HeelerSSH
 
 @Suite(

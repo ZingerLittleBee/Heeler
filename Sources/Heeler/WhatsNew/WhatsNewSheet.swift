@@ -140,7 +140,7 @@ private struct WhatsNewSheetSizing: ViewModifier {
     func body(content: Content) -> some View {
         switch presentation {
         case .form:
-            content.modifier(ConsoleFittedFormModifier(presentation: presentation))
+            content.modifier(ConsoleFittedFormModifier())
         case .inheritedSheet:
             let detent: PresentationDetent = fittedHeight.map { .height($0) } ?? .large
             content

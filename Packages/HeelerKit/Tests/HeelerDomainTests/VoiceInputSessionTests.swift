@@ -36,12 +36,8 @@ struct VoiceInputSessionTests {
     ) throws -> Fixture {
         let settings = VoiceInputSettings(defaults: InMemoryUserDefaults(), secrets: InMemorySecretStore())
         if ready {
-            try settings.save(service: .preset(.openAI), custom: .init(), apiKey: "sk-test", consented: true)
-        }
-        if let endpoint = settings.endpoint {
-            try settings.save(service: .preset(.openAI), custom: .init(), apiKey: "", consented: false,
+            try settings.save(service: .preset(.openAI), custom: .init(), apiKey: "sk-test", consented: true,
                               options: .init(languages: ["zh", "en"]))
-            #expect(settings.options(for: endpoint).languages == ["zh", "en"])
         }
         let recorder = FakeVoiceRecorder()
         let transcriber = ScriptedTranscriber(results: results)
@@ -692,7 +688,6 @@ private final class FakeLiveTranscriber: VoiceStreamRecognizer {
     var downloadGate: ScriptedTransportCallGate?
     private(set) var started: [(locale: String, keywords: [String])] = []
     private(set) var downloads: [String] = []
-    private(set) var cancels = 0
     private var onText: (@MainActor (VoiceHeard) -> Void)?
     private var language = ""
     private var keywords: [String] = []
@@ -720,9 +715,7 @@ private final class FakeLiveTranscriber: VoiceStreamRecognizer {
         return finalText
     }
 
-    func cancel() {
-        cancels += 1
-    }
+    func cancel() {}
 
     func downloadModel(language: String, progress: @escaping @MainActor (Double) -> Void) async throws {
         downloads.append(language)

@@ -56,11 +56,7 @@ import Foundation
 /// `refs #268`.
 @MainActor
 package final class AttachUserMessageIndex {
-    private let promptIndentLimit: Int
-
-    package init(maximumPromptIndent: Int = AttachUserMessageIndex.maximumPromptIndent) {
-        self.promptIndentLimit = max(0, maximumPromptIndent)
-    }
+    package init() {}
 
     /// One submitted message, oldest first in `entries`.
     package struct Entry: Identifiable, Equatable {
@@ -362,7 +358,10 @@ package final class AttachUserMessageIndex {
     /// so it is the same whether one row of the message is on screen or all of
     /// them; a submitted entry's key is its identity, independent of which of
     /// its rows the frame happens to show.
-    package func visibleMessageKeys(_ frameText: String) -> Set<String> {
+    package func visibleMessageKeys(
+        _ frameText: String, maximumPromptIndent: Int = AttachUserMessageIndex.maximumPromptIndent,
+        includesSubmitted: Bool = true
+    ) -> Set<String> {
         let lines = frameText.split(
             omittingEmptySubsequences: false,
             whereSeparator: \.isNewline
@@ -371,12 +370,12 @@ package final class AttachUserMessageIndex {
 
         var keys = Set<String>()
         for line in lines {
-            if let key = promptLineKey(line) {
+            if let key = promptLineKey(line, maximumIndent: maximumPromptIndent) {
                 keys.insert(key)
             }
         }
 
-        guard !entries.isEmpty else { return keys }
+        guard includesSubmitted, !entries.isEmpty else { return keys }
         let joined = lines.map(\.text).joined(separator: " ")
         let frame = joined.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         let normalizedLines = lines.map {
@@ -506,8 +505,8 @@ package final class AttachUserMessageIndex {
     /// included it would change under the jump loop and read as a different
     /// message. Everything the user typed is a single-spaced run, so cutting
     /// at the gutter keeps the part that identifies the message.
-    private func promptLineKey(_ line: StrippedLine) -> String? {
-        guard line.hasPromptGlyph, line.indent <= promptIndentLimit else {
+    private func promptLineKey(_ line: StrippedLine, maximumIndent: Int) -> String? {
+        guard line.hasPromptGlyph, line.indent <= maximumIndent else {
             return nil
         }
         let body = line.text.components(separatedBy: "  ").first ?? line.text

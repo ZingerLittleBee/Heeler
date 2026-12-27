@@ -3,12 +3,9 @@ import Testing
 
 import HeelerCore
 import HeelerChatCore
-import HeelerTransport
 import HeelerDomain
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
-import HeelerTransportTestSupport
-import HeelerDomainTestSupport
 
 @Suite("Devin Chat")
 struct DevinChatTests {
@@ -363,21 +360,21 @@ struct DevinChatTests {
 
     @Test @MainActor func parksEachSessionsDraftAndRefusesTheOldTarget() async throws {
         let composer = AgentComposerStore(target: "pane") { _ in throw TransportError.cancelled }
-        composer.bindDroidDraft(to: "a", program: .devin)
+        composer.bindChatDraft(to: "a", program: .devin)
         composer.replaceDraft(with: "Draft A")
-        composer.bindDroidDraft(to: "b", program: .devin)
-        #expect(composer.draft.isEmpty && !composer.droidDraftMatches("a"))
+        composer.bindChatDraft(to: "b", program: .devin)
+        #expect(composer.draft.isEmpty && !composer.draftMatches("a"))
         composer.replaceDraft(with: "Draft B")
-        composer.bindDroidDraft(to: "a", program: .devin)
+        composer.bindChatDraft(to: "a", program: .devin)
         #expect(composer.draft == "Draft A")
         let first = DroidDialogTarget(scope: "server", pid: "42", start: "old", directory: "/qa", sessionID: "a", transcriptFolder: "/account-one/devin/cli")
-        composer.bindDroidDraft(to: first.draftID(for: .devin), program: .devin)
+        composer.bindChatDraft(to: first.draftID(for: .devin), program: .devin)
         composer.replaceDraft(with: "Account one's unsent draft")
         var secondAccount = first
         secondAccount.transcriptFolder = "/account-two/devin/cli"
-        composer.bindDroidDraft(to: secondAccount.draftID(for: .devin), program: .devin)
+        composer.bindChatDraft(to: secondAccount.draftID(for: .devin), program: .devin)
         #expect(composer.draft.isEmpty)
-        composer.bindDroidDraft(to: first.draftID(for: .devin), program: .devin)
+        composer.bindChatDraft(to: first.draftID(for: .devin), program: .devin)
         #expect(composer.draft == "Account one's unsent draft")
         var next = first
         next.start = "new"

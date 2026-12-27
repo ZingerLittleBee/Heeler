@@ -11,7 +11,6 @@ struct SocketConnectorTests {
         let start = ContinuousClock.now
         let deadline = start + .seconds(12)
         let fixture = ScriptedSocketFixture(
-            now: start,
             outcomes: [.timedOut, .connected])
 
         let descriptor = try await SocketConnector.connect(
@@ -24,7 +23,6 @@ struct SocketConnectorTests {
         #expect(fixture.snapshot.openedFamilies == [AF_INET6, AF_INET])
         #expect(fixture.snapshot.waitDeadlines == [deadline, deadline])
         #expect(fixture.snapshot.closedDescriptors == [100])
-        #expect(fixture.snapshot.waitDeadlines.allSatisfy { $0 <= deadline })
     }
 
     @Test("a blackholed first address falls back after Happy Eyeballs stagger without waiting for deadline")
@@ -32,7 +30,6 @@ struct SocketConnectorTests {
         let start = ContinuousClock.now
         let deadline = start + .seconds(12)
         let fixture = ScriptedSocketFixture(
-            now: start,
             outcomes: [.waitForCancellation, .connected],
             cancellationWait: CancellationWait())
 
@@ -54,7 +51,6 @@ struct SocketConnectorTests {
         let start = ContinuousClock.now
         let deadline = start + .seconds(12)
         let fixture = ScriptedSocketFixture(
-            now: start,
             outcomes: [.rejected, .rejected])
 
         await #expect(throws: SSHError.connectionFailed) {
@@ -70,14 +66,12 @@ struct SocketConnectorTests {
         #expect(fixture.snapshot.openedFamilies == [AF_INET6, AF_INET])
         #expect(fixture.snapshot.waitDeadlines == [deadline, deadline])
         #expect(Set(fixture.snapshot.closedDescriptors) == [100, 101])
-        #expect(fixture.snapshot.waitDeadlines.allSatisfy { $0 <= deadline })
     }
 
     @Test("caller cancellation stops the active candidate immediately")
     func cancellationStopsWithoutTryingAnotherCandidate() async throws {
         let cancellationWait = CancellationWait()
         let fixture = ScriptedSocketFixture(
-            now: ContinuousClock.now,
             outcomes: [.waitForCancellation, .connected],
             cancellationWait: cancellationWait)
         let task = Task {
@@ -153,24 +147,21 @@ private final class ScriptedSocketFixture: @unchecked Sendable {
     private let lock = NSLock()
     private let outcomes: [ScriptedCandidateOutcome]
     private let cancellationWait: CancellationWait?
-    private var currentTime: ContinuousClock.Instant
     private var openedFamilies: [Int32] = []
     private var waitDeadlines: [ContinuousClock.Instant] = []
     private var closedDescriptors: [Int32] = []
 
     init(
-        now: ContinuousClock.Instant,
         outcomes: [ScriptedCandidateOutcome],
         cancellationWait: CancellationWait? = nil
     ) {
-        currentTime = now
         self.outcomes = outcomes
         self.cancellationWait = cancellationWait
     }
 
     var operations: SocketConnector.Operations {
         SocketConnector.Operations(
-            now: { [self] in now() },
+            now: { ContinuousClock.now },
             makeSocket: { [self] family, _, _ in openSocket(family: family) },
             setNonBlocking: { _ in true },
             beginConnection: { _, _ in .inProgress },
@@ -190,12 +181,6 @@ private final class ScriptedSocketFixture: @unchecked Sendable {
             openedFamilies: openedFamilies,
             waitDeadlines: waitDeadlines,
             closedDescriptors: closedDescriptors)
-    }
-
-    private func now() -> ContinuousClock.Instant {
-        lock.lock()
-        defer { lock.unlock() }
-        return currentTime
     }
 
     private func openSocket(family: Int32) -> Int32 {
@@ -229,9 +214,7 @@ private final class ScriptedSocketFixture: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         waitDeadlines.append(deadline)
-        let outcome = outcomeLocked(for: descriptor)
-        if outcome == .timedOut { currentTime = deadline }
-        return outcome
+        return outcomeLocked(for: descriptor)
     }
 
     private func outcome(for descriptor: Int32) -> ScriptedCandidateOutcome {
