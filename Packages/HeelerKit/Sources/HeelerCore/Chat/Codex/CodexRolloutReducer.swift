@@ -48,6 +48,8 @@ package struct CodexSegment: Equatable, Sendable {
     /// continues it.
     package var endOrdinalExclusive: UInt64?
 
+    var reachesHead: Bool { lines.first?.offset == 0 }
+
     package init(rolloutID: String, path: String? = nil, meta: CodexSessionMeta, lines: [CodexStoredLine], endOrdinalExclusive: UInt64? = nil) {
         self.rolloutID = rolloutID
         self.path = path
@@ -57,19 +59,15 @@ package struct CodexSegment: Equatable, Sendable {
     }
 }
 
-/// A projection plus what tests and pending-echo matching need beyond the
-/// shared transcript.
+/// A projection plus what tests need beyond the shared transcript.
 package struct CodexProjection: Equatable, Sendable {
     package var transcript: ChatTranscript
     package var turns: [CodexTurnSummary]
-    /// The live rollout's prompts and compactions, in transcript order.
-    package var echoCandidates: [CodexEchoCandidate]
     package var ordinals: CodexOrdinalDiagnostics
 
-    package init(transcript: ChatTranscript, turns: [CodexTurnSummary], echoCandidates: [CodexEchoCandidate], ordinals: CodexOrdinalDiagnostics) {
+    package init(transcript: ChatTranscript, turns: [CodexTurnSummary], ordinals: CodexOrdinalDiagnostics) {
         self.transcript = transcript
         self.turns = turns
-        self.echoCandidates = echoCandidates
         self.ordinals = ordinals
     }
 }
@@ -85,12 +83,13 @@ package struct CodexProjection: Equatable, Sendable {
 /// A reverted paginated rollout continues history kept in older files
 /// (docs/research/codex-rollout-format.md, "Revert"). The reducer cannot
 /// read files, so it names the base it needs in `pendingHistoryBase` and
-/// takes that file's lines through `setBaseSegment(rolloutID:path:lines:)`,
-/// one base at a time.
+/// takes that file's lines through
+/// `setBaseSegment(rolloutID:path:lines:firstLine:)`, a page at a time from
+/// the boundary back to the file's head.
 package struct CodexRolloutReducer: ChatTranscriptReducer {
     /// Bumped when the normalization changes, so entries cached by an
     /// older build are dropped instead of mixed with new ones.
-    package static let revision = 13
+    package static let revision = 14
 
     package let rolloutID: String
     package private(set) var support: CodexRolloutSupport = .pending
@@ -140,15 +139,20 @@ package struct CodexRolloutReducer: ChatTranscriptReducer {
         return nil
     }
 
-    /// The live rollout's `history_base`, set when it continues a reverted
-    /// history.
-    package var historyBase: CodexHistoryBase? { meta?.historyBase }
-
-    /// The base the lineage needs next: the oldest loaded segment's base,
-    /// until the chain ends or a base cannot be read.
+    /// The base the lineage needs next: the oldest loaded segment until its
+    /// head is reached, then that segment's base, until the chain ends or a
+    /// base cannot be read.
     package var pendingHistoryBase: CodexHistoryBase? {
         guard dialect == .paginated, unavailableBaseOf == nil else { return nil }
-        return (bases.last?.meta ?? meta)?.historyBase
+        guard let oldest = bases.last else { return meta?.historyBase }
+        guard !oldest.reachesHead else { return oldest.meta.historyBase }
+        return (bases.dropLast().last?.meta ?? meta)?.historyBase
+    }
+
+    package var holdsHistoryBase: Bool { !bases.isEmpty }
+
+    package func isInHistoryBase(_ id: ChatEntryID) -> Bool {
+        bases.contains { id.rawValue.hasPrefix("codex/\($0.rolloutID)/") }
     }
 
     /// Reads the dialect from line 1 when a tail window does not include
@@ -170,22 +174,43 @@ package struct CodexRolloutReducer: ChatTranscriptReducer {
         receive(newLines.filter { $0.end <= start }, atEnd: false)
     }
 
-    /// Supplies the base named by `pendingHistoryBase`: the base file's
-    /// lines over `[0, end_byte_offset)`. The boundary must fall exactly
-    /// after a line whose ordinal is `end_ordinal_exclusive - 1`; otherwise,
-    /// or when the lines are empty because the file is gone, the lineage
-    /// stops there and the transcript shows that older history is
+    /// Supplies lines of the base named by `pendingHistoryBase`: a page that
+    /// ends at `end_byte_offset`, then the pages before it, with the file's
+    /// first line while a page does not start at the head. The boundary must
+    /// fall exactly after a line whose ordinal is `end_ordinal_exclusive - 1`;
+    /// otherwise, or when the lines are empty because the file is gone, the
+    /// lineage stops there and the transcript shows that older history is
     /// unavailable.
-    package mutating func setBaseSegment(rolloutID baseID: String, path: String, lines baseLines: [ChatLine]) {
+    package mutating func setBaseSegment(
+        rolloutID baseID: String, path: String, lines baseLines: [ChatLine], firstLine: ChatLine? = nil
+    ) {
         guard let base = pendingHistoryBase, base.baseRolloutID == baseID else { return }
-        let known = Set([rolloutID] + bases.map(\.rolloutID))
-        if !known.contains(baseID), let segment = Self.baseSegment(base, rolloutID: baseID, path: path, lines: baseLines) {
+        if let oldest = bases.last, !oldest.reachesHead {
+            prependToOldestBase(baseLines)
+        } else if baseID != rolloutID, !bases.contains(where: { $0.rolloutID == baseID }),
+            let segment = Self.baseSegment(base, rolloutID: baseID, path: path, lines: baseLines, firstLine: firstLine)
+        {
             bases.append(segment)
             Self.foldDiagnostics(segment.lines, into: &baseDiagnostics)
         } else {
             unavailableBaseOf = bases.last?.rolloutID ?? rolloutID
         }
         rebuildCache = RebuildCache()
+    }
+
+    private mutating func prependToOldestBase(_ baseLines: [ChatLine]) {
+        guard var oldest = bases.popLast() else { return }
+        defer { bases.append(oldest) }
+        let start = oldest.lines.first?.offset ?? 0
+        let older = baseLines.filter { $0.end <= start }.sorted { $0.offset < $1.offset }
+        guard older.last?.end == start else {
+            unavailableBaseOf = oldest.rolloutID
+            return
+        }
+        let context = CodexRecordDecoder.Context(dialect: .paginated, cwd: oldest.meta.cwd)
+        let decoded = older.map { Self.decode($0, context: context) }
+        Self.foldDiagnostics(decoded, into: &baseDiagnostics)
+        oldest.lines = decoded + oldest.lines
     }
 
     package func transcript(_ context: ChatProjectionContext) -> ChatTranscript {
@@ -229,7 +254,7 @@ package struct CodexRolloutReducer: ChatTranscriptReducer {
         transcript.effort = timeline.effort
         transcript.artifacts = ChatArtifactMerger.merge(transcript: output.artifacts, earlier: [], directory: [])
         return CodexProjection(
-            transcript: transcript, turns: output.turns, echoCandidates: output.echoCandidates, ordinals: built.ordinals)
+            transcript: transcript, turns: output.turns, ordinals: built.ordinals)
     }
 
     // MARK: Lines
@@ -260,6 +285,7 @@ package struct CodexRolloutReducer: ChatTranscriptReducer {
         let (support, meta) = Self.detect(line)
         self.support = support
         self.meta = meta
+        if meta?.hasMalformedHistoryBase == true { unavailableBaseOf = rolloutID }
         let waiting = undecided
         undecided = []
         if case .supported = support {
@@ -322,15 +348,15 @@ package struct CodexRolloutReducer: ChatTranscriptReducer {
 
     // MARK: Lineage
 
-    /// A base file's lines as a segment, or nil when they do not end
-    /// exactly at the boundary the child recorded or are not a paginated
-    /// rollout from its head.
+    /// A base file's last lines as a segment, or nil when they do not end
+    /// exactly at the boundary the child recorded or are not from a paginated
+    /// rollout.
     private static func baseSegment(
-        _ base: CodexHistoryBase, rolloutID: String, path: String, lines: [ChatLine]
+        _ base: CodexHistoryBase, rolloutID: String, path: String, lines: [ChatLine], firstLine: ChatLine?
     ) -> CodexSegment? {
         let within = lines.filter { $0.end <= base.endByteOffset }.sorted { $0.offset < $1.offset }
-        guard base.endOrdinalExclusive > 0, let head = within.first, head.offset == 0,
-            within.last?.end == base.endByteOffset
+        guard base.endOrdinalExclusive > 0, within.last?.end == base.endByteOffset,
+            let head = within.first(where: { $0.offset == 0 }) ?? firstLine, head.offset == 0
         else { return nil }
         guard case (.supported(.paginated), let meta?) = detect(head) else { return nil }
         let context = CodexRecordDecoder.Context(dialect: .paginated, cwd: meta.cwd)

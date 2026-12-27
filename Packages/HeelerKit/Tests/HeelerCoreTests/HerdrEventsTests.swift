@@ -2,11 +2,7 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
-// Canonical event naming and subscription wire shapes: pure, no sshd. The
-// kind list mirrors herdr 0.7.4's schema (26 subscribable kinds); event-line
-// fixtures follow the snake_case spelling the live wire uses.
 @Suite struct HerdrEventsTests {
     @Test func snakeCaseWireNamesMapToCanonicalDottedKinds() {
         #expect(HerdrEventKind(wireName: "pane_created") == GlobalEventKind.paneCreated.kind)

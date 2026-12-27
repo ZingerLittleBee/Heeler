@@ -254,8 +254,6 @@ struct ChatSwarmTaskList: View {
 
     private func goal(for reveal: ChatSwarmPanelState.Reveal) -> ChatSwarmScroller.Goal? {
         switch reveal {
-        case .top:
-            return .top
         case .round(let id):
             guard swarm.round(id) != nil else { return currentGoal }
             openIfOlder(id)

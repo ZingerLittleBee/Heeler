@@ -317,52 +317,6 @@
         }
       }
     },
-    "%lld of %lld Host" : {
-      "comment" : "Usage widget coverage, total of one Host",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ホスト %2$lld 台中 %1$lld 台"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$lld / %2$lld 台主机"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld / %lld 台主機"
-          }
-        }
-      }
-    },
-    "%lld of %lld Hosts" : {
-      "comment" : "Usage widget coverage: Hosts that report out of all Hosts",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ホスト %2$lld 台中 %1$lld 台"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$lld / %2$lld 台主机"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld / %lld 台主機"
-          }
-        }
-      }
-    },
     "%lld working" : {
       "comment" : "Count of a Host's Agents by status, including Live Activity summaries and accessibility labels.",
       "localizations" : {

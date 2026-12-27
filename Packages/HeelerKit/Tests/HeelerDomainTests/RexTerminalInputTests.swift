@@ -190,7 +190,6 @@ struct RexTerminalInputTests {
         }
         #expect(received == tokens.joined())
         #expect(answered < tokens.count)
-        print("Rex input: \(tokens.count) writes left as \(answered) requests")
         await store.stop()
     }
 

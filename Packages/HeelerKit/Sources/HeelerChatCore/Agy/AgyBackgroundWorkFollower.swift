@@ -20,26 +20,7 @@ package struct AgyBackgroundWorkFollower: Sendable {
         package var unchangedSideFileInterval: TimeInterval = 2
         package var backoff: [TimeInterval] = [2, 4, 8, 16, 30]
 
-        package init(
-            subagentFollower: WorkflowJournalFollower.Limits = WorkflowJournalFollower.Limits(
-                lineCap: 256 << 10, prefixCap: 16 << 10, maximumBytes: 16 << 20),
-            subagentBudget: Int = 128 << 10,
-            callBudget: Int = 256 << 10,
-            subagentsPerCall: Int = 2,
-            taskLogsPerCall: Int = 4,
-            subagentIdleSettle: TimeInterval = 5,
-            unchangedSideFileInterval: TimeInterval = 2,
-            backoff: [TimeInterval] = [2, 4, 8, 16, 30]
-        ) {
-            self.subagentFollower = subagentFollower
-            self.subagentBudget = subagentBudget
-            self.callBudget = callBudget
-            self.subagentsPerCall = subagentsPerCall
-            self.taskLogsPerCall = taskLogsPerCall
-            self.subagentIdleSettle = subagentIdleSettle
-            self.unchangedSideFileInterval = unchangedSideFileInterval
-            self.backoff = backoff
-        }
+        package init() {}
     }
 
     private struct FollowedTaskLog: Sendable {
@@ -79,8 +60,7 @@ package struct AgyBackgroundWorkFollower: Sendable {
         items: [ChatBackgroundWorkItem],
         files: ChatHostFiles,
         limits: Limits,
-        at date: Date,
-        isCancellation: (any Error) -> Bool
+        at date: Date
     ) async -> [String: ChatBackgroundWorkEvidence] {
         if trackedRoot != root {
             trackedRoot = root
@@ -161,7 +141,7 @@ package struct AgyBackgroundWorkFollower: Sendable {
                         failures: &followed.failures, nextLook: &followed.nextLook, delays: limits.backoff, at: date)
                 }
             } catch {
-                if isCancellation(error) { return snapshotEvidence(at: date, limits: limits) }
+                if HostFilesFailure.isCancellation(error) { return snapshotEvidence(at: date, limits: limits) }
                 if case .hostFileUnreadable? = error as? TransportError {
                     followed.isUnreadable = true
                 } else {
@@ -242,7 +222,7 @@ package struct AgyBackgroundWorkFollower: Sendable {
                     }
                 }
             } catch {
-                if isCancellation(error) { return snapshotEvidence(at: date, limits: limits) }
+                if HostFilesFailure.isCancellation(error) { return snapshotEvidence(at: date, limits: limits) }
                 if case .hostFileUnreadable? = error as? TransportError {
                     followed.isUnreadable = true
                 } else {
@@ -508,19 +488,5 @@ package struct AgySubagentState: Sendable {
                 runningSchedules.removeValue(forKey: taskID)
             }
         }
-    }
-
-    package init(
-        hasPlannerResponse: Bool = false,
-        hasReply: Bool = false,
-        runningTasks: Set<String> = [],
-        runningSubagents: Set<String> = [],
-        latestStepAt: Date? = nil
-    ) {
-        self.hasPlannerResponse = hasPlannerResponse
-        self.hasReply = hasReply
-        self.runningTasks = runningTasks
-        self.runningSubagents = runningSubagents
-        self.latestStepAt = latestStepAt
     }
 }

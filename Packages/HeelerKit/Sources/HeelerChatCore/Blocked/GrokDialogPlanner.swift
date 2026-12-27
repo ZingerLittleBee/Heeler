@@ -16,11 +16,8 @@ import Foundation
 /// it.
 package struct GrokDialogPlanner {
     package let dialog: BlockedDialog
-    /// Ignored: no Grok Build record answers a card.
-    package var toolUseID: String? = nil
 
     package func plan(_ action: DialogAction) throws(DialogPlanError) -> DialogActionPlan {
-        guard dialog.program == .grok else { throw Self.notGrok }
         // Esc left the keyboard in the scrollback, or a field of the card
         // has it, where keys miss the options.
         guard !dialog.focus.keysMissOptions else {
@@ -142,9 +139,4 @@ package struct GrokDialogPlanner {
         String(localized: "Heeler doesn't type into Grok Build's questions. Write your own answer in the terminal."))
     private static let cursorOnField = DialogPlanError.unsupported(
         String(localized: "Grok Build's cursor is on its answer field, where a key would be typed. Answer in the terminal."))
-
-    package init(dialog: BlockedDialog, toolUseID: String? = nil) {
-        self.dialog = dialog
-        self.toolUseID = toolUseID
-    }
 }

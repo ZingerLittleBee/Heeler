@@ -94,7 +94,7 @@ struct ChatSwarmText: View {
         return ChatMarkdownLineMeter(
             typography: ChatMarkdownLineMeter.typography(
                 size: typeSize, weight: legibilityWeight, font: chatFont),
-            textStyle: textStyle, width: measured, hang: hang, scrollsCode: true)
+            textStyle: textStyle, width: measured, hang: hang)
     }
 
     private func plainFold(_ meter: ChatMarkdownLineMeter) -> ChatMarkdownFold? {

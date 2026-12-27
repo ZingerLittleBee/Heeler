@@ -17,7 +17,6 @@ final class AnimatedImageView: UIImageView {
     /// animation.
     private var generation = 0
 
-    /// Whether the data holds more than one frame.
     nonisolated static func isAnimated(_ data: Data) -> Bool {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return false }
         return CGImageSourceGetCount(source) > 1

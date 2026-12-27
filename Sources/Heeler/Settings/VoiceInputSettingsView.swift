@@ -171,7 +171,7 @@ struct VoiceInputSettingsView: View {
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .accessibilityLabel("API Key")
-            if let endpoint = draftEndpoint, hasStoredKey {
+            if let endpoint = connection.endpoint, hasStoredKey {
                 Button("Remove Key", role: .destructive) {
                     removeKey(for: endpoint)
                 }
@@ -179,7 +179,7 @@ struct VoiceInputSettingsView: View {
         } header: {
             Text("API Key")
         } footer: {
-            if let host = draftEndpoint?.host {
+            if let host = connection.endpoint?.host {
                 Text("Kept in this device's Keychain and sent only with recordings to \(host).")
             } else {
                 Text("Kept in this device's Keychain and sent only with recordings to the service.")
@@ -274,12 +274,8 @@ struct VoiceInputSettingsView: View {
         }
     }
 
-    private var draftEndpoint: VoiceInputEndpoint? {
-        connection.endpoint
-    }
-
     private var hasStoredKey: Bool {
-        draftEndpoint.map(settings.hasKey(for:)) ?? false
+        connection.endpoint.map(settings.hasKey(for:)) ?? false
     }
 
     private func removeKey(for endpoint: VoiceInputEndpoint) {

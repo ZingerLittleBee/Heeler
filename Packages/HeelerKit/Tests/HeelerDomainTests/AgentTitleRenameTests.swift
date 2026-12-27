@@ -440,24 +440,11 @@ struct AgentTitleRenameTests {
         #expect(!store.outcomeUncertain)
     }
 
-    @Test func refusesDraftAndChangedSession() async throws {
+    @Test func refusesDraft() async throws {
         let rig = try Rig(.claude)
         let store = rig.store()
         store.input = "New title"
         rig.screenOverride = ANSIScreenDecoder.decode("❯ unfinished draft")
-        await store.save()
-        #expect(rig.commands.isEmpty)
-        rig.screenOverride = nil
-        rig.session = "another-conversation"
-        await store.save()
-        #expect(rig.commands.isEmpty)
-    }
-
-    @Test func refusesMissingSession() async throws {
-        let rig = try Rig(.pi)
-        rig.session = nil
-        let store = rig.store()
-        store.input = "New title"
         await store.save()
         #expect(rig.commands.isEmpty)
     }

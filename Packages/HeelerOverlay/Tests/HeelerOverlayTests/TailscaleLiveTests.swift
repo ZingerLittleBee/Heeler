@@ -19,7 +19,7 @@ struct TailscaleLiveTests {
             TailscaleConfiguration(
                 stateDirectory: directory, hostname: "heeler-test", authKey: nil, controlURL: nil))
 
-        #expect(LiveTailscaleNative.logUploadDisabled)
+        #expect(LiveTailscaleNative.logUploadState == 3)
         do {
             try await node.start(timeout: .seconds(60))
             Issue.record("a fresh node without an auth key came online")

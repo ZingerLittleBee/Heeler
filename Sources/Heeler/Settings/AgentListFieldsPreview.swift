@@ -28,15 +28,6 @@ struct AgentListFieldsPreview: View {
             .accessibilityRespondsToUserInteraction(false)
     }
 
-    /// Same presentation the Console card uses for this sample.
-    static func presentation(
-        layout: AgentRowLayout, hostName: String, backend: AgentBackend? = nil, kind: String = sampleKind
-    ) -> AgentCardPresentation {
-        AgentCardPresentation(
-            agent: sampleAgent(hostName: hostName, layout: layout, backend: backend, kind: kind), layout: layout,
-            leadsWithMark: true)
-    }
-
     nonisolated static let sampleKind = "claude"
 
     /// The program the Host runs most, so a Host of programs without a logo

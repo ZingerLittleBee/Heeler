@@ -138,22 +138,19 @@ struct HerdrCoreLinuxSessionBinderTests {
 
     /// The Linux run of 2026-11-09 read agy's lock through `/proc/<pid>/fd` but kept
     /// no recording here. Its lock is `jetski/presence/lock_unix.go`'s on both
-    /// systems, so these take the macOS recording (`host-evidence/agy`) with its paths
-    /// moved under this Host's home, read the way a Linux Host reads them:
-    /// `/proc/<pid>/fd` targets, which name the same files. The core's record of the
-    /// foreground carries the recorded argv, or a bare `agy` where none was recorded.
+    /// systems, so this takes the macOS recording (`host-evidence/agy`).
     /// `files` and `argv` replace the row's.
     private nonisolated static func agyRig(
-        _ scene: String, files: [String]? = nil, argv: [String]? = nil
+        _ scene: String, files: [String], argv: [String]
     ) async throws -> (ScriptedProcessTable, HerdrCoreTerminalRecord) {
         let row = try #require(try HostEvidenceFixture.named("agy/presence-lock-1.5.3").scene(scene).processes?.first)
         var process = row.process
         process.environment["HOME"] = home
-        process.openFiles = files ?? row.files.map { $0.replacingOccurrences(of: "/Users/developer", with: home) }
+        process.openFiles = files
         let table = ScriptedProcessTable()
         await table.add(process)
         let name = JSONValue.string("agy")
-        let foreground = (argv ?? (row.argv.isEmpty ? ["agy"] : row.argv)).map(JSONValue.string)
+        let foreground = argv.map(JSONValue.string)
         let record = try JSONDecoder().decode(
             HerdrCoreTerminalRecord.self,
             from: try JSONEncoder().encode(

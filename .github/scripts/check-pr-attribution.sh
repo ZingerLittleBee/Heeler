@@ -19,10 +19,7 @@ matches=$(printf '%s\n%s\n%s\n' "${co_matches}" "${gen_matches}" "${email_matche
 
 if [[ -n "${matches}" ]]; then
   echo "::error::PR title or description contains disallowed attribution or an email address"
-  while IFS= read -r line || [[ -n "${line}" ]]; do
-    [[ -z "${line}" ]] && continue
-    echo "  ${line}"
-  done <<< "${matches}"
+  sed 's/^/  /' <<< "${matches}"
   echo "Remove those lines from the PR title and description, then save."
   exit 1
 fi

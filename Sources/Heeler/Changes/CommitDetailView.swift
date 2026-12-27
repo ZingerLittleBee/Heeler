@@ -5,9 +5,17 @@ import HeelerDomain
 struct CommitDetailView: View {
     let store: CommitDetailStore
     let changes: ChangesStore
+
+    var body: some View {
+        CommitDetailScreen(store: store, changes: changes)
+    }
+}
+
+private struct CommitDetailScreen: View {
+    let store: CommitDetailStore
+    let changes: ChangesStore
     @State private var retry: Task<Void, Never>?
     @Environment(\.changesScreenPresence) private var presence
-    @Environment(\.fileDiffTheme) private var fileDiffTheme
 
     var body: some View {
         content
@@ -49,7 +57,7 @@ struct CommitDetailView: View {
                     .toolbar(.visible, for: .navigationBar)
                     .task { await changes.followAgentStatus() }
                     .modifier(ChangesScreenAppearance(presence: presence))
-                    .wearsTheme(fileDiffTheme ?? .system)
+                    .wearsTheme(presence?.fileDiffTheme ?? .system)
             }
             .navigationDestination(item: parentRoute) { route in
                 CommitDetailView(store: route.store, changes: changes)

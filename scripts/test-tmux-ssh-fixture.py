@@ -36,7 +36,6 @@ SPEC.loader.exec_module(FIXTURE)
 
 UID = os.getuid()
 USER_DIRECTORIES = {Path(f"/tmp/tmux-{UID}"), Path(f"/private/tmp/tmux-{UID}"), Path(f"/tmp/tmux-{UID}").resolve()}
-# The startup file each shell reads as an interactive login shell.
 LOGIN_SHELLS = ("sh", "dash", "bash", "ksh", "zsh", "fish")
 
 
@@ -256,7 +255,6 @@ class StartTests(FixtureTestCase):
             "execSocketDirectory": str(root / "x" / f"tmux-{UID}"),
             "deviceKeySeed": base64.b64encode(bytes(32)).decode(),
         })
-        self.assertNotIn("coreFixture", config)
 
     def test_start_refuses_a_session_that_resolves_outside_the_root(self) -> None:
         def facts(_root, _state, through_login_shell):

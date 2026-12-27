@@ -48,20 +48,18 @@ package struct ChatTurnSwarm: Hashable, Codable, Sendable {
     package var isWake: Bool
     package var isParked: Bool
     package var heading: String?
-    package var added: [String]
-    package var posts: [Post]
+    package var added: [String] = []
+    package var posts: [Post] = []
     package var shown: Shown
 
     package init(
         isPrompt: Bool = false, isWake: Bool = false, isParked: Bool = false, heading: String? = nil,
-        added: [String] = [], posts: [Post] = [], shown: Shown = Shown()
+        shown: Shown = Shown()
     ) {
         self.isPrompt = isPrompt
         self.isWake = isWake
         self.isParked = isParked
         self.heading = heading
-        self.added = added
-        self.posts = posts
         self.shown = shown
     }
 

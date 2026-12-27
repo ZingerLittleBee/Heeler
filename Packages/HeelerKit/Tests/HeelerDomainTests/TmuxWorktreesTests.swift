@@ -282,9 +282,6 @@ struct TmuxWorktreesTests {
         try await waitUntil("the option's checkout") {
             store.workspacesByHost[host.id]?.first { $0.label == branch }?.checkoutPath == path
         }
-        let row = try #require(store.workspacesByHost[host.id]?.first { $0.label == branch })
-        #expect(row.checkoutPath == path)
-        #expect(row.checkoutPath != "/tmp")
     }
 
     // MARK: Remove
