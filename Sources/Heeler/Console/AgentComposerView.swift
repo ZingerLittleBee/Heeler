@@ -1942,6 +1942,7 @@ struct AgentComposerTextEditor: UIViewRepresentable {
     let onComposingChange: (Bool) -> Void
     /// Paste Image, for a system paste of a clipboard holding an image and no text.
     var onPasteImage: (() -> Void)? = nil
+    var isCommandLine = false
 
     func makeCoordinator() -> Coordinator {
         Coordinator(onEdit: onEdit, onComposingChange: onComposingChange, isFocused: $isFocused)
@@ -1961,6 +1962,7 @@ struct AgentComposerTextEditor: UIViewRepresentable {
         textView.draftLabel = draftLabel
         textView.updateMonospaced(isMonospaced)
         textView.updateVisuallyHidden(isVisuallyHidden)
+        textView.updateCommandLine(isCommandLine)
         textView.onKeyboardHandoffSettled = onKeyboardHandoffSettled
         textView.onHardwareReturn = onHardwareReturn
         textView.onHardwareEscape = onHardwareEscape
@@ -2488,6 +2490,15 @@ final class AgentComposerUITextView: UITextView {
         if changed {
             invalidateIntrinsicContentSize()
         }
+    }
+
+    func updateCommandLine(_ isCommandLine: Bool) {
+        let correction: UITextAutocorrectionType = isCommandLine ? .no : .yes
+        let spelling: UITextSpellCheckingType = isCommandLine ? .no : .yes
+        let capitalization: UITextAutocapitalizationType = isCommandLine ? .none : .sentences
+        if autocorrectionType != correction { autocorrectionType = correction }
+        if spellCheckingType != spelling { spellCheckingType = spelling }
+        if autocapitalizationType != capitalization { autocapitalizationType = capitalization }
     }
 
     /// The draft is local text until Send, so it autocorrects and spell
