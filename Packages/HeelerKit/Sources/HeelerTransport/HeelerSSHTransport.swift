@@ -1519,7 +1519,7 @@ package actor HeelerSSHTransport: Transport {
                 guard readPath.utf8.count > prefix.utf8.count, readPath.utf8.starts(with: prefix.utf8),
                     let status = try await client.fileStatus(
                         at: readPath, followSymlinks: false, timeout: requestTimeout),
-                    status.kind == .regular, let size = status.size, size < UInt64(range.maxBytes)
+                    status.kind == .regular, let size = status.size, size <= range.maximumFileSize
                 else {
                     await finishSessionFileRead(id: id, retiresChannel: false)
                     return RemoteFileSlice(data: Data(), length: nil)

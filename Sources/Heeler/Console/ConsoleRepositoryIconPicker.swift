@@ -12,7 +12,7 @@ struct ConsoleRepositoryIconRequest: Identifiable {
 struct ConsoleRepositoryIconPicker: View {
     private enum Search: Equatable {
         case running, failed
-        case found([ConsoleRepositoryIcons.Candidate])
+        case found([String])
     }
 
     let request: ConsoleRepositoryIconRequest
@@ -104,8 +104,7 @@ struct ConsoleRepositoryIconPicker: View {
                 Spacer(minLength: 8)
                 Button("Try Again") { attempt += 1 }
             }
-        case .found(let candidates):
-            let files = candidates.map(\.file)
+        case .found(let files):
             let shown = (chosen.map { files.contains($0) ? [] : [$0] } ?? []) + files
             if shown.isEmpty {
                 Text("No images found in the usual places.")
@@ -177,7 +176,7 @@ private struct ConsoleRepositoryImageThumbnail: View {
         .overlay { shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5) }
         .accessibilityHidden(true)
         .task(id: file) {
-            image = await ConsoleRepositoryIcons.shared.read(file, in: source, console: console)
+            image = await ConsoleRepositoryIcons.shared.thumbnail(file, in: source, console: console)
         }
     }
 }
@@ -267,7 +266,8 @@ private struct ConsoleRepositoryImageFolder: View {
 
     private func load() async {
         listing = .loading
-        let directory = folder.isEmpty ? source.directory : RemoteFilePath.join(source.directory, folder)
+        let root = ConsoleRepositoryIcons.shared.root(of: source)
+        let directory = folder.isEmpty ? root : RemoteFilePath.join(root, folder)
         do {
             let entries = try await console.chatHostFiles(for: source.hostID).list(
                 RemoteFileListingRequest(
@@ -276,8 +276,8 @@ private struct ConsoleRepositoryImageFolder: View {
             let folders = entries.filter { $0.status.kind == .directory && $0.name != ".git" }.map(\.name)
             let files = entries.filter { entry in
                 entry.status.kind == .regular
-                    && (entry.status.size ?? 0) <= UInt64(ConsoleRepositoryIcons.maximumBytes)
-                    && ConsoleRepositoryIcons.imageSuffixes.contains { entry.name.lowercased().hasSuffix($0) }
+                    && (entry.status.size ?? 0) <= UInt64(RepositoryIconFinder.maximumBytes)
+                    && RepositoryIconFinder.suffixes.contains { entry.name.lowercased().hasSuffix($0) }
             }.map(\.name)
             listing = .shown(folders: folders, files: files)
         } catch is CancellationError {

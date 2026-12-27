@@ -394,6 +394,7 @@
 		C47E4DA4D8F351945A309109 /* host-helper-version-v1.json in Resources */ = {isa = PBXBuildFile; fileRef = C6D0DECE02D676878FE14388 /* host-helper-version-v1.json */; };
 		C5BB443F659F6473A5438D11 /* ResumeConversationPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DFC2FFFAA78CD64D1484BEF /* ResumeConversationPreview.swift */; };
 		C6091E60672FFF85AB99EEDE /* ComposerLiveVoiceRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = D842B59171066E39D6832108 /* ComposerLiveVoiceRecorder.swift */; };
+		C62C88C9C7CDD63E41EC4BA2 /* ConsoleRepositoryIconArtwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1721587DBBDD9AE968854364 /* ConsoleRepositoryIconArtwork.swift */; };
 		C704DD32F915E3C827356276 /* ReadableColumn.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA34B35B5CAE41E2AAC2DF75 /* ReadableColumn.swift */; };
 		C741030ACD5D4002EE27D279 /* SidebarLayoutVectorFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7214946E608D3F16E49ABC3B /* SidebarLayoutVectorFile.swift */; };
 		C7DFCA8909EB1E2AE315B3C9 /* NotificationVectorFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FB5E33793872823E0E11A7A /* NotificationVectorFile.swift */; };
@@ -620,6 +621,7 @@
 		15EAF40A8B838FF2D02D3E4E /* OverlayNetworkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlayNetworkTests.swift; sourceTree = "<group>"; };
 		164D4898915CA24FC4C6D78C /* JSONValueLiterals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JSONValueLiterals.swift; sourceTree = "<group>"; };
 		1674575F15764AB318626947 /* PairingScanView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingScanView.swift; sourceTree = "<group>"; };
+		1721587DBBDD9AE968854364 /* ConsoleRepositoryIconArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsoleRepositoryIconArtwork.swift; sourceTree = "<group>"; };
 		17631B548FA0C56DD5318D7A /* MessageJumpControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageJumpControl.swift; sourceTree = "<group>"; };
 		1765851A869BD4D35E29CF58 /* tmux-heeler-status-v1.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "tmux-heeler-status-v1.json"; sourceTree = "<group>"; };
 		18A55C046552A49C5E080F55 /* RexForegroundChatLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RexForegroundChatLiveTests.swift; sourceTree = "<group>"; };
@@ -1621,6 +1623,7 @@
 				EC2FA38A308B27B0F88159DE /* ConsoleOfflineHostsEmptyView.swift */,
 				E9D8679B9391AC37F166A96A /* ConsoleRailExpansion.swift */,
 				3B8E074110D12CA589E84390 /* ConsoleRepositoryBrowser.swift */,
+				1721587DBBDD9AE968854364 /* ConsoleRepositoryIconArtwork.swift */,
 				81540D79EED57408AD7BE980 /* ConsoleRepositoryIconPicker.swift */,
 				884F6D5B5AB653437EA2669F /* ConsoleRepositoryIcons.swift */,
 				8B69D738C89E44ED3353EB62 /* ConsoleRepositoryPage.swift */,
@@ -2626,6 +2629,7 @@
 				7334ED0D423C9169D98FDCCE /* ConsoleOfflineHostsEmptyView.swift in Sources */,
 				81128A5DB3C1D2C21770FCDE /* ConsoleRailExpansion.swift in Sources */,
 				48D4B8C2A3E470AD56319546 /* ConsoleRepositoryBrowser.swift in Sources */,
+				C62C88C9C7CDD63E41EC4BA2 /* ConsoleRepositoryIconArtwork.swift in Sources */,
 				9778CE4AC23C952847869A29 /* ConsoleRepositoryIconPicker.swift in Sources */,
 				108BE68100F287690E3E9357 /* ConsoleRepositoryIcons.swift in Sources */,
 				D183060A1EBFE4479F4A3B78 /* ConsoleRepositoryPage.swift in Sources */,

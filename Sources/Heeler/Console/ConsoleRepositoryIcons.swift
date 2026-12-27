@@ -2,7 +2,6 @@ import CryptoKit
 import HeelerChatCore
 import HeelerCore
 import HeelerDomain
-import ImageIO
 import Observation
 import UIKit
 
@@ -29,34 +28,21 @@ final class ConsoleRepositoryIcons {
     struct Record: Codable, Equatable {
         var chosen: String?
         var found: String?
-        var searchedAt: Date?
-        var readAt: Date?
+        var root: String?
+        var hash: String?
+        var version: Int?
+        var checkedAt: Date?
 
         var file: String? { chosen ?? found }
     }
 
-    struct Candidate: Identifiable, Equatable {
-        let file: String
-        let rank: Int?
-        let size: UInt64
-
-        var id: String { file }
-    }
-
     static let shared = ConsoleRepositoryIcons()
 
-    nonisolated static let imageSuffixes = [".png", ".jpg", ".jpeg", ".webp", ".ico"]
-    nonisolated static let maximumBytes = 256 << 10
-    private nonisolated static let recordsKey = "console-list.repository-icons"
-    private nonisolated static let searchInterval: TimeInterval = 7 * 24 * 60 * 60
-    private nonisolated static let readInterval: TimeInterval = 24 * 60 * 60
-    private nonisolated static let folders = [
-        "", "public", "static", "assets", "app", "src/app", "src/assets", "resources", "images", "docs",
-        "web/public", "apps/web/public",
-    ]
-    private nonisolated static let names = [
-        "apple-touch-icon", "app-icon", "appicon", "icon", "logo", "favicon",
-    ]
+    private static let recordsKey = "console-list.repository-icons"
+    private static let version = 2
+    private static let checkInterval: TimeInterval = 24 * 60 * 60
+    private static let readChunk = 256 << 10
+    private nonisolated static let candidateLimit = 6
 
     private var records: [String: Record]
     private var images: [String: UIImage] = [:]
@@ -81,115 +67,162 @@ final class ConsoleRepositoryIcons {
         records[source.key] ?? Record()
     }
 
+    func root(of source: ConsoleRepositoryIconSource) -> String {
+        records[source.key]?.root ?? source.directory
+    }
+
     func load(_ source: ConsoleRepositoryIconSource, generation: UInt64?, console: ConsoleStore) async {
         let record = record(for: source)
-        if images[source.key] == nil, record.file != nil {
-            let url = cacheURL(source)
-            if let image = await Self.cachedImage(at: url) { images[source.key] = image }
+        if images[source.key] == nil, record.file != nil,
+            let image = await Self.cachedImage(at: cacheURL(source)), images[source.key] == nil
+        {
+            images[source.key] = image
         }
         guard let generation else { return }
-        let now = Date.now
-        let readsAgain = record.readAt.map { now.timeIntervalSince($0) > Self.readInterval } ?? true
-        let searches = record.file == nil
-            && (record.searchedAt.map { now.timeIntervalSince($0) > Self.searchInterval } ?? true)
-        guard searches || (record.file != nil && (readsAgain || images[source.key] == nil)) else { return }
-        let attempt = "\(source.key)|\(generation)|\(record.file ?? "")"
+        let isDue = record.checkedAt.map { Date.now.timeIntervalSince($0) > Self.checkInterval } ?? true
+        guard isDue || record.version != Self.version || (record.file != nil && images[source.key] == nil)
+        else { return }
+        let attempt = "\(source.key)|\(generation)"
         guard !attempted.contains(attempt) else { return }
         await acquire()
         defer { release() }
         guard !Task.isCancelled, attempted.insert(attempt).inserted else { return }
-        if let file = record.file {
-            if let image = await read(file, in: source, console: console) {
-                store(image, for: source)
-            }
-        } else {
-            await find(source, console: console)
-        }
+        do {
+            try await refresh(source, console: console)
+        } catch is CancellationError {
+            attempted.remove(attempt)
+        } catch {}
     }
 
     func choose(_ file: String?, for source: ConsoleRepositoryIconSource, console: ConsoleStore) async {
         var record = record(for: source)
         record.chosen = file
+        record.hash = nil
         records[source.key] = record
         persist()
-        if let file = record.file {
-            if let image = await read(file, in: source, console: console) { store(image, for: source) }
-        } else {
-            images[source.key] = nil
-            try? FileManager.default.removeItem(at: cacheURL(source))
-            await find(source, console: console)
-        }
+        try? await refresh(source, console: console)
     }
 
-    func read(_ file: String, in source: ConsoleRepositoryIconSource, console: ConsoleStore) async -> UIImage? {
-        guard let range = RemoteFileRange(
-            relativePath: file, within: source.directory, maxBytes: Self.maximumBytes + 1)
+    func thumbnail(
+        _ file: String, in source: ConsoleRepositoryIconSource, console: ConsoleStore
+    ) async -> UIImage? {
+        guard let data = try? await read(file, in: root(of: source), on: source.hostID, console: console)
         else { return nil }
-        return try? await Self.decode(range, read: console.sessionFileReader(for: source.hostID))
+        return await ConsoleRepositoryIconArtwork.image(from: data, file: file, acceptsAnyShape: true)
     }
 
-    func candidates(in source: ConsoleRepositoryIconSource, console: ConsoleStore) async throws -> [Candidate] {
-        let files = console.chatHostFiles(for: source.hostID)
-        var found: [Candidate] = []
-        for folder in Self.folders {
+    func candidates(in source: ConsoleRepositoryIconSource, console: ConsoleStore) async throws -> [String] {
+        let listing = try await listing(of: source, console: console)
+        return await Self.sorted(listing)
+    }
+
+    private func listing(
+        of source: ConsoleRepositoryIconSource, console: ConsoleStore
+    ) async throws -> RepositoryImageListing {
+        let listing = try await console.repositoryImages(in: source.directory, on: source.hostID)
+        records[source.key, default: Record()].root = listing.root
+        persist()
+        return listing
+    }
+
+    private func refresh(_ source: ConsoleRepositoryIconSource, console: ConsoleStore) async throws {
+        let listing = try await listing(of: source, console: console)
+        let previous = record(for: source)
+        let files: [RepositoryImage]
+        if let chosen = previous.chosen {
+            files = [listing.images.first { $0.path == chosen } ?? RepositoryImage(path: chosen)]
+        } else {
+            files = await Self.likely(listing)
+        }
+        var failure: (any Error)?
+        for file in files {
             try Task.checkCancellation()
-            let listing: RemoteFileListing?
+            let isShown = file.path == previous.file && images[source.key] != nil
+            let isUnchanged = file.hash != nil && file.hash == previous.hash && previous.version == Self.version
+            if isShown, isUnchanged {
+                update(source) { _ in }
+                return
+            }
+            let data: Data?
             do {
-                listing = try await files.list(
-                    RemoteFileListingRequest(
-                        directory: folder.isEmpty
-                            ? source.directory : RemoteFilePath.join(source.directory, folder),
-                        kinds: [.regular], nameSuffixes: Self.imageSuffixes, maximumEntries: 60))
-            } catch TransportError.hostFileUnreadable {
+                data = try await read(file.path, in: listing.root, on: source.hostID, console: console)
+            } catch {
+                failure = error
                 continue
             }
-            for entry in listing?.entries ?? [] {
-                guard let size = entry.status.size, size > 0, size <= UInt64(Self.maximumBytes) else { continue }
-                found.append(
-                    Candidate(
-                        file: folder.isEmpty ? entry.name : "\(folder)/\(entry.name)",
-                        rank: Self.rank(entry.name), size: size))
-            }
-        }
-        return found.enumerated().sorted {
-            let ranks = ($0.element.rank ?? Int.max, $1.element.rank ?? Int.max)
-            return ranks.0 == ranks.1 ? $0.offset < $1.offset : ranks.0 < ranks.1
-        }.map(\.element)
-    }
-
-    private static func rank(_ name: String) -> Int? {
-        let stem = (name as NSString).deletingPathExtension.lowercased()
-        return names.firstIndex { stem == $0 || stem.hasPrefix("\($0)-") || stem.hasPrefix("\($0)_") }
-    }
-
-    private func find(_ source: ConsoleRepositoryIconSource, console: ConsoleStore) async {
-        guard let candidates = try? await candidates(in: source, console: console) else { return }
-        var record = record(for: source)
-        record.searchedAt = .now
-        for candidate in candidates.filter({ $0.rank != nil }).prefix(4) {
-            guard !Task.isCancelled else { return }
-            guard let image = await read(candidate.file, in: source, console: console),
-                (0.75...1.34).contains(image.size.width / max(image.size.height, 1))
+            guard let data,
+                let image = await ConsoleRepositoryIconArtwork.image(
+                    from: data, file: file.path, acceptsAnyShape: previous.chosen != nil)
             else { continue }
-            record.found = candidate.file
-            records[source.key] = record
-            store(image, for: source)
+            try Task.checkCancellation()
+            guard record(for: source).chosen == previous.chosen else { return }
+            images[source.key] = image
+            save(image, for: source)
+            update(source) { record in
+                if previous.chosen == nil { record.found = file.path }
+                record.hash = file.hash
+            }
             return
         }
+        if let failure { throw failure }
+        guard previous.chosen == nil, record(for: source).chosen == nil else { return }
+        images[source.key] = nil
+        try? FileManager.default.removeItem(at: cacheURL(source))
+        update(source) { record in
+            record.found = nil
+            record.hash = nil
+        }
+    }
+
+    private func update(_ source: ConsoleRepositoryIconSource, _ change: (inout Record) -> Void) {
+        var record = record(for: source)
+        change(&record)
+        record.version = Self.version
+        record.checkedAt = .now
         records[source.key] = record
         persist()
     }
 
-    private func store(_ image: UIImage, for source: ConsoleRepositoryIconSource) {
-        images[source.key] = image
-        records[source.key, default: Record()].readAt = .now
-        persist()
+    private func read(
+        _ file: String, in root: String, on hostID: Host.ID, console: ConsoleStore
+    ) async throws -> Data? {
+        let reader = console.sessionFileReader(for: hostID)
+        var data = Data()
+        repeat {
+            try Task.checkCancellation()
+            guard let range = RemoteFileRange(
+                relativePath: file, within: root, offset: UInt64(data.count), maxBytes: Self.readChunk,
+                maximumFileSize: UInt64(RepositoryIconFinder.maximumBytes))
+            else { return nil }
+            let slice = try await reader(range)
+            guard let length = slice.length, !slice.data.isEmpty else { return nil }
+            data.append(slice.data)
+            if data.count >= length { return data }
+        } while data.count <= RepositoryIconFinder.maximumBytes
+        return nil
+    }
+
+    private func save(_ image: UIImage, for source: ConsoleRepositoryIconSource) {
         let url = cacheURL(source)
         let directory = cacheDirectory
         Task.detached(priority: .utility) {
             try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try? image.pngData()?.write(to: url, options: .atomic)
         }
+    }
+
+    @concurrent
+    private nonisolated static func sorted(_ listing: RepositoryImageListing) async -> [String] {
+        RepositoryIconFinder.sorted(listing.images, repository: name(listing.root)).map(\.path)
+    }
+
+    @concurrent
+    private nonisolated static func likely(_ listing: RepositoryImageListing) async -> [RepositoryImage] {
+        Array(RepositoryIconFinder.likely(listing.images, repository: name(listing.root)).prefix(candidateLimit))
+    }
+
+    private nonisolated static func name(_ root: String) -> String {
+        root.split { "/\\".contains($0) }.last.map(String.init) ?? ""
     }
 
     private func persist() {
@@ -221,34 +254,5 @@ final class ConsoleRepositoryIcons {
     private nonisolated static func cachedImage(at url: URL) async -> UIImage? {
         guard let data = try? Data(contentsOf: url) else { return nil }
         return UIImage(data: data)
-    }
-
-    @concurrent
-    private nonisolated static func decode(
-        _ range: RemoteFileRange, read: SessionFileReader
-    ) async throws -> UIImage? {
-        let slice = try await read(range)
-        guard let length = slice.length,
-            length == UInt64(slice.data.count), length <= UInt64(maximumBytes),
-            let source = CGImageSourceCreateWithData(
-                slice.data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
-            CGImageSourceGetStatus(source) == .statusComplete
-        else { return nil }
-        let sizes = (0..<min(CGImageSourceGetCount(source), 16)).compactMap { index -> (index: Int, width: Int)? in
-            guard let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
-                let width = properties[kCGImagePropertyPixelWidth] as? Int, (1...4096).contains(width),
-                let height = properties[kCGImagePropertyPixelHeight] as? Int, (1...4096).contains(height)
-            else { return nil }
-            return (index, width)
-        }
-        guard let largest = sizes.max(by: { $0.width < $1.width }),
-            let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, largest.index, [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: 144,
-                kCGImageSourceShouldCacheImmediately: true,
-            ] as CFDictionary)
-        else { return nil }
-        return UIImage(cgImage: thumbnail)
     }
 }
