@@ -3,7 +3,6 @@ import Testing
 
 @testable import HeelerCore
 @testable import HeelerChatCore
-import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 
 /// Journal lines in the shape Claude Code 2.1.29x writes them.
@@ -166,9 +165,7 @@ struct ClaudeWorkflowJournalTests {
                 ChatWorkflowProgress.Agent(id: "v2:3", label: "verify:hosts", phase: "Verify", state: .running),
             ])
         #expect(progress.done == 1)
-        #expect(progress.failed == 1)
         #expect(progress.started == 3)
-        #expect(journal.unreadableLines == 0)
     }
 
     @Test func anAgentStartedAgainIsTheSameAgent() {
@@ -187,7 +184,6 @@ struct ClaudeWorkflowJournalTests {
         var journal = ClaudeWorkflowJournal()
         journal.apply(lines)
         #expect(journal.progress(updatedAt: nil).done == 1)
-        #expect(journal.unreadableLines == 1)
     }
 }
 

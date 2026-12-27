@@ -15,22 +15,17 @@ package struct ChatConversationSwitch {
     package let activity: @MainActor () -> ChatAgentActivity
     package let mayContinue: @MainActor () -> Bool
     package var sendChecked: (@MainActor (String) async -> CheckedSendOutcome)? = nil
-    package var pause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
 
     package init(
         program: ResumableProgram,
         io: BlockedScreenIO,
         activity: @escaping @MainActor () -> ChatAgentActivity,
-        mayContinue: @escaping @MainActor () -> Bool,
-        sendChecked: (@MainActor (String) async -> CheckedSendOutcome)? = nil,
-        pause: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+        mayContinue: @escaping @MainActor () -> Bool
     ) {
         self.program = program
         self.io = io
         self.activity = activity
         self.mayContinue = mayContinue
-        self.sendChecked = sendChecked
-        self.pause = pause
     }
 
     private static let watchPolls = 16
@@ -110,14 +105,14 @@ package struct ChatConversationSwitch {
             if program == .codex, io.typeWhileShowing == nil {
                 var ready = false
                 for _ in 0..<6 where !ready {
-                    try await pause(.milliseconds(150))
+                    try await Task.sleep(for: .milliseconds(150))
                     let screen = try await io.readScreen()
                     guard stillIdle() else { return .unanswered(Self.leftInBox) }
                     ready = showsCommand(screen)
                 }
                 guard ready else { return .unanswered(Self.leftInBox) }
             } else {
-                try await pause(.milliseconds(150))
+                try await Task.sleep(for: .milliseconds(150))
                 guard stillIdle() else { return .unanswered(Self.leftInBox) }
             }
             try await io.type(.keys(["enter"]), whileShowing: showsCommand)
@@ -135,7 +130,7 @@ package struct ChatConversationSwitch {
         let earlier = Dictionary(before.rows.map { ($0.trimmedText, 1) }, uniquingKeysWith: +)
         var settled = 0
         for _ in 0..<Self.watchPolls {
-            guard (try? await pause(.milliseconds(250))) != nil else { break }
+            guard (try? await Task.sleep(for: .milliseconds(250))) != nil else { break }
             guard let screen = try? await io.readScreen() else { continue }
             var seen: [String: Int] = [:]
             let added = screen.rows.map(\.trimmedText).filter { row in

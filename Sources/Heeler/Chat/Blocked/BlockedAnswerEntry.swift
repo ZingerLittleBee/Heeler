@@ -26,6 +26,7 @@ struct BlockedAnswerEntry: View {
 
     @Environment(VoiceInputSession.self) private var voiceInput: VoiceInputSession?
     @Environment(\.blockedCardComposerButtons) private var buttonLayout
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isVoiceSetupPresented = false
@@ -38,6 +39,9 @@ struct BlockedAnswerEntry: View {
         ComposerCardAnswerRow(layout: buttonLayout, offersVoice: offersVoice && voiceInput != nil)
     }
 
+    private var isCompactRow: Bool { verticalSizeClass == .compact }
+    private var showsButtonRow: Bool { !row.isEmpty && !isCompactRow }
+    private var showsInlineVoice: Bool { !row.isEmpty && isCompactRow }
     private var streamsWords: Bool {
         guard voiceInput != nil, offersVoice, voice.streams else { return false }
         switch voice.phase {
@@ -61,36 +65,42 @@ struct BlockedAnswerEntry: View {
                     dismiss: { voice.dismissFailure() })
                     .fixedSize(horizontal: false, vertical: true)
             }
-            ZStack(alignment: .topLeading) {
-                fieldRow
-                    .modifier(ComposerVoiceCover(isCovered: showsRecorder))
+            ComposerOverlayReplacementLayout {
+                VStack(alignment: .leading, spacing: 8) {
+                    fieldRow
+                    if showsButtonRow {
+                        buttonRow
+                        if let explained, case .unavailable(let reason) = ComposerCardAnswerRow.slot(
+                            for: explained, offersVoice: true)
+                        {
+                            Label {
+                                Text(verbatim: Self.message(for: reason))
+                            } icon: {
+                                Image(systemName: "info.circle")
+                            }
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("blocked.answer.reason")
+                        }
+                    }
+                }
+                .modifier(ComposerVoiceCover(isCovered: showsRecorder))
                 if let voiceInput, showsRecorder {
                     recorder(voiceInput)
-                }
-            }
-            if !row.isEmpty {
-                buttonRow
-                    .modifier(ComposerVoiceCover(isCovered: showsRecorder))
-                if let explained, case .unavailable(let reason) = ComposerCardAnswerRow.slot(
-                    for: explained, offersVoice: true)
-                {
-                    Label {
-                        Text(verbatim: Self.message(for: reason))
-                    } icon: {
-                        Image(systemName: "info.circle")
-                    }
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("blocked.answer.reason")
                 }
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: showsRecorder)
         .modifier(ComposerVoiceSetupSheet(isPresented: $isVoiceSetupPresented))
+        .onChange(of: showsRecorder) { _, shown in
+            if shown { explained = nil }
+        }
+        .onChange(of: showsBar) { _, shown in
+            if shown { explained = nil }
+        }
         .onDisappear { answerVoice.cardDidLeave() }
     }
-
 
     private func bindVoice() {
         let binding = $text
@@ -105,21 +115,63 @@ struct BlockedAnswerEntry: View {
     @ViewBuilder
     private var fieldRow: some View {
         if stop == nil && send == nil {
-            field
+            HStack(spacing: 8) {
+                field
+                    .modifier(ComposerVoiceCover(isCovered: showsInlineVoice && showsBar))
+                    .overlay {
+                        if showsInlineVoice && showsBar {
+                            ComposerVoiceBar(voice: voice) { voice.cancel() }
+                        }
+                    }
+                if showsInlineVoice {
+                    inlineVoiceButton
+                }
+            }
         } else if dynamicTypeSize.isAccessibilitySize {
             VStack(spacing: 8) {
                 field
+                    .modifier(ComposerVoiceCover(isCovered: showsInlineVoice && showsBar))
+                    .overlay {
+                        if showsInlineVoice && showsBar {
+                            ComposerVoiceBar(voice: voice) { voice.cancel() }
+                        }
+                    }
                 HStack(spacing: 8) {
                     stopButton(fillsWidth: true)
+                    if showsInlineVoice {
+                        inlineVoiceButton
+                    }
                     sendButton(fillsWidth: true)
                 }
             }
         } else {
             HStack(spacing: 8) {
-                stopButton(fillsWidth: false)
-                field
+                HStack(spacing: 8) {
+                    stopButton(fillsWidth: false)
+                    field
+                }
+                .modifier(ComposerVoiceCover(isCovered: showsInlineVoice && showsBar))
+                .overlay {
+                    if showsInlineVoice && showsBar {
+                        ComposerVoiceBar(voice: voice) { voice.cancel() }
+                    }
+                }
+                if showsInlineVoice {
+                    inlineVoiceButton
+                }
                 sendButton(fillsWidth: false)
+                    .modifier(ComposerVoiceCover(isCovered: showsInlineVoice && showsBar))
             }
+        }
+    }
+
+    @ViewBuilder
+    private var inlineVoiceButton: some View {
+        if let voiceInput {
+            ComposerVoiceButton(
+                voice: voice, session: voiceInput, tint: ComposerControlStyle.secondaryTint,
+                openSetup: openVoiceSetup)
+                .disabled(isHeld)
         }
     }
 
@@ -203,7 +255,6 @@ struct BlockedAnswerEntry: View {
             .background(ThemeVeil.control, in: BlockedCardStyle.shape)
             .disabled(isHeld)
     }
-
 
     private var buttonRow: some View {
         HStack(spacing: 8) {

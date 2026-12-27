@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 /// The shared agent-name rule (server rule, verified live: 0.7.5 rejects
 /// violations with `invalid_agent_name`), consumed by both the new-agent

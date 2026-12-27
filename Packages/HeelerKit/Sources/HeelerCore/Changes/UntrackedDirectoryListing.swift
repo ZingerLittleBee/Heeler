@@ -18,8 +18,6 @@ package struct UntrackedDirectoryRequest: Sendable, Equatable {
 /// The files inside one untracked directory, display-ready. Entries carry no
 /// line counts: a directory listing is not a diff.
 package struct UntrackedDirectoryListing: Sendable, Equatable {
-    /// The directory that was listed.
-    package let directory: Data
     /// The first entries that fit the display limit, in raw path order.
     package let entries: [ChangedFile]
     /// Complete untracked records, before the display limit.
@@ -36,8 +34,7 @@ package struct UntrackedDirectoryListing: Sendable, Equatable {
         isSeparateRepository ? String(localized: "This directory is a separate Git repository.") : nil
     }
 
-    package init(directory: Data, entries: [ChangedFile], total: Int, isTruncated: Bool, isSeparateRepository: Bool, limitNotice: String?) {
-        self.directory = directory
+    package init(entries: [ChangedFile], total: Int, isTruncated: Bool, isSeparateRepository: Bool, limitNotice: String?) {
         self.entries = entries
         self.total = total
         self.isTruncated = isTruncated

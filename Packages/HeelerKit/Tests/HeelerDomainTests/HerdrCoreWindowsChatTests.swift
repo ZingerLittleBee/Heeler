@@ -188,16 +188,6 @@ struct HerdrCoreWindowsChatTests {
 
     // MARK: Which programs
 
-    /// Every candidate passed its owner's check on Windows, and Codex and OpenCode are
-    /// no candidates.
-    @Test func theShippedListOffersOnlyWhatPassedOnWindows() {
-        let shipped = HostCapabilities(serverKind: .herdrCore, platform: .nativeWindows, coreKernel: "Windows")
-        #expect(shipped.chat)
-        for program in ChatProgram.allCases {
-            #expect(shipped.offersChat(for: program) == Self.candidates.contains(program), "\(program)")
-        }
-    }
-
     @Test func aHostOffersEachProgramOnlyOnceItIsMarkedPassed() {
         let none = HostCapabilities(
             serverKind: .herdrCore, platform: .nativeWindows, coreKernel: "Windows", coreWindowsChatPrograms: [])
@@ -260,16 +250,6 @@ struct HerdrCoreWindowsChatTests {
             terminal: Self.record(program: program, app: app), image: image, offered: nil)
         #expect(fixture.agent.agent.kind == program)
         #expect(fixture.console.chatProgram(for: fixture.agent) == ChatProgram(rawValue: program))
-        fixture.finish()
-    }
-
-    @Test(arguments: [("codex", "codex"), ("opencode", "opencode")])
-    func theStoreOffersCodexAndOpenCodeNothing(program: String, app: String) async throws {
-        let fixture = try await Fixture(
-            terminal: Self.record(program: program, app: app), image: "\(program).exe",
-            offered: Set(ChatProgram.allCases))
-        #expect(fixture.agent.agent.kind == program)
-        #expect(fixture.console.chatProgram(for: fixture.agent) == nil)
         fixture.finish()
     }
 

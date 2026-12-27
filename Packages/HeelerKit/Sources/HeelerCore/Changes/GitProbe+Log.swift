@@ -2,7 +2,6 @@ import Foundation
 
 package extension GitProbe.Cap {
     static let log = 131_072
-    static let mergeStats = 16
     static let shallow = 64
     static let remoteDefaults = 8_192
     static let commitMessage = 65_536
@@ -11,7 +10,6 @@ package extension GitProbe.Cap {
 
 package extension GitProbe.SectionName {
     static let log = "log"
-    static let mergeStats = "mergestats"
     static let shallow = "shallow"
     static let remoteDefaults = "defaults"
     static let commit = "commit"
@@ -30,7 +28,6 @@ package extension GitProbe {
             h=\(singleQuoted(request.head))
             dm=
             if g -C "$top" log -n 0 --diff-merges=first-parent "$h" -- >/dev/null 2>&1; then dm=--diff-merges=first-parent; fi
-            sec \(Cap.mergeStats) \(SectionName.mergeStats) printf '%s' "${dm:+1}"
             sec \(Cap.log) \(SectionName.log) g -C "$top" -c i18n.logOutputEncoding=UTF-8 -c log.showRoot=true log --no-color \(singleQuoted(logFormat)) --shortstat $dm --skip=\(max(0, request.skip)) -n \(max(1, request.count) + 1) "$h" --
             sec \(Cap.shallow) \(SectionName.shallow) g -C "$top" rev-parse --is-shallow-repository
             sec \(Cap.remoteDefaults) \(SectionName.remoteDefaults) g -C "$top" for-each-ref '--format=%(symref:short)' 'refs/remotes/*/HEAD'

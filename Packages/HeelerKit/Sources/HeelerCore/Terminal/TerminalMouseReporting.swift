@@ -46,10 +46,7 @@ package enum TerminalMouseEncoding {
 ///  │   ├────┼────┼────┤        │   right and bottom edges only.
 ///  │   │ 1,2│ 2,2│ 3,2│        │
 /// ```
-///
-/// Verified against the live surface in TerminalMouseReportingTests.
 package struct TerminalGridPointMapper {
-    package var viewSize: CGSize
     package var cellSize: CGSize
     package var columns: Int
     package var rows: Int
@@ -60,8 +57,6 @@ package struct TerminalGridPointMapper {
     /// default `window-padding-x/y = 2` at a 96 dpi convention and floors to
     /// whole pixels — `floor(2pt · 96/72 · scale)` pixels from the top-left
     /// (5px at 2x, 8px at 3x; see ghostty's Surface.zig `scaledPadding`).
-    /// Derived empirically from the IME caret in TerminalMouseReportingTests;
-    /// a libghostty update that changes the padding fails that suite.
     package var gridOrigin: CGPoint {
         guard scale > 0 else { return .zero }
         let paddingPixels = (2 * 96 / 72 * scale).rounded(.down)
@@ -81,8 +76,7 @@ package struct TerminalGridPointMapper {
         return (min(max(column, 1), columns), min(max(row, 1), rows))
     }
 
-    package init(viewSize: CGSize, cellSize: CGSize, columns: Int, rows: Int, scale: CGFloat) {
-        self.viewSize = viewSize
+    package init(cellSize: CGSize, columns: Int, rows: Int, scale: CGFloat) {
         self.cellSize = cellSize
         self.columns = columns
         self.rows = rows

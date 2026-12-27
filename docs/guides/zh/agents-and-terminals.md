@@ -65,4 +65,4 @@ Heeler 的 **Agents** 和 **Terminals** 标签页列出你的 Host 上正在运�
 - **Sidebar** 是默认布局，列表留在你打开的 Agent 或终端旁边。轻点顶部的列表名称，在 **Agents** 和 **Terminals** 之间切换。**Hosts**、**Settings**、筛选按钮、分组按钮和 **Overview** 在底部。
 - **Full Screen** 保留标签栏，把每个列表排成多列卡片，并全屏打开 Agent 或终端。卡片不能轻扫，置顶和关闭请使用按住后出现的菜单。
 
-按住某个 Agent 可以选择 **Open in New Window**（Rex Host 除外）。窗口较窄时，与在 iPhone 上相同。
+按住某个 Agent 可以选择 **Open in New Window**（Rex Host 除外）。窗口较窄时，与在 iPhone 上相同。iPad 界面截图与功能展示参见 [Heeler on iPad](https://heelerapp.com/ipad)。

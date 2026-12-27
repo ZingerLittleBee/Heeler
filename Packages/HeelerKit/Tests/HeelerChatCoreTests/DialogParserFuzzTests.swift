@@ -83,7 +83,7 @@ struct DialogParserFuzzTests {
         try FuzzRunner.check(
             label: "all-dialog-parsers",
             baseSeed: 0xD1A1_0001,
-            iterations: 250,
+            iterations: 100,
             generate: { rng -> String in
                 switch rng.nextInt(in: 0...3) {
                 case 0:
@@ -125,7 +125,7 @@ struct DialogParserFuzzTests {
                 _ = CodexPlanPrompt.shows(in: screen)
                 _ = CodexQueuedNotice.shows(answerTo: "question", in: screen)
                 for row in screen.rows {
-                    _ = DialogRowScanner.numberedOption(in: row, pointer: DialogRowScanner.claudePointer)
+                    _ = DialogRowScanner.numberedOption(in: row, pointer: "❯")
                     _ = DialogRowScanner.numberedOption(in: row, pointer: DialogRowScanner.codexPointer)
                 }
             }

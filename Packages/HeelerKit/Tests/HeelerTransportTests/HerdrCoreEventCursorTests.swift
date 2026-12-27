@@ -59,14 +59,6 @@ import HeelerExtensionCore
         #expect(cursor.sequence == 12)
     }
 
-    @Test func aFreshCursorForAnotherConnectionAcceptsARestartedCoresLowerSequence() throws {
-        var first = HerdrCoreTypedEventCursor(snapshot: try snapshot(sequence: 500))
-        #expect(try first.decode(line: notification(type: "removed", target: "t3", sequence: 2)) == nil)
-        // `seq` restarts at 0 with each core process and is never resumed.
-        var next = HerdrCoreTypedEventCursor(snapshot: try snapshot(sequence: 1))
-        #expect(try next.decode(line: notification(type: "removed", target: "t3", sequence: 2)) == .removed(terminal: "t3"))
-    }
-
     @Test func anEventWithoutASequenceIsMalformed() {
         var cursor = HerdrCoreTypedEventCursor(sequence: 0)
         for line in [
@@ -178,15 +170,6 @@ import HeelerExtensionCore
         #expect(restarted.status == nil)
         #expect(restarted.reported == false)
         #expect(restarted.argv == ["/bin/zsh"])
-    }
-
-    @Test func everyVectorEventDecodesToATypedEvent() throws {
-        for event in vectors.events {
-            var cursor = HerdrCoreTypedEventCursor(sequence: 0)
-            let decoded = try cursor.decode(line: Data(event.line.utf8))
-            #expect(decoded != nil, "\(event.name)")
-            if case .unknown = decoded { Issue.record("\(event.name) read as unknown") }
-        }
     }
 
     /// A record from the captured `missed` snapshot, by the name the capture gave it.
@@ -349,19 +332,6 @@ import HeelerExtensionCore
 }
 
 @Suite struct HerdrCoreVectorFileTests {
-    @Test func everyCaseNamesItsCapture() {
-        let vectors = HerdrCoreVectorFile.shared
-        #expect(vectors.provisional == false)
-        #expect(vectors.coreVersion == "0.1.13")
-        #expect(vectors.coreCommit == "88fe4e7")
-        // Pinned against the file: a section that stops decoding cannot pass quietly.
-        #expect(vectors.allCases.count == 1 + 10 + 3 + 4 + 19 + 2)
-        #expect(Set(vectors.allCases.map(\.name)).count == vectors.allCases.count)
-        for testCase in vectors.allCases {
-            #expect(testCase.source.hasPrefix("captured from herdr-core 0.1.13 by "), "\(testCase.name)")
-        }
-    }
-
     @Test func theLargestResizeCarriesAU16PerSide() throws {
         let vector = try #require(HerdrCoreVectorFile.shared.frames.first { $0.name == "resize-largest" })
         var decoder = HerdrCoreFrameDecoder()

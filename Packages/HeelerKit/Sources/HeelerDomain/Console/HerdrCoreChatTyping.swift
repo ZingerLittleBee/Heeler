@@ -106,14 +106,6 @@ package final class HerdrCoreChatViewer: HerdrCoreTypingSeat {
     package struct Size: Equatable {
         package let columns: Int
         package let rows: Int
-
-        package init(
-            columns: Int,
-            rows: Int
-        ) {
-            self.columns = columns
-            self.rows = rows
-        }
     }
 
     package private(set) var modes = TerminalModeTracker()

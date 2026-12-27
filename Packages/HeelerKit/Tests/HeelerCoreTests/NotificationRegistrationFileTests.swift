@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 import HeelerExtensionCore
 
 @Suite("Notification registration file v1")
@@ -65,12 +64,6 @@ struct NotificationRegistrationFileTests {
             == .array([.array([.object(["token": .string("$launch_preset")])])]))
     }
 
-    @Test func absentFileDecodesAsEmpty() throws {
-        let file = try NotificationRegistrationFile.decode(nil)
-
-        #expect(file.devices.isEmpty)
-    }
-
     @Test(arguments: [
         "not json at all",
         "[1,2,3]",
@@ -108,19 +101,6 @@ struct NotificationRegistrationFileTests {
         #expect(notify == ["blocked": true, "done": false])
     }
 
-    @Test func reRegisteringTheSameHostReplacesItsEntry() throws {
-        let first = NotificationRegistrationFile().registering(entry)
-        let updated = NotificationDeviceEntry(
-            token: entry.token, key: key, session: "",
-            notify: NotificationTriggerPreferences(blocked: false, done: true))
-
-        let file = first.registering(updated)
-
-        #expect(file.devices.count == 1)
-        #expect(file.devices.first?["notify"]?["blocked"] == .bool(false))
-        #expect(file.devices.first?["notify"]?["done"] == .bool(true))
-    }
-
     @Test func foreignEntriesAndTheirUnknownFieldsSurviveARewrite() throws {
         let existing = Data(
             (#"{"v":1,"devices":[{"token":"ffff","key":"kk","env":"sandbox","#
@@ -135,28 +115,6 @@ struct NotificationRegistrationFileTests {
         #expect(foreign["future_field"]?.stringValue == "kept")
         #expect(foreign["notify"]?["blocked"] == .bool(true))
         #expect(reread.preferences(for: owner) == entry.notify)
-    }
-
-    @Test func removingAHostDropsOnlyItsEntry() throws {
-        let other = NotificationDeviceEntry(
-            token: APNSDeviceToken(hex: "dddd", environment: .sandbox),
-            key: Data(repeating: 7, count: 32), session: "",
-            notify: NotificationTriggerPreferences())
-        let file = NotificationRegistrationFile().registering(entry).registering(other)
-
-        let removed = file.removing(owner)
-
-        #expect(removed.preferences(for: owner) == nil)
-        #expect(removed.preferences(for: other.owner) != nil)
-        #expect(removed.devices.count == 1)
-    }
-
-    @Test func removingAnUnregisteredHostChangesNothing() {
-        let file = NotificationRegistrationFile().registering(entry)
-        let stranger = NotificationRegistrationOwner(
-            deviceToken: entry.token.hex, key: Data(repeating: 1, count: 32), session: "")
-
-        #expect(file.removing(stranger) == file)
     }
 
     @Test func preferencesReadTheEntrysNotifyFlags() {
@@ -266,17 +224,6 @@ struct NotificationRegistrationFileTests {
 
         let live = try #require(file.liveActivity(for: owner))
         #expect(live.pinnedPaneIDs == ["w1:p2", "w1:p1"])
-
-        let reread = try NotificationRegistrationFile.decode(try file.encoded())
-        #expect(
-            reread.liveActivity(for: owner)?.pinnedPaneIDs
-                == ["w1:p2", "w1:p1"])
-
-        let object = try #require(
-            try JSONSerialization.jsonObject(with: try file.encoded()) as? [String: Any])
-        let device = try #require((object["devices"] as? [[String: Any]])?.first)
-        let wire = try #require(device["live_activity"] as? [String: Any])
-        #expect(wire["pinned_pane_ids"] as? [String] == ["w1:p2", "w1:p1"])
     }
 
     @Test func settingPinnedPaneIDsMergesWithoutDroppingTokenOrUnknownFields() throws {

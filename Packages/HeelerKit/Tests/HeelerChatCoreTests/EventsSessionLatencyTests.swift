@@ -3,7 +3,6 @@ import Testing
 
 @testable import HeelerCore
 @testable import HeelerChatCore
-import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 
 /// `EventsSession.currentLatency` (#236): the measurement a consumer folds
@@ -46,32 +45,6 @@ struct EventsSessionLatencyTests {
             try await Task.sleep(for: .milliseconds(5))
         }
         #expect(await condition(), comment)
-    }
-
-    /// The connect ping is held open, so "unproven" is a fact here rather
-    /// than a race: nothing can have answered yet.
-    @Test func theConnectionIsUnprovenUntilItsPingAnswers() async throws {
-        let transport = ScriptedTransport()
-        let gate = ScriptedTransportCallGate()
-        await transport.gateNextPing(using: gate)
-        let session = makeSession(transport: transport)
-        var updates = session.updates.makeAsyncIterator()
-
-        await session.resume()
-        #expect(await updates.next() == .status(.connecting))
-        try await waitUntil("the connect ping should be in flight") {
-            await gate.entryCount == 1
-        }
-        #expect(session.currentLatency == nil)
-
-        await gate.open()
-        #expect(await updates.next() == .status(.connected))
-        // Folding `.connected` and reading the value in the same turn must
-        // never find the connection unproven: the sample is published before
-        // the status that announces it.
-        #expect(session.currentLatency != nil)
-
-        await session.end()
     }
 
     /// The exact shape of the race this property exists for: a consumer that

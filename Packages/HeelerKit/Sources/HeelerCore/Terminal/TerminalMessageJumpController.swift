@@ -85,8 +85,6 @@ package final class TerminalMessageJumpController {
         package var frameSettleTimeout: Duration = .milliseconds(600)
         /// Consecutive identical frames that mean the end was reached.
         package var unchangedFramesBeforeEnd: Int = 2
-
-        package init() {}
     }
 
     /// - Parameters:
@@ -97,34 +95,26 @@ package final class TerminalMessageJumpController {
     ///     shows. Supplied by `AttachUserMessageIndex.visibleMessageKeys(_:)`.
     ///   - viewportRows: Rows the grid shows, or nil when unknown. Caps the
     ///     ramp so no row scrolls past unrendered.
-    ///   - sleep: Injected so tests do not wait in real time.
     package init(
-        configuration: Configuration = Configuration(),
         policy: TerminalMessageJumpPolicy = .neighborAppearance,
         step: @escaping @MainActor (Direction, Int) -> Void,
         visibleMessages: @escaping @MainActor (String) -> Set<String>,
         viewportRows: @escaping @MainActor () -> Int? = { nil },
-        measuredRTT: @escaping @MainActor () -> Duration? = { nil },
-        sleep: @escaping @Sendable (Duration) async throws -> Void = {
-            try await Task.sleep(for: $0)
-        }
+        measuredRTT: @escaping @MainActor () -> Duration? = { nil }
     ) {
-        self.configuration = configuration
         self.policy = policy
         self.step = step
         self.visibleMessages = visibleMessages
         self.viewportRows = viewportRows
         self.measuredRTT = measuredRTT
-        self.sleep = sleep
     }
 
-    package let configuration: Configuration
+    package let configuration = Configuration()
     package let policy: TerminalMessageJumpPolicy
     private let step: @MainActor (Direction, Int) -> Void
     private let visibleMessages: @MainActor (String) -> Set<String>
     private let viewportRows: @MainActor () -> Int?
     private let measuredRTT: @MainActor () -> Duration?
-    private let sleep: @Sendable (Duration) async throws -> Void
 
     package static func settleTimeout(base: Duration, measuredRTT: Duration?) -> Duration {
         guard let rtt = measuredRTT, rtt > .zero else { return base }
@@ -186,27 +176,12 @@ package final class TerminalMessageJumpController {
     private var activeFrameWaitID: UUID?
     private var frameTimeoutTask: Task<Void, Never>?
 
-    /// Test seam: awaited at the start of the enclosing-task cancel handler,
-    /// before any wait-id check or shared-state write. Production leaves this
-    /// nil. Tests hold the handler until a later jump's waiter is armed so a
-    /// stale write is observable rather than assumed.
-    package var enclosingCancelHandlerBarrier: (@MainActor () async -> Void)?
-
-    /// Test seam: invoked synchronously on the MainActor immediately after the
-    /// cancel handler's wait-id / `cancelRequested` region — including the
-    /// early-return path — so a test can observe that the poison window has
-    /// actually run, not merely that a barrier actor released. Nil in production.
-    package var enclosingCancelHandlerDidPassPoisonWindow: (@MainActor () -> Void)?
-
     private enum FrameWaitResult: Equatable {
         case frame(String)
         case timedOut
         case cancelled
     }
 
-    /// Fed from the existing viewport-text tap
-    /// (`TerminalScreenView.reportViewportText`). Calling this while no jump
-    /// is running is legal and cheap.
     package func frameDidChange(_ text: String) {
         latestFrame = text
         guard isAwaitingFrame else { return }
@@ -518,7 +493,7 @@ package final class TerminalMessageJumpController {
                 self.frameTimeoutTask?.cancel()
                 self.frameTimeoutTask = Task { @MainActor in
                     do {
-                        try await self.sleep(self.effectiveFrameSettleTimeout())
+                        try await Task.sleep(for: self.effectiveFrameSettleTimeout())
                     } catch {
                         return
                     }
@@ -529,12 +504,6 @@ package final class TerminalMessageJumpController {
         } onCancel: {
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                if let barrier = self.enclosingCancelHandlerBarrier {
-                    await barrier()
-                }
-                // The post-window seam must fire even when the guard returns
-                // early, so a test can wait for this region to have run.
-                defer { self.enclosingCancelHandlerDidPassPoisonWindow?() }
                 // Establish ownership before touching shared state. A delayed
                 // handler from a finished run must not set `cancelRequested` on
                 // a later jump that reuses this controller.

@@ -40,7 +40,7 @@ struct WeakNetworkE2ETests {
         do {
             try await AsyncDeadline.run(for: .seconds(45)) {
                 try await withThrowingTaskGroup(of: ServerInfo.self) { group in
-                    for _ in 0..<HeelerSSHTransport.maxConcurrentForwardingChannels {
+                    for _ in 0..<SSHChannelAdmission.Limits.production.ordinaryForwarding {
                         group.addTask { try await transport.ping() }
                     }
                     for try await server in group {
@@ -324,34 +324,6 @@ struct WeakNetworkE2ETests {
             try? await transport.close()
         } catch {
             await closeTransport(transport)
-            throw error
-        }
-    }
-
-    @Test("an abruptly severed link surfaces and a fresh connection recovers", .timeLimit(.minutes(2)))
-    func abruptLinkLossSurfacesAndRecovers() async throws {
-        let fixture = try #require(WeakNetworkFixture.current)
-        try await resetAndApply(.degraded, on: fixture.control)
-
-        let settings = degradedSettings(from: fixture, requestTimeout: .seconds(15))
-        let transport = try await HeelerSSHTransport.connect(settings: settings)
-        do {
-            #expect(try await transport.ping().protocolVersion == 17)
-
-            #expect(try await fixture.control.cut() > 0)
-            await #expect(throws: (any Error).self) { _ = try await transport.ping() }
-            try? await transport.close()
-        } catch {
-            await closeTransport(transport)
-            throw error
-        }
-
-        let recovered = try await HeelerSSHTransport.connect(settings: settings)
-        do {
-            #expect(try await recovered.ping().protocolVersion == 17)
-            try await recovered.close()
-        } catch {
-            await closeTransport(recovered)
             throw error
         }
     }

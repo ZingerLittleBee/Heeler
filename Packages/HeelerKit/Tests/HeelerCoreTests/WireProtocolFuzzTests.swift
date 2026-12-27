@@ -15,7 +15,7 @@ struct WireProtocolFuzzTests {
                 switch rng.nextInt(in: 0...2) {
                 case 0:
                     let version = rng.pick(from: ["1", "2", "3", "0", "99", "v1", ""]) ?? "1"
-                    let body = FuzzGenerators.base64URLString(rng: &rng, byteCount: rng.nextInt(in: 0...96))
+                    let body = rng.nextBytes(countRange: 0...96).base64URLEncodedString()
                     return "HERDR-PAIR:\(version):\(body)"
                 case 1:
                     let json = FuzzGenerators.jsonObjectString(rng: &rng, maxDepth: 2)

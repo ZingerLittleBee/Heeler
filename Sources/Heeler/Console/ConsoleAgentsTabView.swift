@@ -114,9 +114,7 @@ extension ConsoleView {
 
     @ViewBuilder
     var agentHostIssueCornerOverlay: some View {
-        if ConsoleHostIssuePlacement(mode: listPresentation.mode) == .floatingCorner,
-            !hosts.consoleHosts.isEmpty
-        {
+        if !hosts.consoleHosts.isEmpty {
             let issues = visibleHostIssues
             ConsoleHostIssueCornerBadge(
                 issues: issues,
@@ -134,9 +132,7 @@ extension ConsoleView {
 
     @ViewBuilder
     var terminalHostIssueCornerOverlay: some View {
-        if ConsoleHostIssuePlacement(mode: terminalPresentation.mode) == .floatingCorner,
-            !hosts.consoleHosts.isEmpty
-        {
+        if !hosts.consoleHosts.isEmpty {
             let issues = visibleTerminalHostIssues
             ConsoleHostIssueCornerBadge(
                 issues: issues,
@@ -318,17 +314,6 @@ extension ConsoleView {
                     collapsedSummaries: summariesForCollapsed ?? [],
                     isPinned: isPinned)
             case .summary:
-                let summaries = summariesForCollapsed ?? (card.isRepository ? checkoutSummaries(card) : [])
-                let slices = summariesForCollapsed != nil
-                    ? summarySlicesForCollapsed
-                    : summaries.map { summary in
-                        ConsoleWorkspaceRowKey.CheckoutSummarySlice(
-                            id: summary.id,
-                            title: summary.title,
-                            checkout: summary.checkout,
-                            statuses: summary.agents.map(\.agent.status),
-                            accessibilityText: summary.accessibilityText)
-                    }
                 return ConsoleWorkspaceRowKey(
                     pass: pass,
                     placed: placed,
@@ -337,8 +322,8 @@ extension ConsoleView {
                     foldState: foldState,
                     slice: .summary(
                         statusItems: ConsoleHostAgentStatusCounts(agents: card.agents).items,
-                        checkouts: slices),
-                    collapsedSummaries: summaries)
+                        checkouts: summarySlicesForCollapsed),
+                    collapsedSummaries: summariesForCollapsed ?? [])
             case .checkout(let section):
                 let title = checkoutTitle(section)
                 return ConsoleWorkspaceRowKey(
@@ -937,7 +922,7 @@ extension ConsoleView {
         guard agentSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return []
         }
-        return filteredHostIssues
+        return Self.filteredHostIssues(hosts: hosts, console: console, hostFilter: hostFilter)
     }
 
     var visibleTerminalHostIssues: [ConsoleHostStatusPresentation] {
@@ -946,10 +931,6 @@ extension ConsoleView {
         }
         return terminalPresentation.projection(hosts: hosts.consoleHosts, console: console)
             .issues(filteredHostIDs: hostFilter)
-    }
-
-    var filteredHostIssues: [ConsoleHostStatusPresentation] {
-        Self.filteredHostIssues(hosts: hosts, console: console, hostFilter: hostFilter)
     }
 
     static func filteredHostIssues(
@@ -975,13 +956,6 @@ extension ConsoleView {
         let filtered = filteredHosts
         guard filtered.count == 1 else { return "" }
         return filtered.first?.name ?? ""
-    }
-
-    var newTerminalHostID: Host.ID? {
-        Self.newTerminalHostID(
-            offered: hosts.consoleHosts.offeringNewItem(
-                listsTerminals: true, capabilities: { console.capabilities(for: $0) }),
-            filteredTo: filteredHosts)
     }
 
     static func newTerminalHostID(offered: [Host], filteredTo filtered: [HostMachine]) -> Host.ID? {

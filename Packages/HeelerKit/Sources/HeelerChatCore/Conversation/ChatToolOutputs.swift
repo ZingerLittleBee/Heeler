@@ -16,11 +16,6 @@ package struct ChatToolOutputs: Equatable, Sendable {
         /// line ignores it.
         package var reference: ChatOutputReference
         package var state: State
-
-        package init(reference: ChatOutputReference, state: State) {
-            self.reference = reference
-            self.state = state
-        }
     }
 
     package private(set) var loads: [ChatEntryID: Load] = [:]
@@ -87,7 +82,5 @@ package struct ChatToolOutputs: Equatable, Sendable {
         }
     }
 
-    package init(loads: [ChatEntryID: Load] = [:]) {
-        self.loads = loads
-    }
+    package init() {}
 }
