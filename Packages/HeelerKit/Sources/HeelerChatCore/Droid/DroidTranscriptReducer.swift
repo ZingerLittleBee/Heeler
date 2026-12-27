@@ -27,10 +27,18 @@ package struct DroidTranscriptReducer: ChatTranscriptReducer {
             var input: Input?
 
             struct Input: Decodable {
-                struct Question: Decodable { let question: String }
+                struct Questions: Decodable {
+                    private struct Question: Decodable { let question: String }
+
+                    let text: String?
+
+                    init(from decoder: any Decoder) throws {
+                        text = (try? [Question](from: decoder))?.map(\.question).joined(separator: "\n")
+                    }
+                }
 
                 var questionnaire, summary, title, plan: String?
-                var questions: [Question]?
+                var questions: Questions?
                 var file_path, content, old_str, new_str: String?
                 var fireAndForget: Bool?
 
@@ -216,7 +224,7 @@ package struct DroidTranscriptReducer: ChatTranscriptReducer {
                     let requestText: String? = switch use.name {
                     case "Execute": use.input.command
                     case "Create", "Edit", "Update": use.input.filePath ?? arguments?.file_path
-                    case "AskUser": arguments?.questionnaire ?? arguments?.questions?.map(\.question).joined(separator: "\n")
+                    case "AskUser": arguments?.questionnaire ?? arguments?.questions?.text
                     case "ExitSpecMode": arguments?.plan
                     case BlockedRequestMatch.droidScript where readsScripts: ""
                     default: nil
