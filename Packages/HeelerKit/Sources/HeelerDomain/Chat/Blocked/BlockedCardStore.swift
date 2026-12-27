@@ -162,7 +162,7 @@ package final class BlockedCardStore {
     @ObservationIgnored package var captureSessionCheck: (@MainActor () -> RexSessionCheck?)?
     @ObservationIgnored package var agyConversation: (@MainActor () -> String?)?
     @ObservationIgnored package var isAwaitingRexSessionCheck: (@MainActor () -> Bool)?
-    @ObservationIgnored package var readsRequestsWithoutStatus: (@MainActor () -> Bool)?
+    @ObservationIgnored package var isOnNativeWindows: @MainActor () -> Bool = { false }
     /// Rex's live, fully read record.
     @ObservationIgnored package var readRexRequests: (@MainActor () async -> [ChatPendingRequest]?)?
     @ObservationIgnored package var readRexRecordEnd: (@MainActor () async -> UInt64?)?
@@ -519,8 +519,8 @@ package final class BlockedCardStore {
     /// Whether the screen may show a dialog the card answers.
     private var readsScreen: Bool {
         if openPiQuestion != nil { return true }
-        let canReadPending = activity != .unknown || (program == .devin && !io.holdsDialogsWhileUnknown)
-            || readsRequestsWithoutStatus?() == true
+        let canReadPending = activity != .unknown
+            || (program == .devin || program == .droid && isOnNativeWindows()) && !io.holdsDialogsWhileUnknown
         return (program.pinsComposerToSession && !pendingRequests.isEmpty && canReadPending) || activity == .blocked || readsIdleQuestion || readsWorkingQuestion || readsIdleGatedCall || readsIdleTrust || readsUnknownTrust
             || readsWorkingTrust || readsIdleOnce
     }
@@ -2024,9 +2024,10 @@ package final class BlockedCardStore {
         within window: Duration, until isMet: (DialogObservation) -> Bool
     ) async -> (isMet: Bool, last: DialogObservation?) {
         let deadline = clock.now() + window
+        let target = isOnNativeWindows() ? actingDroidCard?.target : nil
         var last: DialogObservation?
         while true {
-            if let observation = await observe() {
+            if let observation = await observe(of: target) {
                 last = observation
                 if isMet(observation) { return (true, observation) }
             }
@@ -2058,7 +2059,7 @@ package final class BlockedCardStore {
     package var readDroidPatch: (@MainActor (String) async -> String?)?
     package var droidCallStillOpen: (@MainActor (ChatPendingRequest, String) async -> Bool)?
 
-    private func observe() async -> DialogObservation? {
+    private func observe(of checked: DroidDialogTarget? = nil) async -> DialogObservation? {
         if let request = openPiQuestion, let dialog = PiQuestionAnswer.dialog(for: request) {
             return DialogObservation(
                 screen: ANSIScreen(rows: []), result: .dialog(dialog), activity: activity,
@@ -2071,7 +2072,7 @@ package final class BlockedCardStore {
         if program == .claude { screen = await completed(screen) }
         if program == .droid, awaitingSession {
             droidStartupStep = DroidInputBox.startupGuidance(screen.rows.map(\.trimmedText))
-            if DroidInputBox.read(screen).isSendable, let target = try? await io.droidTarget?() {
+            if !isOnNativeWindows(), DroidInputBox.read(screen).isSendable, let target = try? await io.droidTarget?() {
                 droidHooksDisabled = target.userHooksDisabled
             } else {
                 droidHooksDisabled = false
@@ -2080,7 +2081,8 @@ package final class BlockedCardStore {
         let observation = DialogObservation(
             screen: screen, program: program, activity: activity, resolvedToolUseIDs: resolvedToolUseIDs)
         if program.pinsComposerToSession, let dialog = observation.result.dialog {
-            guard let target = try? await io.droidTarget?(), target.shows(dialog) else {
+            let read: DroidDialogTarget? = if let checked { checked } else { try? await io.droidTarget?() }
+            guard let target = read, target.shows(dialog) else {
                 observedDroidTarget = nil
                 return observation.withoutDialog
             }
