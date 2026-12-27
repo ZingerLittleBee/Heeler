@@ -2991,7 +2991,7 @@ actor SessionDriver {
                         let channel = try sftpChannel(sftpID)
                         let outbound = exchange.outbound
                         hasStarted = true
-                        let written = writeChannel(channel, data: outbound, offset: 0)
+                        let written = Self.rawChannelWrite(channel, data: outbound, offset: 0)
                         let disposition = notePacketProducingWriteLazy(
                             written, owner: writeOwner, session: try requireSession(),
                             makeDrain: { { Self.rawChannelWriteOnce(channel, data: outbound, offset: 0) } })
