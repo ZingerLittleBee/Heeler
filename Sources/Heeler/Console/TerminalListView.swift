@@ -1008,6 +1008,15 @@ extension EnvironmentValues {
     @Entry fileprivate var isInTerminalGroup = false
 }
 
+private struct TerminalPageFill: View {
+    @Environment(\.isSidebarColumn) private var isSidebarColumn
+    @Environment(\.themeColors) private var themeColors
+
+    var body: some View {
+        isSidebarColumn ? themeColors.raised : Color(uiColor: .systemGroupedBackground)
+    }
+}
+
 private struct TerminalGroupSlice: View {
     static let fill = Color(uiColor: .tertiarySystemFill)
     static let radius: CGFloat = 22
@@ -1016,17 +1025,15 @@ private struct TerminalGroupSlice: View {
 
     var top: CGFloat = 0
     var bottom: CGFloat = 0
-    @Environment(\.isSidebarColumn) private var isSidebarColumn
-    @Environment(\.themeColors) private var themeColors
 
     var body: some View {
         let shape = UnevenRoundedRectangle(
             topLeadingRadius: top, bottomLeadingRadius: bottom,
             bottomTrailingRadius: bottom, topTrailingRadius: top,
             style: .continuous)
-        shape
-            .fill(isSidebarColumn ? themeColors.raised : Color(uiColor: .systemGroupedBackground))
-            .overlay { shape.fill(Self.fill) }
+        TerminalPageFill()
+            .overlay(Self.fill)
+            .clipShape(shape)
             .padding(.horizontal, Self.margin)
     }
 }
@@ -1060,13 +1067,12 @@ private struct TerminalGroupHeaderRow: ViewModifier {
 
 private struct TerminalRowBackdrop: View {
     let isInGroup: Bool
-    @Environment(\.isSidebarColumn) private var isSidebarColumn
 
     var body: some View {
         if isInGroup {
             TerminalGroupSlice()
         } else {
-            isSidebarColumn ? Color.clear : Color(uiColor: .systemGroupedBackground)
+            TerminalPageFill()
         }
     }
 }
