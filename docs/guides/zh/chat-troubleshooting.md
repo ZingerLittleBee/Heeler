@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/chat-troubleshooting.md at 8c846315 -->
+<!-- Translated from docs/guides/chat-troubleshooting.md at aab0c434a -->
 # Chat 疑难排解
 
 这里是 [Chat](chat.md) 中最常见问题的处理方法。Chat 里的其他提示大多会直接说明该怎么做。如果 Chat 做不到某件事，轻点 **Show Agent Terminal**，在终端中继续。
@@ -7,7 +7,7 @@
 
 Host 连接后才会出现 **Show Chat**，并且只对后端在该系统上支持的程序出现：
 
-- **Herdr TUI：** 在 macOS 和 Linux 上支持 Claude Code、Codex、Pi、Oh My Pi、Grok Build、OpenCode、Antigravity CLI、Amp、Factory Droid 与本地 Devin CLI。在原生 Windows（Heeler 0.1.25+）上支持 Claude Code、Codex、Grok Build、Pi、Oh My Pi、Antigravity CLI 和 Droid（参见 [Windows 配置](windows-setup.md#支持的功能与进一步检查)）。
+- **Herdr TUI：** 在 macOS 和 Linux 上支持 Claude Code、Codex、Pi、Oh My Pi、Grok Build、OpenCode、Antigravity CLI、Amp、Factory Droid 与本地 Devin CLI。在原生 Windows（Heeler 0.1.25+）上支持 Claude Code、Codex、Grok Build、Pi、Oh My Pi、Antigravity CLI 和 Droid（参见 [Windows 配置](windows-setup.md)）。
 - **Herdr Core、Tmux 和 Rex：** 参见[连接 Herdr Core](herdr-core.md#chat)、[连接 Tmux](tmux.md#chat) 和[连接 Rex](rex.md#chat) 中的程序说明，其中包括 Herdr Core 和 Rex 的原生 Windows。
 
 Amp 需要 Heeler 0.1.24 或更新版本，请从 Chat 安装 Heeler 的 Amp 插件并在 Amp 中重新加载。
@@ -26,7 +26,7 @@ Amp 需要 Heeler 0.1.24 或更新版本，请从 Chat 安装 Heeler 的 Amp 插
 
 ## Codex Started Without --no-daemon
 
-Codex 启动时没有加 `--no-daemon`，而它的后台服务正在运行，所以 Host 上没有任何东西能判断它的对话在哪个终端里（参见 [Codex](chat.md#codex)）。Herdr 重启后恢复的 Agent 也不带这个参数，除非你用了那里介绍的别名。请退出 Codex，然后运行 `codex --no-daemon resume` 继续原来的对话。如果 Codex 提示这个对话已在另一个应用中打开，说明后台服务仍占着它：运行 `codex app-server daemon stop`（这也会结束该服务上的其他 Codex），再恢复一次。只有 Agent 自己的 Codex 打开着某个对话时，Chat 才显示它，所以在 Herdr TUI Host 上，对于跑在这个服务上的 Codex，Herdr 上报的任何对话都会被这一页取代。如果 Heeler 读不到 Agent 的进程，Chat 仍会显示上报的对话，但它可能属于另一个终端。
+Codex 启动时没有加 `--no-daemon`，而它的后台服务正在运行，所以 Host 上没有任何东西能判断它的对话在哪个终端里（参见 [Codex](chat.md#codex)）。Herdr TUI 或 Herdr Core（`keep` 终端）重启后恢复的 Agent 也不带这个参数，除非你用了那里介绍的别名。请退出 Codex，然后运行 `codex --no-daemon resume` 继续原来的对话。如果 Codex 提示这个对话已在另一个应用中打开，说明后台服务仍占着它：运行 `codex app-server daemon stop`（这也会结束该服务上的其他 Codex），再恢复一次。只有 Agent 自己的 Codex 打开着某个对话时，Chat 才显示它，所以在 Herdr TUI Host 上，对于跑在这个服务上的 Codex，Herdr TUI 上报的任何对话都会被这一页取代。如果 Heeler 读不到 Agent 的进程，Chat 仍会显示上报的对话，但它可能属于另一个终端。
 
 如果 Herdr TUI Host 上的 Chat 显示 **Another Terminal's Conversation**，说明 Agent 运行的是 `codex --no-daemon`，但之前在同一个终端里启动的后台服务仍在把其他终端的对话报到这里。等 Herdr 报来这个 Codex 自己的对话，Chat 就会重新跟上；Codex 在一个对话的第一条提示时上报，例如执行 `/new` 之后。要停止这些上报，运行 `codex app-server daemon stop`（这也会结束该服务上的其他 Codex）。
 
@@ -41,15 +41,18 @@ Codex 在 [openai/codex#48500](https://github.com/openai/codex/issues/48500) 中
 | **Codex** | 新启动的 `--no-daemon` Codex 会在收到第一条消息（在 Chat 或终端发送均可）后开始对话。如果 Chat 仍无法确定——例如执行 `/new` 后 Codex 同时保持多个会话打开——请退出 Codex，运行 `codex resume --no-daemon` 并选择对应对话。如果 Codex 启动时未带 `--no-daemon`，参见 [Codex Started Without --no-daemon](#codex-started-without---no-daemon)。 |
 | **Claude Code** | Claude Code 在到达输入提示符后才会登记会话。请在终端完成登录，或回答信任目录等启动提示。 |
 | **Grok Build** | Grok Build 运行时会列出当前活跃对话。执行 `/new` 后，同一个进程会同时列出新旧两个对话，请重启 Grok Build，或轻点输入框上方的那一行后使用 **Choose a Conversation**。 |
-| **Pi 与 Oh My Pi** | Pi 和 Oh My Pi 通过 Heeler 的扩展（`heeler-session.js`）上报当前对话。在 macOS 和 Linux 的 Herdr Core、Tmux 与 Rex Host 上，请在该 Host 的详情页安装 [Host Helper](herdr-core.md#host-helper) 并重启 Agent。在没有安装 Helper 的 [Rex](rex.md#pi-与-oh-my-pi) Host 上（原生 Windows 上的 Rex 都属于这种情况），以及[原生 Windows 上的 Herdr Core](herdr-core.md#chat) Host 上，请在 Chat 中轻点 **Add Heeler's Extension…** 并重启 Agent。如果扩展已经安装，说明该 Agent 是在安装前启动的，或启动时带了 `--no-extensions`——请启用扩展后重启。未装扩展时，Oh My Pi 仍会在首条消息之后跟上对话。 |
+| **Pi 与 Oh My Pi** | Pi 和 Oh My Pi 通过 Heeler 的扩展（`heeler-session.js`）上报当前对话。在 macOS 和 Linux 的 Herdr Core、Tmux 与 Rex Host 上，请在该 Host 的详情页安装 [Host Helper](host-helper.md) 并重启 Agent。在没有安装 Helper 的 [Rex](rex.md#pi-与-oh-my-pi) Host 上（原生 Windows 上的 Rex 都属于这种情况），以及[原生 Windows 上的 Herdr Core](herdr-core.md#chat) Host 上，请在 Chat 中轻点 **Add Heeler's Extension…** 并重启 Agent。如果扩展已经安装，说明该 Agent 是在安装前启动的，或启动时带了 `--no-extensions`——请启用扩展后重启。未装扩展时，Oh My Pi 仍会在首条消息之后跟上对话。 |
 | **Antigravity CLI** | Antigravity CLI 在发送首条消息时才创建对话，首条消息可以直接在 Chat 中发送。如果该对话已在另一个终端打开，使用 `--conversation`、`--resume`、`-r`、`--continue` 或 `-c` 打开的第二个 `agy` 不会持有它的锁，Chat 因此无法判断它显示的是哪个对话；请先关闭另一个终端。 |
 | **OpenCode** | 从 **New Agent** 启动的 OpenCode 2.1 及以上版本，或配置了 Heeler 插件（**Let Chat Follow OpenCode…**）的 OpenCode 会上报当前对话。 |
-| **Windows 无法读取进程** | Heeler 无法在 Host 上读取该 Agent 的进程信息。请让 `herdr-core` 与 SSH 会话以相同权限运行（均使用非管理员权限），并避免 PowerShell 处于受限语言模式（Constrained Language Mode）。 |
+| **Droid** | 在 macOS 和 Linux 的 Herdr Core、Tmux 和 Rex Host 上，非通过 **New Agent** 启动的 Droid 需要安装 Heeler 的 Droid hook：在 Chat 中轻点 **Install Droid Hook…**（需要 Host 上有 Python 3），然后在其终端中重启或恢复 Droid。参见 [Droid](chat.md#droid)。 |
+| **Devin CLI** | 在 macOS 或 Linux 上需要带 SQLite 的 Python 3，且终端需运行本地进程内客户端。如果终端使用的是共享 daemon，请运行 `devin --process-model=in-process --resume SESSION` 打开本地客户端。参见 [Devin CLI](chat.md#devin-cli)。 |
+| **Amp** | 需要从 Chat 安装 Heeler 的 Amp 插件并在 Amp 中重新加载（仅支持 macOS 和 Linux）。参见 [Antigravity CLI 和 Amp](chat.md#antigravity-cli-和-amp)。 |
+| **Windows 无法读取进程** | Heeler 无法在 Host 上读取该 Agent 的进程信息。请让 `herdr-core` 或 `rex` 与 SSH 会话以相同权限运行（均使用非管理员权限），并避免 PowerShell 处于受限语言模式（Constrained Language Mode）。 |
 
 ## Conversation Not Found
 
 - 如果 Agent 是用自定义配置目录启动的（例如 `CLAUDE_CONFIG_DIR`、`CODEX_HOME` 或 `GROK_HOME`），请在 **Settings > Agents & Accounts** 中将该目录添加为 Account，这样 Chat 就会在其中查找 Transcript，然后轻点 **Check Again**。
-- 没有安装 [Host Helper](rex.md#host-helper) 的 Rex Host（原生 Windows 上的 Rex 都属于这种情况）没有 Accounts 文件，Chat 只在默认目录中查找。此外，使用其他数据库（例如 `OPENCODE_DB`）的 OpenCode Agent 也无法被找到，除非它在 Herdr TUI Host 上[告诉 Herdr 数据库的位置](chat.md#以其他名称运行的-opencode)；否则 Chat 只读取 OpenCode 的默认数据库。
+- 没有安装 [Host Helper](host-helper.md) 的 Rex Host（原生 Windows 上的 Rex 都属于这种情况）没有 Accounts 文件，Chat 只在默认目录中查找。此外，使用其他数据库（例如 `OPENCODE_DB`）的 OpenCode Agent 也无法被找到，除非它在 Herdr TUI Host 上[告诉 Herdr 数据库的位置](chat.md#以其他名称运行的-opencode)；否则 Chat 只读取 OpenCode 的默认数据库。
 
 ## Chat 提示终端显示的是另一个对话
 
@@ -91,6 +94,8 @@ Heeler 不认识这个问题，例如 Pi 在文件夹信任提示和提问插件
 
 ## SFTP is unavailable on this Host
 
-**Add Image** 和 **Add File** 通过 SFTP 上传。在 Host 的 SSH 服务器设置中开启 SFTP，然后重新添加文件。
+在 macOS 和 Linux 的全部四种后端，以及原生 Windows 的 Herdr TUI 和 Rex Host 上，**Add Image** 和 **Add File** 通过 SFTP 上传（图片最大 16 MiB，文件最大 64 MiB）。请在 Host 的 SSH 服务器设置中开启 SFTP，然后重新添加文件。
 
-最后核对于 2026-12-23，基于 Herdr 0.9.5。
+原生 Windows 上的 **Herdr Core** 不通过 SFTP 上传文件，而是使用 `terminal.put`，图片和文件上限均为 **8 MiB**。
+
+最后核对于 2026-12-27，涵盖 Herdr TUI、Herdr Core、Tmux 与 Rex。

@@ -4,6 +4,9 @@ Tap the microphone in the Composer to speak, and tap again to stop. The transcri
 
 On **iOS 26 and later**, you can use **On Device** dictation with no API key (speech stays on your iPhone or iPad). On any supported iOS version, you can also bring your own API key for OpenAI, DeepInfra, ElevenLabs, SiliconFlow (China), Volcengine (China), or a compatible speech service. Heeler keeps no copy of your recordings.
 
+> [!NOTE]
+> Voice Input runs on your iPhone or iPad and works across all four backends ([Herdr TUI](herdr-tui.md), [Herdr Core](herdr-core.md), [Tmux](tmux.md), and [Rex](rex.md)) on macOS, Linux, and Windows. It needs no Heeler plugin or Host Helper on the Host.
+
 ## Set up Voice Input
 
 1. Open **Settings > Voice Input**, or tap the microphone in the Composer before Voice Input is set up.
@@ -45,8 +48,7 @@ Use the **API Key** from **API Key Management** in the Volcengine console, for a
 Languages start at **Automatic**, regardless of the device's preferred language.
 With **OpenAI**, open **Languages** and select the languages you speak, such as
 Chinese and English. With **DeepInfra**, choose one **Language**, or keep
-**Automatic** for mixed speech. Its API documents a single language parameter;
-its effect on hosted Qwen3-ASR has not been verified with a real key. SiliconFlow
+**Automatic** for mixed speech (its API accepts a single language parameter). SiliconFlow
 stays automatic because its API does not document a language parameter.
 With **ElevenLabs**, leave **Languages** on **Automatic** or select the main language first, then any others you expect in the recording.
 **Volcengine** recognizes Mandarin, Chinese dialects, and English, including speech that mixes them, without a language setting.
@@ -109,4 +111,4 @@ When a recording produces no text, the Composer shows the reason with **Retry** 
 
 With **On Device** (iOS 26+), speech is transcribed locally by Apple's dictation model and nothing leaves your device. With cloud services, recordings are uploaded to your chosen service under its terms and billed to your key. Heeler's developer receives none of them. See the [Voice Input section of the Privacy Policy](../../PRIVACY.md#voice-input).
 
-Last checked on 2026-12-07.
+Last checked on 2026-12-27.

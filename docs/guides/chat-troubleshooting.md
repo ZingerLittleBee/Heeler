@@ -6,7 +6,7 @@ Fixes for the problems you are most likely to meet in [Chat](chat.md). Most othe
 
 **Show Chat** appears after the Host connects, for the programs your backend supports on that system:
 
-- **Herdr TUI:** on macOS and Linux, Claude Code, Codex, Pi, Oh My Pi, Grok Build, OpenCode, Antigravity CLI, Amp, Factory Droid, and local Devin CLI. On native Windows (Heeler 0.1.25+), Claude Code, Codex, Grok Build, Pi, Oh My Pi, Antigravity CLI, and Droid (see [Windows setup](windows-setup.md#supported-features-and-further-checks)).
+- **Herdr TUI:** on macOS and Linux, Claude Code, Codex, Pi, Oh My Pi, Grok Build, OpenCode, Antigravity CLI, Amp, Factory Droid, and local Devin CLI. On native Windows (Heeler 0.1.25+), Claude Code, Codex, Grok Build, Pi, Oh My Pi, Antigravity CLI, and Droid (see [Windows setup](windows-setup.md)).
 - **Herdr Core, Tmux, and Rex:** see the program notes in [Connect Herdr Core](herdr-core.md#chat), [Connect Tmux](tmux.md#chat), and [Connect Rex](rex.md#chat), native Windows included for Herdr Core and Rex.
 
 Amp requires Heeler 0.1.24 or newer; install Heeler's Amp plugin from Chat and reload it in Amp.
@@ -25,7 +25,7 @@ If Codex still waits after you have sent prompts, it was probably started withou
 
 ## Codex Started Without --no-daemon
 
-Codex was started without `--no-daemon` while its background server runs, so nothing on the Host can tell which terminal its conversation is in ([Codex](chat.md#codex)). Agents that Herdr brings back after a restart also start without it, unless you use the alias described there. Exit Codex and run `codex --no-daemon resume` to continue the same conversation. If Codex says the conversation is open in another app, the background server still holds it: run `codex app-server daemon stop`, which also ends any other Codex on that server, then resume again. Chat shows a Codex conversation only when the Agent's own Codex has it open, so on a Herdr TUI Host this page replaces any conversation Herdr reports for a Codex on that server. Where Heeler can't read the Agent's processes, Chat shows the reported conversation, which may be another terminal's.
+Codex was started without `--no-daemon` while its background server runs, so nothing on the Host can tell which terminal its conversation is in ([Codex](chat.md#codex)). Agents that Herdr TUI or Herdr Core (`keep` terminals) bring back after a restart also start without it, unless you use the alias described there. Exit Codex and run `codex --no-daemon resume` to continue the same conversation. If Codex says the conversation is open in another app, the background server still holds it: run `codex app-server daemon stop`, which also ends any other Codex on that server, then resume again. Chat shows a Codex conversation only when the Agent's own Codex has it open, so on a Herdr TUI Host this page replaces any conversation Herdr TUI reports for a Codex on that server. Where Heeler can't read the Agent's processes, Chat shows the reported conversation, which may be another terminal's.
 
 If Chat on a Herdr TUI Host shows **Another Terminal's Conversation**, the Agent runs `codex --no-daemon`, but a background server started earlier in the same terminal still reports other terminals' conversations there. Chat follows this Codex again once Herdr reports one of its conversations, which Codex does at the first prompt of a conversation, for example after `/new`. To stop the reports, run `codex app-server daemon stop`, which also ends any other Codex on that server.
 
@@ -40,15 +40,18 @@ On [Herdr Core](herdr-core.md#chat), [Tmux](tmux.md#chat), and [Rex](rex.md#chat
 | **Codex** | A fresh `--no-daemon` Codex starts its conversation with the first message (sent from Chat or the terminal). If Chat still can't tell—for example after `/new`, when Codex keeps more than one thread open—exit Codex, run `codex resume --no-daemon`, and pick the conversation. If Codex started without `--no-daemon`, see [Codex Started Without --no-daemon](#codex-started-without---no-daemon). |
 | **Claude Code** | Claude Code registers its session once it reaches its prompt. Finish signing in or answer any trust or startup prompt in the terminal. |
 | **Grok Build** | Grok Build lists its active conversation while it runs. After `/new`, it lists both conversations for the same process, so restart Grok Build, or tap the row above the message field and use **Choose a Conversation**. |
-| **Pi and Oh My Pi** | Pi and Oh My Pi name their conversation through Heeler's extension (`heeler-session.js`). On macOS and Linux Herdr Core, Tmux, and Rex Hosts, install the [Host Helper](herdr-core.md#host-helper) from the Host's details and restart the Agent. On a [Rex](rex.md#pi-and-oh-my-pi) Host without the Helper, which includes native Windows Rex, and on a [native Windows Herdr Core](herdr-core.md#chat) Host, tap **Add Heeler's Extension…** in Chat and restart the Agent. If the extension is already installed, the Agent started before it was added or with `--no-extensions`—restart it with extensions enabled. Without the extension, Oh My Pi still binds after its first message. |
+| **Pi and Oh My Pi** | Pi and Oh My Pi name their conversation through Heeler's extension (`heeler-session.js`). On macOS and Linux Herdr Core, Tmux, and Rex Hosts, install the [Host Helper](host-helper.md) from the Host's details and restart the Agent. On a [Rex](rex.md#pi-and-oh-my-pi) Host without the Helper, which includes native Windows Rex, and on a [native Windows Herdr Core](herdr-core.md#chat) Host, tap **Add Heeler's Extension…** in Chat and restart the Agent. If the extension is already installed, the Agent started before it was added or with `--no-extensions`—restart it with extensions enabled. Without the extension, Oh My Pi still binds after its first message. |
 | **Antigravity CLI** | Antigravity CLI creates its conversation on its first message, which you can send from Chat. A conversation already open in another terminal is not locked by a second `agy` opened on it with `--conversation`, `--resume`, `-r`, `--continue` or `-c`, so Chat can't tell which conversation that one shows; close the other terminal first. |
 | **OpenCode** | OpenCode reports its conversation when started from **New Agent** (version 2.1 or later) or through Heeler's plugin (**Let Chat Follow OpenCode…**). |
-| **Windows process read failed** | Heeler couldn't inspect the Agent's process on the Host. Run `herdr-core` and your SSH session at the same elevation (both non-administrator), and avoid PowerShell Constrained Language Mode. |
+| **Droid** | On macOS and Linux Herdr Core, Tmux, and Rex Hosts, a Droid started outside **New Agent** needs Heeler's Droid hook: tap **Install Droid Hook…** in Chat (requires Python 3 on the Host), then restart or resume Droid in its terminal. See [Droid](chat.md#droid). |
+| **Devin CLI** | Requires Python 3 with SQLite on macOS or Linux and a local in-process client. If the terminal uses a shared daemon, open a local client with `devin --process-model=in-process --resume SESSION`. See [Devin CLI](chat.md#devin-cli). |
+| **Amp** | Requires Heeler's Amp plugin installed from Chat and reloaded in Amp (macOS and Linux only). See [Antigravity CLI and Amp](chat.md#antigravity-cli-and-amp). |
+| **Windows process read failed** | Heeler couldn't inspect the Agent's process on the Host. Run `herdr-core` or `rex` and your SSH session at the same elevation (both non-administrator), and avoid PowerShell Constrained Language Mode. |
 
 ## Conversation Not Found
 
 - If an Agent was started with a custom configuration directory (such as `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, or `GROK_HOME`), add that directory as an Account in **Settings > Agents & Accounts** so Chat searches it for Transcripts, then tap **Check Again**.
-- A Rex Host without the [Host Helper](rex.md#host-helper), which includes native Windows Rex, has no Accounts file, so Chat searches only the default directories. An OpenCode Agent using another database (such as `OPENCODE_DB`) is not found unless, on a Herdr TUI Host, it [tells Herdr where the database is](chat.md#opencode-under-another-name)—otherwise Chat reads only OpenCode's default database.
+- A Rex Host without the [Host Helper](host-helper.md), which includes native Windows Rex, has no Accounts file, so Chat searches only the default directories. An OpenCode Agent using another database (such as `OPENCODE_DB`) is not found unless, on a Herdr TUI Host, it [tells Herdr where the database is](chat.md#opencode-under-another-name)—otherwise Chat reads only OpenCode's default database.
 
 ## Chat says the terminal shows another conversation
 
@@ -90,6 +93,8 @@ Install `sqlite3` or Python 3 on the Host, then tap **Check Again**. If Chat say
 
 ## SFTP is unavailable on this Host
 
-**Add Image** and **Add File** upload over SFTP. Turn on SFTP in the Host's SSH server settings, then add the file again.
+**Add Image** and **Add File** upload over SFTP on all four backends on macOS and Linux, and on native Windows Herdr TUI and Rex (up to 16 MiB for images and 64 MiB for files). Turn on SFTP in the Host's SSH server settings, then add the file again.
 
-Last checked on 2026-12-23 against Herdr 0.9.5.
+Native Windows **Herdr Core** does not use SFTP for uploads: it transfers files through `terminal.put` instead, up to **8 MiB** for both images and files.
+
+Last checked on 2026-12-27 across Herdr TUI, Herdr Core, Tmux, and Rex.

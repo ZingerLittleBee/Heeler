@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/agents-and-terminals.md at 409a3e4e -->
+<!-- Translated from docs/guides/agents-and-terminals.md at aab0c434a -->
 # 浏览 Agents 与 Terminals
 
 Heeler 的 **Agents** 和 **Terminals** 标签页列出你的 Host 上正在运行的一切。你可以对列表分组、筛选和搜索，把重要的项目置顶，还可以打开 **Overview** 一次看到所有屏幕。
@@ -11,7 +11,7 @@ Heeler 的 **Agents** 和 **Terminals** 标签页列出你的 Host 上正在运�
 
 - 轻点一行，在 [Chat](chat.md#打开-chat) 或它的终端中打开这个 Agent。
 - 向右轻扫可置顶，向左轻扫可 **Close**。
-- 按住可使用 **Pin Agent**、**Bookmark Conversation**、**Rename**、**Rename Tab**、**New Agent**、[**Hand Off**](chat.md#把工作交给另一个-agent)、**Move to Workspace**、**Copy Pane ID** 和关闭操作，具体有哪些取决于 Host 是否支持。
+- 按住可使用 **Pin Agent**、**Bookmark Conversation**、**Rename**、**Rename Tab**、**New Agent**、[**Hand Off**](chat.md#把工作交给另一个-agent)、**Move to Workspace**、**Copy Pane ID**（在 Rex 上为 **Copy Block ID**）和关闭操作。具体显示哪些操作取决于 Host 的后端与操作系统是否支持（例如 Herdr Core 不支持重命名已有标签页，Rex 上的部分操作需要较新的服务端版本）。
 
 ## 整理列表
 
@@ -19,7 +19,7 @@ Heeler 的 **Agents** 和 **Terminals** 标签页列出你的 Host 上正在运�
 
 - **Filter Agents**（圆圈里的三条横线）只保留你勾选的 Host 和状态。**All Hosts** 和 **All Status** 恢复显示全部。在 **Terminals** 中它叫 **Filter by Host**，有多台 Host 时才会出现。
 - 它旁边的按钮用来分组：**All Agents**、**By Host** 或 **By Workspace**。**By Workspace** 中每个 Workspace 一张卡片，同一仓库的 worktree 在同一张卡片上。轻点 Host 的名称或 Workspace 的标题行可以折叠它。
-- **+** 可以新建 **New Agent** 或 **New Terminal**，或打开 [**Resume**](chat.md#恢复对话) 恢复之前的对话。
+- **+** 可以新建 **New Agent** 或 **New Terminal**，或打开 [**Resume**](chat.md#恢复对话) 恢复之前的对话（支持 macOS 和 Linux 上的全部四种后端；原生 Windows 上不可用）。
 - 下拉列表即可使用 **Search Agents** 或 **Search Terminals**。
 
 | 分组菜单 | By Workspace |
@@ -55,8 +55,19 @@ Heeler 的 **Agents** 和 **Terminals** 标签页列出你的 Host 上正在运�
 **Terminals** 列出你的 Host 上不是 Agent 的 Shell 和其他程序。它默认使用 **By Workspace**；分组按钮中还有 **By Host** 和 **All Terminals**。
 
 - 每一行显示终端的名称、所在目录和正在运行的命令。
-- 轻点终端打开它，向左轻扫可 **Close**，按住可使用 **Pin Terminal**、**Pin Workspace**、**Copy Path**、**Rename Tab** 和 **Move to Workspace**。
+- 轻点终端打开它，向左轻扫可 **Close**，按住可使用 **Pin Terminal**、**Pin Workspace**、**Copy Path**、**Rename Tab** 和 **Move to Workspace**，具体有哪些取决于 Host 的后端是否支持。
 - 卡片末尾的 **New Terminal** 会在这个 Workspace 中打开一个 Shell。顶部的 **+** 可以先选择 Host 和 Workspace。
+
+## 各后端的对应关系
+
+Heeler 将每台 Host 组织为 Workspace、Tab 和 Pane。它们在各后端中分别对应：
+
+| 后端 | Workspace | Tab | Pane |
+| --- | --- | --- | --- |
+| [Herdr TUI](herdr-tui.md) | Herdr Workspace | Herdr Tab | Herdr Pane |
+| [Herdr Core](herdr-core.md) | 目录或 Git 检出目录（或 Herdr 桌面端 space） | Herdr 桌面端 space 中的 Tab | Core Terminal |
+| [Tmux](tmux.md) | Tmux Session | Tmux Window | Tmux Pane |
+| [Rex](rex.md) | Rex Session | Rex Window | Rex Block |
 
 ## 在 iPad 上
 

@@ -4,22 +4,27 @@ Check Claude Code, Codex, and Antigravity CLI Usage Limits on iPhone or iPad, wi
 
 Usage also shows how many tokens each Host's Claude Code, Codex, Antigravity CLI, Oh My Pi, and Pi Agents used over the last 30 days, with what those tokens would cost at API list prices (for an Oh My Pi or Pi model outside the bundled price table, the cost its Transcript records). The estimated cost is not your subscription bill.
 
-You need [Heeler](https://apps.apple.com/app/id6797263135) on your iPhone or iPad and a macOS or Linux Host. A [Herdr TUI](herdr-tui.md) Host reads Usage through the Heeler plugin 0.7.0 or newer, and a [Herdr Core](herdr-core.md#host-helper), [Tmux](tmux.md#host-helper), or [Rex](rex.md#host-helper) Host through the Host Helper. Antigravity CLI usage requires plugin 0.10.0 or newer (or Host Helper 0.5.8 or newer), and its Usage Limits also need `agy` 1.1.11 or newer on the Host. Oh My Pi and Pi Token Usage require plugin 0.14.0 or newer (or Host Helper 0.5.24 or newer).
+You need [Heeler](https://apps.apple.com/app/id6797263135) on your iPhone or iPad and a macOS or Linux Host (Usage is not supported on native Windows, because neither the Heeler plugin nor the Host Helper runs on Windows). A [Herdr TUI](herdr-tui.md) Host reads Usage through the Heeler plugin 0.7.0 or newer, and a [Herdr Core](herdr-core.md), [Tmux](tmux.md), or [Rex](rex.md) Host through the [Host Helper](host-helper.md). Antigravity CLI usage requires plugin 0.10.0 or newer (or Host Helper 0.5.8 or newer), and its Usage Limits also need `agy` 1.1.11 or newer on the Host. Oh My Pi and Pi Token Usage require plugin 0.14.0 or newer (or Host Helper 0.5.24 or newer).
 
 ## Set up the Host
 
-Usage is read on the Host: by the Heeler plugin on Herdr TUI, and by the Host Helper on the other backends.
+Usage is read on the Host: by the Heeler plugin on Herdr TUI, and by the Host Helper on the other macOS and Linux backends.
 
 | Backend | What to set up |
 | --- | --- |
-| Herdr TUI | Install or update the [Heeler plugin](herdr-tui.md#the-heeler-plugin) on the Host with the command below. |
-| Herdr Core, Tmux, or Rex | Install the Host Helper from the Server's page in Heeler: [Herdr Core](herdr-core.md#host-helper), [Tmux](tmux.md#host-helper), or [Rex](rex.md#host-helper). |
+| Herdr TUI (macOS or Linux) | Install or update the [Heeler plugin](herdr-tui.md#the-heeler-plugin) on the Host with the command below. |
+| Herdr Core, Tmux, or Rex (macOS or Linux) | Install the [Host Helper](host-helper.md#install-the-helper) from the Host's page (**Plugin & Helper**) or the Server's page in Heeler. |
+| Native Windows (any backend) | Not supported. Neither the Heeler plugin nor the Host Helper runs on native Windows. |
+
+For **Herdr TUI** only, install or update the Heeler plugin on the Host:
+
+**Run on: Mac or Linux**
 
 ```sh
 herdr plugin install ZingerLittleBee/Heeler --ref plugin --yes
 ```
 
-If Usage asks you to use an Agent once, the plugin or Helper hasn't seen the backend run yet. On Herdr TUI, start any Agent or restart Herdr. On the other backends, make sure Herdr Core, the Tmux server, or Rex is running. Then pull to refresh.
+If Usage asks you to use an Agent once, the plugin or Helper hasn't seen the backend run yet. On Herdr TUI, start any Agent or restart Herdr TUI. On the other backends, make sure Herdr Core, the Tmux server, or Rex is running. Then pull to refresh.
 
 ## Read Usage
 
@@ -37,13 +42,13 @@ The estimated cost is not a bill. It prices the tokens this Host's Transcripts s
 
 ### Turn on Claude Code limits
 
-Claude Code limits are off until you turn them on for each Host. In **Settings > Usage**, choose the Host, then turn on **Claude Code limits**. You can also get there from **Details** beside **Usage Limits** by tapping **Usage Settings**. The plugin, or on a Herdr Core, Tmux, or Rex Host the [Host Helper](herdr-core.md#host-helper), asks Claude Code on that computer for your plan limits; Heeler never handles your sign-in.
+Claude Code limits are off until you turn them on for each Host. In **Settings > Usage**, choose the Host, then turn on **Claude Code limits**. You can also get there from **Details** beside **Usage Limits** by tapping **Usage Settings**. The plugin, or on a Herdr Core, Tmux, or Rex Host the [Host Helper](host-helper.md), asks Claude Code on that computer for your plan limits; Heeler never handles your sign-in.
 
 ## Turn Usage off
 
 If you don't need Usage, turn off **Usage** in **Settings**. The tab and each Host's Usage section go away, Heeler stops reading usage from your Hosts, and Usage widgets clear their figures. Turn it back on at any time. (Note: when both **Usage** and the **GitHub** tab are enabled on iPhone, **Settings** moves to the gear button at the top right of **Hosts**.)
 
-## Add Claude Code Accounts
+## Add Accounts for Usage Limits
 
 If a Host runs more than one Claude Code, Codex, or Antigravity CLI subscription, each signed in from its own config directory (for example `CLAUDE_CONFIG_DIR=~/.claude-2` or `CODEX_HOME=~/.codex-2`), add each directory as an Account in **Settings > Agents & Accounts** so Usage and Chat keep them apart. On Herdr TUI, Claude Code Accounts need Heeler plugin 0.8.0+, Codex Accounts 0.9.0+, and Antigravity CLI Accounts 0.10.0+. On Herdr Core, Tmux, and Rex, all three work with Host Helper 0.5.8 or newer. Use **Add Accounts for Another Harness** on the Host's Accounts page to add Codex or Antigravity CLI folders.
 
@@ -59,7 +64,7 @@ Tap an Account to rename it. Names appear in Usage, Usage Limits, and widgets, s
 
 To remove an added Account, swipe left on it or touch and hold it, then tap **Remove** and **Remove Account**. Its Token Usage and Usage Limits stop showing; the directory and its sign-in stay on the Host. The Default Account can be renamed but not removed.
 
-If the backend itself runs with `CLAUDE_CONFIG_DIR` set, for example when you start Herdr or the Tmux server with it, that directory is the Default Account and `~/.claude` no longer counts toward it. Heeler suggests `~/.claude` instead, so add it if you still use it.
+If the backend itself runs with `CLAUDE_CONFIG_DIR` set, for example when you start Herdr TUI, Herdr Core, the Tmux server, or Rex with it, that directory is the Default Account and `~/.claude` no longer counts toward it. Heeler suggests `~/.claude` instead, so add it if you still use it.
 
 The Accounts are saved on the Host, so every device you connect from shows the same list.
 

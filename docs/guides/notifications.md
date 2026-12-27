@@ -32,10 +32,10 @@ On iPhone, a Live Activity keeps one Host's Agents on the Lock Screen and in the
 
 | Host runs | What sends them | Statuses | Live Activity |
 | --- | --- | --- | --- |
-| Herdr TUI on macOS or Linux | The [Heeler plugin](herdr-tui.md#the-heeler-plugin), which Herdr runs when an Agent's status changes | Blocked, Done | Yes |
-| Herdr desktop (Herdr Core) on macOS or Linux | The [Host Helper](herdr-core.md#host-helper) | Blocked, Error, Done | Yes |
-| Tmux on macOS or Linux | The [Host Helper](tmux.md#host-helper) | Blocked, Error, Done | Yes |
-| Rex on macOS or Linux | The [Host Helper](rex.md#host-helper) 0.5.14 or newer | Blocked, Error, Done | Yes |
+| Herdr TUI on macOS or Linux | The [Heeler plugin](herdr-tui.md#the-heeler-plugin), which Herdr TUI runs when an Agent's status changes | Blocked, Done | Yes |
+| Herdr desktop (Herdr Core) on macOS or Linux | The [Host Helper](host-helper.md) | Blocked, Error, Done | Yes |
+| Tmux on macOS or Linux | The [Host Helper](host-helper.md) | Blocked, Error, Done | Yes |
+| Rex on macOS or Linux | The [Host Helper](host-helper.md) 0.5.14 or newer (foreground in-app banners work without it) | Blocked, Error, Done | Yes |
 | Native Windows | Nothing yet | None | No |
 
 - **Agents need a status.** On Herdr Core, Tmux, and Rex, an Agent that reads **Unknown** has reported no status, so it sends nothing. Tap **Unknown** to see what that program needs.
@@ -57,13 +57,13 @@ In Heeler, **Settings > Notifications > How notifications stay private** lists w
 
 ### 1. Set up the Host
 
-- **Herdr TUI:** Install the Heeler plugin on the Mac or Linux machine. It needs Herdr 0.7.5 or newer and Node.js 20 or newer. If you [paired the Host](pairing.md) with a Pairing Code from Herdr, it is already installed.
+- **Herdr TUI:** Install the Heeler plugin on the Mac or Linux machine. It needs Herdr TUI 0.7.5 or newer and Node.js 20 or newer. If you [paired the Host](pairing.md#pair-from-herdr-tuis-plugin) with a Pairing Code from Herdr TUI's plugin, it is already installed.
 
   ```sh
   herdr plugin install ZingerLittleBee/Heeler --ref plugin --yes
   ```
 
-- **Herdr Core, Tmux, or Rex:** Install the Host Helper from the Server's page in Heeler, as [Connect Herdr Core](herdr-core.md#host-helper), [Connect Tmux](tmux.md#host-helper), or [Connect Rex](rex.md#host-helper) describes. It needs Node.js 20 or newer, and `systemd` on Linux.
+- **Herdr Core, Tmux, or Rex:** Install the [Host Helper](host-helper.md#install-the-helper) from the Host's page (**Plugin & Helper**) or the Server's page in Heeler. It needs Node.js 20 or newer, and `systemd` on Linux.
 - **Tmux and Claude Code you start yourself:** Also add [Claude Code hooks](tmux.md#claude-code-hooks), so those Agents report a status.
 
 ### 2. Turn on notifications on this device
@@ -96,10 +96,10 @@ Every Host you add is on. Heeler writes the setting to each Host over SSH the ne
 | **Registering with Apple** doesn't go away | Check the device's internet connection. After **Could not register for push notifications.**, tap **Try Again**. |
 | **Applies when connected** under a Host | Heeler hasn't reached the Host since you changed a setting. Open the Host from **Hosts** and let it connect. |
 | **The Heeler plugin is missing or turned off on this Host.** | Install the plugin with the command above, or turn it on from the **Herdr TUI** Server's page, then open **Settings > Notifications > Hosts** again. |
-| A Host under **Needs Setup** names the Host Helper | Tap it to open the Host Helper, and fix the status with the [Host Helper status table](herdr-core.md#2-install-the-helper). |
+| A Host under **Needs Setup** names the Host Helper | Tap it to open the Host Helper, and fix the status with the [Host Helper guide](host-helper.md#install-the-helper). |
 | Notifications stopped after the Mac restarted (Herdr Core, Tmux, or Rex) | Open Heeler and let the Host connect. After a restart, the Host Helper runs again once Heeler reads it. |
 | Notifications stop after you log out of Linux | The Host Helper reads **Linger Off**. Tap **Turn On Linger**. |
-| Nothing from Herdr TUI after the Host restarted | The plugin runs inside Herdr, so start Herdr again. |
+| Nothing from Herdr TUI after the Host restarted | The plugin runs inside Herdr TUI, so start Herdr TUI again. |
 | No banner while Heeler is open | Heeler shows no banner for the Agent on screen. Other Agents get Heeler's own banner instead of an iOS notification. |
 | Notifications arrive silently or only in Notification Center | Check **Settings > Notifications > Heeler** in iOS, including sounds and Scheduled Summary. Heeler's notifications don't break through a Focus, so allow Heeler in any Focus you use. |
 | Only Blocked notifications arrive | Turn on **Done** under **Notify Me When**. |

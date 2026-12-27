@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/notifications.md at 8c846315 -->
+<!-- Translated from docs/guides/notifications.md at aab0c434a -->
 # 接收 Agent 通知与 Live Activity
 
 当 Claude Code、Codex 或其他编程 Agent 等待你回答或完成一轮对话时，即使 Heeler 已关闭，iPhone 或 iPad 也能收到推送；在 iPhone 锁屏上，还可以通过 Live Activity（实时活动）随时查看某台 Host 上的 Agent。
@@ -33,10 +33,10 @@
 
 | Host 运行的是 | 由谁发送 | 状态 | Live Activity |
 | --- | --- | --- | --- |
-| macOS 或 Linux 上的 Herdr TUI | [Heeler 插件](herdr-tui.md#heeler-插件)，Agent 状态变化时由 Herdr 运行 | Blocked、Done | 支持 |
-| macOS 或 Linux 上的 Herdr 桌面端（Herdr Core） | [Host Helper](herdr-core.md#host-helper) | Blocked、Error、Done | 支持 |
-| macOS 或 Linux 上的 Tmux | [Host Helper](tmux.md#host-helper) | Blocked、Error、Done | 支持 |
-| macOS 或 Linux 上的 Rex | [Host Helper](rex.md#host-helper) 0.5.14 或更新版本 | Blocked、Error、Done | 支持 |
+| macOS 或 Linux 上的 Herdr TUI | [Heeler 插件](herdr-tui.md#heeler-插件)，Agent 状态变化时由 Herdr TUI 运行 | Blocked、Done | 支持 |
+| macOS 或 Linux 上的 Herdr 桌面端（Herdr Core） | [Host Helper](host-helper.md) | Blocked、Error、Done | 支持 |
+| macOS 或 Linux 上的 Tmux | [Host Helper](host-helper.md) | Blocked、Error、Done | 支持 |
+| macOS 或 Linux 上的 Rex | [Host Helper](host-helper.md) 0.5.14 或更新版本（不装也有前台应用内横幅） | Blocked、Error、Done | 支持 |
 | 原生 Windows | 暂不支持 | 无 | 不支持 |
 
 - **Agent 需要上报状态。** 在 Herdr Core、Tmux 和 Rex 上，显示 **Unknown** 的 Agent 没有上报任何状态，因此不会发送通知。轻点 **Unknown** 可查看该程序需要什么配置。
@@ -58,13 +58,13 @@
 
 ### 1. 配置 Host
 
-- **Herdr TUI：** 在 Mac 或 Linux 机器上安装 Heeler 插件。它需要 Herdr 0.7.5 或更新版本，以及 Node.js 20 或更新版本。如果你用 Herdr 显示的配对码[配对了这台 Host](pairing.md)，插件已经装好了。
+- **Herdr TUI：** 在 Mac 或 Linux 机器上安装 Heeler 插件。它需要 Herdr TUI 0.7.5 或更新版本，以及 Node.js 20 或更新版本。如果你用 Herdr TUI 插件的配对码[配对了这台 Host](pairing.md#通过-herdr-tui-插件扫码配对)，插件已经装好了。
 
   ```sh
   herdr plugin install ZingerLittleBee/Heeler --ref plugin --yes
   ```
 
-- **Herdr Core、Tmux 或 Rex：** 在 Heeler 中从该 Server 的页面安装 Host Helper，步骤见[连接 Herdr Core](herdr-core.md#host-helper)、[连接 Tmux](tmux.md#host-helper) 或[连接 Rex](rex.md#host-helper)。它需要 Node.js 20 或更新版本，Linux 上还需要 `systemd`。
+- **Herdr Core、Tmux 或 Rex：** 在 Heeler 中从 Host 页面（**Plugin & Helper**）或该 Server 的页面安装 [Host Helper](host-helper.md#安装-helper)。它需要 Node.js 20 或更新版本，Linux 上还需要 `systemd`。
 - **在 Tmux 中自行启动的 Claude Code：** 还需添加 [Claude Code hooks](tmux.md#claude-code-hooks)，这些 Agent 才会上报状态。
 
 ### 2. 在这台设备上开启通知
@@ -97,10 +97,10 @@
 | 一直显示 **Registering with Apple** | 请检查设备的网络连接。如果显示 **Could not register for push notifications.**，请轻点 **Try Again**。 |
 | Host 下方显示 **Applies when connected** | 你修改设置后 Heeler 还没连上这台 Host。在 **Hosts** 中打开该 Host，等它连接。 |
 | **The Heeler plugin is missing or turned off on this Host.** | 用上面的命令安装插件，或在 **Herdr TUI** Server 的页面上开启它，然后重新打开 **Settings > Notifications > Hosts**。 |
-| **Needs Setup** 下的 Host 提到 Host Helper | 轻点它打开 Host Helper，并对照 [Host Helper 状态表](herdr-core.md#2-安装-helper)处理。 |
+| **Needs Setup** 下的 Host 提到 Host Helper | 轻点它打开 Host Helper，并对照 [Host Helper 指南](host-helper.md#安装-helper)处理。 |
 | Mac 重启后不再收到通知（Herdr Core、Tmux 或 Rex） | 打开 Heeler 并等 Host 连接。重启后，Host Helper 要在 Heeler 读取它之后才会重新运行。 |
 | 注销 Linux 后不再收到通知 | Host Helper 显示 **Linger Off**。轻点 **Turn On Linger**。 |
-| Host 重启后收不到 Herdr TUI 的通知 | 插件在 Herdr 内部运行，请重新启动 Herdr。 |
+| Host 重启后收不到 Herdr TUI 的通知 | 插件在 Herdr TUI 内部运行，请重新启动 Herdr TUI。 |
 | Heeler 打开时没有横幅 | 正在查看的 Agent 不显示横幅。其他 Agent 会显示 Heeler 自己的横幅，而不是 iOS 通知。 |
 | 通知没有声音，或只出现在通知中心 | 检查 iOS 的 **Settings > Notifications > Heeler**（设置 > 通知 > Heeler），包括声音和定时推送摘要。Heeler 的通知不会突破专注模式，请在你使用的专注模式中允许 Heeler。 |
 | 只收到 Blocked 通知 | 在 **Notify Me When** 下打开 **Done**。 |

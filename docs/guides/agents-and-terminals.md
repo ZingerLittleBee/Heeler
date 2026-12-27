@@ -10,7 +10,7 @@ Each row leads with the program's icon in a status ring: open and turning for **
 
 - Tap a row to open the Agent in [Chat](chat.md#open-chat) or its terminal.
 - Swipe right to pin it, or left for **Close**.
-- Touch and hold for **Pin Agent**, **Bookmark Conversation**, **Rename**, **Rename Tab**, **New Agent**, [**Hand Off**](chat.md#hand-work-to-another-agent), **Move to Workspace**, **Copy Pane ID**, and a close action, where the Host supports them.
+- Touch and hold for **Pin Agent**, **Bookmark Conversation**, **Rename**, **Rename Tab**, **New Agent**, [**Hand Off**](chat.md#hand-work-to-another-agent), **Move to Workspace**, **Copy Pane ID** (or **Copy Block ID** on Rex), and a close action. Which actions appear depends on what the Host's backend and OS support (for example, renaming existing tabs is unavailable on Herdr Core, and some actions on Rex require a newer server revision).
 
 ## Arrange a list
 
@@ -18,7 +18,7 @@ Each list remembers how you arrange it with the buttons at the top. The Hosts yo
 
 - **Filter Agents** (the circle with three lines) keeps only the Hosts and statuses you check. **All Hosts** and **All Status** bring the rest back. In **Terminals** it is **Filter by Host**, shown once you have more than one Host.
 - The button beside it groups the list: **All Agents**, **By Host**, or **By Workspace**, one card per Workspace with a repository's worktrees on the same card. Tap a Host's name or a Workspace's header to collapse it.
-- **+** starts a **New Agent** or **New Terminal**, or opens [**Resume**](chat.md#resume-a-conversation) for an earlier conversation.
+- **+** starts a **New Agent** or **New Terminal**, or opens [**Resume**](chat.md#resume-a-conversation) for an earlier conversation (all four backends on macOS and Linux; unavailable on native Windows).
 - Pull the list down for **Search Agents** or **Search Terminals**.
 
 | The grouping menu | By Workspace |
@@ -54,8 +54,19 @@ Do the same again for **Unpin Agent**, **Unpin Workspace**, or **Unpin Terminal*
 **Terminals** lists the shells and other programs on your Hosts that are not Agents. It opens **By Workspace**; the grouping button also has **By Host** and **All Terminals**.
 
 - A row shows the terminal's name, its directory, and the command it is running.
-- Tap a terminal to open it, swipe left for **Close**, and touch and hold for **Pin Terminal**, **Pin Workspace**, **Copy Path**, **Rename Tab**, and **Move to Workspace**.
+- Tap a terminal to open it, swipe left for **Close**, and touch and hold for **Pin Terminal**, **Pin Workspace**, **Copy Path**, **Rename Tab**, and **Move to Workspace**, where the Host's backend supports them.
 - **New Terminal** at the end of a card opens a shell in that Workspace. **+** at the top lets you pick the Host and Workspace first.
+
+## How each backend maps
+
+Heeler groups every Host into Workspaces, Tabs, and Panes. What each term maps to depends on the backend:
+
+| Backend | Workspace | Tab | Pane |
+| --- | --- | --- | --- |
+| [Herdr TUI](herdr-tui.md) | Herdr Workspace | Herdr Tab | Herdr Pane |
+| [Herdr Core](herdr-core.md) | Directory or git checkout (or Herdr Desktop space) | Tab in a Herdr Desktop space | Core Terminal |
+| [Tmux](tmux.md) | Tmux Session | Tmux Window | Tmux Pane |
+| [Rex](rex.md) | Rex Session | Rex Window | Rex Block |
 
 ## On iPad
 

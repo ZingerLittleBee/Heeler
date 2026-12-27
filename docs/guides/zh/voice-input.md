@@ -1,9 +1,12 @@
-<!-- Translated from docs/guides/voice-input.md at fced04f9 -->
+<!-- Translated from docs/guides/voice-input.md at aab0c434a -->
 # 使用 Voice Input
 
 轻点 Composer 中的麦克风即可开口说话，再点一下结束。Voice Input 会把转写出的文字插在草稿的光标处，在 Agent 终端和 [Chat](chat.md) 的 Composer 中都能使用，发送前可以先修改。
 
 在 **iOS 26 及以上系统**，可以直接选择 **本机识别（On Device）**，无需 API key（语音不会离开你的 iPhone 或 iPad）。在所有受支持的 iOS 版本上，也可以使用你自己的 OpenAI、DeepInfra、ElevenLabs、SiliconFlow (China)、Volcengine (China) 或兼容语音服务的 API key。Heeler 不保留你的录音。
+
+> [!NOTE]
+> Voice Input 在你的 iPhone 或 iPad 上运行，适用于 macOS、Linux 和 Windows 上的全部四种后端（[Herdr TUI](herdr-tui.md)、[Herdr Core](herdr-core.md)、[Tmux](tmux.md) 和 [Rex](rex.md)），无需在 Host 上安装 Heeler 插件或 Host Helper。
 
 ## 配置 Voice Input
 
@@ -47,7 +50,7 @@
 
 使用 **OpenAI** 时，打开 **Languages**，选择你会说的语言，例如中文和英语。
 
-使用 **DeepInfra** 时，选择一种 **Language**；如果会混着说几种语言，保持 **Automatic**。它的 API 只记载了一个语言参数，这个参数对托管的 Qwen3-ASR 是否生效，尚未用真实 key 验证。SiliconFlow 的 API 没有记载语言参数，因此始终自动识别。
+使用 **DeepInfra** 时，选择一种 **Language**；如果会混着说几种语言，保持 **Automatic**（它的 API 只接受一个语言参数）。SiliconFlow 的 API 没有记载语言参数，因此始终自动识别。
 
 使用 **ElevenLabs** 时，让 **Languages** 保持 **Automatic**，或者先选主要语言，再选录音中可能出现的其他语言。
 
@@ -95,4 +98,4 @@ Custom 中的 `prompt` 字段会取代共用的 Prompt，`response_format` 会�
 
 使用 **本机识别（On Device）**（iOS 26+）时，语音由 Apple 本机听写模型就地转写，不会上传到任何服务器。使用云端服务时，录音会按所选服务的条款上传，费用记在你的 key 上，Heeler 的开发者收不到录音、文字或 key。详见[隐私政策的 Voice Input 一节](../../../PRIVACY.md#voice-input)。
 
-最后核对于 2026-12-07。
+最后核对于 2026-12-27。
