@@ -385,7 +385,9 @@ private struct ConsoleRepositoryPaneSlide: ViewModifier {
     let expansion: ConsoleRailExpansion
 
     func body(content: Content) -> some View {
-        content.offset(x: showsRail ? expansion.travel * expansion.progress : 0)
+        content
+            .geometryGroup()
+            .offset(x: showsRail ? expansion.travel * expansion.progress : 0)
     }
 }
 
