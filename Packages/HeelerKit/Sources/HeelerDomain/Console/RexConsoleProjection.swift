@@ -2295,7 +2295,8 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         let path = RemoteFilePath.windowsForSFTP(range.path)
         guard path != range.path else { return range }
         return RemoteFileRange(
-            path: path, offset: range.offset, maxBytes: range.maxBytes, skipFileSize: range.skipFileSize)
+            path: path, offset: range.offset, maxBytes: range.maxBytes,
+            bytesInFlight: range.bytesInFlight, skipFileSize: range.skipFileSize)
     }
 
     /// New Terminal starts in the account's home directory and browses with
