@@ -25,12 +25,21 @@ extension ConsoleView {
             let isSearching = isSearchingAgents
             ZStack {
                 repositoryColumns(browser)
-                    .opacity(isSearching ? 0 : 1)
+                    .animation(nil, value: isSearching)
+                    .overlay {
+                        ConsoleRepositoryOpaqueFill(isOnPane: false)
+                            .ignoresSafeArea()
+                            .animation(
+                                isSearching ? .easeOut(duration: 0.12) : .easeOut(duration: 0.14).delay(0.08)
+                            ) { $0.opacity(isSearching ? 1 : 0) }
+                    }
+                    .ignoresSafeArea(usesSplitColumns ? [] : .keyboard)
                     .allowsHitTesting(!isSearching)
                     .accessibilityHidden(isSearching)
                 if isSearching {
-                    MainActorContent { repositorySearch(browser) }
-                        .transition(.opacity)
+                    MainActorContent { [query = agentSearchQuery] in repositorySearch(query, in: browser) }
+                        .transition(ConsoleStaggeredFade())
+                        .zIndex(1)
                 }
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: isSearching)
@@ -89,17 +98,16 @@ extension ConsoleView {
         return VStack(spacing: 0) {
             repositoryHeader(entry)
             ZStack {
-                Group {
+                ZStack {
                     if let entry {
                         repositoryPage(entry)
                             .modifier(
                                 ConsoleRepositoryPullTracking(pull: ui.repositoryPull) { edge, distance in
-                                    guard distance >= ConsoleRepositoryPull.threshold else { return }
-                                    if edge == .top {
-                                        showRepository(previous?.id, in: browser)
-                                    } else if hasNext {
-                                        showRepository(next?.id, in: browser)
-                                    }
+                                    guard distance >= ConsoleRepositoryPull.threshold,
+                                        edge == .top || hasNext
+                                    else { return .springBack }
+                                    showRepository(edge == .top ? previous?.id : next?.id, in: browser)
+                                    return .hold
                                 })
                     } else {
                         allAgentsPage(next: hasNext ? next : nil, in: browser)
@@ -115,6 +123,7 @@ extension ConsoleView {
                     ConsoleRepositoryPullPill(
                         pull: ui.repositoryPull, edge: .top, entry: previous, console: console)
                         .padding(.top, 4)
+                        .id(previous?.id)
                 }
             }
             .overlay(alignment: .bottom) {
@@ -122,6 +131,7 @@ extension ConsoleView {
                     ConsoleRepositoryPullPill(
                         pull: ui.repositoryPull, edge: .bottom, entry: next, console: console)
                         .padding(.bottom, 12)
+                        .id(next?.id)
                 }
             }
         }
@@ -130,31 +140,33 @@ extension ConsoleView {
     private func allAgentsPage(
         next: ConsoleWorkspaceEntry?, in browser: ConsoleWorkspaceBrowser
     ) -> some View {
-        let showsField = drawsOwnHeader(for: .agents) && ui.repositoryPull.showsSearchField
+        let offersField = drawsOwnHeader(for: .agents)
+        let showsField = offersField && ui.repositoryPull.showsSearchField
+        let fieldHeight = ui.repositoryPull.searchFieldHeight
         return MainActorContent { content }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if showsField {
-                    ConsoleRepositorySearchButton { presentAgentSearch() }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(ConsoleRepositoryColors.pane)
-                        .transition(.opacity)
-                }
-            }
             .modifier(
-                ConsoleRepositoryPullTracking(pull: ui.repositoryPull) { edge, distance in
+                ConsoleRepositoryPullTracking(pull: ui.repositoryPull, restsBelowField: showsField) { edge, distance in
                     if edge == .top {
-                        guard distance >= 20, drawsOwnHeader(for: .agents) else { return }
-                        withAnimation(reduceMotion ? nil : .snappy) { ui.repositoryPull.showsSearchField = true }
-                    } else if let next, distance >= ConsoleRepositoryPull.threshold {
-                        showRepository(next.id, in: browser)
+                        guard offersField, !showsField, distance >= fieldHeight / 2 else { return .springBack }
+                        ui.repositoryPull.showsSearchField = true
+                        return .rest(below: fieldHeight)
                     }
+                    guard let next, distance >= ConsoleRepositoryPull.threshold else { return .springBack }
+                    showRepository(next.id, in: browser)
+                    return .hold
                 } onSettle: { offset in
                     if offset > 60, ui.repositoryPull.showsSearchField {
-                        withAnimation(reduceMotion ? nil : .snappy) { ui.repositoryPull.showsSearchField = false }
+                        ui.repositoryPull.showsSearchField = false
                     }
                 })
+            .overlay(alignment: .top) {
+                if offersField {
+                    ConsoleRepositorySearchReveal(pull: ui.repositoryPull, isShown: showsField) {
+                        presentAgentSearch()
+                    }
+                }
+            }
             .overlay(alignment: .bottomTrailing) {
                 MainActorContent { agentHostIssueCornerOverlay }
             }
@@ -178,6 +190,7 @@ extension ConsoleView {
                 }
                 .accessibilityIdentifier("console.workspace.actions")
             }
+            .transition(ConsoleStaggeredFade())
         } else if !usesSplitColumns {
             ConsoleRepositoryHeader(title: ConsoleTab.agents.title) {
                 if offersFilters(for: .agents), !foldsListFilters {
@@ -188,6 +201,7 @@ extension ConsoleView {
                 overviewButton(for: .agents)
                 newItemButton(for: .agents)
             }
+            .transition(ConsoleStaggeredFade())
         }
     }
 
@@ -242,14 +256,34 @@ private struct ConsoleWindowControlsClearance: ViewModifier {
     }
 }
 
+struct ConsoleStaggeredFade: Transition {
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content.animation(phase.isIdentity ? .easeOut(duration: 0.18).delay(0.08) : .easeOut(duration: 0.1)) {
+            $0.opacity(phase.isIdentity ? 1 : 0)
+        }
+    }
+}
+
+private struct ConsoleRenderedOffset: GeometryEffect {
+    var y: CGFloat
+
+    var animatableData: CGFloat {
+        get { y }
+        set { y = newValue }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: 0, y: y))
+    }
+}
+
 private struct ConsoleRepositoryPageTransition: Transition {
     let pull: ConsoleRepositoryPull
     let travel: CGFloat
 
     func body(content: Content, phase: TransitionPhase) -> some View {
-        content
-            .offset(y: offset(phase))
-            .opacity(phase.isIdentity ? 1 : 0)
+        ConsoleStaggeredFade().apply(
+            content: content.modifier(ConsoleRenderedOffset(y: offset(phase)).ignoredByLayout()), phase: phase)
     }
 
     private func offset(_ phase: TransitionPhase) -> CGFloat {
@@ -342,9 +376,13 @@ struct ConsoleRepositoryHeader<Controls: View>: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            heading
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, hostName == nil || isOneLine ? 14 : 8)
+            ZStack(alignment: .topLeading) {
+                heading
+                    .id([title, hostName])
+                    .transition(ConsoleStaggeredFade())
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, hostName == nil || isOneLine ? 14 : 8)
             HStack(spacing: 0) {
                 controls()
             }
@@ -380,7 +418,6 @@ struct ConsoleRepositoryHeader<Controls: View>: View {
             .font(.system(size: isSidebarColumn ? sidebarTitleSize : titleSize, weight: .bold))
             .lineLimit(1)
             .minimumScaleFactor(0.72)
-            .contentTransition(.opacity)
             .layoutPriority(1)
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("console.workspace.title")

@@ -10,11 +10,17 @@ final class ConsoleRepositoryPull {
         case top, bottom
     }
 
+    enum Outcome {
+        case springBack, hold
+        case rest(below: CGFloat)
+    }
+
     static let threshold: CGFloat = 40
 
     private(set) var edge: Edge?
     private(set) var distance: CGFloat = 0
     var showsSearchField = false
+    var searchFieldHeight: CGFloat = 52
     @ObservationIgnored var movesForward = true
     @ObservationIgnored private var isDragging = false
 
@@ -50,19 +56,88 @@ struct ConsoleRepositoryOverscroll: Equatable {
         let last = max(
             resting,
             geometry.contentSize.height + geometry.contentInsets.bottom - geometry.containerSize.height)
-        top = max(0, resting - geometry.contentOffset.y).rounded()
-        bottom = max(0, geometry.contentOffset.y - last).rounded()
+        top = max(0, resting - geometry.contentOffset.y)
+        bottom = max(0, geometry.contentOffset.y - last)
     }
+}
+
+@MainActor
+private final class ConsolePulledList {
+    weak var probe: UIView?
+    private weak var list: UICollectionView?
+    private var restingInset: CGFloat = 0
+
+    func find() {
+        guard let window = probe?.window else { return }
+        var views: [UIView] = [window]
+        while let view = views.popLast() {
+            if let candidate = view as? UICollectionView, candidate.isDragging {
+                if candidate !== list { restingInset = 0 }
+                list = candidate
+                return
+            }
+            views.append(contentsOf: view.subviews)
+        }
+    }
+
+    func rest(below height: CGFloat, animated: Bool) {
+        guard let list else { return }
+        let offset = list.contentOffset
+        restingInset += height
+        list.contentInset.top += height
+        list.setContentOffset(offset, animated: false)
+        let top = CGPoint(x: offset.x, y: -list.adjustedContentInset.top)
+        DispatchQueue.main.async { [weak list] in
+            list?.setContentOffset(top, animated: animated)
+        }
+    }
+
+    func endRest() {
+        list?.contentInset.top -= restingInset
+        restingInset = 0
+    }
+
+    func hold() {
+        guard let list else { return }
+        let offset = list.contentOffset
+        let insets = list.adjustedContentInset
+        let above = -insets.top - offset.y
+        let below = offset.y - (list.contentSize.height + insets.bottom - list.bounds.height)
+        if above > 0 {
+            list.contentInset.top += above
+        } else if below > 0 {
+            list.contentInset.bottom += below
+        }
+        list.setContentOffset(offset, animated: false)
+    }
+}
+
+private struct ConsolePulledListProbe: UIViewRepresentable {
+    let list: ConsolePulledList
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        list.probe = view
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {}
 }
 
 struct ConsoleRepositoryPullTracking: ViewModifier {
     let pull: ConsoleRepositoryPull
-    let onRelease: (ConsoleRepositoryPull.Edge, CGFloat) -> Void
+    var restsBelowField = false
+    let onRelease: (ConsoleRepositoryPull.Edge, CGFloat) -> ConsoleRepositoryPull.Outcome
     var onSettle: (_ offsetFromTop: CGFloat) -> Void = { _ in }
+
+    @State private var list = ConsolePulledList()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
             .scrollBounceBehavior(.always)
+            .background { ConsolePulledListProbe(list: list) }
             .onScrollGeometryChange(for: ConsoleRepositoryOverscroll.self) { geometry in
                 ConsoleRepositoryOverscroll(geometry)
             } action: { _, overscroll in
@@ -71,12 +146,28 @@ struct ConsoleRepositoryPullTracking: ViewModifier {
             .onScrollPhaseChange { old, new, context in
                 if new == .interacting {
                     pull.begin()
+                    list.find()
                 } else if old == .interacting, let released = pull.end() {
-                    onRelease(released.edge, released.distance)
+                    switch onRelease(released.edge, released.distance) {
+                    case .springBack: break
+                    case .hold: list.hold()
+                    case .rest(let height): list.rest(below: height, animated: !reduceMotion)
+                    }
                 }
                 if new == .idle {
                     onSettle(context.geometry.contentOffset.y + context.geometry.contentInsets.top)
                 }
+            }
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentInsets.top >= pull.searchFieldHeight - 1
+            } action: { _, hasRoom in
+                guard !hasRoom, pull.showsSearchField else { return }
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { pull.showsSearchField = false }
+            }
+            .onChange(of: restsBelowField) { _, rests in
+                if !rests { list.endRest() }
             }
     }
 }

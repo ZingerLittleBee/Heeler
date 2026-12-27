@@ -26,18 +26,16 @@ enum ConsoleRepositoryColors {
     }
 }
 
-struct ConsoleRepositoryHeaderFill: ViewModifier {
+struct ConsoleRepositoryOpaqueFill: View {
     let isOnPane: Bool
     @Environment(\.isSidebarColumn) private var isSidebarColumn
     @Environment(\.themeColors) private var themeColors
 
-    func body(content: Content) -> some View {
-        content.background {
-            if isSidebarColumn {
-                themeColors.raised.overlay(isOnPane ? ConsoleRepositoryColors.sidebarPane : .clear)
-            } else {
-                ConsoleRepositoryColors.pane
-            }
+    var body: some View {
+        if isSidebarColumn {
+            themeColors.raised.overlay(isOnPane ? ConsoleRepositoryColors.sidebarPane : .clear)
+        } else {
+            ConsoleRepositoryColors.pane
         }
     }
 }
@@ -299,7 +297,7 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
                         cellView(cell)
                             .frame(width: ConsoleRailLayout.width, height: ConsoleRailLayout.pitch)
                             .offset(y: cell.y)
-                            .transition(.opacity)
+                            .transition(ConsoleStaggeredFade())
                     }
                 }
             }
@@ -439,6 +437,9 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
             return ConsoleRailDrop.provider()
         } preview: {
             ConsoleRepositoryIconView(entry: entry, side: 48, console: console)
+                .background(ConsoleRepositoryColors.shelf)
+                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .contentShape(.dragPreview, RoundedRectangle(cornerRadius: 13, style: .continuous))
         }
         .accessibilityLabel(Text(verbatim: "\(entry.title), \(entry.hostName)"))
         .accessibilityValue(accessibilityValue(entry))

@@ -60,6 +60,27 @@ struct ConsoleRepositorySearchButton: View {
     }
 }
 
+struct ConsoleRepositorySearchReveal: View {
+    let pull: ConsoleRepositoryPull
+    let isShown: Bool
+    let action: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let pulled = pull.edge == .top ? pull.distance : 0
+        ConsoleRepositorySearchButton(action: action)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(ConsoleRepositoryColors.pane)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pull.searchFieldHeight = $0 }
+            .offset(y: isShown ? 0 : min(0, pulled - pull.searchFieldHeight))
+            .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: isShown)
+            .allowsHitTesting(isShown)
+            .accessibilityHidden(!isShown)
+    }
+}
+
 extension ConsoleView {
     var agentSearchQuery: String {
         agentSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -69,10 +90,9 @@ extension ConsoleView {
         !agentSearchQuery.isEmpty || (isAgentSearchPresented && !usesSidebarNavigation)
     }
 
-    func repositorySearch(_ browser: ConsoleWorkspaceBrowser) -> some View {
+    func repositorySearch(_ query: String, in browser: ConsoleWorkspaceBrowser) -> some View {
         VStack(spacing: 0) {
             if !usesSplitColumns { repositorySearchBar }
-            let query = agentSearchQuery
             if query.isEmpty {
                 repositorySearchList {
                     ForEach(browser.machines) { @Sendable machine in
@@ -115,7 +135,6 @@ extension ConsoleView {
                 }
             }
         }
-        .background { if !usesSplitColumns { ConsoleRepositoryColors.pane.ignoresSafeArea() } }
         .accessibilityIdentifier("console.workspace.search-results")
     }
 
@@ -274,7 +293,7 @@ private struct ConsoleSearchHeading: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .modifier(ConsoleRepositoryHeaderFill(isOnPane: false))
+            .background { ConsoleRepositoryOpaqueFill(isOnPane: false) }
             .listRowInsets(EdgeInsets())
     }
 }

@@ -395,8 +395,12 @@ private struct ConsolePlaceHeader<Accessory: View>: View {
     @ViewBuilder let accessory: () -> Accessory
 
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .headline) private var plainHeight: CGFloat = 48
+    @ScaledMetric(relativeTo: .headline) private var pathHeight: CGFloat = 56
 
     private var showsPath: Bool { place.kind == .mainCheckout && place.pathText != nil }
+    private var titleHeight: CGFloat { showsPath ? pathHeight : plainHeight }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -407,7 +411,7 @@ private struct ConsolePlaceHeader<Accessory: View>: View {
                     .padding(.bottom, 4)
                     .accessibilityHidden(true)
             }
-            HStack(alignment: .center, spacing: 0) {
+            HStack(alignment: .top, spacing: 0) {
                 if folds {
                     Button(action: onToggle) { heading }
                         .buttonStyle(.plain)
@@ -425,17 +429,39 @@ private struct ConsolePlaceHeader<Accessory: View>: View {
                         .accessibilityAddTraits(.isHeader)
                 }
                 accessory()
+                    .frame(minHeight: titleHeight)
+                    .animation(nil, value: isCollapsed)
             }
             .padding(.trailing, 6)
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .foregroundStyle(Color.primary)
-        .modifier(ConsoleRepositoryHeaderFill(isOnPane: true))
+        .background { ConsoleRepositoryOpaqueFill(isOnPane: true) }
         .textCase(nil)
         .listRowInsets(EdgeInsets())
     }
 
     private var heading: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            titleRow
+                .animation(nil, value: isCollapsed)
+            if folds {
+                summary
+                    .padding(.top, showsPath ? -3 : -9)
+                    .padding(.leading, 32)
+                    .padding(.bottom, 8)
+                    .animation(isCollapsed ? .easeOut(duration: 0.16).delay(0.12) : .easeOut(duration: 0.1)) {
+                        $0.opacity(isCollapsed ? 1 : 0)
+                    }
+                    .frame(height: isCollapsed ? nil : 0, alignment: .top)
+            }
+        }
+        .opacity(isDimmed ? 0.45 : 1)
+        .padding(.leading, 19)
+        .contentShape(Rectangle())
+    }
+
+    private var titleRow: some View {
         HStack(alignment: .center, spacing: 12) {
             Image(systemName: glyph)
                 .font(.system(size: 16))
@@ -449,7 +475,9 @@ private struct ConsolePlaceHeader<Accessory: View>: View {
                         Image(systemName: "chevron.down")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.tertiary)
-                            .rotationEffect(.degrees(isCollapsed ? -90 : 0))
+                            .animation(reduceMotion ? nil : .snappy) {
+                                $0.rotationEffect(.degrees(isCollapsed ? -90 : 0))
+                            }
                             .accessibilityHidden(true)
                     }
                 }
@@ -460,19 +488,10 @@ private struct ConsolePlaceHeader<Accessory: View>: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
-                if isCollapsed {
-                    summary
-                        .padding(.top, 2)
-                        .transition(.opacity)
-                }
             }
             Spacer(minLength: 0)
         }
-        .opacity(isDimmed ? 0.45 : 1)
-        .padding(.leading, 19)
-        .padding(.vertical, 6)
-        .frame(minHeight: showsPath ? 56 : 48)
-        .contentShape(Rectangle())
+        .frame(minHeight: titleHeight)
     }
 
     @ViewBuilder
