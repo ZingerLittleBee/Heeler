@@ -30,7 +30,7 @@ struct HerdrCoreWindowsChatTests {
     private static let bracketedPasteOn = "\u{1B}[?2004h"
     private static let readyScreen = "claude-01-ready"
     private static let dialogScreen = "claude-02-c1-bash-blocked"
-    private static let candidates: Set<ChatProgram> = [.claude, .grok, .pi, .omp]
+    private static let candidates: Set<ChatProgram> = [.claude, .codex, .grok, .pi, .omp]
 
     private static func foreground(argv: [String]) -> JSONValue {
         .object([
@@ -203,11 +203,10 @@ struct HerdrCoreWindowsChatTests {
         }
     }
 
-    @Test func codexAndOpenCodeStayOffEvenIfSomethingMarksThemPassed() {
+    @Test func openCodeStaysOffEvenIfSomethingMarksItPassed() {
         let all = HostCapabilities(
             serverKind: .herdrCore, platform: .nativeWindows, coreKernel: "Windows",
             coreWindowsChatPrograms: Set(ChatProgram.allCases))
-        #expect(!all.offersChat(for: .codex))
         #expect(!all.offersChat(for: .opencode))
         #expect(all.offersChat(for: .claude))
     }

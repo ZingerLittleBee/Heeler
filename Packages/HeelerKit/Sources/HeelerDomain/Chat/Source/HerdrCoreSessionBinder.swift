@@ -370,9 +370,9 @@ package struct HerdrCoreSessionBinder: Sendable {
         return hostSystem.cannotTellSession(program)
     }
 
-    /// A native Windows Host, whose foreground is the Terminal's first process, usually
-    /// PowerShell, and whose processes go by their image's name (herdr compatibility,
-    /// one machine's observation). Only the programs in
+    /// A native Windows Host, whose foreground can be the PowerShell a program runs
+    /// under, and up to herdr-core 0.1.20 is always the Terminal's first process, and
+    /// whose processes go by their image's name (herdr compatibility). Only the programs in
     /// `HostCapabilities.windowsCoreChatCandidates` are checked there.
     package var isOnWindows: Bool { hostSystem == .windows }
 
@@ -445,7 +445,7 @@ package struct HerdrCoreSessionBinder: Sendable {
         case .pi, .omp: piFamilyAgent(in: tree)
         // A native binary that calls itself `agy`, with nothing of its own under
         // it at the prompt (agy 1.5.3, `host-evidence/agy`). Windows never asks:
-        // its reads hold no open files, so `check` answers before any exec there.
+        // `check` answers before any exec there.
         case .agy: tree.agent(isAgent: { $0?.name == "agy" })
         }
     }
@@ -874,8 +874,7 @@ package struct HerdrCoreTerminalProcesses: Sendable {
     /// panes, so a process run in one inside a Rex terminal shows it.
     package static let nestedMultiplexerVariables = [tmuxVariable, tmuxPaneVariable, scopeVariable]
 
-    /// Those a read asks for. Native Windows runs no tmux, and its process
-    /// read goes in one command line `cmd.exe` caps, so it asks for
+    /// Those a read asks for. Native Windows runs no tmux, so it asks for
     /// herdr-core's alone.
     package static func nestedMultiplexerVariables(onWindows: Bool) -> [String] {
         onWindows ? [scopeVariable] : nestedMultiplexerVariables
@@ -1012,8 +1011,8 @@ package struct HerdrCoreTerminalProcesses: Sendable {
             && facts[pid]?.name == facts[agent]?.name
     }
 
-    /// On Windows the foreground is the Terminal's first process for its whole life,
-    /// usually a PowerShell that is never the Agent, and a program under npm goes by
+    /// On Windows the foreground can be a PowerShell that is never the Agent, for the
+    /// Terminal's whole life up to herdr-core 0.1.20, and a program under npm goes by
     /// its runtime's image. So: the nearest process named for the program, the
     /// foreground included, else the nearest runtime under the foreground,
     /// with no following past it, since its children go by the same name whatever they
