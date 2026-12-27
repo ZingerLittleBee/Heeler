@@ -203,11 +203,11 @@ struct HerdrCoreWindowsChatTests {
         }
     }
 
-    @Test func openCodeStaysOffEvenIfSomethingMarksItPassed() {
+    @Test func antigravityStaysOffEvenIfSomethingMarksItPassed() {
         let all = HostCapabilities(
             serverKind: .herdrCore, platform: .nativeWindows, coreKernel: "Windows",
             coreWindowsChatPrograms: Set(ChatProgram.allCases))
-        #expect(!all.offersChat(for: .opencode))
+        #expect(!all.offersChat(for: .agy))
         #expect(all.offersChat(for: .claude))
     }
 

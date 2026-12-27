@@ -452,11 +452,11 @@ struct HerdrCoreWindowsSessionBinderTests {
 
     // MARK: Programs with no Chat here
 
-    @Test("OpenCode and Antigravity CLI cost no exec and no read", arguments: [ChatProgram.opencode, .agy])
-    func programsOutOfScope(program: ChatProgram) async throws {
-        let rig = Rig(agentImage: "\(program.rawValue).exe")
-        let evidence = try await rig.binder(program).check(try Self.record())
-        #expect(evidence == .unavailable(.cannotTellSessionOnWindows(program)))
+    @Test("Antigravity CLI costs no exec and no read")
+    func programOutOfScope() async throws {
+        let rig = Rig(agentImage: "agy.exe")
+        let evidence = try await rig.binder(.agy).check(try Self.record())
+        #expect(evidence == .unavailable(.cannotTellSessionOnWindows(.agy)))
         #expect(await rig.execCount == 0)
         #expect(await rig.readPaths.isEmpty)
     }
@@ -475,7 +475,7 @@ struct HerdrCoreWindowsSessionBinderTests {
         let reason = ChatUnavailableReason.cannotTellSessionOnWindows(program)
         #expect(!reason.explanation.localizedCaseInsensitiveContains("helper"))
         #expect(!reason.explanation.localizedCaseInsensitiveContains("install"))
-        #expect(!reason.offersOpenCodePluginEdit)
+        #expect(reason.offersOpenCodePluginEdit == (program == .opencode))
         #expect(reason.offersRetry)
     }
 }
