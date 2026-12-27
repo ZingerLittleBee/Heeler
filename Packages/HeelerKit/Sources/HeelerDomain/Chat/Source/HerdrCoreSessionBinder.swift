@@ -915,6 +915,7 @@ package struct HerdrCoreTerminalProcesses: Sendable {
         /// `nestedMultiplexerVariables` the read asked for, a value or unset,
         /// which a process in the terminal carries too.
         case rex(sessionID: String, blockID: String, outer: [String: HostProcessReader.Variable])
+        case wholeTree
     }
 
     package let facts: [String: HostProcessReader.Facts]
@@ -980,6 +981,8 @@ package struct HerdrCoreTerminalProcesses: Sendable {
                     || variables[Self.rexSessionVariable] == .unset
             else { return false }
             return outer.allSatisfy { name, value in variables[name] == value }
+        case .wholeTree:
+            return true
         }
     }
 
@@ -992,6 +995,8 @@ package struct HerdrCoreTerminalProcesses: Sendable {
             return variables[Self.tmuxVariable] == .unavailable || variables[Self.tmuxPaneVariable] == .unavailable
         case .rex:
             return variables[Self.rexBlockVariable] == .unavailable
+        case .wholeTree:
+            return false
         }
     }
 
@@ -1071,7 +1076,7 @@ package struct HerdrCoreTerminalProcesses: Sendable {
         let allowsWithheldRoot: Bool =
             switch scope {
             case .tmux, .rex: scopeIsUnavailable(root)
-            case .herdrCore, nil: false
+            case .herdrCore, .wholeTree, nil: false
             }
         guard rootInScope || allowsWithheldRoot else { return nil }
         var children: [String: [String]] = [:]

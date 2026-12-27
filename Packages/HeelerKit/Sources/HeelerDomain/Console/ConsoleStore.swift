@@ -2162,12 +2162,31 @@ package final class ConsoleStore {
             return try await projection.claudePermissionLaunch(paneID: agent.agent.paneID)
         }
         let info = try await projection.processInfo(paneID: agent.agent.paneID)
-        guard let pid = ClaudePermissionMode.processID(in: info) else { return nil }
+        guard let pid = ClaudePermissionMode.processID(in: info) else {
+            guard hostPlatforms[agent.hostID] == .nativeWindows, let launcher = info.foregroundProcessGroupID else {
+                return nil
+            }
+            return try await claudePermissionLaunch(startedBy: launcher, paneID: agent.agent.paneID, over: projection)
+        }
         let facts = try await projection.withHostServices {
             try await $0.readProcesses(ClaudePermissionMode.request(pid: pid))
         }
         let current = try await projection.processInfo(paneID: agent.agent.paneID)
         guard ClaudePermissionMode.processID(in: current) == pid, let process = facts[pid] else { return nil }
+        return ClaudePermissionMode.Launch(pid: pid, facts: process)
+    }
+
+    private func claudePermissionLaunch(
+        startedBy launcher: Int, paneID: String, over projection: any ConsoleHostProjection
+    ) async throws -> ClaudePermissionMode.Launch? {
+        let root = String(launcher)
+        let facts = try await projection.withHostServices {
+            try await $0.readProcesses(ClaudePermissionMode.request(pid: root, readsDescendants: true))
+        }
+        let current = try await projection.processInfo(paneID: paneID)
+        guard current.foregroundProcessGroupID == launcher,
+            let pid = HerdrTUIClaudeSession.claudeCodePID(startedBy: root, in: facts), let process = facts[pid]
+        else { return nil }
         return ClaudePermissionMode.Launch(pid: pid, facts: process)
     }
 
@@ -3100,8 +3119,8 @@ package final class ConsoleStore {
         let generation = origin.transportGeneration
         let snapshot = origin.agentsByPane[paneID]
         var fresh = try await origin.agentInfo(paneID: paneID)
-        if let claude, hostPlatforms[hostID] == .posix {
-            fresh = await claude.follow(fresh)
+        if let claude, let platform = hostPlatforms[hostID] {
+            fresh = await claude.follow(fresh, onWindows: platform == .nativeWindows)
         }
         guard hostStates[hostID]?.projection === origin, origin.transportGeneration == generation,
             !origin.isAwaitingSnapshot else { throw TransportError.cancelled }
