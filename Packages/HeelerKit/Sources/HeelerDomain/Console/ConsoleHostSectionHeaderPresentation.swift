@@ -98,9 +98,7 @@ package struct ConsoleHostSectionGroup {
     /// Host goes by the name its records' rows give it, which the catalog
     /// makes the Hosts tab's (`Host.hostName`).
     package static func grouping(_ hosts: [Host]) -> [Self] {
-        var seen: Set<Host.ID> = []
-        let unique = hosts.filter { seen.insert($0.id).inserted }
-        return HostMachine.grouped(unique).map {
+        return HostMachine.grouped(hosts).map {
             Self(name: $0.members.first?.hostName ?? $0.name, servers: $0.members, icon: $0.icon)
         }
     }
@@ -121,16 +119,6 @@ package struct ConsoleHostSectionGroup {
             || ConsoleHostSectionHeaderPresentation.readiness(
                 servers: states, isEmpty: true, inventoryNoun: noun
             ).tone != .connected
-    }
-
-    package init(
-        name: String,
-        servers: [Host],
-        icon: HostIcon = .server
-    ) {
-        self.name = name
-        self.servers = servers
-        self.icon = icon
     }
 }
 

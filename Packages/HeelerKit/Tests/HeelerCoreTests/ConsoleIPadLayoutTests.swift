@@ -56,15 +56,4 @@ struct ConsoleIPadLayoutTests {
             #expect(!regularIPhone.usesMultiColumnGrid)
         }
     }
-
-    @Test func gridColumnCountScalesAcrossWidths() {
-        #expect(ConsoleIPadLayoutPolicy.gridColumnCount(for: 0) == 1)
-        #expect(ConsoleIPadLayoutPolicy.gridColumnCount(for: 320) == 1)
-        #expect(ConsoleIPadLayoutPolicy.gridColumnCount(for: 500) == 1)
-        #expect(ConsoleIPadLayoutPolicy.gridColumnCount(for: 744) == 2)
-        #expect(ConsoleIPadLayoutPolicy.gridColumnCount(for: 834) == 2)
-        #expect(ConsoleIPadLayoutPolicy.gridColumnCount(for: 1032) == 3)
-        #expect(ConsoleIPadLayoutPolicy.gridColumnCount(for: 1194) == 3)
-        #expect(ConsoleIPadLayoutPolicy.gridColumnCount(for: 1366) == 4)
-    }
 }

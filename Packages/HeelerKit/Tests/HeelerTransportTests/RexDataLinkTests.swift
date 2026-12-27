@@ -111,7 +111,6 @@ struct RexDataLinkTests {
     ])
     func aRejectNamesItsReason(reason: UInt8, refusal: RexDataRefusal) {
         #expect(RexDataHandshake.answer(Data([0x82, reason])) == .refused(refusal))
-        #expect(refusal.reason == reason)
     }
 
     @Test func aRejectOfAnotherSizeIsUnreadable() {
@@ -147,8 +146,6 @@ struct RexDataLinkTests {
         #expect(await fixture.endpoint.handshakes == [.init(kind: .hello, byteCount: 17, outcome: .welcomed(stream: 0))])
 
         #expect(link.nonce == Self.nonce)
-        #expect(link.retention == .seconds(60))
-        #expect(!link.resumed)
         #expect(await link.receivedByteCount == 0)
         await link.close()
     }
@@ -303,7 +300,6 @@ struct RexDataLinkTests {
         #expect(resume.payload.prefix(1) == Data([0x02]))
         #expect(resume.payload.suffix(8) == Data([0x2C, 0x01, 0, 0, 0, 0, 0, 0]))
         #expect(resumed.nonce == link.nonce)
-        #expect(resumed.resumed)
         #expect(await resumed.receivedByteCount == 300)
 
         await fixture.endpoint.send(Data(repeating: 0x42, count: 50))
@@ -356,7 +352,6 @@ struct RexDataLinkTests {
         #expect(await error { try await link.resume(over: failing) } is SSHError)
 
         let resumed = try await link.resume(over: fixture.route)
-        #expect(resumed.resumed)
         await resumed.close()
     }
 

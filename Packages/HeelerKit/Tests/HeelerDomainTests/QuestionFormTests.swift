@@ -256,7 +256,7 @@ struct QuestionFormTests {
         let form = QuestionForm(program: .codex, questions: try #require(Self.codexRequest.questions))
         var draft = QuestionFormDraft(form: form)
         draft.choose(0)
-        store.keepFormDraft(draft)
+        store.keepFormDraft(draft, on: try Self.card("codex-04-x3-q1", Self.codexRequest))
         store.keepCheckedSelection([2])
 
         store.isCollapsed = true
@@ -1039,19 +1039,18 @@ struct QuestionFormTests {
 
     @Test func ompKeysAnswerEveryFieldInOneBatch() throws {
         let form = try #require(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", Self.ompRequest)))
-        #expect(form.batchKeys(for: [.option(1), .option(0)]) == ["down", "enter", "enter"])
+        #expect(form.batchSteps(for: [.option(1), .option(0)]) == [.keys(["down", "enter", "enter"])])
         var checks = Self.ompRequest
         checks.questions[1].isMultiSelect = true
         checks.questions[1].fieldKind = .checkbox
         checks.questions[1].options = ["red", "blue", "green"].map { .init(label: $0) }
         let multi = try #require(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", checks)))
         #expect(
-            multi.batchKeys(for: [.option(1), .options([2, 0])])
-                == ["down", "enter", "space", "down", "down", "space", "enter"])
-        #expect(form.batchKeys(for: [.text("x"), .option(0)]) == nil)
-        #expect(form.batchKeys(for: [.skipped, .option(0)]) == nil)
-        #expect(multi.batchKeys(for: [.option(0), .options([])]) == nil)
-        #expect(form.batchKeys(for: [.option(0)]) == nil)
+            multi.batchSteps(for: [.option(1), .options([2, 0])])
+                == [.keys(["down", "enter", "space", "down", "down", "space", "enter"])])
+        #expect(form.batchSteps(for: [.skipped, .option(0)]) == nil)
+        #expect(multi.batchSteps(for: [.option(0), .options([])]) == nil)
+        #expect(form.batchSteps(for: [.option(0)]) == nil)
     }
 
     @Test func ompTypedOtherAnswerGoesDownPastTheOptionsPastesThenEnters() throws {

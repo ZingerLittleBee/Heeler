@@ -34,8 +34,6 @@ package struct GitHubListFilter: Codable, Sendable, Hashable {
         /// A GitHub login; nil for the account gh is signed in to.
         package var login: String?
 
-        package var isViewer: Bool { login == nil }
-
         package init(role: Role, login: String? = nil) {
             self.role = role
             self.login = login
@@ -174,7 +172,7 @@ package struct GitHubListFilter: Codable, Sendable, Hashable {
 // MARK: - What the row of chips and its menus say
 
 package extension GitHubListFilter.State {
-    func title(for kind: GitHubItem.Kind) -> String {
+    var title: String {
         switch self {
         case .open: String(localized: "GitHub state Open", defaultValue: "Open")
         case .draft: String(localized: "Draft")
@@ -242,9 +240,6 @@ package extension GitHubListFilter.Person {
 }
 
 package extension GitHubListFilter {
-    /// The State chip's words.
-    func stateTitle(for kind: GitHubItem.Kind) -> String { state.title(for: kind) }
-
     /// The Person chip's words: Yours, Anyone, or the role.
     var personTitle: String {
         switch whose {

@@ -124,9 +124,6 @@ struct HerdrHostPathTests {
             request: TerminalAttachRequest(target: "w1:p1", cols: 80, rows: 24),
             socketPath: "/tmp/fake.sock")
         #expect(command.contains(HerdrHostPath.pathExport))
-        #expect(command.contains("/home/linuxbrew/.linuxbrew/bin"))
-        #expect(command.contains("export PATH=\"$HOME/.local/bin:"))
-        #expect(command.contains(":$PATH\""))
         #expect(command.contains("exec herdr agent attach"))
     }
 }
@@ -236,10 +233,6 @@ struct HerdrLauncherTests {
             HerdrHostPath.missingBinaryError(
                 exitStatus: 126, command: "herdr session list --json", launcher: nil)
                 == nil)
-        #expect(
-            HerdrHostPath.missingBinaryError(
-                exitStatus: 127, command: "herdr session list --json", launcher: nil)
-                == .herdrBinaryNotFound)
     }
 
     @Test func endpointHostSettingsRunTheLauncher() throws {

@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 /// The terminal view's bytes for Direct Input and the tools keyboard, read
 /// back into tmux key names and text (ADR 0045). The view encodes each key the
@@ -220,6 +219,8 @@ struct TmuxInputStreamTests {
         return read(parts, queued: queued, into: &stream)
     }
 
+    /// Cut at every byte: inside the start marker, in the text, inside a
+    /// character, and inside the end marker.
     @Test func aPasteCutTwiceAnywhereIsOnePaste() {
         let bytes = Self.pasted
         for first in 1..<bytes.count {

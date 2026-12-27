@@ -1,19 +1,7 @@
 import Foundation
 import Synchronization
 
-import HeelerCore
-import HeelerChatCore
-import HeelerTransport
 import HeelerDomain
-#if canImport(HeelerCoreTestSupport)
-import HeelerCoreTestSupport
-#endif
-#if canImport(HeelerChatCoreTestSupport)
-import HeelerChatCoreTestSupport
-#endif
-#if canImport(HeelerTransportTestSupport)
-import HeelerTransportTestSupport
-#endif
 
 /// A WebSocket whose server is the test: it records what the client sends,
 /// answers from a queue, and can answer the last audio frame on its own.

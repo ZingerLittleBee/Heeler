@@ -59,7 +59,7 @@ Insert each pick at the top of `catalog`, newest release first:
   `WhatsNewDetailView`); else `.openURL` to its page on docs.heelerapp.com when
   one exists; else `nil`.
 - `relevance`: an existing case, or a new one backed by a `WhatsNewContext`
-  field that `whatsNewContext` in `ConsoleWhatsNew.swift` derives from
+  field that `context` in `ConsoleSheetsModifier.swift` derives from
   `HostCapabilities`.
 
 A typed command or a gesture with no visible control also gets a one-time tip

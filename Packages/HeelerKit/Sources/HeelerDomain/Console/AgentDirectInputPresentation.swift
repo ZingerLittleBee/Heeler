@@ -68,14 +68,6 @@ package struct AgentDirectInputPresentation: Equatable, Sendable {
     ) -> Bool {
         wantsKeyboard || isKeyboardUp || usesToolsKeyboard || softwareKeyboardHeight > 0
     }
-
-    package init(
-        keyboardPresentation: AgentComposerKeyboardPresentation,
-        layout: AgentComposerKeyboardLayout
-    ) {
-        self.keyboardPresentation = keyboardPresentation
-        self.layout = layout
-    }
 }
 
 /// Survives same-screen terminal pipeline replacement so Direct Input can

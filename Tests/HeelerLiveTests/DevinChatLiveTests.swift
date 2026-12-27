@@ -115,7 +115,7 @@ struct DevinChatLiveTests {
             try #require(backend == .herdrTUI)
             return try await projection.promptAgent(message)
         }
-        composer.bindDroidDraft(to: chat.composerSessionID, program: .devin)
+        composer.bindChatDraft(to: chat.composerSessionID, program: .devin)
         let policy = ComposerDeliveryPolicy.chat(rules: .init(program: .devin, commands: []),
             activity: { ChatAgentActivity(projection.agentsByPane[pane]?.agent.status ?? .unknown) },
             readScreen: io.readScreen, droidTarget: io.droidTarget,
@@ -250,7 +250,7 @@ struct DevinChatLiveTests {
                     try await capture(chat.blocked, name: "trust")
                     await chat.blocked.perform(.choose(ordinal: 1), shownCard: shown)
                     try await live.wait { chat.composerSessionID != nil }
-                    composer.bindDroidDraft(to: chat.composerSessionID, program: .devin)
+                    composer.bindChatDraft(to: chat.composerSessionID, program: .devin)
                     let token = "TRUST_" + UUID().uuidString.prefix(8)
                     try await live.send("Reply with exactly " + token + ". Do not use tools.")
                     try await live.wait { chat.conversation.transcript.entries.contains { $0.content == .assistant(.init(text: token)) } }
@@ -303,7 +303,7 @@ struct DevinChatLiveTests {
                 await live.chat.blocked.perform(.choose(ordinal: 1), shownCard: card)
             }
             try await live.wait { live.chat.composerSessionID != nil }
-            live.composer.bindDroidDraft(to: live.chat.composerSessionID, program: .devin)
+            live.composer.bindChatDraft(to: live.chat.composerSessionID, program: .devin)
             let marker = "FRESH_" + UUID().uuidString.prefix(8)
             try await live.send("Reply with exactly " + marker + ". Do not use tools.")
             try await live.wait { live.chat.conversation.transcript.entries.contains { $0.content == .assistant(.init(text: marker)) } }
@@ -334,12 +334,7 @@ struct DevinChatLiveTests {
         for _ in 0..<2 {
             try await withChat(fixture.lab, backend) { live in
                 try await live.wait {
-                    let transcript = live.chat.conversation.transcript
-                    let work = transcript.backgroundWork
-                    if Set(work.compactMap(\.taskID)).isSuperset(of: expected) {
-                        return true
-                    }
-                    return false
+                    Set(live.chat.conversation.transcript.backgroundWork.compactMap(\.taskID)).isSuperset(of: expected)
                 }
                 let transcript = live.chat.conversation.transcript
                 for (shell, output) in fixture.shells {
@@ -583,8 +578,8 @@ struct DevinChatLiveTests {
             try await wait {
                 guard chat.droidSessionID == session, chat.displayedDroidTarget?.sessionID == session,
                       let owner = chat.composerSessionID else { return false }
-                composer.bindDroidDraft(to: owner, program: .devin)
-                return composer.droidDraftMatches(owner)
+                composer.bindChatDraft(to: owner, program: .devin)
+                return composer.draftMatches(owner)
             }
         }
 

@@ -64,8 +64,6 @@ def git(root: Path, *args: str) -> str:
 
 
 def _should_check_path(path: str) -> bool:
-    if path == "CHANGELOG.md":
-        return False
     if any(part in f"/{path}" for part in SKIPPED_PARTS):
         return False
     return Path(path).suffix in C_LIKE | PYTHON | SHELL
@@ -546,10 +544,8 @@ def comment_lines(path: str, text: str) -> set[int]:
         )
     elif suffix in PYTHON:
         found = python_comment_lines(text)
-    elif suffix in SHELL:
-        found = shell_comment_lines(text)
     else:
-        return set()
+        found = shell_comment_lines(text)
     first = text.split("\n", 1)[0]
     if 1 in found and (first.startswith("#!") or SWIFT_TOOLS_VERSION_RE.match(first)):
         found.discard(1)
@@ -562,8 +558,6 @@ def check_diff(root: Path, base: str) -> list[str]:
         violations.append("CHANGELOG.md: leave it to the maintainer, who writes it at release time")
     added = added_lines(root, base)
     for path in sorted(added):
-        if not _should_check_path(path):
-            continue
         file = root / path
         if not file.is_file():
             violations.append(f"{path}: changed file missing from working tree")

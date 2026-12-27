@@ -7,16 +7,11 @@ import HeelerCore
 /// `HeelerTerminalView` exists to guarantee.
 struct SnippetsManagementView: View {
     let store: SnippetStore
-    let onInsert: ((Snippet) -> Void)?
+    let onInsert: (Snippet) -> Void
     @State private var query = ""
     @State private var editing: SnippetEditorTarget?
     @State private var editMode: EditMode = .inactive
     @Environment(\.dismiss) private var dismiss
-
-    init(store: SnippetStore, onInsert: ((Snippet) -> Void)? = nil) {
-        self.store = store
-        self.onInsert = onInsert
-    }
 
     var body: some View {
         NavigationStack {
@@ -76,11 +71,9 @@ struct SnippetsManagementView: View {
                         Button {
                             if editMode.isEditing {
                                 editing = .existing(snippet)
-                            } else if let onInsert {
+                            } else {
                                 onInsert(snippet)
                                 dismiss()
-                            } else {
-                                editing = .existing(snippet)
                             }
                         } label: {
                             SnippetRow(snippet: snippet)
@@ -88,7 +81,7 @@ struct SnippetsManagementView: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel(snippet.displayTitle)
                         .accessibilityHint(
-                            onInsert != nil && !editMode.isEditing
+                            !editMode.isEditing
                                 ? String(localized: "Inserts this Snippet without sending it")
                                 : ""
                         )
@@ -147,16 +140,9 @@ private struct SnippetRow: View {
     }
 }
 
-enum SnippetEditorTarget: Hashable, Identifiable {
+enum SnippetEditorTarget: Hashable {
     case new
     case existing(Snippet)
-
-    var id: Snippet.ID? {
-        switch self {
-        case .new: nil
-        case .existing(let snippet): snippet.id
-        }
-    }
 }
 
 struct SnippetEditorView: View {

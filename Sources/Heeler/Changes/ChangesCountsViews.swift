@@ -9,29 +9,19 @@ struct ChangesLineCounts: View {
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
     @Environment(\.diffSurface) private var surface
 
-    /// The visible text of each side, nil for a side left out. The minus
-    /// sign is U+2212.
-    static func texts(added: Int, removed: Int) -> (added: String?, removed: String?) {
-        (
-            added > 0 ? "+\(added.formatted())" : nil,
-            removed > 0 ? "\u{2212}\(removed.formatted())" : nil
-        )
-    }
-
     var body: some View {
         let palette = DiffPalette.current(
             differentiatingWithoutColor: differentiateWithoutColor, on: surface)
         Group {
             switch counts {
             case .lines(let added, let removed) where added > 0 || removed > 0:
-                let texts = Self.texts(added: added, removed: removed)
                 HStack(spacing: 4) {
-                    if let added = texts.added {
-                        Text(verbatim: added)
+                    if added > 0 {
+                        Text(verbatim: "+\(added.formatted())")
                             .foregroundStyle(Color(uiColor: palette.added.ink))
                     }
-                    if let removed = texts.removed {
-                        Text(verbatim: removed)
+                    if removed > 0 {
+                        Text(verbatim: "\u{2212}\(removed.formatted())")
                             .foregroundStyle(Color(uiColor: palette.removed.ink))
                     }
                 }

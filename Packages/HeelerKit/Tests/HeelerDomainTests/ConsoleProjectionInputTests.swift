@@ -667,9 +667,10 @@ struct KeptReplyDraftTests {
         composer.bindChatDraft(to: "current", program: .droid)
         composer.recipient = .agent(target)
         composer.replaceDraft(with: "please review")
+        let sent = try #require(composer.draftForRecipient())
 
         rig.store.keepReplyDraft("ship it", for: rig.agent.id)
-        composer.didSendToRecipient()
+        composer.didSend(sent, to: target)
 
         #expect(composer.recipient == nil)
         #expect(composer.draft == "ship it")
@@ -694,7 +695,8 @@ struct KeptReplyDraftTests {
 
         rig.store.keepReplyDraft("ship it", for: rig.agent.id)
         composer.recipient = .agent(target)
-        composer.didSendToRecipient()
+        let sent = try #require(composer.draftForRecipient())
+        composer.didSend(sent, to: target)
 
         #expect(composer.recipient == nil)
         #expect(composer.draft == "")
@@ -726,7 +728,8 @@ struct KeptReplyDraftTests {
         #expect(composer.draft == "please review")
         #expect(kept.drafts()["current"]?.text == "private note for droid")
 
-        composer.didSendToRecipient()
+        let sent = try #require(composer.draftForRecipient())
+        composer.didSend(sent, to: target)
 
         #expect(composer.recipient == nil)
         #expect(composer.draft == "private note for droid")
@@ -752,9 +755,10 @@ struct KeptReplyDraftTests {
         composer.recipient = .agent(target)
         composer.replaceDraft(with: "please review")
         composer.bindChatDraft(to: "current", program: .droid)
+        let sent = try #require(composer.draftForRecipient())
 
         rig.store.keepReplyDraft("ship it", for: rig.agent.id)
-        composer.didSendToRecipient()
+        composer.didSend(sent, to: target)
 
         #expect(composer.recipient == nil)
         #expect(composer.draft == "private note for droid\n\nship it")
@@ -832,7 +836,7 @@ struct KeptReplyDraftTests {
         let composer = rig.store.composerSession(for: rig.agent).composer
         #expect(composer.draft == "ask @droid to check\n\nShip it")
         #expect(composer.mentions == [mention])
-        #expect(composer.deliveredDraft == "ask droid (w1:p1) to check\n\nShip it")
+        #expect(composer.composedDraft == "ask droid (w1:p1) to check\n\nShip it")
     }
 
     @Test func aColdLaunchReplyDoesNotPromotePlainTextToAStaleMention() {
@@ -854,7 +858,7 @@ struct KeptReplyDraftTests {
         let composer = rig.store.composerSession(for: rig.agent).composer
         #expect(composer.draft == "ask @droid")
         #expect(composer.mentions.isEmpty)
-        #expect(composer.deliveredDraft == "ask @droid")
+        #expect(composer.composedDraft == "ask @droid")
     }
 
     @Test func anEditedReplySurvivesSendToCompletion() throws {
@@ -874,12 +878,13 @@ struct KeptReplyDraftTests {
         composer.bindChatDraft(to: "current", program: .droid)
         composer.recipient = .agent(target)
         composer.replaceDraft(with: "please review")
+        let sent = try #require(composer.draftForRecipient())
 
         rig.store.keepReplyDraft("ship it", for: rig.agent.id)
         composer.applyEditorDraft(
             "please review\n\nship it now",
             selection: NSRange(location: 26, length: 0))
-        composer.didSendToRecipient()
+        composer.didSend(sent, to: target)
 
         #expect(composer.recipient == nil)
         #expect(composer.draft == "ship it now")
@@ -906,12 +911,13 @@ struct KeptReplyDraftTests {
         composer.recipient = .agent(target)
         composer.replaceDraft(with: "please review")
         composer.bindChatDraft(to: "current", program: .droid)
+        let sent = try #require(composer.draftForRecipient())
 
         rig.store.keepReplyDraft("ship it", for: rig.agent.id)
         composer.applyEditorDraft(
             "please review\nprivate note for droid\n\nship it now",
             selection: NSRange(location: 49, length: 0))
-        composer.didSendToRecipient()
+        composer.didSend(sent, to: target)
 
         #expect(composer.recipient == nil)
         #expect(composer.draft == "private note for droid\n\nship it now")
@@ -935,10 +941,11 @@ struct KeptReplyDraftTests {
         composer.bindChatDraft(to: "current", program: .droid)
         composer.recipient = .agent(target)
         composer.replaceDraft(with: "please review")
+        let sent = try #require(composer.draftForRecipient())
 
         rig.store.keepReplyDraft("ship it", for: rig.agent.id)
         composer.applyEditorDraft("ship it now", selection: NSRange(location: 11, length: 0))
-        composer.didSendToRecipient()
+        composer.didSend(sent, to: target)
 
         #expect(composer.recipient == nil)
         #expect(composer.draft == "ship it now")
@@ -964,13 +971,14 @@ struct KeptReplyDraftTests {
         composer.bindChatDraft(to: "old", program: .droid)
         composer.recipient = .agent(target)
         composer.replaceDraft(with: "please review")
+        let sent = try #require(composer.draftForRecipient())
 
         rig.store.keepReplyDraft("ship it", for: rig.agent.id)
         composer.applyEditorDraft(
             "please review\n\nship it now",
             selection: NSRange(location: 26, length: 0))
         composer.bindChatDraft(to: "next", program: .droid)
-        composer.didSendToRecipient()
+        composer.didSend(sent, to: target)
 
         #expect(composer.draft == "draft for next")
         let drafts = kept.drafts()

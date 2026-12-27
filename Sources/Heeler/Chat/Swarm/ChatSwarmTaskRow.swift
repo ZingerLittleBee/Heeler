@@ -110,13 +110,13 @@ struct ChatSwarmTaskSubtitle: View {
     var body: some View {
         Group {
             if dynamicTypeSize.isAccessibilitySize {
-                Text(verbatim: text.subtitle + (tail ?? ""))
+                Text(verbatim: text.subtitle + (text.subtitleTail ?? ""))
                     .lineLimit(text.isError ? nil : 3)
             } else {
                 HStack(spacing: 0) {
                     Text(verbatim: text.subtitle)
                         .lineLimit(1)
-                    if let tail {
+                    if let tail = text.subtitleTail {
                         Text(verbatim: tail)
                             .lineLimit(1)
                             .fixedSize()
@@ -129,11 +129,6 @@ struct ChatSwarmTaskSubtitle: View {
         .foregroundStyle(
             text.isError
                 ? AnyShapeStyle(ChatBackgroundWorkPalette.statusInk(.failed)) : AnyShapeStyle(.secondary))
-    }
-
-    private var tail: String? {
-        guard let tail = text.subtitleTail, !tail.isEmpty else { return nil }
-        return tail.first == " " ? tail : " · " + tail
     }
 }
 

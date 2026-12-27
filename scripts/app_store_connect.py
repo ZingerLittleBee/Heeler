@@ -26,8 +26,6 @@ class AppleError(Exception):
 @dataclass(frozen=True)
 class AppleBuild:
     id: str
-    version: str
-    number: int
     state: str
 
 
@@ -176,7 +174,7 @@ class AppStoreConnect:
                 if pre["version"] == version and int(value) == number:
                     if selected is not None:
                         raise AppleError("Ambiguous Apple build identity")
-                    selected = AppleBuild(build["id"], version, number, build["attributes"]["processingState"])
+                    selected = AppleBuild(build["id"], build["attributes"]["processingState"])
         closed = False
         for page in self.pages(f"apps/{app_id}/appStoreVersions", {"filter[platform]": "IOS", "limit": 200}):
             for item in page["data"]:

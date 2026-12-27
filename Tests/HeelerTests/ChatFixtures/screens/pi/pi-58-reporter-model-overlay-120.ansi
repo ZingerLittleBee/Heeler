@@ -1,0 +1,40 @@
+
+ [2mTheme follows the terminal's colors (was "dark"). /cc-theme terminal off switches back and keeps it.[0m
+
+ [38;2;125;125;126m❯[39m hello
+
+ ● MOCK-DONE: the fake model says hello.
+
+ [38;2;125;125;126m✻ Turn took 0s (Total time 0s · 1 turn)[39m
+
+ [38;2;125;125;126m❯[39m model
+
+ ● MOCK-DONE: the fake model says hello.
+
+ [38;2;125;125;126m✻ Turn took 0s (Total time 1m 26s · 2 turns)[39m
+
+
+
+
+
+
+
+
+
+
+ [38;2;215;135;175mMock[39m [38;5;244m|[39m [2mthink:off[0m [38;5;244m|[39m [38;2;0;175;175mdir app[39m [38;5;244m|[39m [38;5;2m⎇ main[39m [38;5;244m|[39m ◫ [2m14k/1.0M (1.4%) AC[0m
+[38;5;4m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+[38;5;3mOnly showing models from configured providers. Use /login to add providers.[39m
+
+> [7m [0m
+
+[38;5;5m→ ✓ mock[39m [2m[mock] · default[0m
+
+[2m  Model Name: Mock[0m
+
+[38;5;2m  Model catalogs refreshed.[39m
+
+[2m  Enter to select · Ctrl+S to set as default · Escape/Ctrl+C to cancel[0m
+[38;5;4m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m [38;5;244m↳[39m [38;5;244mmodel[39m

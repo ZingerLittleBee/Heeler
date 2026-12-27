@@ -220,7 +220,7 @@ package final class AgentTerminalCache {
             evict(entry, keepingKeyboard: keepingKeyboard)
             return
         }
-        budget.markIdle(key: key(for: entry), ownerID: entry.lifetime.ownerID)
+        budget.touch(key: key(for: entry), ownerID: entry.lifetime.ownerID)
         entry.expiry?.cancel()
         entry.expiry = Task { @MainActor [weak self, weak entry] in
             guard let self, let entry else { return }
@@ -271,10 +271,6 @@ package final class AgentTerminalCache {
                 }
             }
         }
-    }
-
-    package func removeHost(_ hostID: Host.ID) async {
-        await beginRemoveHost(hostID).value
     }
 
     package func suspend() async {

@@ -16,31 +16,26 @@ package struct TerminalStatusPresentation: Equatable {
     package let kind: Kind
     package let title: String
     package let message: String?
-    package let dimsBackground: Bool
 
     package static let connecting = TerminalStatusPresentation(
         kind: .connecting,
         title: String(localized: "Connecting…"),
-        message: nil,
-        dimsBackground: false)
+        message: nil)
 
     package static let reconnecting = TerminalStatusPresentation(
         kind: .connecting,
         title: String(localized: "Reconnecting…"),
-        message: nil,
-        dimsBackground: false)
+        message: nil)
 
     package static let restarting = TerminalStatusPresentation(
         kind: .connecting,
         title: String(localized: "Restarting…"),
-        message: String(localized: "The program was lost. A new shell takes its place in a moment."),
-        dimsBackground: false)
+        message: String(localized: "The program was lost. A new shell takes its place in a moment."))
 
     package static let finished = TerminalStatusPresentation(
         kind: .finished,
         title: String(localized: "Terminal Ended"),
-        message: String(localized: "Its program exited, so it will not come back."),
-        dimsBackground: true)
+        message: String(localized: "Its program exited, so it will not come back."))
 
     package static func finishedMessage(exitCode: Int) -> String {
         String(localized: "Its program exited with code \(exitCode), so it will not come back.")
@@ -58,8 +53,7 @@ package struct TerminalStatusPresentation: Equatable {
         TerminalStatusPresentation(
             kind: .ended,
             title: String(localized: "Session Ended"),
-            message: message,
-            dimsBackground: true)
+            message: message)
     }
 
     package var hostLink: HostLink {
@@ -88,13 +82,11 @@ package struct TerminalStatusPresentation: Equatable {
     private init(
         kind: Kind,
         title: String,
-        message: String?,
-        dimsBackground: Bool
+        message: String?
     ) {
         self.kind = kind
         self.title = title
         self.message = message
-        self.dimsBackground = dimsBackground
     }
 }
 

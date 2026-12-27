@@ -119,7 +119,6 @@ package final class AgentComposerStore: ComposerDraftOperations {
 
     package enum AgentProgress: Equatable {
         case acknowledged
-        case agentBusy
         case working
         case done
     }
@@ -205,7 +204,6 @@ package final class AgentComposerStore: ComposerDraftOperations {
     }
 
     private struct InterruptedSendTo {
-        var sentText: String
         var draftOwner: String?
     }
 
@@ -219,7 +217,6 @@ package final class AgentComposerStore: ComposerDraftOperations {
     package private(set) var inputFocusRequests = 0
     @ObservationIgnored private var isSendingOverStash = false
     @ObservationIgnored private var sendHeldUntil: ContinuousClock.Instant?
-    @ObservationIgnored private let now: @Sendable () -> ContinuousClock.Instant
     private static let sendHoldAfterRestore: Duration = .milliseconds(500)
 
     @ObservationIgnored private var parkedDrafts: [String: StoredDraft] = [:] {
@@ -232,8 +229,6 @@ package final class AgentComposerStore: ComposerDraftOperations {
     private var draftForeground: String?
     private var tracksDraftSession = false
 
-    package func droidDraftMatches(_ foreground: String?) -> Bool { draftMatches(foreground) }
-
     package func draftMatches(_ foreground: String?) -> Bool {
         foreground != nil && foreground == draftOwner && foreground == draftForeground
     }
@@ -242,10 +237,6 @@ package final class AgentComposerStore: ComposerDraftOperations {
     /// owned the Composer when they were picked. Let active upload callbacks
     /// settle on that draft before parking it.
     private var draftProgram: ChatProgram = .droid
-
-    package func bindDroidDraft(to session: String?, program: ChatProgram? = nil) {
-        bindChatDraft(to: session, program: program)
-    }
 
     package func bindChatDraft(to session: String?, program: ChatProgram? = nil) {
         if let program { draftProgram = program }
@@ -360,12 +351,12 @@ package final class AgentComposerStore: ComposerDraftOperations {
     /// same checked delivery path without taking text or files from Chat.
     package func sendDroidRevision(_ revision: BlockedCardStore.DroidRevision, policy: ComposerDeliveryPolicy,
                            readScreen: @escaping @MainActor () async throws -> ANSIScreen) async -> Bool {
-        guard !revision.isSending, !revision.outcomeUnknown, droidDraftMatches(revision.session),
+        guard !revision.isSending, !revision.outcomeUnknown, draftMatches(revision.session),
               !revision.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         revision.isSending = true
         defer { revision.isSending = false }
         let sender = AgentComposerStore(target: target, initialStatus: agentStatus, checkedSend: checkedSend, prompt: prompt)
-        sender.bindDroidDraft(to: revision.session, program: draftProgram)
+        sender.bindChatDraft(to: revision.session, program: draftProgram)
         sender.replaceDraft(with: revision.text)
         var delivery = policy
         delivery.requiresSpec = true
@@ -373,7 +364,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
             delivery.droidScreen = readScreen
         }
         delivery.prependingPreflight { _ in
-            guard self.droidDraftMatches(revision.session) else {
+            guard self.draftMatches(revision.session) else {
                 return .inputNotReady(String(localized: "Open this proposal’s empty message field in the terminal."))
             }
             return nil
@@ -444,12 +435,6 @@ package final class AgentComposerStore: ComposerDraftOperations {
     package private(set) var isWorkingInBackgroundOnly = false
     private var statusRevision: UInt64 = 0
     private let statusUpdates: AsyncStream<ConsoleStore.AgentStatusUpdate>?
-    /// Pace and budget for waiting out a fresh Agent's launch on
-    /// `agent_not_ready`; the defaults mirror the transport's
-    /// shell-readiness wait (`startAgentAwaitingShell`). Tests inject
-    /// smaller values so the wait itself stays under test.
-    private let agentNotReadyRetryDelay: Duration
-    private let agentNotReadyRetryBudget: Duration
     private let prompt: @Sendable (AgentPromptParams) async throws -> Agent
     /// How this Host's projection delivers instead of `prompt`, when it checks
     /// Send itself (ADR 0035).
@@ -497,24 +482,18 @@ package final class AgentComposerStore: ComposerDraftOperations {
         target: String,
         initialStatus: AgentStatus = .idle,
         statusUpdates: AsyncStream<ConsoleStore.AgentStatusUpdate>? = nil,
-        agentNotReadyRetryDelay: Duration = AgentComposerStore.defaultAgentNotReadyRetryDelay,
-        agentNotReadyRetryBudget: Duration = AgentComposerStore.defaultAgentNotReadyRetryBudget,
         stop: AgentComposerStopStore = AgentComposerStopStore(),
         checkedSend: (any CheckedComposerSend)? = nil,
         voice: ComposerVoiceInput = ComposerVoiceInput(),
         unsent: UnsentText? = nil,
-        now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now },
         prompt: @escaping @Sendable (AgentPromptParams) async throws -> Agent
     ) {
         self.target = target
-        self.now = now
         agentStatus = initialStatus
         self.statusUpdates = statusUpdates
         self.stop = stop
         self.checkedSend = checkedSend
         self.voice = voice
-        self.agentNotReadyRetryDelay = agentNotReadyRetryDelay
-        self.agentNotReadyRetryBudget = agentNotReadyRetryBudget
         self.prompt = prompt
         voice.onTranscript = { [weak self] in self?.insertVoiceTextIfReady() }
         restoreUnsentDrafts(from: unsent)
@@ -609,10 +588,6 @@ package final class AgentComposerStore: ComposerDraftOperations {
         hasPendingImages || staging?.activeBusyMedium != nil || !queuedFileSelections.isEmpty
     }
 
-    package var hasPendingDroppedImages: Bool {
-        hasPendingImages
-    }
-
     package var hasUnsentDraft: Bool {
         !draft.isEmpty
             || !(savedChatDraft?.text.isEmpty ?? true)
@@ -632,11 +607,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
     /// The text Send delivers: typed prose plus any ready staged image paths.
     package var composedDraft: String {
         if isCommandMode { return draft }
-        return Self.composePrompt(draft: deliveredDraft, imagePaths: readyImagePaths)
-    }
-
-    package var deliveredDraft: String {
-        isCommandMode ? draft : mentions.expanded(in: draft)
+        return Self.composePrompt(draft: mentions.expanded(in: draft), imagePaths: readyImagePaths)
     }
 
     package static func composePrompt(draft: String, imagePaths: [String]) -> String {
@@ -776,7 +747,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
 
     package var isSendHeld: Bool {
         guard let sendHeldUntil else { return false }
-        return now() < sendHeldUntil
+        return ContinuousClock.now < sendHeldUntil
     }
 
     package func prefill(_ text: String, member: String?) {
@@ -834,78 +805,89 @@ package final class AgentComposerStore: ComposerDraftOperations {
         }
     }
 
-    package func didSendToRecipient(sentText: String? = nil) {
-        let movedReply = takeUneditedReply()
+    package var agentRecipient: SendToTarget? {
+        isCommandMode ? nil : recipient?.agent
+    }
+
+    package struct RecipientDraft {
+        package let text: String
+        fileprivate let typed: String
+        fileprivate let attachments: [ComposerImageAttachment]
+        fileprivate let owner: String?
+    }
+
+    package func draftForRecipient() -> RecipientDraft? {
+        guard !isCommandMode, canSend, !isSendHeld else { return nil }
+        return RecipientDraft(
+            text: composedDraft.trimmingCharacters(in: .whitespacesAndNewlines),
+            typed: draft, attachments: imageAttachments, owner: draftOwner)
+    }
+
+    package func didSend(_ sent: RecipientDraft, to target: SendToTarget) {
+        if recipient?.agent?.id == target.id { recipient = nil }
         let interrupted = interruptedSendTo
         interruptedSendTo = nil
-        if let movedReply {
-            replaceDraft(with: "")
-            recipient = nil
-            var replacedAttachments: [ComposerImageAttachment] = []
-            if let stashed = movedReply.stashedDraft, stashedDraft == nil {
-                replacedAttachments = imageAttachments
+        let sentIDs = Set(sent.attachments.map(\.id))
+        let owner = sent.owner ?? interrupted?.draftOwner
+        if let owner, owner != draftOwner {
+            if var kept = parkedDrafts[owner] {
+                let updated = Self.removingSentPrefix(sent.typed, from: kept.text, selection: kept.selection)
+                kept.text = updated.text
+                kept.selection = updated.selection
+                kept.attachments.removeAll { sentIDs.contains($0.id) }
+                parkedDrafts[owner] = kept.text.isEmpty && kept.attachments.isEmpty ? nil : kept
+            }
+        } else if let movedReply = takeUneditedReply() {
+            imageAttachments.removeAll { sentIDs.contains($0.id) }
+            let updatedBase = Self.removingSentPrefix(
+                sent.typed, from: movedReply.baseText, selection: movedReply.baseSelection)
+            if let stashed = movedReply.stashedDraft, stashedDraft == nil,
+                updatedBase.text == stashed.text
+            {
+                let replacedAttachments = imageAttachments
+                replaceDraft(with: "")
                 imageAttachments = []
                 stashedDraft = stashed
-            }
-            settleRecipient()
-            for attachment in replacedAttachments {
-                releaseLocalPreviewIfUnreferenced(attachment.preview)
+                settleRecipient()
+                for attachment in replacedAttachments {
+                    releaseLocalPreviewIfUnreferenced(attachment.preview)
+                }
+            } else {
+                draft = updatedBase.text
+                draftSelection = updatedBase.selection
+                settleRecipient()
             }
             reapplyMovedReply(movedReply)
-            return
-        }
-        if let interrupted {
-            let prefix = sentText ?? interrupted.sentText
-            if interrupted.draftOwner == draftOwner {
-                if isCommandMode, let saved = savedChatDraft {
-                    let updated = Self.removingSentPrefix(prefix, from: saved.text, selection: saved.selection)
+        } else {
+            imageAttachments.removeAll { sentIDs.contains($0.id) }
+            if isCommandMode {
+                if let saved = savedChatDraft {
+                    let updated = Self.removingSentPrefix(sent.typed, from: saved.text, selection: saved.selection)
                     savedChatDraft = updated.text.isEmpty ? nil : updated
                     keepUnsentDrafts()
-                } else {
-                    let updated = Self.removingSentPrefix(prefix, from: draft, selection: draftSelection)
+                }
+            } else {
+                let updated = Self.removingSentPrefix(sent.typed, from: draft, selection: draftSelection)
+                if updated.text != draft || updated.selection != draftSelection {
                     draft = updated.text
                     draftSelection = updated.selection
                 }
-            } else if let owner = interrupted.draftOwner, var parked = parkedDrafts[owner] {
-                let updated = Self.removingSentPrefix(prefix, from: parked.text, selection: parked.selection)
-                if updated.text.isEmpty && parked.attachments.isEmpty {
-                    parkedDrafts.removeValue(forKey: owner)
-                } else {
-                    parked.text = updated.text
-                    parked.selection = updated.selection
-                    parkedDrafts[owner] = parked
-                }
             }
-            return
-        }
-        if let sentText, !sentText.isEmpty, draft != sentText {
-            let updated = Self.removingSentPrefix(sentText, from: draft, selection: draftSelection)
-            draft = updated.text
-            draftSelection = updated.selection
-            recipient = nil
             settleRecipient()
-            return
         }
-        replaceDraft(with: "")
-        recipient = nil
-        settleRecipient()
+        for attachment in sent.attachments {
+            releaseLocalPreviewIfUnreferenced(attachment.preview)
+        }
     }
 
     private static func removingSentPrefix(
         _ sentText: String, from text: String, selection: NSRange
     ) -> (text: String, selection: NSRange) {
-        guard !sentText.isEmpty else { return (text, clamped(selection, to: text)) }
-        let removedUTF16: Int
-        if text == sentText {
-            return ("", NSRange(location: 0, length: 0))
-        } else if text.hasPrefix(sentText + "\n\n") {
-            removedUTF16 = (sentText as NSString).length + 2
-        } else if text.hasPrefix(sentText + "\n") {
-            removedUTF16 = (sentText as NSString).length + 1
-        } else {
+        guard !sentText.isEmpty, text.hasPrefix(sentText) else {
             return (text, clamped(selection, to: text))
         }
-        let remaining = (text as NSString).substring(from: removedUTF16)
+        let remaining = String(text.dropFirst(sentText.count).drop(while: \.isWhitespace))
+        let removedUTF16 = (text as NSString).length - (remaining as NSString).length
         let start = max(0, selection.location - removedUTF16)
         let end = max(start, NSMaxRange(selection) - removedUTF16)
         return (remaining, clamped(NSRange(location: start, length: end - start), to: remaining))
@@ -918,7 +900,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
         imageAttachments = stashed.attachments
         recipient = stashed.recipient
         stashedDraft = nil
-        sendHeldUntil = now().advanced(by: Self.sendHoldAfterRestore)
+        sendHeldUntil = ContinuousClock.now.advanced(by: Self.sendHoldAfterRestore)
     }
 
     private func leavePrefill() {
@@ -961,7 +943,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
         setCommandMode(false)
         let isInterruptingSendTo = recipient?.agent != nil
         if isInterruptingSendTo {
-            interruptedSendTo = InterruptedSendTo(sentText: draft, draftOwner: draftOwner)
+            interruptedSendTo = InterruptedSendTo(draftOwner: draftOwner)
         }
         let stashedForSendTo = isInterruptingSendTo ? stashedDraft : nil
         leavePrefill()
@@ -1018,12 +1000,6 @@ package final class AgentComposerStore: ComposerDraftOperations {
     private static func pathInsertion(_ path: String, after text: String) -> String {
         guard let last = text.last, !last.isWhitespace else { return "\(path) " }
         return " \(path) "
-    }
-
-    package func setDraftSelection(_ range: NSRange) {
-        let clamped = Self.clamped(range, to: draft)
-        guard draftSelection != clamped else { return }
-        draftSelection = clamped
     }
 
     /// Typing and selection changes from the Composer text view. Unlike
@@ -1825,15 +1801,15 @@ package final class AgentComposerStore: ComposerDraftOperations {
     private func promptWaitingOutLaunch(
         _ params: AgentPromptParams
     ) async throws -> Agent {
-        let deadline = ContinuousClock.now + agentNotReadyRetryBudget
+        let deadline = ContinuousClock.now + Self.defaultAgentNotReadyRetryBudget
         while true {
             do {
                 return try await prompt(params)
             } catch let error where Self.isAgentNotReady(error) {
-                guard ContinuousClock.now + agentNotReadyRetryDelay < deadline else {
+                guard ContinuousClock.now + Self.defaultAgentNotReadyRetryDelay < deadline else {
                     throw error
                 }
-                try await Task.sleep(for: agentNotReadyRetryDelay)
+                try await Task.sleep(for: Self.defaultAgentNotReadyRetryDelay)
             }
         }
     }
@@ -1910,7 +1886,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
             // working-to-done pair can therefore arrive as Done alone.
             return .done
         }
-        return message.agentWasWorkingAtSend ? .agentBusy : .acknowledged
+        return .acknowledged
     }
 
     private static let missingAttachMessage =

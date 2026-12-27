@@ -5,7 +5,6 @@ import HeelerCore
 /// A resumed session may still be filed under its original project.
 package struct DroidTranscriptLocator {
     package let files: ChatHostFiles
-    package var projectLimit = 200
 
     package static func sessionID(inHead head: Data) -> String? {
         struct Header: Decodable {
@@ -65,7 +64,7 @@ package struct DroidTranscriptLocator {
             for directory in directories where RemoteFilePath.isAcceptable(directory) {
                 if let path = try await check(directory.replacingOccurrences(of: "/", with: "-")) { return path }
             }
-            let listing = try await files.list(.init(directory: sessions, kinds: [.directory], maximumEntries: projectLimit))
+            let listing = try await files.list(.init(directory: sessions, kinds: [.directory], maximumEntries: 200))
             if listing?.truncated == true || listing?.scanIncomplete == true { searchedAll = false }
             for project in listing?.entries ?? [] {
                 if let path = try await check(project.name) { return path }
@@ -76,11 +75,6 @@ package struct DroidTranscriptLocator {
             throw ChatSourceUnavailable(reason: mismatched ? .mismatched : .notFound(searchedAll: searchedAll))
         }
         return found
-    }
-
-    package init(files: ChatHostFiles, projectLimit: Int = 200) {
-        self.files = files
-        self.projectLimit = projectLimit
     }
 }
 

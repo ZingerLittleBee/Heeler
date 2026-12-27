@@ -22,16 +22,6 @@ package enum HerdrCoreOrganization {
         /// Workspace, which also names an unnamed space.
         package let checkoutDirectories: [String]
         package let automaticTabIDs: Set<String>
-
-        package init(
-            snapshot: SessionSnapshot,
-            checkoutDirectories: [String],
-            automaticTabIDs: Set<String> = []
-        ) {
-            self.snapshot = snapshot
-            self.checkoutDirectories = checkoutDirectories
-            self.automaticTabIDs = automaticTabIDs
-        }
     }
 
     private struct PlannedTab {

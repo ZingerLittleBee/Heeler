@@ -3,12 +3,9 @@ import Synchronization
 import Testing
 
 import HeelerCore
-import HeelerChatCore
-import HeelerTransport
 import HeelerDomain
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
-import HeelerTransportTestSupport
 import HeelerDomainTestSupport
 import HeelerExtensionCore
 
@@ -299,9 +296,9 @@ struct EventsSessionSubscriptionsTests {
     @Test func aFailedDialKeepsTheSeedForTheNextAttempt() async throws {
         let first = ScriptedTransport()
         let replacement = ScriptedTransport()
-        let dials = AttemptCounter()
+        let dials = Mutex(0)
         let (session, heldUpdates) = await suspendedSessionHoldingASeed {
-            switch dials.count.withLock({ $0 += 1; return $0 }) {
+            switch dials.withLock({ $0 += 1; return $0 }) {
             case 1: return first
             case 2: throw TransportError.sshUnreachable(detail: "no route to host")
             default: return replacement
@@ -775,10 +772,8 @@ struct EventsSessionSubscriptionsTests {
         #expect(nextUpdate == .status(.connected))
         // A fresh transport sees exactly one `events.subscribe`, with the
         // CURRENT set: the `[initial]` capture belongs to `first`, the
-        // transport that was replaced. Same contract as the suspend/resume
-        // replacement above (`replacement.capturedSubscriptions == [initial]`)
-        // — accumulating `[initial, updated]` is the same-transport
-        // resubscribe case, not a fresh dial.
+        // transport that was replaced. Accumulating `[initial, updated]` is the
+        // same-transport resubscribe case, not a fresh dial.
         #expect(await replacement.capturedSubscriptions == [updated])
         #expect(await session.transportGeneration == 1)
 
@@ -1457,11 +1452,11 @@ private actor StalledFirstConnection {
 @Suite("EventsSession cancel connecting")
 struct EventsSessionCancelConnectingTests {
     @Test func aStuckConnectStopsAtOnceAsPausedAndRetryDialsAgain() async throws {
-        let attempts = AttemptCounter()
+        let attempts = Mutex(0)
         let session = EventsSession(
             subscriptions: [.global(.paneAgentDetected)],
             connect: {
-                attempts.count.withLock { $0 += 1 }
+                attempts.withLock { $0 += 1 }
                 // Ignores cancellation, like a native dial.
                 await Task.detached { try? await Task.sleep(for: .seconds(20)) }.value
                 throw TransportError.timedOut
@@ -1472,7 +1467,7 @@ struct EventsSessionCancelConnectingTests {
         await session.resume()
         #expect(await updates.next() == .status(.connecting))
         var firstAttemptBudget = PollBudget(.seconds(15))
-        while firstAttemptBudget.hasTimeLeft, attempts.count.withLock({ $0 }) == 0 {
+        while firstAttemptBudget.hasTimeLeft, attempts.withLock({ $0 }) == 0 {
             try await firstAttemptBudget.nextPoll()
         }
 
@@ -1484,14 +1479,10 @@ struct EventsSessionCancelConnectingTests {
         await session.retry()
         #expect(await updates.next() == .status(.connecting))
         var secondAttemptBudget = PollBudget(.seconds(15))
-        while secondAttemptBudget.hasTimeLeft, attempts.count.withLock({ $0 }) < 2 {
+        while secondAttemptBudget.hasTimeLeft, attempts.withLock({ $0 }) < 2 {
             try await secondAttemptBudget.nextPoll()
         }
-        #expect(attempts.count.withLock { $0 } == 2)
+        #expect(attempts.withLock { $0 } == 2)
         await session.end()
     }
-}
-
-private final class AttemptCounter: Sendable {
-    let count = Mutex(0)
 }

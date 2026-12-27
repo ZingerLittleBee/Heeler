@@ -1,14 +1,6 @@
 import Foundation
 import Testing
 
-import HeelerCore
-import HeelerChatCore
-import HeelerTransport
-import HeelerDomain
-import HeelerCoreTestSupport
-import HeelerChatCoreTestSupport
-import HeelerTransportTestSupport
-import HeelerDomainTestSupport
 import HeelerExtensionCore
 
 /// ContentState must decode the contract sample with a plain default
