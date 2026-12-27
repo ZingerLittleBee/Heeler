@@ -59,20 +59,12 @@ package final class PinnedWorkspacesStore {
     }
 
     private func load() {
-        guard let data = defaults.data(forKey: Self.defaultsKey) else { return }
-        do {
-            let blob = try JSONDecoder().decode(PersistedBlob.self, from: data)
-            guard blob.version == Self.blobVersion else {
-                entries = []
-                ranksByKey = [:]
-                return
-            }
-            entries = blob.entries
-            rebuildRanks()
-        } catch {
-            entries = []
-            ranksByKey = [:]
-        }
+        guard let data = defaults.data(forKey: Self.defaultsKey),
+            let blob = try? JSONDecoder().decode(PersistedBlob.self, from: data),
+            blob.version == Self.blobVersion
+        else { return }
+        entries = blob.entries
+        rebuildRanks()
     }
 
     package func isPinned(hostID: Host.ID, workspaceKeys: [String]) -> Bool {

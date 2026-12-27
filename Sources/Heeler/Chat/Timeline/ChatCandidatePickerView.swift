@@ -9,10 +9,6 @@ import HeelerDomain
 struct ChatCandidatePickerView: View {
     static let title = String(localized: "Choose a Conversation")
 
-    nonisolated static func untitledConversation(_ sessionID: String) -> String {
-        ChatCandidateCopy.untitledConversation(sessionID)
-    }
-
     /// Why a list is empty. Antigravity CLI's list never holds its directory's
     /// conversations, since agy files them by ID (ADR 0034), so it cannot say the
     /// directory has none.
@@ -106,7 +102,7 @@ private struct CandidateRow: View {
 extension ChatSessionCandidate {
     var displayTitle: String {
         if let title, !title.isEmpty { return title }
-        return ChatCandidatePickerView.untitledConversation(sessionID)
+        return ChatCandidateCopy.untitledConversation(sessionID)
     }
 
     fileprivate var detail: String {
@@ -156,7 +152,7 @@ private struct ChatCandidatePreviewView: View {
 
     private var previewTitle: String {
         if case .conversation(let title?, _) = preview, !title.isEmpty { return title }
-        return ChatCandidatePickerView.untitledConversation(candidate.sessionID)
+        return ChatCandidateCopy.untitledConversation(candidate.sessionID)
     }
 
     @ViewBuilder

@@ -6,7 +6,6 @@ import HeelerDomain
 /// Both pages live inside the tools dock's measured system-keyboard footprint.
 /// Page changes never update the keyboard inset or recreate the Composer.
 struct AgentControlKeyboard: View {
-    let isEnabled: Bool
     let keyboardControl: TerminalKeyboardControl
     let send: (AgentQuickKey) -> Void
     @State private var page: Page = .agent
@@ -39,7 +38,7 @@ struct AgentControlKeyboard: View {
 
                 GeometryReader { viewport in
                     HStack(spacing: 0) {
-                        AgentQuickKeyPad(isEnabled: isEnabled, send: send)
+                        AgentQuickKeyPad(isEnabled: true, send: send)
                             .frame(width: contentWidth)
                             .frame(width: viewport.size.width, height: viewport.size.height)
                             .accessibilityElement(children: .contain)
@@ -47,7 +46,7 @@ struct AgentControlKeyboard: View {
                             .allowsHitTesting(page == .agent)
                             .disabled(page != .agent || horizontalDrag != 0)
                         TerminalFullKeyboard(
-                            isEnabled: isEnabled, keyboardControl: keyboardControl, send: send)
+                            keyboardControl: keyboardControl, send: send)
                             .frame(width: viewport.size.width, height: viewport.size.height)
                             .accessibilityElement(children: .contain)
                             .accessibilityHidden(page != .terminal)

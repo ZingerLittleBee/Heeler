@@ -13,23 +13,7 @@ struct QuestionPreambleStoreTests {
         "  need no spark plugs, and they suit standby power because they start",
         "  and take load fast. Keeping one reliable means sampling and filtering",
         "  stored fuel and running it under load on a schedule.\u{1b}[0m\u{1b}[38;2;168;168;168m · summary\u{1b}[0m",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-    ]
+    ] + Array(repeating: "", count: 16)
 
     private static let question = [
         "───────────────────────────────────────────────────────────────────────",

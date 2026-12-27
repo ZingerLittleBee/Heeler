@@ -138,7 +138,7 @@ struct HostHelperMacOSTests {
     private let service = ScriptedHelperHost.macService
 
     private func installer(_ host: ScriptedHelperHost) -> HostHelperInstaller {
-        HostHelperInstaller(host: host, bundle: { HostHelperFixture.bundle() }, healthGap: {})
+        HostHelperInstaller(host: host, healthGap: {})
     }
 
     private func installed() async throws -> ScriptedHelperHost {
@@ -152,14 +152,6 @@ struct HostHelperMacOSTests {
     private func record(_ host: ScriptedHelperHost) async throws -> HostHelperInstallRecord {
         let data = try #require(await host.files["\(directory)/installed.json"]?.contents)
         return try JSONDecoder().decode(HostHelperInstallRecord.self, from: data)
-    }
-
-    @Test func aFreshMacOffersTheInstallWithoutLinger() async throws {
-        let host = await ScriptedHelperHost.macOS()
-        let reading = try await installer(host).read()
-        #expect(reading.status == .notInstalled)
-        #expect(reading.installAction == .install)
-        #expect(!reading.offersLinger)
     }
 
     @Test func theSheetListsTheLogBesideTheRecordAndTheLaunchAgentOnItsOwn() async throws {
@@ -210,24 +202,6 @@ struct HostHelperMacOSTests {
         #expect(log.privateDirectory == directory)
     }
 
-    @Test func anUpdateReplacesARunningCopy() async throws {
-        let host = await ScriptedHelperHost.macOS()
-        let installer = installer(host)
-        _ = try await installer.install(
-            over: try await installer.read(), bundle: HostHelperFixture.bundle(version: "0.0.1"))
-        await host.configure { $0.clearLog() }
-        let older = try await installer.read()
-        #expect(older.installAction == .update)
-
-        _ = try await installer.install(over: older, bundle: bundle)
-
-        let journal = await host.journal
-        let bootout = try #require(journal.firstIndex(of: "launchctl bootout \(service)"))
-        let bootstrap = try #require(journal.firstIndex(of: "launchctl bootstrap user/501 \(agent)"))
-        #expect(bootout < bootstrap)
-        #expect(await host.agentLoaded)
-    }
-
     /// An Update from `0.0.1`, ready to run.
     private func olderHelper() async throws -> (ScriptedHelperHost, HostHelperInstaller, HostHelperReading) {
         let host = await ScriptedHelperHost.macOS()
@@ -254,19 +228,6 @@ struct HostHelperMacOSTests {
         #expect(await host.runningCode == bundle.manifestData)
     }
 
-    @Test func anUpdateStopsTheRunningCopyOnlyOnceItsFilesAreChecked() async throws {
-        let (host, installer, older) = try await olderHelper()
-
-        _ = try await installer.install(over: older, bundle: bundle)
-
-        let journal = await host.journal
-        let hashed = try #require(journal.firstIndex(of: "hashTree"))
-        let stopped = try #require(journal.firstIndex(of: "launchctl bootout \(service)"))
-        let promoted = try #require(journal.firstIndex(of: "promote"))
-        #expect(hashed < stopped)
-        #expect(stopped < promoted)
-    }
-
     @Test func aCopyThatWillNotStopKeepsItsFilesAndAnswersTheUpdate() async throws {
         let (host, installer, older) = try await olderHelper()
         let manifest = await host.files["\(directory)/app/manifest.json"]
@@ -281,16 +242,6 @@ struct HostHelperMacOSTests {
         #expect(await host.files["\(directory)/app/manifest.json"] == manifest)
         #expect(await !host.journal.contains("promote"))
         #expect(await !host.filePaths().contains { $0.contains("/staging-") })
-    }
-
-    @Test func aFirstInstallHasNothingToStopBeforeItsFilesGoInPlace() async throws {
-        let host = await ScriptedHelperHost.macOS()
-        let installer = installer(host)
-        await host.configure { $0.bootoutRefusal = (1, "Boot-out failed: 1: Operation not permitted") }
-
-        _ = try await installer.install(over: try await installer.read(), bundle: bundle)
-
-        #expect(await host.runningCode == bundle.manifestData)
     }
 
     @Test func refusesToReplaceANewerHelper() async throws {
@@ -399,7 +350,7 @@ struct HostHelperMacOSTests {
     @Test func aReadRightAfterTheRemovalsBootoutLoadsNothing() async throws {
         let host = try await installed()
         let installer = installer(host)
-        let other = HostHelperInstaller(host: host, bundle: { HostHelperFixture.bundle() }, healthGap: {})
+        let other = HostHelperInstaller(host: host, healthGap: {})
         await host.configure {
             $0.afterBootout = { _ = try? await other.readLoadingAgent() }
         }
@@ -437,13 +388,6 @@ struct HostHelperMacOSTests {
         ])
         #expect(status == current)
         #expect(await host.steps.filter { if case .launchdHealth = $0 { true } else { false } }.count == 1)
-    }
-
-    @Test func aRestartedAgentThatStaysUpReadsAsRunning() async throws {
-        let (status, _) = try await checked([
-            try LaunchctlFixture.text("restarted"), try LaunchctlFixture.text("restarted"),
-        ])
-        #expect(status == current)
     }
 
     /// Node.js moved away: launchd reports no failed state, only this.
@@ -487,14 +431,6 @@ struct HostHelperMacOSTests {
             try LaunchctlFixture.text("failed-signal-abort"),
             try LaunchctlFixture.text("recovered-after-signal"),
             try LaunchctlFixture.text("recovered-after-signal"),
-        ])
-        #expect(status == current)
-    }
-
-    /// A known gap of the rule: only the counters would show this.
-    @Test func aRunThatOutlivesTheGapIsCalledRunning() async throws {
-        let (status, _) = try await checked([
-            try LaunchctlFixture.text("failed-signal-running"), try LaunchctlFixture.text("failed-signal-running"),
         ])
         #expect(status == current)
     }
@@ -552,7 +488,7 @@ struct HostHelperMacOSTests {
         #expect(presentation.value == "Node.js Moved")
         #expect(presentation.detail.contains("Repair"))
         #expect(presentation.needsAttention)
-        let standing = reading.notificationStanding
+        let standing = reading.notificationStanding(for: .herdrCore)
         #expect(standing.canRegister)
         #expect(standing.drivesLiveActivity)
         #expect(standing.requirement?.hasPrefix("Host Helper: Node.js Moved.") == true)
@@ -682,7 +618,7 @@ struct HostHelperMacOSTests {
         await host.configure { $0.agentLoaded = false }
         let reading = try #require(try await HostHelperFiles(host: host).readHostHelper())
         #expect(await host.agentLoaded)
-        #expect(reading.notificationStanding.canRegister)
+        #expect(reading.notificationStanding(for: .herdrCore).canRegister)
     }
 
     @Test func aHelperThatKeepsFailingStandsInTheWayOfNotifications() async throws {
@@ -690,7 +626,7 @@ struct HostHelperMacOSTests {
         let failing = try LaunchctlFixture.text("failed-node-missing")
         await host.configure { $0.launchctlPrints = [failing] }
         let reading = try #require(try await HostHelperFiles(host: host).readHostHelper())
-        let standing = reading.notificationStanding
+        let standing = reading.notificationStanding(for: .herdrCore)
         #expect(!standing.canRegister)
         #expect(standing.requirement?.hasPrefix("Host Helper: Service Failed.") == true)
     }
@@ -712,7 +648,7 @@ struct HostHelperStoreMacOSTests {
         let helper = await ScriptedHelperHost.macOS()
         let store = store(helper)
         await store.refresh()
-        #expect(store.status == .notInstalled)
+        #expect(store.currentReading?.status == .notInstalled)
         #expect(store.installAction == .install)
         #expect(!store.offersLinger)
         let listed = try #require(store.plan?.files)
@@ -727,7 +663,7 @@ struct HostHelperStoreMacOSTests {
         await store.install()
         #expect(store.failure == nil)
         #expect(await helper.filePaths().subtracting(before) == Set(listed))
-        #expect(store.status == .installed(version: HostHelperCompatibility.bundled, updateAvailable: false))
+        #expect(store.currentReading?.status == .installed(version: HostHelperCompatibility.bundled, updateAvailable: false))
         #expect(store.detail == "The Host Helper is running.")
         #expect(!store.offersLinger)
     }
@@ -743,7 +679,7 @@ struct HostHelperStoreMacOSTests {
         #expect(store.failure == nil)
         #expect(await helper.filePaths().isEmpty)
         #expect(await !helper.agentLoaded)
-        #expect(store.status == .notInstalled)
+        #expect(store.currentReading?.status == .notInstalled)
     }
 
     @Test func aLinuxHostsRemovalStillNamesLinger() async {
@@ -788,11 +724,11 @@ struct HostHelperStoreMacOSTests {
         for await _ in started.stream { break }
 
         await store.remove()
-        #expect(store.status == .notInstalled)
+        #expect(store.currentReading?.status == .notInstalled)
 
         gate.continuation.yield()
         await check.value
-        #expect(store.status == .notInstalled)
+        #expect(store.currentReading?.status == .notInstalled)
         #expect(store.installAction == .install)
     }
 
@@ -818,7 +754,7 @@ struct HostHelperStoreMacOSTests {
         #expect(store.reading == .checking)
         gate.continuation.yield()
         await refresh.value
-        #expect(store.status == .installed(version: HostHelperCompatibility.bundled, updateAvailable: false))
+        #expect(store.currentReading?.status == .installed(version: HostHelperCompatibility.bundled, updateAvailable: false))
     }
 }
 

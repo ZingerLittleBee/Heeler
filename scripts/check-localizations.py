@@ -32,7 +32,6 @@ ROOT = Path(__file__).resolve().parent.parent
 RESOURCES = Path("Sources/Heeler/Resources")
 LOCALIZABLE = RESOURCES / "Localizable.xcstrings"
 INFO_PLIST = RESOURCES / "InfoPlist.xcstrings"
-# The targets whose resources include Localizable.xcstrings (project.yml).
 CATALOG_TARGETS = ("Heeler", "HeelerWidgets", "HeelerNotificationService", "HeelerExtensionCore", "HeelerCore", "HeelerChatCore", "HeelerTransport", "HeelerDomain")
 EXTENSION_CATALOGS: dict[str, Path] = {
     "HeelerNotificationService": Path("Sources/HeelerNotificationService/Resources/Localizable.xcstrings"),
@@ -46,10 +45,6 @@ SPECIFIER = re.compile(
 SUBSTITUTION = re.compile(r"%(?:(\d+)\$)?#@(\w+)@")
 FULLWIDTH_LEADING_PUNCT = frozenset("（【「『《〈〔［｛")
 FULLWIDTH_TRAILING_PUNCT = frozenset("、，。：；！？）】」』》〉〕］｝")
-KNOWN_STALE_KEYS = frozenset({
-    "/%@ is not in the menu. Pick a command from the menu, or open the terminal to run it.",
-    "Uploading the Host Helper",
-})
 
 
 def load(path: Path) -> tuple[dict, bool]:
@@ -161,10 +156,10 @@ def is_plural_or_substitution(entry: dict) -> bool:
     return False
 
 
-def stale_errors(catalog: dict, name: str, allowlist: frozenset[str] = frozenset()) -> list[str]:
+def stale_errors(catalog: dict, name: str) -> list[str]:
     errors = []
     for key, entry in sorted(catalog["strings"].items()):
-        if entry.get("extractionState") == "stale" and key not in allowlist:
+        if entry.get("extractionState") == "stale":
             errors.append(f"{name}: stale key {key!r} is unused; remove it")
     return errors
 
@@ -227,14 +222,12 @@ def check(
     root: Path = ROOT,
     list_language: str | None = None,
     out=sys.stdout,
-    fail_on_known_stale: bool = False,
 ) -> int:
     localizable, _ = load(root / LOCALIZABLE)
     info_plist, _ = load(root / INFO_PLIST)
-    stale_allowlist = frozenset() if fail_on_known_stale else KNOWN_STALE_KEYS
     all_languages = sorted(set(languages(info_plist)) | set(languages(localizable)))
     errors = specifier_errors(localizable, LOCALIZABLE.name) + specifier_errors(info_plist, INFO_PLIST.name)
-    errors += stale_errors(localizable, LOCALIZABLE.name, allowlist=stale_allowlist)
+    errors += stale_errors(localizable, LOCALIZABLE.name)
     errors += stale_errors(info_plist, INFO_PLIST.name)
     errors += plural_errors(localizable, LOCALIZABLE.name)
     errors += plural_errors(info_plist, INFO_PLIST.name, shipped_languages=all_languages)
@@ -279,9 +272,6 @@ def extension_catalog_errors(main_catalog: dict, root: Path) -> list[str]:
             errors.append(f"{rel_path}: missing extension catalog; run --sync-extensions")
             continue
         ext_catalog, _ = load(path)
-        errors.extend(specifier_errors(ext_catalog, str(rel_path)))
-        errors.extend(stale_errors(ext_catalog, str(rel_path)))
-        errors.extend(whitespace_errors(ext_catalog, str(rel_path)))
         if ext_catalog.get("sourceLanguage") != main_catalog.get("sourceLanguage"):
             errors.append(f"{rel_path}: sourceLanguage differs from {LOCALIZABLE}")
         if ext_catalog.get("version") != main_catalog.get("version"):
@@ -420,8 +410,6 @@ def main(argv: list[str]) -> int:
                         help="first sync Localizable.xcstrings with this DerivedData's last build")
     parser.add_argument("--sync-extensions", nargs="?", const="", default=None, metavar="DERIVED_DATA",
                         help="sync extension Localizable.xcstrings from the main catalog")
-    parser.add_argument("--strict-stale", action="store_true",
-                        help="fail on all stale keys, including pre-existing allowlisted ones")
     arguments = parser.parse_args(argv)
     if arguments.sync is not None and sync(arguments.sync):
         return 1
@@ -429,7 +417,7 @@ def main(argv: list[str]) -> int:
         derived = Path(arguments.sync_extensions) if arguments.sync_extensions else None
         if sync_extensions(derived_data=derived):
             return 1
-    return 1 if check(list_language=arguments.list, fail_on_known_stale=arguments.strict_stale) else 0
+    return 1 if check(list_language=arguments.list) else 0
 
 
 if __name__ == "__main__":

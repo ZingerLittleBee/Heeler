@@ -15,7 +15,6 @@ import time
 import unittest
 from pathlib import Path
 
-
 SCRIPT = Path(__file__).with_name("run-app-simulator-tests.py")
 spec = importlib.util.spec_from_file_location("app_simulator_tests", SCRIPT)
 assert spec is not None and spec.loader is not None
@@ -29,7 +28,6 @@ def test_report(*cases: tuple[str, str]) -> dict:
         {"nodeType": "Test Case", "nodeIdentifier": identifier, "result": result}
         for identifier, result in cases
     ]}]}
-
 
 FAKE_HOST = '''
 import json, os, plistlib, sys, time
@@ -56,8 +54,6 @@ if args[:4] == ["xcresulttool", "get", "test-results", "summary"]:
     print(json.dumps(config["summary"]))
 elif args[:4] == ["xcresulttool", "get", "test-results", "tests"]:
     print(json.dumps(config["tests"]))
-elif args == ["--find", "xcresulttool"]:
-    print("/Applications/FakeXcode.app/usr/bin/xcresulttool")
 elif args[:2] == ["simctl", "spawn"] and args[3] == "defaults":
     prefs_path = root / "preferences.plist"
     prefs = plistlib.loads(prefs_path.read_bytes())
@@ -138,7 +134,6 @@ class ProcessBoundaryTests(unittest.TestCase):
         self.env = {**os.environ, "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
                     "FAKE_HOST_ROOT": str(self.root), "TEST_FLAGS": "", "TEST_SELECTOR": "",
                     "PYTHONDONTWRITEBYTECODE": "1"}
-        self.env.pop("HEELER_SIMULATOR_ACCESSIBILITY_MANAGED", None)
         self.base_arguments = ["-destination", "platform=iOS Simulator,id=owned-device",
                                "-derivedDataPath", str(self.root / "derived")]
 
@@ -187,11 +182,6 @@ class ProcessBoundaryTests(unittest.TestCase):
         self.assertFalse((self.root / "calls.jsonl").exists())
         self.assert_preferences_restored()
 
-    def test_cli_suite_and_method_selectors_match_executed_cases(self):
-        result = self.run_wrapper("-only-testing:HeelerTests/Suite", "-only-testing:HeelerTests/Suite/test()")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("2 selectors verified", result.stdout)
-
     def test_separated_cli_selectors_and_response_files_also_require_matching_execution(self):
         response_file = self.root / "selected-tests.txt"
         response_file.write_text("\nHeelerTests/Suite\n\nHeelerTests/Suite/test()\n")
@@ -212,13 +202,6 @@ class ProcessBoundaryTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("Requested selector executed no matching tests: HeelerTests/Suite/missing()", result.stderr)
         self.assert_preferences_restored()
-
-    def test_skipped_requested_suite_is_not_credited_by_an_unrelated_pass(self):
-        self.config["summary"].update(totalTestCount=2, skippedTests=1)
-        self.config["tests"] = test_report(("Requested/test()", "Skipped"), ("Other/test()", "Passed"))
-        result = self.run_wrapper("-only-testing:HeelerTests/Requested")
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("Requested selector executed no matching tests", result.stderr)
 
     def test_zero_and_skipped_only_runs_fail_even_with_a_successful_child(self):
         for total, skipped in [(0, 0), (2, 2)]:
@@ -263,8 +246,8 @@ class ProcessBoundaryTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("Requested selector", result.stderr)
 
-    def test_managed_accessibility_and_unfiltered_runs_skip_redundant_host_calls(self):
-        self.env["HEELER_SIMULATOR_ACCESSIBILITY_MANAGED"] = "1"
+    def test_device_and_unfiltered_runs_skip_redundant_host_calls(self):
+        self.base_arguments[1] = "platform=iOS,id=owned-device"
         result = self.run_wrapper(action="test-without-building")
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = self.calls()

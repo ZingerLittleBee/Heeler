@@ -148,14 +148,10 @@ package enum ANSIScreenDecoder {
 
         mutating func appendTab() {
             flush()
-            let stop = (columnAfterPending / 8 + 1) * 8
-            for _ in columnAfterPending..<stop {
+            let stop = (column / 8 + 1) * 8
+            for _ in column..<stop {
                 append(" ")
             }
-        }
-
-        private var columnAfterPending: Int {
-            column + TerminalCellWidth.width(of: String(pending))
         }
 
         mutating func flush() {

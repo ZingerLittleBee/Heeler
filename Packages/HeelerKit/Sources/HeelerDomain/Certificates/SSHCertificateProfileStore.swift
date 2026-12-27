@@ -16,8 +16,6 @@ package struct SSHCertificateProfile: Codable, Equatable, Identifiable, Sendable
         /// Forward-compatibility fallback for profile kinds created by newer builds.
         case unknown(String)
 
-        package static var allCases: [Kind] { [.stepCA, .manual] }
-
         package var rawValue: String {
             switch self {
             case .stepCA: "stepCA"
@@ -318,20 +316,12 @@ package final class SSHCertificateProfileStore {
     /// Re-reads stored certificates for all profiles from Keychain into `certificateCache`.
     package func refreshCertificates(profileID: String? = nil) {
         if let profileID {
-            if let result = try? credentials.deviceCertificateStatus(for: profileID) {
-                certificateCache[profileID] = result
-            } else {
-                certificateCache[profileID] = .missing
-            }
+            certificateCache[profileID] = (try? credentials.deviceCertificateStatus(for: profileID)) ?? .missing
             return
         }
         var next: [String: DeviceKeyCertificateStore.LoadResult] = [:]
         for profile in profiles {
-            if let result = try? credentials.deviceCertificateStatus(for: profile.id) {
-                next[profile.id] = result
-            } else {
-                next[profile.id] = .missing
-            }
+            next[profile.id] = (try? credentials.deviceCertificateStatus(for: profile.id)) ?? .missing
         }
         certificateCache = next
     }
@@ -425,7 +415,6 @@ package final class SSHCertificateProfileStore {
             profiles.append(profile)
         }
         persistProfiles()
-        refreshCertificates(profileID: profile.id)
         notifyCertificateChanged(profileID: profile.id)
     }
 
@@ -435,7 +424,6 @@ package final class SSHCertificateProfileStore {
         certificateStore: DeviceKeyCertificateStore = DeviceKeyCertificateStore()
     ) {
         profiles.removeAll { $0.id == id }
-        certificateCache.removeValue(forKey: id)
         persistProfiles()
         try? certificateStore.clear(for: id)
         try? hostStore?.clearCertificateProfile(id: id)

@@ -50,8 +50,7 @@ package struct LiveActivitySnapshot: Sendable, Equatable {
 
 package enum LiveActivityRequestError: Error, Sendable, Equatable {
     /// ActivityKit refused the request, or Live Activities are unavailable.
-    /// Carries ActivityKit's own reason for the Settings diagnostic row.
-    case requestFailed(String = "")
+    case requestFailed
     /// `AgentActivityAttributes.hostID` was not a UUID string.
     case invalidHostID
 }
@@ -184,7 +183,7 @@ package final class ActivityKitLiveActivityController: LiveActivityControlling {
                 pushType: .token)
             return LiveActivityHandle(id: activity.id, hostID: hostID)
         } catch {
-            throw LiveActivityRequestError.requestFailed(String(describing: error))
+            throw LiveActivityRequestError.requestFailed
         }
     }
 
@@ -307,7 +306,7 @@ package final class ActivityKitLiveActivityController: LiveActivityControlling {
         attributes: AgentActivityAttributes,
         content: AgentActivityAttributes.ContentState
     ) throws -> LiveActivityHandle {
-        throw LiveActivityRequestError.requestFailed("ActivityKit unavailable")
+        throw LiveActivityRequestError.requestFailed
     }
 
     package func update(id: String, content: AgentActivityAttributes.ContentState, refreshesRelevance: Bool) {}

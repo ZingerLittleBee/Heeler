@@ -2,6 +2,7 @@ import Foundation
 import Testing
 
 import HeelerCore
+import HeelerCoreTestSupport
 import HeelerTransport
 import HeelerDomain
 
@@ -79,7 +80,10 @@ struct ComposerStagingClipboardTests {
         await attach(staging)
         #expect(staging.presentation != nil)
 
-        try await Task.sleep(for: ComposerStagingStore.completedLinger + .milliseconds(500))
+        var budget = PollBudget(.seconds(10))
+        while staging.state != .idle, budget.hasTimeLeft {
+            try await budget.nextPoll()
+        }
         #expect(staging.state == .idle)
     }
 }

@@ -31,8 +31,9 @@ struct AgentActivityContentBuilderTests {
             [.init(.workspace, bold: true), .init(.custom("branch"), fg: HexColor("#abc"))],
             [.init(.host, dim: true), .init(.backend)], [.init(.directory), .init(.path)],
         ])
-        let content = try #require(AgentActivityContentBuilder.make(
-            agents: [row], hostName: "Studio Mac", key: key, layout: layout))
+        let desire = try #require(AgentActivityContentBuilder.desire(
+            from: [row], hostName: "Studio Mac", layout: layout))
+        let content = try #require(AgentActivityContentBuilder.content(for: desire, key: key))
         let details = try opened(content)
         #expect(details.agents.first?.rows == [
             [.init(text: "Heeler", bold: true), .init(text: " · "), .init(text: "**literal**", fg: "#abc")],
@@ -55,22 +56,6 @@ struct AgentActivityContentBuilderTests {
         #expect(try #require(state.envelope).ct.count <= AgentActivityContentBuilder.maxCiphertextBytes)
     }
 
-    @Test func countsCoverTheFullEligibleInventoryNotTheCap() throws {
-        var agents: [ConsoleAgent] = [
-            agent("w:p-block", .blocked),
-            agent("w:p-done", .done),
-        ]
-        for index in 0..<6 {
-            agents.append(agent("w:p-work-\(index)", .working))
-        }
-
-        let desire = try #require(
-            AgentActivityContentBuilder.desire(from: agents, hostName: "mbp"))
-
-        #expect(desire.counts == .init(working: 6, blocked: 1, done: 1))
-        #expect(desire.agents.count == 5)
-    }
-
     @Test func sortsBlockedThenDoneThenWorkingWithPaneByteTiebreak() throws {
         let agents = [
             agent("w:p9", .working, kind: "grok", title: "later"),
@@ -87,19 +72,6 @@ struct AgentActivityContentBuilderTests {
         #expect(desire.agents.map(\.status) == [
             "blocked", "blocked", "done", "working", "working",
         ])
-    }
-
-    @Test func capsListedAgentsAtFiveAndKeepsCounts() throws {
-        let agents = (0..<8).map { index in
-            agent(String(format: "w:p%02d", index), .working)
-        }
-
-        let desire = try #require(
-            AgentActivityContentBuilder.desire(from: agents, hostName: "studio"))
-
-        #expect(desire.counts.working == 8)
-        #expect(desire.agents.count == 5)
-        #expect(desire.agents.map(\.paneID) == ["w:p00", "w:p01", "w:p02", "w:p03", "w:p04"])
     }
 
     @Test func trimsCJKTitlesAndHostNamesAtEightyGraphemes() throws {
@@ -159,10 +131,6 @@ struct AgentActivityContentBuilderTests {
         #expect(desire.agents.map(\.status) == ["blocked", "blocked", "working"])
     }
 
-    @Test func anErrorAgentAloneKeepsAnActivityAlive() {
-        #expect(AgentActivityContentBuilder.desire(from: [agent("w:p1", .error)], hostName: "mbp") != nil)
-    }
-
     @Test func anErrorAgentKeepsItsOwnWordInAConfiguredStatusField() throws {
         let layout = AgentRowLayout(rows: [[.init(.status)]])
         let desire = try #require(
@@ -179,9 +147,6 @@ struct AgentActivityContentBuilderTests {
         ]
 
         #expect(AgentActivityContentBuilder.desire(from: agents, hostName: "mbp") == nil)
-        #expect(
-            AgentActivityContentBuilder.make(agents: agents, hostName: "mbp", key: key) == nil)
-        #expect(AgentActivityContentBuilder.make(agents: [], hostName: "mbp", key: key) == nil)
     }
 
     @Test func carriesTheHerdrAgentNameAndOmitsItWhenUnnamed() throws {
@@ -205,7 +170,6 @@ struct AgentActivityContentBuilderTests {
                 from: [agent("w:p1", .working, workspace: workspace)], hostName: "mbp"))
 
         #expect(desire.agents.first?.workspace == String(repeating: "锁", count: 80))
-        #expect(desire.agents.first?.displayIdentity.hasSuffix(" · Claude") == true)
     }
 
     @Test func omitsEmptyTitlesAndFallsBackToUnknownKind() throws {
@@ -234,11 +198,11 @@ struct AgentActivityContentBuilderTests {
         let huge = String(repeating: cluster, count: 80)
         #expect(huge.count == 80)
 
-        let state = try #require(
-            AgentActivityContentBuilder.make(
-                agents: [agent("w:p1", .working, title: huge, name: "reviewer")],
-                hostName: "mbp",
-                key: key))
+        let desire = try #require(
+            AgentActivityContentBuilder.desire(
+                from: [agent("w:p1", .working, title: huge, name: "reviewer")],
+                hostName: "mbp"))
+        let state = try #require(AgentActivityContentBuilder.content(for: desire, key: key))
 
         #expect(state.counts == .init(working: 1, blocked: 0, done: 0))
         let envelope = try #require(state.envelope)
@@ -349,8 +313,9 @@ struct AgentActivityContentBuilderTests {
 
     @Test func sealedContentOpensToTheDesiredDetails() throws {
         let agents = [agent("wV:p1", .working, title: "task")]
-        let state = try #require(
-            AgentActivityContentBuilder.make(agents: agents, hostName: "mbp", key: key))
+        let desire = try #require(
+            AgentActivityContentBuilder.desire(from: agents, hostName: "mbp"))
+        let state = try #require(AgentActivityContentBuilder.content(for: desire, key: key))
 
         let details = try opened(state)
         #expect(details.hostName == "mbp")

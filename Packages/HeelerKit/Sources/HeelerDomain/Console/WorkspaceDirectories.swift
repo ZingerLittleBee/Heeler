@@ -15,10 +15,8 @@ package final class WorkspaceDirectories {
 
     @ObservationIgnored private let recents: RecentLaunchStore
 
-    package init(recents: RecentLaunchStore, connection: HostMachine.Connection? = nil) {
+    package init(recents: RecentLaunchStore) {
         self.recents = recents
-        self.connection = connection
-        reload()
     }
 
     package var isEmpty: Bool { saved.isEmpty && recent.isEmpty }

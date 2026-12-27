@@ -108,16 +108,4 @@ package struct HerdrCoreComposerStop {
     private static func refused(_ refusal: HerdrAPIError) -> String {
         String(localized: "The Host refused Stop: \(refusal.message)")
     }
-
-    package init(
-        address: String,
-        projection: @escaping @MainActor () -> HerdrCoreConsoleProjection?,
-        corePin: TerminalCorePin,
-        clock: BlockedCardClock
-    ) {
-        self.address = address
-        self.projection = projection
-        self.corePin = corePin
-        self.clock = clock
-    }
 }

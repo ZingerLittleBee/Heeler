@@ -4,20 +4,9 @@ import Observation
 /// How Agent detail accepts authored input. Composer is the ADR 0013 default;
 /// Direct Input is the opt-in exception that routes the system keyboard into
 /// the live Attach PTY (ADR 0016).
-package enum AgentInputMode: String, CaseIterable, Identifiable, Sendable {
+package enum AgentInputMode: String, Sendable {
     case composer
     case direct
-
-    package var id: Self { self }
-
-    /// Short segment title for the iPad mode control. VoiceOver speaks this
-    /// value under the "Input mode" label.
-    package var segmentTitle: String {
-        switch self {
-        case .composer: String(localized: "Composer")
-        case .direct: String(localized: "Keyboard")
-        }
-    }
 }
 
 /// App-wide Agent detail input mode. Persists across navigation, reconnect,

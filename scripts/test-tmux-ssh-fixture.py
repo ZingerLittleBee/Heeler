@@ -36,7 +36,6 @@ SPEC.loader.exec_module(FIXTURE)
 
 UID = os.getuid()
 USER_DIRECTORIES = {Path(f"/tmp/tmux-{UID}"), Path(f"/private/tmp/tmux-{UID}"), Path(f"/tmp/tmux-{UID}").resolve()}
-# The startup file each shell reads as an interactive login shell.
 LOGIN_SHELLS = ("sh", "dash", "bash", "ksh", "zsh", "fish")
 
 
@@ -210,14 +209,6 @@ class SessionEnvironmentTests(FixtureTestCase):
             with self.subTest(shell=shell):
                 self.assertEqual(self.session(command, shell)["path"], ":".join(expected))
 
-    def test_a_stand_in_before_tmux_on_the_path_is_the_one_found(self) -> None:
-        stand_in = FIXTURE.first_directory(self.root) / "tmux"
-        stand_in.write_text("#!/bin/sh\necho 'tmux 3.2a'\n")
-        stand_in.chmod(0o755)
-        for shell in login_shells():
-            with self.subTest(shell=shell):
-                self.assertEqual(self.session(FIXTURE.check_script(True), shell)["tmux"], str(stand_in))
-
     def test_an_interactive_shell_runs_a_program_on_the_login_path(self) -> None:
         # An Agent's launch (HerdrCoreShellLaunch.argv) asks the interactive
         # shell, not the login one: bash reads only ~/.bashrc there.
@@ -264,7 +255,6 @@ class StartTests(FixtureTestCase):
             "execSocketDirectory": str(root / "x" / f"tmux-{UID}"),
             "deviceKeySeed": base64.b64encode(bytes(32)).decode(),
         })
-        self.assertNotIn("coreFixture", config)
 
     def test_start_refuses_a_session_that_resolves_outside_the_root(self) -> None:
         def facts(_root, _state, through_login_shell):

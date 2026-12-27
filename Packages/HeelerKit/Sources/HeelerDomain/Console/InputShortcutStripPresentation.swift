@@ -15,11 +15,6 @@ package enum InputShortcutStripItem: Hashable, Sendable {
 /// where the surface has it) pinned at the trailing edge. The view must not
 /// recompute this inline.
 package struct InputShortcutStripPresentation: Equatable, Sendable {
-    package enum SizeClass: Equatable, Sendable, CaseIterable {
-        case compact
-        case regular
-    }
-
     /// Which input chrome hosts the strip.
     package enum Surface: Equatable, Sendable, CaseIterable {
         /// Agent detail's Direct Input: the strip carries Paste and More.
@@ -33,8 +28,6 @@ package struct InputShortcutStripPresentation: Equatable, Sendable {
     package let leadingItems: [InputShortcutStripItem]
     /// Pinned trailing keys (Enter + More).
     package let trailingItems: [InputShortcutStripItem]
-
-    package var items: [InputShortcutStripItem] { leadingItems + trailingItems }
 
     /// The Direct Input strip: navigation keys plus paste, Enter, More.
     package static let allItems: [InputShortcutStripItem] = [
@@ -127,15 +120,6 @@ package enum InputChromeLayout {
             pasteVisualWidth
         case .more:
             compactMoreWidth
-        }
-    }
-
-    package static func modePickerMaxWidth(
-        for sizeClass: InputShortcutStripPresentation.SizeClass
-    ) -> CGFloat {
-        switch sizeClass {
-        case .compact: compactModePickerMaxWidth
-        case .regular: regularModePickerMaxWidth
         }
     }
 }

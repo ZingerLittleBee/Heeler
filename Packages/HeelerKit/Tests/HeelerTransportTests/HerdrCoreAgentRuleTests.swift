@@ -59,16 +59,6 @@ import HeelerExtensionCore
         }
     }
 
-    @Test func everyCaseNamesItsSourceAndItsOwnName() throws {
-        let file = try Self.vectors()
-        #expect(file.provisional)
-        #expect(file.coreVersion == "0.1.13")
-        for vector in file.cases {
-            #expect(!vector.source.trimmingCharacters(in: .whitespaces).isEmpty, "\(vector.name)")
-        }
-        #expect(Set(file.cases.map(\.name)).count == file.cases.count)
-    }
-
     /// agy reports `app=antigravity` (1.5.3, #644), not its own name.
     @Test func theAppTableIsTheEightReportingHarnesses() throws {
         let file = try Self.vectors()

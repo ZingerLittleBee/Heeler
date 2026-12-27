@@ -33,28 +33,6 @@ package final class ProcessIdentityCache: AmpLocationCache, Sendable {
         package let foregroundArgv: [String]
         package let hostSystem: HerdrCoreHostSystem
         package let serverInstance: String?
-
-        package init(
-            scope: HerdrCoreSessionBinder.ProcessScope,
-            program: ChatProgram,
-            address: String,
-            terminalIdentity: String?,
-            foregroundPID: Int,
-            foregroundName: String,
-            foregroundArgv: [String],
-            hostSystem: HerdrCoreHostSystem,
-            serverInstance: String?
-        ) {
-            self.scope = scope
-            self.program = program
-            self.address = address
-            self.terminalIdentity = terminalIdentity
-            self.foregroundPID = foregroundPID
-            self.foregroundName = foregroundName
-            self.foregroundArgv = foregroundArgv
-            self.hostSystem = hostSystem
-            self.serverInstance = serverInstance
-        }
     }
 
     package struct ProcessEntry: Sendable {
@@ -64,38 +42,12 @@ package final class ProcessIdentityCache: AmpLocationCache, Sendable {
         package let scope: HerdrCoreTerminalProcesses.Scope
         package let scriptInterpreter: String?
         package let storedAt: ContinuousClock.Instant
-
-        package init(
-            agentPID: String,
-            start: String,
-            facts: HostProcessReader.Facts,
-            scope: HerdrCoreTerminalProcesses.Scope,
-            scriptInterpreter: String?,
-            storedAt: ContinuousClock.Instant
-        ) {
-            self.agentPID = agentPID
-            self.start = start
-            self.facts = facts
-            self.scope = scope
-            self.scriptInterpreter = scriptInterpreter
-            self.storedAt = storedAt
-        }
     }
 
     package struct AmpKey: Hashable, Sendable {
         package let pane: String
         package let foregroundPID: Int
         package let serverInstance: String?
-
-        package init(
-            pane: String,
-            foregroundPID: Int,
-            serverInstance: String?
-        ) {
-            self.pane = pane
-            self.foregroundPID = foregroundPID
-            self.serverInstance = serverInstance
-        }
     }
 
     private struct AmpEntry: Sendable {
@@ -122,10 +74,10 @@ package final class ProcessIdentityCache: AmpLocationCache, Sendable {
         self.serverInstance = serverInstance
     }
 
-    package func lookupProcess(_ key: ProcessKey, now: ContinuousClock.Instant = .now) -> ProcessEntry? {
+    package func lookupProcess(_ key: ProcessKey) -> ProcessEntry? {
         state.withLock { state in
             if let entry = state.processes[key] {
-                if entry.storedAt.duration(to: now) <= Self.processTTL {
+                if entry.storedAt.duration(to: .now) <= Self.processTTL {
                     return entry
                 }
                 state.processes.removeValue(forKey: key)
@@ -156,13 +108,12 @@ package final class ProcessIdentityCache: AmpLocationCache, Sendable {
     package func lookupAmpLocation(
         pane: String,
         foregroundPID: Int,
-        serverInstance: String?,
-        now: ContinuousClock.Instant = .now
+        serverInstance: String?
     ) -> AmpPluginLocation? {
         let key = AmpKey(pane: pane, foregroundPID: foregroundPID, serverInstance: serverInstance)
         return state.withLock { state in
             if let entry = state.ampLocations[key] {
-                if entry.storedAt.duration(to: now) <= Self.processTTL {
+                if entry.storedAt.duration(to: .now) <= Self.processTTL {
                     return entry.location
                 }
                 state.ampLocations.removeValue(forKey: key)
@@ -177,15 +128,14 @@ package final class ProcessIdentityCache: AmpLocationCache, Sendable {
 
     package func storeAmpLocation(
         _ location: AmpPluginLocation,
-        pane: String,
-        now: ContinuousClock.Instant = .now
+        pane: String
     ) {
         let key = AmpKey(pane: pane, foregroundPID: location.pid, serverInstance: location.serverInstance)
         state.withLock { state in
             state.ampLocations = state.ampLocations.filter { existingKey, _ in
                 existingKey.pane != pane
             }
-            state.ampLocations[key] = AmpEntry(location: location, storedAt: now)
+            state.ampLocations[key] = AmpEntry(location: location, storedAt: .now)
         }
     }
 

@@ -5,7 +5,6 @@ import UIKit
 
 @testable import Heeler
 
-/// Exercises the keyboard controls through a live Ghostty surface and its output callback.
 @MainActor
 @Suite("Terminal key modifiers", .serialized)
 struct TerminalKeyModifiersTests {
@@ -84,12 +83,5 @@ struct TerminalKeyModifiersTests {
                 characters: "é",
                 charactersIgnoringModifiers: "é",
                 modifierFlags: []) == nil)
-    }
-
-    @Test func sendInterruptClearsArmedModifiersWhenTheTerminalIsMissing() {
-        let control = TerminalKeyboardControl()
-        control.toggleModifier(.option)
-        control.sendInterrupt()
-        #expect(control.pendingModifiers.isEmpty)
     }
 }

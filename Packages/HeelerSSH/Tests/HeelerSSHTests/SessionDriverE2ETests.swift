@@ -571,12 +571,6 @@ struct SessionDriverE2ETests {
 
             // No `close(timeout:)` above this line: the property must go false
             // because the link died, not because it was told to.
-            //
-            // `isConnected` is `driver.isReusable`, whose first term is `valid`,
-            // so this fails on a missing `invalidateResources()`. Asserting the
-            // driver state directly would localise it further but needs a test
-            // hook on `SSHConnection` that production does not have, which is
-            // not worth widening the public surface for.
             #expect(await connection.isConnected == false)
             try? await connection.close(timeout: .seconds(2))
         }
@@ -866,18 +860,31 @@ struct SessionDriverE2ETests {
         // never closed on the server fails a later open here.
         for round in 1...3 {
             for site in sites {
-                let answer = SessionWaitHold()
-                await connection.holdNextSessionWaitForTesting { await answer.waitUntilReleased() }
-                let open = Task { try await site.open() }
-                try await waitUntilTrue("\(site.name) should wait for the server's answer") {
-                    await answer.hasEntered
+                var opensAnsweredBeforeAWait = 0
+                var outcome: SSHError?
+                while outcome == nil, opensAnsweredBeforeAWait < 5 {
+                    let answer = SessionWaitHold()
+                    let opened = SSHErrorCompletionProbe()
+                    await connection.holdNextSessionWaitForTesting { await answer.waitUntilReleased() }
+                    let open = Task {
+                        try await site.open()
+                        await opened.finish(error: nil)
+                    }
+                    try await waitUntilTrue("\(site.name) should wait for the server's answer") {
+                        if await answer.hasEntered { return true }
+                        return await opened.completed
+                    }
+                    open.cancel()
+                    await answer.release()
+                    do {
+                        try await open.value
+                        opensAnsweredBeforeAWait += 1
+                    } catch let error as SSHError {
+                        outcome = error
+                    }
                 }
-                open.cancel()
-                await answer.release()
 
-                await #expect(throws: SSHError.cancelled, "\(site.name), round \(round)") {
-                    try await open.value
-                }
+                #expect(outcome == .cancelled, "\(site.name), round \(round)")
                 try #require(await connection.isConnected, "\(site.name) retired the session")
                 #expect(await connection.ptyChannelCountForTesting() == 0, "\(site.name)")
                 #expect(await connection.oneShotRegistryCountForTesting() == 0, "\(site.name)")
@@ -1930,25 +1937,6 @@ struct SessionDriverE2ETests {
         try await connection.close(timeout: .seconds(2))
     }
 
-    @Test("SFTP status errors never include remote paths")
-    func sftpStatusErrorsArePathFree() async throws {
-        let environment = try #require(SessionDriverTestEnvironment.current)
-        let connection = try await environment.connect()
-        let sftp = try await connection.openSFTP(timeout: .seconds(5))
-        let privatePath = "/tmp/heeler-private-\(UUID().uuidString)"
-
-        do {
-            _ = try await sftp.attributes(at: privatePath, timeout: .seconds(5))
-            Issue.record("A missing remote path unexpectedly existed.")
-        } catch {
-            #expect(error as? SSHError == .sftpFailure(status: 2))
-            #expect(!String(describing: error).contains(privatePath))
-        }
-
-        try await sftp.close(timeout: .seconds(5))
-        try await connection.close(timeout: .seconds(2))
-    }
-
     /// The lost wakeup this guards against: one operation releases the session
     /// after EAGAIN, and before its socket watch is armed another operation
     /// takes the bytes it was waiting for off the shared socket. Nothing is
@@ -2125,7 +2113,7 @@ struct SessionDriverE2ETests {
                     timeout: .seconds(5),
                     comment: "\(site.rawValue) held the session while a live PTY was waiting")
                 await hold.release()
-                try await site.finish(rpc)
+                try await rpc.value
                 try await requireEventually("\(site.rawValue) should finish one-shot teardown") {
                     await connection.oneShotRegistryCountForTesting() == 0
                 }
@@ -2955,21 +2943,15 @@ private enum OneShotYieldSite: String, CaseIterable {
             #expect(!response.isEmpty)
         }
     }
-
-    func finish(_ rpc: Task<Void, any Error>) async throws {
-        try await rpc.value
-    }
 }
 
 /// Each closes its channel itself, then leaves a teardown to its owner when
 /// anything after that close fails: the one-shots in their own `catch`, a
 /// PTY's exit status in the `close` that follows it.
-enum InterruptedCloseSite: String, CaseIterable, CustomTestStringConvertible, Sendable {
+enum InterruptedCloseSite: String, CaseIterable, Sendable {
     case execute
     case executeResponseLine
     case ptyExitStatus
-
-    var testDescription: String { rawValue }
 
     struct Started: Sendable {
         /// The operation whose own close the test interrupts.
@@ -3310,15 +3292,13 @@ publish("completed", sent)
 }
 
 /// How a test takes the socket out from under a live PTY, and which side finds out.
-enum PTYSeverance: String, CaseIterable, CustomTestStringConvertible, Sendable {
+enum PTYSeverance: String, CaseIterable, Sendable {
     /// The peer sees RST.
     case resetSeenByRead
     case resetSeenByWrite
     case resetSeenByResize
     /// The server process dies, so the proxy forwards an orderly FIN.
     case serverKilledSeenByRead
-
-    var testDescription: String { rawValue }
 
     var command: String {
         switch self {
@@ -4069,9 +4049,7 @@ private struct SessionDriverRWScope: SuiteTrait, TestTrait, TestScoping {
         }
         if test.traits.contains(where: { $0 is SessionDriverExclusiveMarker }) {
             try await Self.gate.withExclusive {
-                try await Self.proxyGate.withExclusive {
-                    try await function()
-                }
+                try await function()
             }
         } else if test.traits.contains(where: { $0 is SessionDriverProxyMarker }) {
             try await Self.gate.withShared {

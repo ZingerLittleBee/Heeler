@@ -250,9 +250,8 @@ package struct GrokTranscriptLocator: Sendable {
         }
     }
 
-    package init(files: ChatHostFiles, groupBudget: Int = 200) {
+    package init(files: ChatHostFiles) {
         self.files = files
-        self.groupBudget = groupBudget
     }
 }
 
