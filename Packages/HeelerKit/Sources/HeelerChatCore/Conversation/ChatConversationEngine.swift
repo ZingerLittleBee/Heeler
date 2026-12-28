@@ -252,6 +252,7 @@ package struct ChatConversationSnapshot: Equatable, Sendable {
     /// before what was read.
     package var readsFromStart = false
     package var windowStart: UInt64?
+    package var continuation: String?
     /// Bumped when offsets read before may now locate other records: the
     /// file was rewritten, replaced or moved, or is shorter than the saved
     /// document read it to.
@@ -542,6 +543,7 @@ package actor ChatConversationEngine {
     /// comes with a prompt, under a directory the Agent reports, so until
     /// the Agent does something else, looking there is enough.
     private var newConversationActivity: ChatAgentActivity?
+    private var continuationSearchActivity: ChatAgentActivity?
     /// The last open's word that a delivered message went unrecorded.
     /// Claude Code writes a message as it takes it, so a session that lost
     /// one saves nothing, and is not a new conversation still to start.
@@ -769,6 +771,7 @@ package actor ChatConversationEngine {
         }
         noteReadProgress()
         projectIfNeeded()
+        await locateContinuation(searchesEveryProject: false)
         return snapshot
     }
 
@@ -821,7 +824,30 @@ package actor ChatConversationEngine {
         }
         noteReadProgress()
         projectIfNeeded()
+        await locateContinuation(searchesEveryProject: continuationSearchActivity != context.activity)
         return snapshot
+    }
+
+    private func locateContinuation(searchesEveryProject: Bool) async {
+        guard reference.program == .claude, case .following = snapshot.phase,
+            let linked = snapshot.transcript.links.continuedInSessionID
+                .flatMap(reference.program.sessionNaming.sessionID),
+            linked != reference.sessionID
+        else {
+            update { $0.continuation = nil }
+            return
+        }
+        guard snapshot.continuation != linked,
+            let found = try? await ClaudeTranscriptLocator(files: files).locate(
+                sessionID: linked, directories: claudeDirectories, searchesEveryProject: searchesEveryProject,
+                configRoot: transcriptRoot)
+        else { return }
+        if searchesEveryProject { continuationSearchActivity = context.activity }
+        guard case .success = found else {
+            update { $0.continuation = nil }
+            return
+        }
+        update { $0.continuation = linked }
     }
 
     private func noteReadProgress() {
