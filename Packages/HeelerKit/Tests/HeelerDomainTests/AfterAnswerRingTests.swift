@@ -131,7 +131,8 @@ struct AfterAnswerRingTests {
         #expect(next(after: "p4", in: agents, includingDone: true)?.agent.agent.paneID == "p1")
         #expect(next(after: "p4", in: agents)?.agent.agent.paneID == "p2")
         let pins = ["p3": 0]
-        #expect(next(after: "p2", in: agents, pins: pins, includingDone: true)?.agent.agent.paneID == "p3")
+        #expect(next(after: "p2", in: agents, pins: pins, includingDone: true)?.agent.agent.paneID == "p4")
+        #expect(next(after: "p4", in: agents, pins: pins, includingDone: true)?.agent.agent.paneID == "p3")
         #expect(next(after: "p3", in: agents, pins: pins, includingDone: true)?.agent.agent.paneID == "p1")
     }
 
