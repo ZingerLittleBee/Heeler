@@ -2368,18 +2368,21 @@ package final class ConsoleStore {
             }
         }
         if program == .codex, hostProjection is HostConsoleProjection {
-            let socketPath = AgentRequest.Remembered<String>()
-            source.screen.readRequests = { [weak self] in
-                guard let self, await self.hostPlatforms[hostID] != .nativeWindows,
-                    let thread = await self.codexThread(of: ConsoleAgent.ID(hostID: hostID, paneID: paneID)),
-                    let tui = try await self.projection(for: hostID) as? HostConsoleProjection,
-                    let path = try await socketPath.value(maxAge: .seconds(30), load: {
-                        try await tui.codexSharedServerSocketPath(paneID: paneID)
-                    })
-                else { return [] }
-                let socket = try await tui.withHostServices { try await $0.openWebSocket(socketPath: path) }
-                return try await CodexRequest.open(thread: thread, over: socket)
-            }
+            let agentID = ConsoleAgent.ID(hostID: hostID, paneID: paneID)
+            source.screen.readRequests = CodexRequestSource.reader(
+                CodexRequestSource.Hosting(
+                    isNativeWindows: { [weak self] in await self?.hostPlatforms[hostID] == .nativeWindows },
+                    followed: { [weak self] in await self?.followedConversation(of: agentID) },
+                    socketPath: { [weak self] in
+                        guard let self, let tui = try await self.projection(for: hostID) as? HostConsoleProjection
+                        else { throw TransportError.cancelled }
+                        return try await tui.codexSharedServerSocketPath(paneID: paneID)
+                    },
+                    openSocket: { [weak self] path in
+                        guard let self, let tui = try await self.projection(for: hostID) as? HostConsoleProjection
+                        else { throw TransportError.cancelled }
+                        return try await tui.withHostServices { try await $0.openWebSocket(socketPath: path) }
+                    }))
         }
         if program == .codex, hostProjection is HostConsoleProjection {
             source.screen.answerCodex = { [weak self] choice in
@@ -3235,9 +3238,8 @@ package final class ConsoleStore {
         return stream
     }
 
-    private func codexThread(of id: ConsoleAgent.ID) -> String? {
-        guard let followed = chatStores[id]?.followedConversation, followed.program == .codex else { return nil }
-        return followed.sessionID.lowercased()
+    private func followedConversation(of id: ConsoleAgent.ID) -> ConversationReference? {
+        chatStores[id]?.followedConversation
     }
 
     package func sessionSeed(for id: ConsoleAgent.ID) -> AgentSessionSeed? {

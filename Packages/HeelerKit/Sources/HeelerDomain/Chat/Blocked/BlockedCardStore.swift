@@ -1381,7 +1381,8 @@ package final class BlockedCardStore {
 
     // MARK: Watching
 
-    private var currentWatchInterval: Duration {
+    package var currentWatchInterval: Duration {
+        if holdsRequestCard, program == .codex { return timing.requestInterval }
         if !readsScreen, readsRequests, !holdsRequestCard { return timing.requestInterval }
         if program == .agy, content == .none, awaitingSession,
            readsUnknownTrust || activity == .blocked

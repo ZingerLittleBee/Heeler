@@ -1,0 +1,135 @@
+import Foundation
+import Testing
+
+import HeelerCore
+import HeelerChatCore
+import HeelerDomain
+
+private actor SourceSocket: HostWebSocket {
+    private var incoming: [String]
+    private(set) var sent: [String] = []
+
+    init(_ incoming: [String]) {
+        self.incoming = incoming
+    }
+
+    func send(_ text: String) {
+        sent.append(text)
+    }
+
+    func receive() throws -> String {
+        guard !incoming.isEmpty else { throw CancellationError() }
+        return incoming.removeFirst()
+    }
+
+    func close() {}
+}
+
+private actor Calls {
+    private(set) var followed = 0
+    private(set) var socketPaths = 0
+    private(set) var attempts = 0
+    private(set) var opened: [String] = []
+    private(set) var sockets: [SourceSocket] = []
+
+    func noteFollowed() { followed += 1 }
+    func noteSocketPath() { socketPaths += 1 }
+    func noteAttempt() { attempts += 1 }
+
+    func open(_ path: String, _ socket: SourceSocket) {
+        opened.append(path)
+        sockets.append(socket)
+    }
+}
+
+@Suite("Codex requests read for a pane", .timeLimit(.minutes(1)))
+struct CodexRequestSourceTests {
+    private static let lines = [
+        #"{"id":1,"result":{}}"#,
+        #"{"id":2,"result":{"thread":{"id":"abc","status":{"type":"active","activeFlags":["waitingOnApproval"]}}}}"#,
+        #"{"id":3,"result":{"thread":{"id":"abc"}}}"#,
+        #"{"id":0,"method":"item/commandExecution/requestApproval","params":{"threadId":"abc","itemId":"call_1","command":"ls"}}"#,
+    ]
+
+    private static func reader(
+        _ calls: Calls, nativeWindows: Bool = false,
+        followed: ConversationReference? = ConversationReference(program: .codex, sessionID: "ABC"),
+        path: String? = "/run/codex.sock", failing: Bool = false
+    ) -> @Sendable () async throws -> [AgentRequest.Open] {
+        CodexRequestSource.reader(
+            CodexRequestSource.Hosting(
+                isNativeWindows: { nativeWindows },
+                followed: {
+                    await calls.noteFollowed()
+                    return followed
+                },
+                socketPath: {
+                    await calls.noteSocketPath()
+                    return path
+                },
+                openSocket: { path in
+                    await calls.noteAttempt()
+                    if failing { throw TransportError.cancelled }
+                    let socket = SourceSocket(lines)
+                    await calls.open(path, socket)
+                    return socket
+                }),
+            retryAfter: .seconds(60))
+    }
+
+    @Test func itReadsTheConversationThePaneFollowsOverTheSharedServersSocket() async throws {
+        let calls = Calls()
+
+        let open = try await Self.reader(calls)()
+
+        #expect(open.map(\.name) == ["abc#0"])
+        #expect(await calls.opened == ["/run/codex.sock"])
+        let sent = try #require(await calls.sockets.first?.sent.joined(separator: "\n"))
+        #expect(sent.contains(#""threadId":"abc""#))
+    }
+
+    @Test func aCodexWithNoSharedServerOpensNoConnection() async throws {
+        let calls = Calls()
+
+        #expect(try await Self.reader(calls, path: nil)().isEmpty)
+        #expect(await calls.opened.isEmpty)
+    }
+
+    @Test(arguments: [nil, ConversationReference(program: .claude, sessionID: "abc")])
+    func aPaneFollowingNoCodexConversationAsksNothing(followed: ConversationReference?) async throws {
+        let calls = Calls()
+
+        #expect(try await Self.reader(calls, followed: followed)().isEmpty)
+        #expect(await calls.socketPaths == 0)
+        #expect(await calls.opened.isEmpty)
+    }
+
+    @Test func aWindowsHostAsksNothing() async throws {
+        let calls = Calls()
+
+        #expect(try await Self.reader(calls, nativeWindows: true)().isEmpty)
+        #expect(await calls.followed == 0)
+        #expect(await calls.opened.isEmpty)
+    }
+
+    @Test func theSocketPathIsLookedUpOnceForManyReads() async throws {
+        let calls = Calls()
+        let read = Self.reader(calls)
+
+        _ = try await read()
+        _ = try await read()
+
+        #expect(await calls.socketPaths == 1)
+        #expect(await calls.opened.count == 2)
+    }
+
+    @Test func aFailedReadBacksOffInsteadOfRetryingAtEveryInterval() async throws {
+        let calls = Calls()
+        let read = Self.reader(calls, failing: true)
+
+        await #expect(throws: TransportError.self) { _ = try await read() }
+        await #expect(throws: TransportError.self) { _ = try await read() }
+
+        #expect(await calls.attempts == 1)
+    }
+}

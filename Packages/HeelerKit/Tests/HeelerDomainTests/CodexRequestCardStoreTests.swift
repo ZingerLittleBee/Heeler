@@ -232,6 +232,32 @@ struct CodexRequestCardStoreTests {
         #expect(await host.keys == 0)
     }
 
+    @Test func stopOnARequestCardSaysItCannotBeSentAndSendsNothing() async throws {
+        let host = CodexRequestHost([Self.request()])
+        let store = Self.store(host)
+        store.update(activity: .working)
+        await store.refresh()
+        let card = try #require(Self.card(store))
+
+        await store.perform(.dismiss, shownCard: card)
+
+        #expect(store.notice == BlockedCardStore.cannotSendMessage)
+        #expect(await host.choices.isEmpty)
+        #expect(await host.keys == 0)
+    }
+
+    @Test func aHeldCodexRequestCardIsWatchedAtTheRequestIntervalNotTheScreensPace() async throws {
+        let host = CodexRequestHost([Self.request()])
+        let store = Self.store(host)
+        store.update(activity: .working)
+        await store.refresh()
+        _ = try #require(Self.card(store))
+
+        let timing = BlockedCardStore.Timing()
+        #expect(store.currentWatchInterval == timing.requestInterval)
+        #expect(timing.requestInterval > timing.watchInterval)
+    }
+
     @Test func aRequestTheServerNoLongerHoldsRemovesItsCard() async {
         let host = CodexRequestHost([Self.request()])
         let store = Self.store(host)
