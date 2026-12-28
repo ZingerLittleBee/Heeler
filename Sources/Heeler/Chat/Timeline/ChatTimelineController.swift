@@ -219,7 +219,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
     private var reportedCanCollapse = false
     private var reportedCanJumpPrevious = false
     private var reportedPinnedPrompt: PinnedPromptKey?
-    private var pinnedPromptHeight: CGFloat = 0
+    private var pinnedPromptHeight: CGFloat?
     private var rowsRevision = 0
     private var userMessageIndexCache: (layout: Int, rows: Int, indices: [Int])?
     /// User-message row an animated single-step jump is heading to; nil once
@@ -1099,7 +1099,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         collectionView.setNeedsLayout()
     }
 
-    func setPinnedPromptHeight(_ height: CGFloat) {
+    func setPinnedPromptHeight(_ height: CGFloat?) {
         loadViewIfNeeded()
         guard pinnedPromptHeight != height else { return }
         pinnedPromptHeight = height
@@ -1267,7 +1267,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
             dataSource.apply(snapshot, animatingDifferences: false)
             collectionView.layoutIfNeeded()
             let landing = layout.index(of: anchorID).map {
-                clearingPinnedPrompt(offset, minY: layout.geometry.minY(at: $0), floor: pinnedPromptHeight)
+                clearingPinnedPrompt(offset, minY: layout.geometry.minY(at: $0), floor: pinnedPromptHeight ?? 0)
             } ?? offset
             restore(.rows([(anchorID, landing)]))
         }
@@ -1293,7 +1293,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
     private func messageAnchorOffset(for row: ChatRow) -> CGFloat {
         let offset = -max(0, row.topSpacing - Self.contentInsets.top)
         guard !row.isUserMessage, let index = layout.index(of: row.id) else { return offset }
-        return clearingPinnedPrompt(offset, minY: layout.geometry.minY(at: index), floor: pinnedPromptHeight - row.topSpacing)
+        return clearingPinnedPrompt(offset, minY: layout.geometry.minY(at: index), floor: (pinnedPromptHeight ?? 0) - row.topSpacing)
     }
 
     private func clearingPinnedPrompt(_ offset: CGFloat, minY: CGFloat, floor: CGFloat) -> CGFloat {
@@ -1329,7 +1329,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
     }
 
     private func pinnedPromptRow(atOffset offsetY: CGFloat) -> ChatRow? {
-        guard pinnedPromptHeight > 0, applied?.isReady == true else { return nil }
+        guard let pinnedPromptHeight, applied?.isReady == true else { return nil }
         let view = collectionView
         let bandBottom = offsetY + view.adjustedContentInset.top - Self.contentInsets.top + pinnedPromptHeight
         let bottom = offsetY + view.bounds.height - bottomObstruction
