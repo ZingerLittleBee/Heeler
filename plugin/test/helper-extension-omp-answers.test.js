@@ -99,6 +99,18 @@ test("a form too large for a marker is marked so and carries no html", async (t)
   await result;
 });
 
+test("a form is sized in bytes, so a multibyte one past the limit is marked too large", async (t) => {
+  const wide = `<form><label>${"表".repeat(30000)}<input type="text" name="a"></label></form>`;
+  assert.equal(wide.length < 64 * 1024, true);
+  const { folder, base, terminal } = setUp(t, wide);
+  const result = base.formDialog(wide, {});
+  await until(() => existsSync(join(folder, "call_1.open")));
+
+  assert.equal(JSON.parse(readFileSync(join(folder, "call_1.open"), "utf8")).tooLarge, true);
+  terminal.answer({ data: {} });
+  await result;
+});
+
 test("a form with a hidden input is left to the terminal and leaves no marker", async (t) => {
   const hidden = '<form><input type="hidden" name="id" value="1"><input type="radio" name="size" value="s"></form>';
   const { folder, base, terminal } = setUp(t, hidden);

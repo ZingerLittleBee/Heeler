@@ -1211,6 +1211,8 @@ package final class BlockedCardStore {
             waitingForms.remove(callID)
             unreachableForms.insert(callID)
             finish(notice: String(localized: "Heeler's extension can't reach this question. Answer it in the terminal."))
+        case .refused(_, let reason) where shown.takesRequest:
+            finish(notice: reason ?? Self.cannotSendMessage)
         case .absent, .refused:
             progress = .ready
             return false

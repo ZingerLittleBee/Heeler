@@ -166,7 +166,12 @@ const MARKER_LIMITS = { text: 2000, label: 300, description: 1000, questions: 12
 const markerFolders = new Set();
 let exitHooked = false;
 
-const clip = (value, limit) => (typeof value === "string" ? value.slice(0, limit) : "");
+const clip = (value, limit) => {
+  if (typeof value !== "string") return "";
+  const head = value.slice(0, limit);
+  const last = head.charCodeAt(head.length - 1);
+  return value.length > limit && last >= 0xd800 && last <= 0xdbff ? head.slice(0, -1) : head;
+};
 
 export function markerFor(prompt, toolCallId, pid = process.pid) {
   const marker = { v: MARKER_VERSION, pid, toolCallId: String(toolCallId), kind: "question" };
@@ -194,7 +199,7 @@ export function markerFor(prompt, toolCallId, pid = process.pid) {
 
 export function formMarkerFor(html, toolCallId, pid = process.pid) {
   const marker = { v: MARKER_VERSION, pid, toolCallId: String(toolCallId), kind: "form" };
-  return typeof html === "string" && html.length <= MARKER_LIMITS.html ? { ...marker, html } : { ...marker, tooLarge: true };
+  return typeof html === "string" && Buffer.byteLength(html) <= MARKER_LIMITS.html ? { ...marker, html } : { ...marker, tooLarge: true };
 }
 
 export function writeMarker(folder, stem, marker) {

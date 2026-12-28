@@ -220,6 +220,16 @@ suite("answers for Pi's question add-on", () => {
     }
   });
 
+  test("clipping never leaves half of a surrogate pair", async () => {
+    const { program, events } = fakePi();
+    bridgeQuestionAnswers(program, folder);
+    const question = `${"q".repeat(1999)}😀tail`;
+    events.emit("rpiv:ask-user:prompt", { toolCallId: "pair", questions: [{ header: "", question, multiSelect: false, options: [{ label: "A", description: "", hasPreview: false }] }] });
+    await until(() => existsSync(join(folder, "pair.open")), "pair");
+    const clipped = JSON.parse(readFileSync(join(folder, "pair.open"), "utf8")).questions[0].question;
+    assert.equal(clipped, "q".repeat(1999));
+  });
+
   test("a prompt with no questions still writes a versioned marker, as an older add-on sends it", async () => {
     const { program, events } = fakePi();
     bridgeQuestionAnswers(program, folder);

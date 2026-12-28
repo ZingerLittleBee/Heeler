@@ -150,6 +150,23 @@ struct OmpRequestCardStoreTests {
         #expect(store.notice?.contains("terminal") == true)
     }
 
+    @Test("An answer the extension refuses shows its reason and keeps the card")
+    func refusedAnswerShowsTheReason() async throws {
+        let host = OmpRequestHost(
+            [Self.marker(Self.radio)], outcome: .refused(code: "invalid_payload", reason: "size is required"),
+            keepsMarker: true)
+        let store = Self.store(host)
+        let card = try #require(await Self.shown(store))
+
+        await store.perform(.choose(ordinal: 1), shownCard: card)
+
+        #expect(await host.delivered.count == 1)
+        #expect(await host.keys.isEmpty)
+        #expect(store.notice == "size is required")
+        #expect(store.content == .card(card))
+        #expect(store.progress == .ready)
+    }
+
     @Test("A request that is no longer listed takes its card away")
     func goneRequestClears() async throws {
         let host = OmpRequestHost([Self.marker(Self.radio)])
