@@ -71903,6 +71903,29 @@
         }
       }
     },
+    "Sends the message to the chosen Agent" : {
+      "comment" : "Accessibility hint of the terminal Composer's Send button while an Agent is chosen as the recipient",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メッセージを選択したエージェントに送信します"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将消息发送给所选 Agent"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將訊息傳送給所選 Agent"
+          }
+        }
+      }
+    },
     "Sends this key directly to the Agent" : {
       "localizations" : {
         "ja" : {

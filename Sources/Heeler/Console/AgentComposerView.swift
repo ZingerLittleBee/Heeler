@@ -18,6 +18,15 @@ struct AgentComposerSendTo {
         from sender: ConsoleAgent, console: ConsoleStore, offersMentions: Bool = true,
         open: @escaping (SendToTarget.ID) -> Void
     ) {
+        self.init(
+            from: SendToSender(agent: sender), console: console, offersMentions: offersMentions, open: open)
+    }
+
+    @MainActor
+    init?(
+        from sender: SendToSender, console: ConsoleStore, offersMentions: Bool = true,
+        open: @escaping (SendToTarget.ID) -> Void
+    ) {
         guard console.capabilities(for: sender.hostID).composerSend else { return nil }
         hostName = sender.hostName
         targets = console.sendToTargets(for: sender)

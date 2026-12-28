@@ -307,6 +307,7 @@
 		94887D41280601B241A0F6A9 /* HerdrCoreTerminalStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14F3C7112845B5852D3860C7 /* HerdrCoreTerminalStoreTests.swift */; };
 		958EEC6029CF59BB53865B4E /* HostSystemMetricsLine.swift in Sources */ = {isa = PBXBuildFile; fileRef = F731123B1E97DFAE2962B907 /* HostSystemMetricsLine.swift */; };
 		966EFECB31D761173E09A7BC /* ShellComposerRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BB69F3F98D0F4249768FDAE /* ShellComposerRow.swift */; };
+		E5DD449E7CA8C511BF626037 /* ShellComposerSendTo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14BC488D24BE1B928E4B7977 /* ShellComposerSendTo.swift */; };
 		969B76AC090D1C90D25F2F1B /* ComposerCameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C314AD440C3926E0E596FEEF /* ComposerCameraView.swift */; };
 		97238B97FBF22592274A990F /* HerdrCoreVectorFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 555487848EA898AC7DAC5B4A /* HerdrCoreVectorFile.swift */; };
 		9A10E9348397CBC3E754D362 /* ChatSideChatPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27754DD20612B7B13CD40D63 /* ChatSideChatPanel.swift */; };
@@ -846,6 +847,7 @@
 		8B28DB7257C87D4E2811C1A7 /* CopyPaneIDButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopyPaneIDButton.swift; sourceTree = "<group>"; };
 		8BB54B93940C297518A3440B /* ShellTerminalPasswordFill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellTerminalPasswordFill.swift; sourceTree = "<group>"; };
 		8BB69F3F98D0F4249768FDAE /* ShellComposerRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellComposerRow.swift; sourceTree = "<group>"; };
+		14BC488D24BE1B928E4B7977 /* ShellComposerSendTo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellComposerSendTo.swift; sourceTree = "<group>"; };
 		8C5A562F5A01AE08691B8479 /* AttachTerminalStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachTerminalStoreTests.swift; sourceTree = "<group>"; };
 		8CA67CE8DF215FC2892AED81 /* CommitDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommitDetailView.swift; sourceTree = "<group>"; };
 		8D358082C07F8A5AD8D64288 /* GitProbeRecordings+UntrackedDirectory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GitProbeRecordings+UntrackedDirectory.swift"; sourceTree = "<group>"; };
@@ -1630,6 +1632,7 @@
 				07A6A8381CE83D1F110DE1EA /* SearchDrawerTuck.swift */,
 				873E2E1D765D8206DBA0BCE1 /* SendToPicker.swift */,
 				8BB69F3F98D0F4249768FDAE /* ShellComposerRow.swift */,
+				14BC488D24BE1B928E4B7977 /* ShellComposerSendTo.swift */,
 				8BB54B93940C297518A3440B /* ShellTerminalPasswordFill.swift */,
 				819E36D9E9AE398B986ECACC /* ShellTerminalView.swift */,
 				519731DD14295D75D41BFDE5 /* ShellTerminalWorkspaceTools.swift */,
@@ -2710,6 +2713,7 @@
 				935D16A77C38B8595286DA7E /* SendToPicker.swift in Sources */,
 				D8FA3A3189491AC2A765C6BC /* SettingsView.swift in Sources */,
 				966EFECB31D761173E09A7BC /* ShellComposerRow.swift in Sources */,
+				E5DD449E7CA8C511BF626037 /* ShellComposerSendTo.swift in Sources */,
 				418F5008370E903A74222B60 /* ShellTerminalPasswordFill.swift in Sources */,
 				0CA75907397EA525E9E7D742 /* ShellTerminalView.swift in Sources */,
 				83AA4760017DE94BFFA989C3 /* ShellTerminalWorkspaceTools.swift in Sources */,

@@ -21,8 +21,17 @@ package enum ShellInputMode: String, Sendable, CaseIterable {
 package final class ShellComposerDraft {
     package private(set) var text = ""
     package private(set) var selection = NSRange(location: 0, length: 0)
+    package var recipient: SendToTarget?
+    package let voice: ComposerVoiceInput
+    package private(set) var voiceFocusRequests = 0
+    package private(set) var isLockedForPassword = false
+    @ObservationIgnored private var isEditorComposing = false
+    @ObservationIgnored private var voiceSend: (@MainActor () -> Void)?
 
-    package init() {}
+    package init(voice: ComposerVoiceInput = ComposerVoiceInput()) {
+        self.voice = voice
+        voice.onTranscript = { [weak self] in self?.insertVoiceTextIfReady() }
+    }
 
     package func applyEditorDraft(_ text: String, selection: NSRange) {
         if self.text != text { self.text = text }
@@ -33,9 +42,81 @@ package final class ShellComposerDraft {
         text = ""
         selection = NSRange(location: 0, length: 0)
     }
+
+    package func didSend(_ sent: String, to target: SendToTarget) {
+        if recipient?.id == target.id { recipient = nil }
+        let written = TerminalTextSafety.normalizingNewlines(text).trimmingCharacters(in: .whitespacesAndNewlines)
+        if written == sent {
+            clear()
+        } else if text.hasPrefix(sent) {
+            let rest = String(text.dropFirst(sent.count))
+            applyEditorDraft(rest, selection: NSRange(location: (rest as NSString).length, length: 0))
+        }
+    }
+
+    package var recipientForSend: SendToTarget? {
+        guard let recipient, !isLockedForPassword, hasMessage else { return nil }
+        return recipient
+    }
+
+    package var hasMessage: Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    package func setPasswordLock(_ locked: Bool) {
+        guard isLockedForPassword != locked else { return }
+        isLockedForPassword = locked
+        if locked {
+            voiceSend = nil
+            voice.cancel()
+        }
+    }
+
+    package func setEditorComposing(_ composing: Bool) {
+        guard isEditorComposing != composing else { return }
+        isEditorComposing = composing
+        if !composing { insertVoiceTextIfReady() }
+    }
+
+    package func sendVoice(using session: VoiceInputSession, deliver: @escaping @MainActor () -> Void) {
+        voiceSend = deliver
+        session.stop(voice, sending: true)
+    }
+
+    private func insertVoiceTextIfReady() {
+        guard !isEditorComposing, let landed = voice.takeDraftText() else { return }
+        let deliver = voiceSend
+        voiceSend = nil
+        guard !isLockedForPassword else { return }
+        if !landed.text.isEmpty { insertVoiceText(landed.text) }
+        if landed.sends, let deliver {
+            deliver()
+        } else if voice.streams, !landed.text.isEmpty {
+            voiceFocusRequests += 1
+        }
+    }
+
+    private func insertVoiceText(_ dictated: String) {
+        let characters = text as NSString
+        let length = characters.length
+        let location = selection.location == NSNotFound ? length : min(max(selection.location, 0), length)
+        let range = NSRange(location: location, length: min(max(selection.length, 0), length - location))
+        let before = range.location > 0
+            ? characters.substring(
+                with: characters.rangeOfComposedCharacterSequence(at: range.location - 1)).last
+            : nil
+        let end = NSMaxRange(range)
+        let after = end < length
+            ? characters.substring(with: characters.rangeOfComposedCharacterSequence(at: end)).first
+            : nil
+        let fitted = VoiceInputSpacing.fitted(dictated, after: before, before: after)
+        let next = characters.replacingCharacters(in: range, with: fitted)
+        applyEditorDraft(
+            next, selection: NSRange(location: range.location + (fitted as NSString).length, length: 0))
+    }
 }
 
-package enum ShellLineRefusal: Equatable, Sendable {
+package enum ShellLineRefusal: Error, Equatable, Sendable {
     case notReady
     case empty
     case unsafeText
@@ -72,22 +153,34 @@ package struct ShellComposerPresentation: Equatable, Sendable {
     package let takesInput: Bool
     package let hasDraft: Bool
     package let returnIsPending: Bool
+    package let hasRecipient: Bool
+    package let voiceBlocksSend: Bool
 
     package init(
         passwordPromptIsOffered: Bool, takesInput: Bool, draft: String,
-        returnIsPending: Bool = false
+        returnIsPending: Bool = false, hasRecipient: Bool = false, voiceBlocksSend: Bool = false
     ) {
         isLockedForPassword = passwordPromptIsOffered
         self.takesInput = takesInput
         hasDraft = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         self.returnIsPending = returnIsPending
+        self.hasRecipient = hasRecipient
+        self.voiceBlocksSend = voiceBlocksSend
     }
 
     package var acceptsTyping: Bool { !isLockedForPassword }
 
-    package var canSend: Bool {
-        !isLockedForPassword && takesInput && (hasDraft || returnIsPending)
+    package var sendsToAgent: Bool {
+        hasRecipient && hasDraft && !isLockedForPassword
     }
+
+    package var canSend: Bool {
+        guard !voiceBlocksSend else { return false }
+        return sendsToAgent || (!isLockedForPassword && takesInput && (hasDraft || returnIsPending))
+    }
+
+    package var offersSendTo: Bool { !isLockedForPassword }
+    package var offersVoice: Bool { !isLockedForPassword }
 }
 
 extension ShellTerminalStore {
@@ -117,6 +210,14 @@ extension ShellTerminalStore {
         let result = sendLine(composerDraft.text)
         if result.wasSent { composerDraft.clear() }
         return result
+    }
+
+    package static func agentMessage(from draft: String, isLockedForPassword: Bool) -> Result<String, ShellLineRefusal> {
+        guard !isLockedForPassword else { return .failure(.empty) }
+        let text = TerminalTextSafety.normalizingNewlines(draft).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return .failure(.empty) }
+        guard TerminalTextSafety.containsOnlySafeScalars(text) else { return .failure(.unsafeText) }
+        return .success(text)
     }
 
     private static func trimmingTrailingLineBreaks(_ text: String) -> String {

@@ -143,6 +143,90 @@ struct ShellComposerTests {
         #expect(!presentation(password: true, draft: "", returnIsPending: true).canSend)
     }
 
+    private static let target = SendToTarget(
+        id: .init(hostID: Host.ID(), paneID: "w1:p2"), address: "w1:p2", name: "Reviewer",
+        receivesNatively: false)
+
+    @Test func sendGoesToTheChosenAgentOnlyWithAMessageAndNeverUnderAPasswordLock() {
+        func presentation(
+            password: Bool = false, takesInput: Bool = true, draft: String = "ls", recipient: Bool = true,
+            returnIsPending: Bool = false, voiceBusy: Bool = false
+        ) -> ShellComposerPresentation {
+            ShellComposerPresentation(
+                passwordPromptIsOffered: password, takesInput: takesInput, draft: draft,
+                returnIsPending: returnIsPending, hasRecipient: recipient, voiceBlocksSend: voiceBusy)
+        }
+
+        #expect(presentation().sendsToAgent)
+        #expect(presentation().canSend)
+        #expect(presentation(takesInput: false).canSend, "an Agent can be written to while the shell cannot be typed into")
+        #expect(!presentation(recipient: false).sendsToAgent)
+        #expect(!presentation(draft: " \n").sendsToAgent)
+        #expect(!presentation(draft: "", returnIsPending: true).sendsToAgent)
+        #expect(
+            presentation(draft: "", returnIsPending: true).canSend,
+            "an empty draft with a pending Return still presses Return in the shell")
+        #expect(!presentation(password: true).sendsToAgent)
+        #expect(!presentation(password: true).canSend)
+        #expect(!presentation(password: true).offersSendTo)
+        #expect(!presentation(password: true).offersVoice)
+        #expect(presentation().offersSendTo)
+        #expect(presentation().offersVoice)
+        #expect(!presentation(voiceBusy: true).canSend, "Send waits for dictated text")
+    }
+
+    @Test func theLockHoldsBackTheRecipientAndAnEmptyDraftHasNone() {
+        let draft = ShellComposerDraft()
+        draft.recipient = Self.target
+        #expect(draft.recipientForSend == nil, "nothing to send")
+        draft.applyEditorDraft("echo hi", selection: NSRange(location: 7, length: 0))
+        #expect(draft.recipientForSend == Self.target)
+        draft.setPasswordLock(true)
+        #expect(draft.recipientForSend == nil, "a locked field's content goes nowhere")
+        draft.setPasswordLock(false)
+        #expect(draft.recipientForSend == Self.target)
+    }
+
+    @Test func aMessageForAnAgentKeepsItsLinesAndRefusesControlCharactersAndLockedDrafts() throws {
+        #expect(try ShellTerminalStore.agentMessage(from: "  a\r\nb \n", isLockedForPassword: false).get() == "a\nb")
+        #expect(
+            ShellTerminalStore.agentMessage(from: "rm\u{1B}[2J", isLockedForPassword: false)
+                == .failure(.unsafeText))
+        #expect(ShellTerminalStore.agentMessage(from: " ", isLockedForPassword: false) == .failure(.empty))
+        #expect(
+            ShellTerminalStore.agentMessage(from: "hunter2", isLockedForPassword: true) == .failure(.empty),
+            "a locked field's content never leaves")
+    }
+
+    @Test func theChosenAgentBelongsToTheDraftAndSendingClearsOnlyWhatWentOut() {
+        let store = makeShellStore { _, _ in }
+        let other = makeShellStore { _, _ in }
+        store.composerDraft.recipient = Self.target
+        store.composerDraft.applyEditorDraft("check this", selection: NSRange(location: 10, length: 0))
+
+        #expect(other.composerDraft.recipient == nil)
+
+        store.composerDraft.didSend("check this", to: Self.target)
+        #expect(store.composerDraft.text.isEmpty)
+        #expect(store.composerDraft.recipient == nil)
+
+        store.composerDraft.recipient = Self.target
+        store.composerDraft.applyEditorDraft("check this\r\n", selection: NSRange(location: 12, length: 0))
+        store.composerDraft.didSend("check this", to: Self.target)
+        #expect(store.composerDraft.text.isEmpty, "trailing line breaks go with the message")
+
+        store.composerDraft.recipient = Self.target
+        store.composerDraft.applyEditorDraft("check this too", selection: NSRange(location: 14, length: 0))
+        store.composerDraft.didSend("check this", to: Self.target)
+        #expect(store.composerDraft.text == " too", "what was typed while the message went stays")
+        #expect(store.composerDraft.recipient == nil)
+
+        store.composerDraft.recipient = Self.target
+        store.composerDraft.applyEditorDraft("changed", selection: NSRange(location: 7, length: 0))
+        store.composerDraft.didSend("check this", to: Self.target)
+        #expect(store.composerDraft.text == "changed")
+    }
+
     @Test func everyRefusalButABlankLineSaysWhy() {
         let refusals: [ShellLineRefusal] = [
             .notReady, .unsafeText, .multilineWithoutBracketedPaste, .notDelivered,

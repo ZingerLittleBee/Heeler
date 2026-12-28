@@ -129,6 +129,7 @@ struct WorkspaceTerminalDetailView: View {
                     let copyablePaneID = capabilities.copyablePaneID(terminal.paneID)
                     let certificateProfileID = console.certificateProfileID(for: terminal.hostID)
                     let isHostConnected = console.hostStatuses[terminal.hostID] == .connected
+                    let composerButtons = console.composerButtons.layout(for: terminal.hostID)
                     let checkout = console.workspaces(for: terminal.hostID)
                         .first { $0.id == terminal.workspaceID }?.checkout
                     let offers = ShellTerminalWorkspaceOffers(
@@ -158,7 +159,8 @@ struct WorkspaceTerminalDetailView: View {
                             drawerOffersNewTerminal: drawer?.onNewTerminal != nil,
                             drawerIsCreatingTerminal: drawer?.isCreatingTerminal ?? false,
                             backTitle: backTitle,
-                            themeAppearance: themeAppearance)
+                            themeAppearance: themeAppearance,
+                            composerButtons: composerButtons)
                     ) {
                         ShellTerminalView(
                             store: entry.store,
@@ -211,6 +213,12 @@ struct WorkspaceTerminalDetailView: View {
                             },
                             certificateProfileID: certificateProfileID,
                             isHostConnected: isHostConnected,
+                            sendTo: { [console, terminal] in
+                                AgentComposerSendTo(
+                                    from: SendToSender(terminal: terminal), console: console,
+                                    open: { onSelectAgent($0) })
+                            },
+                            composerButtons: composerButtons,
                             onBack: { onBack() })
                     }
                     .equatable()
@@ -589,4 +597,5 @@ private struct WorkspaceShellSurfaceKey: Equatable, Sendable {
     let drawerIsCreatingTerminal: Bool
     let backTitle: String
     let themeAppearance: ColorScheme
+    let composerButtons: ComposerButtonLayout
 }

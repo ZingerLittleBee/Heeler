@@ -66,6 +66,8 @@ struct ShellTerminalView: View {
     var certificateProfileID: String? = nil
     /// Whether the Host's SSH connection is currently connected.
     var isHostConnected: Bool = true
+    var sendTo: (@MainActor () -> AgentComposerSendTo?)? = nil
+    var composerButtons = ComposerButtonLayout.standard
     let onBack: @MainActor () async -> Void
 
     /// An Agent's screen this one leaves for: one its shell started.
@@ -352,7 +354,9 @@ struct ShellTerminalView: View {
             passwordPromptIsOffered: passwordPrompts.offered != nil,
             takesInput: store.takesInput,
             draft: store.composerDraft.text,
-            returnIsPending: passwordPrompts.showsEnteredNotice)
+            returnIsPending: passwordPrompts.showsEnteredNotice,
+            hasRecipient: store.composerDraft.recipient != nil,
+            voiceBlocksSend: store.composerDraft.voice.blocksSend)
     }
 
     private var composerRow: ShellComposerRow {
@@ -365,6 +369,9 @@ struct ShellTerminalView: View {
             isKeyboardUp: isKeyboardShown,
             notice: composerNotice,
             more: moreMenu(isCircular: true),
+            buttonLayout: composerButtons,
+            sendTo: sendTo,
+            keyboardInset: keyboardInset,
             toggleKeys: {
                 setKeyboardMode(keyboardMode == .controls ? .text : .controls)
             },
