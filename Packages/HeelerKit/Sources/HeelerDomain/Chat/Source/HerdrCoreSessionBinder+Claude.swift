@@ -68,7 +68,7 @@ extension HerdrCoreSessionBinder {
             let entry = try await registryEntry(under: configRoot, pid: known.sessionPID),
             entry.isWatchedInBackground
         {
-            return terminalSession(of: entry)
+            return try await terminalSession(of: entry, parkedFrom: own, under: configRoot)
         }
         guard let (recordPath, record) = try await attachRecord(under: configRoot, pid: pid, start: start)
         else { return own.flatMap(terminalSession) }
@@ -81,7 +81,28 @@ extension HerdrCoreSessionBinder {
         cache?.storeClaudeAttachment(
             .init(
                 pid: pid, start: start, title: title, recordPath: recordPath, sessionPID: String(sessionPID)))
-        return terminalSession(of: entry)
+        return try await terminalSession(of: entry, parkedFrom: own, under: configRoot)
+    }
+
+    private func terminalSession(
+        of entry: ClaudeRegistryEntry, parkedFrom own: ClaudeRegistryEntry?, under configRoot: String
+    ) async throws -> ClaudeTerminalSession? {
+        let shown = terminalSession(of: entry)
+        guard let own, let parkedJobID = own.parkedJobId, entry.jobId == parkedJobID,
+            entry.sessionId.hasPrefix(parkedJobID), let original = terminalSession(of: own),
+            try await !hasTranscript(shown, under: configRoot),
+            try await hasTranscript(original, under: configRoot)
+        else { return shown }
+        return original
+    }
+
+    private func hasTranscript(_ session: ClaudeTerminalSession?, under configRoot: String) async throws -> Bool {
+        guard case .shown(let sessionID, let directory)? = session else { return false }
+        let found = try await ClaudeTranscriptLocator(files: files).locate(
+            sessionID: sessionID, directories: directory.map { [$0] } ?? [], searchesEveryProject: false,
+            configRoot: configRoot)
+        if case .success = found { return true }
+        return false
     }
 
     private static func attachedEntry(

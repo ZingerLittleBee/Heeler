@@ -3383,8 +3383,11 @@ package final class AgentChatStore {
             isLaunchingEvidence = false
             forgetPick()
             let shown = followed
+            let continuation = linkedContinuation
             adoptBinding(sessionID: sessionID, transcriptRoot: transcriptRoot, directory: directory)
-            if !source.requiresIndependentInputSession, let shown, let followed, !followed.namesSameSession(as: shown) {
+            if !source.requiresIndependentInputSession, let shown, let followed,
+                !followed.namesSameSession(as: shown), followed != continuation
+            {
                 movedSinceDraft = true
                 draftAtMove = composerDraft
             }
@@ -3915,9 +3918,11 @@ package final class AgentChatStore {
         if let engine { Task { await engine.save(force: true) } }
         let previousFollowed = followed
         let previousPhase = conversation.phase
+        let previousConversation = conversation
         let sameSession = target.map { previousFollowed?.namesSameSession(as: $0) == true } == true
+        let continues = target != nil && target == linkedContinuation
         let unfollowedGeneration =
-            (previousFollowed == nil || (sameSession && !hasReadLive)) ? conversationGeneration : nil
+            (previousFollowed == nil || continues || (sameSession && !hasReadLive)) ? conversationGeneration : nil
         followed = target
         if !sameSession {
             cancelSideQuestionOverlayDismissals()
@@ -3996,10 +4001,31 @@ package final class AgentChatStore {
         } else {
             conversation = ChatConversationSnapshot(
                 phase: startsAwaitingFirstMessage ? .unavailable(.awaitingFirstMessage(program)) : .locating)
+            if continues { keepRows(of: previousConversation) }
             if let unfollowedGeneration { adoptSends(of: unfollowedGeneration) }
             if isAwaitingSession { conversation.phase = awaitingPhase }
             updateReadFailure()
         }
+    }
+
+    private var linkedContinuation: ConversationReference? {
+        conversation.transcript.links.continuedInSessionID
+            .flatMap(program.sessionNaming.sessionID)
+            .map { ConversationReference(program: program, sessionID: $0) }
+    }
+
+    private func keepRows(of previous: ChatConversationSnapshot) {
+        var transcript = previous.transcript
+        transcript.entries = transcript.recordedEntries
+        transcript.unrecordedEntryIDs = []
+        transcript.recordedPrompts = []
+        transcript.pendingRequests = []
+        transcript.openTurnBackgroundCommands = []
+        transcript.links = ChatTranscriptLinks()
+        guard !transcript.entries.isEmpty else { return }
+        conversation.transcript = transcript
+        conversation.isFromCache = true
+        conversation.older = previous.older == .loading ? .available : previous.older
     }
 
     private func adoptSends(of generation: Int) {
@@ -4609,6 +4635,7 @@ package final class AgentChatStore {
         prefetchedDroidTarget: DroidDialogTarget? = nil
     ) async -> String? {
         let shown = followed
+        let continuation = linkedContinuation
         let movedUnseen = movedSinceDraft
         let recordRevision = sessionRecordRevision
         let evidence: ChatSessionEvidence
@@ -4649,7 +4676,7 @@ package final class AgentChatStore {
         }
         let isSameConversation =
             switch (followed, shown) {
-            case (let followed?, let shown?): followed.namesSameSession(as: shown)
+            case (let followed?, let shown?): followed.namesSameSession(as: shown) || followed == continuation
             default: followed == shown
             }
         if !isSameConversation {
@@ -4713,6 +4740,13 @@ package final class AgentChatStore {
         appliedRevision = snapshot.revision
         transcriptReadFailure = snapshot.readFailure
         var next = snapshot
+        if next.phase == .locating, conversation.phase == .locating, conversation.isFromCache,
+            next.transcript.entries.isEmpty
+        {
+            next.transcript = conversation.transcript
+            next.isFromCache = true
+            next.older = conversation.older
+        }
         next.revision &+= claimedImageRevision &+ withdrawnRevision
         next.entriesVersion &+= UInt64(truncatingIfNeeded: claimedImageRevision &+ withdrawnRevision)
         _ = applyClaimedPrompts(to: &next.transcript, layoutGeneration: next.layoutGeneration)
@@ -4768,10 +4802,7 @@ package final class AgentChatStore {
                 }
             }
         }
-        if let linked = snapshot.transcript.links.continuedInSessionID
-            .flatMap(program.sessionNaming.sessionID),
-            linked != followed?.sessionID
-        {
+        if let linked = snapshot.continuation, linked != followed?.sessionID {
             continuedSession = ConversationReference(program: program, sessionID: linked)
             followReference()
         }
