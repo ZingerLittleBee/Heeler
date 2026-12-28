@@ -77,7 +77,6 @@ struct AgentDetailHeader: View {
     /// toggle, which stays in the top bar's row while the sidebar is hidden.
     var controlPlacement = AgentDetailHeaderControlPlacement.floating
     var holdsControlRoom = false
-    var pinnedPrompt: ChatPinnedPromptOverlay?
 
     @State private var trailingWidth: CGFloat = 0
     @State private var trailingSafeInset: CGFloat = 0
@@ -119,10 +118,6 @@ struct AgentDetailHeader: View {
                 titlePill(title)
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
             } else {
-                if let pinnedPrompt {
-                    pinnedPrompt
-                        .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
-                }
                 Spacer(minLength: 0)
             }
             trailingControls

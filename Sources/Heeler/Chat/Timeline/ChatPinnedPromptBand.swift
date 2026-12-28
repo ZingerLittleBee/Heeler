@@ -150,26 +150,43 @@ extension AttributedString {
     }
 }
 
-struct ChatPinnedPromptView: View {
-    enum Placement: Equatable {
-        case header
-        case band(trailingReserve: CGFloat)
-    }
-
+struct ChatPinnedPromptBand: View {
     let prompt: ChatPinnedPrompt?
-    let placement: Placement
+    let trailingReserve: CGFloat
     let textSize: DynamicTypeSize
     let font: ChatFontOption
     @State private var shown: ChatPinnedPrompt?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @Environment(\.themeColors) private var themeColors
 
     var body: some View {
         let isVisible = prompt != nil
         let current = prompt ?? shown
-        line(current)
+        Text(verbatim: " ")
+            .hidden()
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .leading) {
+                if let current {
+                    ChatPinnedPromptText(content: current.line, lineLimit: 1)
+                        .allowsHitTesting(false)
+                }
+            }
+            .font(.body)
+            .padding(.vertical, 8)
+            .chatContentColumn()
+            .padding(.trailing, trailingReserve)
+            .frame(minHeight: 36)
+            .contentShape(.rect)
+            .dynamicTypeSize(textSize)
             .fontDesign(font.design)
+            .background {
+                ZStack {
+                    Rectangle().fill(.ultraThinMaterial)
+                    Color(uiColor: .quaternarySystemFill)
+                }
+                .mask(Rectangle().fill(.black.opacity(0.8)))
+            }
+            .overlay(alignment: .bottom) { Divider() }
             .contextMenu {
                 if let copyText = current?.copyText {
                     Button("Copy Message", systemImage: "doc.on.doc") {
@@ -198,67 +215,16 @@ struct ChatPinnedPromptView: View {
                 if let prompt { shown = prompt }
             }
     }
-
-    @ViewBuilder
-    private func line(_ current: ChatPinnedPrompt?) -> some View {
-        switch placement {
-        case .header:
-            ZStack {
-                if let current {
-                    ChatPinnedPromptText(content: current.line, textStyle: .subheadline, lineLimit: 1)
-                }
-            }
-            .font(.subheadline)
-            .foregroundStyle(Color.primary)
-            .dynamicTypeSize(.large)
-            .padding(.horizontal, 16)
-            .frame(height: AgentDetailHeader.controlSize)
-            .background {
-                ZStack {
-                    Capsule().fill(themeColors.background.opacity(0.9))
-                    Capsule().fill(Color(uiColor: .secondarySystemFill))
-                }
-            }
-            .headerGlass(in: .capsule)
-            .contentShape(.contextMenuPreview, .capsule)
-        case .band(let trailingReserve):
-            Text(verbatim: " ")
-                .hidden()
-                .frame(maxWidth: .infinity)
-                .overlay(alignment: .leading) {
-                    if let current {
-                        ChatPinnedPromptText(content: current.line, textStyle: .body, lineLimit: 1)
-                            .allowsHitTesting(false)
-                    }
-                }
-                .font(.body)
-                .padding(.vertical, 8)
-                .chatContentColumn()
-                .padding(.trailing, trailingReserve)
-                .frame(minHeight: 36)
-                .contentShape(.rect)
-                .dynamicTypeSize(textSize)
-                .background {
-                    ZStack {
-                        Rectangle().fill(.ultraThinMaterial)
-                        Color(uiColor: .quaternarySystemFill)
-                    }
-                    .mask(Rectangle().fill(.black.opacity(0.8)))
-                }
-                .overlay(alignment: .bottom) { Divider() }
-        }
-    }
 }
 
 private struct ChatPinnedPromptText: View {
     let content: ChatPinnedPrompt.Content
-    let textStyle: Font
     let lineLimit: Int?
 
     var body: some View {
         switch content {
         case .message(let command, let sender, let text):
-            let rendered = ChatMarkdownView.text(text, in: textStyle, opensImages: true)
+            let rendered = ChatMarkdownView.text(text, in: .body, opensImages: true)
             let commanded =
                 command.map { name in
                     text.characters.isEmpty
@@ -304,7 +270,7 @@ private struct ChatPinnedPromptPreview: View {
     let font: ChatFontOption
 
     var body: some View {
-        ChatPinnedPromptText(content: content, textStyle: .body, lineLimit: nil)
+        ChatPinnedPromptText(content: content, lineLimit: nil)
             .font(.body)
             .fixedSize(horizontal: false, vertical: true)
             .padding(16)

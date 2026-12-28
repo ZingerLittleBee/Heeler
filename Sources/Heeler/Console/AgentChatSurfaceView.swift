@@ -949,8 +949,7 @@ struct AgentChatSurfaceView: View {
             takesEscape: presentationModel.composerKeyboardPresentation == .hidden
                 && !presentationModel.isPresentingModal(
                     certRenewalPendingManualPaste: certRenewal.pendingManualPaste != nil),
-            pinnedPromptBottom: headerHoldsPinnedPrompt || pinnedPromptHeight == 0
-                ? nil : headerObstruction + pinnedPromptHeight,
+            pinnedPromptBottom: pinnedPromptHeight > 0 ? headerObstruction + pinnedPromptHeight : nil,
             textSize: ChatTextSettings.size(system: dynamicTypeSize, offset: textSizeOffset),
             font: chatFont,
             missingOutputText: missingOutputText,
@@ -1345,8 +1344,7 @@ struct AgentChatSurfaceView: View {
                 recoverStatus: { chat?.retry() },
                 sessionSettings: sessionSettings,
                 sessionControls: sessionControls,
-                controlPlacement: headerControlPlacement,
-                pinnedPrompt: headerHoldsPinnedPrompt ? pinnedPrompt(in: .header) : nil)
+                controlPlacement: headerControlPlacement)
         }
         .equatable()
         .padding(.horizontal, 12)
@@ -1423,7 +1421,7 @@ struct AgentChatSurfaceView: View {
                     artifactControlHeight,
                     supportsSideChat || chat?.swarm.isPresent == true ? AgentDetailHeader.controlSize : 0),
                 entryJumpRequest: presentationModel.entryJumpRequest,
-                pinnedPromptHeight: headerHoldsPinnedPrompt ? 0 : pinnedPromptHeight,
+                pinnedPromptHeight: pinnedPromptHeight,
                 trailingReserve: edgeHandleReserve,
                 textSize: ChatTextSettings.size(system: dynamicTypeSize, offset: textSizeOffset),
                 font: chatFont,
@@ -1453,18 +1451,20 @@ struct AgentChatSurfaceView: View {
             }
             ChatScrollEdgeEffect(
                 controls: floatingControls,
-                meetsBand: presentation == .timeline && !headerHoldsPinnedPrompt,
+                showsTimeline: presentation == .timeline,
                 color: themeColors.background,
                 height: topInset + headerObstruction,
                 solid: topInset)
                 .padding(.top, -topInset)
-            if !headerHoldsPinnedPrompt {
-                pinnedPrompt(in: .band(trailingReserve: edgeHandleReserve))
-                    .modifier(CoveredByChatPanel(isCovered: swarmCoversPinnedPrompt || conversationRoom != .ample))
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedPromptHeight = $0 }
-                    .padding(.top, headerObstruction)
-                    .transition(.opacity)
-            }
+            ChatPinnedPromptOverlay(
+                controls: floatingControls,
+                showsTimeline: presentation == .timeline,
+                trailingReserve: edgeHandleReserve,
+                textSize: ChatTextSettings.size(system: dynamicTypeSize, offset: textSizeOffset),
+                font: chatFont)
+                .modifier(CoveredByChatPanel(isCovered: swarmCoversPinnedPrompt || conversationRoom != .ample))
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedPromptHeight = $0 }
+                .padding(.top, headerObstruction)
         }
         .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
         .onGeometryChange(for: ConversationRoom.self) { [headerObstruction, displayScale] proxy in
@@ -1475,19 +1475,6 @@ struct AgentChatSurfaceView: View {
                 edge: edge, keyboardLift: keyboardLift,
                 keyboardIsFalling: keyboardInset.keyboardRideTarget == 0)
         }
-    }
-
-    private var headerHoldsPinnedPrompt: Bool {
-        headerControlPlacement == .floating && !isBackHeaderExpanded && headerStatus == nil
-    }
-
-    private func pinnedPrompt(in placement: ChatPinnedPromptView.Placement) -> ChatPinnedPromptOverlay {
-        ChatPinnedPromptOverlay(
-            controls: floatingControls,
-            showsTimeline: presentation == .timeline,
-            placement: placement,
-            textSize: ChatTextSettings.size(system: dynamicTypeSize, offset: textSizeOffset),
-            font: chatFont)
     }
 
     /// Whether the reason Chat shows takes the place of rows it keeps, such
@@ -2333,10 +2320,7 @@ struct AgentChatSurfaceView: View {
             agentPaneID: agent.agent.paneID,
             agentTabLabel: agent.tabLabel,
             isConfirmingClose: presentationModel.isConfirmingClose,
-            closeRequest: presentationModel.closeRequest,
-            showsTimeline: presentation == .timeline,
-            textSize: ChatTextSettings.size(system: dynamicTypeSize, offset: textSizeOffset),
-            font: chatFont)
+            closeRequest: presentationModel.closeRequest)
     }
 
     private var composerChromeKey: ComposerChromeKey {
@@ -4180,17 +4164,17 @@ private final class ChatFloatingControlsState {
     var pinnedPrompt: ChatPinnedPrompt?
 }
 
-struct ChatPinnedPromptOverlay: View {
-    fileprivate let controls: ChatFloatingControlsState
+private struct ChatPinnedPromptOverlay: View {
+    let controls: ChatFloatingControlsState
     let showsTimeline: Bool
-    let placement: ChatPinnedPromptView.Placement
+    let trailingReserve: CGFloat
     let textSize: DynamicTypeSize
     let font: ChatFontOption
 
     var body: some View {
-        ChatPinnedPromptView(
+        ChatPinnedPromptBand(
             prompt: showsTimeline ? controls.pinnedPrompt : nil,
-            placement: placement,
+            trailingReserve: trailingReserve,
             textSize: textSize,
             font: font)
     }
@@ -4293,9 +4277,6 @@ private struct HeaderChromeKey: Equatable, Sendable {
     var agentTabLabel: String?
     var isConfirmingClose: Bool
     var closeRequest: AgentCloseRequest
-    var showsTimeline: Bool
-    var textSize: DynamicTypeSize
-    var font: ChatFontOption
 }
 
 private struct SwarmPanelKey: Equatable, Sendable {
@@ -4613,7 +4594,7 @@ private struct ChatBottomFade: View {
 
 private struct ChatScrollEdgeEffect: View {
     let controls: ChatFloatingControlsState
-    let meetsBand: Bool
+    let showsTimeline: Bool
     let color: Color
     let height: CGFloat
     let solid: CGFloat
@@ -4622,7 +4603,7 @@ private struct ChatScrollEdgeEffect: View {
     private static let strength: Double = 0.8
 
     var body: some View {
-        let reachesBand = meetsBand && controls.pinnedPrompt != nil
+        let reachesBand = showsTimeline && controls.pinnedPrompt != nil
         let veil = color.opacity(Self.strength)
         VStack(spacing: 0) {
             veil
