@@ -124,6 +124,7 @@ private struct ChatAppearanceSection: View {
     @AppStorage(ChatTextSettings.fontKey) private var font = ChatFontOption.system
     @AppStorage(ChatFoldSettings.defaultsKey) private var foldsFinishedTurns = true
     @AppStorage(AfterAnswerMode.defaultsKey) private var afterAnswer = AfterAnswerMode.stay
+    @AppStorage(AfterAnswerFinished.defaultsKey) private var goesToFinished = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
@@ -134,6 +135,9 @@ private struct ChatAppearanceSection: View {
                 }
             }
             .accessibilityIdentifier("settings.chat.afterAnswer")
+            Toggle("Go to finished Agents too", isOn: $goesToFinished)
+                .disabled(afterAnswer == .stay)
+                .accessibilityIdentifier("settings.chat.afterAnswerFinished")
             Picker("Font", selection: $font) {
                 ForEach(ChatFontOption.allCases) { @Sendable option in
                     Text(option.title).tag(option)
@@ -162,7 +166,9 @@ private struct ChatAppearanceSection: View {
                 Text(
                     String(localized: "Code stays monospaced, and the text size follows the system's from there. A finished turn's steps fold behind one line above its answer; a turn stays open while it runs or while its background work does."))
                 Text(
-                    String(localized: "After I answer: Stay on this screen keeps you where you are. Go to the next Agent that needs you opens the next Blocked Agent once you answer, and stays when none is left. A card with several questions waits for Submit Answers on its last step."))
+                    String(localized: "After I answer: Stay on this screen keeps you where you are. Go to the next Agent that needs you opens the next Blocked or Error Agent once you answer, and stays when none is left. A card with several questions waits for Submit Answers on its last step."))
+                Text(
+                    String(localized: "Go to finished Agents too: also opens an Agent that is Done. It applies only when After I answer is Go."))
             }
         }
     }

@@ -25,19 +25,31 @@ package enum AfterAnswerMode: String, CaseIterable, Sendable {
     }
 }
 
+package enum AfterAnswerFinished {
+    package static let defaultsKey = "chat.after-answer-finished"
+
+    package static func current(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: defaultsKey)
+    }
+}
+
 package enum AfterAnswerLabelText {
     package static func switched(to mode: AfterAnswerMode) -> String {
         String(localized: "After I answer: \(mode.title)")
     }
 
-    package static func wentTo(_ agentTitle: String, othersWaiting: Int) -> String {
+    package static func wentTo(_ agentTitle: String, status: AgentStatus, othersWaiting: Int) -> String {
+        var name = agentTitle
+        if status != .blocked, let statusTitle = status.displayTitle {
+            name = String(localized: "\(agentTitle) (\(statusTitle))")
+        }
         if othersWaiting > 1 {
-            return String(localized: "Went to \(agentTitle). \(othersWaiting) more need you")
+            return String(localized: "Went to \(name). \(othersWaiting) more need you")
         }
         if othersWaiting == 1 {
-            return String(localized: "Went to \(agentTitle). 1 more needs you")
+            return String(localized: "Went to \(name). 1 more needs you")
         }
-        return String(localized: "Went to \(agentTitle)")
+        return String(localized: "Went to \(name)")
     }
 
     package static var noOtherAgent: String {
@@ -46,6 +58,10 @@ package enum AfterAnswerLabelText {
 }
 
 package enum AfterAnswerRing {
+    package static func targetStatuses(includingDone: Bool) -> Set<AgentStatus> {
+        includingDone ? AgentStatus.inAppBannerStatuses : AgentStatus.inAppBannerStatuses.subtracting([.done])
+    }
+
     package struct Target: Equatable {
         package let agent: ConsoleAgent
         package let othersWaiting: Int
@@ -57,8 +73,10 @@ package enum AfterAnswerRing {
         serverOrder: [Host.ID: Int],
         pinRank: (ConsoleAgent) -> Int?,
         isConnected: (Host.ID) -> Bool,
-        hostFilter: Set<Host.ID>
+        hostFilter: Set<Host.ID>,
+        includingDone: Bool = false
     ) -> Target? {
+        let statuses = targetStatuses(includingDone: includingDone)
         let ring = agents
             .filter { hostFilter.isEmpty || hostFilter.contains($0.hostID) }
             .consoleSorted(serverOrder: serverOrder, pinRank: pinRank, groupsByStatus: false)
@@ -68,7 +86,7 @@ package enum AfterAnswerRing {
         var waiting = 0
         for step in 1...ring.count {
             let candidate = ring[(start + step + ring.count) % ring.count]
-            guard candidate.id != current, candidate.agent.status == .blocked, isConnected(candidate.hostID)
+            guard candidate.id != current, statuses.contains(candidate.agent.status), isConnected(candidate.hostID)
             else { continue }
             if found == nil { found = candidate }
             waiting += 1

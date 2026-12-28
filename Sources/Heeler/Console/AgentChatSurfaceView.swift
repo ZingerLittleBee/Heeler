@@ -4003,7 +4003,9 @@ struct AgentChatSurfaceView: View {
         afterAnswerTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(600))
             guard !Task.isCancelled, isOnStage(), AfterAnswerMode.current() == .next else { return }
-            guard let target = console.nextBlockedAgent(after: agent.id, hostFilter: hostFilter) else {
+            guard let target = console.nextGoTarget(
+                after: agent.id, hostFilter: hostFilter, includingDone: AfterAnswerFinished.current())
+            else {
                 AfterAnswerFeedback.shared.say(AfterAnswerLabelText.noOtherAgent)
                 return
             }
@@ -4011,7 +4013,8 @@ struct AgentChatSurfaceView: View {
                 workspace: target.agent.workspaceLabel, kind: target.agent.agent.kind)
             switchToAgent(target.agent.id)
             AfterAnswerFeedback.shared.say(
-                AfterAnswerLabelText.wentTo(title, othersWaiting: target.othersWaiting))
+                AfterAnswerLabelText.wentTo(
+                    title, status: target.agent.agent.status, othersWaiting: target.othersWaiting))
         }
     }
 

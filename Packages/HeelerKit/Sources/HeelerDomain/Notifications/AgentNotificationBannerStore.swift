@@ -114,7 +114,7 @@ package final class AgentNotificationBannerStore {
             guard status != previous else { continue }
             statuses[id] = status
             cancelHold(for: id)
-            guard previous != nil, status == .blocked || status == .error || status == .done else {
+            guard previous != nil, status.raisesInAppBanner else {
                 continue
             }
             if agent.backend == .rex, status == .done, triggers(id.hostID)?.done != true { continue }

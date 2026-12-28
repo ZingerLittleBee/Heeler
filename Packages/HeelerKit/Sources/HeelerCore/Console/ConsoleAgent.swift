@@ -301,6 +301,10 @@ package extension AgentStatus {
         }
     }
 
+    static let inAppBannerStatuses: Set<AgentStatus> = [.blocked, .error, .done]
+
+    var raisesInAppBanner: Bool { Self.inAppBannerStatuses.contains(self) }
+
     /// Console sort bucket: Blocked/Error > Done > Working > Idle. The order
     /// tracks how much attention each status asks for: Blocked needs an
     /// answer, Error reports a failure, Done has a result to read,

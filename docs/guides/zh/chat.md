@@ -42,9 +42,9 @@ Heeler 会记住你的视图偏好，之后打开的 Agent 会默认进入 Chat�
 
 ### 回答之后
 
-Agent 条最左边、输入框下方的按钮，用来选择回答卡片之后要做什么。默认是 **Stay on this screen**，留在刚回答的 Agent 上。选 **Go to the next Agent that needs you** 时，回答后稍等片刻会打开下一个处于 Blocked 状态的 Agent。轻点按钮即可切换，也可以在 **Settings > Appearance** 的 **After I answer** 中设置。切换时会短暂显示一个标签。
+Agent 条最左边、输入框下方的按钮，用来选择回答卡片之后要做什么。默认是 **Stay on this screen**，留在刚回答的 Agent 上。选 **Go to the next Agent that needs you** 时，回答后稍等片刻会打开下一个需要你的 Agent。轻点按钮即可切换，也可以在 **Settings > Appearance > Chat** 的 **After I answer** 中设置。切换时会短暂显示一个标签。
 
-下一个 Agent 按固定顺序选取：先是置顶的 Agent，再按 Agents 列表的常规顺序。只计算已连接 Host 上处于 Blocked 状态的 Agent，被隐藏的 Host 会跳过，处于 Error 状态的 Agent 不会被打开，顺序会循环，但不会回到你刚回答的那个 Agent。含多个问题的表单在最后一步的 **Submit Answers** 之后才会切换。拒绝、按 Esc 和在终端中回答都不会切换。没有其他 Agent 在等待时你会留在原处，标签也会这样说明。
+下一个 Agent 按固定顺序选取：先是置顶的 Agent，再按 Agents 列表的常规顺序。Go 会打开已连接 Host 上处于 Blocked 或 Error 状态的 Agent，并应用 Host 筛选。打开紧随其后的 **Go to finished Agents too**（默认关闭，仅当 After I answer 设为 Go 时生效），还会包含处于 Done 状态的 Agent；这三种状态正是应用内横幅会出现的状态。顺序会循环，但不会回到你刚回答的那个 Agent。含多个问题的表单在最后一步的 **Submit Answers** 之后才会切换。拒绝、按 Esc 和在终端中回答都不会切换。跳转后，标签会显示 Agent 的名称，状态不是 Blocked 时也会一并显示。没有其他 Agent 在等待时你会留在原处，标签也会这样说明。
 
 ## 更多用法
 
