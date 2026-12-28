@@ -173,7 +173,7 @@ struct ConsoleWorkspaceLeadGroupingTests {
         #expect(titles(machine.ungrouped) == ["W1"])
     }
 
-    @Test func aCycleBehindAPlacedLeadStillLeavesTheHelperAlone() throws {
+    @Test func aPlacedLeadAnchorsItsHelpersEvenWhenItsOwnLeadsLoop() throws {
         let manual = userGroup("Mine", "w2")
         let machine = try machine(
             browser(
@@ -181,8 +181,32 @@ struct ConsoleWorkspaceLeadGroupingTests {
                 groups: [manual]))
 
         #expect(machine.folders.map(\.name) == ["Mine"])
-        #expect(folderTitles(machine, 0) == ["W2"])
-        #expect(titles(machine.ungrouped) == ["W1", "W3"])
+        #expect(folderTitles(machine, 0) == ["W1", "W2", "W3"])
+        #expect(machine.ungrouped.isEmpty)
+    }
+
+    @Test func aRepositoryWithOneValidLeadAndOneStaleLeadIsLeftAlone() throws {
+        let machine = try machine(
+            browser([
+                workspace("w1"),
+                workspace("main", lead: "w1", checkout: Self.main),
+                workspace("edit", lead: "gone", checkout: Self.worktree),
+            ]))
+
+        #expect(machine.folders.isEmpty)
+        #expect(titles(machine.ungrouped) == ["W1", "app"])
+    }
+
+    @Test func aRepositoryWhoseWorktreeNamesItsMainCheckoutStillJoinsTheLeadOfTheMain() throws {
+        let machine = try machine(
+            browser([
+                workspace("w1"),
+                workspace("main", lead: "w1", checkout: Self.main),
+                workspace("edit", lead: "main", checkout: Self.worktree),
+            ]))
+
+        #expect(machine.folders.count == 1)
+        #expect(folderTitles(machine, 0) == ["W1", "app"])
     }
 
     @Test func automaticMembershipIsNeverStoredAndIsDerivedAgainOnEachBuild() throws {
@@ -272,6 +296,55 @@ struct ConsoleWorkspaceLeadGroupingTests {
         #expect(store.group(with: id) == nil)
     }
 
+    @Test func theCollapsedStateOfAnAutomaticFolderIsKeptInMemoryAndNeverWritten() throws {
+        let defaults = InMemoryUserDefaults()
+        let key = "console-list.collapsed-workspace-groups"
+        let store = ConsoleWorkspaceGroupStore(defaults: defaults)
+        let manual = try #require(store.createGroup(name: "Mine", hostIDs: [host.id], workspaceIDs: [.init(hostID: host.id, workspaceID: "w9")]))
+        let automatic = ConsoleWorkspaceLeadGrouping.automaticID(for: .init(hostID: host.id, workspaceID: "w1"))
+
+        store.toggleCollapsed(automatic)
+        #expect(store.collapsedGroupIDs == [automatic])
+        #expect(defaults.stringArray(forKey: key) == nil)
+        #expect(ConsoleWorkspaceGroupStore(defaults: defaults).collapsedGroupIDs.isEmpty)
+
+        store.toggleCollapsed(manual.id)
+        #expect(defaults.stringArray(forKey: key) == [manual.id.uuidString])
+        store.toggleCollapsed(automatic)
+        #expect(store.collapsedGroupIDs == [manual.id])
+    }
+
+    @Test func theAgentsListKeepsAnAutomaticGroupsCollapsedStateInMemoryToo() {
+        let defaults = InMemoryUserDefaults()
+        let key = "terminal-list.collapsed-workspace-groups"
+        let presentation = TerminalListPresentationStore(defaults: defaults)
+        let automatic = ConsoleWorkspaceLeadGrouping.automaticID(for: .init(hostID: host.id, workspaceID: "w1"))
+        let stored = UUID()
+
+        presentation.toggleCollapsedWorkspaceGroup(automatic, isAutomatic: true)
+        #expect(defaults.stringArray(forKey: key) == nil)
+        #expect(TerminalListPresentationStore(defaults: defaults).collapsedWorkspaceGroups.isEmpty)
+
+        presentation.toggleCollapsedWorkspaceGroup(stored, isAutomatic: false)
+        #expect(defaults.stringArray(forKey: key) == [stored.uuidString])
+    }
+
+    @Test func theAssignmentMenuLabelsAHelperPlacedByItsLeadAndOffersNoWayOut() {
+        let mine = ConsoleWorkspaceGroup(name: "Mine", hostIDs: [host.id])
+        let user = ConsoleDisplayedGroup(id: mine.id, name: "Mine", isAutomatic: false)
+        let automatic = ConsoleDisplayedGroup(id: UUID(), name: "W1", isAutomatic: true)
+
+        #expect(ConsoleWorkspaceGroupChoice(stored: mine, byLead: nil) == .init(stored: mine, byLead: automatic))
+        #expect(ConsoleWorkspaceGroupChoice(stored: mine, byLead: nil).selected == user)
+        #expect(ConsoleWorkspaceGroupChoice(stored: mine, byLead: nil).offersNoGroup)
+        #expect(ConsoleWorkspaceGroupChoice(stored: nil, byLead: user).selected == user)
+        #expect(!ConsoleWorkspaceGroupChoice(stored: nil, byLead: user).offersNoGroup)
+        #expect(ConsoleWorkspaceGroupChoice(stored: nil, byLead: automatic).selected == nil)
+        #expect(!ConsoleWorkspaceGroupChoice(stored: nil, byLead: automatic).offersNoGroup)
+        #expect(ConsoleWorkspaceGroupChoice(stored: nil, byLead: nil).selected == nil)
+        #expect(ConsoleWorkspaceGroupChoice(stored: nil, byLead: nil).offersNoGroup)
+    }
+
     @Test func repositorySiblingCardsInTheAgentsListMoveTogetherWithTheirLead() throws {
         let workspaces = [
             workspace("w1", checkout: Self.main), workspace("w2", checkout: Self.worktree),
@@ -283,6 +356,10 @@ struct ConsoleWorkspaceLeadGroupingTests {
         #expect(grouped.groups.first?.isAutomatic == true)
         #expect(grouped.groups.first?.workspaces.map(\.workspaceID) == ["w1", "w2", "w3"])
         #expect(grouped.ungrouped.isEmpty)
+        let rail = try machine(browser(workspaces))
+        #expect(rail.folders.map(\.name) == ["app"])
+        #expect(grouped.groups.map(\.name) == rail.folders.map(\.name))
+        #expect(grouped.groups.map(\.id) == rail.folders.map(\.id))
     }
 
     @Test func aWorktreeNamingItsOwnRepositorySiblingMakesNoFolderInTheAgentsList() throws {

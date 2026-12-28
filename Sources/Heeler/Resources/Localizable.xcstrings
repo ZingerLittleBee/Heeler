@@ -14969,6 +14969,28 @@
         }
       }
     },
+    "Automatic group" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動グループ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动分组"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動分組"
+          }
+        }
+      }
+    },
     "Automatic title generation isn't available for %@ here." : {
       "localizations" : {
         "ja" : {

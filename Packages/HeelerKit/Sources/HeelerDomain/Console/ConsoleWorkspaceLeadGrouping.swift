@@ -121,9 +121,9 @@ package enum ConsoleWorkspaceLeadGrouping {
         }
         var parents: [Int: Int] = [:]
         for (node, ids) in declared {
-            let targets = Set(
-                ids.filter { hosts[node]?.contains($0.hostID) == true }.compactMap { owner[$0] }.filter { $0 != node })
-            if targets.count == 1, let target = targets.first { parents[node] = target }
+            let named = ids.filter { hosts[node]?.contains($0.hostID) == true && owner[$0] != node }
+            guard named.count == 1, let target = named.first.flatMap({ owner[$0] }) else { continue }
+            parents[node] = target
         }
         return parents
     }
@@ -131,15 +131,13 @@ package enum ConsoleWorkspaceLeadGrouping {
     private static func destination(
         of start: Int, parents: [Int: Int], nodeGroups: [Int: ConsoleWorkspaceGroup]
     ) -> Destination? {
-        var chain: [Int] = []
         var seen: Set<Int> = [start]
         var current = start
         while let next = parents[current] {
             guard seen.insert(next).inserted else { return nil }
-            chain.append(next)
+            if let group = nodeGroups[next] { return .group(group) }
             current = next
         }
-        if let owner = chain.lazy.compactMap({ nodeGroups[$0] }).first { return .group(owner) }
-        return chain.isEmpty ? nil : .root(current)
+        return current == start ? nil : .root(current)
     }
 }
