@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/herdr-tui.md at 0059a4302 -->
+<!-- Translated from docs/guides/herdr-tui.md at c09eb4b4f -->
 # 连接 Herdr TUI
 
 通过 SSH 将 Heeler 连接到 macOS、Linux（Herdr 0.7.5+）或原生 Windows（Herdr 0.9.3+）上的 Herdr TUI（`herdr`）。
@@ -43,6 +43,22 @@ herdr
 - **状态上报：** Herdr TUI 上报 **Working**、**Idle**、**Blocked**、**Done** 与 **Unknown**（没有 **Error** 状态）。打开 Agent 会在 Herdr TUI 服务端清除 **Done**；若显示 **Unknown**，请在 Host 上检查 `herdr integration status`。
 - **Worktrees 与原生 Windows：** **New Agent** 中的 **Start in a new worktree** 同时支持 macOS、Linux 和原生 Windows。**Files**、**Changes**、**Skills** 与 **Resume** 仅支持 macOS 和 Linux（Composer 的 SFTP 上传支持全部三个平台，图片上限 16 MiB、文件上限 64 MiB）。详见 [Windows 配置](windows-setup.md#支持的功能与进一步检查)。
 - **布局、操作与慢速连接：** Workspace、Tab 与 Pane 与 Herdr TUI 一一对应，支持重命名、移动到工作区、关闭标签页及 **Copy Pane ID**；安装 [Heeler 插件](#heeler-插件) 0.4.0+ 后还可同步侧边栏布局偏好。连接检查遇到慢速链路时，Agent 标题会显示 **Connection slow…** 并暂停输入，直到收到应答或重连。
+
+## 让辅助 Workspace 跟随负责人分组
+
+Herdr 不会记录是哪个 Workspace 启动了另一个。启动辅助 Workspace 的一方（负责人 Agent、某个工具自带的配置，或你自己的脚本）只要指明负责人，Heeler 就会在 [**By Group**](agents-and-terminals.md#按分组浏览) 的侧栏和 Agents 列表里，把这个辅助 Workspace 放进负责人所在的分组。
+
+在辅助 Workspace 上设置 `heeler_lead` 令牌即可指明负责人，值为负责人 Workspace 的 id，也就是 `herdr workspace list` 显示的那个 id：
+
+```sh
+herdr workspace report-metadata <helper workspace id> --source <name> --token "heeler_lead=<lead workspace id>"
+```
+
+`<name>` 可以是任意名称，用来标识设置令牌的一方。Heeler 只读取这个令牌，不会设置或修改，也不会安装任何 hook；令牌只决定卡片放在哪里，不会让任何东西对 Workspace 执行操作。
+
+- **辅助 Workspace 放在哪里：** 如果你已把负责人放进自己的某个分组，辅助 Workspace 就加入该分组；否则负责人和它的辅助 Workspace 共用一个以负责人命名的自动分组。辅助 Workspace 的辅助 Workspace 与它的负责人同组。
+- **你的分组优先：** 你放进分组的 Workspace 会一直留在那里，不论令牌写了什么。自动分组每次刷新都会重新计算且从不保存，因此不能重命名、移动或删除。把 Workspace 拖进你自己的分组，就能让它留在那里。
+- **不会分组的情况：** 令牌指向不在该 Host 上的 Workspace 时会被忽略。如果某个仓库的 worktree 指向了两个不同的负责人，或负责人之间形成环，该 Workspace 保持原位。负责人只在令牌所在的 Host 上查找，因此不同 Host 上的 Workspace 永远不会合并。
 
 ## Heeler 插件
 

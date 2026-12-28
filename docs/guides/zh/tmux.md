@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/tmux.md at a15070056 -->
+<!-- Translated from docs/guides/tmux.md at c09eb4b4f -->
 # 连接 Tmux
 
 通过 SSH 将 Heeler 连接到 macOS 或 Linux 上运行的 Tmux 服务端（**Tmux 3.3 或更新版本**），与 [Herdr TUI](herdr-tui.md)、[Herdr Core](herdr-core.md) 和 [Rex](rex.md) 并列使用。每个 Tmux socket 在 Heeler 中都是该 Host 的独立 Server。原生 Windows 不支持 Tmux（请在 WSL 中通过 SSH 运行）。
@@ -46,6 +46,7 @@ Heeler 在连接或检查时绝不会启动 Tmux。在 macOS 上请先启动 `tm
 ## Tmux 专属特性
 
 - **布局、标题与操作：** 每个 Tmux 会话对应 Workspace、窗口对应 Tab（多会话共享窗口只显示一次）、窗格对应 Pane，不改动原有 Tmux 配置与快捷键。显式命名的窗口（**Rename Tab** 或 **Tab Name**）会在终端行优先显示窗口名。**New Agent** 在后台新建窗口，不抢占桌面端焦点；**Worktrees** 在独立 Tmux 会话中检出 `~/.heeler/worktrees/<repository>/<branch>`；**Move to Workspace** 会将分屏中的单个窗格拆为独立窗口或移动单窗格窗口（若其他会话也持有该窗口会说明冲突）。Grok Build 显示 **Unknown** 时，轻点 **Unknown > Turn On Grok Build's Status > Apply This Change** 并安装 [Host Helper](host-helper.md)（可随时通过 **Undo** 或 **Harness Edits** 还原）。
+- **辅助会话：** Tmux 不会记录是哪个会话启动了另一个。把辅助会话的 `@heeler-lead` 选项设为负责人会话的 id（`#{session_id}`，例如 `$0`），Heeler 就会在 **By Group** 中把辅助会话放进负责人的分组：`tmux set-option -t <helper session> @heeler-lead '<lead session id>'`。Heeler 只读取该选项，不会设置它。如果同一会话的各个 pane 指向不同的负责人，该会话保持原位。辅助会话放在哪里的规则见[让辅助 Workspace 跟随负责人分组](herdr-tui.md#让辅助-workspace-跟随负责人分组)。
 - **窗口尺寸与多端并发：** 查看 Pane 时，Heeler 会将该窗口调整为适合屏幕的尺寸，同时保持在同一窗口已打开桌面终端的范围内，离开后交还尺寸（不影响其他窗口）。任何查看者无需 Take Over 即可输入；不支持 Templates 和窗格缩放。
 - **滚动与退出复制模式：** 在跟踪鼠标的程序中，拖动即可滚动、轻点作为点击，不受 Tmux `mouse` 设置影响（处于复制模式时请先在桌面端退出）。在终端或 Chat 中输入、粘贴、**Send**、**Stop** 或轻点 **Blocked** 卡片按钮时，Heeler 会自动先退出 Tmux 复制模式及其他模式。
 - **Blocked 状态下停止：** 处于 **Working** 或 **Blocked** 且草稿为空时，所有受支持的 Agent（包括 Grok Build）的 **Send** 都会变为 **Stop**。当 **Send** 或 **Stop** 无法干净完成时，Composer 会保留草稿并显示恢复提示（与 [Herdr Core](herdr-core.md) 相同）。
