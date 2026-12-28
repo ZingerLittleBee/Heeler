@@ -308,7 +308,7 @@ struct ShellTerminalView: View {
         .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: showsShortcutRow)
     }
 
-    private var moreMenu: ShellTerminalMoreMenu {
+    private func moreMenu(isCircular: Bool = false) -> ShellTerminalMoreMenu {
         ShellTerminalMoreMenu(
             title: title,
             backTitle: backTitle,
@@ -319,6 +319,7 @@ struct ShellTerminalView: View {
             onEnterPassword: openPasswordSheet,
             inputMode: inputMode,
             onToggleInputMode: { setInputMode(inputMode.other) },
+            isCircular: isCircular,
             copyablePaneID: copyablePaneID,
             isConfirmingClose: $isConfirmingClose,
             onCloseTerminal: onCloseTerminal == nil
@@ -334,7 +335,7 @@ struct ShellTerminalView: View {
             isKeyboardUp: isKeyboardShown,
             toggleKeyboard: toggleKeyboard,
             isShortcutRowEnabled: $isShortcutRowEnabled,
-            more: moreMenu)
+            more: moreMenu())
     }
 
     @ViewBuilder
@@ -363,7 +364,7 @@ struct ShellTerminalView: View {
             isKeysShown: keyboardMode == .controls,
             isKeyboardUp: isKeyboardShown,
             notice: composerNotice,
-            more: moreMenu.circular(),
+            more: moreMenu(isCircular: true),
             toggleKeys: {
                 setKeyboardMode(keyboardMode == .controls ? .text : .controls)
             },
@@ -1271,14 +1272,6 @@ struct ShellTerminalMoreMenu: View {
         } message: {
             Text(ShellTerminalView.closeConfirmationMessage)
         }
-    }
-}
-
-extension ShellTerminalMoreMenu {
-    func circular() -> Self {
-        var menu = self
-        menu.isCircular = true
-        return menu
     }
 }
 

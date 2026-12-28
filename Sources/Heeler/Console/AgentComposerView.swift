@@ -485,7 +485,7 @@ struct AgentComposerView: View {
         Color.clear
             .background {
                 if showsSuggestions, floatsOverConversation {
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    RoundedRectangle(cornerRadius: ComposerCardSurface.cornerRadius, style: .continuous)
                         .fill(themeColors.background.opacity(0.86))
                 }
             }
@@ -493,10 +493,10 @@ struct AgentComposerView: View {
     }
 
     private var cardFrame: some View {
-        RoundedRectangle(cornerRadius: 24, style: .continuous)
+        RoundedRectangle(cornerRadius: ComposerCardSurface.cornerRadius, style: .continuous)
             .fill(Color.accentColor.opacity(isDropTargeted ? 0.08 : 0))
             .overlay {
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                RoundedRectangle(cornerRadius: ComposerCardSurface.cornerRadius, style: .continuous)
                     .stroke(composerCardStroke, lineWidth: composerCardStrokeWidth)
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: store.voice.isInRecordingMode)
             }
@@ -1634,7 +1634,7 @@ struct ComposerCardSurface: ViewModifier {
     @Environment(\.themeColors) private var themeColors
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: ComposerCardSurface.cornerRadius, style: .continuous)
         if isGlass {
             content.themeGlass(in: shape, theme: themeColors)
         } else {
