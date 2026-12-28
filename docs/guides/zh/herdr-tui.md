@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/herdr-tui.md at b793fa84c -->
+<!-- Translated from docs/guides/herdr-tui.md at d5cf30e7e -->
 # 连接 Herdr TUI
 
 通过 SSH 将 Heeler 连接到 macOS、Linux（Herdr 0.7.5+）或原生 Windows（Herdr 0.9.3+）上的 Herdr TUI（`herdr`）。
@@ -48,7 +48,7 @@ herdr
 
 Herdr 不会记录是哪个 Workspace 启动了另一个。启动辅助 Workspace 的一方（负责人 Agent、某个工具自带的配置，或你自己的脚本）只要指明负责人，Heeler 就会在 [**By Group**](agents-and-terminals.md#按分组浏览) 的侧栏和 Agents 列表里，把这个辅助 Workspace 放进负责人所在的分组。
 
-在辅助 Workspace 上设置 `heeler_lead` 令牌即可指明负责人，值为负责人 Workspace 的 id，也就是 `herdr workspace list` 显示的那个 id：
+在辅助 Workspace 上设置 `heeler_lead` 令牌即可指明负责人，值为负责人的 id：在 Herdr 上是 Workspace id，即 `herdr workspace list` 显示的那个 id（在 [Tmux](tmux.md) 和 [Rex](rex.md) 上是会话 id）：
 
 ```sh
 herdr workspace report-metadata <helper workspace id> --source <name> --token "heeler_lead=<lead workspace id>"
@@ -58,7 +58,7 @@ herdr workspace report-metadata <helper workspace id> --source <name> --token "h
 
 - **辅助 Workspace 放在哪里：** 如果你已把负责人放进自己的某个分组，辅助 Workspace 就加入该分组；否则负责人和它的辅助 Workspace 共用一个以负责人命名的自动分组。辅助 Workspace 的辅助 Workspace 与它的负责人同组。
 - **你的分组优先：** 你放进分组的 Workspace 会一直留在那里，不论令牌写了什么。自动分组每次刷新都会重新计算，且从不作为分组保存，因此不能重命名、移动或删除。指明了负责人的 Workspace 无法从负责人的分组中移出；把它拖进你自己的分组，就能让它留在别处。
-- **不会分组的情况：** 令牌指向不在该 Host 上的 Workspace 时会被忽略。如果某个仓库的 worktree 指向了两个不同的负责人，或负责人之间形成环，该 Workspace 保持原位。负责人只在令牌所在的 Host 上查找，因此不同 Host 上的 Workspace 永远不会合并。
+- **不会分组的情况：** 令牌指向不在该 Host 上的 Workspace 时会被忽略。如果某个仓库的 worktree 指向了两个不同的负责人，或负责人之间形成环，该 Workspace 保持原位；环中若有一个负责人在你的某个分组里，环即被打破，它的辅助 Workspace 会跟着进入该分组。负责人只在令牌所在的 Host 上查找，因此不同 Host 上的 Workspace 永远不会合并。
 
 ## Heeler 插件
 
