@@ -4,7 +4,6 @@ import HeelerCore
 package enum CodexRequest {
     private static let flags: Set<String> = ["waitingOnApproval", "waitingOnUserInput"]
     private static let resolvedMethod = "serverRequest/resolved"
-
     private static let loadedLimit = 16
 
     package static func open(
@@ -101,7 +100,8 @@ package enum CodexRequest {
         }
         try await socket.send(CodexAnswer.text(["id": 2, "method": "thread/loaded/list", "params": [String: Any]()]))
         guard let listed = try await reply(2, from: inbox, within: wait),
-            let loaded = (listed["result"] as? [String: Any])?["data"] as? [String], loaded.count <= loadedLimit
+            let page = listed["result"] as? [String: Any], page["nextCursor"] as? String == nil,
+            let loaded = page["data"] as? [String], loaded.count <= loadedLimit
         else { return nil }
         var waiting: [String] = []
         for (index, thread) in loaded.enumerated() {

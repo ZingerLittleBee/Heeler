@@ -80,8 +80,9 @@ struct CodexRequestTests {
         #expect(await socket.methods == ["initialize", "initialized", "thread/read"])
     }
 
-    private static func listed(_ threads: [String]) -> String {
-        #"{"id":2,"result":{"data":[\#(threads.map { "\"\($0)\"" }.joined(separator: ","))],"nextCursor":null}}"#
+    private static func listed(_ threads: [String], next: String? = nil) -> String {
+        let cursor = next.map { "\"\($0)\"" } ?? "null"
+        return #"{"id":2,"result":{"data":[\#(threads.map { "\"\($0)\"" }.joined(separator: ","))],"nextCursor":\#(cursor)}}"#
     }
 
     private static func status(_ id: Int, _ thread: String, _ status: String) -> String {
@@ -123,6 +124,16 @@ struct CodexRequestTests {
 
         #expect(try await Self.open(socket, thread: nil).isEmpty)
         #expect(await socket.methods.contains("thread/resume") == false)
+    }
+
+    @Test func aListingWithAnotherPageIsNotTakenForTheWholeServer() async throws {
+        let socket = RequestSocket([
+            Self.initialized, Self.listed(["one"], next: "page2"), Self.status(10, "one", Self.waiting),
+            Self.resumed, Self.command,
+        ])
+
+        #expect(try await Self.open(socket, thread: nil).isEmpty)
+        #expect(await socket.methods == ["initialize", "initialized", "thread/loaded/list"])
     }
 
     @Test func aServerWithManyLoadedThreadsIsNotReadThreadByThread() async throws {

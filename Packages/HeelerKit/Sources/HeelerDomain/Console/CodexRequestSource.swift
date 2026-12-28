@@ -43,7 +43,9 @@ package enum CodexRequestSource {
                 guard let socketPath = try await path.value(maxAge: pathMaxAge, load: { try await hosting.socketPath() })
                 else { return [] }
                 let socket = try await hosting.openSocket(socketPath)
-                return try await CodexRequest.open(thread: followed?.sessionID.lowercased(), over: socket)
+                let open = try await CodexRequest.open(thread: followed?.sessionID.lowercased(), over: socket)
+                if followed == nil, open.isEmpty { await availability.noteOff() }
+                return open
             } catch {
                 if !Task.isCancelled { await availability.noteOff() }
                 throw error

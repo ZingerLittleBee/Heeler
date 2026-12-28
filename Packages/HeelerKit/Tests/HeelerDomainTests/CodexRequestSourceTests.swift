@@ -111,6 +111,59 @@ struct CodexRequestSourceTests {
         #expect(sent.contains("loaded"))
     }
 
+    private static let oneWaiting = [
+        #"{"id":1,"result":{}}"#,
+        #"{"id":2,"result":{"data":["abc"],"nextCursor":null}}"#,
+        #"{"id":10,"result":{"thread":{"id":"abc","status":{"type":"active","activeFlags":["waitingOnApproval"]}}}}"#,
+        #"{"id":3,"result":{"thread":{"id":"abc"}}}"#,
+        #"{"id":0,"method":"item/commandExecution/requestApproval","params":{"threadId":"abc","itemId":"call_1","command":"ls"}}"#,
+    ]
+
+    @Test func twoBlockedPanesThatFollowNothingBothTakeTheOneWaitingThreadsRequest() async throws {
+        let first = Calls()
+        let second = Calls()
+
+        let a = try await Self.reader(first, followed: nil, blocked: true, lines: Self.oneWaiting)()
+        let b = try await Self.reader(second, followed: nil, blocked: true, lines: Self.oneWaiting)()
+
+        #expect(a.map(\.name) == ["abc#0"])
+        #expect(b.map(\.name) == ["abc#0"])
+    }
+
+    @Test func aBlockedPaneThatFollowsNothingBacksOffWhenNoThreadWaits() async throws {
+        let calls = Calls()
+        let none = [#"{"id":1,"result":{}}"#, #"{"id":2,"result":{"data":["abc"],"nextCursor":null}}"#,
+            #"{"id":10,"result":{"thread":{"id":"abc","status":{"type":"idle"}}}}"#]
+        let read = Self.reader(calls, followed: nil, blocked: true, lines: none)
+
+        #expect(try await read().isEmpty)
+        await #expect(throws: TransportError.self) { _ = try await read() }
+
+        #expect(await calls.attempts == 1)
+    }
+
+    @Test func aBlockedPaneThatFollowsNothingReadsAgainOnceTheBackOffEnds() async throws {
+        let calls = Calls()
+        let none = [#"{"id":1,"result":{}}"#, #"{"id":2,"result":{"data":[],"nextCursor":null}}"#]
+        let read = Self.reader(calls, followed: nil, blocked: true, lines: none, retryAfter: .zero)
+
+        #expect(try await read().isEmpty)
+        #expect(try await read().isEmpty)
+
+        #expect(await calls.attempts == 2)
+    }
+
+    @Test func aPaneThatFollowsACodexConversationDoesNotBackOffWhenItsThreadIsNotWaiting() async throws {
+        let calls = Calls()
+        let idle = [#"{"id":1,"result":{}}"#, #"{"id":2,"result":{"thread":{"id":"abc","status":{"type":"idle"}}}}"#]
+        let read = Self.reader(calls, lines: idle)
+
+        #expect(try await read().isEmpty)
+        #expect(try await read().isEmpty)
+
+        #expect(await calls.attempts == 2)
+    }
+
     @Test func aPaneThatIsNotBlockedAndFollowsNothingAsksNothing() async throws {
         let calls = Calls()
 
