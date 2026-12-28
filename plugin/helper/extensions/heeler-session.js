@@ -6,7 +6,7 @@
 // only Node built-ins, since it runs from that folder.
 
 import { execFile } from "node:child_process";
-import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { homedir } from "node:os";
@@ -152,6 +152,7 @@ const ASK_RESULT = "rpiv:ask-user:answer-result";
 const ANSWER_POLL_MS = 200;
 const ANSWER_OPEN_LIMIT_MS = 6 * 60 * 60 * 1000;
 const ANSWER_STALE_MS = 24 * 60 * 60 * 1000;
+const MARKER_TOUCH_MS = 10 * 1000;
 
 export function answersFolder(env = process.env) {
   return env.HEELER_PI_ANSWERS_DIR || join(homedir(), ".heeler", "pi-answers");
@@ -213,6 +214,14 @@ export function writeMarker(folder, stem, marker) {
   process.once("exit", () => {
     for (const known of markerFolders) removeOwnMarkers(known);
   });
+}
+
+export function touchMarker(folder, stem) {
+  try {
+    const now = new Date();
+    utimesSync(join(folder, `${stem}.open`), now, now);
+  } catch {
+  }
 }
 
 export function removeOwnMarkers(folder, pid = process.pid) {
@@ -317,10 +326,15 @@ export function bridgeQuestionAnswers(program, folder = answersFolder()) {
         for (const name of [`${stem}.json`, `${stem}.result.json`]) rmSync(join(folder, name), { force: true });
         writeMarker(folder, stem, markerFor(prompt, toolCallId));
         const opened = Date.now();
+        let touched = opened;
         clearInterval(openQuestionnaires.get(stem)?.timer);
         const timer = setInterval(() => {
           try {
             if (Date.now() - opened > ANSWER_OPEN_LIMIT_MS) return finish(stem);
+            if (Date.now() - touched >= MARKER_TOUCH_MS) {
+              touched = Date.now();
+              touchMarker(folder, stem);
+            }
             take(stem, toolCallId);
           } catch {
           }
@@ -386,9 +400,14 @@ async function answerForm(original, html, options, toolCallId, folder) {
   const close = new AbortController();
   const signal = options?.signal ? AbortSignal.any([options.signal, close.signal]) : close.signal;
   let timer;
+  let touched = Date.now();
   const answered = new Promise((resolve) => {
     timer = setInterval(() => {
       try {
+        if (Date.now() - touched >= MARKER_TOUCH_MS) {
+          touched = Date.now();
+          touchMarker(folder, stem);
+        }
         let data;
         try {
           data = JSON.parse(readFileSync(path(".json"), "utf8"))?.data;

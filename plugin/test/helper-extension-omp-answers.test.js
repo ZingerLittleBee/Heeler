@@ -1,6 +1,6 @@
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -118,6 +118,27 @@ test("a form with a hidden input is left to the terminal and leaves no marker", 
   await until(() => terminal.answer);
 
   assert.equal(existsSync(join(folder, "call_1.open")), false);
+  terminal.answer({ data: {} });
+  await result;
+});
+
+test("an open form keeps touching its marker", async (t) => {
+  const { folder, base, terminal } = setUp(t);
+  mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
+  t.after(() => mock.timers.reset());
+  const result = base.formDialog(html, {});
+  const marker = join(folder, "call_1.open");
+  await until(() => existsSync(marker));
+  const ageSeconds = () => (Date.now() - statSync(marker).mtimeMs) / 1000;
+  const hourAgo = new Date(Date.now() - 3600 * 1000);
+  utimesSync(marker, hourAgo, hourAgo);
+
+  mock.timers.tick(9000);
+  assert.ok(ageSeconds() > 3000, "no touch before ten seconds");
+  mock.timers.tick(2000);
+  assert.ok(ageSeconds() < 20, "touched within ten seconds");
+
+  mock.timers.reset();
   terminal.answer({ data: {} });
   await result;
 });

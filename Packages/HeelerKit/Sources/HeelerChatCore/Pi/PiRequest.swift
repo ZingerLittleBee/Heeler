@@ -9,6 +9,8 @@ package enum PiRequest {
         p=$(sed -n -e 's/^{"v":[0-9]*,"pid":\([0-9][0-9]*\),.*/\1/p' -e 's/^{"toolCallId":"[^"]*","pid":\([0-9][0-9]*\)}$/\1/p' "$f" | head -n 1)
         """#
 
+    package static let isFresh = #"[ -n "$(find "$f" -mmin -1 2>/dev/null)" ]"#
+
     package static let listOpenScript = Data(
         #"""
         d="${HEELER_PI_ANSWERS_DIR:-$HOME/.heeler/pi-answers}"
@@ -19,6 +21,7 @@ package enum PiRequest {
           n=${n%.open}
           \#(readPid)
           [ -n "$p" ] || continue
+          \#(isFresh) || continue
           kill -0 "$p" 2>/dev/null || continue
           echo "\#(openMarker) $n $p"
         done
@@ -35,6 +38,7 @@ package enum PiRequest {
               n=${n%.open}
               \#(readPid)
               [ -n "$p" ] || continue
+              \#(isFresh) || continue
               case " \#(processIDs.map(String.init).joined(separator: " ")) " in *" $p "*) ;; *) continue ;; esac
               kill -0 "$p" 2>/dev/null || continue
               echo "\#(openMarker) $n $p"

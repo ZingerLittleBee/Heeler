@@ -175,6 +175,7 @@ package enum PiQuestionAnswer {
             d="${HEELER_PI_ANSWERS_DIR:-$HOME/.heeler/pi-answers}"
             f="$d/\(stem(for: callID)).open"
             [ -e "$f" ] || { echo HEELER_PI_ABSENT; exit 0; }
+            \(PiRequest.isFresh) || { echo HEELER_PI_ABSENT; exit 0; }
             \(PiRequest.readPid)
             if [ -n "$p" ] && ! kill -0 "$p" 2>/dev/null; then echo HEELER_PI_ABSENT; exit 0; fi
             echo HEELER_PI_OPEN
@@ -203,6 +204,7 @@ package enum PiQuestionAnswer {
             s='\(stem(for: callID))'
             f="$d/$s.open"
             [ -e "$f" ] || { echo HEELER_PI_ABSENT; exit 0; }
+            \(PiRequest.isFresh) || { echo HEELER_PI_ABSENT; exit 0; }
             \(PiRequest.readPid)
             if [ -n "$p" ] && ! kill -0 "$p" 2>/dev/null; then echo HEELER_PI_ABSENT; exit 0; fi
             rm -f "$d/$s.result.json"

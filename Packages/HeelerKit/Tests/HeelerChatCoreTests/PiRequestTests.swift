@@ -28,6 +28,12 @@ struct PiRequestTests {
         try Data(text.utf8).write(to: folder.appendingPathComponent(name))
     }
 
+    private static func age(_ name: String, seconds: TimeInterval, in folder: URL) throws {
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSinceNow: -seconds)],
+            ofItemAtPath: folder.appendingPathComponent(name).path)
+    }
+
     private static func run(_ script: Data, folder: URL) throws -> String {
         let process = Process()
         let input = Pipe()
@@ -203,5 +209,46 @@ struct PiRequestTests {
         }.value
 
         #expect(PiQuestionAnswer.outcome(stdout: output) == .delivered)
+    }
+
+    @Test func aMarkerNobodyRefreshesIsNotListedEvenWhenItsProcessIdIsLive() throws {
+        let folder = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Self.write(Self.marker(pid: Self.live, call: "fresh"), "fresh.open", in: folder)
+        try Self.write(Self.marker(pid: Self.live, call: "recent"), "recent.open", in: folder)
+        try Self.write(Self.marker(pid: Self.live, call: "stale"), "stale.open", in: folder)
+        try Self.age("recent.open", seconds: 30, in: folder)
+        try Self.age("stale.open", seconds: 120, in: folder)
+
+        let open = try Self.run(PiRequest.listOpenScript, folder: folder)
+        let pane = try Self.run(PiRequest.listScript(processIDs: [Self.live]), folder: folder)
+
+        #expect(Set(open.split(separator: "\n").map(String.init)) == ["HEELER_PI_OPEN fresh \(Self.live)", "HEELER_PI_OPEN recent \(Self.live)"])
+        #expect(PiRequest.waiting(stdout: pane).map(\.name).sorted() == ["fresh", "recent"])
+    }
+
+    @Test func aMarkerNobodyRefreshesAnswersAbsentToTheTapScripts() throws {
+        let folder = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Self.write(Self.marker(pid: Self.live, call: "stale"), "stale.open", in: folder)
+        try Self.write(#"{"v":1,"toolCallId":"nopid","kind":"question"}"#, "nopid.open", in: folder)
+        try Self.write(Self.marker(pid: Self.live, call: "fresh"), "fresh.open", in: folder)
+        try Self.age("stale.open", seconds: 120, in: folder)
+        try Self.age("nopid.open", seconds: 120, in: folder)
+
+        func waiting(_ call: String) throws -> Bool {
+            PiQuestionAnswer.isWaiting(stdout: try Self.run(PiQuestionAnswer.waitingScript(callID: call), folder: folder))
+        }
+
+        #expect(try waiting("fresh"))
+        #expect(try !waiting("stale"))
+        #expect(try !waiting("nopid"))
+
+        let payload = Data(#"{"answers":[]}"#.utf8)
+        for call in ["stale", "nopid"] {
+            let output = try Self.run(PiQuestionAnswer.deliveryScript(callID: call, payload: payload), folder: folder)
+            #expect(PiQuestionAnswer.outcome(stdout: output) == .absent)
+            #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent("\(call).json").path))
+        }
     }
 }

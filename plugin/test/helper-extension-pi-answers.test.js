@@ -1,7 +1,7 @@
-import { after, beforeEach, suite, test } from "node:test";
+import { after, beforeEach, mock, suite, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -238,6 +238,38 @@ suite("answers for Pi's question add-on", () => {
     for (const id of ["old-1", "old-2"]) {
       await until(() => existsSync(join(folder, `${id}.open`)), id);
       assert.deepEqual(JSON.parse(readFileSync(join(folder, `${id}.open`), "utf8")), { v: 1, pid: process.pid, toolCallId: id, kind: "question" });
+    }
+  });
+
+  test("an open question keeps touching its marker, and a closed one stops", async () => {
+    mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
+    try {
+      const { program, events } = fakePi();
+      bridgeQuestionAnswers(program, folder);
+      prompt(events, "call-touch");
+      const marker = join(folder, "call-touch.open");
+      for (let i = 0; i < 100 && !existsSync(marker); i++) await sleep(10);
+      assert.equal(existsSync(marker), true);
+      const ageSeconds = () => (Date.now() - statSync(marker).mtimeMs) / 1000;
+      const hourAgo = new Date(Date.now() - 3600 * 1000);
+      utimesSync(marker, hourAgo, hourAgo);
+
+      mock.timers.tick(9000);
+      assert.ok(ageSeconds() > 3000, "no touch before ten seconds");
+      mock.timers.tick(2000);
+      assert.ok(ageSeconds() < 20, "touched within ten seconds");
+
+      utimesSync(marker, hourAgo, hourAgo);
+      mock.timers.tick(11000);
+      assert.ok(ageSeconds() < 20, "touched again");
+
+      events.emit("rpiv:ask-user:blocked", { active: false, toolCallId: "call-touch" });
+      for (let i = 0; i < 300 && existsSync(marker); i++) await sleep(10);
+      assert.equal(existsSync(marker), false);
+      mock.timers.tick(30000);
+      assert.equal(existsSync(marker), false, "a closed question is not recreated by a touch");
+    } finally {
+      mock.timers.reset();
     }
   });
 
