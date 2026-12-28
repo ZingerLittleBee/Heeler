@@ -624,6 +624,8 @@ package struct RemoteFileRange: Sendable, Equatable {
     package let maxBytes: Int
     package let bytesInFlight: Int?
     package let skipFileSize: Bool
+    package private(set) var containingDirectory: String?
+    package private(set) var maximumFileSize: UInt64 = 0
 
     package init(
         path: String, offset: UInt64, maxBytes: Int, bytesInFlight: Int? = nil, skipFileSize: Bool = false
@@ -633,6 +635,21 @@ package struct RemoteFileRange: Sendable, Equatable {
         self.maxBytes = maxBytes
         self.bytesInFlight = bytesInFlight
         self.skipFileSize = skipFileSize
+    }
+
+    package init?(
+        relativePath: String, within directory: String, offset: UInt64 = 0, maxBytes: Int,
+        maximumFileSize: UInt64? = nil
+    ) {
+        let root = RemoteFilePath.windowsForSFTP(directory)
+        let path = RemoteFilePath.join(root, relativePath)
+        guard maxBytes > 0, !relativePath.isEmpty, !relativePath.hasPrefix("/"), !relativePath.hasSuffix("/"),
+            !relativePath.contains("\\"), !relativePath.contains(":"),
+            !root.contains("\\"), RemoteFilePath.isAcceptable(root), RemoteFilePath.isAcceptable(path)
+        else { return nil }
+        self.init(path: path, offset: offset, maxBytes: maxBytes)
+        containingDirectory = root
+        self.maximumFileSize = maximumFileSize ?? UInt64(maxBytes - 1)
     }
 }
 

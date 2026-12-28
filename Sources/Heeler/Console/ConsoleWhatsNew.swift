@@ -6,6 +6,7 @@ extension ConsoleView {
     func performWhatsNewAction(_ action: WhatsNewAction) {
         switch action {
         case .resumeConversation: resumeFromWhatsNew()
+        case .browseByGroup: browseByGroupFromWhatsNew()
         case .openURL(let url): openURL(url)
         }
     }
@@ -21,5 +22,11 @@ extension ConsoleView {
             }
             isResumingConversation = true
         }
+    }
+
+    private func browseByGroupFromWhatsNew() {
+        isShowingSettingsSheet = false
+        listPresentation.select(.byGroup)
+        selectedTab.wrappedValue = .agents
     }
 }

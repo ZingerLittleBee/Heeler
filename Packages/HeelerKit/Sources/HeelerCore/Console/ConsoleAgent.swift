@@ -258,7 +258,7 @@ package struct RepositoryCheckout: Codable, Sendable, Equatable, Hashable {
 /// A workspace known for a Host from its latest session snapshot, offered as
 /// a target in the new-agent and new-terminal flows (#12, #316). Identity is
 /// herdr's opaque `workspace_id`; the label is what the picker shows.
-package struct ConsoleWorkspace: Identifiable, Hashable, Sendable {
+package struct ConsoleWorkspace: Codable, Identifiable, Hashable, Sendable {
     package let id: String
     package let label: String
     /// Position in the snapshot's workspace list, which is herdr's sidebar

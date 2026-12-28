@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import HeelerExtensionCore
 import HeelerCore
 import HeelerChatCore
@@ -23,6 +24,12 @@ package enum HerdrCoreProgramChange: Equatable, Sendable {
     case sample(HerdrCoreForeground?)
     /// The program lost, finished or removed, or replaced by a new shell.
     case ended
+}
+
+@MainActor
+@Observable
+private final class HerdrCoreWorkspacePaths {
+    var byID: [String: String] = [:]
 }
 
 /// A herdr-core Host's share of the Console (ADR 0032). It folds the Host
@@ -82,9 +89,9 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
 
     private let memory: HerdrCoreHostMemory
     private let pins: PinnedAgentsStore
-    private let workspacePins: PinnedWorkspacesStore?
     private let rowLayouts: AgentRowLayoutStore?
     private var drawsRawTitles = false
+    private let onWorkspaceIDsReset: @MainActor () -> Void
     private let onLatencyChange: (@MainActor @Sendable () -> Void)?
     private let onChange: @MainActor @Sendable () -> Void
     private var records: [HerdrCoreTerminalRecord] = []
@@ -118,6 +125,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     /// A directory's Checkout. Its root is itself when it is in no checkout.
     private var checkouts: [String: HostCheckout] = [:]
     private var workspacesByID: [String: WorkspaceInfo] = [:]
+    private let desktopWorkspacePaths = HerdrCoreWorkspacePaths()
     /// What a removal in progress on each Worktree began with: the Agents it
     /// ends. It stays after a failure, when its Workspace may have no Terminal
     /// left to be found by, so that trying again still can.
@@ -169,8 +177,8 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         session: HerdrCoreHostSession,
         memory: HerdrCoreHostMemory,
         pins: PinnedAgentsStore,
-        workspacePins: PinnedWorkspacesStore? = nil,
         rowLayouts: AgentRowLayoutStore? = nil,
+        onWorkspaceIDsReset: @escaping @MainActor () -> Void = {},
         gitGate: GitExecGate,
         herdrAppRename: Bool,
         chatTypingClock: BlockedCardClock = .live,
@@ -185,8 +193,8 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         self.memory = memory
         kernel = memory.kernel(for: host.id)
         self.pins = pins
-        self.workspacePins = workspacePins
         self.rowLayouts = rowLayouts
+        self.onWorkspaceIDsReset = onWorkspaceIDsReset
         self.gitGate = gitGate
         self.herdrAppRename = herdrAppRename
         self.chatTypingClock = chatTypingClock
@@ -369,7 +377,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         case .snapshot(let snapshot, let coreID):
             if let known = memory.coreID(for: host.id), known != coreID {
                 pins.removePins(hostID: host.id)
-                workspacePins?.removeWorkspaceIDPins(hostID: host.id)
+                onWorkspaceIDsReset()
                 lastKnownAgentsByPane = [:]
                 shownAgents = []
                 droppedPicks = [:]
@@ -410,6 +418,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         listedAgentPIDs = [:]
         workspaces = []
         workspacesByID = [:]
+        if !desktopWorkspacePaths.byID.isEmpty { desktopWorkspacePaths.byID = [:] }
         documentRead?.cancel()
         documentRead = nil
         readsDocumentAgain = false
@@ -860,6 +869,9 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
                 })
         workspaces = builder.workspaceRows()
         workspacesByID = builder.workspaceByID
+        if desktopWorkspacePaths.byID != organization.desktopWorkspaceDirectories {
+            desktopWorkspacePaths.byID = organization.desktopWorkspaceDirectories
+        }
         askForCheckouts(organization.checkoutDirectories)
     }
 
@@ -1310,6 +1322,10 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             apply(.created(record))
         }
         return record
+    }
+
+    package func desktopWorkspacePath(_ workspaceID: String) -> String? {
+        desktopWorkspacePaths.byID[workspaceID]
     }
 
     /// The directory a launch from an Agent would land in, for the form to show.
@@ -2187,8 +2203,12 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     package func sessionFileReader() -> SessionFileReader {
         let session = session
         return { range in
+            let path = RemoteFilePath.windowsForSFTP(range.path)
+            if path == range.path {
+                return try await session.withTransport { $0.hostServices }.readFileSlice(range)
+            }
             let normalized = RemoteFileRange(
-                path: RemoteFilePath.windowsForSFTP(range.path),
+                path: path,
                 offset: range.offset,
                 maxBytes: range.maxBytes,
                 bytesInFlight: range.bytesInFlight,
