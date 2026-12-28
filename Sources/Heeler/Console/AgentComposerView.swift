@@ -1075,25 +1075,16 @@ struct AgentComposerView: View {
     }
 
     private var sendToButton: some View {
-        let isActive = store.agentRecipient != nil
-        return Button(action: openPicker) {
-            Image(systemName: "arrowshape.turn.up.right")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(isActive ? Color.white : secondaryActionTint)
-                .frame(width: 32, height: 32)
-                .background(isActive ? Color.accentColor : secondaryActionTint.opacity(0.14), in: Circle())
-                .frame(width: 44, height: 44)
-                .contentShape(.circle)
-        }
-        .buttonStyle(.plain)
+        ComposerSendToButton(
+            isActive: store.agentRecipient != nil,
+            recipientName: store.agentRecipient?.name,
+            isEnabled: sendTo != nil && !store.isCommandMode,
+            identifier: "composer.sendTo",
+            action: openPicker
+        )
         .popover(isPresented: pickerShown(asPopover: true), arrowEdge: .bottom) {
             picker.onDisappear(perform: pickerDidClose)
         }
-        .opacity(sendTo == nil || store.isCommandMode ? 0.38 : 1)
-        .disabled(sendTo == nil || store.isCommandMode)
-        .accessibilityLabel("Send To")
-        .accessibilityValue(store.agentRecipient.map { Text(verbatim: $0.name) } ?? Text(verbatim: ""))
-        .accessibilityIdentifier("composer.sendTo")
     }
 
     private func showSendToNotice(_ notice: AgentComposerSendToNotice) {
@@ -1761,6 +1752,34 @@ private struct AgentComposerSkillSuggestions: View {
         .buttonStyle(.plain)
         .accessibilityLabel(skill.name)
         .accessibilityHint("Inserts \(skill.command) without sending it")
+    }
+}
+
+struct ComposerSendToButton: View {
+    let isActive: Bool
+    let recipientName: String?
+    let isEnabled: Bool
+    let identifier: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "arrowshape.turn.up.right")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(isActive ? Color.white : ComposerControlStyle.secondaryTint)
+                .frame(width: 32, height: 32)
+                .background(
+                    isActive ? Color.accentColor : ComposerControlStyle.secondaryTint.opacity(0.14),
+                    in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .opacity(isEnabled ? 1 : 0.38)
+        .disabled(!isEnabled)
+        .accessibilityLabel("Send To")
+        .accessibilityValue(recipientName.map { Text(verbatim: $0) } ?? Text(verbatim: ""))
+        .accessibilityIdentifier(identifier)
     }
 }
 

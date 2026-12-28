@@ -168,10 +168,11 @@ struct ShellComposerRow: View {
     }
 
     private func sendToButton(_ sendTo: AgentComposerSendTo?) -> some View {
-        ShellComposerSendToButton(
+        ComposerSendToButton(
             isActive: draft.recipient != nil,
             recipientName: draft.recipient?.name,
             isEnabled: sendTo != nil && presentation.offersSendTo,
+            identifier: "shellTerminal.composerSendTo",
             action: openPicker)
             .popover(isPresented: pickerShown(asPopover: true), arrowEdge: .bottom) {
                 picker(sendTo).onDisappear(perform: pickerDidClose)

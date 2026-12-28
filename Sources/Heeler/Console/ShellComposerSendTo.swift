@@ -101,30 +101,3 @@ final class ShellComposerSendToModel {
         }
     }
 }
-
-struct ShellComposerSendToButton: View {
-    let isActive: Bool
-    let recipientName: String?
-    let isEnabled: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "arrowshape.turn.up.right")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(isActive ? Color.white : ComposerControlStyle.secondaryTint)
-                .frame(width: 32, height: 32)
-                .background(
-                    isActive ? Color.accentColor : ComposerControlStyle.secondaryTint.opacity(0.14),
-                    in: Circle())
-                .frame(width: 44, height: 44)
-                .contentShape(.circle)
-        }
-        .buttonStyle(.plain)
-        .opacity(isEnabled ? 1 : 0.38)
-        .disabled(!isEnabled)
-        .accessibilityLabel("Send To")
-        .accessibilityValue(recipientName.map { Text(verbatim: $0) } ?? Text(verbatim: ""))
-        .accessibilityIdentifier("shellTerminal.composerSendTo")
-    }
-}

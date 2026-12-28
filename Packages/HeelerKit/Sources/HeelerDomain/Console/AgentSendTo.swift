@@ -142,7 +142,7 @@ extension ConsoleStore {
     }
 
     package func sendToTargets(for sender: SendToSender) -> [SendToTarget] {
-        let candidates = agents.filter { $0.hostID == sender.hostID && $0.id != sender.id && !isSavedChat($0.id) }
+        let candidates = liveSiblings(hostID: sender.hostID, excluding: sender.id)
         let agents = Self.groupedByWorkspace(candidates, startingWith: sender.workspaceID)
         let addresses = agents.map(paneAddress)
         let names = agents.map { AgentTerminalDisplayTitle.title(for: $0).replacingOccurrences(of: "\n", with: " ") }
@@ -177,6 +177,10 @@ extension ConsoleStore {
                 refusal: agent.status == .blocked && !target.receivesNatively ? .needsAnswer : nil)
         }
         return rows.filter { $0.refusal == nil } + rows.filter { $0.refusal != nil }
+    }
+
+    package func liveSiblings(hostID: Host.ID, excluding id: ConsoleAgent.ID) -> [ConsoleAgent] {
+        agents.filter { $0.hostID == hostID && $0.id != id && !isSavedChat($0.id) }
     }
 
     package func paneAddress(of agent: ConsoleAgent) -> String {
