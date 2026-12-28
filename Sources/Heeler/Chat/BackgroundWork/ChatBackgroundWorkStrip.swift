@@ -223,6 +223,10 @@ enum ChatBackgroundWorkPalette {
         case .ended, .stopped, .unconfirmed, .quiet: Color(uiColor: AgentStatusPalette.mutedInk)
         }
     }
+
+    static func statusMark(_ status: ChatBackgroundWorkPresentation.Status) -> Color {
+        status == .running ? Color(uiColor: AgentStatusPalette.yellowMark) : statusInk(status)
+    }
 }
 
 /// A row of the strip over the Composer: a finger tall, and under a
@@ -721,7 +725,7 @@ struct ChatBackgroundWorkGlyph: View {
         Group {
             switch status {
             case .running:
-                ChatBackgroundWorkSpinningArc(size: size.arc, lineWidth: 2, ink: AgentStatusPalette.yellowInk)
+                ChatBackgroundWorkSpinningArc(size: size.arc, lineWidth: 2, ink: AgentStatusPalette.yellowMark)
                     .equatable()
                     // Sits on the line as a symbol does, not on its foot.
                     .alignmentGuide(.firstTextBaseline) { $0[.bottom] - size.arc * 0.16 }
@@ -738,7 +742,7 @@ struct ChatBackgroundWorkGlyph: View {
             }
         }
         .font(size.font)
-        .foregroundStyle(ChatBackgroundWorkPalette.statusInk(status))
+        .foregroundStyle(ChatBackgroundWorkPalette.statusMark(status))
         .accessibilityHidden(true)
     }
 }
