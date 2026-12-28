@@ -89,6 +89,7 @@ final class ConsoleRailJoint {
 
 struct ConsoleRailWindow: Shape {
     var width: CGFloat
+    var corner: CGFloat = ConsoleRailJoint.cornerHeight
 
     var animatableData: CGFloat {
         get { width }
@@ -99,9 +100,7 @@ struct ConsoleRailWindow: Shape {
         var path = Path(
             CGRect(x: rect.minX - 1000, y: rect.minY - 1000, width: width + 1000, height: rect.height + 2000))
         path.addRect(
-            CGRect(
-                x: rect.minX + width, y: rect.minY, width: ConsoleRailJoint.cornerHeight,
-                height: ConsoleRailJoint.cornerHeight))
+            CGRect(x: rect.minX + width, y: rect.minY, width: corner, height: corner))
         return path
     }
 }

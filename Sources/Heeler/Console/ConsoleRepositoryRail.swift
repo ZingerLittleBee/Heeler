@@ -150,10 +150,17 @@ struct ConsoleRailLayout: Equatable {
         func y(isOpen: Bool) -> CGFloat { closed + (isOpen ? rise : 0) }
     }
 
+    enum Run: Hashable {
+        case top
+        case host(Host.ID)
+        case folder(ConsoleWorkspaceGroup.ID)
+    }
+
     struct Cell: Identifiable, Equatable {
         let id: CellID
         let item: Item
         let spot: Spot
+        let run: Run
     }
 
     struct Block: Identifiable, Equatable {
@@ -188,8 +195,9 @@ struct ConsoleRailLayout: Equatable {
     init(browser: ConsoleWorkspaceBrowser, selected: ConsoleWorkspaceEntry.ID?) {
         var y: CGFloat = 0
         var rise: CGFloat = 0
+        var run = Run.top
         func add(_ id: CellID, _ item: Item) {
-            cells.append(Cell(id: id, item: item, spot: Spot(closed: y, rise: rise)))
+            cells.append(Cell(id: id, item: item, spot: Spot(closed: y, rise: rise), run: run))
             y += Self.pitch
         }
         add(.all, .all)
@@ -199,10 +207,12 @@ struct ConsoleRailLayout: Equatable {
             let start = Spot(closed: y, rise: rise)
             y += closedHeight
             rise += Self.headingHeight - closedHeight
+            if isNamed { run = .host(machine.id) }
             for folder in machine.folders {
                 let top = y
                 y += 2
                 add(.folder(folder.id), .folder(folder, hostIDs: machine.hostIDs))
+                run = .folder(folder.id)
                 let shown = folder.isCollapsed ? folder.entries.filter { $0.id == selected } : folder.entries
                 for entry in shown { add(.entry(entry.id), .entry(entry, groupID: folder.id)) }
                 y += 1
@@ -324,18 +334,52 @@ struct ConsoleRailTab: Shape {
 }
 
 private struct ConsoleRailTabFill: View {
-    let spot: ConsoleRailLayout.Spot
-    let isInBlock: Bool
+    let layout: ConsoleRailLayout
+    let selected: ConsoleRailLayout.CellID
     let color: Color
     let expansion: ConsoleRailExpansion
     let joint: ConsoleRailJoint
 
     var body: some View {
-        ConsoleRailTab(
-            y: spot.closed + spot.rise * expansion.progress, progress: expansion.progress,
-            openWidth: expansion.openWidth, isInBlock: isInBlock, offset: joint.offset, stretch: joint.stretch
-        )
-        .fill(color)
+        ConsoleRailTabs(
+            layout: layout, selected: selected, color: color, openWidth: expansion.openWidth,
+            progress: expansion.progress, joint: joint)
+    }
+}
+
+private struct ConsoleRailTabs: View, @MainActor Animatable {
+    let layout: ConsoleRailLayout
+    let selected: ConsoleRailLayout.CellID
+    let color: Color
+    let openWidth: CGFloat
+    var progress: CGFloat
+    let joint: ConsoleRailJoint
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    var body: some View {
+        ZStack {
+            ForEach(layout.cells.filter { $0.id == selected }, id: \.run) { @Sendable cell in
+                MainActorContent {
+                    ConsoleRailTab(
+                        y: cell.spot.closed + cell.spot.rise * progress, progress: progress, openWidth: openWidth,
+                        isInBlock: layout.block(at: cell.spot.closed, isOpen: false) != nil, offset: joint.offset,
+                        stretch: joint.stretch
+                    )
+                    .fill(color)
+                    .transition(
+                        reduceMotion ? .identity : .offset(x: ConsoleRailLayout.width).combined(with: .opacity))
+                }
+            }
+        }
+        .clipShape(
+            ConsoleRailWindow(
+                width: ConsoleRailLayout.width + (openWidth - ConsoleRailLayout.width) * progress, corner: 0))
         .allowsHitTesting(false)
     }
 }
@@ -364,6 +408,7 @@ private struct ConsoleRailContentFrame: ViewModifier {
 
 private struct ConsoleRailHeadingPlacement: ViewModifier, @MainActor Animatable {
     let heading: ConsoleRailLayout.Heading
+    let expansion: ConsoleRailExpansion
     var progress: CGFloat
 
     var animatableData: CGFloat {
@@ -376,9 +421,40 @@ private struct ConsoleRailHeadingPlacement: ViewModifier, @MainActor Animatable 
         let end = heading.end.closed + heading.end.rise * progress
         let top = y + ConsoleRailBand.top
         let room = heading.isNamed ? max(0, end - top - ConsoleRailBand.height(at: progress)) : 0
-        return content.visualEffect { content, proxy in
-            content.offset(y: y + min(max(0, -proxy.frame(in: .scrollView).minY - top), room))
-        }
+        return content
+            .visualEffect { content, proxy in
+                content.offset(y: y + Self.shift(proxy, top: top, room: room))
+            }
+            .background(alignment: .topLeading) {
+                if heading.isNamed {
+                    ConsoleRailBandFade(expansion: expansion)
+                        .visualEffect { content, proxy in
+                            let shift = Self.shift(proxy, top: top, room: room)
+                            return content.offset(y: y + shift).opacity(min(shift / 6, 1))
+                        }
+                }
+            }
+    }
+
+    private nonisolated static func shift(_ proxy: GeometryProxy, top: CGFloat, room: CGFloat) -> CGFloat {
+        min(max(0, -proxy.frame(in: .scrollView).minY - top), room)
+    }
+}
+
+private struct ConsoleRailBandFade: View {
+    let expansion: ConsoleRailExpansion
+
+    var body: some View {
+        ConsoleRailSurface()
+            .mask {
+                LinearGradient(
+                    stops: [.init(color: .black, location: 0.25), .init(color: .clear, location: 1)],
+                    startPoint: .top, endPoint: .bottom)
+            }
+            .frame(width: expansion.leadingInset + expansion.width, height: 10)
+            .offset(
+                x: -expansion.leadingInset,
+                y: ConsoleRailBand.top + ConsoleRailBand.height(at: expansion.progress))
     }
 }
 
@@ -422,7 +498,8 @@ private struct ConsoleRailHeading: View {
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
         .allowsHitTesting(false)
-        .modifier(ConsoleRailHeadingPlacement(heading: heading, progress: expansion.progress))
+        .modifier(
+            ConsoleRailHeadingPlacement(heading: heading, expansion: expansion, progress: expansion.progress))
         .accessibilityHidden(true)
     }
 }
@@ -578,7 +655,7 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
                             .transition(.opacity)
                     }
                     if isSidebarColumn {
-                        tabFill(in: layout, .black).blendMode(.destinationOut)
+                        tabFill(in: layout, .black).compositingGroup().blendMode(.destinationOut)
                     }
                 }
                 .compositingGroup()
@@ -685,10 +762,8 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
     }
 
     private func tabFill(in layout: ConsoleRailLayout, _ color: Color) -> some View {
-        let spot = layout.spot(of: selectedCell) ?? .init(closed: 0, rise: 0)
-        return ConsoleRailTabFill(
-            spot: spot, isInBlock: layout.block(at: spot.closed, isOpen: false) != nil, color: color,
-            expansion: expansion, joint: joint)
+        ConsoleRailTabFill(
+            layout: layout, selected: selectedCell, color: color, expansion: expansion, joint: joint)
             .transaction { if reduceMotion { $0.animation = nil } }
     }
 
