@@ -77,18 +77,11 @@ package enum GrokDialogParser {
         var options: [DialogOption] = []
         var withheld: [String] = []
         var hidesRule = false
-        for index in first..<card.lines.count {
-            let line = card.lines[index]
-            guard let option = line.option else {
-                // Only blank rows follow the options. Anything else, such
-                // as feedback typed on the reject row, leaves the card to
-                // the terminal.
-                guard line.text.isEmpty else { return nil }
-                continue
-            }
-            guard let number = Int(option.key), (1...9).contains(number), let row = permissionRow(option) else {
-                return nil
-            }
+        let head = card.lines[..<first]
+        let review = autoReview(head)
+        guard let rows = optionRows(card.lines[first...]) else { return nil }
+        for (index, option) in rows {
+            guard let row = permissionRow(option) else { return nil }
             switch row {
             case .withheld(let label):
                 withheld.append(label)
@@ -96,25 +89,21 @@ package enum GrokDialogParser {
                 withheld.append(label)
                 hidesRule = true
             case .offered(let label, let role):
+                guard let number = Int(option.key), (1...9).contains(number) else { return nil }
                 options.append(
                     DialogOption(
                         ordinal: options.count + 1, number: number, label: label,
-                        detail: role == .decline ? String(localized: "Ends the turn") : nil, shortcut: option.key, role: role,
-                        isFocused: index == card.cursor))
+                        detail: role == .decline && review == nil ? String(localized: "Ends the turn") : nil,
+                        shortcut: option.key, role: role, isFocused: index == card.cursor))
             }
         }
         let roles = Set(options.map(\.role))
         guard roles.contains(.decline), roles.contains(.approve) else { return nil }
 
-        let head = card.lines[..<first]
         let description = head.first { $0.text.hasPrefix("›") }
             .map { String($0.text.dropFirst()).trimmingCharacters(in: .whitespaces) }
             .flatMap { $0.isEmpty ? nil : $0 }
-        var command = head.filter { $0.text.hasPrefix("│") }
-            .map { String($0.text.dropFirst()).trimmingCharacters(in: .whitespaces) }
-            .joined(separator: " ")
-        // A command too long for its rows ends in ` …`.
-        if command.hasSuffix("…") { command = String(command.dropLast()).trimmingCharacters(in: .whitespaces) }
+        let command = command(in: head)
 
         var subject = DialogSubject()
         let title: String
@@ -130,7 +119,7 @@ package enum GrokDialogParser {
             // `Allow Edit to <path>?`. The card's edge can cut the path,
             // and then its `?` is gone.
             title = String(localized: "Allow \(String(target.1))")
-            if target.2.hasSuffix("?") { subject.filePath = String(target.2.dropLast()) }
+            if target.2.hasSuffix("?"), !target.2.contains("…") { subject.filePath = String(target.2.dropLast()) }
         } else if let description, description.hasPrefix("Allow "), description.hasSuffix("?") {
             title = String(description.dropLast())
         } else {
@@ -143,7 +132,53 @@ package enum GrokDialogParser {
             fingerprint: DialogFingerprint(
                 program: .grok, kind: .grokPermission, title: title, sourceSuffix: nil, body: body, progress: nil,
                 options: options),
-            focus: card.focus(of: options), subject: subject, note: hidesRule ? cutRuleNote : nil)
+            focus: card.focus(of: options), subject: subject, note: hidesRule ? cutRuleNote : review)
+    }
+
+    private static func optionRows(_ lines: ArraySlice<GrokCard.Line>) -> [(index: Int, option: GrokCard.Option)]? {
+        var rows: [(index: Int, option: GrokCard.Option)] = []
+        var labelColumn = 0
+        var continues = false
+        for index in lines.indices {
+            let line = lines[index]
+            if let option = line.option {
+                rows.append((index, option))
+                labelColumn = line.labelColumn
+                continues = true
+            } else if line.text.isEmpty {
+                continues = false
+            } else {
+                guard continues, line.column == labelColumn else { return nil }
+                rows[rows.count - 1].option.wrap(onto: line)
+            }
+        }
+        return rows
+    }
+
+    private static func command(in head: ArraySlice<GrokCard.Line>) -> String {
+        var command = ""
+        for line in head {
+            guard let bar = line.text.first, bar == "│" || bar == "┆" else { continue }
+            let continues = bar == "┆"
+            let row = line.text.dropFirst().trimmingCharacters(in: .whitespaces)
+            if !command.isEmpty, !continues { command += " " }
+            command += row.replacing(/^·|·$/, with: " ")
+        }
+        command = command.trimmingCharacters(in: .whitespaces)
+        // A command too long for its rows ends in ` …`.
+        if command.hasSuffix("…") { command = String(command.dropLast()).trimmingCharacters(in: .whitespaces) }
+        return command
+    }
+
+    private static func autoReview(_ head: ArraySlice<GrokCard.Line>) -> String? {
+        guard let start = head.firstIndex(where: { $0.text.hasPrefix("Auto-review ") }) else { return nil }
+        let couldNot = head[start].text.hasPrefix("Auto-review couldn't")
+        let verdict = couldNot
+            ? String(localized: "Grok Build's auto-review couldn't check this action.")
+            : String(localized: "Grok Build's auto-review blocked this action.")
+        let reason = head[(start + 1)...].prefix { !$0.text.isEmpty && $0.column > head[start].column }
+            .map(\.text).joined(separator: " ")
+        return reason.isEmpty ? verdict : verdict + " " + reason
     }
 
     private enum PermissionRow {
@@ -164,6 +199,9 @@ package enum GrokDialogParser {
             return .offered(label: known.0, role: known.1)
         }
         if option.names(alwaysApprove) { return .withheld(label: alwaysApprove) }
+        if option.label.wholeMatch(of: folderEdits) != nil {
+            return .offered(label: option.label, role: .approvePersistent)
+        }
         // The rule's scope follows the colon, cut to fit with `…`, and a
         // cut scope hides how far the rule reaches.
         if option.begins(with: "Always allow:") {
@@ -178,6 +216,7 @@ package enum GrokDialogParser {
     private static let reject = "No, reject (type to add feedback)"
     private static let sendOnce = "Yes, send once"
     private static let sessionEdits = "Yes, allow all edits during this session"
+    private static var folderEdits: Regex<Substring> { /Yes, allow edits in .+ for this session/ }
     private static let alwaysApprove = "Yes, and don't ask again for anything (always-approve mode)"
     private static let cutRuleNote = String(localized: "Widen the terminal to see the lasting rule.")
 
@@ -426,13 +465,18 @@ private struct GrokCard {
         /// `(●)`: the cursor on a permission or the subagent panel, a
         /// chosen answer on a question.
         let isMarked: Bool
-        let label: String
+        var label: String
         /// The text two spaces or more after the label: an answer's
         /// description.
         let detail: String?
         /// The row reaches the card's edge, where Grok cuts what doesn't
         /// fit, a space before it included.
-        let isCut: Bool
+        var isCut: Bool
+
+        mutating func wrap(onto line: Line) {
+            label += " " + line.text
+            isCut = line.isCut
+        }
 
         /// `known` in full, or its start where the edge cut the label.
         func names(_ known: String) -> Bool {
@@ -462,6 +506,8 @@ private struct GrokCard {
         let hasBand: Bool
         /// The label, or a row's text, is bold.
         let isBold: Bool
+        let labelColumn: Int
+        let isCut: Bool
 
         init(_ row: ScreenRow, edge: Int) {
             self.row = row
@@ -472,15 +518,15 @@ private struct GrokCard {
             text = GrokScreen.withoutScrollbar(
                 ScreenRow.normalizedSpaces(after).trimmingCharacters(in: .whitespaces))
             var labelColumn = column
-            if let match = text.wholeMatch(of: /([0-9a-z]+)\s+\(([●○])\)(?:\s+(.*))?/) {
+            isCut = column + TerminalCellWidth.width(of: text) >= edge - 1
+            if let match = text.wholeMatch(of: /(?:([0-9a-z]+)\s+)?\(([●○])\)(?:\s+(.*))?/) {
                 let rest = match.3.map(String.init) ?? ""
                 let gap = rest.range(of: #"\s{2,}"#, options: .regularExpression)
                 let label = gap.map { String(rest[..<$0.lowerBound]) } ?? rest
                 let detail = gap.map { rest[$0.upperBound...].trimmingCharacters(in: .whitespaces) }
-                let end = column + TerminalCellWidth.width(of: text)
                 option = Option(
-                    key: String(match.1), isMarked: match.2 == "●", label: label,
-                    detail: detail.flatMap { $0.isEmpty ? nil : $0 }, isCut: end >= edge - 1)
+                    key: match.1.map(String.init) ?? "", isMarked: match.2 == "●", label: label,
+                    detail: detail.flatMap { $0.isEmpty ? nil : $0 }, isCut: isCut)
                 if let start = match.3?.startIndex {
                     labelColumn += TerminalCellWidth.width(of: String(text[..<start]))
                 }
@@ -494,6 +540,7 @@ private struct GrokCard {
             } else {
                 hasBand = false
             }
+            self.labelColumn = labelColumn
             isBold = row.run(at: labelColumn)?.style.isBold == true
         }
     }
@@ -540,7 +587,7 @@ private struct GrokCard {
     /// and Tab to the next row (`agent_view/render.rs`).
     private static func showsCardHints(_ footer: String) -> Bool {
         ["Tab:next option", "Tab:next answer", "Tab:next choice"].contains { footer.contains($0) }
-            || footer.range(of: #"(?:^|\s)1/\d:select"#, options: .regularExpression) != nil
+            || footer.range(of: #"(?:^|\s)[1-9]/\d:select"#, options: .regularExpression) != nil
     }
 
     /// The card's rows for the generic card: without the bar and the
@@ -562,6 +609,6 @@ private struct GrokCard {
     /// A question's `↑/↓ navigate` row, with its counter for several
     /// questions, and a permission's scope hint.
     private static func isHint(_ text: String) -> Bool {
-        text.hasPrefix("↑/↓") || text.hasPrefix("[") || text.hasPrefix("← →") || text.hasPrefix("e edit pattern")
+        text.hasPrefix("↑/↓") || text.hasPrefix("[") || text.hasPrefix("← →") || text.hasPrefix("←/→ ") || text.hasPrefix("e edit pattern")
     }
 }

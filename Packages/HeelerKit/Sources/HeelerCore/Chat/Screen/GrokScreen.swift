@@ -147,7 +147,8 @@ package struct GrokScreen: Sendable {
         let rows = screen.rows
         var composer = Self.composer(in: rows)
         let below = (composer?.bottomRow ?? -1) + 1
-        let footer = rows.indices.reversed().first { $0 >= below && !rows[$0].isBlank }.map { rows[$0].trimmedText }
+        let footer = rows.indices.reversed().first { $0 >= below && !rows[$0].isBlank }
+            .map { Self.withoutChannel(rows[$0].trimmedText) }
         let promptHasFocus = Self.promptHasFocus(footer: footer, composer: composer)
         // Without focus, Grok draws its placeholder in an empty box.
         if !promptHasFocus, composer?.draft == "Build anything" {
@@ -363,13 +364,9 @@ package struct GrokScreen: Sendable {
             if tail.hasSuffix("[Esc]") {
                 tail = String(tail.dropLast("[Esc]".count)).trimmingCharacters(in: .whitespaces)
             }
-            if tail.hasSuffix("[Copy]") {
+            for action in ["[Copy]", "[Open]", "[Ctrl+o open session]"] where tail.hasSuffix(action) {
                 hasFinishedAction = true
-                tail = String(tail.dropLast("[Copy]".count)).trimmingCharacters(in: .whitespaces)
-            }
-            if tail.hasSuffix("[Open]") {
-                hasFinishedAction = true
-                tail = String(tail.dropLast("[Open]".count)).trimmingCharacters(in: .whitespaces)
+                tail = String(tail.dropLast(action.count)).trimmingCharacters(in: .whitespaces)
             }
             let question = tail.trimmingCharacters(in: CharacterSet(charactersIn: "─ "))
             let isAnswering: Bool
@@ -389,6 +386,12 @@ package struct GrokScreen: Sendable {
             return BtwCard(question: question, isAnswering: isAnswering)
         }
         return nil
+    }
+
+    private static func withoutChannel(_ footer: String) -> String {
+        let channel = "[unified]"
+        guard footer.hasSuffix(channel) else { return footer }
+        return String(footer.dropLast(channel.count)).trimmingCharacters(in: .whitespaces)
     }
 
     private static func btwBodyText(_ row: ScreenRow) -> String {
