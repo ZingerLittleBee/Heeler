@@ -1452,6 +1452,7 @@ struct AgentChatSurfaceView: View {
             ChatScrollEdgeEffect(
                 controls: floatingControls,
                 showsTimeline: presentation == .timeline,
+                color: themeColors.background,
                 height: topInset + headerObstruction,
                 solid: topInset)
                 .padding(.top, -topInset)
@@ -4591,38 +4592,28 @@ private struct ChatBottomFade: View {
     }
 }
 
-/// The list's soft edge under the chrome over its top: rows passing beneath
-/// the status bar or the header's controls soften behind a thin material
-/// rather than vanish. At full strength for `solid` from the screen's top,
-/// then fading out across the rest of `height`.
 private struct ChatScrollEdgeEffect: View {
     let controls: ChatFloatingControlsState
     let showsTimeline: Bool
+    let color: Color
     let height: CGFloat
     let solid: CGFloat
-    /// How much of the material shows at full strength: rows stay visible
-    /// through it, softened rather than hidden.
-    var strength: Double = 0.6
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let strength: Double = 0.8
 
     var body: some View {
         let reachesBand = showsTimeline && controls.pinnedPrompt != nil
-        Rectangle()
-            .fill(.ultraThinMaterial)
-            .mask(alignment: .top) {
-                VStack(spacing: 0) {
-                    Rectangle()
-                        .fill(.black.opacity(strength))
-                        .frame(height: reachesBand ? height : min(solid, height))
-                    LinearGradient(
-                        colors: [.black.opacity(strength), .clear], startPoint: .top, endPoint: .bottom)
-                        .frame(height: reachesBand ? 0 : max(0, height - solid))
-                    Spacer(minLength: 0)
-                }
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: reachesBand)
-            }
-            .frame(height: height, alignment: .top)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        let veil = color.opacity(Self.strength)
+        VStack(spacing: 0) {
+            veil
+                .frame(height: reachesBand ? height : min(solid, height))
+            LinearGradient(colors: [veil, color.opacity(0)], startPoint: .top, endPoint: .bottom)
+                .frame(height: reachesBand ? 0 : max(0, height - solid))
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: reachesBand)
+        .frame(height: height, alignment: .top)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
