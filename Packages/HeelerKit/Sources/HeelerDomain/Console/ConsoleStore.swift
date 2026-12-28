@@ -2373,6 +2373,9 @@ package final class ConsoleStore {
                 CodexRequestSource.Hosting(
                     isNativeWindows: { [weak self] in await self?.hostPlatforms[hostID] == .nativeWindows },
                     followed: { [weak self] in await self?.followedConversation(of: agentID) },
+                    isBlocked: { [weak self] in
+                        await self?.agents.first(where: { $0.id == agentID })?.agent.status == .blocked
+                    },
                     socketPath: { [weak self] in
                         guard let self, let tui = try await self.projection(for: hostID) as? HostConsoleProjection
                         else { throw TransportError.cancelled }

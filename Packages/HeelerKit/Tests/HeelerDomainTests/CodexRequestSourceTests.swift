@@ -57,6 +57,7 @@ struct CodexRequestSourceTests {
     private static func reader(
         _ calls: Calls, nativeWindows: Bool = false,
         followed: ConversationReference? = ConversationReference(program: .codex, sessionID: "ABC"),
+        blocked: Bool = false, lines: [String] = CodexRequestSourceTests.lines,
         path: String? = "/run/codex.sock", failing: Bool = false, failsOnce: Bool = false,
         retryAfter: Duration = .seconds(60)
     ) -> @Sendable () async throws -> [AgentRequest.Open] {
@@ -67,6 +68,7 @@ struct CodexRequestSourceTests {
                     await calls.noteFollowed()
                     return followed
                 },
+                isBlocked: { blocked },
                 socketPath: {
                     await calls.noteSocketPath()
                     return path
@@ -90,6 +92,30 @@ struct CodexRequestSourceTests {
         #expect(await calls.opened == ["/run/codex.sock"])
         let sent = try #require(await calls.sockets.first?.sent.joined(separator: "\n"))
         #expect(sent.contains(#""threadId":"abc""#))
+    }
+
+    @Test func aBlockedPaneThatFollowsNothingAsksForTheOneThreadWaitingOnTheServer() async throws {
+        let calls = Calls()
+        let lines = [
+            #"{"id":1,"result":{}}"#,
+            #"{"id":2,"result":{"data":["abc"]}}"#,
+            #"{"id":10,"result":{"thread":{"id":"abc","status":{"type":"active","activeFlags":["waitingOnApproval"]}}}}"#,
+            #"{"id":3,"result":{"thread":{"id":"abc"}}}"#,
+            #"{"id":0,"method":"item/commandExecution/requestApproval","params":{"threadId":"abc","itemId":"call_1","command":"ls"}}"#,
+        ]
+
+        let open = try await Self.reader(calls, followed: nil, blocked: true, lines: lines)()
+
+        #expect(open.map(\.name) == ["abc#0"])
+        let sent = try #require(await calls.sockets.first?.sent.joined(separator: "\n"))
+        #expect(sent.contains("loaded"))
+    }
+
+    @Test func aPaneThatIsNotBlockedAndFollowsNothingAsksNothing() async throws {
+        let calls = Calls()
+
+        #expect(try await Self.reader(calls, followed: nil, blocked: false)().isEmpty)
+        #expect(await calls.opened.isEmpty)
     }
 
     @Test func aCodexWithNoSharedServerOpensNoConnection() async throws {

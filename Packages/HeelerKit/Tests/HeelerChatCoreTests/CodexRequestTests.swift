@@ -52,7 +52,7 @@ struct CodexRequestTests {
 
     private static let approval = read(#"{"type":"active","activeFlags":["waitingOnApproval"]}"#)
 
-    private static func open(_ socket: RequestSocket, thread: String = "one") async throws -> [AgentRequest.Open] {
+    private static func open(_ socket: RequestSocket, thread: String? = "one") async throws -> [AgentRequest.Open] {
         try await CodexRequest.open(thread: thread, over: socket, wait: .seconds(5), settle: .milliseconds(100))
     }
 
@@ -78,6 +78,59 @@ struct CodexRequestTests {
 
         #expect(open.isEmpty)
         #expect(await socket.methods == ["initialize", "initialized", "thread/read"])
+    }
+
+    private static func listed(_ threads: [String]) -> String {
+        #"{"id":2,"result":{"data":[\#(threads.map { "\"\($0)\"" }.joined(separator: ","))],"nextCursor":null}}"#
+    }
+
+    private static func status(_ id: Int, _ thread: String, _ status: String) -> String {
+        #"{"id":\#(id),"result":{"thread":{"id":"\#(thread)","status":\#(status)}}}"#
+    }
+
+    private static let idle = #"{"type":"idle"}"#
+    private static let waiting = #"{"type":"active","activeFlags":["waitingOnApproval"]}"#
+
+    @Test func withNoThreadNamedTheOneThreadWaitingOnTheServerGivesItsRequest() async throws {
+        let command = Self.command.replacingOccurrences(of: #""threadId":"one""#, with: #""threadId":"two""#)
+        let socket = RequestSocket([
+            Self.initialized, Self.listed(["one", "two"]), Self.status(10, "one", Self.idle),
+            Self.status(11, "two", Self.waiting), Self.resumed, command,
+        ])
+
+        let open = try await Self.open(socket, thread: nil)
+
+        #expect(open.map(\.name) == ["two#0"])
+        #expect(
+            await socket.methods == [
+                "initialize", "initialized", "thread/loaded/list", "thread/read", "thread/read", "thread/resume",
+            ])
+        #expect(await socket.answers.isEmpty)
+    }
+
+    @Test func withNoThreadNamedTwoWaitingThreadsGiveNoRequestForNoneIsKnownToBeThisPanes() async throws {
+        let socket = RequestSocket([
+            Self.initialized, Self.listed(["one", "two"]), Self.status(10, "one", Self.waiting),
+            Self.status(11, "two", Self.waiting), Self.resumed, Self.command,
+        ])
+
+        #expect(try await Self.open(socket, thread: nil).isEmpty)
+        #expect(await socket.methods.contains("thread/resume") == false)
+    }
+
+    @Test func withNoThreadNamedNoWaitingThreadGivesNoRequest() async throws {
+        let socket = RequestSocket([Self.initialized, Self.listed(["one"]), Self.status(10, "one", Self.idle)])
+
+        #expect(try await Self.open(socket, thread: nil).isEmpty)
+        #expect(await socket.methods.contains("thread/resume") == false)
+    }
+
+    @Test func aServerWithManyLoadedThreadsIsNotReadThreadByThread() async throws {
+        let many = (0..<17).map { "t\($0)" }
+        let socket = RequestSocket([Self.initialized, Self.listed(many)])
+
+        #expect(try await Self.open(socket, thread: nil).isEmpty)
+        #expect(await socket.methods == ["initialize", "initialized", "thread/loaded/list"])
     }
 
     @Test func aThreadWaitingOnAnAnswerIsResumedToo() async throws {
@@ -264,6 +317,49 @@ struct CodexRequestCardTests {
         #expect(CodexRequestCard.built(from: Self.open("item/permissions/requestApproval", ["reason": "Network"])) == nil)
         #expect(CodexRequestCard.built(from: Self.open("mcpServer/elicitation/request", ["message": "Sign in"])) == nil)
         #expect(CodexRequestCard.built(from: AgentRequest.Open(name: "one#0", input: Data("not json".utf8))) == nil)
+    }
+
+    private static func captured(_ json: String) throws -> AgentRequest.Open {
+        let request = try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        let body: [String: Any] = ["thread": "one", "request": request]
+        return AgentRequest.Open(name: "one#0", input: try JSONSerialization.data(withJSONObject: body))
+    }
+
+    @Test func requestsAsCodexEmitsThemBuildTheRightCards() throws {
+        let question = try Self.captured(
+            """
+            {"method":"item/tool/requestUserInput","id":0,"params":{"threadId":"one","turnId":"t","itemId":"call_1",
+            "questions":[{"id":"pick","header":"Pick","question":"Which option should the mock take?","isOther":true,
+            "isSecret":false,"options":[{"label":"Alpha","description":"first"},{"label":"Beta","description":"second"}]}],
+            "isBlocking":true,"autoResolutionMs":null}}
+            """)
+        let permissions = try Self.captured(
+            """
+            {"method":"item/permissions/requestApproval","id":0,"params":{"threadId":"one","turnId":"t","itemId":"call_1",
+            "environmentId":"local","startedAtMs":1,"cwd":"/work","reason":"needs network and a write",
+            "permissions":{"network":{"enabled":true},"fileSystem":{"read":null,"write":["/work/extra"],
+            "entries":[{"path":{"type":"path","path":"/work/extra"},"access":"write"}]}}}}
+            """)
+        let toolApproval = try Self.captured(
+            """
+            {"method":"mcpServer/elicitation/request","id":0,"params":{"threadId":"one","turnId":"t","serverName":"demo",
+            "environmentId":null,"mode":"form","_meta":{"codex_approval_kind":"mcp_tool_call","persist":["session","always"],
+            "tool_name":"ask"},"message":"Allow the demo MCP server to run tool \\"ask\\"?",
+            "requestedSchema":{"type":"object","properties":{}}}}
+            """)
+        let form = try Self.captured(
+            """
+            {"method":"mcpServer/elicitation/request","id":1,"params":{"threadId":"one","turnId":"t","serverName":"demo",
+            "environmentId":null,"mode":"form","_meta":null,"message":"Needs a choice","requestedSchema":{"type":"object",
+            "properties":{"color":{"type":"string","enum":["red","green"]},"name":{"type":"string"}},"required":["name"]}}}
+            """)
+
+        let dialog = try #require(CodexRequestCard.built(from: question)).dialog
+        #expect(dialog.kind == .codexQuestion)
+        #expect(dialog.options.map(\.label) == ["Alpha", "Beta", "None of the above"])
+        #expect(CodexRequestCard.built(from: permissions) == nil)
+        #expect(CodexRequestCard.built(from: toolApproval) == nil)
+        #expect(CodexRequestCard.built(from: form) == nil)
     }
 
     @Test func theSameRequestBuildsTheSameCard() throws {

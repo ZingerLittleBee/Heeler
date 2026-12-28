@@ -5,8 +5,10 @@ package enum CodexRequest {
     private static let flags: Set<String> = ["waitingOnApproval", "waitingOnUserInput"]
     private static let resolvedMethod = "serverRequest/resolved"
 
+    private static let loadedLimit = 16
+
     package static func open(
-        thread: String, over socket: any HostWebSocket, wait: Duration = .seconds(5),
+        thread: String?, over socket: any HostWebSocket, wait: Duration = .seconds(5),
         settle: Duration = .milliseconds(500)
     ) async throws -> [AgentRequest.Open] {
         let inbox = CodexAnswer.Inbox()
@@ -29,7 +31,7 @@ package enum CodexRequest {
     }
 
     private static func converse(
-        thread: String, socket: any HostWebSocket, inbox: CodexAnswer.Inbox, wait: Duration, settle: Duration
+        thread named: String?, socket: any HostWebSocket, inbox: CodexAnswer.Inbox, wait: Duration, settle: Duration
     ) async throws -> [AgentRequest.Open] {
         try await socket.send(
             CodexAnswer.text([
@@ -41,11 +43,7 @@ package enum CodexRequest {
             ]))
         _ = try await CodexAnswer.response(1, from: inbox, within: wait)
         try await socket.send(CodexAnswer.text(["method": "initialized"]))
-        try await socket.send(
-            CodexAnswer.text(["id": 2, "method": "thread/read", "params": ["threadId": thread, "includeTurns": false]]))
-        guard let read = try await reply(2, from: inbox, within: wait),
-            isWaiting(read["result"] as? [String: Any])
-        else { return [] }
+        guard let thread = try await waitingThread(named, socket: socket, inbox: inbox, wait: wait) else { return [] }
         try await socket.send(
             CodexAnswer.text([
                 "id": 3, "method": "thread/resume",
@@ -79,11 +77,39 @@ package enum CodexRequest {
             guard let id = request["id"].map({ String(describing: $0) }), !resolved.contains(id),
                 let params = request["params"] as? [String: Any]
             else { return nil }
-            if let named = params["threadId"] as? String, named != thread { return nil }
+            if let other = params["threadId"] as? String, other != thread { return nil }
             var body: [String: Any] = ["thread": thread, "request": request]
             if let item = params["itemId"] as? String, let paths = changed["\(thread) \(item)"] { body["paths"] = paths }
             return AgentRequest.Open(name: "\(thread)#\(id)", input: Data(CodexAnswer.text(body).utf8))
         }
+    }
+
+    private static func isWaiting(
+        _ thread: String, socket: any HostWebSocket, inbox: CodexAnswer.Inbox, id: Int, wait: Duration
+    ) async throws -> Bool {
+        try await socket.send(
+            CodexAnswer.text(["id": id, "method": "thread/read", "params": ["threadId": thread, "includeTurns": false]]))
+        guard let read = try await reply(id, from: inbox, within: wait) else { return false }
+        return isWaiting(read["result"] as? [String: Any])
+    }
+
+    private static func waitingThread(
+        _ named: String?, socket: any HostWebSocket, inbox: CodexAnswer.Inbox, wait: Duration
+    ) async throws -> String? {
+        if let named {
+            return try await isWaiting(named, socket: socket, inbox: inbox, id: 2, wait: wait) ? named : nil
+        }
+        try await socket.send(CodexAnswer.text(["id": 2, "method": "thread/loaded/list", "params": [String: Any]()]))
+        guard let listed = try await reply(2, from: inbox, within: wait),
+            let loaded = (listed["result"] as? [String: Any])?["data"] as? [String], loaded.count <= loadedLimit
+        else { return nil }
+        var waiting: [String] = []
+        for (index, thread) in loaded.enumerated() {
+            if try await isWaiting(thread, socket: socket, inbox: inbox, id: 10 + index, wait: wait) {
+                waiting.append(thread)
+            }
+        }
+        return waiting.count == 1 ? waiting.first : nil
     }
 
     private static func isWaiting(_ result: [String: Any]?) -> Bool {
