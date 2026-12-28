@@ -16361,6 +16361,29 @@
         }
       }
     },
+    "Browse by Group" : {
+      "comment" : "What's New highlight title",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループ別に見る"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按分组浏览"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "依分組瀏覽"
+          }
+        }
+      }
+    },
     "Browse to a directory in a git repository to start in a new worktree of it." : {
       "localizations" : {
         "zh-Hans" : {
@@ -29054,6 +29077,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "拖動主機以設定它們在 Heeler 中的順序。"
+          }
+        }
+      }
+    },
+    "Drag one icon onto another to put them in a group." : {
+      "comment" : "What's New step",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アイコンを別のアイコンの上にドラッグすると、グループにまとめられます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把一个图标拖到另一个上，就能放进同一个分组。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把一個圖示拖到另一個上，就能放進同一個分組。"
           }
         }
       }
@@ -56883,6 +56929,29 @@
         }
       }
     },
+    "On the Agents tab, tap the grouping button and choose By Group." : {
+      "comment" : "What's New step",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントタブでグループ化ボタンをタップし、「グループ別」を選びます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Agent 页轻点分组按钮，选择“按分组”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Agent 分頁點一下分組按鈕，選擇「依分組」。"
+          }
+        }
+      }
+    },
     "On the Host, run" : {
       "localizations" : {
         "ja" : {
@@ -79899,6 +79968,29 @@
         }
       }
     },
+    "Tap a Workspace's icon to open it. Swipe right to show the names." : {
+      "comment" : "What's New step",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークスペースのアイコンをタップして開きます。右にスワイプすると名前が表示されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "轻点工作区图标即可打开，向右轻扫可显示名称。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點一下工作區圖示即可打開，向右滑動可顯示名稱。"
+          }
+        }
+      }
+    },
     "Tap a button to move it, hide it or show it. Changes save right away." : {
       "localizations" : {
         "ja" : {
@@ -88614,6 +88706,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "缺少網路密鑰"
+          }
+        }
+      }
+    },
+    "The new By Group view lists your Workspaces beside the page. Open one to see its Agents, terminals and worktrees together." : {
+      "comment" : "What's New highlight for the By Group view of the Agents tab",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しい「グループ別」表示では、ワークスペースがページの横に並びます。1つ開くと、そのエージェント、ターミナル、ワークツリーをまとめて見られます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增的“按分组”视图把工作区列在页面旁边。打开一个，就能一起看到其中的 Agent、终端和工作树。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增的「依分組」檢視會把工作區列在頁面旁邊。打開一個，就能一起看到其中的 Agent、終端機和工作樹。"
           }
         }
       }
