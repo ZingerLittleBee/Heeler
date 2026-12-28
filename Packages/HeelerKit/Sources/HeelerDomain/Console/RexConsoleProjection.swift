@@ -2230,6 +2230,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             home: { RemoteFilePath.windowsForSFTP(try await Self.reads(session).hostHomeDirectory()) },
             queryDevin: { try await Self.reads(session).queryDevin($0) },
             queryOpenCode: { try await Self.reads(session).queryOpenCode($0) },
+            queryGrokStore: { try await Self.reads(session).queryGrokStore($0) },
             accountDirectories: { kind in
                 let (helperHost, socket) = try await session.withConnection {
                     ($0.transport.hostHelperHost, $0.transport.socket)

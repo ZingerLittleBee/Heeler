@@ -2919,6 +2919,12 @@ package final class ConsoleStore {
                 }
                 return try await queryOpenCode(query)
             },
+            queryGrokStore: { [weak self] query in
+                guard let self, let read = try await liveChatHostFiles(for: hostID).queryGrokStore else {
+                    throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+                }
+                return try await read(query)
+            },
             accountDirectories: { [weak self] kind in
                 guard let self else { throw TransportError.cancelled }
                 if let agentID, await self.isBackgroundPrefetchRead(for: agentID, on: hostID) {

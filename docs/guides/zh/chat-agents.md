@@ -96,6 +96,13 @@ Pi 和 Oh My Pi 通过放在其扩展目录（例如 `~/.pi/agent/extensions`）
 
 </details>
 
+## Grok Build
+
+Grok Build 的 Chat 支持 macOS 和 Linux 上的全部四种后端，以及原生 Windows 上的 Herdr TUI、Herdr Core 和 Rex。Grok Build 1.x 和 2.0 的对话都能读取。
+
+- **Grok Build 2.0：** 对话保存在 Host 的数据库里，不再是对话记录文件。在 macOS 和 Linux 上，Host 需要装有 `sqlite3` 或 `python3` 才能读取。在 2.0 中恢复 1.x 的对话时，该对话会迁移到新数据库，Chat 也会跟过去。
+- **执行 `/rewind` 之后：** Grok Build 2.0 在你发送下一条消息时才保存回退结果，在那之前 Chat 仍会显示后面的回合。
+
 ## OpenCode
 
 OpenCode 的 Chat 支持 macOS 和 Linux 上的全部四种后端，以及原生 Windows 上的 Herdr TUI、Herdr Core 和 Rex。它需要 OpenCode 2.x；在 macOS 和 Linux 上，Host 还需装有 `sqlite3` 或 `python3`。Chat 可通过 Herdr TUI 的 `opencode` 集成、从 **New Agent** 启动（OpenCode 2.1+）或通过 Heeler 的 OpenCode 插件（Chat 中的 **Let Chat Follow OpenCode…**）绑定会话。

@@ -652,7 +652,7 @@ package final class AgentChatStore {
         let snapshot = await engine.poll(context: projectionContext)
         guard case .following(let file) = snapshot.phase, snapshot.readFailure == nil,
               !snapshot.isFromCache, !snapshot.hasUnreadRecords, snapshot.readOffset > 0 else { return nil }
-        if !source.adapter.readsByQuery {
+        if !snapshot.isReadByQuery {
             // A JSONL writer can append a result while the card is open, or leave its newest line incomplete.
             let end = try? await source.files.read(.init(path: file, offset: snapshot.readOffset - 1, maxBytes: 2))
             guard end?.length == snapshot.readOffset, end?.data == Data([0x0a]) else { return nil }
@@ -2280,7 +2280,8 @@ package final class AgentChatStore {
             polledSinceIdle: idleSince.flatMap { idle in lastReadStartedAt.map { $0 >= idle } } ?? false,
             unrecordedSendKeys: Set(recent.map(\.key)),
             misdirectedSendKeys: Set(unrecorded.filter { misdirectedSends.contains($0.id) }.map(\.key)),
-            followsSessionMoves: source.sessionEvidence == nil)
+            followsSessionMoves: source.sessionEvidence == nil,
+            askedForNewSession: unrecorded.last.map { ["/new", "/clear"].contains($0.key) } ?? false)
     }
 
     /// The skills the Host offers, so a Codex `$name` prompt shows as the
@@ -2331,6 +2332,10 @@ package final class AgentChatStore {
             next.terminalTitle?.hasPrefix("⛬") == true, source.isOnNativeWindows()
         {
             sessionEvidenceMayHaveChanged()
+        }
+        if program == .claude, next.terminalTitleStripped != agent.terminalTitleStripped {
+            needsAgentRefresh = true
+            wake()
         }
         agent = next
         lastAgentSnapshotAt = now()
@@ -3091,7 +3096,7 @@ package final class AgentChatStore {
         if engine == nil {
             return .seconds(isLaunchingEvidence ? min(timing.sessionRecheck, 0.5) : timing.sessionRecheck)
         }
-        if source.adapter.readsByQuery { return pace(active: timing.queryActiveInterval) }
+        if source.adapter.readsByQuery || conversation.isReadByQuery { return pace(active: timing.queryActiveInterval) }
         let active = timing.activeInterval
         let paced = pace(active: active)
         return paced == active ? appendedRepollPace(active: active) : paced
@@ -3379,8 +3384,11 @@ package final class AgentChatStore {
             isLaunchingEvidence = false
             forgetPick()
             let shown = followed
+            let continuation = linkedContinuation
             adoptBinding(sessionID: sessionID, transcriptRoot: transcriptRoot, directory: directory)
-            if !source.requiresIndependentInputSession, let shown, let followed, !followed.namesSameSession(as: shown) {
+            if !source.requiresIndependentInputSession, let shown, let followed,
+                !followed.namesSameSession(as: shown), followed != continuation
+            {
                 movedSinceDraft = true
                 draftAtMove = composerDraft
             }
@@ -3449,7 +3457,8 @@ package final class AgentChatStore {
     /// bring the check that reads them.
     private func scheduleUnannouncedEvidenceCheck(after reason: ChatUnavailableReason) {
         let arrivesUnannounced = switch reason {
-        case .cannotTellSessionOnRex, .droidSessionUnconfirmed, .cannotTellSessionOnWindows(.droid): true
+        case .cannotTellSessionOnRex, .droidSessionUnconfirmed, .cannotTellSessionOnWindows(.droid),
+            .cannotTellSession(.grok), .cannotTellSessionOnWindows(.grok): true
         default: false
         }
         guard arrivesUnannounced, unannouncedEvidenceChecksTaken < timing.unannouncedEvidenceChecks.count
@@ -3911,9 +3920,11 @@ package final class AgentChatStore {
         if let engine { Task { await engine.save(force: true) } }
         let previousFollowed = followed
         let previousPhase = conversation.phase
+        let previousConversation = conversation
         let sameSession = target.map { previousFollowed?.namesSameSession(as: $0) == true } == true
+        let continues = target != nil && target == linkedContinuation
         let unfollowedGeneration =
-            (previousFollowed == nil || (sameSession && !hasReadLive)) ? conversationGeneration : nil
+            (previousFollowed == nil || continues || (sameSession && !hasReadLive)) ? conversationGeneration : nil
         followed = target
         if !sameSession {
             cancelSideQuestionOverlayDismissals()
@@ -3992,10 +4003,31 @@ package final class AgentChatStore {
         } else {
             conversation = ChatConversationSnapshot(
                 phase: startsAwaitingFirstMessage ? .unavailable(.awaitingFirstMessage(program)) : .locating)
+            if continues { keepRows(of: previousConversation) }
             if let unfollowedGeneration { adoptSends(of: unfollowedGeneration) }
             if isAwaitingSession { conversation.phase = awaitingPhase }
             updateReadFailure()
         }
+    }
+
+    private var linkedContinuation: ConversationReference? {
+        conversation.transcript.links.continuedInSessionID
+            .flatMap(program.sessionNaming.sessionID)
+            .map { ConversationReference(program: program, sessionID: $0) }
+    }
+
+    private func keepRows(of previous: ChatConversationSnapshot) {
+        var transcript = previous.transcript
+        transcript.entries = transcript.recordedEntries
+        transcript.unrecordedEntryIDs = []
+        transcript.recordedPrompts = []
+        transcript.pendingRequests = []
+        transcript.openTurnBackgroundCommands = []
+        transcript.links = ChatTranscriptLinks()
+        guard !transcript.entries.isEmpty else { return }
+        conversation.transcript = transcript
+        conversation.isFromCache = true
+        conversation.older = previous.older == .loading ? .available : previous.older
     }
 
     private func adoptSends(of generation: Int) {
@@ -4605,6 +4637,7 @@ package final class AgentChatStore {
         prefetchedDroidTarget: DroidDialogTarget? = nil
     ) async -> String? {
         let shown = followed
+        let continuation = linkedContinuation
         let movedUnseen = movedSinceDraft
         let recordRevision = sessionRecordRevision
         let evidence: ChatSessionEvidence
@@ -4645,7 +4678,7 @@ package final class AgentChatStore {
         }
         let isSameConversation =
             switch (followed, shown) {
-            case (let followed?, let shown?): followed.namesSameSession(as: shown)
+            case (let followed?, let shown?): followed.namesSameSession(as: shown) || followed == continuation
             default: followed == shown
             }
         if !isSameConversation {
@@ -4709,6 +4742,13 @@ package final class AgentChatStore {
         appliedRevision = snapshot.revision
         transcriptReadFailure = snapshot.readFailure
         var next = snapshot
+        if next.phase == .locating, conversation.phase == .locating, conversation.isFromCache,
+            next.transcript.entries.isEmpty
+        {
+            next.transcript = conversation.transcript
+            next.isFromCache = true
+            next.older = conversation.older
+        }
         next.revision &+= claimedImageRevision &+ withdrawnRevision
         next.entriesVersion &+= UInt64(truncatingIfNeeded: claimedImageRevision &+ withdrawnRevision)
         _ = applyClaimedPrompts(to: &next.transcript, layoutGeneration: next.layoutGeneration)
@@ -4764,10 +4804,7 @@ package final class AgentChatStore {
                 }
             }
         }
-        if let linked = snapshot.transcript.links.continuedInSessionID
-            .flatMap(program.sessionNaming.sessionID),
-            linked != followed?.sessionID
-        {
+        if let linked = snapshot.continuation, linked != followed?.sessionID {
             continuedSession = ConversationReference(program: program, sessionID: linked)
             followReference()
         }
@@ -5170,7 +5207,7 @@ package final class AgentChatStore {
     }
 
     private func isAboveWindow(_ send: TrackedSend) -> Bool {
-        guard !source.adapter.readsByQuery, send.generation == conversationGeneration,
+        guard !source.adapter.readsByQuery, !conversation.isReadByQuery, send.generation == conversationGeneration,
             send.layout == conversation.layoutGeneration, let windowStart = conversation.windowStart
         else { return false }
         return send.floor < windowStart

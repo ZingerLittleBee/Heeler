@@ -2,9 +2,17 @@ import Foundation
 
 package extension OpenCodeProbe {
     static func windowsRequest(_ query: OpenCodeQuery, nonce: String) -> Data {
-        let flags = [query.readsClosedStore, query.listsOtherStores].map { $0 ? "1" : "0" }.joined()
-        let database = query.database.flatMap(OpenCodeDeclaration.windowsDatabasePath) ?? ""
-        var statements = statements(query)
+        windowsRequest(
+            statements: statements(query), database: query.database, readsClosedStore: query.readsClosedStore,
+            listsOtherStores: query.listsOtherStores, nonce: nonce)
+    }
+
+    static func windowsRequest(
+        statements: [String], database: String?, readsClosedStore: Bool, listsOtherStores: Bool, nonce: String
+    ) -> Data {
+        let flags = [readsClosedStore, listsOtherStores].map { $0 ? "1" : "0" }.joined()
+        let database = database.flatMap(OpenCodeDeclaration.windowsDatabasePath) ?? ""
+        var statements = statements
         statements.insert("BEGIN", at: 1)
         statements.insert("PRAGMA query_only = 1", at: 0)
         statements.append("COMMIT")
@@ -19,11 +27,15 @@ package extension OpenCodeProbe {
     static func parseWindows(
         _ answer: Data, exitStatus: Int32, nonce: String, query: OpenCodeQuery
     ) throws -> OpenCodeQueryResponse {
-        let failure = answer.range(of: Data("\n\(endMarker(nonce: nonce))\n".utf8)).map {
+        try parse(
+            stdout: answer, stderr: windowsFailure(in: answer, nonce: nonce), exitStatus: exitStatus, nonce: nonce,
+            query: query)
+    }
+
+    static func windowsFailure(in answer: Data, nonce: String) -> Data {
+        answer.range(of: Data("\n\(endMarker(nonce: nonce))\n".utf8)).map {
             Data(answer[$0.upperBound...].dropLast(windowsAnswerEnd(nonce: nonce).count))
-        }
-        return try parse(
-            stdout: answer, stderr: failure ?? Data(), exitStatus: exitStatus, nonce: nonce, query: query)
+        } ?? Data()
     }
 
     private static let windowsRequestEnd = "#__HEELER_OC_REQUEST_END__"
