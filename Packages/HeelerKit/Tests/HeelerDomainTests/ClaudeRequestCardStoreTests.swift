@@ -212,6 +212,17 @@ struct ClaudeRequestCardStoreTests {
         #expect(await host.reads == 2)
     }
 
+    @Test("A held Claude request card is watched at the screen's pace")
+    func heldClaudeCardKeepsTheWatchInterval() async {
+        let host = RequestHost([Self.waiting()])
+        let store = Self.store(host)
+        store.update(activity: .working)
+        await store.refresh()
+        #expect(store.content != .none)
+
+        #expect(store.currentWatchInterval == BlockedCardStore.Timing().watchInterval)
+    }
+
     @Test("A read that returns after the Agent has ended shows no card")
     func readAfterEndShowsNothing() async {
         let gate = Gate()

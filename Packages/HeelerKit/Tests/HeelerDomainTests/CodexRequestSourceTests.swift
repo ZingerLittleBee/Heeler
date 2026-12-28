@@ -34,7 +34,10 @@ private actor Calls {
 
     func noteFollowed() { followed += 1 }
     func noteSocketPath() { socketPaths += 1 }
-    func noteAttempt() { attempts += 1 }
+    func noteAttempt() -> Int {
+        attempts += 1
+        return attempts
+    }
 
     func open(_ path: String, _ socket: SourceSocket) {
         opened.append(path)
@@ -54,7 +57,8 @@ struct CodexRequestSourceTests {
     private static func reader(
         _ calls: Calls, nativeWindows: Bool = false,
         followed: ConversationReference? = ConversationReference(program: .codex, sessionID: "ABC"),
-        path: String? = "/run/codex.sock", failing: Bool = false
+        path: String? = "/run/codex.sock", failing: Bool = false, failsOnce: Bool = false,
+        retryAfter: Duration = .seconds(60)
     ) -> @Sendable () async throws -> [AgentRequest.Open] {
         CodexRequestSource.reader(
             CodexRequestSource.Hosting(
@@ -68,13 +72,13 @@ struct CodexRequestSourceTests {
                     return path
                 },
                 openSocket: { path in
-                    await calls.noteAttempt()
-                    if failing { throw TransportError.cancelled }
+                    let attempt = await calls.noteAttempt()
+                    if failing || (failsOnce && attempt == 1) { throw TransportError.cancelled }
                     let socket = SourceSocket(lines)
                     await calls.open(path, socket)
                     return socket
                 }),
-            retryAfter: .seconds(60))
+            retryAfter: retryAfter)
     }
 
     @Test func itReadsTheConversationThePaneFollowsOverTheSharedServersSocket() async throws {
@@ -131,5 +135,30 @@ struct CodexRequestSourceTests {
         await #expect(throws: TransportError.self) { _ = try await read() }
 
         #expect(await calls.attempts == 1)
+    }
+
+    @Test func aReadCancelledByTheWatcherDoesNotBackOff() async {
+        let calls = Calls()
+        let read = Self.reader(calls, failing: true)
+        let cancelled = Task { () -> Bool in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return (try? await read()) != nil
+        }
+        _ = await cancelled.value
+
+        _ = try? await read()
+
+        #expect(await calls.attempts == 2)
+    }
+
+    @Test func aReadAfterTheBackOffEndsIsMadeAgain() async throws {
+        let calls = Calls()
+        let read = Self.reader(calls, failsOnce: true, retryAfter: .zero)
+
+        await #expect(throws: TransportError.self) { _ = try await read() }
+        let open = try await read()
+
+        #expect(open.map(\.name) == ["abc#0"])
+        #expect(await calls.attempts == 2)
     }
 }

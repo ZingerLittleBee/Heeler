@@ -38,7 +38,7 @@ package enum CodexRequestSource {
                 let socket = try await hosting.openSocket(socketPath)
                 return try await CodexRequest.open(thread: followed.sessionID.lowercased(), over: socket)
             } catch {
-                await availability.noteOff()
+                if !Task.isCancelled { await availability.noteOff() }
                 throw error
             }
         }
