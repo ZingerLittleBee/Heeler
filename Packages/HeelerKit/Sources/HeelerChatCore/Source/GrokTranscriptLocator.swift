@@ -5,8 +5,7 @@ import HeelerCore
 /// under `~/.grok/sessions`, then under each added Account's `GROK_HOME`.
 /// herdr does not report an Agent's environment, so on Herdr TUI a custom
 /// home is searched only once it is an Account (#621). On herdr-core
-/// `configRoot` is the Agent's own `GROK_HOME`, the one home searched, and
-/// the id may be the UUIDv4 Heeler started it with (ADR 0034).
+/// `configRoot` is the Agent's own `GROK_HOME`, the one home searched.
 ///
 /// The group names the directory the session started in, so the Agent's
 /// directories are tried first: the directory percent-encoded, or for a name
@@ -38,10 +37,7 @@ package struct GrokTranscriptLocator: Sendable {
     package func locate(
         sessionID: String, directories: [String], configRoot: String? = nil
     ) async throws -> Result<String, Failure> {
-        let acceptedID =
-            configRoot == nil
-            ? ConversationReference.lowercaseUUIDv7(sessionID) : ConversationReference.lowercaseUUID(sessionID)
-        guard acceptedID != nil else { return .failure(.mismatched) }
+        guard ConversationReference.lowercaseUUID(sessionID) != nil else { return .failure(.mismatched) }
         let grokHomes: [String]
         if let configRoot {
             grokHomes = [configRoot]
