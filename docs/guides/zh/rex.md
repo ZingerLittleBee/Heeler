@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/rex.md at a15070056 -->
+<!-- Translated from docs/guides/rex.md at 0059a4302 -->
 # 连接 Rex
 
 通过 SSH 将 Heeler 连接到 macOS、Linux 或 Windows 上正在运行的 [Rex](https://www.superlogical.com/rex/docs/linux/installation) 终端会话服务端（支持 API revision 12–24）。
@@ -73,7 +73,7 @@
 
 ## Chat
 
-Rex 在 macOS 和 Linux 上支持全部 10 个 Chat 程序（Windows 支持 8 个：Claude Code、Codex、Grok Build、Pi、Oh My Pi、Antigravity CLI、OpenCode、Droid）。完整矩阵与各 Agent 配置见 [Chat](chat.md) 与 [Chat Agent 说明](chat-agents.md)，包括 [Pi 与 Oh My Pi](chat-agents.md#pi-与-oh-my-pi) 的 `heeler-session.js` 以及 [Antigravity CLI 与 Amp](chat-agents.md#antigravity-cli-与-amp) 的前台校验说明。
+Rex 在 macOS 和 Linux 上支持全部 10 个 Chat 程序（Windows 支持 8 个：Claude Code、Grok Build、Pi、Oh My Pi，以及 Heeler 0.1.31+ 新增的 Codex、Antigravity CLI、OpenCode、Droid）。完整矩阵与各 Agent 配置见 [Chat](chat.md) 与 [Chat Agent 说明](chat-agents.md)，包括 [Pi 与 Oh My Pi](chat-agents.md#pi-与-oh-my-pi) 的 `heeler-session.js` 以及 [Antigravity CLI 与 Amp](chat-agents.md#antigravity-cli-与-amp) 的前台校验说明。
 
 Rex 专属行为：
 

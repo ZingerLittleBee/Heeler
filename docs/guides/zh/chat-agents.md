@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/chat-agents.md at 7d8fe70b9 -->
+<!-- Translated from docs/guides/chat-agents.md at 0059a4302 -->
 # Chat 支持的 Agent 与兼容性
 
 在 Herdr TUI、Herdr Core、Tmux 和 Rex 上使用 [Chat](chat.md) 时，各编程 Agent 的配置、兼容性与行为说明。
@@ -12,7 +12,7 @@
 
 ## Codex
 
-**运行位置：Mac 或 Linux**
+**运行位置：Mac、Linux 或 Windows**
 
 在所有后端上，启动 Codex 时都应加上 `--no-daemon`，恢复对话用 `codex --no-daemon resume`：
 
@@ -22,13 +22,31 @@ codex --no-daemon
 
 Codex 的共享后台服务会代替终端里的 Codex 进程持有对话，导致 Chat 无法判断对话属于哪个终端。只在 Codex 设置中关闭 `daemon_auto_start` 是不够的。
 
-建议在 shell 启动文件（`~/.zshrc`、`~/.bashrc` 或 `~/.config/fish/config.fish`）中加入别名，这样新建会话以及 Herdr TUI、Herdr Core（`keep` 终端）重启后恢复的 Agent 都会自动带上该参数：
+在 macOS 和 Linux 上，建议在 shell 启动文件（`~/.zshrc`、`~/.bashrc` 或 `~/.config/fish/config.fish`）中加入别名，这样新建会话以及 Herdr TUI、Herdr Core（`keep` 终端）重启后恢复的 Agent 都会自动带上该参数：
 
 ```sh
 alias codex='codex --no-daemon'
 ```
 
-设置别名后直接运行 `codex` 和 `codex resume` 即可（Codex 不接受重复传入两次 `--no-daemon`）。
+在原生 Windows 上，打开 PowerShell 配置文件：
+
+```powershell
+if (-not (Test-Path $PROFILE)) { New-Item -ItemType File -Path $PROFILE -Force }
+notepad $PROFILE
+```
+
+加入下面的函数，保存后打开新的 PowerShell 窗口：
+
+```powershell
+function codex {
+    $codex = (Get-Command codex -CommandType Application | Select-Object -First 1).Source
+    if ($args -contains '--no-daemon') { & $codex @args } else { & $codex --no-daemon @args }
+}
+```
+
+请保留对 `--no-daemon` 的判断：Herdr Core 和 Rex 上的 **New Agent** 已经会传入该参数，并且会加载这个配置文件。Windows PowerShell 和 PowerShell 7 使用不同的配置文件，请在你用到的每一个里都加上该函数。如果 PowerShell 提示禁止运行脚本，用 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` 为你的账户允许本地脚本。
+
+设置别名或函数后，直接运行 `codex` 和 `codex resume` 即可（Codex 不接受重复传入两次 `--no-daemon`）。
 
 - **会话文件：** Chat 在 Codex 发送首条消息并写入对话文件后绑定。执行 `/new` 或 `/fork` 后若 Chat 仍停留在旧对话，请退出 Codex 并运行 `codex --no-daemon resume`。参见 [Chat 疑难排解](chat-troubleshooting.md#codex-started-without---no-daemon)。
 - **停止手动选定的对话：** 在 Herdr Core 和 Tmux 上，即使对话是通过 **Choose a Conversation** 手动选定的，**Stop** 也会先核对当前回合；但 Codex 是例外，因为它可能在同一终端里运行侧边对话，因此需要到终端里停止手动选定的 Codex 对话。
@@ -109,4 +127,4 @@ Herdr 服务端重启后会清空元数据 token，因此启动器每次启动�
 - **原生 Windows 上的 Herdr Core：** 通过 `terminal.put` 上传，图片与文件上限均为 **8 MiB**。
 - Heeler 会把附件上传到 Host 的临时目录，并将路径写入你的消息；上传的文件不会自动删除。
 
-最后核对于 2026-12-27，涵盖 Herdr TUI、Herdr Core、Tmux 与 Rex。
+最后核对于 2026-12-28，涵盖 Herdr TUI、Herdr Core、Tmux 与 Rex。
