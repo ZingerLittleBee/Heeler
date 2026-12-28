@@ -1,5 +1,6 @@
 import Foundation
 import HeelerCore
+import HeelerExtensionCore
 
 package enum AfterAnswerMode: String, CaseIterable, Sendable {
     case stay
