@@ -21,8 +21,8 @@ package enum PiRequest {
           n=${n%.open}
           \#(readPid)
           [ -n "$p" ] || continue
-          \#(isFresh) || continue
           kill -0 "$p" 2>/dev/null || continue
+          \#(isFresh) || continue
           echo "\#(openMarker) $n $p"
         done
 
@@ -38,9 +38,9 @@ package enum PiRequest {
               n=${n%.open}
               \#(readPid)
               [ -n "$p" ] || continue
-              \#(isFresh) || continue
               case " \#(processIDs.map(String.init).joined(separator: " ")) " in *" $p "*) ;; *) continue ;; esac
               kill -0 "$p" 2>/dev/null || continue
+              \#(isFresh) || continue
               echo "\#(openMarker) $n $p"
               cat "$f"
               echo

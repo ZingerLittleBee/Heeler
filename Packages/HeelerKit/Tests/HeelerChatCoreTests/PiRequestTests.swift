@@ -217,14 +217,18 @@ struct PiRequestTests {
         try Self.write(Self.marker(pid: Self.live, call: "fresh"), "fresh.open", in: folder)
         try Self.write(Self.marker(pid: Self.live, call: "recent"), "recent.open", in: folder)
         try Self.write(Self.marker(pid: Self.live, call: "stale"), "stale.open", in: folder)
+        try Self.write(Self.marker(pid: Self.live, call: "edge"), "edge.open", in: folder)
+        try Self.write(Self.marker(pid: Self.live, call: "over"), "over.open", in: folder)
         try Self.age("recent.open", seconds: 30, in: folder)
         try Self.age("stale.open", seconds: 120, in: folder)
+        try Self.age("edge.open", seconds: 57, in: folder)
+        try Self.age("over.open", seconds: 63, in: folder)
 
         let open = try Self.run(PiRequest.listOpenScript, folder: folder)
         let pane = try Self.run(PiRequest.listScript(processIDs: [Self.live]), folder: folder)
 
-        #expect(Set(open.split(separator: "\n").map(String.init)) == ["HEELER_PI_OPEN fresh \(Self.live)", "HEELER_PI_OPEN recent \(Self.live)"])
-        #expect(PiRequest.waiting(stdout: pane).map(\.name).sorted() == ["fresh", "recent"])
+        #expect(Set(open.split(separator: "\n").map(String.init)) == ["HEELER_PI_OPEN edge \(Self.live)", "HEELER_PI_OPEN fresh \(Self.live)", "HEELER_PI_OPEN recent \(Self.live)"])
+        #expect(PiRequest.waiting(stdout: pane).map(\.name).sorted() == ["edge", "fresh", "recent"])
     }
 
     @Test func aMarkerNobodyRefreshesAnswersAbsentToTheTapScripts() throws {
