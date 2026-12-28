@@ -400,7 +400,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
                 inventory.withStrippedTitles == held.withStrippedTitles
             {
                 self.inventory = inventory
-                refreshMissingCheckouts(in: inventory)
+                refreshMissingCheckouts()
                 return
             }
             noteSessionEvidence(in: inventory, previous: self.inventory)
