@@ -695,7 +695,8 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         var changed = false
         if let current = agentsByPane[terminal] {
             var row = current
-            let agentStripped = stripped.flatMap { $0.isEmpty ? nil : $0 }
+            let agentTitle = Agent.programTitle(terminalTitle)
+            let agentStripped = agentTitle.map(TerminalTitleGlyphs.strip).flatMap { $0.isEmpty ? nil : $0 }
                 ?? AgentNotificationIdentity.kindLabel(row.agent.kind)
             let titlePane = PaneInfo(
                 agentStatus: row.agent.status,
@@ -706,7 +707,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
                 terminalID: row.agent.terminalID,
                 workspaceID: row.agent.workspaceID,
                 agent: row.agent.kind,
-                terminalTitle: terminalTitle,
+                terminalTitle: agentTitle,
                 terminalTitleStripped: agentStripped,
                 title: row.agent.paneTitle)
             row.agent.adoptTitles(of: titlePane)
@@ -1097,11 +1098,40 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     /// release, and a list in another release's file does nothing, and looks as if
     /// it did.
     package func openCodeVersion(running program: String, path: String?, directory: String) async throws -> String? {
-        let transport = try await session.withTransport { $0 }
         let nonce = HostProcessReader.makeNonce()
-        let result = try await transport.runAgentDiscovery(
-            .posixScript(
-                HerdrCoreShellLaunch.versionScript(program: program, path: path, directory: directory, nonce: nonce)))
+        return try await openCodeVersion(
+            from: .posixScript(
+                HerdrCoreShellLaunch.versionScript(program: program, path: path, directory: directory, nonce: nonce)),
+            nonce: nonce)
+    }
+
+    package func windowsOpenCodeEditContext(
+        paneID: String
+    ) async throws -> (version: String?, home: String, xdgConfigHome: String?) {
+        let record = try await readTerminalRecord(at: paneID)
+        let binder = chatBinder(paneID: paneID, program: .opencode, core: inventoryCore)
+        let ask = HerdrCoreSessionBinder.ProcessAsk(
+            values: [HerdrCoreSessionBinder.homeVariable, HerdrCoreSessionBinder.xdgConfigHomeVariable])
+        guard let tree = try await binder.readTerminalProcesses(of: record, ask: ask),
+            let key = binder.agentProcess(in: tree), let processID = Int(key), let facts = tree.facts[key],
+            case .value(let home)? = facts.variables[HerdrCoreSessionBinder.homeVariable]
+        else { throw HarnessConfigEditError.agentEnvironmentUnavailable }
+        let xdgConfigHome: String?
+        switch facts.variables[HerdrCoreSessionBinder.xdgConfigHomeVariable] {
+        case .value(let value): xdgConfigHome = value
+        case .unset: xdgConfigHome = nil
+        case .unavailable, nil: throw HarnessConfigEditError.agentEnvironmentUnavailable
+        }
+        let nonce = HostProcessReader.makeNonce()
+        let version = try await openCodeVersion(
+            from: .windowsCommand(HerdrCoreShellLaunch.windowsVersionCommand(processID: processID, nonce: nonce)),
+            nonce: nonce)
+        return (version: version, home: home, xdgConfigHome: xdgConfigHome)
+    }
+
+    private func openCodeVersion(from discovery: HerdrCoreAgentDiscovery, nonce: String) async throws -> String? {
+        let transport = try await session.withTransport { $0 }
+        let result = try await transport.runAgentDiscovery(discovery)
         guard let found = try? HerdrCoreShellLaunch.parseDiscovery(stdout: result.stdout, nonce: nonce) else {
             throw TransportError.malformedResponse(String(localized: "The Host's shell did not finish reading OpenCode's version."))
         }
@@ -1724,7 +1754,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         let sessionLabel = record.labels[HerdrCoreSessionHint.sessionLabel] ?? ""
         let pickLabel = record.labels[HerdrCoreSessionHint.pickLabel] ?? ""
         titleRenameTokens[paneID] = "core:\(core):\(pid):\(coreAgent.kind):\(sessionLabel):\(pickLabel)"
-        let terminalTitle = record.title.isEmpty ? nil : record.title
+        let terminalTitle = Agent.programTitle(record.title.isEmpty ? nil : record.title)
         let stripped = terminalTitle.map(TerminalTitleGlyphs.strip).flatMap { $0.isEmpty ? nil : $0 }
         let workspaceID =
             agentsByPane[paneID]?.agent.workspaceID
@@ -2244,7 +2274,8 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         let binder = chatBinder(paneID: paneID, program: .claude, core: core)
         let ask = HerdrCoreSessionBinder.ProcessAsk(
             namesOf: [ChatTranscriptOffVariable.childSession.rawValue],
-            arguments: ClaudePermissionMode.argumentWords, preservesArgumentOrder: true)
+            arguments: ClaudePermissionMode.argumentWords + binder.processAsk.arguments,
+            preservesArgumentOrder: true)
         guard let tree = try await binder.readTerminalProcesses(of: record, ask: ask),
             let pid = binder.agentProcess(in: tree), let facts = tree.facts[pid], inventoryCore == core
         else { return nil }

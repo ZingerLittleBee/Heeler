@@ -407,6 +407,15 @@ package actor HeelerSSHTransport: Transport {
     /// One OpenCode query at a time (ADR 0025). A query past its deadline
     /// keeps the lane until its exec drains, so polls never stack execs.
     private let chatQueryLane = GitExecGate()
+    private lazy var openCodeWindowsReader = OpenCodeWindowsReader(
+        idleTimeout: HeelerSSHTransport.sessionFileClientIdleTimeout
+    ) { [weak self] in
+        guard let self else { throw TransportError.cancelled }
+        return try await self.openSessionExec(
+            command: PowerShellCommand.runningStandardInput,
+            input: PowerShellCommand.standardInput(OpenCodeProbe.windowsReader), priority: .interactive,
+            interactive: true)
+    }
     private let wakeCommand: String
     private let sessionListCommand: String
     private let agentDiscoveryCommand: String
@@ -422,9 +431,8 @@ package actor HeelerSSHTransport: Transport {
     /// A herdr-core or Rex Host's connection, whose Chat also reads on native
     /// Windows.
     private let readsChatFilesOnWindows: Bool
-    /// A Rex Host's connection, whose Chat reads a native Windows Host's
-    /// processes and home here, as a core's transport reads them for its own
-    /// Chat (ADR 0056).
+    /// A Rex Host's connection, whose attachments reach a native Windows Host
+    /// over SFTP alone (ADR 0056).
     private let servesRexHost: Bool
     package nonisolated let channelAdmission: SSHChannelAdmission
     private let environment = SharedAsyncOperation<RemoteHostEnvironment>(cachesSuccess: true)
@@ -1028,7 +1036,7 @@ package actor HeelerSSHTransport: Transport {
         Task { [weak self] in
             guard let self else { return }
             await admission.setSessionPressureHandler { [weak self] in
-                Task { await self?.evictIdleSFTPClientsForPressure() }
+                Task { await self?.evictIdleSessionsForPressure() }
             }
         }
     }
@@ -1061,7 +1069,7 @@ package actor HeelerSSHTransport: Transport {
         Task { [weak self] in
             guard let self else { return }
             await admission.setSessionPressureHandler { [weak self] in
-                Task { await self?.evictIdleSFTPClientsForPressure() }
+                Task { await self?.evictIdleSessionsForPressure() }
             }
         }
     }
@@ -1453,6 +1461,66 @@ package actor HeelerSSHTransport: Transport {
         return String(decoding: result.stdout, as: UTF8.self)
     }
 
+    package func handOffFile(_ handoff: HostFileHandoff) async throws -> HostFileHandoff.Outcome {
+        let folder = RemoteFilePath.join(try await hostHomeDirectory(), handoff.folderUnderHome)
+        return try await SSHOperationContext.withInteractive {
+            guard try await placeHandoff(handoff, in: folder) else { return .absent }
+            return try await handoffOutcome(
+                at: RemoteFilePath.join(folder, handoff.result), patience: handoff.patience)
+        }
+    }
+
+    private func placeHandoff(_ handoff: HostFileHandoff, in folder: String) async throws -> Bool {
+        let timeout = requestTimeout
+        do {
+            return try await withHostFileClient(path: folder) { client, folder in
+                let marker = RemoteFilePath.join(folder, handoff.marker)
+                guard try await client.fileStatus(at: marker, timeout: timeout) != nil else { return false }
+                let result = RemoteFilePath.join(folder, handoff.result)
+                if try await client.fileStatus(at: result, timeout: timeout) != nil {
+                    try await client.removeFile(at: result, timeout: timeout)
+                }
+                let request = RemoteFilePath.join(folder, handoff.request)
+                let temporary = "\(request).\(UUID().uuidString.lowercased())"
+                do {
+                    let file = try await client.openFileForWriting(at: temporary, permissions: 0o600, timeout: timeout)
+                    do {
+                        try await file.write(handoff.contents, timeout: timeout)
+                        try await file.close(timeout: timeout)
+                    } catch {
+                        try? await file.close(timeout: .seconds(2))
+                        throw error
+                    }
+                    try await client.renameFileAtomically(from: temporary, to: request, timeout: timeout)
+                } catch {
+                    try? await client.removeFile(at: temporary, timeout: .seconds(2))
+                    throw error
+                }
+                return true
+            }
+        } catch TransportError.hostFileUnreadable(let status) where !Self.retiresSFTPChannel(forStatus: status) {
+            return false
+        }
+    }
+
+    private func handoffOutcome(at path: String, patience: Duration) async throws -> HostFileHandoff.Outcome {
+        let timeout = requestTimeout
+        let deadline = ContinuousClock.now.advanced(by: patience)
+        while true {
+            do {
+                let result = try await withHostFileClient(path: path) { client, path in
+                    try await client.readFileIfPresent(at: path, timeout: timeout)
+                }
+                if let result { return .answered(result) }
+            } catch TransportError.hostFileUnreadable {
+            } catch TransportError.hostFileTimedOut {
+                return .pending
+            }
+            guard ContinuousClock.now < deadline else { return .pending }
+            try await Task.sleep(for: .milliseconds(150))
+        }
+    }
+
     package func runAgyMemberScript(_ script: Data, isAnswer: Bool) async throws -> String {
         let result = try await runBoundedScript(
             script, feature: String(localized: "Chat"), deadline: .seconds(8), remoteSeconds: 6,
@@ -1652,17 +1720,18 @@ package actor HeelerSSHTransport: Transport {
         sessionFileReopenNotBefore = ContinuousClock.now.advanced(by: .seconds(backoffSeconds))
     }
 
-    private func evictIdleSFTPClientsForPressure() async {
+    private func evictIdleSessionsForPressure() async {
         guard connected else { return }
         if let idleStaging = takeIdleStagingSFTPClient() {
             try? await idleStaging.client.close(timeout: .seconds(2))
             await idleStaging.lease.release()
         }
-        guard await channelAdmission.hasPrioritySessionWaiter(),
-            let idleID = sessionFilePool.currentID,
-            sessionFilePool.isCurrentIdle(idleID)
-        else { return }
-        await releaseSessionFileClientIfIdle(id: idleID)
+        guard await channelAdmission.hasPrioritySessionWaiter() else { return }
+        if let idleID = sessionFilePool.currentID, sessionFilePool.isCurrentIdle(idleID) {
+            await releaseSessionFileClientIfIdle(id: idleID)
+            guard await channelAdmission.hasPrioritySessionWaiter() else { return }
+        }
+        await openCodeWindowsReader.releaseIfIdle()
     }
 
     @inline(never)
@@ -1863,10 +1932,11 @@ package actor HeelerSSHTransport: Transport {
     }
 
     package func paneProcessInfo(paneID: String) async throws -> PaneProcessInfo {
-        try await request(
+        let info = try await request(
             method: "pane.process_info", params: PaneProcessInfoParams(paneID: paneID),
             decoding: PaneProcessInfoResponse.self, priority: .background
         ).processInfo
+        return isWindowsHost ? info.namingWindowsPrograms : info
     }
 
     /// Runs one Chat file operation on the held session-file SFTP channel.
@@ -2607,8 +2677,10 @@ package actor HeelerSSHTransport: Transport {
         guard RemoteFilePath.isAcceptable(path) else {
             throw TransportError.invalidDirectoryPath(path: path)
         }
-        _ = try await hostFileEnvironment()
-        try await requirePOSIXHost(feature: String(localized: "Editing Host files"))
+        let onWindows = try await hostFileEnvironment().isWindows
+        if !(readsChatFilesOnWindows && onWindows) {
+            try await requirePOSIXHost(feature: String(localized: "Editing Host files"))
+        }
         do {
             try await withNotificationFileRequestDeadline {
                 guard await self.notificationConnectionIsAvailable() else {
@@ -2617,7 +2689,8 @@ package actor HeelerSSHTransport: Transport {
                 let operationID = UUID()
                 try await self.channelAdmission.withChannel(.ordinarySession) {
                     try await self.performHostTextFileReplace(
-                        path: path, expected: expected, contents: contents, operationID: operationID)
+                        path: path, expected: expected, contents: contents, operationID: operationID,
+                        keepsPermissions: !onWindows)
                 }
             }
         } catch let refusal as HostTextFileError {
@@ -2627,13 +2700,22 @@ package actor HeelerSSHTransport: Transport {
         }
     }
 
-    /// Over one bounded exec, the Helper's own tested steps. SFTP's mkdir and rmdir
-    /// can't tell a folder that is there, or holds something, from any other refusal.
+    /// On a POSIX Host, over one bounded exec, the Helper's own tested steps. SFTP's
+    /// mkdir and rmdir can't tell a folder that is there, or holds something, from any
+    /// other refusal.
     package func createHostFolder(path: String) async throws {
+        if readsChatFilesOnWindows, isWindowsHost { return try await makeDirectories(at: path) }
         try await runHostFolderStep(.makeFolders([path], privateFolder: path), path: path)
     }
 
     package func removeEmptyHostFolder(path: String) async throws {
+        if readsChatFilesOnWindows, isWindowsHost, let folder = WindowsStagePath.windowsPath(fromSFTP: path) {
+            _ = try await runWindowsCommand(
+                PowerShellCommand.encoded(
+                    "try { [IO.Directory]::Delete(\(PowerShellCommand.literal(folder))) } catch { }"),
+                for: .checkoutRead)
+            return
+        }
         try await runHostFolderStep(.removeEmptyFolders([path]), path: path)
     }
 
@@ -2649,7 +2731,7 @@ package actor HeelerSSHTransport: Transport {
     }
 
     private func performHostTextFileReplace(
-        path: String, expected: Data?, contents: Data?, operationID: UUID
+        path: String, expected: Data?, contents: Data?, operationID: UUID, keepsPermissions: Bool
     ) async throws {
         let sftp = try await openSFTP()
         notificationFileClients[operationID] = sftp
@@ -2680,7 +2762,9 @@ package actor HeelerSSHTransport: Transport {
                     try? await file.close(timeout: .seconds(2))
                     throw error
                 }
-                try await sftp.setPermissions(permissions, at: temporary, timeout: requestTimeout)
+                if keepsPermissions {
+                    try await sftp.setPermissions(permissions, at: temporary, timeout: requestTimeout)
+                }
                 let written = try await sftp.attributes(at: temporary, timeout: requestTimeout)
                 guard written.size == UInt64(contents.count) else {
                     throw TransportError.malformedResponse(String(localized: "The written file failed verification."))
@@ -4632,7 +4716,32 @@ package actor HeelerSSHTransport: Transport {
     }
 
     package func queryOpenCode(_ query: OpenCodeQuery) async throws -> OpenCodeQueryResponse {
-        try await queryOpenCode(query, reader: .automatic)
+        guard readsChatFilesOnWindows, isWindowsHost else {
+            return try await queryOpenCode(query, reader: .automatic)
+        }
+        return try await queryOpenCodeOnWindows(query)
+    }
+
+    private func queryOpenCodeOnWindows(_ query: OpenCodeQuery) async throws -> OpenCodeQueryResponse {
+        try requireConnected()
+        _ = try await hostFileEnvironment()
+        let reader = openCodeWindowsReader
+        let deadline = await reader.isOpen ? chatQueryTimeout : WindowsHostExec.processRead.bound
+        do {
+            return try await Self.runInLane(deadline: deadline, lane: chatQueryLane) {
+                try await reader.open()
+                let answer = Task.detached { try await reader.answer(query, timeout: deadline) }
+                return try await answer.value
+            }
+        } catch AsyncDeadlineError.timedOut, TransportError.timedOut, SSHError.timedOut {
+            throw TransportError.hostFileTimedOut
+        } catch is CancellationError {
+            throw TransportError.cancelled
+        } catch let error as TransportError {
+            throw error
+        } catch {
+            throw await mapOperationError(error)
+        }
     }
 
     /// The remote watchdog ends the script two seconds before the local
@@ -4870,6 +4979,7 @@ package actor HeelerSSHTransport: Transport {
 
     private func runExec(
         _ command: String,
+        input: Data = Data(),
         timeout: Duration? = nil,
         priority: SSHChannelAdmission.Priority = .normal
     ) async throws -> SSHExecResult {
@@ -4879,6 +4989,7 @@ package actor HeelerSSHTransport: Transport {
             do {
                 return try await self.connection.execute(
                     command,
+                    input: input,
                     timeout: timeout ?? self.requestTimeout,
                     interactive: isInteractive)
             } catch {
@@ -4898,7 +5009,8 @@ package actor HeelerSSHTransport: Transport {
 
     private func openHostReadChannel() async throws -> any WindowsTerminalExecChannel {
         async let files = fileStatus(atPath: "/")
-        let channel = try await openScriptLoop(HostReadBatch.script, interactive: true)
+        let channel = try await openSessionExec(
+            command: GitProbe.shellInvocation, input: HostReadBatch.script, interactive: true)
         do {
             _ = try await files
         } catch {
@@ -5741,18 +5853,20 @@ extension HeelerSSHTransport: TmuxHostConnection {
     /// read: the script waits for that input to end, as it does when the
     /// channel closes. It holds an ordinary session slot until then (ADR 0045).
     package func openTmuxInventoryLoop(_ script: Data) async throws -> any WindowsTerminalExecChannel {
-        try await openScriptLoop(script, interactive: false)
+        try await openSessionExec(command: GitProbe.shellInvocation, input: script)
     }
 
-    private func openScriptLoop(_ script: Data, interactive: Bool) async throws -> any WindowsTerminalExecChannel {
+    private func openSessionExec(
+        command: String, input: Data, priority: SSHChannelAdmission.Priority = .normal, interactive: Bool = false
+    ) async throws -> any WindowsTerminalExecChannel {
         guard connected else {
             throw TransportError.sshUnreachable(detail: String(localized: "The SSH connection is closed."))
         }
         let timeout = requestTimeout
-        let channel = try await channelAdmission.admitSessionExec {
+        let channel = try await channelAdmission.admitSessionExec(priority: priority) {
             do {
                 return try await self.connection.openExec(
-                    command: GitProbe.shellInvocation,
+                    command: command,
                     timeout: timeout,
                     interactive: interactive)
             } catch {
@@ -5760,7 +5874,7 @@ extension HeelerSSHTransport: TmuxHostConnection {
             }
         }
         do {
-            try await channel.write(script, timeout: timeout)
+            try await channel.write(input, timeout: timeout)
         } catch {
             try? await channel.close(timeout: .seconds(2))
             throw await mapOperationError(error)
@@ -6005,6 +6119,16 @@ extension HeelerSSHTransport: HerdrCoreHostConnection {
         return GitExecResult(stdout: result.stdout, stderr: result.stderr, exitStatus: result.exitStatus)
     }
 
+    package func runWindowsScript(_ script: String, for purpose: WindowsHostExec) async throws -> GitExecResult {
+        let bound = purpose.bound
+        let result = try await withRequestDeadline(timeout: bound) {
+            try await self.runExec(
+                PowerShellCommand.runningStandardInput, input: PowerShellCommand.standardInput(script),
+                timeout: bound, priority: purpose == .processRead ? .background : .normal)
+        }
+        return GitExecResult(stdout: result.stdout, stderr: result.stderr, exitStatus: result.exitStatus)
+    }
+
     package func openCoreLinkExec(command: String) async throws -> any WindowsTerminalExecChannel {
         guard connected else {
             throw TransportError.sshUnreachable(detail: String(localized: "The SSH connection is closed."))
@@ -6072,13 +6196,11 @@ extension HeelerSSHTransport: HerdrCoreHostConnection {
     }
 
     private func fetchProcesses(_ request: HostProcessReader.Request) async throws -> [String: HostProcessReader.Facts] {
-        let platform = try await hostPlatform()
-        if servesRexHost, platform == .nativeWindows {
-            return try await HostProcessReader.readWindows(request) { [self] command in
-                try await runWindowsProcessRead(command)
+        if try await hostPlatform() == .nativeWindows {
+            return try await HostProcessReader.readWindows(request) { [self] script in
+                try await runWindowsScript(script, for: .processRead)
             }
         }
-        guard platform == .posix else { return [:] }
         let nonce = HostProcessReader.makeNonce()
         let result = try await runBoundedScript(
             HostProcessReader.script(request, nonce: nonce), feature: String(localized: "Agent permission modes"),
@@ -6136,14 +6258,6 @@ extension HeelerSSHTransport: HerdrCoreHostConnection {
         }
         guard result.exitStatus == 0 else { throw HostSwarmScan.Failure.unusable }
         return try HostSwarmScan.parse(stdout: result.stdout, request: request)
-    }
-
-    private func runWindowsProcessRead(_ command: String) async throws -> GitExecResult {
-        let bound = WindowsHostExec.processRead.bound
-        let result = try await withRequestDeadline(timeout: bound) {
-            try await self.runExec(command, timeout: bound, priority: .background)
-        }
-        return GitExecResult(stdout: result.stdout, stderr: result.stderr, exitStatus: result.exitStatus)
     }
 
     package func runHostProcessRead(_ script: Data) async throws -> GitExecResult {
@@ -6310,6 +6424,10 @@ extension HeelerSSHTransport: RexHostConnection, RexHostProjects {
 
     package func runOpenCodeVersionScript(_ script: Data) async throws -> GitExecResult {
         try await runAgentDiscovery(script)
+    }
+
+    package func runOpenCodeVersionCommand(_ command: String) async throws -> GitExecResult {
+        try await runWindowsCommand(command, for: .agentDiscovery)
     }
 }
 

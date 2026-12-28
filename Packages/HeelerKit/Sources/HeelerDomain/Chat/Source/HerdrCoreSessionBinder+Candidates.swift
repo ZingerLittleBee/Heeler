@@ -406,7 +406,7 @@ extension HerdrCoreSessionBinder {
     private func recentGrokBuild(root: String?, directories: [String]) async throws -> [Found] {
         guard let root else { return [] }
         var folders: [(path: String, session: String, modified: UInt32?)] = []
-        for directory in directories {
+        for directory in directories.map(RemoteHostPath.trimmingWindowsSeparators) {
             guard let group = GrokTranscriptLocator.groupName(forDirectory: directory) else { continue }
             let folder = RemoteFilePath.join(root, "sessions", group)
             let listing = try await files.list(RemoteFileListingRequest(directory: folder, kinds: [.directory]))
@@ -441,8 +441,8 @@ extension HerdrCoreSessionBinder {
         if let folder { folders.append(folder) }
         if let home {
             let sessions = RemoteFilePath.join(home, ".factory", "sessions")
-            for directory in directories where RemoteFilePath.isAcceptable(directory) {
-                let path = RemoteFilePath.join(sessions, directory.replacingOccurrences(of: "/", with: "-"))
+            for project in directories.compactMap(DroidTranscriptLocator.projectFolder) {
+                let path = RemoteFilePath.join(sessions, project)
                 if !folders.contains(path) { folders.append(path) }
             }
         }
@@ -509,15 +509,14 @@ extension HerdrCoreSessionBinder {
 
     private func recentPiFamily(root: String?, home: String?, directories: [String]) async throws -> [Found] {
         guard let root else { return [] }
+        let directories = directories.map(PiTranscriptLocator.hostDirectory)
         var folders = directories.map { RemoteFilePath.join(root, PiTranscriptLocator.projectKey($0)) }
         // A folder from `PI_CODING_AGENT_SESSION_DIR` holds its files directly.
         folders.append(root)
         // Oh My Pi also uses home-relative keys in recent releases.
         if program == .omp, let home {
-            for directory in directories where directory.hasPrefix(home + "/") {
-                folders.append(
-                    RemoteFilePath.join(root, PiTranscriptLocator.homeRelativeKey(String(directory.dropFirst(home.count + 1)))))
-            }
+            folders += directories.compactMap { PiTranscriptLocator.homeRelativeKey(forDirectory: $0, home: home) }
+                .map { RemoteFilePath.join(root, $0) }
         }
         var found: [Found] = []
         for folder in folders {

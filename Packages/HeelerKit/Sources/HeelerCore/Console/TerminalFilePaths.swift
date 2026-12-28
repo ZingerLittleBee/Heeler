@@ -53,9 +53,9 @@ package enum TerminalFilePaths {
         if shown.first == "@" { shown = shown.dropFirst() }
         while let last = shown.last, ".:;!?".contains(last) { shown = shown.dropLast() }
         let text = String(shown)
-        guard !text.contains("…"), !text.contains("//") else { return nil }
+        guard text.contains("/"), !text.contains("…"), !text.contains("//") else { return nil }
         if let written = ChatFileLink.written(text) { return written }
-        guard text.contains("/"), ChatImagePath.hasMediaExtension(text), !text.hasPrefix("-") else { return nil }
+        guard ChatImagePath.hasMediaExtension(text), !text.hasPrefix("-") else { return nil }
         return text
     }
 }

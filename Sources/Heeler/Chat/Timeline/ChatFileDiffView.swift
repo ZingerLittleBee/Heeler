@@ -276,7 +276,7 @@ enum ChatFileDiffPresenter {
     static func present(_ file: ChatFileChange, path: String, from sourceView: UIView) {
         guard let presenting = sourceView.nearestPresentingViewController else { return }
         let host = UIHostingController(rootView: ChatFileDiffSheet(file: file, path: path))
-        host.title = (path as NSString).lastPathComponent
+        host.title = RemoteHostPath.lastComponent(of: file.path)
         host.navigationItem.rightBarButtonItem = UIBarButtonItem(
             systemItem: .done, primaryAction: UIAction { [weak host] _ in host?.dismiss(animated: true) })
         let navigation = UINavigationController(rootViewController: host)

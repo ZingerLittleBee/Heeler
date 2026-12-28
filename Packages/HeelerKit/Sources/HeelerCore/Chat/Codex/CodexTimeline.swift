@@ -350,7 +350,7 @@ package enum CodexTimelineProjector {
                     subagentActivity: snapshot.subagentActivity, imagePath: snapshot.imagePath))
             if snapshot.name == "image_generation",
                 status != .failed,
-                let imagePath = snapshot.imagePath,
+                let imagePath = snapshot.imagePath.map(RemoteFilePath.windowsForSFTP),
                 RemoteFilePath.isAcceptable(imagePath)
             {
                 let fileName = RemoteHostPath.lastComponent(of: imagePath)

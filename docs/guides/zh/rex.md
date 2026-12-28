@@ -67,13 +67,13 @@
 - **颜色、光标与历史：** 终端保留 Rex 配色和 Heeler 光标形状（直至程序自行设置）；全屏程序后方的历史记录会在程序退出后显示。
 - **按其他设备尺寸显示时的折行：** 当其他设备占用的尺寸更宽时，超宽行会折行，光标和新输出可能错行，轻点 **Fit to Screen** 即可重新绘制。
 - **非 systemd 的 Linux：** 请改用 `rex server start` 而非 `rex server install`；可选的 [Host Helper](host-helper.md) 在 Linux 上同样需要 `systemd` 和 linger。
-- **Windows：** **Changes**、**Skills**、Worktrees、Host Helper、后台读取 Chat 以及 Codex / Antigravity / Amp / OpenCode / Droid / Devin 的 Chat 仅支持 macOS/Linux，详见 [Windows 配置](windows-setup.md#支持的功能与进一步检查)。
+- **Windows：** **Changes**、**Skills**、Worktrees、Host Helper、后台读取 Chat 以及 Antigravity / Amp / Droid / Devin 的 Chat 仅支持 macOS/Linux，详见 [Windows 配置](windows-setup.md#支持的功能与进一步检查)。
 
 </details>
 
 ## Chat
 
-Rex 在 macOS 和 Linux 上支持全部 10 个 Chat 程序（Windows 支持 4 个：Claude Code、Grok Build、Pi、Oh My Pi）。完整矩阵与各 Agent 配置见 [Chat](chat.md) 与 [Chat Agent 说明](chat-agents.md)，包括 [Pi 与 Oh My Pi](chat-agents.md#pi-与-oh-my-pi) 的 `heeler-session.js` 以及 [Antigravity CLI 与 Amp](chat-agents.md#antigravity-cli-与-amp) 的前台校验说明。
+Rex 在 macOS 和 Linux 上支持全部 10 个 Chat 程序（Windows 支持 6 个：Claude Code、Codex、Grok Build、Pi、Oh My Pi、OpenCode）。完整矩阵与各 Agent 配置见 [Chat](chat.md) 与 [Chat Agent 说明](chat-agents.md)，包括 [Pi 与 Oh My Pi](chat-agents.md#pi-与-oh-my-pi) 的 `heeler-session.js` 以及 [Antigravity CLI 与 Amp](chat-agents.md#antigravity-cli-与-amp) 的前台校验说明。
 
 Rex 专属行为：
 

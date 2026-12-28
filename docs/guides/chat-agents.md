@@ -44,7 +44,7 @@ Devin CLI Chat works on macOS and Linux across all four backends and requires Py
 
 ## Droid
 
-Droid Chat works on macOS and Linux across all four backends, plus native Windows Herdr TUI.
+Droid Chat works on macOS and Linux across all four backends. On native Windows, Droid opens on its terminal.
 
 - **Setup:** On Herdr TUI, install Herdr's `droid` integration (`herdr integration status`). On macOS and Linux Herdr Core, Tmux, and Rex, **New Agent** supplies Heeler's hook automatically (preserving any custom `--settings` you pass). For a manually started Droid on those three backends, tap **Install Droid Hook…** in Chat (requires Python 3 on the Host), then restart or resume Droid in its terminal. Heeler adds its handlers alongside existing hooks in `~/.factory/settings.json` and offers **Remove Hook from Droid Settings** in the same sheet.
 - **Sign-in and trust:** The title shows the active session UUID. Folder trust cards work before a session starts (except on Rex blocks with **Unknown** status). Complete Factory sign-in in the terminal.
@@ -64,13 +64,14 @@ Pi and Oh My Pi tell Chat which conversation they are in through Heeler's extens
 - **Herdr TUI:** Install Herdr's `pi` or `omp` integration (`herdr integration install pi` / `omp`).
 - **Herdr Core, Tmux, and Rex on macOS and Linux:** Installing [Host Helper](host-helper.md) places `heeler-session.js` in every Pi and Oh My Pi extension folder automatically.
 - **Without Host Helper (macOS/Linux Rex) or on native Windows (Herdr Core and Rex):** Open the Agent in Chat, tap **Add Heeler's Extension…**, confirm the detected folder(s) with **Add to This Folder** (or **Add to … Folders** on Windows), and restart the Agent so it loads the extension. Without the extension, Oh My Pi still binds after its first message.
-- **Model and Effort switching:** Showing the **Model** and **Effort** buttons in **Settings > Composer Buttons** works for Pi and Oh My Pi on macOS and Linux when `heeler-session.js` is installed on the Host (via Host Helper, or via **Add Heeler's Extension…** on macOS or Linux Rex). A Herdr-TUI-only Host without `heeler-session.js` cannot switch models or effort with those buttons, and on native Windows the extension handles session binding only.
+- **Model and Effort switching:** Showing the **Model** and **Effort** buttons in **Settings > Composer Buttons** works for Pi and Oh My Pi when `heeler-session.js` is installed on the Host (via Host Helper, or via **Add Heeler's Extension…** on macOS or Linux Rex and on native Windows Herdr Core). A Herdr-TUI-only Host without `heeler-session.js` cannot switch models or effort with those buttons. If the buttons ask you to update the extension on native Windows, delete `heeler-session.js` from the extension folder, restart the Agent, and add the extension again.
 - **Prompts:** Pi shows cards for its folder trust prompt and, with `heeler-session.js`, for `@juicesharp/rpiv-ask-user-question`. Other Pi prompts show keys to press instead of buttons.
 
 <details>
 <summary>Extension behavior, troubleshooting, and removal</summary>
 
 - **Still Can't Tell the Conversation:** If Chat says the Agent has not loaded the extension, the Agent was started before you added it or with `--no-extensions` (on Tmux, starting Pi via `npx` also skips the extension). Restart the Agent with extensions enabled.
+- **Pi stays Unknown on native Windows Herdr Core:** An extension that an earlier Heeler version added does not turn on Pi's status there. Delete `heeler-session.js` from the extension folder, restart the Agent, and add the extension again.
 - **What `heeler-session.js` does:** Under Herdr Core, Tmux, and Rex, it keeps one small file per running Agent in a sibling `heeler-session` folder naming the active conversation and removes it on exit. Outside those backends it skips session reporting while keeping its question, form, and model-switch bridges loaded.
 - **Remove the extension:** Delete `heeler-session.js` from the extension folder and the `heeler-session` folder beside it (or remove Host Helper if it installed them).
 
@@ -78,7 +79,7 @@ Pi and Oh My Pi tell Chat which conversation they are in through Heeler's extens
 
 ## OpenCode
 
-OpenCode Chat works on macOS and Linux across all four backends. It requires OpenCode 2.x plus `sqlite3` or `python3` on the Host. Chat binds through Herdr TUI's `opencode` integration, when started from **New Agent** (OpenCode 2.1 or later), or through Heeler's OpenCode plugin (**Let Chat Follow OpenCode…** in Chat).
+OpenCode Chat works on macOS and Linux across all four backends, plus native Windows Herdr TUI, Herdr Core, and Rex. It requires OpenCode 2.x plus, on macOS and Linux, `sqlite3` or `python3` on the Host. Chat binds through Herdr TUI's `opencode` integration, when started from **New Agent** (OpenCode 2.1 or later), or through Heeler's OpenCode plugin (**Let Chat Follow OpenCode…** in Chat).
 
 <details>
 <summary>Run OpenCode under a custom launcher name or database (Herdr TUI)</summary>

@@ -16,6 +16,7 @@ extension HerdrCoreSessionBinder {
     package static let codexHomeVariable = "CODEX_HOME"
     /// `app-server --managed-daemon`, and its `app-server daemon pid-update-loop`.
     package static let codexDaemonArguments = ["--managed-daemon", "app-server", "pid-update-loop"]
+    package static let codexLaunchArguments = Array(Set(codexDaemonArguments + CodexLaunch.launchWords)).sorted()
 
     /// Embedded Codex holds its own rollout from the first prompt. The shared
     /// daemon holds every window's and no window holds any, so a daemon under the
@@ -39,7 +40,7 @@ extension HerdrCoreSessionBinder {
         guard let roots = try await readCodexRolloutRoots(rollouts) else { return cannotTell }
         if roots.count > 1 { return multipleSessions }
         guard let root = roots.first else { return cannotTell }
-        return .bound(sessionID: root.threadID, transcriptRoot: codexHome, directory: root.directory)
+        return .bound(sessionID: root.threadID, transcriptRoot: codexHome, directory: startDirectory(root.cwd))
     }
 
     func readCodexRolloutRoots(_ rollouts: [CodexRolloutSegment]) async throws -> [CodexRolloutHead]? {
@@ -114,18 +115,19 @@ extension HerdrCoreSessionBinder {
     /// a thread of its own, which a window on the daemon never holds (Codex CLI
     /// 0.165.0, `host-evidence/codex/no-daemon.json` and `default-daemon.json`), and
     /// which a script under Codex's name can hide `--no-daemon` from the arguments of.
-    /// Rex names no command line, so there the launch is read from the Codex's own
+    /// Rex names no command line, and on Windows the foreground can be the shell or
+    /// the shim a Codex runs under, so there the launch is read from the Codex's own
     /// arguments (`codexProcessAsk`).
     package func isCodexOnSharedDaemon(
         _ record: HerdrCoreTerminalRecord, tree: HerdrCoreTerminalProcesses, process: HostProcessReader.Facts
     ) async throws -> Bool {
         if tree.descendants.contains(where: { Self.isManagedDaemon(tree.facts[$0]) }) { return true }
         let launchesOnSharedServer: Bool? =
-            switch processScope {
-            case .rex:
+            if readsCodexLaunchFromItsProcess {
                 process.name == "codex"
                     ? CodexLaunch.launchesOnSharedServer(orderedArguments: process.argumentVector) : nil
-            case .herdrCore, .tmux: CodexLaunch.launchesOnSharedServer(foreground: record.foreground)
+            } else {
+                CodexLaunch.launchesOnSharedServer(foreground: record.foreground)
             }
         guard Self.rollouts(heldBy: process).isEmpty, !Self.holdsAThreadLock(process),
             let codexHome = codexHome(of: process), launchesOnSharedServer == true
@@ -133,17 +135,21 @@ extension HerdrCoreSessionBinder {
         return try await files.status(CodexLaunch.controlSocketPath(codexHome: codexHome)) != nil
     }
 
-    /// On a Rex terminal, also the words of each process's own command line that
-    /// say how a Codex was launched, in order, with every other word left out.
+    private var readsCodexLaunchFromItsProcess: Bool {
+        if case .rex = processScope { true } else { isOnWindows }
+    }
+
+    /// On a Rex terminal and on Windows, also the words of each process's own command
+    /// line that say how a Codex was launched, in order, with every other word left out.
     package var codexProcessAsk: ProcessAsk {
-        guard case .rex = processScope else {
+        guard readsCodexLaunchFromItsProcess else {
             return ProcessAsk(
                 values: [Self.homeVariable, Self.codexHomeVariable], arguments: Self.codexDaemonArguments,
                 readsOpenFiles: true)
         }
         return ProcessAsk(
             values: [Self.homeVariable, Self.codexHomeVariable],
-            arguments: Array(Set(Self.codexDaemonArguments + CodexLaunch.launchWords)).sorted(),
+            arguments: Self.codexLaunchArguments,
             preservesArgumentOrder: true, readsOpenFiles: true)
     }
 
@@ -156,8 +162,7 @@ extension HerdrCoreSessionBinder {
     }
 
     private static func isManagedDaemon(_ process: HostProcessReader.Facts?) -> Bool {
-        guard case .value(let arguments)? = process?.arguments else { return false }
-        return arguments.contains("--managed-daemon")
+        carries("--managed-daemon", process)
     }
 
     package static func isCodexDaemon(_ process: HostProcessReader.Facts?) -> Bool {
@@ -379,10 +384,18 @@ extension HerdrCoreSessionBinder {
             return .bound(sessionID: session, transcriptRoot: nil, directory: nil)
         }
         guard let label = record.labels[HerdrCoreLaunch.sessionHintLabel],
-            let session = OpenCodeSessionID(label), let argv = record.foreground?.argv,
+            let session = OpenCodeSessionID(label), let argv = launchArguments(of: process, in: record),
             zip(argv, argv.dropFirst()).contains(where: { $0 == "-s" && $1 == label })
         else { return cannotTell }
         return .bound(sessionID: session.rawValue, transcriptRoot: nil, directory: nil)
+    }
+
+    private func launchArguments(
+        of process: HostProcessReader.Facts, in record: HerdrCoreTerminalRecord
+    ) -> [String]? {
+        guard isOnWindows else { return record.foreground?.argv }
+        guard case .value(let arguments) = process.argumentVector else { return nil }
+        return arguments
     }
 
     func checkCachedOpenCode(

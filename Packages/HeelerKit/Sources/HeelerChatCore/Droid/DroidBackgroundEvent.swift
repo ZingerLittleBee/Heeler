@@ -37,8 +37,8 @@ package struct DroidBackgroundEvent {
                   let stoppedBy = Self.value("stopped_by: ", lines[4]),
                   lines.count >= 7 else { return nil }
             let declaration: Int
-            if let path = Self.value("output_file: ", lines[5]) {
-                guard Self.isOutputPath(path), ["process", "user"].contains(stoppedBy) else { return nil }
+            if let written = Self.value("output_file: ", lines[5]) {
+                guard let path = Self.hostOutputPath(written), ["process", "user"].contains(stoppedBy) else { return nil }
                 outputFile = path
                 declaration = 6
             } else {
@@ -89,7 +89,7 @@ package struct DroidBackgroundEvent {
            let pid = lines[0].wholeMatch(of: /Background process started \(PID: ([1-9][0-9]*)\)/),
            lines.contains("Status: Running in background"),
            let row = lines.first(where: { $0.hasPrefix("Output: ") }),
-           let path = value("Output: ", row), isOutputPath(path) {
+           let path = value("Output: ", row).flatMap(hostOutputPath) {
             var item = ChatBackgroundWorkItem(id: use.id, kind: .command, title: command,
                                              subtitle: use.input.description, launchOffset: offset, launchedAt: date)
             item.taskID = String(pid.1)
@@ -108,9 +108,12 @@ package struct DroidBackgroundEvent {
         return nil
     }
 
-    private static func isOutputPath(_ path: String) -> Bool {
-        RemoteFilePath.isAcceptable(path)
-            && (path as NSString).lastPathComponent.wholeMatch(of: /droid-bg-[0-9]+-[a-fA-F0-9-]{36}\.out/) != nil
+    private static func hostOutputPath(_ written: String) -> String? {
+        let path = RemoteFilePath.windowsForSFTP(written)
+        guard RemoteFilePath.isAcceptable(path),
+              (path as NSString).lastPathComponent.wholeMatch(of: /droid-bg-[0-9]+-[a-fA-F0-9-]{36}\.out/) != nil
+        else { return nil }
+        return path
     }
 
     private static func value(_ key: String, _ line: String) -> String? {

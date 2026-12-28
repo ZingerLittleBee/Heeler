@@ -162,6 +162,23 @@ package enum HerdrCoreShellLaunch {
             loadingProfile: true)
     }
 
+    package static func windowsVersionCommand(processID: Int, nonce: String) -> String {
+        let literal = PowerShellCommand.literal
+        return PowerShellCommand.encoded(
+            """
+            \(HerdrCoreLocator.windowsPrelude)
+            say ''
+            say \(literal(beginMarker(nonce)))
+            $v = $null
+            $p = Get-Process -Id \(processID) -ErrorAction SilentlyContinue
+            $f = if ($p.ProcessName -eq 'opencode') { $p.Path }
+            if ($f) { try { $v = @($null | & $f --version 2>$null)[0] } catch { $v = $null } }
+            say ('version ' + $v)
+            say \(literal(endMarker(nonce)))
+            exit 0
+            """)
+    }
+
     /// Reads only what lies between the markers, which startup files never reach.
     package static func parseDiscovery(stdout: Data, nonce: String) throws -> Discovery {
         let lines = stdout.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)

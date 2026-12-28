@@ -930,7 +930,8 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         let binder = chatBinder(at: address, details: details, program: .claude, server: activeServer)
         let ask = HerdrCoreSessionBinder.ProcessAsk(
             namesOf: [ChatTranscriptOffVariable.childSession.rawValue],
-            arguments: ClaudePermissionMode.argumentWords, preservesArgumentOrder: true)
+            arguments: ClaudePermissionMode.argumentWords + binder.processAsk.arguments,
+            preservesArgumentOrder: true)
         guard
             let tree = try await binder.readTerminalProcesses(of: chatRecord(at: address, details: details), ask: ask),
             let pid = binder.agentProcess(in: tree), let facts = tree.facts[pid],
@@ -1047,6 +1048,8 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         return details
     }
 
+    package var isOnWindows: Bool { HerdrCoreHostSystem(kernel: kernel) == .windows }
+
     private func chatBinder(
         at address: RexPaneAddress, details: RexTerminalDetails, program: ChatProgram,
         server activeServer: RexServerStatus
@@ -1067,8 +1070,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             hostSystem: HerdrCoreHostSystem(kernel: kernel),
             processScope: .rex(
                 sessionID: address.sessionID, blockID: address.blockID,
-                foregroundNames: Self.foregroundNames(
-                    details, onWindows: HerdrCoreHostSystem(kernel: kernel) == .windows),
+                foregroundNames: Self.foregroundNames(details, onWindows: isOnWindows),
                 foregroundArguments: RexAgentRule.arguments(of: details)))
     }
 
@@ -1817,7 +1819,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         }
         let pick = memory.rexChatPicks(for: host.id)[paneID]?.label ?? ""
         titleRenameTokens[paneID] = "rex:\(activeServer.instanceID):\(pid):\(kind):\(pick)"
-        let terminalTitle = details.title
+        let terminalTitle = Agent.programTitle(details.title)
         let stripped = terminalTitle.map(TerminalTitleGlyphs.strip).flatMap { $0.isEmpty ? nil : $0 }
         let listedAgent = agentsByPane[paneID]?.agent
         let tabID = listedAgent?.tabID ?? terminalsByPane[paneID]?.tabID ?? ""
@@ -2180,15 +2182,18 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         let details = try await detailsWithCurrentForeground(at: address, listed: listed, server: activeServer)
         let record = chatRecord(at: address, details: details)
         let binder = chatBinder(at: address, details: details, program: .opencode, server: activeServer)
-        let ask = HerdrCoreSessionBinder.ProcessAsk(values: ["PATH", "HOME", "XDG_CONFIG_HOME"])
+        let onWindows = binder.isOnWindows
+        let ask = HerdrCoreSessionBinder.ProcessAsk(
+            values: onWindows ? ["HOME", "XDG_CONFIG_HOME"] : ["PATH", "HOME", "XDG_CONFIG_HOME"])
         guard let tree = try await binder.readTerminalProcesses(of: record, ask: ask),
-            let pid = binder.agentProcess(in: tree), let facts = tree.facts[pid],
+            let pid = binder.agentProcess(in: tree), let processID = Int(pid), let facts = tree.facts[pid],
             server == activeServer
         else { throw HarnessConfigEditError.agentEnvironmentUnavailable }
         let path: String?
         switch facts.variables["PATH"] {
         case .value(let value): path = value
         case .unset: path = nil
+        case nil where onWindows: path = nil
         case .unavailable, nil: throw HarnessConfigEditError.agentEnvironmentUnavailable
         }
         let home: String
@@ -2209,6 +2214,10 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             program: program, path: path, directory: details.directory, nonce: nonce)
         let result = try await session.withConnection { link in
             guard link.server == activeServer else { throw TransportError.rexServerGone }
+            if onWindows {
+                return try await link.transport.extensionPlacing.runOpenCodeVersionCommand(
+                    HerdrCoreShellLaunch.windowsVersionCommand(processID: processID, nonce: nonce))
+            }
             return try await link.transport.extensionPlacing.runOpenCodeVersionScript(script)
         }
         guard let found = try? HerdrCoreShellLaunch.parseDiscovery(stdout: result.stdout, nonce: nonce) else {

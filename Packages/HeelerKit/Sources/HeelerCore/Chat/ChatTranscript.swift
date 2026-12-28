@@ -543,7 +543,8 @@ package struct ChatFileChanges: Equatable, Codable, Sendable {
             }
             return path
         }
-        return relative(path, to: directory) ?? relative(unaliased(path), to: unaliased(directory)) ?? path
+        return relative(path, to: directory) ?? relative(unaliased(path), to: unaliased(directory))
+            ?? RemoteHostPath.windowsRelativePath(path, to: directory) ?? path
     }
 
     /// The changes as Copy and Select Text take them: each file's line, then
@@ -1214,8 +1215,9 @@ package struct ChatRecordedPrompt: Equatable, Sendable {
 
     /// The path a sent text names when it is exactly one path, the way
     /// Codex's TUI reads a paste as an image path (`normalize_pasted_path`):
-    /// a `file://` URL, optionally in one pair of quotes, else a single
-    /// shell word. Paths compare as written; Heeler sends absolute ones.
+    /// a `file://` URL or a Windows drive path, optionally in one pair of
+    /// quotes, else a single shell word. Paths compare as written; Heeler
+    /// sends absolute ones.
     package static func pastedPath(in text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -1227,6 +1229,12 @@ package struct ChatRecordedPrompt: Equatable, Sendable {
         }
         if unquoted.hasPrefix("file://") {
             return URL(string: String(unquoted)).flatMap { $0.isFileURL ? $0.path(percentEncoded: false) : nil }
+        }
+        let path = String(unquoted)
+        if ChatWindowsPath.belowDrive(path) != nil, !path.contains(where: \.isNewline),
+            !path.contains(where: \.isWhitespace) || ChatImagePath.hasImageExtension(path)
+        {
+            return path
         }
         guard let words = shellWords(trimmed), words.count == 1 else { return nil }
         return words[0]

@@ -45,7 +45,7 @@ Devin CLI 的 Chat 支持 macOS 和 Linux 上的全部四种后端，要求 Host
 
 ## Droid
 
-Droid 的 Chat 支持 macOS 和 Linux 上的全部四种后端，以及原生 Windows 上的 Herdr TUI。
+Droid 的 Chat 支持 macOS 和 Linux 上的全部四种后端。在原生 Windows 上，Droid 在终端中打开。
 
 - **配置：** 在 Herdr TUI 上安装内置的 `droid` 集成（`herdr integration status`）。在 macOS 和 Linux 的 Herdr Core、Tmux 和 Rex 上，**New Agent** 会自动注入 Heeler 的 hook（如果你自己传了 `--settings`，Heeler 会保留它）。在这三个后端上手动启动的 Droid，请在 Chat 中轻点 **Install Droid Hook…**（需要 Host 装有 Python 3），然后在该终端重启或恢复 Droid。Heeler 会将处理程序写入 `~/.factory/settings.json` 并与现有 hooks 共存，同一面板中也提供 **Remove Hook from Droid Settings**。
 - **登录与信任：** 标题会显示当前会话 UUID。会话建立前可使用文件夹信任卡片（状态为 **Unknown** 的 Rex block 除外）；Factory 登录需在终端完成。
@@ -65,13 +65,14 @@ Pi 和 Oh My Pi 通过放在其扩展目录（例如 `~/.pi/agent/extensions`）
 - **Herdr TUI：** 安装 Herdr 的 `pi` 或 `omp` 集成（`herdr integration install pi` / `omp`）。
 - **macOS 和 Linux 上的 Herdr Core、Tmux 和 Rex：** 安装 [Host Helper](host-helper.md) 会自动把 `heeler-session.js` 放入所有 Pi 和 Oh My Pi 扩展目录。
 - **未装 Host Helper（macOS/Linux Rex）或原生 Windows（Herdr Core 和 Rex）：** 打开 Agent 的 Chat，轻点 **Add Heeler's Extension…**，确认检测到的目录后轻点 **Add to This Folder**（Windows 上为 **Add to … Folders**），然后重启 Agent 以加载扩展。未装扩展时，Oh My Pi 仍会在发送首条消息后绑定对话。
-- **模型与推理强度切换：** 在 **Settings > Composer Buttons** 中开启 **Model** 和 **Effort** 按钮后，只要 macOS 或 Linux Host 安装了 `heeler-session.js`（经 Host Helper 安装，或在 macOS/Linux Rex 上通过 **Add Heeler's Extension…** 安装），即可在 Pi 和 Oh My Pi 中切换模型和推理强度。仅运行 Herdr TUI 且未装 `heeler-session.js` 的 Host 无法使用这两个按钮；在原生 Windows 上，该扩展仅负责会话绑定。
+- **模型与推理强度切换：** 在 **Settings > Composer Buttons** 中开启 **Model** 和 **Effort** 按钮后，只要 Host 安装了 `heeler-session.js`（经 Host Helper 安装，或在 macOS/Linux Rex 与原生 Windows Herdr Core 上通过 **Add Heeler's Extension…** 安装），即可在 Pi 和 Oh My Pi 中切换模型和推理强度。仅运行 Herdr TUI 且未装 `heeler-session.js` 的 Host 无法使用这两个按钮。如果在原生 Windows 上按钮提示更新扩展，请删除扩展目录中的 `heeler-session.js`，重启 Agent，然后重新添加扩展。
 - **提示卡片：** Pi 的文件夹信任提示有交互卡片；安装了 `heeler-session.js` 时，`@juicesharp/rpiv-ask-user-question` 提问插件也会显示卡片。其他 Pi 提示只显示可按的键。
 
 <details>
 <summary>扩展行为、排查与移除</summary>
 
 - **仍然显示 Can't Tell the Conversation：** 如果提示 Agent 未加载扩展，说明它是在安装扩展前启动的，或启动时带了 `--no-extensions`（在 Tmux 中通过 `npx` 启动 Pi 也不会加载扩展）。请启用扩展后重启 Agent。
+- **原生 Windows Herdr Core 上 Pi 一直显示 Unknown：** 由较早版本的 Heeler 添加的扩展不会在那里开启 Pi 的状态上报。请删除扩展目录中的 `heeler-session.js`，重启 Agent，然后重新添加扩展。
 - **`heeler-session.js` 的作用：** 在 Herdr Core、Tmux 和 Rex 中，它会在扩展目录旁边的 `heeler-session` 目录里为每个运行中的 Agent 维护一个小文件以标明当前对话，退出时自动清理。在其他后端运行时，它会跳过会话上报，仅保留提问、表单和模型切换桥接。
 - **移除扩展：** 删除扩展目录中的 `heeler-session.js` 及其旁边的 `heeler-session` 目录（若由 Host Helper 安装，也可直接移除 Host Helper）。
 
@@ -79,7 +80,7 @@ Pi 和 Oh My Pi 通过放在其扩展目录（例如 `~/.pi/agent/extensions`）
 
 ## OpenCode
 
-OpenCode 的 Chat 支持 macOS 和 Linux 上的全部四种后端，需要 OpenCode 2.x 以及 Host 上装有 `sqlite3` 或 `python3`。Chat 可通过 Herdr TUI 的 `opencode` 集成、从 **New Agent** 启动（OpenCode 2.1+）或通过 Heeler 的 OpenCode 插件（Chat 中的 **Let Chat Follow OpenCode…**）绑定会话。
+OpenCode 的 Chat 支持 macOS 和 Linux 上的全部四种后端，以及原生 Windows 上的 Herdr TUI、Herdr Core 和 Rex。它需要 OpenCode 2.x；在 macOS 和 Linux 上，Host 还需装有 `sqlite3` 或 `python3`。Chat 可通过 Herdr TUI 的 `opencode` 集成、从 **New Agent** 启动（OpenCode 2.1+）或通过 Heeler 的 OpenCode 插件（Chat 中的 **Let Chat Follow OpenCode…**）绑定会话。
 
 <details>
 <summary>以自定义启动器名称或数据库运行 OpenCode（Herdr TUI）</summary>
