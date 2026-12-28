@@ -2280,7 +2280,8 @@ package final class AgentChatStore {
             polledSinceIdle: idleSince.flatMap { idle in lastReadStartedAt.map { $0 >= idle } } ?? false,
             unrecordedSendKeys: Set(recent.map(\.key)),
             misdirectedSendKeys: Set(unrecorded.filter { misdirectedSends.contains($0.id) }.map(\.key)),
-            followsSessionMoves: source.sessionEvidence == nil)
+            followsSessionMoves: source.sessionEvidence == nil,
+            askedForNewSession: unrecorded.last.map { ["/new", "/clear"].contains($0.key) } ?? false)
     }
 
     /// The skills the Host offers, so a Codex `$name` prompt shows as the
@@ -3449,7 +3450,8 @@ package final class AgentChatStore {
     /// bring the check that reads them.
     private func scheduleUnannouncedEvidenceCheck(after reason: ChatUnavailableReason) {
         let arrivesUnannounced = switch reason {
-        case .cannotTellSessionOnRex, .droidSessionUnconfirmed, .cannotTellSessionOnWindows(.droid): true
+        case .cannotTellSessionOnRex, .droidSessionUnconfirmed, .cannotTellSessionOnWindows(.droid),
+            .cannotTellSession(.grok), .cannotTellSessionOnWindows(.grok): true
         default: false
         }
         guard arrivesUnannounced, unannouncedEvidenceChecksTaken < timing.unannouncedEvidenceChecks.count

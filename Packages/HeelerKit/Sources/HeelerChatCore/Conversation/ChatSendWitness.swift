@@ -23,6 +23,7 @@ package struct ChatSessionCheckInput: Sendable {
     /// herdr-core it binds from the Host's files, where a pick or more than
     /// one open session keeps it where it is (ADR 0034).
     package var followsSessionMoves = true
+    package var askedForNewSession = false
 
     package init(
         sessionID: String,
@@ -31,7 +32,8 @@ package struct ChatSessionCheckInput: Sendable {
         polledSinceIdle: Bool,
         unrecordedSendKeys: Set<String>,
         misdirectedSendKeys: Set<String> = [],
-        followsSessionMoves: Bool = true
+        followsSessionMoves: Bool = true,
+        askedForNewSession: Bool = false
     ) {
         self.sessionID = sessionID
         self.transcript = transcript
@@ -40,6 +42,7 @@ package struct ChatSessionCheckInput: Sendable {
         self.unrecordedSendKeys = unrecordedSendKeys
         self.misdirectedSendKeys = misdirectedSendKeys
         self.followsSessionMoves = followsSessionMoves
+        self.askedForNewSession = askedForNewSession
     }
 }
 
