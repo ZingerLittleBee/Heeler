@@ -26,6 +26,14 @@ struct ChatMarkdownMathTests {
         #expect(blocks.map { inlineLatex($0.content) } == [["x_1", "y", "y"]])
     }
 
+    @Test("Adjacent identical formulas stay separate equations")
+    func adjacentFormulas() {
+        let paragraph = ChatMarkdown.blocks(from: "\\(y\\)\\(y\\)")
+        #expect(paragraph.map { inlineLatex($0.content) } == [["y", "y"]])
+        let table = ChatMarkdown.blocks(from: "| a |\n| - |\n| \\(y\\)\\(y\\) |")
+        #expect(table.first?.table.map { inlineLatex($0.rows[1][0]) } == ["y", "y"])
+    }
+
     @Test("Lists keep their markers, numbers and depth")
     func lists() {
         let blocks = ChatMarkdown.blocks(from: "1. $$x$$\n2. two\n\n   $$\n   y\n   $$\n3. three")

@@ -10,12 +10,6 @@ package struct ChatMathFormula: Sendable, Hashable {
     package let kind: Kind
     package let latex: String
     package let source: String
-
-    package init(kind: Kind, latex: String, source: String) {
-        self.kind = kind
-        self.latex = latex
-        self.source = source
-    }
 }
 
 package enum ChatMathScanner {
@@ -405,7 +399,7 @@ private struct MathSourceScanner {
         }
         guard content.contains(where: Byte.isSpace) else { return true }
         if hasMathMark(content) { return true }
-        let spaced = [" - ", " * "].contains { contains(Array($0.utf8), in: body) }
+        let spaced = [" - ", " * "].contains { content.contains(Array($0.utf8)) }
         return spaced || (!Byte.isDigit(first) && content.contains { "-*/(),|".utf8.contains($0) })
     }
 
@@ -416,13 +410,6 @@ private struct MathSourceScanner {
 
     private func hasMathMark(_ content: ArraySlice<UInt8>) -> Bool {
         content.contains { "\\^_=+<>{}".utf8.contains($0) }
-    }
-
-    private func contains(_ needle: [UInt8], in range: Range<Int>) -> Bool {
-        guard range.count >= needle.count else { return false }
-        return (range.lowerBound...(range.upperBound - needle.count)).contains {
-            bytes[$0..<($0 + needle.count)].elementsEqual(needle)
-        }
     }
 
     private func isDrawable(_ latex: String) -> Bool {

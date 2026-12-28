@@ -4,14 +4,9 @@ import UIKit
 
 @MainActor
 enum ChatMathRenderer {
-    final class Drawing {
+    struct Drawing {
         let image: UIImage
         let baseline: CGFloat
-
-        init(image: UIImage, baseline: CGFloat) {
-            self.image = image
-            self.baseline = baseline
-        }
     }
 
     private final class Entry {
