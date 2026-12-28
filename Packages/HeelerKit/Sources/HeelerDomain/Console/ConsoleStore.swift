@@ -2368,22 +2368,7 @@ package final class ConsoleStore {
             }
         }
         if program == .codex, hostProjection is HostConsoleProjection {
-            let agentID = ConsoleAgent.ID(hostID: hostID, paneID: paneID)
-            source.screen.readRequests = CodexRequestSource.reader(
-                CodexRequestSource.Hosting(
-                    isNativeWindows: { [weak self] in await self?.hostPlatforms[hostID] == .nativeWindows },
-                    followed: { [weak self] in await self?.followedConversation(of: agentID) },
-                    isBlocked: { [weak self] in await self?.isBlocked(agentID) == true },
-                    socketPath: { [weak self] in
-                        guard let self, let tui = try await self.projection(for: hostID) as? HostConsoleProjection
-                        else { throw TransportError.cancelled }
-                        return try await tui.codexSharedServerSocketPath(paneID: paneID)
-                    },
-                    openSocket: { [weak self] path in
-                        guard let self, let tui = try await self.projection(for: hostID) as? HostConsoleProjection
-                        else { throw TransportError.cancelled }
-                        return try await tui.withHostServices { try await $0.openWebSocket(socketPath: path) }
-                    }))
+            source.screen.readRequests = CodexRequestSource.reader(codexRequestHosting(hostID: hostID, paneID: paneID))
         }
         if program == .codex, hostProjection is HostConsoleProjection {
             source.screen.answerCodex = { [weak self] choice in
@@ -3239,8 +3224,24 @@ package final class ConsoleStore {
         return stream
     }
 
-    package func isBlocked(_ id: ConsoleAgent.ID) -> Bool {
-        agents.first(where: { $0.id == id })?.agent.status == .blocked
+    package func codexRequestHosting(hostID: Host.ID, paneID: String) -> CodexRequestSource.Hosting {
+        let agentID = ConsoleAgent.ID(hostID: hostID, paneID: paneID)
+        return CodexRequestSource.Hosting(
+            isNativeWindows: { [weak self] in await self?.hostPlatforms[hostID] == .nativeWindows },
+            followed: { [weak self] in await self?.followedConversation(of: agentID) },
+            isBlocked: { [weak self] in
+                await self?.agents.first(where: { $0.id == agentID })?.agent.status == .blocked
+            },
+            socketPath: { [weak self] in
+                guard let self, let tui = try await self.projection(for: hostID) as? HostConsoleProjection
+                else { throw TransportError.cancelled }
+                return try await tui.codexSharedServerSocketPath(paneID: paneID)
+            },
+            openSocket: { [weak self] path in
+                guard let self, let tui = try await self.projection(for: hostID) as? HostConsoleProjection
+                else { throw TransportError.cancelled }
+                return try await tui.withHostServices { try await $0.openWebSocket(socketPath: path) }
+            })
     }
 
     private func followedConversation(of id: ConsoleAgent.ID) -> ConversationReference? {

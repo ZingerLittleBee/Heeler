@@ -85,10 +85,10 @@ package enum CodexRequest {
 
     private static func isWaiting(
         _ thread: String, socket: any HostWebSocket, inbox: CodexAnswer.Inbox, id: Int, wait: Duration
-    ) async throws -> Bool {
+    ) async throws -> Bool? {
         try await socket.send(
             CodexAnswer.text(["id": id, "method": "thread/read", "params": ["threadId": thread, "includeTurns": false]]))
-        guard let read = try await reply(id, from: inbox, within: wait) else { return false }
+        guard let read = try await reply(id, from: inbox, within: wait) else { return nil }
         return isWaiting(read["result"] as? [String: Any])
     }
 
@@ -96,7 +96,7 @@ package enum CodexRequest {
         _ named: String?, socket: any HostWebSocket, inbox: CodexAnswer.Inbox, wait: Duration
     ) async throws -> String? {
         if let named {
-            return try await isWaiting(named, socket: socket, inbox: inbox, id: 2, wait: wait) ? named : nil
+            return try await isWaiting(named, socket: socket, inbox: inbox, id: 2, wait: wait) == true ? named : nil
         }
         try await socket.send(CodexAnswer.text(["id": 2, "method": "thread/loaded/list", "params": [String: Any]()]))
         guard let listed = try await reply(2, from: inbox, within: wait),
@@ -105,9 +105,9 @@ package enum CodexRequest {
         else { return nil }
         var waiting: [String] = []
         for (index, thread) in loaded.enumerated() {
-            if try await isWaiting(thread, socket: socket, inbox: inbox, id: 10 + index, wait: wait) {
-                waiting.append(thread)
-            }
+            guard let waits = try await isWaiting(thread, socket: socket, inbox: inbox, id: 10 + index, wait: wait)
+            else { return nil }
+            if waits { waiting.append(thread) }
         }
         return waiting.count == 1 ? waiting.first : nil
     }

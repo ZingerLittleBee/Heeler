@@ -61,7 +61,11 @@ struct ConsoleStoreIsBlockedTests {
         Issue.record("Timed out waiting for \(what)")
     }
 
-    @Test func aPaneIsBlockedOnlyWhileItsOwnAgentIsBlocked() async throws {
+    private func isBlocked(_ store: ConsoleStore, _ paneID: String) async -> Bool {
+        await store.codexRequestHosting(hostID: host.id, paneID: paneID).isBlocked()
+    }
+
+    @Test func theHostingAPaneReadsWithAsksWhetherItsOwnAgentIsBlocked() async throws {
         let transport = ScriptedCoreTransport(subscribeResults: [
             .object([
                 "seq": .number(1), "channel": .number(1),
@@ -76,15 +80,15 @@ struct ConsoleStoreIsBlockedTests {
         await store.resume()
         try await waitUntil("the first snapshot") { !store.hostsAwaitingSnapshot.contains(host.id) }
 
-        let blocked = ConsoleAgent.ID(hostID: host.id, paneID: "t1")
-        let working = ConsoleAgent.ID(hostID: host.id, paneID: "t2")
-        #expect(store.isBlocked(blocked))
-        #expect(!store.isBlocked(working))
-        #expect(!store.isBlocked(ConsoleAgent.ID(hostID: host.id, paneID: "gone")))
+        #expect(await isBlocked(store, "t1"))
+        #expect(await !isBlocked(store, "t2"))
+        #expect(await !isBlocked(store, "gone"))
 
         await transport.deliver(status("t1", "working"))
-        try await waitUntil("t1 working") { !store.isBlocked(blocked) }
+        try await waitUntil("t1 working") { store.agents.first { $0.agent.paneID == "t1" }?.agent.status == .working }
+        #expect(await !isBlocked(store, "t1"))
         await transport.deliver(status("t2", "blocked"))
-        try await waitUntil("t2 blocked") { store.isBlocked(working) }
+        try await waitUntil("t2 blocked") { store.agents.first { $0.agent.paneID == "t2" }?.agent.status == .blocked }
+        #expect(await isBlocked(store, "t2"))
     }
 }

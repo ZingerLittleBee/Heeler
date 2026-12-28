@@ -119,6 +119,17 @@ struct CodexRequestTests {
         #expect(await socket.methods.contains("thread/resume") == false)
     }
 
+    @Test func withNoThreadNamedAnErrorReplyForOneThreadGivesNoRequest() async throws {
+        let failed = #"{"id":11,"error":{"code":-32600,"message":"no rollout found"}}"#
+        let socket = RequestSocket([
+            Self.initialized, Self.listed(["one", "two"]), Self.status(10, "one", Self.waiting), failed,
+            Self.resumed, Self.command,
+        ])
+
+        #expect(try await Self.open(socket, thread: nil).isEmpty)
+        #expect(await socket.methods.contains("thread/resume") == false)
+    }
+
     @Test func withNoThreadNamedNoWaitingThreadGivesNoRequest() async throws {
         let socket = RequestSocket([Self.initialized, Self.listed(["one"]), Self.status(10, "one", Self.idle)])
 

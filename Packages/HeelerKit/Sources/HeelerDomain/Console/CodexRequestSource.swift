@@ -13,7 +13,7 @@ package enum CodexRequestSource {
         package init(
             isNativeWindows: @escaping @Sendable () async -> Bool,
             followed: @escaping @Sendable () async -> ConversationReference?,
-            isBlocked: @escaping @Sendable () async -> Bool = { false },
+            isBlocked: @escaping @Sendable () async -> Bool,
             socketPath: @escaping @Sendable () async throws -> String?,
             openSocket: @escaping @Sendable (_ path: String) async throws -> any HostWebSocket
         ) {
