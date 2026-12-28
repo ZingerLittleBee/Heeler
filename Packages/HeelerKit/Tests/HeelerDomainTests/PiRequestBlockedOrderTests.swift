@@ -143,6 +143,31 @@ struct PiRequestBlockedOrderTests {
         }
     }
 
+    @Test("Pi and Oh My Pi Agents share the markers' folder and are marked on their own")
+    func piAndOmpAreMarkedApart() async throws {
+        let output = Output()
+        let (store, _, transport) = await rig(
+            [info("w1:p1", .working, kind: "pi"), info("w1:p2", .working, kind: "omp")],
+            pids: ["w1:p1": 100, "w1:p2": 200], output: output)
+        defer { store.setHosts([]) }
+        try await waitUntil("the list shows both Agents") { store.agents.count == 2 }
+        try await waitUntil("each program is read by its own watch") {
+            await transport.memberScripts.filter { String(decoding: $0, as: UTF8.self).contains("HEELER_PI_ANSWERS_DIR") }.count >= 2
+        }
+
+        await output.set("HEELER_PI_OPEN call-1 200\n")
+        try await waitUntil("only the Oh My Pi Agent reads Blocked") {
+            store.agents.first { $0.agent.paneID == "w1:p2" }?.agent.status == .blocked
+        }
+        #expect(store.agents.first { $0.agent.paneID == "w1:p1" }?.agent.status == .working)
+
+        await output.set("HEELER_PI_OPEN call-1 100\n")
+        try await waitUntil("only the Pi Agent reads Blocked") {
+            store.agents.first { $0.agent.paneID == "w1:p1" }?.agent.status == .blocked
+                && store.agents.first { $0.agent.paneID == "w1:p2" }?.agent.status == .working
+        }
+    }
+
     @Test("A Host without the extension's folder is asked once, and its order is herdr's")
     func noExtensionMeansOneReadAndNoChange() async throws {
         let output = Output()

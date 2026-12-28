@@ -579,7 +579,11 @@ package final class BlockedCardStore {
             return
         }
         if shown.takesRequest {
-            await answerRequest(action, on: shown, shownCard: shownCard)
+            if program == .omp {
+                await answerOmpRequest(action, on: shown, shownCard: shownCard)
+            } else {
+                await answerRequest(action, on: shown, shownCard: shownCard)
+            }
             return
         }
         if let saved = shownCard?.conversationGeneration, saved != inputConversationGeneration {
@@ -756,6 +760,9 @@ package final class BlockedCardStore {
         if shown.takesRequest {
             if shownCard != nil, shownCard != shown {
                 finish(notice: Self.changedMessage)
+                return
+            }
+            if program == .omp, let request = shown.request, await answeredForm(answers, request, on: shown) {
                 return
             }
             let sendable = shown.request.flatMap { ClaudeAnswer.answers(for: $0, answers) } != nil
@@ -1083,6 +1090,26 @@ package final class BlockedCardStore {
         }
     }
 
+    private func answerOmpRequest(_ action: DialogAction, on shown: BlockedCard, shownCard: BlockedCard?) async {
+        guard shownCard == nil || shownCard == shown, let request = shown.request else {
+            notice = Self.changedMessage
+            return
+        }
+        guard request.questions.count == 1, let answer = Self.formAnswer(action, on: shown.dialog),
+            await answeredForm([answer], request, on: shown, action: action)
+        else {
+            if !isCardOnlyAction(action) { notice = Self.cannotSendMessage }
+            return
+        }
+    }
+
+    private func isCardOnlyAction(_ action: DialogAction) -> Bool {
+        switch action {
+        case .focus, .openNote, .expandQuestions: true
+        default: false
+        }
+    }
+
     private func answeredClaude(
         _ choice: ClaudeAnswer.Choice, _ request: ChatPendingRequest, on shown: BlockedCard,
         action: DialogAction? = nil
@@ -1166,9 +1193,11 @@ package final class BlockedCardStore {
         notice = nil
         closedPromptNotice = nil
         let fingerprint = shown.dialog.fingerprint
-        guard let current = await observeBeforeActing(), current.result.fingerprint == fingerprint else {
-            progress = .ready
-            return false
+        if !shown.takesRequest {
+            guard let current = await observeBeforeActing(), current.result.fingerprint == fingerprint else {
+                progress = .ready
+                return false
+            }
         }
         let outcome: PiQuestionAnswer.Outcome
         do {
@@ -1191,6 +1220,12 @@ package final class BlockedCardStore {
             keptDraft = nil
             unsentAnswers?.forgetAnswers(to: fingerprint.value)
             await io.recordAnswer?(.answer)
+            if let name = shown.requestName {
+                answeredRequests.insert(name)
+                progress = .ready
+                clear()
+                return true
+            }
             let closed = await poll(within: timing.confirmationWindow) { $0.result.fingerprint != fingerprint }
             progress = .ready
             unconfirmedFingerprint = nil
@@ -1465,6 +1500,7 @@ package final class BlockedCardStore {
         unconfirmedFingerprint = nil
         var card = BlockedCard(dialog: built.dialog, request: built.request)
         card.requestName = built.name
+        card.takesData = built.dialog.kind == .ompQuestion
         content = .card(card)
         recoverUnsentAnswers(excluding: built.dialog.fingerprint.value)
     }

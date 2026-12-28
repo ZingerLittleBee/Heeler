@@ -374,7 +374,7 @@ async function answerForm(original, html, options, toolCallId, folder) {
       }
     }
     for (const suffix of [".json", ".result.json"]) rmSync(path(suffix), { force: true });
-    writeFileSync(path(".open"), JSON.stringify({ toolCallId, pid: process.pid }), { mode: 0o600 });
+    writeMarker(folder, stem, formMarkerFor(html, toolCallId));
   } catch {
     return original(html, options);
   }

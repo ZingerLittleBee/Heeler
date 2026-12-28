@@ -68,3 +68,44 @@ test("an unreadable answer is refused and the form stays", async (t) => {
   terminal.answer({ data: {} });
   await result;
 });
+
+test("the marker carries the version, the process id first, the call id and the form", async (t) => {
+  const { folder, base, terminal } = setUp(t);
+  const result = base.formDialog(html, {});
+  await until(() => existsSync(join(folder, "call_1.open")));
+  const text = readFileSync(join(folder, "call_1.open"), "utf8");
+
+  assert.equal(text.startsWith(`{"v":1,"pid":${process.pid},`), true);
+  assert.deepEqual(JSON.parse(text), { v: 1, pid: process.pid, toolCallId: "call|1", kind: "form", html });
+  assert.equal(existsSync(join(folder, "call_1.open.tmp")), false);
+  terminal.answer({ data: {} });
+  await result;
+});
+
+test("a form too large for a marker is marked so and carries no html", async (t) => {
+  const large = `<form>${"<input type=\"text\" name=\"a\">".repeat(3000)}</form>`;
+  const { folder, base, terminal } = setUp(t, large);
+  const result = base.formDialog(large, {});
+  await until(() => existsSync(join(folder, "call_1.open")));
+
+  assert.deepEqual(JSON.parse(readFileSync(join(folder, "call_1.open"), "utf8")), {
+    v: 1,
+    pid: process.pid,
+    toolCallId: "call|1",
+    kind: "form",
+    tooLarge: true,
+  });
+  terminal.answer({ data: {} });
+  await result;
+});
+
+test("a form with a hidden input is left to the terminal and leaves no marker", async (t) => {
+  const hidden = '<form><input type="hidden" name="id" value="1"><input type="radio" name="size" value="s"></form>';
+  const { folder, base, terminal } = setUp(t, hidden);
+  const result = base.formDialog(hidden, { signal: new AbortController().signal });
+  await until(() => terminal.answer);
+
+  assert.equal(existsSync(join(folder, "call_1.open")), false);
+  terminal.answer({ data: {} });
+  await result;
+});

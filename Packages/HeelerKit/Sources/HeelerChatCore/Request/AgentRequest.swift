@@ -57,7 +57,7 @@ package enum AgentRequest {
         }
     }
 
-    package static let dialects: [Dialect] = [ClaudeAnswer.dialect, PiRequest.dialect]
+    package static let dialects: [Dialect] = [ClaudeAnswer.dialect, PiRequest.dialect, OmpRequest.dialect]
 
     package static func dialect(for program: ChatProgram) -> Dialect? {
         dialects.first { $0.program == program }
