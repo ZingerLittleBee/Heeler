@@ -79,6 +79,25 @@ package enum PowerShellCommand {
             + Data(bytes).base64EncodedString()
     }
 
+    private static let standardInputEnd = "#__HEELER_SCRIPT_END__"
+
+    package static let inputReader = "$r"
+
+    package static let runningStandardInput = encoded(
+        """
+        $ProgressPreference='SilentlyContinue'
+        $h=[Console].Assembly.GetType('Microsoft.Win32.Win32Native').GetMethod('GetStdHandle',[Reflection.BindingFlags]'NonPublic,Static').Invoke($null,@(-10))
+        $i=[IO.FileStream]::new([Microsoft.Win32.SafeHandles.SafeFileHandle]::new($h,$false),'Read')
+        \(inputReader)=[IO.StreamReader]::new($i,[Text.UTF8Encoding]::new($false))
+        $s=[Text.StringBuilder]::new()
+        while(($l=\(inputReader).ReadLine()) -cne '\(standardInputEnd)'){if($null -eq $l){exit 1};$null=$s.Append($l).Append("`n")}
+        iex $s.ToString()
+        """)
+
+    package static func standardInput(_ script: String) -> Data {
+        Data("\(script)\n\(standardInputEnd)\n".utf8)
+    }
+
     /// Doubles every character PowerShell closes a single-quoted string on, which
     /// includes three typographic quotes a folder can be named with. Each doubled
     /// character reads back as itself.

@@ -32,9 +32,7 @@ extension AgentChatStore {
             if openedList {
                 let available: @Sendable (ANSIScreen) -> Bool = { screen in
                     guard case .empty(placeholder: nil) = DroidInputBox.read(screen) else { return false }
-                    return screen.rows.contains {
-                        $0.trimmedText.wholeMatch(of: /\([1-9][0-9]*\) processes? running \(press ↓ to view\)/) != nil
-                    }
+                    return screen.rows.contains { DroidTaskPanel.isProcessCount($0.trimmedText) }
                 }
                 try await key("down", showing: available)
             }

@@ -1608,6 +1608,29 @@
         }
       }
     },
+    "%@ hasn't reported a status. On Windows, start version %@ or later from New Agent, or set AGY_CLI_OSC7501 to on before you start it yourself." : {
+      "comment" : "First %@ is a program name, second its version. New Agent is the button's name.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ はステータスを報告していません。Windows では、バージョン %2$@ 以降を「新規エージェント」から起動するか、自分で起動する前に AGY_CLI_OSC7501 を on に設定してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 尚未报告状态。在 Windows 上，请通过“新建 Agent”启动 %2$@ 或更高版本；如需自行启动，请先将 AGY_CLI_OSC7501 设为 on。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 尚未回報狀態。在 Windows 上，請透過「新增 Agent」啟動 %2$@ 或更新版本；如要自行啟動，請先將 AGY_CLI_OSC7501 設為 on。"
+          }
+        }
+      }
+    },
     "%@ hasn't started a conversation here yet, while Chat still shows an earlier one. Send its first message in the terminal." : {
       "comment" : "Why a Chat send went nowhere: the program's name",
       "localizations" : {
@@ -4058,6 +4081,28 @@
         }
       }
     },
+    "%lld Terminals" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 件のターミナル"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 个终端"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 個終端機"
+          }
+        }
+      }
+    },
     "%lld Updates" : {
       "comment" : "Tag after a Host's name on the Hosts list. Argument: how many Plugin and Helper updates wait there.",
       "localizations" : {
@@ -4600,6 +4645,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "較早的 %lld 份報告"
+          }
+        }
+      }
+    },
+    "%lld ended" : {
+      "comment" : "Background Work bar: items that ended without an exit code",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "終了 %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 项已结束"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 個已結束"
           }
         }
       }
@@ -6865,6 +6933,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 台主機"
+          }
+        }
+      }
+    },
+    "1 Terminal" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 件のターミナル"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 个终端"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 個終端機"
           }
         }
       }
@@ -11355,6 +11445,28 @@
         }
       }
     },
+    "Agents and Terminals" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントとターミナル"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 和终端"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 和終端機"
+          }
+        }
+      }
+    },
     "Agents detected on your Hosts appear here." : {
       "localizations" : {
         "ja" : {
@@ -15629,6 +15741,50 @@
         }
       }
     },
+    "Blocked Workspace above" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上にブロック中のワークスペースがあります"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上方有受阻的工作区"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上方有受阻的工作區"
+          }
+        }
+      }
+    },
+    "Blocked Workspace below" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下にブロック中のワークスペースがあります"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下方有受阻的工作区"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下方有受阻的工作區"
+          }
+        }
+      }
+    },
     "Blocked by Claude" : {
       "localizations" : {
         "ja" : {
@@ -16205,6 +16361,29 @@
         }
       }
     },
+    "Browse by Group" : {
+      "comment" : "What's New highlight title",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループ別に見る"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按分组浏览"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "依分組瀏覽"
+          }
+        }
+      }
+    },
     "Browse to a directory in a git repository to start in a new worktree of it." : {
       "localizations" : {
         "zh-Hans" : {
@@ -16234,6 +16413,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "瀏覽資料夾"
+          }
+        }
+      }
+    },
+    "By Group" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループ別"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按分组"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "依分組"
           }
         }
       }
@@ -18796,6 +18997,28 @@
         }
       }
     },
+    "Choose Another File…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ほかのファイルを選択…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择其他文件…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇其他檔案…"
+          }
+        }
+      }
+    },
     "Choose Directory" : {
       "localizations" : {
         "ja" : {
@@ -18814,6 +19037,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "選擇資料夾"
+          }
+        }
+      }
+    },
+    "Choose Icon" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アイコンを選択"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择图标"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇圖像"
+          }
+        }
+      }
+    },
+    "Choose Icon…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アイコンを選択…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择图标…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇圖像…"
           }
         }
       }
@@ -21496,6 +21763,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "收合此主機。"
+          }
+        }
+      }
+    },
+    "Collapses this Workspace Group." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このワークスペースグループを折りたたみます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收起此工作区分组。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收合此工作區分組。"
           }
         }
       }
@@ -25063,6 +25352,28 @@
         }
       }
     },
+    "Couldn't Open This Folder" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このフォルダを開けませんでした"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开此文件夹"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法打開此資料夾"
+          }
+        }
+      }
+    },
     "Couldn't Open the File" : {
       "localizations" : {
         "ja" : {
@@ -25504,6 +25815,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法讀取對話。%@"
+          }
+        }
+      }
+    },
+    "Couldn't read this repository." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このリポジトリを読み込めませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取此仓库。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取此儲存庫。"
           }
         }
       }
@@ -26990,6 +27323,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要刪除憑證設定檔嗎？"
+          }
+        }
+      }
+    },
+    "Delete Group" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループを削除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除分组"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除分組"
           }
         }
       }
@@ -28726,6 +29081,29 @@
         }
       }
     },
+    "Drag one icon onto another to put them in a group." : {
+      "comment" : "What's New step",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アイコンを別のアイコンの上にドラッグすると、グループにまとめられます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把一个图标拖到另一个上，就能放进同一个分组。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把一個圖示拖到另一個上，就能放進同一個分組。"
+          }
+        }
+      }
+    },
     "Droid Chat Hook" : {
       "localizations" : {
         "zh-Hans" : {
@@ -29129,6 +29507,28 @@
         }
       }
     },
+    "Edit %@…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ を編集…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑 %@…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編輯 %@…"
+          }
+        }
+      }
+    },
     "Edit Draft" : {
       "localizations" : {
         "ja" : {
@@ -29147,6 +29547,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "編輯草稿"
+          }
+        }
+      }
+    },
+    "Edit Group" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループを編集"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑分组"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編輯分組"
+          }
+        }
+      }
+    },
+    "Edit Group…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループを編集…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑分组…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編輯分組…"
           }
         }
       }
@@ -31375,6 +31819,29 @@
         }
       }
     },
+    "Exit code unavailable" : {
+      "comment" : "Background Work: a command ended and the program could not say with which exit code",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "終了コードは不明"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出码未知"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結束代碼不明"
+          }
+        }
+      }
+    },
     "Exit plan mode" : {
       "comment" : "Text displayed in the notification when the user exits plan mode.",
       "isCommentAutoGenerated" : true,
@@ -31461,6 +31928,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "展開此主機。"
+          }
+        }
+      }
+    },
+    "Expands this Workspace Group." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このワークスペースグループを展開します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展开此工作区分组。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展開此工作區分組。"
           }
         }
       }
@@ -32884,6 +33373,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請在終端機完成登入或回答提示。"
+          }
+        }
+      }
+    },
+    "Finish signing in or answer any prompt in the terminal. If the terminal shows a background session, choose its conversation here." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ターミナルでサインインや確認プロンプトを完了してください。ターミナルにバックグラウンドセッションが表示されている場合は、ここでその会話を選んでください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在终端完成登录或回答提示。如果终端里显示的是后台会话，请在这里选择它的对话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請在終端機完成登入或回答提示。如果終端機裡顯示的是背景工作階段，請在這裡選擇它的對話。"
           }
         }
       }
@@ -35642,6 +36153,28 @@
         }
       }
     },
+    "Grok Build won't ask about edits in this folder again in this session." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build はこのセッションで、このフォルダ内の編集について再度尋ねません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 在此会话中不会再询问此文件夹内的编辑操作。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 在此工作階段中不會再詢問此資料夾內的編輯。"
+          }
+        }
+      }
+    },
     "Grok Build would treat this as a /btw side question and keep it out of the conversation. Rephrase it, or ask in the terminal." : {
       "localizations" : {
         "ja" : {
@@ -35731,6 +36264,50 @@
         }
       }
     },
+    "Grok Build's auto-review blocked this action." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build の自動レビューがこの操作をブロックしました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的自动审查阻止了此操作。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的自動審查阻擋了此操作。"
+          }
+        }
+      }
+    },
+    "Grok Build's auto-review couldn't check this action." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build の自動レビューはこの操作を確認できませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的自动审查未能检查此操作。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的自動審查無法檢查此操作。"
+          }
+        }
+      }
+    },
     "Grok Build's automatic check left its status off. One change to its configuration turns it on, and you see the change first." : {
       "localizations" : {
         "ja" : {
@@ -35775,6 +36352,28 @@
         }
       }
     },
+    "Grok Build's conversation is too large to read in one query." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build の会話が長すぎて一度のクエリで読み取れません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的对话过大，无法在单次查询中读取。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的對話太大，無法用一次查詢讀完。"
+          }
+        }
+      }
+    },
     "Grok Build's cursor is on its answer field, where a key would be typed. Answer in the terminal." : {
       "localizations" : {
         "ja" : {
@@ -35793,6 +36392,182 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Grok Build 的游標位於回答欄位，按鍵會被當成輸入的文字。請在終端機中回答。"
+          }
+        }
+      }
+    },
+    "Grok Build's database couldn't be opened." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のデータベースを開けませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开 Grok Build 的数据库。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法開啟 Grok Build 的資料庫。"
+          }
+        }
+      }
+    },
+    "Grok Build's database file isn't one Chat can read." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のデータベースファイルはチャットが読める形式ではありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的数据库文件不是“对话”可读取的格式。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的資料庫檔案不是對話檢視能讀取的格式。"
+          }
+        }
+      }
+    },
+    "Grok Build's database for this conversation isn't on the Host." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この会話の Grok Build データベースがホスト上にありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机上没有此对话的 Grok Build 数据库。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主機上沒有這個對話的 Grok Build 資料庫。"
+          }
+        }
+      }
+    },
+    "Grok Build's database has a layout Chat doesn't read (%@). A newer Grok Build may have changed it." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のデータベースは、チャットが読み取れない構成をしています（%@）。新しいバージョンの Grok Build が変更した可能性があります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 数据库的结构无法由对话读取（%@）。可能是新版本的 Grok Build 更改了结构。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的資料庫結構是對話檢視無法讀取的版本（%@）。可能是較新的 Grok Build 變更了它。"
+          }
+        }
+      }
+    },
+    "Grok Build's database has a layout Chat doesn't read. A newer Grok Build may have changed it." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のデータベースは、チャットが読み取れない構成をしています。新しいバージョンの Grok Build が変更した可能性があります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 数据库的结构无法由对话读取。可能是新版本的 Grok Build 更改了结构。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的資料庫結構是對話檢視無法讀取的版本。可能是較新的 Grok Build 變更了它。"
+          }
+        }
+      }
+    },
+    "Grok Build's database is busy." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のデータベースがビジーです。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的数据库正忙。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的資料庫忙碌中。"
+          }
+        }
+      }
+    },
+    "Grok Build's database is closed. Chat shows saved messages and checks again." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のデータベースが閉じられています。チャットは保存済みのメッセージを表示し、再確認します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的数据库已关闭。对话会显示已保存的消息并再次检查。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的資料庫已關閉。對話檢視會顯示已儲存的訊息並再次檢查。"
+          }
+        }
+      }
+    },
+    "Grok Build's database reader exited with status %d." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のデータベースリーダーがステータス %d で終了しました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的数据库读取器已退出，状态码为 %d。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的資料庫讀取程式以狀態 %d 結束。"
           }
         }
       }
@@ -35971,6 +36746,72 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Grok Build 的畫面顯示的是另一個工作階段。請在終端機中切換回這個對話，再重新傳送。"
+          }
+        }
+      }
+    },
+    "Grok Build's store answered a read with an unchanged conversation" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のストアが、会話が変わらないまま読み取りに応答しました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的存储在响应读取时对话未发生变化"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的儲存區回應讀取時，對話沒有變動"
+          }
+        }
+      }
+    },
+    "Grok Build's store query printed no exit status (exit status %d)" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のストアのクエリが終了ステータスを出力しませんでした（終了ステータス %d）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的存储查询未输出退出状态（退出状态码 %d）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的儲存區查詢沒有印出結束狀態（結束狀態 %d）"
+          }
+        }
+      }
+    },
+    "Grok Build's store query stopped before its end (exit status %d)" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のストアのクエリが途中で停止しました（終了ステータス %d）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的存储查询在完成前中止（退出状态码 %d）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的儲存區查詢在結束前就停止了（結束狀態 %d）"
           }
         }
       }
@@ -36511,6 +37352,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Heeler 無法回答此請求。請在終端機中回答。"
+          }
+        }
+      }
+    },
+    "Heeler can't choose several answers on a Grok Build card. Answer this one with these keys or in the terminal." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler は Grok Build のカードで複数の回答を選択できません。これらのキーまたはターミナルで回答してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 无法在 Grok Build 卡片上选择多个答案。请使用这些按键或在终端中回答。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 無法在 Grok Build 卡片上選擇多個答案。請用這些按鍵或在終端機中回答。"
           }
         }
       }
@@ -37541,6 +38404,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Heeler 无法确认终端是否仍处于此对话中，因此未提交该消息。文本可能仍留在 Agent 的输入框中。"
+          }
+        }
+      }
+    },
+    "Heeler couldn't find Grok Build's database at %@." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler は %@ に Grok Build のデータベースを見つけられませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 未在 %@ 找到 Grok Build 的数据库。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 在 %@ 找不到 Grok Build 的資料庫。"
           }
         }
       }
@@ -38641,6 +39526,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Heeler 已尋找 %@。"
+          }
+        }
+      }
+    },
+    "Heeler looks for an app icon, logo or favicon in the repository." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler はリポジトリ内のアプリアイコン、ロゴ、favicon を探します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 会在仓库中查找 App 图标、徽标或 favicon。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 會在儲存庫中尋找 App 圖像、標誌或 favicon。"
           }
         }
       }
@@ -41767,6 +42674,28 @@
         }
       }
     },
+    "Hide Names" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名前を隠す"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏名称"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隱藏名稱"
+          }
+        }
+      }
+    },
     "Hide Password" : {
       "localizations" : {
         "ja" : {
@@ -43741,6 +44670,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "圖片，%@"
+          }
+        }
+      }
+    },
+    "Images in This Repository" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このリポジトリの画像"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此仓库中的图片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此儲存庫中的圖片"
           }
         }
       }
@@ -48050,6 +49001,28 @@
         }
       }
     },
+    "Looking for Images…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画像を探しています…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在查找图片…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在尋找圖片…"
+          }
+        }
+      }
+    },
     "Looking for machines…" : {
       "localizations" : {
         "ja" : {
@@ -48343,6 +49316,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在此網路上提供 SSH 的機器。Heeler 會儲存 IP 位址，因此離開此網路的名稱服務後，路由仍然可用。"
+          }
+        }
+      }
+    },
+    "Main checkout" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メインのチェックアウト"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主检出"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主要簽出"
           }
         }
       }
@@ -49503,6 +50498,28 @@
         }
       }
     },
+    "Move Down" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下に移動"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下移"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下移"
+          }
+        }
+      }
+    },
     "Move Left" : {
       "localizations" : {
         "ja" : {
@@ -49547,6 +50564,28 @@
         }
       }
     },
+    "Move Up" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上に移動"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上移"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上移"
+          }
+        }
+      }
+    },
     "Move down" : {
       "localizations" : {
         "ja" : {
@@ -49575,6 +50614,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "可移动到桌面工作区或新建工作区。目录工作区会跟随终端的启动文件夹。"
+          }
+        }
+      }
+    },
+    "Move to Group" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループに移動"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到分组"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到分組"
           }
         }
       }
@@ -50666,6 +51727,50 @@
         }
       }
     },
+    "New Group" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新規グループ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建分组"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增分組"
+          }
+        }
+      }
+    },
+    "New Group…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新規グループ…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建分组…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增分組…"
+          }
+        }
+      }
+    },
     "New Host" : {
       "localizations" : {
         "ja" : {
@@ -50798,6 +51903,28 @@
         }
       }
     },
+    "New Worktree…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新規ワークツリー…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建工作树…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增工作樹…"
+          }
+        }
+      }
+    },
     "New commits were pushed to this pull request after you opened it, so Heeler did not merge. Look at them, then merge again." : {
       "localizations" : {
         "ja" : {
@@ -50838,6 +51965,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新的空檔案。"
+          }
+        }
+      }
+    },
+    "New in %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ に新規作成"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 %@ 中新建"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 %@ 中新增"
           }
         }
       }
@@ -51580,6 +52729,28 @@
         }
       }
     },
+    "No Group" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループなし"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无分组"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無分組"
+          }
+        }
+      }
+    },
     "No Herdr fields snapshot" : {
       "localizations" : {
         "ja" : {
@@ -51708,6 +52879,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "沒有主機"
+          }
+        }
+      }
+    },
+    "No Images Here" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ここに画像はありません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此处没有图片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此處沒有圖片"
           }
         }
       }
@@ -52833,6 +54026,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此對話用過的資料夾中沒有名為「%@」的檔案。"
+          }
+        }
+      }
+    },
+    "No images found in the usual places." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一般的な場所に画像は見つかりませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在常见位置没有找到图片。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在常見位置沒有找到圖片。"
           }
         }
       }
@@ -56106,6 +57321,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 Agent 分頁點一下 +，選擇「Resume」。"
+          }
+        }
+      }
+    },
+    "On the Agents tab, tap the grouping button and choose By Group." : {
+      "comment" : "What's New step",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントタブでグループ化ボタンをタップし、「グループ別」を選びます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Agent 页轻点分组按钮，选择“按分组”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Agent 分頁點一下分組按鈕，選擇「依分組」。"
           }
         }
       }
@@ -64546,6 +65784,28 @@
         }
       }
     },
+    "Reading Grok Build 2.0's conversations needs sqlite3 or python3 on the Host. Install one, then tap Check Again." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 2.0 の会話の読み取りには、ホスト上に sqlite3 または python3 が必要です。いずれかをインストールしてから「再確認」をタップしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "读取 Grok Build 2.0 的对话需要主机上安装有 sqlite3 或 python3。请安装其中一个，然后轻点“再次检查”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讀取 Grok Build 2.0 的對話需要主機上有 sqlite3 或 python3。請安裝其中一個，然後輕點「重新檢查」。"
+          }
+        }
+      }
+    },
     "Reading Herdr fields…" : {
       "localizations" : {
         "ja" : {
@@ -70775,6 +72035,28 @@
         }
       }
     },
+    "Search" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "検索"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋"
+          }
+        }
+      }
+    },
     "Search %lld Agents on %@" : {
       "localizations" : {
         "en" : {
@@ -73326,6 +74608,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "顯示開頭"
+          }
+        }
+      }
+    },
+    "Show Tabs" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タブを表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示标签页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示標籤頁"
           }
         }
       }
@@ -79082,6 +80386,29 @@
         }
       }
     },
+    "Tap a Workspace's icon to open it. Swipe right to show the names." : {
+      "comment" : "What's New step",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークスペースのアイコンをタップして開きます。右にスワイプすると名前が表示されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "轻点工作区图标即可打开，向右轻扫可显示名称。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點一下工作區圖示即可打開，向右滑動可顯示名稱。"
+          }
+        }
+      }
+    },
     "Tap a button to move it, hide it or show it. Changes save right away." : {
       "localizations" : {
         "ja" : {
@@ -84333,6 +85660,28 @@
         }
       }
     },
+    "The Host's SQLite %@ can't read Grok Build's database: Chat needs SQLite 3.25 or newer with JSON support, through sqlite3 or Python 3.6 or newer." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストの SQLite %@ では Grok Build のデータベースを読み取れません。チャットには、sqlite3 または Python 3.6 以降から使える、JSON 対応の SQLite 3.25 以降が必要です。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机的 SQLite %@ 无法读取 Grok Build 的数据库：对话需要支持 JSON 的 SQLite 3.25 或更高版本（通过 sqlite3 或 Python 3.6 及更高版本调用）。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主機的 SQLite %@ 無法讀取 Grok Build 的資料庫：對話需要支援 JSON 的 SQLite 3.25 或更新版本，並透過 sqlite3 或 Python 3.6 或更新版本。"
+          }
+        }
+      }
+    },
     "The Host's SQLite %@ can't read OpenCode's database: Chat needs SQLite 3.25 or newer with JSON support, through sqlite3 or Python 3.6 or newer." : {
       "localizations" : {
         "ja" : {
@@ -87797,6 +89146,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "缺少網路密鑰"
+          }
+        }
+      }
+    },
+    "The new By Group view lists your Workspaces beside the page. Open one to see its Agents, terminals and worktrees together." : {
+      "comment" : "What's New highlight for the By Group view of the Agents tab",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しい「グループ別」表示では、ワークスペースがページの横に並びます。1つ開くと、そのエージェント、ターミナル、ワークツリーをまとめて見られます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增的“按分组”视图把工作区列在页面旁边。打开一个，就能一起看到其中的 Agent、终端和工作树。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增的「依分組」檢視會把工作區列在頁面旁邊。打開一個，就能一起看到其中的 Agent、終端機和工作樹。"
           }
         }
       }
@@ -101927,6 +103299,28 @@
         }
       }
     },
+    "Workspace Actions" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークスペースの操作"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作区操作"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作區操作"
+          }
+        }
+      }
+    },
     "Workspace label" : {
       "localizations" : {
         "ja" : {
@@ -102033,6 +103427,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "工作區"
+          }
+        }
+      }
+    },
+    "Workspaces in this group are kept." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループ内のワークスペースは残ります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分组里的工作区会保留。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分組裡的工作區會保留。"
+          }
+        }
+      }
+    },
+    "Workspaces, Agents, Terminals" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークスペース、エージェント、ターミナル"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作区、Agent、终端"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作區、Agent、終端機"
           }
         }
       }

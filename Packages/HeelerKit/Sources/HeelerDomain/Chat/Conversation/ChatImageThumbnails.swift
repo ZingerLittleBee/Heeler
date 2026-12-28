@@ -32,11 +32,11 @@ package final class ChatImageThumbnails {
 
         package init(files: ChatHostFiles, kept: ChatImagePreviewReader.Kept? = nil) {
             stamp = { path, turn in
-                try await ChatImagePreviewReader.stamp(path: path, files: files.waiting(for: turn))
+                try await ChatImagePreviewReader.stamp(path: path, files: files.waiting { _ in await turn(path) })
             }
             read = { path, fileStamp, turn in
                 try await ChatImagePreviewReader.read(
-                    path: path, stamp: fileStamp, files: files.waiting(for: turn), kept: kept)
+                    path: path, stamp: fileStamp, files: files.waiting { _ in await turn(path) }, kept: kept)
             }
         }
     }

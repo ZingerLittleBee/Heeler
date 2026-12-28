@@ -66,7 +66,8 @@ package enum ClaudeTranscriptProjection {
     private static func frameArtifacts(from index: ClaudeTranscriptIndex) -> [ChatArtifact] {
         index.frameLinksByURL.values.compactMap { link in
             guard let url = TerminalLinkPolicy.url(for: link.url) else { return nil }
-            let validSourcePath = link.path.flatMap { RemoteFilePath.isAcceptable($0) ? $0 : nil }
+            let validSourcePath = link.path.map(RemoteFilePath.windowsForSFTP)
+                .flatMap { RemoteFilePath.isAcceptable($0) ? $0 : nil }
             let cleanTitle = link.title?.trimmingCharacters(in: .whitespacesAndNewlines)
             let title = (cleanTitle?.isEmpty == false ? cleanTitle : nil) ?? url.host ?? String(localized: "Published Page")
             let subtitle = validSourcePath.map(RemoteHostPath.lastComponent(of:)) ?? url.host
@@ -94,7 +95,7 @@ package enum ClaudeTranscriptProjection {
         let fileChanges = ClaudeToolSummary.fileChanges(
             for: use, details: record.toolResult, outcome: answer.outcome)
         if let path = record.toolResult?.result?.persistedOutputPath {
-            return .file(path, fallback: preview, fileChanges: fileChanges)
+            return .file(RemoteFilePath.windowsForSFTP(path), fallback: preview, fileChanges: fileChanges)
         }
         return .preview(preview, fileChanges: fileChanges)
     }
@@ -949,7 +950,8 @@ private struct Builder {
     /// Keeps the output file a launch or notification names for `taskID`,
     /// and the directory every task of the session writes to.
     private mutating func noteTaskOutput(_ path: String?, taskID: String) {
-        guard let path, Self.isTaskID(taskID), path.hasSuffix("/tasks/\(taskID).output"),
+        guard let path = path.map(RemoteFilePath.windowsForSFTP), Self.isTaskID(taskID),
+            path.hasSuffix("/tasks/\(taskID).output"),
             RemoteFilePath.isAcceptable(path)
         else { return }
         taskOutputPaths[taskID] = path
@@ -974,10 +976,12 @@ private struct Builder {
     }
 
     /// The output file a background launch's result text names: `Output is
-    /// being written to: <dir>/tasks/<task id>.output`.
+    /// being written to: <dir>/tasks/<task id>.output`, with backslashes on
+    /// Windows.
     private static func taskOutputPath(in text: String, taskID: String) -> String? {
         guard let marker = text.range(of: "Output is being written to: "),
             let end = text.range(of: "/tasks/\(taskID).output", range: marker.upperBound..<text.endIndex)
+                ?? text.range(of: "\\tasks\\\(taskID).output", range: marker.upperBound..<text.endIndex)
         else { return nil }
         return String(text[marker.upperBound..<end.upperBound])
     }
@@ -1093,20 +1097,20 @@ private struct Builder {
                         text: planText, filePath: filePath,
                         status: status, note: outcome?.note, callID: callID)))
             if placed, role == .main {
-                if let filePath, RemoteFilePath.isAcceptable(filePath) {
-                    let fileName = RemoteHostPath.lastComponent(of: filePath)
+                if let hostPath = filePath.map(RemoteFilePath.windowsForSFTP), RemoteFilePath.isAcceptable(hostPath) {
+                    let fileName = RemoteHostPath.lastComponent(of: hostPath)
                     let title = ChatArtifact.markdownHeadingTitle(in: planText) ?? fileName
                     artifacts.append(
                         ChatArtifact(
-                            id: ChatArtifact.hostFileID(for: filePath),
+                            id: ChatArtifact.hostFileID(for: hostPath),
                             title: title,
                             subtitle: fileName,
                             kind: .plan,
-                            target: .hostFile(path: filePath, size: nil, modifiedAt: nil),
+                            target: .hostFile(path: hostPath, size: nil, modifiedAt: nil),
                             source: .transcript,
                             sourceOffset: record.byteOffset,
                             updatedAt: ClaudeTranscriptProjection.date(record.timestamp),
-                            displayPath: filePath))
+                            displayPath: hostPath))
                 } else if !planText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     let chatEntryID = ChatEntryID(entryID)
                     let title = ChatArtifact.markdownHeadingTitle(in: planText) ?? String(localized: "Plan")
@@ -1246,6 +1250,7 @@ private struct Builder {
         switch state {
         case .running: .running
         case .completed: .succeeded
+        case .ended: .noResult
         case .failed: .failed
         case .stopped: .interrupted
         }

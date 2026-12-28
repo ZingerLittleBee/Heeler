@@ -35,7 +35,8 @@ package struct DroidDialogTarget: Equatable, Sendable {
             // /cd asks about a new destination while the current session and
             // process still belong to the old directory.
             if dialog.options.last?.role == .decline { return sessionID != nil }
-            return path == directory || (["/tmp/", "/var/"].contains { directory.hasPrefix($0) } && path == "/private" + directory)
+            return RemoteHostPath.trimmingWindowsSeparators(path) == RemoteHostPath.trimmingWindowsSeparators(directory)
+                || (["/tmp/", "/var/"].contains { directory.hasPrefix($0) } && path == "/private" + directory)
         }
         return sessionID != nil
     }
@@ -61,7 +62,7 @@ package struct DroidDialogTarget: Equatable, Sendable {
     }
 }
 
-/// Factory Droid 1.21.1. Only a complete, active footer can identify a page.
+/// Factory Droid 1.21.1 and 1.42.0. Only a complete, active footer can identify a page.
 package enum DroidDialog {
     private static let trustFooter = "Enter to confirm · Esc to exit"
     private static let changeDirectoryFooter = "Enter to confirm · Esc to cancel"
@@ -69,6 +70,8 @@ package enum DroidDialog {
     private static let singleAskFooter = "↑/↓ Navigate • Space/Enter/1–9 Select • ESC stop agent"
     private static let fieldFooter = "Tab/⇧Tab Questions • Enter Continue • ⇧Enter newline • ↑ back to options • ESC stop agent"
     private static let reviewFooter = "←/⇧Tab Edit answers • Enter Submit • ESC stop agent"
+    private static let askUserFooters = ["Enter choose ·", "Enter toggle ·", "Enter submit ·"]
+    private static let approvalKeys = "↑↓ navigate Enter select Esc cancel"
 
     package static func parse(_ screen: ANSIScreen) -> DialogParseResult {
         let rows = screen.rows
@@ -79,8 +82,11 @@ package enum DroidDialog {
             dialog = trust(rows, end, changesDirectory: footer == changeDirectoryFooter)
         } else if [askFooter, singleAskFooter, fieldFooter, reviewFooter].contains(footer) {
             dialog = question(rows, end, footer)
+        } else if askUserFooters.contains(where: footer.hasPrefix) {
+            dialog = askUser(rows, end, footer)
         } else if approvalFooter(footer) {
             dialog = approval(rows, end)
+            if dialog == nil, footer == approvalKeys { return .none }
         } else if footer.contains("Tab reasoning") {
             dialog = spec(rows, end, footer)
         } else { return .none }
@@ -99,7 +105,12 @@ package enum DroidDialog {
     }
 
     private static func approvalFooter(_ text: String) -> Bool {
-        let prefix = "↑↓ navigate Enter select Esc cancel "
+        fullApprovalFooter(text) || text.hasPrefix(approvalKeys) && text.dropFirst(approvalKeys.count).wholeMatch(
+            of: #/(?: Ctrl\+O (?:expand )?diff)?(?: Alt/Option\+E(?: details| to inspect approval details)?)?/#) != nil
+    }
+
+    private static func fullApprovalFooter(_ text: String) -> Bool {
+        let prefix = approvalKeys + " "
         guard text.hasPrefix(prefix) else { return false }
         let detail = "Alt/Option+E to inspect approval details"
         let footers = [prefix + detail, prefix + "Ctrl+O expand diff " + detail]
@@ -107,6 +118,12 @@ package enum DroidDialog {
             return footers.contains { $0.hasPrefix(text.dropLast()) }
         }
         return footers.contains(text)
+    }
+
+    package static func needsRequest(_ dialog: BlockedDialog, on screen: ANSIScreen, directory: String) -> Bool {
+        guard dialog.kind == .droidPermission, !RemoteHostPath.hasWindowsRoot(directory),
+              let footer = screen.rows.last(where: { !$0.isBlank }) else { return false }
+        return !fullApprovalFooter(words(footer.trimmedText))
     }
 
     private static func border(_ text: String, _ left: Character, _ right: Character) -> Bool {
@@ -141,7 +158,7 @@ package enum DroidDialog {
         let path = painted.allSatisfy({ !$0.isEmpty }) ? painted.joined() : blocks[0].dropFirst().joined()
         let explanation = blocks[1].joined(separator: " ")
         let warning = blocks[2].joined(separator: " ")
-        guard RemoteFilePath.isAcceptable(path), !path.contains("…"),
+        guard RemoteFilePath.isAcceptable(RemoteFilePath.windowsForSFTP(path)), !path.contains("…"),
               explanation.hasPrefix("Droid will read, edit, and run files in this folder"),
               explanation.hasSuffix("execute commands on your machine."), warning.hasSuffix("before trusting it.") else { return nil }
         var options: [DialogOption] = []
@@ -209,6 +226,7 @@ package enum DroidDialog {
     /// Only one literal operand in the displayed working directory identifies a
     /// patch Chat can show in full. Compound commands and stdin need the terminal.
     package static func patchReview(command: String, directory: String) -> PatchReview {
+        let directory = RemoteFilePath.windowsForSFTP(directory)
         if let match = command.wholeMatch(of: #/git[ \t]+apply[ \t]+(?:--[ \t]+)?(?:'([^'\r\n]+)'|"([^"\\\x24\x60\r\n]+)"|([\p{L}\p{M}\p{N}._/+@%-]+))/#),
            let operand = match.1 ?? match.2 ?? match.3, !operand.hasPrefix("/"), !operand.hasPrefix("-"),
            RemoteFilePath.isAcceptable(directory) {
@@ -247,6 +265,63 @@ package enum DroidDialog {
         return matchesCommandRows([String(lines[1].dropFirst(8))] + lines.dropFirst(2).dropLast(), command: command)
     }
 
+    private static func askUser(_ rows: [ScreenRow], _ end: Int, _ footer: String) -> BlockedDialog? {
+        guard !footer.hasPrefix("Enter toggle"),
+              let start = rows[..<end].lastIndex(where: { $0.trimmedText == "Ask User" }) else { return nil }
+        var lines = rows[(start + 1)..<end].filter { !$0.isBlank }
+        var progress: String?
+        if let tabs = lines.first?.trimmedText, tabs.hasSuffix(" → Submit") {
+            progress = tabs.replacingOccurrences(of: "●", with: "○")
+            lines.removeFirst()
+        }
+        let submits = footer.hasPrefix("Enter submit")
+        if submits, lines.first?.trimmedText == "Review your answers", lines.last?.trimmedText == "❯ Submit answers" {
+            return review(lines.dropFirst().dropLast().map(\.trimmedText), start..<end + 1, progress)
+        }
+        guard let choice = lines.firstIndex(where: { $0.trimmedText.hasPrefix("1. ") }), choice > 0 else { return nil }
+        let body = lines[..<choice].map(\.trimmedText)
+        var choices: [(label: String, details: [String], focused: Bool)] = []
+        var field: [String] = []
+        for row in lines[choice...] {
+            let text = row.trimmedText
+            let prefix = "\(choices.count + 1). "
+            if row.indent != lines[choice].indent {
+                guard field.isEmpty else { return nil }
+                choices[choices.count - 1].details.append(text)
+            } else if field.isEmpty, text.hasPrefix(prefix) {
+                choices.append((String(text.dropFirst(prefix.count)), [], highlighted(row)))
+            } else {
+                field.append(text)
+            }
+        }
+        guard choices.count <= 9, !field.isEmpty else { return nil }
+        var options = choices.enumerated().map { index, choice in
+            DialogOption(
+                ordinal: index + 1, number: index + 1, label: choice.label,
+                detail: choice.details.isEmpty ? nil : choice.details.joined(separator: " "),
+                role: .answer, isFocused: !submits && choice.focused)
+        }
+        guard let answer = answerField(field.joined(separator: " "), ordinal: options.count + 1, isFocused: submits) else { return nil }
+        options.append(answer.option)
+        return make(.droidQuestion, "Ask User", body, options, start..<end + 1,
+                    .init(question: body.first), progress: progress, input: answer.input)
+    }
+
+    private static func review(_ answers: [String], _ rows: Range<Int>, _ progress: String?) -> BlockedDialog {
+        make(.droidQuestionReview, "Review your answers", answers, [
+            .init(ordinal: 1, number: nil, label: "Submit answers", role: .submit, isFocused: true),
+            .init(ordinal: 2, number: nil, label: "Edit answers", role: .answer)
+        ], rows, .init(), progress: progress)
+    }
+
+    private static func answerField(_ text: String, ordinal: Int, isFocused: Bool) -> (option: DialogOption, input: String?)? {
+        let placeholder = "Or type your own answer..."
+        guard isFocused || text == placeholder else { return nil }
+        let input = text == placeholder ? nil : text
+        return (.init(ordinal: ordinal, number: nil, label: placeholder, role: .otherText, isFocused: isFocused,
+                      input: input.map(InputRowState.text) ?? .placeholder(placeholder)), input)
+    }
+
     private static func question(_ rows: [ScreenRow], _ end: Int, _ footer: String) -> BlockedDialog? {
         guard let start = rows[..<end].lastIndex(where: { $0.trimmedText == "Ask User" }), start + 2 < end else { return nil }
         let single = footer == singleAskFooter
@@ -260,10 +335,7 @@ package enum DroidDialog {
         let texts = lines.map { rows[$0].trimmedText }
         if footer == reviewFooter {
             guard texts.first == "Review your answers", texts.last == "❯ Submit answers" else { return nil }
-            return make(.droidQuestionReview, "Review your answers", Array(texts.dropFirst().dropLast()), [
-                .init(ordinal: 1, number: nil, label: "Submit answers", role: .submit, isFocused: true),
-                .init(ordinal: 2, number: nil, label: "Edit answers", role: .answer)
-            ], start..<end + 1, .init(), progress: page)
+            return review(Array(texts.dropFirst().dropLast()), start..<end + 1, page)
         }
         guard let choice = lines.first(where: { rows[$0].trimmedText.hasPrefix("1. ") }),
               first < choice, choice < last else { return nil }
@@ -276,13 +348,11 @@ package enum DroidDialog {
             options.append(.init(ordinal: number, number: number, label: String(rows[index].trimmedText.dropFirst(prefix.count)),
                                  role: .answer, isFocused: highlighted(rows[index])))
         }
-        let placeholder = "Or type your own answer..."
-        let field = rows[last].trimmedText
-        guard footer == fieldFooter || field == placeholder else { return nil }
-        options.append(.init(ordinal: options.count + 1, number: nil, label: placeholder, role: .otherText,
-                             isFocused: footer == fieldFooter, input: field == placeholder ? .placeholder(placeholder) : .text(field)))
+        guard let answer = answerField(
+            rows[last].trimmedText, ordinal: options.count + 1, isFocused: footer == fieldFooter) else { return nil }
+        options.append(answer.option)
         return make(.droidQuestion, "Ask User", body, options, start..<end + 1,
-                    .init(question: body.first), progress: page, input: field == placeholder ? nil : field)
+                    .init(question: body.first), progress: page, input: answer.input)
     }
 
     private static func spec(_ rows: [ScreenRow], _ end: Int, _ footer: String) -> BlockedDialog? {
