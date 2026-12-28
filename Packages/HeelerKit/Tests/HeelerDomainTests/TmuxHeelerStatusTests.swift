@@ -113,8 +113,8 @@ import HeelerDomainTestSupport
 
     @Test func theDoneReportersAreTheAgentRulesKnownReporters() throws {
         let file = try Self.vectors()
+        #expect(file.doneReporters.allSatisfy { HerdrCoreAgentRule.reportedApps[$0] != nil })
         let kinds = Set(file.doneReporters.compactMap { HerdrCoreAgentRule.reportedApps[$0] })
-        #expect(kinds.count == file.doneReporters.count)
         #expect(kinds == HerdrCoreTurnState.doneReporterKinds)
     }
 

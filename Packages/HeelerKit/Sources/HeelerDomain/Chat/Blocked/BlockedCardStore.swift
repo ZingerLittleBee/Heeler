@@ -168,6 +168,7 @@ package final class BlockedCardStore {
     @ObservationIgnored package var readRexRecordEnd: (@MainActor () async -> UInt64?)?
     private enum RexAnswerKey: Hashable {
         case call(String)
+        case scriptStep(String, dialog: String)
         case recordEnd(UInt64, dialog: String?)
         case beforeConversation
     }
@@ -1768,7 +1769,7 @@ package final class BlockedCardStore {
                 guard check(screen), await session.verify(), let latest = try? await io.readScreen(), check(latest),
                       let current = DialogObservation(screen: latest, program: program).result.dialog else { return false }
                 switch key {
-                case .call:
+                case .call, .scriptStep:
                     guard let calls = await readRexRequests(), Self.uniqueRequest(for: current, in: calls) == card.request
                     else { return false }
                 case .recordEnd(let end, _):
@@ -1804,7 +1805,10 @@ package final class BlockedCardStore {
     private static func rexKey(
         request: ChatPendingRequest?, recordEnd: UInt64?, dialog: BlockedDialog?
     ) -> RexAnswerKey? {
-        if let id = request?.callID { return .call(id) }
+        if let request, let id = request.callID {
+            guard request.toolName == BlockedRequestMatch.grokScript, let dialog else { return .call(id) }
+            return .scriptStep(id, dialog: dialog.fingerprint.value)
+        }
         guard let dialog else { return nil }
         if let recordEnd {
             return .recordEnd(recordEnd, dialog: dialog.kind.isClaudePermission ? dialog.fingerprint.value : nil)

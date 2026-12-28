@@ -267,7 +267,7 @@ package struct HerdrCoreSessionBinder: Sendable {
                 transcriptRoot(of: process) != nil
             else { return }
         case .grok:
-            guard process.name == "grok", grokHome(of: process) != nil else { return }
+            guard HerdrCoreAgentRule.names(process.name, "grok"), grokHome(of: process) != nil else { return }
         case .opencode:
             guard process.name == "opencode" else { return }
         case .pi, .omp:
@@ -456,7 +456,8 @@ package struct HerdrCoreSessionBinder: Sendable {
         case .codex: codexAgent(in: tree)
         case .grok:
             isOnWindows
-                ? tree.agentOnWindows(isAgent: { $0?.name == "grok" }) : tree.agent(isAgent: { $0?.name == "grok" })
+                ? tree.agentOnWindows(isAgent: { HerdrCoreAgentRule.names($0?.name, "grok") })
+                : tree.agent(isAgent: { HerdrCoreAgentRule.names($0?.name, "grok") })
         case .devin: tree.nearestAgent(isAgent: { $0?.name == "devin" })
         case .droid:
             isOnWindows
