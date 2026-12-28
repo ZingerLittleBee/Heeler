@@ -56,7 +56,7 @@ herdr workspace report-metadata <helper workspace id> --source <name> --token "h
 `<name>` is any name for what sets the token. Heeler only reads the token. It never sets or changes one, it installs no hook, and a token only places a card: it never lets anything act on a Workspace.
 
 - **Where a helper goes:** If you put the lead in one of your groups, the helper joins that group. Otherwise the lead and its helpers share an automatic group named for the lead. A helper of a helper joins the same group as its lead.
-- **Your groups win:** A Workspace you put in a group stays there, whatever its token says. An automatic group is worked out again at every refresh and is never saved, so it cannot be renamed, moved, or deleted. Drag a Workspace into a group of your own to keep it there.
+- **Your groups win:** A Workspace you put in a group stays there, whatever its token says. An automatic group is worked out again at every refresh and is never saved as a group, so it cannot be renamed, moved, or deleted. A Workspace that names a lead cannot be taken out of its lead's group; drag it into a group of your own to keep it somewhere else.
 - **When nothing is grouped:** A token that names a Workspace that is not on the Host is ignored. A Workspace whose repository's worktrees name two different leads, or whose leads form a loop, is left where it was. A lead is only looked up on the Host the token is on, so Workspaces on different Hosts never join.
 
 ## The Heeler plugin
