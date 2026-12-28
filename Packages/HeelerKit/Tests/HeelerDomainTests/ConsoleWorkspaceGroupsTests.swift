@@ -56,7 +56,7 @@ struct ConsoleWorkspaceGroupsTests {
             workspaceID: workspaceID,
             cwd: cwd,
             title: "zsh")
-        return ConsoleTerminal(
+        var terminal = ConsoleTerminal(
             hostID: host.id,
             hostName: host.displayName,
             pane: pane,
@@ -65,9 +65,10 @@ struct ConsoleWorkspaceGroupsTests {
             workspaceOrder: 0,
             tabPosition: 0,
             snapshotOrder: 0,
-            snapshotAgentKind: nil,
-            foregroundCommand: command,
-            runningCommand: command)
+            snapshotAgentKind: nil)
+        terminal.foregroundCommand = command
+        terminal.runningCommand = command
+        return terminal
     }
 
     @Test func createsRenamesReordersDeletesAndPersistsGroupsPerHost() throws {
