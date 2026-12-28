@@ -21,7 +21,7 @@ package enum RexOrganization {
     /// has not seen (`RexTurnState`); one reads Done while it reads Idle.
     package static func build(
         _ inventory: RexInventory, doneTerminals: Set<String> = [],
-        checkouts: [String: HostCheckout] = [:]
+        checkouts: RexCheckouts = RexCheckouts()
     ) -> SessionSnapshot {
         var workspaces: [WorkspaceInfo] = []
         var tabs: [TabInfo] = []
@@ -35,16 +35,12 @@ package enum RexOrganization {
                 sessionTabs.append(
                     (detachedTabID(ofSession: session.id), String(localized: "Detached"), session.detached))
             }
-            let directory = session.launchDirectory
-            let checkout = directory.flatMap { path in
-                path == session.home ? nil : checkouts[path]
-            }
             workspaces.append(
                 WorkspaceInfo(
                     activeTabID: session.activeWindowID ?? sessionTabs.first?.id ?? "", agentStatus: .unknown,
                     focused: false, label: session.label, number: position + 1,
                     paneCount: session.terminals.count, tabCount: sessionTabs.count, workspaceID: session.id,
-                    worktree: checkout.flatMap(Self.worktreeInfo)))
+                    worktree: worktreeInfo(checkouts.place(of: session))))
             for (number, tab) in sessionTabs.enumerated() {
                 tabs.append(
                     TabInfo(
@@ -77,11 +73,9 @@ package enum RexOrganization {
             workspaces: workspaces)
     }
 
-    /// An Agent reads as its terminal's title, or before the program sets one
-    /// as its kind, and is named as its block is, as a herdr-core Agent is.
-    /// Its directory is where its program runs.
-    private static func worktreeInfo(_ checkout: HostCheckout) -> WorkspaceWorktreeInfo? {
-        checkout.mainCheckout.map { mainCheckout in
+    private static func worktreeInfo(_ place: RexCheckouts.Place) -> WorkspaceWorktreeInfo? {
+        guard case .checkout(let checkout) = place else { return nil }
+        return checkout.mainCheckout.map { mainCheckout in
             WorkspaceWorktreeInfo(
                 checkoutPath: checkout.root,
                 isLinkedWorktree: checkout.isLinkedWorktree,
@@ -91,16 +85,20 @@ package enum RexOrganization {
         }
     }
 
+    /// An Agent reads as its terminal's title, or before the program sets one
+    /// as its kind, and is named as its block is, as a herdr-core Agent is.
+    /// Its directory is where its program runs.
     private static func agentInfo(
         _ terminal: RexInventory.Terminal, kind: String, status: AgentStatus, paneID: String, tabID: String,
         workspaceID: String
     ) -> AgentInfo {
         let details = terminal.details
-        let stripped = details.title.map(TerminalTitleGlyphs.strip).flatMap { $0.isEmpty ? nil : $0 }
+        let terminalTitle = Agent.programTitle(details.title)
+        let stripped = terminalTitle.map(TerminalTitleGlyphs.strip).flatMap { $0.isEmpty ? nil : $0 }
         return AgentInfo(
             agentStatus: status, focused: false, paneID: paneID, revision: 0, tabID: tabID, terminalID: paneID,
             workspaceID: workspaceID, agent: kind, cwd: details.directory, foregroundCwd: details.directory,
-            name: terminal.label, terminalTitle: details.title,
+            name: terminal.label, terminalTitle: terminalTitle,
             terminalTitleStripped: stripped ?? AgentNotificationIdentity.kindLabel(kind), tokens: [:])
     }
 }

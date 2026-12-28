@@ -14,19 +14,20 @@ extension View {
     /// the first time it shows there, as `searchDrawerStartsTucked()` does
     /// on an iPhone.
     /// `shownList` only prompts a new look once the switch has changed.
-    func sidebarSearchDrawer(following shownList: ConsoleTab) -> some View {
+    func sidebarSearchDrawer(following shownList: AnyHashable) -> some View {
         background { SidebarSearchDrawerBridge(shownList: shownList) }
     }
 }
 
 private struct SidebarSearchDrawerBridge: UIViewRepresentable {
-    let shownList: ConsoleTab
+    let shownList: AnyHashable
 
     func makeUIView(context: Context) -> BridgeView { BridgeView() }
 
     func updateUIView(_ view: BridgeView, context: Context) {
         // After the switch lays the lists out anew.
         DispatchQueue.main.async { view.follow() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { view.follow() }
     }
 
     final class BridgeView: UIView {
@@ -84,7 +85,8 @@ private struct SidebarSearchDrawerBridge: UIViewRepresentable {
         /// Tucks a list's field once, returning false while there is not
         /// yet anything to measure.
         private func tuck(_ list: UIScrollView, in controller: UIViewController) -> Bool {
-            guard !tuckedLists.contains(list) else { return true }
+            guard controller.navigationItem.hidesSearchBarWhenScrolling, !tuckedLists.contains(list)
+            else { return true }
             guard let searchController = controller.navigationItem.searchController
             else { return true }
             let field = searchController.searchBar.frame.height

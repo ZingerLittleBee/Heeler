@@ -13,6 +13,7 @@ package struct PiTranscriptReducer: ChatTranscriptReducer {
         let length: Int
         let value: JSONValue
         let isTruncated: Bool
+        let summary: ChatParsedText<ChatEntry.Content>?
         var type: String { value["type"]?.stringValue ?? "" }
         var id: String? { value["id"]?.stringValue }
         var parent: String? { value["parentId"]?.stringValue }
@@ -49,7 +50,8 @@ package struct PiTranscriptReducer: ChatTranscriptReducer {
                 continue
             }
             let record = Record(
-                offset: line.offset, length: line.length, value: value, isTruncated: line.isTruncated)
+                offset: line.offset, length: line.length, value: value, isTruncated: line.isTruncated,
+                summary: value["summary"]?.stringValue.map(ChatParsedText.init))
             if records.updateValue(record, forKey: line.offset) != nil {
                 hasDuplicates = true
             }
@@ -260,21 +262,25 @@ package struct PiTranscriptReducer: ChatTranscriptReducer {
             case "compaction":
                 // Pi writes its summaries in Markdown, which neither row
                 // draws: they preview, and read aloud, as plain lines.
-                add(record, .divider(.compaction(summary: record.value["summary"]?.stringValue)))
+                add(
+                    record,
+                    record.summary?.value { .divider(.compaction(summary: $0)) } ?? .divider(.compaction(summary: nil)))
             case "branch_summary":
                 // Oh My Pi's atomic rewrite records the entry it dropped as
                 // an empty summary, which is nothing to show.
-                guard let summary = record.value["summary"]?.stringValue, !summary.isEmpty,
+                guard let summary = record.summary, !summary.text.isEmpty,
                     record.value["details"]?["kind"]?.stringValue != "discarded-entry-branch"
                 else { continue }
                 // Copy gives the summary as written.
-                let plain = ChatMarkdown.plainText(summary)
                 add(
                     record,
-                    .notice(
-                        ChatNotice(
-                            kind: .system, title: String(localized: "Branch summary"), detail: plain,
-                            rawDetail: plain == summary ? nil : summary)))
+                    summary.value { summary in
+                        let plain = ChatMarkdown.plainText(summary)
+                        return .notice(
+                            ChatNotice(
+                                kind: .system, title: String(localized: "Branch summary"), detail: plain,
+                                rawDetail: plain == summary ? nil : summary))
+                    })
             case "reset_boundary":
                 add(record, .notice(ChatNotice(kind: .system, title: String(localized: "Conversation context cleared"))))
             case "custom_message":

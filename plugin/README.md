@@ -812,6 +812,14 @@ the app's update notice installs from that branch. See
 - The startup and event hooks place the script, so right after the update
   the switch can still ask for it until an Agent's status changes once.
 
+### Updating to 0.16.1
+
+- Plugin 0.16.1 prices `claude-opus-5-6` and `claude-sonnet-5-6` in Usage
+  (price table 2026-12-25). Their Fast mode stays unpriced.
+- A message in a copied or resumed conversation is no longer counted twice,
+  and a file whose modification time alone changed no longer causes a full
+  scan. The existing cache is kept.
+
 ## Usage
 
 Plugin 0.7.0 adds Usage for Claude Code and Codex on Linux and macOS Hosts,

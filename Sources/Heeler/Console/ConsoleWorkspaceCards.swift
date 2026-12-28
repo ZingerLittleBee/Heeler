@@ -178,9 +178,10 @@ struct ConsoleCheckoutTitleText: View {
     let font: Font
     var detailFont: Font = .footnote
     var isQuiet = false
+    var fadesWhilePending = true
 
     private var titleStyle: AnyShapeStyle {
-        if title.isPending { return AnyShapeStyle(.tertiary) }
+        if title.isPending, fadesWhilePending { return AnyShapeStyle(.tertiary) }
         return isQuiet ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary)
     }
 

@@ -340,7 +340,7 @@ private extension AgySwarmText {
         let words = line.split(whereSeparator: \.isWhitespace)
         guard words.count <= 3, let last = words.last else { return false }
         let path = last.trimmingCharacters(in: CharacterSet(charactersIn: "`'\"<>()[]"))
-        return path.contains("/") && ChatImagePath.hasMediaExtension(path)
+        return (path.contains("/") || RemoteHostPath.isWindowsAbsolute(path)) && ChatImagePath.hasMediaExtension(path)
     }
 
     static func listItem(_ line: Substring) -> Substring? {

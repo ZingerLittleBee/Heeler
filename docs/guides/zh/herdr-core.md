@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/herdr-core.md at a15070056 -->
+<!-- Translated from docs/guides/herdr-core.md at 0059a4302 -->
 # 连接 Herdr Core
 
 通过 SSH 将 Heeler 连接到 macOS、无界面 Linux 或[原生 Windows](#原生-windows) 上的 Herdr Core（Herdr 桌面端底层的服务端）。
@@ -88,11 +88,11 @@ Heeler 在连接或检查时绝不会启动 Herdr Core，请先启动桌面端�
 OpenSSH、Device Key 及完整 Windows 能力矩阵见 [Windows 配置](windows-setup.md)。Herdr Core 在 Windows 上的要点：
 
 - **启动与路径：** Heeler 查找 `%LOCALAPPDATA%\Programs\herdr-core\herdr-core.exe`，并在命名管道存在时连接。请打开桌面端，或在桌面会话的非管理员 PowerShell 窗口中运行 Server 页面给出的命令。**New Agent** 通过 Windows PowerShell 运行并读取其配置文件（而非 PowerShell 7）。
-- **上传与限制：** Composer 的 **Add Image / Add File** 通过 `terminal.put` 上传至 `%LOCALAPPDATA%\herdr-core\<session>\files\<terminal>\`，图片与文件上限均为 **8 MiB**。**Chat** 支持 4 个程序（Claude Code、Grok Build、Pi、Oh My Pi）。Windows 上不提供 **Rename Workspace**、**Worktrees**、**Changes**、**Skills**、**Choose a Conversation**、自动修改配置以及 **Host Helper**。
+- **上传与限制：** Composer 的 **Add Image / Add File** 通过 `terminal.put` 上传至 `%LOCALAPPDATA%\herdr-core\<session>\files\<terminal>\`，图片与文件上限均为 **8 MiB**。**Chat** 支持 8 个程序（Claude Code、Grok Build、Pi、Oh My Pi，以及 Heeler 0.1.31+ 新增的 Codex、Antigravity CLI、OpenCode、Droid）。Windows 上不提供 **Rename Workspace**、**Worktrees**、**Changes**、**Skills**、**Choose a Conversation**、自动修改配置（**Let Chat Follow OpenCode…** 除外）以及 **Host Helper**。
 
 ## Chat
 
-Herdr Core 无需在 Host 上安装集成，macOS 与 Linux 支持全部 10 个 Chat 程序（原生 Windows 支持 4 个）：完整矩阵与各 Agent 配置见 [Chat](chat.md) 与 [Chat Agent 说明](chat-agents.md)。
+Herdr Core 无需在 Host 上安装集成，macOS 与 Linux 支持全部 10 个 Chat 程序（原生 Windows 支持 8 个）：完整矩阵与各 Agent 配置见 [Chat](chat.md) 与 [Chat Agent 说明](chat-agents.md)。
 
 - **后台读取与手动选择：** 在 macOS 与 Linux 上，Heeler 会在后台读取已识别的对话（OpenCode、Amp 和 Devin CLI 仅在打开时读取），并在无法确认会话时提供 **Choose a Conversation**。
 - **Pi 与 Oh My Pi：** macOS/Linux 上安装 [Host Helper](host-helper.md)；Windows 上在 Chat 中轻点 **Add Heeler's Extension…** 写入 `heeler-session.js` 并重启 Agent（参见 [Pi 与 Oh My Pi](chat-agents.md#pi-与-oh-my-pi)）。

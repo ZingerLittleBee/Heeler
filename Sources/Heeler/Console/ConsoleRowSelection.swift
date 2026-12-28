@@ -19,6 +19,7 @@ enum ConsoleRowSelection {
 /// highlight is left alone there.
 struct ConsoleRowSelectionBackground: ViewModifier {
     let isSelected: Bool
+    var margin: CGFloat = 8
     @Environment(\.isSidebarColumn) private var isSidebarColumn
 
     func body(content: Content) -> some View {
@@ -28,7 +29,7 @@ struct ConsoleRowSelectionBackground: ViewModifier {
                 shape
                     .fill(isSelected ? ConsoleRowSelection.fill : Color.clear)
                     .background(ListRowFocusHalo(shape: shape))
-                    .padding(.horizontal, 8)
+                    .padding(.horizontal, margin)
                     .padding(.vertical, 3))
         } else {
             content

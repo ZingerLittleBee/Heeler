@@ -495,6 +495,7 @@ package final class ConsoleStore {
             hostStates.removeValue(forKey: id)
         }
     }
+    @ObservationIgnored package let workspaceMemory: ConsoleWorkspaceMemory
     @ObservationIgnored package private(set) lazy var rowChanges: AgentRowChanges = {
         let changes = AgentRowChanges(
             reads: { [unowned self] agent in capabilities(for: agent.hostID).rowsReadChanges },
@@ -583,6 +584,7 @@ package final class ConsoleStore {
     /// the same turn, so the store lives here rather than only on the view.
     package let pins: PinnedAgentsStore
     package let workspacePins: PinnedWorkspacesStore
+    package let workspaceGroups: ConsoleWorkspaceGroupStore
     package let bookmarks: BookmarkedConversationStore
     package let rowLayouts: AgentRowLayoutStore
     package let composerButtons: ComposerButtonLayoutStore
@@ -675,8 +677,8 @@ package final class ConsoleStore {
     /// A temporary one unless the app passes the real one, as `chatCache`.
     @ObservationIgnored package let hostFileCache: HostFileCache
     package let cachedChats: ConsoleChatCache
-    @ObservationIgnored private var chatPrefetchTasks: [Host.ID: Task<Void, Never>] = [:]
-    @ObservationIgnored private var chatPrefetchActiveAgent: [Host.ID: ConsoleAgent.ID] = [:]
+    @ObservationIgnored private var chatPrefetchTasks: [Host.ID: ChatPrefetchPass] = [:]
+    @ObservationIgnored private var chatPrefetchesWithoutPlugin: Set<Host.ID> = []
     @ObservationIgnored private var claudeTaskRoots: [Host.ID: ClaudeTaskRoots] = [:]
     @ObservationIgnored private var chatPrefetched: [ConsoleAgent.ID: String] = [:]
     /// Prefetches that found no conversation yet, by the key they ran for.
@@ -748,6 +750,8 @@ package final class ConsoleStore {
         prefetchesProcessBoundChats: Bool = true,
         pins: PinnedAgentsStore = PinnedAgentsStore(),
         workspacePins: PinnedWorkspacesStore = PinnedWorkspacesStore(),
+        workspaceGroups: ConsoleWorkspaceGroupStore = ConsoleWorkspaceGroupStore(),
+        workspaceMemory: ConsoleWorkspaceMemory = ConsoleWorkspaceMemory(),
         bookmarks: BookmarkedConversationStore = BookmarkedConversationStore(),
         rowLayouts: AgentRowLayoutStore = AgentRowLayoutStore(),
         composerButtons: ComposerButtonLayoutStore = ComposerButtonLayoutStore(),
@@ -835,6 +839,8 @@ package final class ConsoleStore {
         self.prefetchesProcessBoundChats = prefetchesProcessBoundChats
         self.pins = pins
         self.workspacePins = workspacePins
+        self.workspaceGroups = workspaceGroups
+        self.workspaceMemory = workspaceMemory
         self.bookmarks = bookmarks
         self.rowLayouts = rowLayouts
         self.composerButtons = composerButtons
@@ -925,10 +931,10 @@ package final class ConsoleStore {
             let retained = hostsOutOfSight.union(hosts.lazy.filter { $0.serverKind == .herdrCore }.map(\.id))
             coreHostMemory.retainHosts(
                 retained.union(hosts.lazy.filter { $0.serverKind == .tmux || $0.serverKind == .rex }.map(\.id)))
-            harnessEdits.retainHosts(retained)
             let retainedHosts = hostsOutOfSight.union(catalogHosts.map(\.id))
             pendingTitleRenames.retainHosts(retainedHosts)
             if !retainedHosts.isEmpty || hasSeenCatalogHosts {
+                harnessEdits.retainHosts(retainedHosts)
                 unsentText.retainHosts(retainedHosts)
                 followRecords.retainHosts(retainedHosts)
                 retainedHostsToSweep = retainedHosts
@@ -954,7 +960,6 @@ package final class ConsoleStore {
         for id in hostStates.keys where incoming[id] != hostStates[id]?.projection.host {
             chatPrefetchTasks[id]?.cancel()
             chatPrefetchTasks[id] = nil
-            chatPrefetchActiveAgent[id] = nil
             claudeTaskRoots[id] = nil
             chatPrefetched = chatPrefetched.filter { $0.key.hostID != id }
             chatPrefetchRetries = chatPrefetchRetries.filter { $0.key.hostID != id }
@@ -988,6 +993,7 @@ package final class ConsoleStore {
             invalidateHostIntegrationCaches(for: id)
             hostAccountsStores.removeValue(forKey: id)
             resumeLists.removeHost(id)
+            workspaceMemory.forgetRows(on: id)
             widgetUsageRefreshes.removeValue(forKey: id)?.task.cancel()
             limitsPrewarmTasks.removeValue(forKey: id)?.task.cancel()
             terminalSnapshotRevisions[id] = nil
@@ -1020,6 +1026,7 @@ package final class ConsoleStore {
     package func forgetRemovedHost(_ hostID: Host.ID) async {
         followRecords.removeHost(hostID)
         workspacePins.removePins(hostID: hostID)
+        workspaceMemory.remove(hostID)
         let previous = chatCacheRetention
         let task = Task { [chatCache, hostFileCache] in
             await previous?.value
@@ -1184,6 +1191,12 @@ package final class ConsoleStore {
         }
     }
 
+    private func forgetWorkspaceIDs(on hostID: Host.ID) {
+        workspacePins.removeWorkspaceIDPins(hostID: hostID)
+        workspaceGroups.removeWorkspaceIDs(hostID: hostID)
+        workspaceMemory.forgetWorkspaces(on: hostID)
+    }
+
     package func flushCoreHostMemory() {
         coreHostMemory.flush()
     }
@@ -1193,6 +1206,7 @@ package final class ConsoleStore {
         composerButtons.reloadIfAwaitingProtectedData()
         pins.reloadIfAwaitingProtectedData()
         workspacePins.reloadIfAwaitingProtectedData()
+        workspaceGroups.reloadIfAwaitingProtectedData()
     }
 
     package func saveUnsentText() {
@@ -1658,16 +1672,40 @@ package final class ConsoleStore {
     package func piModelSwitcher(for agent: ConsoleAgent, sessionID: String) -> PiModelSwitcher {
         if let existing = piModelSwitchers[agent.id], existing.sessionID == sessionID { return existing }
         let hostID = agent.hostID
-        let switcher = PiModelSwitcher(sessionID: sessionID) { [weak self] script in
-            guard let self else { throw CancellationError() }
-            return try await self.runPiModelBridge(script, on: hostID)
-        }
+        let switcher = PiModelSwitcher(
+            sessionID: sessionID,
+            read: { [weak self] in
+                guard let self else { throw CancellationError() }
+                return try await self.readPiModels(sessionID: sessionID, on: hostID)
+            },
+            send: { [weak self] request in
+                guard let self else { throw CancellationError() }
+                return try await self.switchPiModel(request, sessionID: sessionID, on: hostID)
+            })
         piModelSwitchers[agent.id] = switcher
         return switcher
     }
 
-    package func runPiModelBridge(_ script: Data, on hostID: Host.ID) async throws -> String {
-        try await projection(for: hostID).withHostServices { try await $0.runPiModelBridge(script) }
+    private func readPiModels(sessionID: String, on hostID: Host.ID) async throws -> PiModelSwitch.Read {
+        let onWindows = hostPlatforms[hostID] == .nativeWindows
+        return try await projection(for: hostID).withHostServices { services in
+            if onWindows { return try await PiModelSwitch.read(sessionID: sessionID, over: services) }
+            let script = PiModelSwitch.readScript(sessionID: sessionID)
+            return PiModelSwitch.read(stdout: try await services.runPiModelBridge(script))
+        }
+    }
+
+    private func switchPiModel(
+        _ request: PiModelSwitch.Request, sessionID: String, on hostID: Host.ID
+    ) async throws -> PiModelSwitch.Outcome {
+        let onWindows = hostPlatforms[hostID] == .nativeWindows
+        return try await projection(for: hostID).withHostServices { services in
+            if onWindows {
+                return try await PiModelSwitch.handOff(sessionID: sessionID, request: request, over: services)
+            }
+            let script = PiModelSwitch.switchScript(sessionID: sessionID, request: request)
+            return PiModelSwitch.outcome(stdout: try await services.runPiModelBridge(script))
+        }
     }
 
     private func projection(for hostID: Host.ID) throws -> any ConsoleHostProjection {
@@ -1985,7 +2023,13 @@ package final class ConsoleStore {
         return ANSIScreenDecoder.decode(text)
     }
 
-    package func readTerminalScreens(_ paneIDs: [String], on hostID: Host.ID) async -> [String: ANSIScreen]? {
+    package func readTerminalScreens(
+        _ paneIDs: [String], on hostID: Host.ID, leading: Int,
+        onLead: @escaping @MainActor @Sendable (String, ANSIScreen?) -> Void
+    ) async -> [String: ANSIScreen]? {
+        if let herdr = hostStates[hostID]?.projection as? HostConsoleProjection {
+            return await herdr.readTerminalScreens(paneIDs, leading: leading, onLead: onLead)
+        }
         guard let tmux = hostStates[hostID]?.projection as? TmuxConsoleProjection else { return nil }
         return try? await tmux.capturePaneScreens(paneIDs)
     }
@@ -2187,12 +2231,31 @@ package final class ConsoleStore {
             return try await projection.claudePermissionLaunch(paneID: agent.agent.paneID)
         }
         let info = try await projection.processInfo(paneID: agent.agent.paneID)
-        guard let pid = ClaudePermissionMode.processID(in: info) else { return nil }
+        guard let pid = ClaudePermissionMode.processID(in: info) else {
+            guard hostPlatforms[agent.hostID] == .nativeWindows, let launcher = info.foregroundProcessGroupID else {
+                return nil
+            }
+            return try await claudePermissionLaunch(startedBy: launcher, paneID: agent.agent.paneID, over: projection)
+        }
         let facts = try await projection.withHostServices {
             try await $0.readProcesses(ClaudePermissionMode.request(pid: pid))
         }
         let current = try await projection.processInfo(paneID: agent.agent.paneID)
         guard ClaudePermissionMode.processID(in: current) == pid, let process = facts[pid] else { return nil }
+        return ClaudePermissionMode.Launch(pid: pid, facts: process)
+    }
+
+    private func claudePermissionLaunch(
+        startedBy launcher: Int, paneID: String, over projection: any ConsoleHostProjection
+    ) async throws -> ClaudePermissionMode.Launch? {
+        let root = String(launcher)
+        let facts = try await projection.withHostServices {
+            try await $0.readProcesses(ClaudePermissionMode.request(pid: root, readsDescendants: true))
+        }
+        let current = try await projection.processInfo(paneID: paneID)
+        guard current.foregroundProcessGroupID == launcher,
+            let pid = HerdrTUIClaudeSession.claudeCodePID(startedBy: root, in: facts), let process = facts[pid]
+        else { return nil }
         return ClaudePermissionMode.Launch(pid: pid, facts: process)
     }
 
@@ -2272,6 +2335,7 @@ package final class ConsoleStore {
                     try await self.pasteIntoAgent(text, paneID: paneID, on: hostID)
                 }))
         source.requiresIndependentInputSession = hostProjection is RexConsoleProjection
+        source.isOnNativeWindows = { [weak self] in self?.knownChatPlatform(on: hostID) == .nativeWindows }
         if program == .claude, hostProjection is HostConsoleProjection {
             let live = HerdrTUIClaudeSession(
                 files: files,
@@ -2369,7 +2433,7 @@ package final class ConsoleStore {
         }
         if program == .codex, hostProjection is HostConsoleProjection {
             source.screen.answerCodex = { [weak self] choice in
-                guard let self,
+                guard let self, await self.hostPlatforms[hostID] != .nativeWindows,
                     let tui = try await self.projection(for: hostID) as? HostConsoleProjection,
                     let path = try await tui.codexSharedServerSocketPath(paneID: paneID)
                 else { return .absent }
@@ -2379,13 +2443,28 @@ package final class ConsoleStore {
         }
         if program == .pi || program == .omp, !(hostProjection is RexConsoleProjection) {
             let projection = hostProjection
-            source.screen.answerPiQuestion = { callID, payload in
-                let script = PiQuestionAnswer.deliveryScript(callID: callID, payload: payload)
-                let output = try await projection.withHostServices { try await $0.runPiQuestionAnswer(script) }
-                return PiQuestionAnswer.outcome(stdout: output)
+            source.screen.answerPiQuestion = { [weak self] callID, payload in
+                do {
+                    if await self?.hostPlatforms[hostID] == .nativeWindows {
+                        return try await projection.withHostServices {
+                            try await PiQuestionAnswer.handOff(callID: callID, payload: payload, over: $0)
+                        }
+                    }
+                    let script = PiQuestionAnswer.deliveryScript(callID: callID, payload: payload)
+                    let output = try await projection.withHostServices { try await $0.runPiQuestionAnswer(script) }
+                    return PiQuestionAnswer.outcome(stdout: output)
+                } catch TransportError.hostFeatureUnavailable {
+                    return .absent
+                }
             }
             if program == .omp {
-                source.screen.piQuestionWaiting = { callID in
+                source.screen.piQuestionWaiting = { [weak self] callID in
+                    if await self?.hostPlatforms[hostID] == .nativeWindows {
+                        let isWaiting = try? await projection.withHostServices {
+                            try await PiQuestionAnswer.isWaiting(callID: callID, over: $0)
+                        }
+                        return isWaiting ?? false
+                    }
                     let script = PiQuestionAnswer.waitingScript(callID: callID)
                     let output = try? await projection.withHostServices { try await $0.runPiQuestionAnswer(script) }
                     return output.map(PiQuestionAnswer.isWaiting(stdout:)) ?? false
@@ -2425,6 +2504,12 @@ package final class ConsoleStore {
         }
         if program == .codex, hostProjection is HostConsoleProjection {
             let agentID = agent.id
+            source.processInfo = { [weak self] in
+                guard let self, let tui = try await self.projection(for: hostID) as? HostConsoleProjection else {
+                    throw TransportError.cancelled
+                }
+                return try await tui.codexLaunchInfo(paneID: paneID)
+            }
             source.isSavedChat = { [weak self] in
                 self?.isSavedChat(agentID) ?? false
             }
@@ -2703,7 +2788,7 @@ package final class ConsoleStore {
     private func pruneHiddenChatStores(limit: Int) {
         let eligible = chatStores.compactMap { id, store -> (id: ConsoleAgent.ID, store: AgentChatStore, recency: UInt64)? in
             guard !store.isVisible,
-                chatPrefetchActiveAgent[id.hostID] != id,
+                chatPrefetchTasks[id.hostID]?.isReading(id) != true,
                 !store.hasRunningBackgroundWork
             else { return nil }
             return (id, store, chatStoreRecency[id] ?? 0)
@@ -2826,7 +2911,7 @@ package final class ConsoleStore {
     package nonisolated static let backgroundPrefetchReadChunk = 1 << 20
 
     private func isBackgroundPrefetchRead(for agentID: ConsoleAgent.ID, on hostID: Host.ID) -> Bool {
-        chatPrefetchActiveAgent[hostID] == agentID && chatStores[agentID]?.isVisible != true
+        chatPrefetchTasks[hostID]?.isReading(agentID) == true && chatStores[agentID]?.isVisible != true
     }
 
     /// Chat's transcript reads and store queries on the Host's live
@@ -2855,6 +2940,7 @@ package final class ConsoleStore {
                         path: range.path,
                         offset: range.offset,
                         maxBytes: Self.backgroundPrefetchReadChunk,
+                        bytesInFlight: range.bytesInFlight,
                         skipFileSize: range.skipFileSize)
                 }
                 return try await liveChatHostFiles(for: hostID).read(boundedRange)
@@ -2878,8 +2964,17 @@ package final class ConsoleStore {
                 }
                 return try await queryOpenCode(query)
             },
+            queryGrokStore: { [weak self] query in
+                guard let self, let read = try await liveChatHostFiles(for: hostID).queryGrokStore else {
+                    throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+                }
+                return try await read(query)
+            },
             accountDirectories: { [weak self] kind in
                 guard let self else { throw TransportError.cancelled }
+                if let agentID, await self.isBackgroundPrefetchRead(for: agentID, on: hostID) {
+                    return try await self.prefetchAccountDirectories(for: kind, on: hostID)
+                }
                 return try await self.cachedAccountDirectories(for: kind, on: hostID)
             },
             retrySFTP: { [weak self] in
@@ -2924,7 +3019,12 @@ package final class ConsoleStore {
     }
 
     private func declaredOpenCodeDatabase(of agentID: ConsoleAgent.ID) -> String? {
-        hostStates[agentID.hostID]?.projection.agentsByPane[agentID.paneID]?.agent.openCodeDeclaration?.database
+        hostStates[agentID.hostID]?.projection.agentsByPane[agentID.paneID]?.agent.openCodeDeclaration
+            .flatMap { declaredDatabase(of: $0, on: agentID.hostID) }
+    }
+
+    private func declaredDatabase(of declaration: OpenCodeDeclaration, on hostID: Host.ID) -> String? {
+        isNativeWindows(hostID) ? declaration.windowsDatabase : declaration.database
     }
 
     private func liveChatHostFiles(for hostID: Host.ID) throws -> ChatHostFiles {
@@ -2939,6 +3039,7 @@ package final class ConsoleStore {
         }
         accountDirectoriesCache = accountDirectoriesCache.filter { $0.key.hostID != hostID }
         accountDirectoriesInFlight = accountDirectoriesInFlight.filter { $0.key.hostID != hostID }
+        chatPrefetchesWithoutPlugin.remove(hostID)
     }
 
     private func cachedAccountDirectories(
@@ -2979,6 +3080,18 @@ package final class ConsoleStore {
             accountDirectoriesCache[key] = (directories, ContinuousClock.now)
         }
         return directories
+    }
+
+    private func prefetchAccountDirectories(
+        for kind: SupportedAgentKind, on hostID: Host.ID
+    ) async throws -> [String] {
+        if chatPrefetchesWithoutPlugin.contains(hostID) { throw NotificationRegistrationError.pluginNotInstalled }
+        do {
+            return try await cachedAccountDirectories(for: kind, on: hostID)
+        } catch NotificationRegistrationError.pluginNotInstalled {
+            if !Task.isCancelled { chatPrefetchesWithoutPlugin.insert(hostID) }
+            throw NotificationRegistrationError.pluginNotInstalled
+        }
     }
 
     package func hasVisibleChat(on hostID: Host.ID) -> Bool {
@@ -3114,15 +3227,12 @@ package final class ConsoleStore {
             chat.shouldPreemptBackgroundPrefetch
         else { return }
         var preemptedPrefetch = false
-        if let runningTask = chatPrefetchTasks[hostID],
-            let activePrefetch = chatPrefetchActiveAgent[hostID],
-            activePrefetch != visibleAgentID
-        {
-            runningTask.cancel()
-            chatPrefetchTasks[hostID] = nil
-            chatPrefetchActiveAgent[hostID] = nil
-            chatPrefetched[activePrefetch] = nil
-            preemptedPrefetch = true
+        if let pass = chatPrefetchTasks[hostID] {
+            for interrupted in pass.interrupt(for: visibleAgentID) {
+                chatPrefetched[interrupted] = nil
+                preemptedPrefetch = true
+            }
+            if preemptedPrefetch, !pass.isReading(visibleAgentID) { chatPrefetchTasks[hostID] = nil }
         }
         let preemptedAgyTitles =
             chat.isPerformingForegroundInitialLoad ? agyTitles.cancelInFlight(on: hostID) : false
@@ -3145,8 +3255,8 @@ package final class ConsoleStore {
         let generation = origin.transportGeneration
         let snapshot = origin.agentsByPane[paneID]
         var fresh = try await origin.agentInfo(paneID: paneID)
-        if let claude, hostPlatforms[hostID] == .posix {
-            fresh = await claude.follow(fresh)
+        if let claude, let platform = hostPlatforms[hostID] {
+            fresh = await claude.follow(fresh, onWindows: platform == .nativeWindows)
         }
         guard hostStates[hostID]?.projection === origin, origin.transportGeneration == generation,
             !origin.isAwaitingSnapshot else { throw TransportError.cancelled }
@@ -3592,7 +3702,9 @@ package final class ConsoleStore {
 
     private func listsConversationsInResume(of agent: ConsoleAgent) -> Bool {
         guard let program = ChatProgram(rawValue: agent.agent.kind) else { return false }
-        if let declaration = agent.agent.openCodeDeclaration, declaration.hasOwnName || declaration.database != nil {
+        if let declaration = agent.agent.openCodeDeclaration,
+            declaration.hasOwnName || declaredDatabase(of: declaration, on: agent.hostID) != nil
+        {
             return false
         }
         return capabilities(for: agent.hostID).startsAgents && readsConversations(of: program, on: agent.hostID)
@@ -4240,6 +4352,9 @@ package final class ConsoleStore {
         let onLatencyChange: @MainActor @Sendable () -> Void = { [weak self, id = host.id] in
             self?.updateHostLatency(for: id)
         }
+        let onWorkspaceIDsReset: @MainActor () -> Void = { [weak self, id = host.id] in
+            self?.forgetWorkspaceIDs(on: id)
+        }
         let gitGate = hostStates[host.id]?.gitExecGate ?? GitExecGate()
         let projection: any ConsoleHostProjection =
             if let makeProjection {
@@ -4249,7 +4364,7 @@ package final class ConsoleStore {
                 case .herdrCore:
                     HerdrCoreConsoleProjection(
                         host: host, session: makeCoreSession(host), memory: coreHostMemory, pins: pins,
-                        workspacePins: workspacePins,
+                        rowLayouts: rowLayouts, onWorkspaceIDsReset: onWorkspaceIDsReset,
                         gitGate: gitGate, herdrAppRename: herdrAppRename,
                         chatTypingClock: coreSendClock,
                         isNativeWindows: { [weak self] in
@@ -4264,7 +4379,7 @@ package final class ConsoleStore {
                 case .tmux:
                     TmuxConsoleProjection(
                         host: host, session: makeTmuxSession(host), memory: coreHostMemory, pins: pins,
-                        workspacePins: workspacePins,
+                        onWorkspaceIDsReset: onWorkspaceIDsReset,
                         gitGate: gitGate,
                         sendClock: coreSendClock,
                         onPathsResolved: { [weak self, id = host.id] paths in
@@ -4278,7 +4393,7 @@ package final class ConsoleStore {
                 case .rex:
                     RexConsoleProjection(
                         host: host, session: makeRexSession(host), memory: coreHostMemory, pins: pins,
-                        workspacePins: workspacePins,
+                        onWorkspaceIDsReset: onWorkspaceIDsReset,
                         gitGate: gitGate,
                         onSeenMarksChanged: { [weak self, id = host.id] core, marks in
                             self?.onCoreSeenMarksChanged?(id, core, marks)
@@ -4689,6 +4804,7 @@ package final class ConsoleStore {
         publishChatAgents(scopedHostIDs: scopedHostIDs, targetProjections: targetProjections)
         syncCachedChats(targetProjections)
         rebuildAgentOrder(deferListPublicationIfScrolling: deferListPublicationIfScrolling)
+        rememberWorkspaces(targetProjections)
         pruneComposerSessions(scopedHostIDs: scopedHostIDs)
         pruneUnsentText(scopedHostIDs: scopedHostIDs)
         publishAgentStatuses(scopedHostIDs: scopedHostIDs)
@@ -4701,6 +4817,22 @@ package final class ConsoleStore {
             liveAgents.contains($0) || awaiting.contains($0.hostID) || awaitingForeground.contains($0)
         }
         notifyRebuildWaiters()
+    }
+
+    private func rememberWorkspaces(_ projections: [any ConsoleHostProjection]) {
+        for projection in projections
+        where projection.status == .connected && !projection.isAwaitingSnapshot
+            && !projection.isAwaitingCheckouts && projection.panesAwaitingForeground.isEmpty
+        {
+            let hostID = projection.host.id
+            workspaceMemory.record(
+                projection.workspaces, agents: agents.filter { $0.hostID == hostID },
+                terminals: terminals.filter { $0.hostID == hostID }, on: projection.host)
+        }
+    }
+
+    package func hasCurrentListing(of hostID: Host.ID) -> Bool {
+        hostStatuses[hostID] == .connected && !hostsAwaitingSnapshot.contains(hostID)
     }
 
     private func publishTerminals(_ next: [ConsoleTerminal]) {
@@ -6362,7 +6494,7 @@ package final class ConsoleStore {
     ) async -> Agent {
         guard fresh.kind == ChatProgram.agy.rawValue,
             capabilities(for: hostID).offersChat(for: .agy),
-            hostPlatforms[hostID] == .posix
+            hostPlatforms[hostID] != nil
         else { return fresh }
         let files = chatHostFiles(for: hostID)
         do {
@@ -6423,7 +6555,12 @@ package final class ConsoleStore {
         let version: String?
         let home: String
         let xdgConfigHome: String?
-        if let core = hostStates[hostID]?.projection as? HerdrCoreConsoleProjection {
+        if isNativeWindows(hostID), let core = hostStates[hostID]?.projection as? HerdrCoreConsoleProjection {
+            let context = try await core.windowsOpenCodeEditContext(paneID: paneID)
+            version = context.version
+            home = context.home
+            xdgConfigHome = context.xdgConfigHome
+        } else if let core = hostStates[hostID]?.projection as? HerdrCoreConsoleProjection {
             guard let foreground = core.foreground(of: paneID), let process = foreground.pid else {
                 throw HarnessConfigEditError.agentEnvironmentUnavailable
             }
@@ -6590,7 +6727,6 @@ package final class ConsoleStore {
                 projection.status == .connected, !projection.isAwaitingSnapshot else {
                 chatPrefetchTasks[host.id]?.cancel()
                 chatPrefetchTasks[host.id] = nil
-                chatPrefetchActiveAgent[host.id] = nil
                 chatPrefetched = chatPrefetched.filter { $0.key.hostID != host.id }
                 chatPrefetchRetries = chatPrefetchRetries.filter { $0.key.hostID != host.id }
                 chatPrefetchAwaitingTurnStatus = chatPrefetchAwaitingTurnStatus.filter {
@@ -6627,10 +6763,12 @@ package final class ConsoleStore {
                 return lhs.agent.paneID < rhs.agent.paneID
             }
             guard !candidates.isEmpty else { continue }
-            chatPrefetchTasks[host.id] = Task { [weak self, weak projection] in
+            chatPrefetchesWithoutPlugin.remove(host.id)
+            let pass = ChatPrefetchPass(candidates, batching: processBound ? nil : ChatProgram.claude.rawValue)
+            chatPrefetchTasks[host.id] = pass
+            pass.start { [weak self, weak projection] lane in
                 guard let self, let projection else { return }
-                var needsRetry = false
-                for (index, agent) in candidates.enumerated() {
+                while let (index, agent) = await pass.next(lane) {
                     guard !Task.isCancelled, isActive, hostStates[host.id]?.projection === projection,
                         projection.status == .connected, !projection.isAwaitingSnapshot,
                         projection.transportGeneration == generation, projection.chatCacheScope == scope else { break }
@@ -6655,20 +6793,18 @@ package final class ConsoleStore {
                     }
                     let key = chatPrefetchKey(agent, generation: generation, scope: scope)
                     chatPrefetched[agent.id] = key
-                    chatPrefetchActiveAgent[host.id] = agent.id
+                    pass.reading[lane] = agent.id
                     let read = PerfTrace.beginInterval("chat.prefetch", "pane=\(agent.agent.paneID)")
                     let shouldWarmTimeline = index < Self.warmTimelinePrefetchLimit && !hasVisibleChat(on: host.id)
                     let outcome: AgentChatStore.BindingPrefetch =
                         if processBound {
                             await chat.prefetchBinding()
                         } else {
-                            .read(await chat.prefetch(warmTimeline: shouldWarmTimeline))
+                            .read(await chat.prefetch(warmTimeline: shouldWarmTimeline, reader: pass.reader(for: agent)))
                         }
                     PerfTrace.endInterval(
                         read, "outcome=\(outcome) entries=\(chat.conversation.transcript.entries.count)")
-                    if chatPrefetchActiveAgent[host.id] == agent.id {
-                        chatPrefetchActiveAgent[host.id] = nil
-                    }
+                    pass.reading[lane] = nil
                     if !chat.isVisible {
                         await yieldToActiveAgentListScroll()
                     }
@@ -6705,23 +6841,25 @@ package final class ConsoleStore {
                             chatPrefetchRetries[agent.id] = (key, retries + 1)
                             if retries < Self.processBoundPrefetchRetries {
                                 chatPrefetched[agent.id] = nil
-                                needsRetry = true
+                                pass.needsRetry = true
                             }
                         } else {
                             chatPrefetched[agent.id] = nil
-                            needsRetry = true
+                            pass.needsRetry = true
                         }
                     } else {
                         let tracksRetry = snapshot.readFailure != nil || Self.chatPrefetchWaits(on: snapshot.phase)
                         chatPrefetchRetries[agent.id] = tracksRetry ? (key, retries + 1) : nil
                         if Self.chatPrefetchRetries(after: retries, snapshot: snapshot) {
                             chatPrefetched[agent.id] = nil
-                            needsRetry = true
+                            pass.needsRetry = true
                         }
                     }
                     pruneHiddenChatStores(limit: Self.maximumHiddenChatStores)
                 }
-                if needsRetry { try? await Task.sleep(for: chatPrefetchRetryDelay) }
+            } finish: { [weak self, weak projection] in
+                guard let self, let projection else { return }
+                if pass.needsRetry { try? await Task.sleep(for: chatPrefetchRetryDelay) }
                 guard !Task.isCancelled, hostStates[host.id]?.projection === projection else { return }
                 chatPrefetchTasks[host.id] = nil
                 reconcileChatPrefetches([projection])
