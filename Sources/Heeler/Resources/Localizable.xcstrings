@@ -102807,6 +102807,28 @@
         }
       }
     },
+    "Workspaces in this group are kept." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループ内のワークスペースは残ります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分组里的工作区会保留。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分組裡的工作區會保留。"
+          }
+        }
+      }
+    },
     "Workspaces, Agents, Terminals" : {
       "localizations" : {
         "ja" : {

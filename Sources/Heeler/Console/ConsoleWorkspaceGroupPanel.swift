@@ -36,6 +36,7 @@ struct ConsoleWorkspaceGroupPanel: View {
     @State private var savedBrowser: ConsoleWorkspaceBrowser?
     @FocusState private var isNaming: Bool
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var store: ConsoleWorkspaceGroupStore { console.workspaceGroups }
 
@@ -73,6 +74,14 @@ struct ConsoleWorkspaceGroupPanel: View {
                                 }
                             }
                         }
+                    }
+                }
+                if editedGroupID != nil {
+                    Section {
+                        Button("Delete Group", role: .destructive) { delete(browser: browser) }
+                            .accessibilityIdentifier("workspace-group.delete")
+                    } footer: {
+                        Text("Workspaces in this group are kept.")
                     }
                 }
             }
@@ -133,7 +142,9 @@ struct ConsoleWorkspaceGroupPanel: View {
     private func toolbar(
         browser: ConsoleWorkspaceBrowser, machine: ConsoleWorkspaceBrowser.Machine?
     ) -> some ToolbarContent {
-        let canSave = ConsoleWorkspaceGroup.normalizedName(name) != nil && machine != nil && !picked.isEmpty
+        let isEmptied = editedGroupID != nil && picked.isEmpty
+        let canSave = isEmptied
+            || ConsoleWorkspaceGroup.normalizedName(name) != nil && machine != nil && !picked.isEmpty
         ToolbarItem(placement: .cancellationAction) {
             if #available(iOS 26.0, *) {
                 Button(role: .close) { dismiss() }
@@ -155,8 +166,10 @@ struct ConsoleWorkspaceGroupPanel: View {
     }
 
     private func machine(in browser: ConsoleWorkspaceBrowser) -> ConsoleWorkspaceBrowser.Machine? {
-        if let editedGroup {
-            return browser.machines.first { editedGroup.belongs(to: $0.hostIDs) }
+        if editedGroupID != nil {
+            return browser.machines.first {
+                editedGroup?.belongs(to: $0.hostIDs) ?? ($0.id == firstMachineID)
+            }
         }
         return picked.first.flatMap { browser.machine(of: $0) }
     }
@@ -172,7 +185,15 @@ struct ConsoleWorkspaceGroupPanel: View {
         }
     }
 
+    private func delete(browser: ConsoleWorkspaceBrowser) {
+        guard let editedGroupID else { return }
+        savedBrowser = browser
+        withAnimation(reduceMotion ? nil : .snappy) { store.deleteGroup(editedGroupID) }
+        dismiss()
+    }
+
     private func save(browser: ConsoleWorkspaceBrowser, machine: ConsoleWorkspaceBrowser.Machine?) {
+        guard editedGroupID == nil || !picked.isEmpty else { return delete(browser: browser) }
         guard let machine else { return }
         savedBrowser = browser
         let chosen = machine.entries.filter { picked.contains($0.id) }
