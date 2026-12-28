@@ -114,13 +114,12 @@ struct GrokTranscriptLocatorTests {
         #expect(found == .success(path))
     }
 
-    /// Herdr TUI reports only UUIDv7 ids, and its behavior does not change.
-    @Test func withoutARootOnlyAUUIDv7Counts() async throws {
+    @Test func withoutARootAUUIDv4Counts() async throws {
         let files = VirtualHostFiles()
-        await files.write(
-            Self.record(sessionID: Self.startedID), at: Self.transcriptPath(sessionID: Self.startedID))
+        let path = Self.transcriptPath(sessionID: Self.startedID)
+        await files.write(Self.record(sessionID: Self.startedID), at: path)
 
-        #expect(try await Self.locate(files, sessionID: Self.startedID) == .failure(.mismatched))
+        #expect(try await Self.locate(files, sessionID: Self.startedID) == .success(path))
     }
 
     @Test func aGivenRootLeavesTheAccountsUnsearched() async throws {

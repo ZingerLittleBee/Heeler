@@ -36153,6 +36153,28 @@
         }
       }
     },
+    "Grok Build won't ask about edits in this folder again in this session." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build はこのセッションで、このフォルダ内の編集について再度尋ねません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 在此会话中不会再询问此文件夹内的编辑操作。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 在此工作階段中不會再詢問此資料夾內的編輯。"
+          }
+        }
+      }
+    },
     "Grok Build would treat this as a /btw side question and keep it out of the conversation. Rephrase it, or ask in the terminal." : {
       "localizations" : {
         "ja" : {
@@ -36242,6 +36264,50 @@
         }
       }
     },
+    "Grok Build's auto-review blocked this action." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build の自動レビューがこの操作をブロックしました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的自动审查阻止了此操作。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的自動審查阻擋了此操作。"
+          }
+        }
+      }
+    },
+    "Grok Build's auto-review couldn't check this action." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build の自動レビューはこの操作を確認できませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的自动审查未能检查此操作。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的自動審查無法檢查此操作。"
+          }
+        }
+      }
+    },
     "Grok Build's automatic check left its status off. One change to its configuration turns it on, and you see the change first." : {
       "localizations" : {
         "ja" : {
@@ -36286,6 +36352,28 @@
         }
       }
     },
+    "Grok Build's conversation is too large to read in one query." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build の会話が長すぎて一度のクエリで読み取れません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的对话过大，无法在单次查询中读取。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的對話太大，無法用一次查詢讀完。"
+          }
+        }
+      }
+    },
     "Grok Build's cursor is on its answer field, where a key would be typed. Answer in the terminal." : {
       "localizations" : {
         "ja" : {
@@ -36304,6 +36392,182 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Grok Build 的游標位於回答欄位，按鍵會被當成輸入的文字。請在終端機中回答。"
+          }
+        }
+      }
+    },
+    "Grok Build's database couldn't be opened." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のデータベースを開けませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开 Grok Build 的数据库。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法開啟 Grok Build 的資料庫。"
+          }
+        }
+      }
+    },
+    "Grok Build's database file isn't one Chat can read." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のデータベースファイルはチャットが読める形式ではありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的数据库文件不是“对话”可读取的格式。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的資料庫檔案不是對話檢視能讀取的格式。"
+          }
+        }
+      }
+    },
+    "Grok Build's database for this conversation isn't on the Host." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この会話の Grok Build データベースがホスト上にありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机上没有此对话的 Grok Build 数据库。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主機上沒有這個對話的 Grok Build 資料庫。"
+          }
+        }
+      }
+    },
+    "Grok Build's database has a layout Chat doesn't read (%@). A newer Grok Build may have changed it." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のデータベースは、チャットが読み取れない構成をしています（%@）。新しいバージョンの Grok Build が変更した可能性があります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 数据库的结构无法由对话读取（%@）。可能是新版本的 Grok Build 更改了结构。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的資料庫結構是對話檢視無法讀取的版本（%@）。可能是較新的 Grok Build 變更了它。"
+          }
+        }
+      }
+    },
+    "Grok Build's database has a layout Chat doesn't read. A newer Grok Build may have changed it." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のデータベースは、チャットが読み取れない構成をしています。新しいバージョンの Grok Build が変更した可能性があります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 数据库的结构无法由对话读取。可能是新版本的 Grok Build 更改了结构。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的資料庫結構是對話檢視無法讀取的版本。可能是較新的 Grok Build 變更了它。"
+          }
+        }
+      }
+    },
+    "Grok Build's database is busy." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のデータベースがビジーです。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的数据库正忙。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的資料庫忙碌中。"
+          }
+        }
+      }
+    },
+    "Grok Build's database is closed. Chat shows saved messages and checks again." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のデータベースが閉じられています。チャットは保存済みのメッセージを表示し、再確認します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的数据库已关闭。对话会显示已保存的消息并再次检查。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的資料庫已關閉。對話檢視會顯示已儲存的訊息並再次檢查。"
+          }
+        }
+      }
+    },
+    "Grok Build's database reader exited with status %d." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のデータベースリーダーがステータス %d で終了しました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的数据库读取器已退出，状态码为 %d。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的資料庫讀取程式以狀態 %d 結束。"
           }
         }
       }
@@ -36482,6 +36746,72 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Grok Build 的畫面顯示的是另一個工作階段。請在終端機中切換回這個對話，再重新傳送。"
+          }
+        }
+      }
+    },
+    "Grok Build's store answered a read with an unchanged conversation" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のストアが、会話が変わらないまま読み取りに応答しました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的存储在响应读取时对话未发生变化"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的儲存區回應讀取時，對話沒有變動"
+          }
+        }
+      }
+    },
+    "Grok Build's store query printed no exit status (exit status %d)" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のストアのクエリが終了ステータスを出力しませんでした（終了ステータス %d）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的存储查询未输出退出状态（退出状态码 %d）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的儲存區查詢沒有印出結束狀態（結束狀態 %d）"
+          }
+        }
+      }
+    },
+    "Grok Build's store query stopped before its end (exit status %d)" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のストアのクエリが途中で停止しました（終了ステータス %d）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的存储查询在完成前中止（退出状态码 %d）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的儲存區查詢在結束前就停止了（結束狀態 %d）"
           }
         }
       }
@@ -37022,6 +37352,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Heeler 無法回答此請求。請在終端機中回答。"
+          }
+        }
+      }
+    },
+    "Heeler can't choose several answers on a Grok Build card. Answer this one with these keys or in the terminal." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler は Grok Build のカードで複数の回答を選択できません。これらのキーまたはターミナルで回答してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 无法在 Grok Build 卡片上选择多个答案。请使用这些按键或在终端中回答。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 無法在 Grok Build 卡片上選擇多個答案。請用這些按鍵或在終端機中回答。"
           }
         }
       }
@@ -38052,6 +38404,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Heeler 无法确认终端是否仍处于此对话中，因此未提交该消息。文本可能仍留在 Agent 的输入框中。"
+          }
+        }
+      }
+    },
+    "Heeler couldn't find Grok Build's database at %@." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler は %@ に Grok Build のデータベースを見つけられませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 未在 %@ 找到 Grok Build 的数据库。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 在 %@ 找不到 Grok Build 的資料庫。"
           }
         }
       }
@@ -65410,6 +65784,28 @@
         }
       }
     },
+    "Reading Grok Build 2.0's conversations needs sqlite3 or python3 on the Host. Install one, then tap Check Again." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 2.0 の会話の読み取りには、ホスト上に sqlite3 または python3 が必要です。いずれかをインストールしてから「再確認」をタップしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "读取 Grok Build 2.0 的对话需要主机上安装有 sqlite3 或 python3。请安装其中一个，然后轻点“再次检查”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讀取 Grok Build 2.0 的對話需要主機上有 sqlite3 或 python3。請安裝其中一個，然後輕點「重新檢查」。"
+          }
+        }
+      }
+    },
     "Reading Herdr fields…" : {
       "localizations" : {
         "ja" : {
@@ -85260,6 +85656,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "主機的位址和連接埠是由跳板主機解析的，通常經由僅限 loopback 的反向通道。%@ 你會在首次連線時，獨立確認每台機器的主機金鑰指紋。"
+          }
+        }
+      }
+    },
+    "The Host's SQLite %@ can't read Grok Build's database: Chat needs SQLite 3.25 or newer with JSON support, through sqlite3 or Python 3.6 or newer." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストの SQLite %@ では Grok Build のデータベースを読み取れません。チャットには、sqlite3 または Python 3.6 以降から使える、JSON 対応の SQLite 3.25 以降が必要です。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机的 SQLite %@ 无法读取 Grok Build 的数据库：对话需要支持 JSON 的 SQLite 3.25 或更高版本（通过 sqlite3 或 Python 3.6 及更高版本调用）。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主機的 SQLite %@ 無法讀取 Grok Build 的資料庫：對話需要支援 JSON 的 SQLite 3.25 或更新版本，並透過 sqlite3 或 Python 3.6 或更新版本。"
           }
         }
       }

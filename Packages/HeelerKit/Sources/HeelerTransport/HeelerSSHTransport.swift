@@ -4738,10 +4738,23 @@ package actor HeelerSSHTransport: Transport {
         guard readsChatFilesOnWindows, isWindowsHost else {
             return try await queryOpenCode(query, reader: .automatic)
         }
-        return try await queryOpenCodeOnWindows(query)
+        return try await readStoreOnWindows { try await $0.answer(query, timeout: $1) }
     }
 
-    private func queryOpenCodeOnWindows(_ query: OpenCodeQuery) async throws -> OpenCodeQueryResponse {
+    package func queryGrokStore(_ query: GrokStoreQuery) async throws -> GrokStoreQueryResponse {
+        guard readsChatFilesOnWindows, isWindowsHost else {
+            let nonce = OpenCodeProbe.makeNonce()
+            let result = try await runStoreScript(GrokStoreProbe.script(query, nonce: nonce))
+            return try GrokStoreProbe.parse(
+                stdout: result.stdout, stderr: result.stderr, exitStatus: result.exitStatus,
+                nonce: nonce, query: query)
+        }
+        return try await readStoreOnWindows { try await $0.answer(query, timeout: $1) }
+    }
+
+    private func readStoreOnWindows<Response: Sendable>(
+        _ read: @escaping @Sendable (OpenCodeWindowsReader, Duration) async throws -> Response
+    ) async throws -> Response {
         try requireConnected()
         _ = try await hostFileEnvironment()
         let reader = openCodeWindowsReader
@@ -4749,7 +4762,7 @@ package actor HeelerSSHTransport: Transport {
         do {
             return try await Self.runInLane(deadline: deadline, lane: chatQueryLane) {
                 try await reader.open()
-                let answer = Task.detached { try await reader.answer(query, timeout: deadline) }
+                let answer = Task.detached { try await read(reader, deadline) }
                 return try await answer.value
             }
         } catch AsyncDeadlineError.timedOut, TransportError.timedOut, SSHError.timedOut {
@@ -4763,23 +4776,27 @@ package actor HeelerSSHTransport: Transport {
         }
     }
 
-    /// The remote watchdog ends the script two seconds before the local
-    /// deadline, so a slow read usually ends with its own marker and the
-    /// exec has drained by the time the caller hears of it.
     package func queryOpenCode(
         _ query: OpenCodeQuery, reader: OpenCodeProbe.Reader
     ) async throws -> OpenCodeQueryResponse {
         let nonce = OpenCodeProbe.makeNonce()
-        let result = try await runBoundedScript(
-            OpenCodeProbe.script(query, nonce: nonce, reader: reader), feature: String(localized: "Chat"),
+        let result = try await runStoreScript(OpenCodeProbe.script(query, nonce: nonce, reader: reader))
+        return try OpenCodeProbe.parse(
+            stdout: result.stdout, stderr: result.stderr, exitStatus: result.exitStatus,
+            nonce: nonce, query: query)
+    }
+
+    /// The remote watchdog ends the script two seconds before the local
+    /// deadline, so a slow read usually ends with its own marker and the
+    /// exec has drained by the time the caller hears of it.
+    private func runStoreScript(_ script: Data) async throws -> GitExecResult {
+        try await runBoundedScript(
+            script, feature: String(localized: "Chat"),
             deadline: chatQueryTimeout,
             remoteSeconds: max(1, chatQueryTimeout.components.seconds - 2),
             timeoutMarkerPrefix: "__HEELER_OC_TIMEOUT_", timedOut: .hostFileTimedOut,
             lane: chatQueryLane,
             priority: .interactive)
-        return try OpenCodeProbe.parse(
-            stdout: result.stdout, stderr: result.stderr, exitStatus: result.exitStatus,
-            nonce: nonce, query: query)
     }
 
     /// Internal plumbing for the purpose-built Changes reads. The script

@@ -652,7 +652,7 @@ package final class AgentChatStore {
         let snapshot = await engine.poll(context: projectionContext)
         guard case .following(let file) = snapshot.phase, snapshot.readFailure == nil,
               !snapshot.isFromCache, !snapshot.hasUnreadRecords, snapshot.readOffset > 0 else { return nil }
-        if !source.adapter.readsByQuery {
+        if !snapshot.isReadByQuery {
             // A JSONL writer can append a result while the card is open, or leave its newest line incomplete.
             let end = try? await source.files.read(.init(path: file, offset: snapshot.readOffset - 1, maxBytes: 2))
             guard end?.length == snapshot.readOffset, end?.data == Data([0x0a]) else { return nil }
@@ -2280,7 +2280,8 @@ package final class AgentChatStore {
             polledSinceIdle: idleSince.flatMap { idle in lastReadStartedAt.map { $0 >= idle } } ?? false,
             unrecordedSendKeys: Set(recent.map(\.key)),
             misdirectedSendKeys: Set(unrecorded.filter { misdirectedSends.contains($0.id) }.map(\.key)),
-            followsSessionMoves: source.sessionEvidence == nil)
+            followsSessionMoves: source.sessionEvidence == nil,
+            askedForNewSession: unrecorded.last.map { ["/new", "/clear"].contains($0.key) } ?? false)
     }
 
     /// The skills the Host offers, so a Codex `$name` prompt shows as the
@@ -3095,7 +3096,7 @@ package final class AgentChatStore {
         if engine == nil {
             return .seconds(isLaunchingEvidence ? min(timing.sessionRecheck, 0.5) : timing.sessionRecheck)
         }
-        if source.adapter.readsByQuery { return pace(active: timing.queryActiveInterval) }
+        if source.adapter.readsByQuery || conversation.isReadByQuery { return pace(active: timing.queryActiveInterval) }
         let active = timing.activeInterval
         let paced = pace(active: active)
         return paced == active ? appendedRepollPace(active: active) : paced
@@ -3456,7 +3457,8 @@ package final class AgentChatStore {
     /// bring the check that reads them.
     private func scheduleUnannouncedEvidenceCheck(after reason: ChatUnavailableReason) {
         let arrivesUnannounced = switch reason {
-        case .cannotTellSessionOnRex, .droidSessionUnconfirmed, .cannotTellSessionOnWindows(.droid): true
+        case .cannotTellSessionOnRex, .droidSessionUnconfirmed, .cannotTellSessionOnWindows(.droid),
+            .cannotTellSession(.grok), .cannotTellSessionOnWindows(.grok): true
         default: false
         }
         guard arrivesUnannounced, unannouncedEvidenceChecksTaken < timing.unannouncedEvidenceChecks.count
@@ -5205,7 +5207,7 @@ package final class AgentChatStore {
     }
 
     private func isAboveWindow(_ send: TrackedSend) -> Bool {
-        guard !source.adapter.readsByQuery, send.generation == conversationGeneration,
+        guard !source.adapter.readsByQuery, !conversation.isReadByQuery, send.generation == conversationGeneration,
             send.layout == conversation.layoutGeneration, let windowStart = conversation.windowStart
         else { return false }
         return send.floor < windowStart

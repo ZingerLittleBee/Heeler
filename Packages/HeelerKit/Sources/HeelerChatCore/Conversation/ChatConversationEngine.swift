@@ -123,8 +123,21 @@ package extension ChatProgram {
 }
 
 /// Why a program's session store cannot give Chat the conversation herdr
-/// reports (ADR 0025). Only OpenCode keeps one.
+/// reports (ADR 0025).
 package enum ChatSessionStoreProblem: Equatable, Sendable {
+    package init(_ problem: OpenCodeStoreProblem) {
+        self =
+            switch problem {
+            case .noStore(let path): .noStore(path: path)
+            case .noDeclaredStore(let path): .noDeclaredStore(path: path)
+            case .noReader: .noReader
+            case .readerTooOld(let version): .readerTooOld(version)
+            case .storeClosed: .storeClosed
+            case .olderOpenCode: .olderOpenCode
+            case .layout(let missing): .unsupportedLayout(missing.joined(separator: ", "))
+            }
+    }
+
     /// No database where Chat reads it, the path shown with `~` for home.
     case noStore(path: String)
     case noDeclaredStore(path: String)
@@ -215,6 +228,7 @@ package struct ChatConversationSnapshot: Equatable, Sendable {
     }
 
     package var phase: Phase = .locating
+    package var isReadByQuery = false
     package var transcript = ChatTranscript()
     /// Every entry shown comes from the device: the Host has not confirmed
     /// them on this visit, or the file has since gone.
@@ -523,6 +537,7 @@ package actor ChatConversationEngine {
     /// A transcript was followed: one missing now has gone, not yet to come.
     private var hasFollowed = false
     private var hasAttemptedLocate = false
+    private var nextGrokStoreLook: Date?
     /// What herdr reported the Agent doing when a search of every Claude
     /// project directory last looked for the new conversation's file. It
     /// comes with a prompt, under a directory the Agent reports, so until
@@ -729,6 +744,8 @@ package actor ChatConversationEngine {
                 } else {
                     stop(.unidentifiedSession(reference.program))
                 }
+            } else if let store = try await grokStore() {
+                try await follow(store)
             } else if let preloaded = try await fastLocateCachedFile() {
                 try await follow(
                     preloaded.path, preloadedStatus: preloaded.status, preloadedHead: preloaded.head,
@@ -780,6 +797,7 @@ package actor ChatConversationEngine {
                 switch try await source.poll(files) {
                 case .unchanged:
                     self.source = source
+                    if let store = try await grokStoreReplacingTranscript() { try await follow(store) }
                 case .appended(let lines):
                     if isCacheBacked {
                         try await hydrateFromCache()
@@ -935,8 +953,27 @@ package actor ChatConversationEngine {
         if let lines = try await source.open(files) {
             try await start(source, lines: lines)
         } else {
-            stop(.notFound(searchedAll: true))
+            stop(isUnstartedGrok ? .awaitingFirstMessage(.grok) : .notFound(searchedAll: true))
         }
+    }
+
+    private static let grokStoreLookInterval: TimeInterval = 10
+
+    private var isUnstartedGrok: Bool {
+        reference.program == .grok && !hasFollowed && cached == nil && !lostAMessage
+    }
+
+    private func grokStore() async throws -> GrokStoreRecordSource? {
+        guard reference.program == .grok, files.queryGrokStore != nil else { return nil }
+        nextGrokStoreLook = now().addingTimeInterval(Self.grokStoreLookInterval)
+        return try await GrokStoreLocator(files: files).locate(
+            sessionID: reference.sessionID, configRoot: transcriptRoot
+        ).map { GrokStoreRecordSource(session: reference.sessionID, path: $0) }
+    }
+
+    private func grokStoreReplacingTranscript() async throws -> GrokStoreRecordSource? {
+        guard source is TranscriptFollower, nextGrokStoreLook.map({ now() >= $0 }) ?? true else { return nil }
+        return try await grokStore()
     }
 
     /// Reads one page of history above the oldest line read. A request goes
@@ -1841,6 +1878,7 @@ package actor ChatConversationEngine {
             let result = await follower.poll(
                 transcriptPath: path,
                 sessionID: reference.sessionID,
+                parentPrompts: (source as? GrokStoreRecordSource)?.promptHashes ?? [],
                 files: files,
                 expectingActivity: expectingActivity,
                 at: date)
@@ -2451,14 +2489,18 @@ package actor ChatConversationEngine {
             return .found(try await DroidTranscriptLocator(files: files).locate(
                 sessionID: reference.sessionID, directories: directories, reportedFolder: transcriptRoot))
         case .grok:
+            let isNew = isUnstartedGrok && snapshot.phase == .unavailable(.awaitingFirstMessage(.grok))
+            let searchesEveryGroup = !isNew || context.activity != newConversationActivity
             switch try await GrokTranscriptLocator(files: files).locate(
-                sessionID: reference.sessionID, directories: directories, configRoot: transcriptRoot)
+                sessionID: reference.sessionID, directories: directories, configRoot: transcriptRoot,
+                searchesEveryGroup: searchesEveryGroup)
             {
             case .success(let path): return .found(path)
-            case .failure(.notFound(searchedAll: false)) where mayStillBeToStart:
-                // Its row and folder come as it starts, and `updates.jsonl` with
-                // the first message.
-                return .unavailable(.awaitingFirstMessage(reference.program))
+            case .failure(.notFound(let searchedAll))
+            where !searchesEveryGroup || (mayStillBeToStart && !searchedAll)
+                || (isUnstartedGrok && GrokStoreLocator.namesUnifiedSession(reference.sessionID)):
+                newConversationActivity = context.activity
+                return .unavailable(.awaitingFirstMessage(.grok))
             case .failure(.notFound(let searchedAll)):
                 return .unavailable(.notFound(searchedAll: searchedAll))
             case .failure(.mismatched): return .unavailable(.mismatched)
@@ -2566,7 +2608,7 @@ package actor ChatConversationEngine {
 
     private func fastLocateCachedFile() async throws -> FastLocatedFile? {
         guard reference.program != .codex, !adapter.readsByQuery,
-            let cached, !cached.transcriptPath.isEmpty
+            let cached, !cached.transcriptPath.isEmpty, !GrokStoreLocator.isStore(cached.transcriptPath)
         else { return nil }
         let path = cached.transcriptPath
         if let transcriptRoot, !Self.pathIsUnderRoot(path, root: transcriptRoot) {
@@ -2791,6 +2833,7 @@ package actor ChatConversationEngine {
         update(mayChangeEntries: true) {
             $0.transcript = restored
             $0.phase = .following(path: path)
+            $0.isReadByQuery = false
             $0.readFailure = nil
             $0.isFromCache = false
             $0.olderAwaitsUser = cached.olderAwaitsUser ?? false
@@ -2855,6 +2898,7 @@ package actor ChatConversationEngine {
         needsProjection = true
         update {
             $0.phase = .following(path: source.path)
+            $0.isReadByQuery = !(source is TranscriptFollower)
             $0.readFailure = nil
             $0.isFromCache = false
             // A fresh tail loads earlier messages by itself again.
