@@ -2089,13 +2089,9 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
         for pid in descendants {
             if let parent = facts[pid]?.parent { children[parent, default: []].append(pid) }
         }
-        func isGrok(_ fact: HostProcessReader.Facts?) -> Bool {
-            guard let name = fact?.name?.lowercased() else { return false }
-            return name == "grok" || name == "grok-build"
-        }
         var level = [root]
         while !level.isEmpty {
-            let named = level.filter { isGrok(facts[$0]) }
+            let named = level.filter { HerdrCoreAgentRule.names(facts[$0]?.name, "grok") }
             if named.count > 1 { return nil }
             if let found = named.first { return found }
             level = level.flatMap { children[$0] ?? [] }

@@ -41,6 +41,7 @@ package enum HerdrCoreAgentRule {
         "opencode": "opencode",
         "pi": "pi",
         "omp": "omp",
+        "grok": "grok",
         "grok-build": "grok",
         "antigravity": "agy",
     ]
@@ -216,8 +217,13 @@ package enum HerdrCoreAgentRule {
         return name
     }
 
+    package static func names(_ process: String?, _ kind: String) -> Bool {
+        process.map { knownKind(baseName($0)) == kind } == true
+    }
+
     private static func knownKind(_ name: String) -> String? {
-        aliases[name] ?? SupportedAgentKind(rawValue: name)?.rawValue
+        if name.hasPrefix("agent-host-") { return "grok" }
+        return aliases[name] ?? SupportedAgentKind(rawValue: name)?.rawValue
     }
 
     private static let aliases = [
