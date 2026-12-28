@@ -16,42 +16,44 @@ struct ShellComposerRow: View {
     let toggleKeyboard: () -> Void
     let useDirectInput: () -> Void
     let send: () -> Void
-    @Environment(\.displayScale) private var displayScale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private static let lineLimit = 4
-    private static let fieldMinHeight: CGFloat = 36
-    private static let fieldCornerRadius: CGFloat = 18
 
     var body: some View {
         VStack(spacing: 0) {
-            if let notice {
-                Text(notice)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 24)
-                    .padding(.top, 6)
-                    .accessibilityIdentifier("shellTerminal.composerNotice")
-            }
-            HStack(alignment: .bottom, spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
                 field
-                AgentComposerSendButton(
-                    isEnabled: presentation.canSend,
-                    accessibilityHint: String(
-                        localized: "Types the line into the terminal and presses Return"),
-                    action: send)
-                    .accessibilityIdentifier("shellTerminal.composerSend")
+                if let notice {
+                    Label(notice, systemImage: "exclamationmark.bubble")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(6)
+                        .accessibilityIdentifier("shellTerminal.composerNotice")
+                }
+                HStack(spacing: 8) {
+                    more
+                    Spacer(minLength: 0)
+                    AgentComposerSendButton(
+                        isEnabled: presentation.canSend,
+                        accessibilityHint: String(
+                            localized: "Types the line into the terminal and presses Return"),
+                        action: send)
+                        .accessibilityIdentifier("shellTerminal.composerSend")
+                }
             }
-            .padding(.horizontal, 8)
+            .padding(EdgeInsets(top: 12, leading: 12, bottom: 8, trailing: 12))
             strip
         }
-        .background(alignment: .top) {
-            Rectangle()
-                .fill(Color(uiColor: .separator))
-                .frame(height: 1 / max(displayScale, 1))
+        .modifier(ComposerCardSurface(isGlass: false))
+        .clipShape(.rect(cornerRadius: ComposerCardSurface.cornerRadius, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: ComposerCardSurface.cornerRadius, style: .continuous)
+                .stroke(ComposerCardSurface.restingStroke, lineWidth: 1)
+                .allowsHitTesting(false)
         }
-        .background(Color(uiColor: .secondarySystemBackground))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
         .onChange(of: presentation.isLockedForPassword) { _, locked in
             if locked { isFocused = false }
         }
@@ -68,8 +70,7 @@ struct ShellComposerRow: View {
                 systemImage: "rectangle.bottomhalf.inset.filled",
                 accessibilityLabel: AgentDirectInputPresentation.hideComposerAccessibilityLabel,
                 accessibilityHint: String(localized: "Goes back to typing straight into the terminal"),
-                action: useDirectInput),
-            leading: AnyView(more.padding(.leading, 8)))
+                action: useDirectInput))
     }
 
     private var field: some View {
@@ -102,15 +103,7 @@ struct ShellComposerRow: View {
                     .accessibilityHidden(true)
             }
         }
-        .frame(minHeight: Self.fieldMinHeight, alignment: .topLeading)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 4)
-        .background(
-            Color(uiColor: .tertiarySystemFill),
-            in: .rect(cornerRadius: Self.fieldCornerRadius)
-        )
-        .padding(.vertical, 4)
-        .padding(.horizontal, 4)
+        .frame(minHeight: 36, alignment: .topLeading)
         .opacity(presentation.acceptsTyping ? 1 : 0.5)
         .accessibilityElement(children: .contain)
     }

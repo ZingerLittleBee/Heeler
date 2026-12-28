@@ -1554,7 +1554,7 @@ struct AgentComposerView: View {
         if store.voice.isInRecordingMode { return Color(uiColor: .systemRed) }
         if isDropTargeted { return Color.accentColor.opacity(0.72) }
         if store.isCommandMode { return Color.accentColor.opacity(0.65) }
-        return Color.secondary.opacity(0.16)
+        return ComposerCardSurface.restingStroke
     }
 
     private var composerCardStrokeWidth: CGFloat {
@@ -1626,7 +1626,10 @@ private struct ComposerSwitcherSlot: View {
 /// The Composer card's surface: the theme's background a step deeper where
 /// the card sits on it, glass in that background where the conversation
 /// scrolls beneath (`AgentComposerView.floatsOverConversation`).
-private struct ComposerCardSurface: ViewModifier {
+struct ComposerCardSurface: ViewModifier {
+    static let cornerRadius: CGFloat = 24
+    static let restingStroke = Color.secondary.opacity(0.16)
+
     let isGlass: Bool
     @Environment(\.themeColors) private var themeColors
 

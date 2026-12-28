@@ -363,7 +363,7 @@ struct ShellTerminalView: View {
             isKeysShown: keyboardMode == .controls,
             isKeyboardUp: isKeyboardShown,
             notice: composerNotice,
-            more: moreMenu,
+            more: moreMenu.circular(),
             toggleKeys: {
                 setKeyboardMode(keyboardMode == .controls ? .text : .controls)
             },
@@ -1193,6 +1193,7 @@ struct ShellTerminalMoreMenu: View {
     var onEnterPassword: (() -> Void)? = nil
     var inputMode: ShellInputMode = .raw
     var onToggleInputMode: (() -> Void)? = nil
+    var isCircular = false
     /// The Pane's id for Copy Pane ID. Nil hides the entry.
     var copyablePaneID: String? = nil
     /// The confirmation hangs off this button, so on iOS 26, where it is a
@@ -1242,13 +1243,23 @@ struct ShellTerminalMoreMenu: View {
                 }
             }
         } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: ShellTerminalInputRow.glyphPointSize))
-                .foregroundStyle(Color(uiColor: .label))
-                .frame(
-                    width: InputChromeLayout.shellAccessoryButtonWidth,
-                    height: InputChromeLayout.shortcutRowHeight)
-                .contentShape(.rect)
+            if isCircular {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(ComposerControlStyle.secondaryTint)
+                    .frame(width: 32, height: 32)
+                    .background(ComposerControlStyle.secondaryTint.opacity(0.14), in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(.circle)
+            } else {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: ShellTerminalInputRow.glyphPointSize))
+                    .foregroundStyle(Color(uiColor: .label))
+                    .frame(
+                        width: InputChromeLayout.shellAccessoryButtonWidth,
+                        height: InputChromeLayout.shortcutRowHeight)
+                    .contentShape(.rect)
+            }
         }
         .accessibilityLabel("More")
         .accessibilityHint("Opens terminal actions")
@@ -1260,6 +1271,14 @@ struct ShellTerminalMoreMenu: View {
         } message: {
             Text(ShellTerminalView.closeConfirmationMessage)
         }
+    }
+}
+
+extension ShellTerminalMoreMenu {
+    func circular() -> Self {
+        var menu = self
+        menu.isCircular = true
+        return menu
     }
 }
 
