@@ -87,7 +87,7 @@ Everyday terminals and Chat work without it. On macOS and Linux, install the sha
 Follow [Windows setup](windows-setup.md) for OpenSSH, Device Key, and the full Windows capability matrix. Herdr Core specifics on Windows:
 
 - **Start and path:** Heeler looks for `%LOCALAPPDATA%\Programs\herdr-core\herdr-core.exe` and connects when its named pipe exists. Start the desktop app or run the Server page's command in a non-administrator PowerShell window. **New Agent** runs through Windows PowerShell and reads its profile (not PowerShell 7's).
-- **Uploads and limits:** Composer **Add Image / Add File** uploads through `terminal.put` into `%LOCALAPPDATA%\herdr-core\<session>\files\<terminal>\` with an **8 MiB** cap for both images and files. **Chat** supports 8 programs (Claude Code, Codex, Grok Build, Pi, Oh My Pi, Antigravity CLI, OpenCode, Droid). **Rename Workspace**, **Worktrees**, **Changes**, **Skills**, **Choose a Conversation**, automatic config edits (except **Let Chat Follow OpenCode…**), and **Host Helper** are unavailable on Windows.
+- **Uploads and limits:** Composer **Add Image / Add File** uploads through `terminal.put` into `%LOCALAPPDATA%\herdr-core\<session>\files\<terminal>\` with an **8 MiB** cap for both images and files. **Chat** supports 8 programs (Claude Code, Grok Build, Pi, and Oh My Pi, plus Codex, Antigravity CLI, OpenCode, and Droid in Heeler 0.1.31+). **Rename Workspace**, **Worktrees**, **Changes**, **Skills**, **Choose a Conversation**, automatic config edits (except **Let Chat Follow OpenCode…**), and **Host Helper** are unavailable on Windows.
 
 ## Chat
 

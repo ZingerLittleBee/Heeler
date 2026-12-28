@@ -11,7 +11,7 @@ All 10 supported coding Agents work in Chat across all four backends on macOS an
 
 ## Codex
 
-**Run on: Mac or Linux**
+**Run on: Mac, Linux, or Windows**
 
 On every backend, start Codex with `--no-daemon`, and continue a conversation with `codex --no-daemon resume`:
 
@@ -21,13 +21,31 @@ codex --no-daemon
 
 Codex's shared background server holds the conversation instead of the Codex process in your terminal, so Chat cannot tell which terminal owns it unless you pass `--no-daemon`. Turning off `daemon_auto_start` in Codex's settings is not enough.
 
-Add an alias to your shell startup file (`~/.zshrc`, `~/.bashrc`, or `~/.config/fish/config.fish`) so new sessions and restored Agents on Herdr TUI or Herdr Core (`keep` terminals) include the flag automatically:
+On macOS and Linux, add an alias to your shell startup file (`~/.zshrc`, `~/.bashrc`, or `~/.config/fish/config.fish`) so new sessions and restored Agents on Herdr TUI or Herdr Core (`keep` terminals) include the flag automatically:
 
 ```sh
 alias codex='codex --no-daemon'
 ```
 
-With the alias set, run plain `codex` and `codex resume` (Codex rejects `--no-daemon` passed twice).
+On native Windows, open your PowerShell profile:
+
+```powershell
+if (-not (Test-Path $PROFILE)) { New-Item -ItemType File -Path $PROFILE -Force }
+notepad $PROFILE
+```
+
+Add this function, save the file, and open a new PowerShell window:
+
+```powershell
+function codex {
+    $codex = (Get-Command codex -CommandType Application | Select-Object -First 1).Source
+    if ($args -contains '--no-daemon') { & $codex @args } else { & $codex --no-daemon @args }
+}
+```
+
+Keep the `--no-daemon` check: **New Agent** on Herdr Core and Rex already passes the flag and loads this profile. Windows PowerShell and PowerShell 7 use separate profiles, so add the function in each one you use. If PowerShell says running scripts is disabled, allow local scripts for your account with `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+
+With the alias or function set, run plain `codex` and `codex resume` (Codex rejects `--no-daemon` passed twice).
 
 - **Session files:** Chat binds once Codex writes its conversation file after the first message. If Chat stays on an earlier session after `/new` or `/fork`, exit Codex and run `codex --no-daemon resume`. See [Chat troubleshooting](chat-troubleshooting.md#codex-started-without---no-daemon).
 - **Stopping a chosen conversation:** On Herdr Core and Tmux, **Stop** verifies the active turn even on a conversation you picked with **Choose a Conversation**—except Codex, because Codex can run a side chat's turn in the same terminal. Stop a manually chosen Codex conversation in its terminal.
@@ -108,4 +126,4 @@ Herdr drops metadata tokens on server restart, so send them each time the launch
 - **Native Windows Herdr Core:** uploads through `terminal.put` with an **8 MiB** limit for both images and files.
 - Heeler uploads attachments into a temporary folder on the Host and adds the path to your message; it does not delete uploaded files automatically.
 
-Last checked on 2026-12-27 across Herdr TUI, Herdr Core, Tmux, and Rex.
+Last checked on 2026-12-28 across Herdr TUI, Herdr Core, Tmux, and Rex.

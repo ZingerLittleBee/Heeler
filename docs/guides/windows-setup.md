@@ -6,7 +6,7 @@ Native Windows Hosts are added over SSH (QR pairing is unavailable), and Tmux is
 
 ## Before you start
 
-- [Heeler](https://apps.apple.com/app/id6797263135) 0.1.25+ recommended (0.1.25+ adds Chat on native Windows Herdr TUI; 0.1.24+ adds native Windows Rex).
+- [Heeler](https://apps.apple.com/app/id6797263135) 0.1.31+ recommended (0.1.31+ adds Codex, Antigravity CLI, OpenCode, and Droid to Chat on Herdr Core and Rex, and OpenCode and Droid on Herdr TUI; 0.1.25+ adds Chat on native Windows Herdr TUI; 0.1.24+ adds native Windows Rex).
 - Windows 11 with administrator access to enable OpenSSH Server and firewall rules.
 - Use the same Windows account for SSH login, your backend, coding agents, and any startup task.
 - One supported backend: **Herdr TUI** 0.9.3+, **Herdr Core** (Herdr Desktop or standalone `herdr-core.exe`), or **Rex** (`rex.exe` on `PATH`).
@@ -127,7 +127,7 @@ On native Windows, all three backends connect over SSH `exec` (no `direct-stream
 | --- | --- | --- | --- | --- |
 | **Native Windows support** | Yes | Yes | Yes | No (use WSL over SSH) |
 | **Live Agents & Terminals** | Yes | Yes | Yes | N/A |
-| **Chat programs** | **8:** Claude Code, Codex, Grok Build, Pi, Oh My Pi, Antigravity CLI (SFTP, Heeler 0.1.25+), OpenCode, and Droid (Windows PowerShell) | **8:** Claude Code, Codex, Grok Build, Pi, Oh My Pi, Antigravity CLI, OpenCode, Droid | **8:** Claude Code, Codex, Grok Build, Pi, Oh My Pi, Antigravity CLI, OpenCode, Droid | N/A |
+| **Chat programs** | **8:** Claude Code, Codex, Grok Build, Pi, Oh My Pi, Antigravity CLI (SFTP, Heeler 0.1.25+); OpenCode, Droid (Windows PowerShell, Heeler 0.1.31+) | **8:** Claude Code, Grok Build, Pi, Oh My Pi; Codex, Antigravity CLI, OpenCode, Droid (Heeler 0.1.31+) | **8:** Claude Code, Grok Build, Pi, Oh My Pi; Codex, Antigravity CLI, OpenCode, Droid (Heeler 0.1.31+) | N/A |
 | **Files browser** | No | Yes | Yes | N/A |
 | **Worktrees** | Yes | No | No | N/A |
 | **Composer uploads (Add Image / Add File)** | Yes (SFTP to `AppData\Local\Temp`, 16 MiB images / 64 MiB files) | Yes (`terminal.put`, 8 MiB images and files) | Yes (SFTP to `AppData\Local\Temp`, 16 MiB images / 64 MiB files) | N/A |
@@ -182,4 +182,4 @@ Expect `sshd` `Running`/`Automatic` and `running: true`, `session: "heeler-win-t
 
 </details>
 
-Last checked on 2026-12-27 against native Windows Herdr TUI, Herdr Core, and Rex.
+Last checked on 2026-12-28 against native Windows Herdr TUI, Herdr Core, and Rex.

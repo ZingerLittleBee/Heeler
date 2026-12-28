@@ -72,7 +72,7 @@ When a terminal stops, it says why:
 
 ## Chat
 
-Rex supports all 10 Chat programs on macOS and Linux (8 on Windows: Claude Code, Codex, Grok Build, Pi, Oh My Pi, Antigravity CLI, OpenCode, and Droid). See [Chat](chat.md) and [Chat agents](chat-agents.md) for the full matrix and per-agent setup, including `heeler-session.js` for [Pi and Oh My Pi](chat-agents.md#pi-and-oh-my-pi) and foreground verification for [Antigravity CLI and Amp](chat-agents.md#antigravity-cli-and-amp).
+Rex supports all 10 Chat programs on macOS and Linux (8 on Windows: Claude Code, Grok Build, Pi, and Oh My Pi, plus Codex, Antigravity CLI, OpenCode, and Droid in Heeler 0.1.31+). See [Chat](chat.md) and [Chat agents](chat-agents.md) for the full matrix and per-agent setup, including `heeler-session.js` for [Pi and Oh My Pi](chat-agents.md#pi-and-oh-my-pi) and foreground verification for [Antigravity CLI and Amp](chat-agents.md#antigravity-cli-and-amp).
 
 Rex-specific behavior:
 
