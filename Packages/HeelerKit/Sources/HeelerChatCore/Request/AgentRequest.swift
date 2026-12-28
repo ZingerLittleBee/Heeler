@@ -32,6 +32,8 @@ package enum AgentRequest {
         package let openProcessIDs: @Sendable (_ stdout: String) -> Set<Int>
         package let waiting: @Sendable (_ stdout: String) -> [Open]
         package let card: @Sendable (Open) -> Built?
+        package let isUnreadable: @Sendable (_ stdout: String) -> Bool
+        package let isAsked: @Sendable (_ open: Open, _ conversation: String?) -> Bool
 
         package init(
             program: ChatProgram,
@@ -40,7 +42,9 @@ package enum AgentRequest {
             isOff: @escaping @Sendable (_ stdout: String) -> Bool,
             openProcessIDs: @escaping @Sendable (_ stdout: String) -> Set<Int>,
             waiting: @escaping @Sendable (_ stdout: String) -> [Open],
-            card: @escaping @Sendable (Open) -> Built?
+            card: @escaping @Sendable (Open) -> Built?,
+            isUnreadable: @escaping @Sendable (_ stdout: String) -> Bool = { _ in false },
+            isAsked: @escaping @Sendable (_ open: Open, _ conversation: String?) -> Bool = { _, _ in true }
         ) {
             self.program = program
             self.listOpenScript = listOpenScript
@@ -49,6 +53,12 @@ package enum AgentRequest {
             self.openProcessIDs = openProcessIDs
             self.waiting = waiting
             self.card = card
+            self.isUnreadable = isUnreadable
+            self.isAsked = isAsked
+        }
+
+        package func asked(in open: [Open], conversation: String?) -> [Open] {
+            open.filter { isAsked($0, conversation) }
         }
 
         package func first(in open: [Open], preferring name: String? = nil) -> Built? {
@@ -57,7 +67,7 @@ package enum AgentRequest {
         }
     }
 
-    package static let dialects: [Dialect] = [ClaudeAnswer.dialect]
+    package static let dialects: [Dialect] = [ClaudeAnswer.dialect, AgyRequestRead.dialect]
 
     package static func dialect(for program: ChatProgram) -> Dialect? {
         dialects.first { $0.program == program }

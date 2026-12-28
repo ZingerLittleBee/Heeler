@@ -870,9 +870,11 @@ package final class ConsoleStore {
                 list: { [weak self] hostID in
                     guard let self else { throw TransportError.cancelled }
                     let projection = try await self.projection(for: hostID)
-                    return try await projection.withHostServices {
+                    let output = try await projection.withHostServices {
                         try await $0.runAgyMemberScript(dialect.listOpenScript, isAnswer: false)
                     }
+                    if dialect.isUnreadable(output) { throw TransportError.cancelled }
+                    return output
                 },
                 processIDs: { [weak self] hostID, paneID in
                     guard let self else { throw TransportError.cancelled }
@@ -2364,6 +2366,7 @@ package final class ConsoleStore {
                     try await $0.runAgyMemberScript(dialect.listScript(pids), isAnswer: false)
                 }
                 if dialect.isOff(output) { await availability.noteOff() }
+                if dialect.isUnreadable(output) { throw TransportError.cancelled }
                 return dialect.waiting(output)
             }
         }

@@ -102,7 +102,7 @@ package enum AgyMemberApproval {
 
     package static func readScript(processIDs: [Int], cascades: [String], watching: [ID]) -> Data {
         AgyAnswer.script(
-            running: common + "\n\n" + reader,
+            running: common + "\n\n" + describing + "\n\n" + reader,
             request: [
                 "pids": processIDs,
                 "cascades": cascades,
@@ -243,7 +243,7 @@ package enum AgyMemberApproval {
         }
     }
 
-    private static let common = #"""
+    package static let common = #"""
         import calendar, hashlib, re, time
 
         started = time.monotonic()
@@ -320,7 +320,7 @@ package enum AgyMemberApproval {
             return False
         """#
 
-    private static let reader = #"""
+    package static let describing = #"""
         def shortened(value, cut):
             if isinstance(value, str):
                 lines = value.split("\n")
@@ -353,7 +353,9 @@ package enum AgyMemberApproval {
                 "isCut": len(target) > 32000, "mark": mark(wants), "waited": waited(step),
                 "exists": os.path.exists(os.path.expanduser(target)) if writes else None,
                 "arguments": arguments, "argumentsAreCut": bool(cut)}
+        """#
 
+    private static let reader = #"""
         try:
             wanted = json.loads(base64.b64decode(os.environ["HEELER_AGY_REQUEST"]))
             servers = daemons(wanted["pids"])

@@ -758,7 +758,7 @@ package final class BlockedCardStore {
                 finish(notice: Self.changedMessage)
                 return
             }
-            let sendable = shown.request.flatMap { ClaudeAnswer.answers(for: $0, answers) } != nil
+            let sendable = program != .agy && shown.request.flatMap { ClaudeAnswer.answers(for: $0, answers) } != nil
             if sendable { closedPromptNotice = Self.closedMessage }
             finish(notice: sendable ? Self.closedMessage : Self.cannotSendMessage)
             return
@@ -989,17 +989,19 @@ package final class BlockedCardStore {
         notice = nil
         closedPromptNotice = nil
         let fingerprint = shown.dialog.fingerprint
-        guard let fresh = await observeBeforeActing() else {
-            finish(notice: Self.unreadMessage)
-            return true
-        }
-        present(fresh)
-        guard fresh.result.fingerprint == fingerprint, fresh.result.dialog != nil else {
-            if fresh.result.dialog == nil, fresh.result.excerpt?.isQuestion != true {
-                closedPromptNotice = Self.closedMessage
+        if !shown.takesRequest {
+            guard let fresh = await observeBeforeActing() else {
+                finish(notice: Self.unreadMessage)
+                return true
             }
-            finish(notice: Self.changedMessage)
-            return true
+            present(fresh)
+            guard fresh.result.fingerprint == fingerprint, fresh.result.dialog != nil else {
+                if fresh.result.dialog == nil, fresh.result.excerpt?.isQuestion != true {
+                    closedPromptNotice = Self.closedMessage
+                }
+                finish(notice: Self.changedMessage)
+                return true
+            }
         }
         let outcome: AgyAnswer.Outcome
         do {
@@ -1025,6 +1027,13 @@ package final class BlockedCardStore {
                 declines = !allow
             }
             await io.recordAnswer?(declines ? .decline : .answer)
+            if let name = shown.requestName {
+                answeredRequests.insert(name)
+                quietSince = clock.now()
+                clear()
+                if declines { composerFocusRequest += 1 }
+                return true
+            }
             let closed = await poll(within: timing.confirmationWindow) { $0.result.fingerprint?.matches(fingerprint) != true }
             if closed.isMet, let last = closed.last {
                 progress = .ready
@@ -1066,6 +1075,10 @@ package final class BlockedCardStore {
         case .focus, .openNote, .expandQuestions: return
         default: break
         }
+        if program == .agy {
+            await answerAgyRequest(action, on: shown, shownCard: shownCard)
+            return
+        }
         guard shownCard == nil || shownCard == shown, let request = shown.request else {
             notice = Self.changedMessage
             return
@@ -1076,6 +1089,25 @@ package final class BlockedCardStore {
             return
         }
         if await !answeredClaude(choice, request, on: shown, action: action) {
+            notice = Self.closedMessage
+            closedPromptNotice = Self.closedMessage
+        }
+    }
+
+    private func answerAgyRequest(_ action: DialogAction, on shown: BlockedCard, shownCard: BlockedCard?) async {
+        guard shownCard == nil || shownCard == shown else {
+            notice = Self.changedMessage
+            return
+        }
+        var action = action
+        if action == .dismiss, let decline = shown.dialog.options.first(where: { $0.role == .decline }) {
+            action = .choose(ordinal: decline.ordinal)
+        }
+        guard let request = AgyAnswer.request(action, on: shown.dialog) else {
+            notice = Self.cannotSendMessage
+            return
+        }
+        if await !answeredAgy(request, on: shown) {
             notice = Self.closedMessage
             closedPromptNotice = Self.closedMessage
         }
@@ -1434,10 +1466,11 @@ package final class BlockedCardStore {
     }
 
     private func refreshRequest() async {
-        guard let dialect = AgentRequest.dialect(for: program), let read = io.readRequests else { return }
+        guard let dialect = AgentRequest.dialect(for: program), let load = io.readRequests else { return }
         let epoch = requestEpoch
-        let waiting = try? await read()
-        guard epoch == requestEpoch, progress != .acting, let waiting else { return }
+        let read = try? await load()
+        guard epoch == requestEpoch, progress != .acting, let read else { return }
+        let waiting = dialect.asked(in: read, conversation: agyConversation?())
         answeredRequests.formIntersection(waiting.map(\.name))
         var heldName: String?
         if case .card(let shown) = content { heldName = shown.requestName }
