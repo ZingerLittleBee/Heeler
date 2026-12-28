@@ -825,7 +825,8 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
         .buttonStyle(ConsoleRailCellStyle())
         .hoverEffect(.highlight)
         .contentShape(
-            .contextMenuPreview, ConsoleRailLift(isOpen: expansion.isOpen, isSelected: isSelected))
+            .contextMenuPreview,
+            ConsoleRailLift(isOpen: expansion.isOpen, isSelected: isSelected, isPinned: entry.isPinned))
         .contextMenu {
             entryMenu(entry)
         }
@@ -931,6 +932,7 @@ private enum ConsoleRailIconSpot {
     static let side: CGFloat = 54
     static let openScale: CGFloat = 0.88
     static let openY: CGFloat = 5
+    static let pin = CGRect(x: -1, y: -1, width: 18, height: 18)
 
     static func closedScale(isSelected: Bool) -> CGFloat { isSelected ? openScale : 0.82 }
     static func closedY(isSelected: Bool) -> CGFloat { isSelected ? openY : -1 }
@@ -939,6 +941,7 @@ private enum ConsoleRailIconSpot {
 private struct ConsoleRailLift: Shape {
     let isOpen: Bool
     let isSelected: Bool
+    var isPinned = false
 
     func path(in rect: CGRect) -> Path {
         guard !isOpen else {
@@ -949,13 +952,19 @@ private struct ConsoleRailLift: Shape {
                         bottom: ConsoleRailTab.inset, right: ConsoleRailTab.openInset)),
                 cornerRadius: 18, style: .continuous)
         }
-        let side = ConsoleRailIconSpot.side * ConsoleRailIconSpot.closedScale(isSelected: isSelected)
+        let scale = ConsoleRailIconSpot.closedScale(isSelected: isSelected)
+        let side = ConsoleRailIconSpot.side * scale
         let center = CGPoint(
             x: ConsoleRailLayout.width / 2,
             y: ConsoleRailIconSpot.closedY(isSelected: isSelected) + ConsoleRailIconSpot.side / 2)
-        return Path(
+        let icon = Path(
             roundedRect: CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side),
             cornerRadius: side * 0.306, style: .continuous)
+        guard isPinned else { return icon }
+        let pin = ConsoleRailIconSpot.pin.applying(
+            CGAffineTransform(translationX: center.x - side / 2, y: center.y - side / 2)
+                .scaledBy(x: scale, y: scale))
+        return icon.union(Path(ellipseIn: pin))
     }
 }
 
@@ -984,6 +993,12 @@ private struct ConsoleRailCellLabel<Icon: View>: View {
                 ConsoleRepositoryRing(status: status, side: ConsoleRailIconSpot.side)
             }
             .frame(width: ConsoleRailIconSpot.side, height: ConsoleRailIconSpot.side)
+            .overlay(alignment: .topLeading) {
+                if isPinned {
+                    ConsoleRailPinMark(surface: surface)
+                        .opacity(1 - expansion.ramp(0, 0.3))
+                }
+            }
             .scaleEffect(
                 expansion.between(
                     ConsoleRailIconSpot.closedScale(isSelected: isSelected), ConsoleRailIconSpot.openScale))
@@ -1042,6 +1057,20 @@ private struct ConsoleRailCellLabel<Icon: View>: View {
         .lineLimit(1)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .opacity(isDimmed ? 0.45 : 1)
+    }
+}
+
+private struct ConsoleRailPinMark: View {
+    let surface: ConsoleRailSurface?
+
+    var body: some View {
+        Image(systemName: "pin.fill")
+            .font(.system(size: 10, weight: .medium))
+            .foregroundStyle(.secondary)
+            .frame(width: ConsoleRailIconSpot.pin.width, height: ConsoleRailIconSpot.pin.height)
+            .background { surface?.clipShape(Circle()) }
+            .offset(x: ConsoleRailIconSpot.pin.minX, y: ConsoleRailIconSpot.pin.minY)
+            .accessibilityHidden(true)
     }
 }
 
