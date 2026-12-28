@@ -569,7 +569,9 @@ extension ChatProgram {
             return String(localized: "Send a first message in the terminal.")
         case .opencode:
             return String(localized: "Start OpenCode 2.1 or later from New Agent, or add Heeler's plugin.")
-        case .claude, .pi, .omp, .droid:
+        case .claude:
+            return String(localized: "Finish signing in or answer any prompt in the terminal. If the terminal shows a background session, choose its conversation here.")
+        case .pi, .omp, .droid:
             return String(localized: "Finish signing in or answer any prompt in the terminal.")
         case .agy:
             return String(localized: "Send a first message in the terminal, or close the other terminal holding this conversation.")

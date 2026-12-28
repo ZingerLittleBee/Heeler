@@ -2333,6 +2333,10 @@ package final class AgentChatStore {
         {
             sessionEvidenceMayHaveChanged()
         }
+        if program == .claude, next.terminalTitleStripped != agent.terminalTitleStripped {
+            needsAgentRefresh = true
+            wake()
+        }
         agent = next
         lastAgentSnapshotAt = now()
         if statusChanged || sessionChanged || identityChanged {

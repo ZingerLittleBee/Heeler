@@ -45,7 +45,7 @@ package enum HerdrCoreHostSystem: Hashable, Sendable {
 /// their own scopes (`ProcessScope`).
 ///
 /// Claude Code's `<config dir>/sessions/<pid>.json` is read by name, so the
-/// `<pid>.<hash>.key` beside it before the prompt is never read or listed.
+/// `<pid>.<hash>.key` beside it before the prompt is never read.
 package struct HerdrCoreSessionBinder: Sendable {
     package enum ProcessScope: Hashable, Sendable {
         case herdrCore
@@ -114,7 +114,7 @@ package struct HerdrCoreSessionBinder: Sendable {
     private static let claudeSearchServer = "--ant-search-server"
     private static let factoryHomeOverride = "FACTORY_HOME_OVERRIDE"
     /// Past this no registry entry was ever this long, so it is not one.
-    private static let entryLimit = 64 * 1024
+    static let entryLimit = 64 * 1024
 
     /// `coreCarries` is what the core's own environment holds, from the Host's
     /// leak check, so a reason can point at the Host notice.
@@ -193,7 +193,8 @@ package struct HerdrCoreSessionBinder: Sendable {
             switch program {
             case .claude:
                 evidence = try await checkCachedClaudeCode(
-                    labels: labels, pid: cached.agentPID, start: cached.start, facts: cached.facts)
+                    labels: labels, pid: cached.agentPID, start: cached.start, facts: cached.facts,
+                    title: record.title)
             case .grok:
                 evidence = try await checkCachedGrokBuild(
                     pid: cached.agentPID, start: cached.start, facts: cached.facts)
@@ -326,11 +327,15 @@ package struct HerdrCoreSessionBinder: Sendable {
         labels: [String: String],
         pid: String,
         start: String,
-        facts: HostProcessReader.Facts
+        facts: HostProcessReader.Facts,
+        title: String
     ) async throws -> ChatSessionEvidence? {
         guard let configRoot = transcriptRoot(of: facts) else { return nil }
-        if let entry = try await readEntry(under: configRoot, pid: pid, start: start) {
-            return .bound(sessionID: entry.sessionID, transcriptRoot: configRoot, directory: entry.directory)
+        switch try await claudeSession(under: configRoot, pid: pid, start: start, title: title) {
+        case .shown(let sessionID, let directory):
+            return .bound(sessionID: sessionID, transcriptRoot: configRoot, directory: directory)
+        case .undetermined: return nil
+        case nil: break
         }
         if let value = labels[HerdrCoreSessionHint.sessionLabel],
             let hint = HerdrCoreSessionHint(label: value),
@@ -616,8 +621,11 @@ package struct HerdrCoreSessionBinder: Sendable {
         // Claude Code honors `CLAUDE_CODE_CHILD_SESSION` only for some values and
         // surroundings: 2.1.316 ignored `made-up` and kept both an entry and a
         // Transcript (#579). Its own entry says which happened.
-        if let entry = try await readEntry(under: configRoot, pid: pid, start: start) {
-            return .bound(sessionID: entry.sessionID, transcriptRoot: configRoot, directory: entry.directory)
+        switch try await claudeSession(under: configRoot, pid: pid, start: start, title: record.title) {
+        case .shown(let sessionID, let directory):
+            return .bound(sessionID: sessionID, transcriptRoot: configRoot, directory: directory)
+        case .undetermined: return cannotTell
+        case nil: break
         }
         if let transcriptOff { return transcriptOff }
         for hint in hints {
@@ -838,35 +846,6 @@ package struct HerdrCoreSessionBinder: Sendable {
         case .unavailable?, nil:
             return nil
         }
-    }
-
-    // MARK: Registry
-
-    /// On Windows Claude Code 2.1.286 and 2.1.316 wrote the creation FILETIME as
-    /// decimal digits in `procStart`, with no `procStartFt` (one machine, herdr-core
-    /// 0.1.16, 2026-11-03), though 2.1.316's source text names `procStartFt` there.
-    /// A Windows read takes `procStartFt` and falls back to `procStart` (herdr
-    /// compatibility).
-    private struct RegistryEntry: Decodable {
-        let pid: Int?
-        let sessionId: String
-        let procStart: String?
-        let procStartFt: String?
-        let cwd: String?
-    }
-
-    func readEntry(
-        under configRoot: String, pid: String, start: String
-    ) async throws -> (sessionID: String, directory: String?)? {
-        let path = RemoteFilePath.join(configRoot, "sessions", "\(pid).json")
-        let slice = try await files.read(RemoteFileRange(path: path, offset: 0, maxBytes: Self.entryLimit))
-        guard slice.length != nil, slice.data.count < Self.entryLimit,
-            let entry = try? JSONDecoder().decode(RegistryEntry.self, from: slice.data),
-            (isOnWindows ? entry.procStartFt ?? entry.procStart : entry.procStart) == start,
-            entry.pid.map(String.init) == pid,
-            let sessionID = ConversationReference.canonicalUUID(entry.sessionId)
-        else { return nil }
-        return (sessionID, startDirectory(entry.cwd))
     }
 
     // MARK: Hints
