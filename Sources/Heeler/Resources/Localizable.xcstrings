@@ -36352,6 +36352,94 @@
         }
       }
     },
+    "Grok Build's database couldn't be opened." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のデータベースを開けませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开 Grok Build 的数据库。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法開啟 Grok Build 的資料庫。"
+          }
+        }
+      }
+    },
+    "Grok Build's database file isn't one Chat can read." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のデータベースファイルはチャットが読める形式ではありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的数据库文件不是“对话”可读取的格式。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的資料庫檔案不是對話檢視能讀取的格式。"
+          }
+        }
+      }
+    },
+    "Grok Build's database is busy." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のデータベースがビジーです。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的数据库正忙。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的資料庫忙碌中。"
+          }
+        }
+      }
+    },
+    "Grok Build's database reader exited with status %d." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のデータベースリーダーがステータス %d で終了しました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的数据库读取器已退出，状态码为 %d。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的資料庫讀取程式以狀態 %d 結束。"
+          }
+        }
+      }
+    },
     "Grok Build's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first. Sending anyway adds your message to it." : {
       "localizations" : {
         "ja" : {

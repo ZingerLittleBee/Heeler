@@ -332,17 +332,7 @@ package struct OpenCodeRecordSource: ChatTranscriptSource {
     }
 
     package static func unavailable(_ problem: OpenCodeStoreProblem) -> ChatSourceUnavailable {
-        let reason: ChatSessionStoreProblem =
-            switch problem {
-            case .noStore(let path): .noStore(path: path)
-            case .noDeclaredStore(let path): .noDeclaredStore(path: path)
-            case .noReader: .noReader
-            case .readerTooOld(let version): .readerTooOld(version)
-            case .storeClosed: .storeClosed
-            case .olderOpenCode: .olderOpenCode
-            case .layout(let missing): .unsupportedLayout(missing.joined(separator: ", "))
-            }
-        return ChatSourceUnavailable(reason: .sessionStore(.opencode, reason))
+        ChatSourceUnavailable(reason: .sessionStore(.opencode, ChatSessionStoreProblem(problem)))
     }
 
     private static func offset(_ seq: Int64) -> UInt64 {

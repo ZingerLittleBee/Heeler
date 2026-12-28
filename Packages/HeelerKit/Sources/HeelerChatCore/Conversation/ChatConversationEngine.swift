@@ -123,8 +123,21 @@ package extension ChatProgram {
 }
 
 /// Why a program's session store cannot give Chat the conversation herdr
-/// reports (ADR 0025). Only OpenCode keeps one.
+/// reports (ADR 0025).
 package enum ChatSessionStoreProblem: Equatable, Sendable {
+    package init(_ problem: OpenCodeStoreProblem) {
+        self =
+            switch problem {
+            case .noStore(let path): .noStore(path: path)
+            case .noDeclaredStore(let path): .noDeclaredStore(path: path)
+            case .noReader: .noReader
+            case .readerTooOld(let version): .readerTooOld(version)
+            case .storeClosed: .storeClosed
+            case .olderOpenCode: .olderOpenCode
+            case .layout(let missing): .unsupportedLayout(missing.joined(separator: ", "))
+            }
+    }
+
     /// No database where Chat reads it, the path shown with `~` for home.
     case noStore(path: String)
     case noDeclaredStore(path: String)
