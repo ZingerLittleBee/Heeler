@@ -144,6 +144,7 @@ package enum ClaudeTranscriptProjection {
                     ChatRecordedPrompt(
                         offset: record.byteOffset, text: text, entryID: entryByRecord[record.uuid],
                         pastedImagePaths: ChatRecordedPrompt.isImagePlaceholder(raw) ? sources : nil,
+                        namedImagePaths: sources,
                         hasUnresolvedImagePlaceholders: unresolvedPlaceholders),
                     ClaudeTranscriptReducer.echoKey(raw),
                     !sources.isEmpty
