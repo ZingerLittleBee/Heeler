@@ -52,9 +52,20 @@ package enum AgentRequest {
         }
 
         package func first(in open: [Open], preferring name: String? = nil) -> Built? {
-            if let name, let kept = open.first(where: { $0.name == name }), let built = card(kept) { return built }
-            return open.lazy.compactMap(card).first
+            AgentRequest.first(in: open, preferring: name, card: card)
         }
+    }
+
+    package static func first(
+        in open: [Open], preferring name: String? = nil, card: @escaping (Open) -> Built?
+    ) -> Built? {
+        if let name, let kept = open.first(where: { $0.name == name }), let built = card(kept) { return built }
+        return open.lazy.compactMap(card).first
+    }
+
+    package static func card(for program: ChatProgram) -> (@Sendable (Open) -> Built?)? {
+        if program == .codex { return { CodexRequestCard.built(from: $0) } }
+        return dialect(for: program)?.card
     }
 
     package static let dialects: [Dialect] = [ClaudeAnswer.dialect]
@@ -85,6 +96,18 @@ package enum AgentRequest {
 
         package var skips: Bool { offUntil.map { now() < $0 } ?? false }
         package func noteOff() { offUntil = now() + retryAfter }
+    }
+
+    package actor Remembered<Value: Sendable> {
+        private var stored: (value: Value?, at: ContinuousClock.Instant)?
+        package init() {}
+
+        package func value(maxAge: Duration, load: @Sendable () async throws -> Value?) async throws -> Value? {
+            if let stored, ContinuousClock.now - stored.at < maxAge { return stored.value }
+            let value = try await load()
+            stored = (value, ContinuousClock.now)
+            return value
+        }
     }
 
     package actor ProcessIDs {

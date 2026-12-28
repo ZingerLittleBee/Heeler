@@ -529,7 +529,8 @@ package final class BlockedCardStore {
     }
 
     private var readsRequests: Bool {
-        AgentRequest.dialect(for: program) != nil && io.readRequests != nil && [.working, .idle, .blocked].contains(activity)
+        let reading: [ChatAgentActivity] = program == .codex ? [.working, .blocked] : [.working, .idle, .blocked]
+        return AgentRequest.card(for: program) != nil && io.readRequests != nil && reading.contains(activity)
     }
 
     private var holdsRequestCard: Bool {
@@ -1070,6 +1071,17 @@ package final class BlockedCardStore {
             notice = Self.changedMessage
             return
         }
+        if program == .codex {
+            guard action != .dismiss, let choice = CodexAnswer.choice(action, on: shown.dialog) else {
+                notice = Self.cannotSendMessage
+                return
+            }
+            if await !answeredCodexRequest(choice, on: shown) {
+                notice = Self.closedMessage
+                closedPromptNotice = Self.closedMessage
+            }
+            return
+        }
         let choice = action == .dismiss ? ClaudeAnswer.Choice.deny : ClaudeAnswer.choice(action, on: shown.dialog, request: request)
         guard let choice else {
             notice = Self.cannotSendMessage
@@ -1079,6 +1091,39 @@ package final class BlockedCardStore {
             notice = Self.closedMessage
             closedPromptNotice = Self.closedMessage
         }
+    }
+
+    private func answeredCodexRequest(_ choice: CodexAnswer.Choice, on shown: BlockedCard) async -> Bool {
+        guard let deliver = io.answerCodex, let name = shown.requestName else { return false }
+        progress = .acting
+        notice = nil
+        closedPromptNotice = nil
+        let fingerprint = shown.dialog.fingerprint
+        let outcome: CodexAnswer.Outcome
+        do {
+            outcome = try await deliver(choice)
+        } catch {
+            answeredGeneration = dialogGeneration
+            finish(notice: Self.sendFailure(error))
+            return true
+        }
+        switch outcome {
+        case .absent:
+            progress = .ready
+            return false
+        case .unknown:
+            answeredGeneration = dialogGeneration
+            unconfirmedFingerprint = fingerprint
+            finish(notice: String(localized: "Heeler sent the answer but Codex hasn't confirmed it yet. Check the terminal before sending again."))
+        case .delivered:
+            answeredGeneration = dialogGeneration
+            unsentAnswers?.forgetAnswers(to: fingerprint.value)
+            await io.recordAnswer?(choice.reply == .cancel || choice.reply == .decline ? .decline : .answer)
+            answeredRequests.insert(name)
+            quietSince = clock.now()
+            clear()
+        }
+        return true
     }
 
     private func answeredClaude(
@@ -1434,14 +1479,15 @@ package final class BlockedCardStore {
     }
 
     private func refreshRequest() async {
-        guard let dialect = AgentRequest.dialect(for: program), let read = io.readRequests else { return }
+        guard let card = AgentRequest.card(for: program), let read = io.readRequests else { return }
         let epoch = requestEpoch
         let waiting = try? await read()
         guard epoch == requestEpoch, progress != .acting, let waiting else { return }
         answeredRequests.formIntersection(waiting.map(\.name))
         var heldName: String?
         if case .card(let shown) = content { heldName = shown.requestName }
-        let built = dialect.first(in: waiting.filter { !answeredRequests.contains($0.name) }, preferring: heldName)
+        let built = AgentRequest.first(
+            in: waiting.filter { !answeredRequests.contains($0.name) }, preferring: heldName, card: card)
         if case .card(let shown) = content, !shown.takesRequest { return }
         guard let built, readsRequests || holdsRequestCard else {
             if holdsRequestCard { clear(recoveringUnsentAnswers: true) }

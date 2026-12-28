@@ -318,12 +318,12 @@ struct ClaudeRequestCardStoreTests {
         await store.refresh()
         #expect(store.content != .none)
 
-        let codexHost = RequestHost([Self.waiting()])
-        let codex = Self.store(codexHost, program: .codex)
-        codex.update(activity: .working)
-        await codex.refresh()
-        #expect(codex.content == .none)
-        #expect(await codexHost.reads == 0)
+        let otherHost = RequestHost([Self.waiting()])
+        let other = Self.store(otherHost, program: .grok)
+        other.update(activity: .working)
+        await other.refresh()
+        #expect(other.content == .none)
+        #expect(await otherHost.reads == 0)
     }
 
     @Test("An Agent with no status, or a hook that lists nothing, is left alone")

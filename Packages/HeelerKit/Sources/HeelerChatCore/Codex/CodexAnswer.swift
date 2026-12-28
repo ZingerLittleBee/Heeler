@@ -172,7 +172,7 @@ package enum CodexAnswer {
         return .unknown
     }
 
-    private static func changedPaths(in response: [String: Any], thread: String) -> [String: [String]] {
+    package static func changedPaths(in response: [String: Any], thread: String) -> [String: [String]] {
         let result = response["result"] as? [String: Any]
         let turns = (result?["initialTurnsPage"] as? [String: Any])?["data"] as? [[String: Any]] ?? []
         var paths: [String: [String]] = [:]
@@ -260,12 +260,12 @@ package enum CodexAnswer {
         String(text.filter { !$0.isWhitespace })
     }
 
-    private static func text(_ object: [String: Any]) -> String {
+    package static func text(_ object: [String: Any]) -> String {
         let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data()
         return String(decoding: data, as: UTF8.self)
     }
 
-    private static func response(_ id: Int, from inbox: Inbox, within wait: Duration) async throws -> [String: Any] {
+    package static func response(_ id: Int, from inbox: Inbox, within wait: Duration) async throws -> [String: Any] {
         let deadline = ContinuousClock.now + wait
         while let message = await next(from: inbox, until: deadline) {
             guard message["method"] == nil, message["id"] as? Int == id else { continue }
@@ -275,7 +275,7 @@ package enum CodexAnswer {
         throw CancellationError()
     }
 
-    private static func next(from inbox: Inbox, until deadline: ContinuousClock.Instant) async -> [String: Any]? {
+    package static func next(from inbox: Inbox, until deadline: ContinuousClock.Instant) async -> [String: Any]? {
         while true {
             if ContinuousClock.now >= deadline { return nil }
             if let line = await inbox.pop() {
@@ -286,19 +286,21 @@ package enum CodexAnswer {
         }
     }
 
-    private actor Inbox {
-        private var lines: [String] = []
-        private(set) var ended = false
+    package actor Inbox {
+        package init() {}
 
-        func push(_ line: String) {
+        private var lines: [String] = []
+        package private(set) var ended = false
+
+        package func push(_ line: String) {
             lines.append(line)
         }
 
-        func end() {
+        package func end() {
             ended = true
         }
 
-        func pop() -> String? {
+        package func pop() -> String? {
             lines.isEmpty ? nil : lines.removeFirst()
         }
     }
