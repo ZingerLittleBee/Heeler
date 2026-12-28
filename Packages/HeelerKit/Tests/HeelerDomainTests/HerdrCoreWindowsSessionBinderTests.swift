@@ -142,7 +142,8 @@ struct HerdrCoreWindowsSessionBinderTests {
         #expect(evidence == .unavailable(.cannotTellSessionOnWindows(.claude)))
         #expect(await rig.execCount == 1)
         #expect(await rig.readPaths == [Self.registryPath])
-        #expect(await rig.files.listings.isEmpty)
+        #expect(
+            await rig.files.listings.map(\.directory) == ["\(Self.home)/.claude/daemon/attach-journal"])
     }
 
     @Test("Claude Code binds from procStart, where 2.1.286 and 2.1.316 wrote the creation time on Windows")
