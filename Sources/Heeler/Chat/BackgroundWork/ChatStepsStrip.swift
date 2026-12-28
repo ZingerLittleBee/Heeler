@@ -180,7 +180,7 @@ struct ChatStepsSection: View {
         if steps.allFinished {
             return ChatBackgroundWorkPalette.statusInk(.completed)
         }
-        return ChatBackgroundWorkPalette.statusInk(.running)
+        return ChatBackgroundWorkPalette.statusMark(.running)
     }
 
     private var compactSummary: AttributedString {
@@ -247,12 +247,12 @@ private struct ChatStepsHeaderGlyph: View {
         Group {
             if hasInProgress {
                 if isActivelyRunning {
-                    ChatBackgroundWorkSpinningArc(size: 15, lineWidth: 2, ink: AgentStatusPalette.yellowInk)
+                    ChatBackgroundWorkSpinningArc(size: 15, lineWidth: 2, ink: AgentStatusPalette.yellowMark)
                         .equatable()
-                        .foregroundStyle(ChatBackgroundWorkPalette.statusInk(.running))
+                        .foregroundStyle(ChatBackgroundWorkPalette.statusMark(.running))
                 } else {
                     Circle()
-                        .fill(ChatBackgroundWorkPalette.statusInk(.running))
+                        .fill(ChatBackgroundWorkPalette.statusMark(.running))
                         .frame(width: 8, height: 8)
                 }
             } else if hasFailed {
@@ -293,7 +293,7 @@ struct ChatStepStatusGlyph: View {
                     .foregroundStyle(ChatBackgroundWorkPalette.statusInk(.completed))
             case .inProgress:
                 Circle()
-                    .fill(ChatBackgroundWorkPalette.statusInk(.running))
+                    .fill(ChatBackgroundWorkPalette.statusMark(.running))
                     .frame(width: dotSize, height: dotSize)
                     .alignmentGuide(.firstTextBaseline) { $0[.bottom] - dotSize * 0.1 }
             case .pending:

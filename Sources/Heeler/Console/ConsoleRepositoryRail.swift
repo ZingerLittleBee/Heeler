@@ -108,7 +108,7 @@ struct ConsoleRepositoryRing: View {
         if let status {
             let shape = RoundedRectangle(cornerRadius: side * 0.306, style: .continuous)
             let width = side * 0.048
-            let color = Color(uiColor: status.inkUIColor)
+            let color = Color(uiColor: status.markUIColor)
             Group {
                 if status == .working {
                     shape.inset(by: width / 2)
