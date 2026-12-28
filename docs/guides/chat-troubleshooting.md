@@ -82,7 +82,7 @@ Heeler does not recognize this prompt (for example, a Pi prompt outside folder t
 - **Chat says the terminal shows another conversation:** Happens after `/resume` or `/fork` in Grok Build, or after switching sessions in OpenCode. Return to the original conversation in the terminal and send again, or tap **Send Anyway** to send to the conversation currently on screen.
 - **Chat shows an earlier Codex conversation:** Chat learns about a Codex conversation when you send it a prompt. After `/new` or `/resume` in the terminal, send a prompt there so Chat follows. After `/fork` or switching back to an earlier conversation, exit Codex, run `codex --no-daemon resume`, pick the conversation, and send a prompt.
 - **A question card's options are greyed out (Claude Code):** Claude Code is asking a question while its input box still holds unsent text. Tap **Open in Terminal**, send or clear that text, then answer on the card (**Stop** still works).
-- **Reading OpenCode's conversations needs `sqlite3` or `python3` on the Host:** Install `sqlite3` or Python 3 on the Host, then tap **Check Again**. If Chat cannot list OpenCode 1.x conversations, install Heeler's plugin with **Let Chat Follow OpenCode…** or upgrade OpenCode to 2.x.
+- **Reading OpenCode's conversations needs `sqlite3` or `python3` on the Host** (or **Grok Build 2.0's**)**:** Install `sqlite3` or Python 3 on the Host, then tap **Check Again**. If Chat cannot list OpenCode 1.x conversations, install Heeler's plugin with **Let Chat Follow OpenCode…** or upgrade OpenCode to 2.x.
 
 </details>
 

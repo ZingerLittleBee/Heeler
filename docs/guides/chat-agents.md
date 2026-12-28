@@ -95,6 +95,13 @@ Pi and Oh My Pi tell Chat which conversation they are in through Heeler's extens
 
 </details>
 
+## Grok Build
+
+Grok Build Chat works on macOS and Linux across all four backends, plus native Windows Herdr TUI, Herdr Core, and Rex. It reads both Grok Build 1.x and 2.0.
+
+- **Grok Build 2.0:** Conversations live in a database on the Host instead of a transcript file. On macOS and Linux, reading them needs `sqlite3` or `python3` on the Host. A 1.x conversation you resume in 2.0 moves to the new database, and Chat follows it there.
+- **After `/rewind`:** Grok Build 2.0 saves the rewind with your next message, so Chat keeps showing the later turns until you send one.
+
 ## OpenCode
 
 OpenCode Chat works on macOS and Linux across all four backends, plus native Windows Herdr TUI, Herdr Core, and Rex. It requires OpenCode 2.x plus, on macOS and Linux, `sqlite3` or `python3` on the Host. Chat binds through Herdr TUI's `opencode` integration, when started from **New Agent** (OpenCode 2.1 or later), or through Heeler's OpenCode plugin (**Let Chat Follow OpenCode…** in Chat).

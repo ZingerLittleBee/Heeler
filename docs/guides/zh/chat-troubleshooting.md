@@ -83,7 +83,7 @@ Heeler 无法识别当前提示（例如 Pi 在文件夹信任与提问插件之
 - **Chat 提示终端显示的是另一个对话：** 常见于 Grok Build 执行 `/resume` 或 `/fork` 后，或 OpenCode 切换会话后。请在终端切回原对话再发送，或轻点 **Send Anyway** 发给终端当前显示的对话。
 - **Chat 显示的是之前的 Codex 对话：** Codex 收到提示后 Chat 才会跟上新对话。在终端执行 `/new` 或 `/resume` 后发送一条提示即可；执行 `/fork` 或切回旧对话后若未更新，请退出 Codex，运行 `codex --no-daemon resume` 选中对话并发送提示。
 - **问题卡片上的选项是灰色的（Claude Code）：** Claude Code 提问时输入框里还有未发送的文字。轻点 **Open in Terminal** 发送或清空文字后，即可回到卡片作答（**Stop** 仍可用）。
-- **Reading OpenCode's conversations needs `sqlite3` or `python3` on the Host：** 在 Host 安装 `sqlite3` 或 Python 3 后轻点 **Check Again**。如果无法列出 OpenCode 1.x 对话，请通过 **Let Chat Follow OpenCode…** 安装插件或升级到 OpenCode 2.x。
+- **Reading OpenCode's conversations needs `sqlite3` or `python3` on the Host**（或 **Grok Build 2.0's**）**：** 在 Host 安装 `sqlite3` 或 Python 3 后轻点 **Check Again**。如果无法列出 OpenCode 1.x 对话，请通过 **Let Chat Follow OpenCode…** 安装插件或升级到 OpenCode 2.x。
 
 </details>
 
