@@ -142,7 +142,7 @@ struct ConsoleView: View {
     let bannerStore: AgentNotificationBannerStore
 
     @State var ui: ConsoleViewState
-    @State private var whatsNewResume = WhatsNewResumeAction()
+    @State private var whatsNewActions = WhatsNewConsoleActions()
     @SceneStorage("console.list-tab") var sceneListTab = ""
     @AppStorage("console.last-list-tab") var lastListTab: ConsoleTab = .agents
     @AppStorage(ConsoleIPadLayoutMode.defaultsKey) var iPadLayoutMode = ConsoleIPadLayoutMode.sidebar
@@ -457,7 +457,7 @@ struct ConsoleView: View {
 
     var body: some View {
         let _ = PerfTrace.count("ConsoleView.body")
-        let _ = whatsNewResume.perform = { resumeFromWhatsNew() }
+        let _ = whatsNewActions.perform = { performWhatsNewAction($0) }
         tabViewContent
             .gesture(ConsoleTabDockDismissal(dock: ui.tabDock, animates: !reduceMotion))
             .overlay {
@@ -537,7 +537,7 @@ struct ConsoleView: View {
                 openUsage(link)
             }
             .environment(\.consoleCommandRegistry, commandRegistry)
-            .environment(\.whatsNewResume, whatsNewResume)
+            .environment(\.whatsNewActions, whatsNewActions)
             .modifier(ConsoleCommandTargetHost(makeTarget: { commandTarget }))
             .fullScreenCover(isPresented: Bindable(ui).isTryingDemo) {
                 DemoScreenshotRootView(

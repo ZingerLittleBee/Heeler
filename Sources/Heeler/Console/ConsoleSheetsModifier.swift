@@ -906,7 +906,8 @@ private struct ConsoleWhatsNewHost: View {
                     capabilities.offersConversationSwitch(for: $0.chatProgram)
                 }
             },
-            showsLiveActivities: UIDevice.current.userInterfaceIdiom == .phone && !consoleHosts.isEmpty)
+            showsLiveActivities: UIDevice.current.userInterfaceIdiom == .phone && !consoleHosts.isEmpty,
+            browsesWorkspaces: !consoleHosts.isEmpty)
     }
 
     private var isEligible: Bool {
