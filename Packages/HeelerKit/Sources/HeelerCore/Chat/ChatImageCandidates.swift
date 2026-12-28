@@ -27,12 +27,14 @@ package enum ChatImageCandidates {
         }
 
         package mutating func add(file path: String) {
+            let path = RemoteFilePath.windowsForSFTP(path)
             guard files.count < ChatImageCandidates.maximumKnownFiles, Self.accepts(path), !files.contains(path)
             else { return }
             files.append(path)
         }
 
         package mutating func add(directory path: String) {
+            let path = RemoteFilePath.windowsForSFTP(path)
             guard directories.count < ChatImageCandidates.maximumKnownDirectories, Self.accepts(path),
                 !directories.contains(path)
             else { return }
@@ -113,11 +115,18 @@ package enum ChatImageCandidates {
     }
 
     package static func absolutePaths(in text: String, home: String?) -> (files: [String], directories: [String]) {
-        guard text.contains("/") else { return ([], []) }
+        guard text.contains("/") || text.contains(":\\") else { return ([], []) }
         var files: [String] = []
         var directories: [String] = []
-        let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'`()[]{}<>|;&,=:"))
-        for token in text.prefix(4_096).components(separatedBy: separators) where token.contains("/") {
+        let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'`()[]{}<>|;&,="))
+        let homePath = RemoteFilePath.windowsForSFTP(home ?? "")
+        let isWindows = ChatWindowsPath.belowDrive(String(homePath.dropFirst())) != nil
+        let words: [String] = text.prefix(4_096).components(separatedBy: separators)
+        let tokens = words.flatMap { word -> [String] in
+            if isWindows, let path = drivePath(startingAt: word) { return [path] }
+            return word.components(separatedBy: ":")
+        }
+        for token in tokens where token.contains("/") {
             var word = token
             while let last = word.last, ".,!?".contains(last) { word.removeLast() }
             if word.hasPrefix("~/") {
@@ -138,5 +147,11 @@ package enum ChatImageCandidates {
             }
         }
         return (files, directories)
+    }
+
+    private static func drivePath(startingAt word: String) -> String? {
+        let parts = word.split(separator: ":", maxSplits: 2, omittingEmptySubsequences: false)
+        guard parts.count > 1, let below = ChatWindowsPath.belowDrive("\(parts[0]):\(parts[1])") else { return nil }
+        return "/\(parts[0]):\(below)"
     }
 }

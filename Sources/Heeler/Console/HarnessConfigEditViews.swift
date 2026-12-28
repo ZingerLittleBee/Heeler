@@ -10,7 +10,7 @@ struct HarnessConfigChangeLines: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(verbatim: path)
+            Text(verbatim: WindowsStagePath.windowsPath(fromSFTP: path) ?? path)
                 .font(.footnote.monospaced())
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("harness-edit.path")
@@ -53,7 +53,7 @@ struct HarnessConfigFolderLines: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(verbatim: path)
+            Text(verbatim: WindowsStagePath.windowsPath(fromSFTP: path) ?? path)
                 .font(.footnote.monospaced())
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("harness-edit.folder")
@@ -67,13 +67,14 @@ struct HarnessConfigFolderLines: View {
 
     private func row(_ file: String) -> some View {
         let added = !inPlace.contains(file)
+        let shown = WindowsStagePath.windowsPath(fromSFTP: file) ?? file
         return (Text(verbatim: added ? "+ " : "  ").foregroundStyle(Color.green)
             + Text(verbatim: (file as NSString).lastPathComponent)
             .foregroundStyle(added ? Color.primary : Color.secondary))
             .font(.footnote.monospaced())
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityLabel(added ? String(localized: "Added: \(file)") : String(localized: "Already there: \(file)"))
+            .accessibilityLabel(added ? String(localized: "Added: \(shown)") : String(localized: "Already there: \(shown)"))
     }
 }
 

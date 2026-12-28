@@ -220,7 +220,7 @@ enum ChatBackgroundWorkPalette {
         case .running: Color(uiColor: AgentStatusPalette.yellowInk)
         case .completed: Color(uiColor: AgentStatusPalette.greenInk)
         case .failed: Color(uiColor: AgentStatusPalette.redInk)
-        case .stopped, .unconfirmed, .quiet: Color(uiColor: AgentStatusPalette.mutedInk)
+        case .ended, .stopped, .unconfirmed, .quiet: Color(uiColor: AgentStatusPalette.mutedInk)
         }
     }
 }
@@ -509,7 +509,7 @@ private struct ChatBackgroundWorkRowLabel: View {
     private var title: some View {
         Text(verbatim: row.stripHeadline)
             .font(.subheadline)
-            .foregroundStyle(row.status == .completed || row.status == .stopped ? .secondary : .primary)
+            .foregroundStyle([.completed, .ended, .stopped].contains(row.status) ? .secondary : .primary)
             .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
     }
 
@@ -727,7 +727,7 @@ struct ChatBackgroundWorkGlyph: View {
                     .alignmentGuide(.firstTextBaseline) { $0[.bottom] - size.arc * 0.16 }
             case .unconfirmed, .quiet:
                 Image(systemName: "clock")
-            case .completed:
+            case .completed, .ended:
                 Image(systemName: "checkmark")
                     .fontWeight(.bold)
             case .failed:

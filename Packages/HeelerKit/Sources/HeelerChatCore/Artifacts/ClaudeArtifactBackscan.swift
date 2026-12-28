@@ -241,7 +241,8 @@ package struct ClaudeArtifactBackscan: Sendable {
         if let existing = foundByURL[key], let existingOffset = existing.sourceOffset, existingOffset >= offset {
             return
         }
-        let validSourcePath = raw.path.flatMap { RemoteFilePath.isAcceptable($0) ? $0 : nil }
+        let validSourcePath = raw.path.map(RemoteFilePath.windowsForSFTP)
+            .flatMap { RemoteFilePath.isAcceptable($0) ? $0 : nil }
         let cleanTitle = raw.title?.trimmingCharacters(in: .whitespacesAndNewlines)
         let title = (cleanTitle?.isEmpty == false ? cleanTitle : nil) ?? url.host ?? String(localized: "Published Page")
         let subtitle = validSourcePath.map(RemoteHostPath.lastComponent(of:)) ?? url.host

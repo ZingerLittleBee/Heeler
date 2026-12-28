@@ -97,6 +97,7 @@ public final class SSHSFTPClient: Sendable {
         at path: String,
         offset: UInt64,
         maxBytes: Int,
+        bytesInFlight: Int? = nil,
         skipFileSize: Bool = false,
         timeout: Duration
     ) async throws -> SSHSFTPFileSlice {
@@ -105,6 +106,7 @@ public final class SSHSFTPClient: Sendable {
             path: path,
             offset: offset,
             maxBytes: maxBytes,
+            bytesInFlight: bytesInFlight,
             skipFileSize: skipFileSize,
             timeout: timeout)
     }
