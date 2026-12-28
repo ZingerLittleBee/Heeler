@@ -104,12 +104,10 @@ struct ConsoleWorkspaceGroupsTests {
         #expect(store.groups(for: [hostA.id]).map(\.name) == ["Infra", "Services"])
         #expect(store.groups(for: [hostB.id]).map(\.name) == ["Personal"])
 
-        let membershipBeforeCollapse = store.membershipRevision
-        let revisionBeforeCollapse = store.revision
+        let groupsBeforeCollapse = store.groups
         store.toggleCollapsed(infra.id)
         #expect(store.isCollapsed(infra.id))
-        #expect(store.membershipRevision == membershipBeforeCollapse)
-        #expect(store.revision > revisionBeforeCollapse)
+        #expect(store.groups == groupsBeforeCollapse)
 
         let reloaded = ConsoleWorkspaceGroupStore(defaults: defaults)
         #expect(reloaded.groups(for: [hostA.id]).map(\.name) == ["Infra", "Services"])
