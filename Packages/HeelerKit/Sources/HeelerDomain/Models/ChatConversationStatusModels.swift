@@ -85,7 +85,7 @@ extension ChatUnavailableReason {
         case .sessionStore(.grok, let problem):
             problem.grokExplanation
         case .sessionStore(_, let problem):
-            problem.openCodeExplanation
+            problem.explanation
         case .startScreen(let program):
             String(localized: "\(program.chatName) is on its home screen, so the conversation Herdr reported is no longer open there. Open a conversation in the terminal, or send a first message there to start one. Chat follows it once Herdr reports it.")
         case .cannotTellSession(.droid):
@@ -338,7 +338,7 @@ extension ChatSessionStoreProblem {
         }
     }
 
-    fileprivate var openCodeExplanation: String {
+    package var explanation: String {
         switch self {
         case .noStore(let path):
             String(localized: "Heeler couldn't find OpenCode's database at \(path). Chat reads OpenCode's default database.")
