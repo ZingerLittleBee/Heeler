@@ -37,7 +37,7 @@ struct ConsoleWorkspaceGroupPanel: View {
     @FocusState private var isNaming: Bool
     @Environment(\.dismiss) private var dismiss
 
-    private var store: ConsoleWorkspaceGroupStore { presentation.workspaceGroups }
+    private var store: ConsoleWorkspaceGroupStore { console.workspaceGroups }
 
     private var editedGroupID: ConsoleWorkspaceGroup.ID? {
         guard case .edit(let id) = request.subject else { return nil }

@@ -88,7 +88,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
 
     private let memory: HerdrCoreHostMemory
     private let pins: PinnedAgentsStore
-    private let workspacePins: PinnedWorkspacesStore?
+    private let onWorkspaceIDsReset: @MainActor () -> Void
     private let onLatencyChange: (@MainActor @Sendable () -> Void)?
     private let onChange: @MainActor @Sendable () -> Void
     private var records: [HerdrCoreTerminalRecord] = []
@@ -174,7 +174,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         session: HerdrCoreHostSession,
         memory: HerdrCoreHostMemory,
         pins: PinnedAgentsStore,
-        workspacePins: PinnedWorkspacesStore? = nil,
+        onWorkspaceIDsReset: @escaping @MainActor () -> Void = {},
         gitGate: GitExecGate,
         herdrAppRename: Bool,
         chatTypingClock: BlockedCardClock = .live,
@@ -189,7 +189,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         self.memory = memory
         kernel = memory.kernel(for: host.id)
         self.pins = pins
-        self.workspacePins = workspacePins
+        self.onWorkspaceIDsReset = onWorkspaceIDsReset
         self.gitGate = gitGate
         self.herdrAppRename = herdrAppRename
         self.chatTypingClock = chatTypingClock
@@ -371,7 +371,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         case .snapshot(let snapshot, let coreID):
             if let known = memory.coreID(for: host.id), known != coreID {
                 pins.removePins(hostID: host.id)
-                workspacePins?.removeWorkspaceIDPins(hostID: host.id)
+                onWorkspaceIDsReset()
                 lastKnownAgentsByPane = [:]
                 shownAgents = []
                 droppedPicks = [:]

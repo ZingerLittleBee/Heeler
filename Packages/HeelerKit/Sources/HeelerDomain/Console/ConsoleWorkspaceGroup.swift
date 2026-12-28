@@ -97,14 +97,40 @@ package final class ConsoleWorkspaceGroupStore {
     package private(set) var groups: [ConsoleWorkspaceGroup]
     package private(set) var collapsedGroupIDs: Set<ConsoleWorkspaceGroup.ID>
 
-    @ObservationIgnored private let defaults: UserDefaults
+    package private(set) var isAwaitingProtectedData = false
 
-    package init(defaults: UserDefaults = .standard) {
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let isProtectedDataAvailable: @MainActor () -> Bool
+
+    package init(
+        defaults: UserDefaults = .standard,
+        isProtectedDataAvailable: @escaping @MainActor () -> Bool = { ProtectedData.isAvailable }
+    ) {
         self.defaults = defaults
-        groups = defaults.data(forKey: Self.groupsDefaultsKey)
+        self.isProtectedDataAvailable = isProtectedDataAvailable
+        groups = Self.savedGroups(in: defaults)
+        collapsedGroupIDs = Self.savedCollapsedGroupIDs(in: defaults)
+        isAwaitingProtectedData =
+            defaults.data(forKey: Self.groupsDefaultsKey) == nil && !isProtectedDataAvailable()
+    }
+
+    @discardableResult
+    package func reloadIfAwaitingProtectedData() -> Bool {
+        guard isAwaitingProtectedData, isProtectedDataAvailable() else { return false }
+        isAwaitingProtectedData = false
+        groups = Self.savedGroups(in: defaults)
+        collapsedGroupIDs = Self.savedCollapsedGroupIDs(in: defaults)
+        return true
+    }
+
+    private static func savedGroups(in defaults: UserDefaults) -> [ConsoleWorkspaceGroup] {
+        defaults.data(forKey: groupsDefaultsKey)
             .flatMap { try? JSONDecoder().decode([ConsoleWorkspaceGroup].self, from: $0) } ?? []
-        collapsedGroupIDs = Set(
-            (defaults.stringArray(forKey: Self.collapsedGroupsDefaultsKey) ?? [])
+    }
+
+    private static func savedCollapsedGroupIDs(in defaults: UserDefaults) -> Set<ConsoleWorkspaceGroup.ID> {
+        Set(
+            (defaults.stringArray(forKey: collapsedGroupsDefaultsKey) ?? [])
                 .compactMap(UUID.init(uuidString:)))
     }
 
@@ -141,9 +167,10 @@ package final class ConsoleWorkspaceGroupStore {
         hostIDs: [Host.ID],
         memberGroups: [[ConsoleWorkspaceSection.ID]]
     ) -> ConsoleWorkspaceGroup? {
-        guard let normalized = ConsoleWorkspaceGroup.normalizedName(name), !hostIDs.isEmpty else {
-            return nil
-        }
+        reloadIfAwaitingProtectedData()
+        guard !isAwaitingProtectedData, let normalized = ConsoleWorkspaceGroup.normalizedName(name),
+            !hostIDs.isEmpty
+        else { return nil }
         let hostSet = Set(hostIDs)
         var allMembers: Set<ConsoleWorkspaceSection.ID> = []
         var repoMembers: [ConsoleWorkspaceSection.ID: Set<ConsoleWorkspaceSection.ID>] = [:]
@@ -226,6 +253,21 @@ package final class ConsoleWorkspaceGroupStore {
         } else {
             remove(workspaceIDs, fromGroupsOn: hostIDs)
         }
+        deleteEmptyGroups()
+    }
+
+    package func removeWorkspaceIDs(hostID: Host.ID) {
+        reloadIfAwaitingProtectedData()
+        let stale = groups.reduce(into: Set<ConsoleWorkspaceSection.ID>()) { stale, group in
+            for members in [group.workspaceIDs] + group.repoMembers.values {
+                stale.formUnion(
+                    members.filter {
+                        $0.hostID == hostID && !PinnedWorkspacesStore.isRepositoryKey($0.workspaceID)
+                    })
+            }
+        }
+        guard removeMembersLocked(stale, on: []) else { return }
+        persistGroups()
         deleteEmptyGroups()
     }
 

@@ -408,7 +408,6 @@ private struct ConsoleTerminalSidebarView: View {
             hosts: hosts.consoleHosts,
             console: console,
             presentation: ui.terminalPresentation,
-            workspaceGroups: ui.listPresentation.workspaceGroups,
             filteredHostIDs: ui.listPresentation.hostFilter,
             searchQuery: ui.terminalSearchText,
             selection: selection,

@@ -530,7 +530,6 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
     let browser: ConsoleWorkspaceBrowser
     let selected: ConsoleWorkspaceEntry.ID?
     let console: ConsoleStore
-    let groupStore: ConsoleWorkspaceGroupStore
     let onSelect: (ConsoleWorkspaceEntry.ID?) -> Void
     let onToggleFolder: (ConsoleWorkspaceGroup.ID) -> Void
     let onOpenGroup: (ConsoleWorkspaceGroupRequest) -> Void
@@ -841,11 +840,11 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
             onOpenGroup(.new(id))
         case .group(let group):
             withAnimation(reduceMotion ? nil : .snappy) {
-                groupStore.place(entry.memberIDs, in: group, hostIDs: entry.machineHostIDs)
+                console.workspaceGroups.place(entry.memberIDs, in: group, hostIDs: entry.machineHostIDs)
             }
         case .ungroup:
             withAnimation(reduceMotion ? nil : .snappy) {
-                groupStore.place(entry.memberIDs, in: nil, hostIDs: entry.machineHostIDs)
+                console.workspaceGroups.place(entry.memberIDs, in: nil, hostIDs: entry.machineHostIDs)
             }
         case .nothing:
             break

@@ -79,6 +79,14 @@ package final class ConsoleWorkspaceMemory {
         branchReads[hostID] = nil
     }
 
+    package func forgetWorkspaces(on hostID: Host.ID) {
+        agentsByHost[hostID] = nil
+        terminalsByHost[hostID] = nil
+        guard listings[hostID]?.workspaces != nil else { return }
+        listings[hostID]?.workspaces = nil
+        persist()
+    }
+
     package func remove(_ hostID: Host.ID) {
         forgetRows(on: hostID)
         guard listings.removeValue(forKey: hostID) != nil else { return }

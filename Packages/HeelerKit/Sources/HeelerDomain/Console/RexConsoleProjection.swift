@@ -116,7 +116,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     private var cachedCommandSchema: (instanceID: String, acceptsAgentCommand: Bool)?
     private var commandSchemaTask: Task<Void, Never>?
     private let pins: PinnedAgentsStore
-    private let workspacePins: PinnedWorkspacesStore?
+    private let onWorkspaceIDsReset: @MainActor () -> Void
     private let onSeenMarksChanged: @MainActor (String, [String: HerdrCoreTurnState.Mark]) -> Void
     private let onLatencyChange: (@MainActor @Sendable () -> Void)?
     private let onChange: @MainActor @Sendable () -> Void
@@ -171,7 +171,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
 
     package init(
         host: Host, session: RexHostSession, memory: HerdrCoreHostMemory = HerdrCoreHostMemory(),
-        pins: PinnedAgentsStore, workspacePins: PinnedWorkspacesStore? = nil,
+        pins: PinnedAgentsStore, onWorkspaceIDsReset: @escaping @MainActor () -> Void = {},
         gitGate: GitExecGate = GitExecGate(), chatReadDeadline: RexDeliveryDeadline = RexConsoleProjection.chatReadDeadline,
         sendClock: BlockedCardClock = .live,
         onSeenMarksChanged: @escaping @MainActor (String, [String: HerdrCoreTurnState.Mark]) -> Void = { _, _ in },
@@ -182,7 +182,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         self.session = session
         self.memory = memory
         self.pins = pins
-        self.workspacePins = workspacePins
+        self.onWorkspaceIDsReset = onWorkspaceIDsReset
         self.gitGate = gitGate
         self.chatReadDeadline = chatReadDeadline
         self.sendClock = sendClock
@@ -347,7 +347,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
                 invalidateInventory()
                 if inventoryCore != nil {
                     pins.removePins(hostID: host.id)
-                    workspacePins?.removeWorkspaceIDPins(hostID: host.id)
+                    onWorkspaceIDsReset()
                     lastKnownAgentsByPane = [:]
                     shownAgents = []
                     sessionEventCounts = [:]
@@ -364,7 +364,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
                 titleRenameTokens = [:]
             }
             if let previous = memory.coreID(for: host.id), previous != server.coreID {
-                workspacePins?.removeWorkspaceIDPins(hostID: host.id)
+                onWorkspaceIDsReset()
                 kernelTask?.cancel()
                 kernelTask = nil
                 kernel = nil

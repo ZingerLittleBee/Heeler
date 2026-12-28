@@ -12,7 +12,6 @@ struct TerminalListView: View {
     let hosts: [Host]
     let console: ConsoleStore
     let presentation: TerminalListPresentationStore
-    let workspaceGroups: ConsoleWorkspaceGroupStore
     let filteredHostIDs: Set<Host.ID>
     /// Keeps matching shells only, in either presentation.
     var searchQuery = ""
@@ -38,7 +37,7 @@ struct TerminalListView: View {
     private var projection: TerminalListProjection {
         presentation.projection(
             hosts: hosts, console: console,
-            workspaceGroups: presentation.mode == .byGroup ? workspaceGroups.groups : [])
+            workspaceGroups: presentation.mode == .byGroup ? console.workspaceGroups.groups : [])
     }
 
     var body: some View {
@@ -273,7 +272,7 @@ struct TerminalListView: View {
                     ConsoleWorkspaceGroupAssignmentMenu(
                         hostIDs: serverIDs(containing: workspace.hostID),
                         memberIDs: workspace.groupMemberIDs,
-                        store: workspaceGroups,
+                        store: console.workspaceGroups,
                         onOpen: onOpenWorkspaceGroup)
                 }
             }
@@ -341,7 +340,7 @@ struct TerminalListView: View {
         ConsoleWorkspaceGroupMenu(
             id: group.id, hostIDs: group.hostIDs,
             shownIDs: groups.filter { $0.hostIDs == group.hostIDs }.map(\.id),
-            store: workspaceGroups, onOpen: onOpenWorkspaceGroup)
+            store: console.workspaceGroups, onOpen: onOpenWorkspaceGroup)
     }
 
     @ViewBuilder

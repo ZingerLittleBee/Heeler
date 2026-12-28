@@ -187,7 +187,7 @@ extension ConsoleView {
 
     private func openFromSearch(_ entry: ConsoleWorkspaceEntry, in browser: ConsoleWorkspaceBrowser) {
         if let folder = browser.folder(of: entry.id), folder.isCollapsed {
-            listPresentation.workspaceGroups.toggleCollapsed(folder.id)
+            console.workspaceGroups.toggleCollapsed(folder.id)
         }
         ui.railExpansion.setOpen(false, animated: false)
         listPresentation.selectWorkspace(entry.id)

@@ -583,6 +583,7 @@ package final class ConsoleStore {
     /// the same turn, so the store lives here rather than only on the view.
     package let pins: PinnedAgentsStore
     package let workspacePins: PinnedWorkspacesStore
+    package let workspaceGroups: ConsoleWorkspaceGroupStore
     package let bookmarks: BookmarkedConversationStore
     package let rowLayouts: AgentRowLayoutStore
     package let composerButtons: ComposerButtonLayoutStore
@@ -748,6 +749,7 @@ package final class ConsoleStore {
         prefetchesProcessBoundChats: Bool = true,
         pins: PinnedAgentsStore = PinnedAgentsStore(),
         workspacePins: PinnedWorkspacesStore = PinnedWorkspacesStore(),
+        workspaceGroups: ConsoleWorkspaceGroupStore = ConsoleWorkspaceGroupStore(),
         workspaceMemory: ConsoleWorkspaceMemory = ConsoleWorkspaceMemory(),
         bookmarks: BookmarkedConversationStore = BookmarkedConversationStore(),
         rowLayouts: AgentRowLayoutStore = AgentRowLayoutStore(),
@@ -831,6 +833,7 @@ package final class ConsoleStore {
         self.prefetchesProcessBoundChats = prefetchesProcessBoundChats
         self.pins = pins
         self.workspacePins = workspacePins
+        self.workspaceGroups = workspaceGroups
         self.workspaceMemory = workspaceMemory
         self.bookmarks = bookmarks
         self.rowLayouts = rowLayouts
@@ -1164,6 +1167,12 @@ package final class ConsoleStore {
         }
     }
 
+    private func forgetWorkspaceIDs(on hostID: Host.ID) {
+        workspacePins.removeWorkspaceIDPins(hostID: hostID)
+        workspaceGroups.removeWorkspaceIDs(hostID: hostID)
+        workspaceMemory.forgetWorkspaces(on: hostID)
+    }
+
     package func flushCoreHostMemory() {
         coreHostMemory.flush()
     }
@@ -1173,6 +1182,7 @@ package final class ConsoleStore {
         composerButtons.reloadIfAwaitingProtectedData()
         pins.reloadIfAwaitingProtectedData()
         workspacePins.reloadIfAwaitingProtectedData()
+        workspaceGroups.reloadIfAwaitingProtectedData()
     }
 
     package func saveUnsentText() {
@@ -4200,6 +4210,9 @@ package final class ConsoleStore {
         let onLatencyChange: @MainActor @Sendable () -> Void = { [weak self, id = host.id] in
             self?.updateHostLatency(for: id)
         }
+        let onWorkspaceIDsReset: @MainActor () -> Void = { [weak self, id = host.id] in
+            self?.forgetWorkspaceIDs(on: id)
+        }
         let gitGate = hostStates[host.id]?.gitExecGate ?? GitExecGate()
         let projection: any ConsoleHostProjection =
             if let makeProjection {
@@ -4209,7 +4222,7 @@ package final class ConsoleStore {
                 case .herdrCore:
                     HerdrCoreConsoleProjection(
                         host: host, session: makeCoreSession(host), memory: coreHostMemory, pins: pins,
-                        workspacePins: workspacePins,
+                        onWorkspaceIDsReset: onWorkspaceIDsReset,
                         gitGate: gitGate, herdrAppRename: herdrAppRename,
                         chatTypingClock: coreSendClock,
                         isNativeWindows: { [weak self] in
@@ -4224,7 +4237,7 @@ package final class ConsoleStore {
                 case .tmux:
                     TmuxConsoleProjection(
                         host: host, session: makeTmuxSession(host), memory: coreHostMemory, pins: pins,
-                        workspacePins: workspacePins,
+                        onWorkspaceIDsReset: onWorkspaceIDsReset,
                         gitGate: gitGate,
                         sendClock: coreSendClock,
                         onPathsResolved: { [weak self, id = host.id] paths in
@@ -4238,7 +4251,7 @@ package final class ConsoleStore {
                 case .rex:
                     RexConsoleProjection(
                         host: host, session: makeRexSession(host), memory: coreHostMemory, pins: pins,
-                        workspacePins: workspacePins,
+                        onWorkspaceIDsReset: onWorkspaceIDsReset,
                         gitGate: gitGate,
                         onSeenMarksChanged: { [weak self, id = host.id] core, marks in
                             self?.onCoreSeenMarksChanged?(id, core, marks)

@@ -421,7 +421,7 @@ extension ConsoleWorkspaceBrowser {
     package init(hosts: [Host], console: ConsoleStore, presentation: ConsoleListPresentationStore) {
         let filter = presentation.hostFilter
         let hosts = filter.isEmpty ? hosts : hosts.filter { filter.contains($0.id) }
-        let groupStore = presentation.workspaceGroups
+        let groupStore = console.workspaceGroups
         let rowChanges = console.rowChanges
         let memory = console.workspaceMemory
         var agents = presentation.orderedAgents(in: console)

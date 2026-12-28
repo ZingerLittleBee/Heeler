@@ -90,12 +90,11 @@ extension ConsoleView {
                     browser: browser,
                     selected: entry?.id,
                     console: console,
-                    groupStore: listPresentation.workspaceGroups,
                     onSelect: { id in
                         setRailOpen(false)
                         showRepository(id, in: browser)
                     },
-                    onToggleFolder: { listPresentation.workspaceGroups.toggleCollapsed($0) },
+                    onToggleFolder: { console.workspaceGroups.toggleCollapsed($0) },
                     onOpenGroup: { ui.workspaceGroupRequest = $0 },
                     dockRoom: listDockRoom,
                     expansion: ui.railExpansion,
@@ -105,7 +104,7 @@ extension ConsoleView {
                         ConsoleWorkspaceGroupMenu(
                             id: id, hostIDs: hostIDs,
                             shownIDs: browser.machines.first { $0.hostIDs == hostIDs }?.folders.map(\.id) ?? [],
-                            store: listPresentation.workspaceGroups,
+                            store: console.workspaceGroups,
                             onOpen: { ui.workspaceGroupRequest = $0 })
                     })
             },
@@ -249,7 +248,7 @@ extension ConsoleView {
         }
         ConsoleWorkspaceGroupAssignmentMenu(
             hostIDs: entry.machineHostIDs, memberIDs: entry.memberIDs,
-            store: listPresentation.workspaceGroups,
+            store: console.workspaceGroups,
             onOpen: { ui.workspaceGroupRequest = $0 })
         if let source = ConsoleRepositoryIconSource(entry) {
             Button("Choose Icon…", systemImage: "photo") {

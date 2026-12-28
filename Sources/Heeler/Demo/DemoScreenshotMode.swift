@@ -613,6 +613,7 @@ import HeelerDomain
                 snapshotRetryDelay: .seconds(30),
                 pins: PinnedAgentsStore(defaults: defaults),
                 workspacePins: PinnedWorkspacesStore(defaults: defaults),
+                workspaceGroups: ConsoleWorkspaceGroupStore(defaults: defaults),
                 rowLayouts: AgentRowLayoutStore(defaults: defaults),
                 composerButtons: ComposerButtonLayoutStore(defaults: defaults),
                 usageSettings: AgentUsageSettings(defaults: defaults),
