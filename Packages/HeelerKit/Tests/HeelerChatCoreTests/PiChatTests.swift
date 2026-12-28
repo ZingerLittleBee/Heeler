@@ -1198,6 +1198,46 @@ struct PiChatTests {
         #expect(restarted.entries.last?.content == .user(ChatUserMessage(text: "next")))
     }
 
+    @Test func ompCompletedReplyBeforeTodoReminderGetsItsOwnTurn() async {
+        var reducer = PiTranscriptReducer(program: .omp)
+        reducer.append(
+            Self.lines([
+                Self.header,
+                #"{"type":"message","id":"u","parentId":null,"message":{"role":"user","content":"finish the task"}}"#,
+                #"{"type":"message","id":"a1","parentId":"u","timestamp":"2026-10-15T17:54:17.000Z","message":{"role":"assistant","content":[{"type":"text","text":"full reply"}],"stopReason":"stop"}}"#,
+                #"{"type":"message","id":"d","parentId":"a1","timestamp":"2026-10-15T17:54:17.001Z","message":{"role":"developer","content":[{"type":"text","text":"You stopped with 1 incomplete todo item(s)"}]}}"#,
+                #"{"type":"message","id":"a2","parentId":"d","timestamp":"2026-10-15T17:54:18.000Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"mark it done"},{"type":"toolCall","id":"c1","name":"todo","arguments":{}}],"stopReason":"toolUse"}}"#,
+                #"{"type":"message","id":"r1","parentId":"a2","timestamp":"2026-10-15T17:54:18.010Z","message":{"role":"toolResult","toolCallId":"c1","toolName":"todo","content":[{"type":"text","text":"done"}],"isError":false}}"#,
+                #"{"type":"message","id":"a3","parentId":"r1","timestamp":"2026-10-15T17:54:19.000Z","message":{"role":"assistant","content":[{"type":"text","text":"short follow-up"}],"stopReason":"stop"}}"#,
+            ]))
+        let transcript = reducer.transcript(.init(activity: .idle))
+        #expect(transcript.turns.map(\.firstEntryID) == [ChatEntryID("pi:u"), ChatEntryID("pi:a2:0")])
+        #expect(transcript.turns.map(\.ending) == [.completed, .completed])
+        let rows = await ChatRowBuilder().rows(for: ChatTimelineInput(entries: transcript.entries))
+        let output = ChatTimelineProjection.project(
+            rows, turns: transcript.turns, signals: ChatTurnSignals(activity: .idle), open: [])
+        let replies = output.rows.compactMap { row -> String? in
+            if case .assistant(let source, _) = row.content { return source }
+            return nil
+        }
+        #expect(replies == ["full reply", "short follow-up"])
+    }
+
+    @Test func ompPromptAfterCompletedReplyOpensItsOwnTurn() {
+        var reducer = PiTranscriptReducer(program: .omp)
+        reducer.append(
+            Self.lines([
+                Self.header,
+                #"{"type":"message","id":"u1","parentId":null,"message":{"role":"user","content":"first"}}"#,
+                #"{"type":"message","id":"a1","parentId":"u1","timestamp":"2026-10-15T17:54:17.000Z","message":{"role":"assistant","content":[{"type":"text","text":"first reply"}],"stopReason":"stop"}}"#,
+                #"{"type":"message","id":"u2","parentId":"a1","timestamp":"2026-10-15T17:55:17.000Z","message":{"role":"user","content":"second"}}"#,
+                #"{"type":"message","id":"a2","parentId":"u2","timestamp":"2026-10-15T17:55:18.000Z","message":{"role":"assistant","content":[{"type":"text","text":"second reply"}],"stopReason":"stop"}}"#,
+            ]))
+        let transcript = reducer.transcript(.init(activity: .idle))
+        #expect(transcript.turns.map(\.firstEntryID) == [ChatEntryID("pi:u1"), ChatEntryID("pi:u2")])
+        #expect(transcript.turns.map(\.ending) == [.completed, .completed])
+    }
+
     /// A session resumed after its process died mid-tool: the prompt typed
     /// afterwards opens a turn of its own, and the call left without a
     /// result reads as interrupted, not as running or awaiting approval.

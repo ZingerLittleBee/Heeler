@@ -6,7 +6,7 @@ import HeelerCore
 /// leaf's ancestry, including invisible extension/state entries. File order
 /// alone would resurrect messages abandoned by /tree or a branch switch.
 package struct PiTranscriptReducer: ChatTranscriptReducer {
-    package static let revision = 11
+    package static let revision = 12
 
     private struct Record: Sendable {
         let offset: UInt64
@@ -196,9 +196,16 @@ package struct PiTranscriptReducer: ChatTranscriptReducer {
         func entryID(_ record: Record, _ suffix: String = "") -> ChatEntryID {
             ChatEntryID("pi:\(record.id ?? String(record.offset))\(suffix)")
         }
+        var continuationPending = false
+        func appendEntry(_ id: ChatEntryID, _ record: Record, _ content: ChatEntry.Content) {
+            if continuationPending {
+                transcript.turns.append(ChatTurn(firstEntryID: id, startedAt: Self.date(record)))
+                continuationPending = false
+            }
+            transcript.entries.append(ChatEntry(id: id, sourceOffset: record.offset, content: content))
+        }
         func add(_ record: Record, _ content: ChatEntry.Content, _ suffix: String = "") {
-            transcript.entries.append(
-                ChatEntry(id: entryID(record, suffix), sourceOffset: record.offset, content: content))
+            appendEntry(entryID(record, suffix), record, content)
         }
         func finish(_ ending: ChatTurn.Ending, at record: Record) {
             if let index = transcript.turns.indices.last {
@@ -216,6 +223,7 @@ package struct PiTranscriptReducer: ChatTranscriptReducer {
                 transcript.turns[last].ending = .interrupted
                 transcript.turns[last].endedAt = Self.date(record)
             }
+            continuationPending = false
             add(record, content)
             let id = entryID(record)
             transcript.turns.append(ChatTurn(firstEntryID: id, startedAt: Self.date(record)))
@@ -227,6 +235,7 @@ package struct PiTranscriptReducer: ChatTranscriptReducer {
         /// A prompt that steered the running turn: it stays in that turn,
         /// and the tools before it keep running.
         func joinTurn(_ record: Record, _ content: ChatEntry.Content, prompt: String) {
+            continuationPending = false
             add(record, content)
             if !record.isTruncated {
                 transcript.recordedPrompts.append(
@@ -349,10 +358,12 @@ package struct PiTranscriptReducer: ChatTranscriptReducer {
                 case "assistant":
                     let planProposed = lastToolResultText == Self.planReady
                     lastToolResultText = nil
+                    var replied = false
                     for (index, block) in Self.blocks(message["content"]).enumerated() {
                         switch block["type"]?.stringValue {
                         case "text":
                             if let text = block["text"]?.stringValue, !text.isEmpty {
+                                replied = true
                                 add(record, .assistant(ChatAssistantMessage(text: text)), ":\(index)")
                             }
                         case "thinking":
@@ -395,10 +406,7 @@ package struct PiTranscriptReducer: ChatTranscriptReducer {
                             {
                                 writes[callID] = (content, ChatOutputReference(offset: record.offset, length: record.length))
                             }
-                            transcript.entries.append(
-                                ChatEntry(
-                                    id: ChatEntryID("pi:tool:\(callID)"), sourceOffset: record.offset,
-                                    content: .tool(tool)))
+                            appendEntry(ChatEntryID("pi:tool:\(callID)"), record, .tool(tool))
                         default: break
                         }
                     }
@@ -407,7 +415,9 @@ package struct PiTranscriptReducer: ChatTranscriptReducer {
                     lastStopReason = stopReason
                     toolResultWrittenAt = nil
                     switch stopReason {
-                    case "stop", "length": finish(.completed, at: record)
+                    case "stop", "length":
+                        finish(.completed, at: record)
+                        continuationPending = replied
                     case "aborted" where errorMessage == Self.ompSilentAbort:
                         // Oh My Pi ends a turn this way when it hands over to
                         // its own screen, such as a plan to review.
@@ -523,10 +533,7 @@ package struct PiTranscriptReducer: ChatTranscriptReducer {
                         transcript.entries[index].content = .tool(tool)
                     } else {
                         calls[callID] = transcript.entries.count
-                        transcript.entries.append(
-                            ChatEntry(
-                                id: ChatEntryID("pi:tool:\(callID)"), sourceOffset: record.offset, content: .tool(tool))
-                        )
+                        appendEntry(ChatEntryID("pi:tool:\(callID)"), record, .tool(tool))
                     }
                 case "custom", "hookMessage":
                     customNotice(record, message)
