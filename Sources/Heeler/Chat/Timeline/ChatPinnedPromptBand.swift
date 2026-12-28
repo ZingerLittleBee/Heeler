@@ -163,6 +163,7 @@ struct ChatPinnedPromptView: View {
     @State private var shown: ChatPinnedPrompt?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.themeColors) private var themeColors
 
     var body: some View {
         let isVisible = prompt != nil
@@ -208,9 +209,16 @@ struct ChatPinnedPromptView: View {
                 }
             }
             .font(.subheadline)
+            .foregroundStyle(Color.primary)
             .dynamicTypeSize(.large)
             .padding(.horizontal, 16)
             .frame(height: AgentDetailHeader.controlSize)
+            .background {
+                ZStack {
+                    Capsule().fill(themeColors.background.opacity(0.9))
+                    Capsule().fill(Color(uiColor: .secondarySystemFill))
+                }
+            }
             .headerGlass(in: .capsule)
             .contentShape(.contextMenuPreview, .capsule)
         case .band(let trailingReserve):
