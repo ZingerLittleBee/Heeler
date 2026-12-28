@@ -90,7 +90,7 @@ struct TmuxInventoryLoopTests {
             .make(
                 session: 1, sessionName: "other é", window: 3, windowIndex: 2, windowName: "build", pane: 7,
                 paneIndex: 1, processID: 4200, command: "zsh", path: "/srv/app", width: 120, height: 40,
-                hasPipe: true, attachMark: "1", worktree: "/srv/checkout"),
+                hasPipe: true, attachMark: "1", worktree: "/srv/checkout", helperLead: "$0"),
         ]
         var reader = TmuxInventoryLoop.Reader(nonce: nonce)
         let events = reader.read(

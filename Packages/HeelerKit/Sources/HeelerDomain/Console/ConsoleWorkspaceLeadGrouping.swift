@@ -7,6 +7,7 @@ package struct ConsoleWorkspaceFolderPart<Item> {
     package let name: String
     package let isAutomatic: Bool
     package let items: [Item]
+    package let placedByLead: [Bool]
 }
 
 package enum ConsoleWorkspaceLeadGrouping {
@@ -20,44 +21,58 @@ package enum ConsoleWorkspaceLeadGrouping {
         hostIDs: [Host.ID],
         groups: [ConsoleWorkspaceGroup],
         memberIDs: (Item) -> [ConsoleWorkspaceSection.ID],
-        leadIDs: (Item) -> [ConsoleWorkspaceSection.ID] = { _ in [] },
-        title: (Item) -> String = { _ in "" }
+        leadIDs: (Item) -> [ConsoleWorkspaceSection.ID],
+        title: (Item) -> String
     ) -> (grouped: [ConsoleWorkspaceFolderPart<Item>], ungrouped: [Item]) {
         let hostGroups = groups.filter { $0.belongs(to: hostIDs) }
         let members = items.map(memberIDs)
+        let leads = items.map(leadIDs)
         let userGroups = members.map { ConsoleWorkspaceGroup.match(memberIDs: $0, in: hostGroups) }
-        let parents = parents(members: members, leads: items.map(leadIDs))
+        let cluster = clusters(of: members)
+        var nodeGroups: [Int: ConsoleWorkspaceGroup] = [:]
+        for index in items.indices {
+            if let group = userGroups[index], nodeGroups[cluster[index]] == nil {
+                nodeGroups[cluster[index]] = group
+            }
+        }
+        let parents = parents(members: members, leads: leads, cluster: cluster)
 
-        var userBuckets: [ConsoleWorkspaceGroup.ID: [Int]] = [:]
-        var autoBuckets: [Int: [Int]] = [:]
+        var userBuckets: [ConsoleWorkspaceGroup.ID: [(index: Int, byLead: Bool)]] = [:]
+        var autoRoots: Set<Int> = []
+        var autoMembers: [Int: [Int]] = [:]
         var loose: [Int] = []
         for index in items.indices {
             if let group = userGroups[index] {
-                userBuckets[group.id, default: []].append(index)
+                userBuckets[group.id, default: []].append((index, false))
                 continue
             }
-            switch destination(of: index, parents: parents, userGroups: userGroups) {
-            case .group(let group)?: userBuckets[group.id, default: []].append(index)
-            case .root(let root)?: autoBuckets[root, default: []].append(index)
+            switch destination(of: cluster[index], parents: parents, nodeGroups: nodeGroups) {
+            case .group(let group)?: userBuckets[group.id, default: []].append((index, true))
+            case .root(let root)?:
+                autoRoots.insert(root)
+                autoMembers[root, default: []].append(index)
             case nil: loose.append(index)
             }
         }
 
         var folders = hostGroups.compactMap { group -> ConsoleWorkspaceFolderPart<Item>? in
-            guard let indices = userBuckets[group.id], !indices.isEmpty else { return nil }
+            guard let placed = userBuckets[group.id], !placed.isEmpty else { return nil }
             return ConsoleWorkspaceFolderPart(
-                id: group.id, name: group.name, isAutomatic: false, items: indices.map { items[$0] })
+                id: group.id, name: group.name, isAutomatic: false,
+                items: placed.map { items[$0.index] }, placedByLead: placed.map(\.byLead))
         }
-        for root in autoBuckets.keys.sorted() {
-            let indices = (autoBuckets[root] ?? []) + [root]
+        var folded: Set<Int> = []
+        for root in autoRoots.sorted() {
+            let indices = (autoMembers[root] ?? []) + items.indices.filter { cluster[$0] == root }
+            folded.formUnion(indices)
             folders.append(
                 ConsoleWorkspaceFolderPart(
                     id: automaticID(for: members[root].first),
                     name: title(items[root]), isAutomatic: true,
-                    items: indices.sorted().map { items[$0] }))
+                    items: indices.sorted().map { items[$0] },
+                    placedByLead: indices.map { _ in true }))
         }
-        let roots = Set(autoBuckets.keys)
-        return (folders, loose.filter { !roots.contains($0) }.map { items[$0] })
+        return (folders, loose.filter { !folded.contains($0) }.map { items[$0] })
     }
 
     package static func automaticID(for member: ConsoleWorkspaceSection.ID?) -> ConsoleWorkspaceGroup.ID {
@@ -72,22 +87,49 @@ package enum ConsoleWorkspaceLeadGrouping {
             ))
     }
 
-    private static func parents(
-        members: [[ConsoleWorkspaceSection.ID]], leads: [[ConsoleWorkspaceSection.ID]]
-    ) -> [Int?] {
-        var owner: [ConsoleWorkspaceSection.ID: Int] = [:]
+    private static func clusters(of members: [[ConsoleWorkspaceSection.ID]]) -> [Int] {
+        var representative = Array(members.indices)
+        func find(_ index: Int) -> Int {
+            var root = index
+            while representative[root] != root { root = representative[root] }
+            return root
+        }
+        var first: [ConsoleWorkspaceSection.ID: Int] = [:]
         for (index, ids) in members.enumerated() {
-            for id in ids where owner[id] == nil { owner[id] = index }
+            for id in ids {
+                guard let seen = first[id] else {
+                    first[id] = index
+                    continue
+                }
+                let (a, b) = (find(seen), find(index))
+                if a != b { representative[max(a, b)] = min(a, b) }
+            }
         }
-        return leads.enumerated().map { index, declared in
-            let hosts = Set(members[index].map(\.hostID))
-            let targets = Set(declared.filter { hosts.contains($0.hostID) }.compactMap { owner[$0] }.filter { $0 != index })
-            return targets.count == 1 ? targets.first : nil
+        return members.indices.map(find)
+    }
+
+    private static func parents(
+        members: [[ConsoleWorkspaceSection.ID]], leads: [[ConsoleWorkspaceSection.ID]], cluster: [Int]
+    ) -> [Int: Int] {
+        var owner: [ConsoleWorkspaceSection.ID: Int] = [:]
+        var declared: [Int: Set<ConsoleWorkspaceSection.ID>] = [:]
+        var hosts: [Int: Set<Host.ID>] = [:]
+        for (index, ids) in members.enumerated() {
+            for id in ids where owner[id] == nil { owner[id] = cluster[index] }
+            declared[cluster[index], default: []].formUnion(leads[index])
+            hosts[cluster[index], default: []].formUnion(ids.map(\.hostID))
         }
+        var parents: [Int: Int] = [:]
+        for (node, ids) in declared {
+            let targets = Set(
+                ids.filter { hosts[node]?.contains($0.hostID) == true }.compactMap { owner[$0] }.filter { $0 != node })
+            if targets.count == 1, let target = targets.first { parents[node] = target }
+        }
+        return parents
     }
 
     private static func destination(
-        of start: Int, parents: [Int?], userGroups: [ConsoleWorkspaceGroup?]
+        of start: Int, parents: [Int: Int], nodeGroups: [Int: ConsoleWorkspaceGroup]
     ) -> Destination? {
         var chain: [Int] = []
         var seen: Set<Int> = [start]
@@ -97,7 +139,7 @@ package enum ConsoleWorkspaceLeadGrouping {
             chain.append(next)
             current = next
         }
-        if let owner = chain.lazy.compactMap({ userGroups[$0] }).first { return .group(owner) }
+        if let owner = chain.lazy.compactMap({ nodeGroups[$0] }).first { return .group(owner) }
         return chain.isEmpty ? nil : .root(current)
     }
 }

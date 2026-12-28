@@ -110,6 +110,9 @@ package struct ConsoleWorkspaceBrowser: Equatable {
         package let isAutomatic: Bool
         package let isCollapsed: Bool
         package let entries: [ConsoleWorkspaceEntry]
+        package let leadPlaced: Set<ConsoleWorkspaceEntry.ID>
+
+        package var storedEntries: [ConsoleWorkspaceEntry] { entries.filter { !leadPlaced.contains($0.id) } }
     }
 
     package struct Machine: Identifiable, Equatable {
@@ -158,6 +161,10 @@ package struct ConsoleWorkspaceBrowser: Equatable {
 
     package func folder(of id: ConsoleWorkspaceEntry.ID) -> Folder? {
         machines.lazy.flatMap(\.folders).first { $0.entries.contains { $0.id == id } }
+    }
+
+    package func storedFolder(of id: ConsoleWorkspaceEntry.ID) -> Folder? {
+        machines.lazy.flatMap(\.folders).first { $0.storedEntries.contains { $0.id == id } }
     }
 
     package func shownEntries(selected: ConsoleWorkspaceEntry.ID?) -> [ConsoleWorkspaceEntry] {
@@ -246,7 +253,8 @@ package struct ConsoleWorkspaceBrowser: Equatable {
                 folders: parts.grouped.map { part in
                     Folder(
                         id: part.id, name: part.name, isAutomatic: part.isAutomatic,
-                        isCollapsed: collapsedGroupIDs.contains(part.id), entries: part.items)
+                        isCollapsed: collapsedGroupIDs.contains(part.id), entries: part.items,
+                        leadPlaced: Set(zip(part.items, part.placedByLead).filter(\.1).map(\.0.id)))
                 },
                 ungrouped: parts.ungrouped)
         }

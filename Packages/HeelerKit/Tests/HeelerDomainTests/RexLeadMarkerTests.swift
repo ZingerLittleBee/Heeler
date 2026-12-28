@@ -63,6 +63,20 @@ struct RexLeadMarkerTests {
         #expect(found["session:same"] == .some("session:a"))
     }
 
+    @Test func aValidMarkerBesideAnInvalidOneNamesNoLead() {
+        let found = leads([
+            session("session:a"),
+            session("session:mixed", windowLabel: "heeler-lead=session:a", labels: ["heeler-lead=two words"]),
+        ])
+        #expect(found["session:mixed"] == .some(nil))
+    }
+
+    @Test func aValueOfExactlyTheLengthLimitIsAccepted() {
+        let value = String(repeating: "x", count: 256)
+        let found = leads([session("session:helper", windowLabel: "heeler-lead=" + value)])
+        #expect(found["session:helper"] == .some(value))
+    }
+
     @Test(arguments: [
         "heeler-lead=", "heeler-lead=two words", "heeler-lead=a\u{0}b", "lead=session:lead", "heeler-leader",
         "heeler-lead=" + String(repeating: "x", count: 257),

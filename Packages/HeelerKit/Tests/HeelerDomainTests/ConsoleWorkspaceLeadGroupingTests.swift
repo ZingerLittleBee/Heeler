@@ -43,6 +43,10 @@ struct ConsoleWorkspaceLeadGroupingTests {
 
     private func titles(_ entries: [ConsoleWorkspaceEntry]) -> [String] { entries.map(\.title) }
 
+    private func folderTitles(_ machine: ConsoleWorkspaceBrowser.Machine, _ index: Int) -> [String] {
+        machine.folders.indices.contains(index) ? titles(machine.folders[index].entries) : []
+    }
+
     private func userGroup(_ name: String, _ ids: String...) -> ConsoleWorkspaceGroup {
         ConsoleWorkspaceGroup(
             name: name, hostIDs: [host.id],
@@ -54,9 +58,9 @@ struct ConsoleWorkspaceLeadGroupingTests {
             browser([workspace("w1"), workspace("w2", lead: "w1"), workspace("w3", lead: "w1"), workspace("w4")]))
 
         #expect(machine.folders.count == 1)
-        #expect(machine.folders[0].isAutomatic)
-        #expect(machine.folders[0].name == "W1")
-        #expect(titles(machine.folders[0].entries) == ["W1", "W2", "W3"])
+        #expect(machine.folders.first?.isAutomatic == true)
+        #expect(machine.folders.first?.name == "W1")
+        #expect(folderTitles(machine, 0) == ["W1", "W2", "W3"])
         #expect(titles(machine.ungrouped) == ["W4"])
     }
 
@@ -65,8 +69,8 @@ struct ConsoleWorkspaceLeadGroupingTests {
             browser([workspace("w1"), workspace("w2", lead: "w1"), workspace("w3", lead: "w2")]))
 
         #expect(machine.folders.count == 1)
-        #expect(machine.folders[0].name == "W1")
-        #expect(titles(machine.folders[0].entries) == ["W1", "W2", "W3"])
+        #expect(machine.folders.first?.name == "W1")
+        #expect(folderTitles(machine, 0) == ["W1", "W2", "W3"])
         #expect(machine.ungrouped.isEmpty)
     }
 
@@ -116,7 +120,7 @@ struct ConsoleWorkspaceLeadGroupingTests {
             ]))
 
         #expect(machine.folders.count == 1)
-        #expect(titles(machine.folders[0].entries) == ["W1", "app"])
+        #expect(folderTitles(machine, 0) == ["W1", "app"])
     }
 
     @Test func aWorktreeNamingItsOwnRepositoryAsLeadChangesNothing() throws {
@@ -137,8 +141,8 @@ struct ConsoleWorkspaceLeadGroupingTests {
 
         #expect(machine.folders.map(\.name) == ["Mine", "W1"])
         #expect(machine.folders.map(\.isAutomatic) == [false, true])
-        #expect(titles(machine.folders[0].entries) == ["W2"])
-        #expect(titles(machine.folders[1].entries) == ["W1", "W3"])
+        #expect(folderTitles(machine, 0) == ["W2"])
+        #expect(folderTitles(machine, 1) == ["W1", "W3"])
     }
 
     @Test func aWorkspaceTheUserPlacedAloneLeavesNoAutomaticFolderBehind() throws {
@@ -155,7 +159,7 @@ struct ConsoleWorkspaceLeadGroupingTests {
 
         #expect(machine.folders.map(\.name) == ["Mine"])
         #expect(machine.folders.map(\.isAutomatic) == [false])
-        #expect(titles(machine.folders[0].entries) == ["W1", "W2"])
+        #expect(folderTitles(machine, 0) == ["W1", "W2"])
         #expect(machine.ungrouped.isEmpty)
     }
 
@@ -165,7 +169,7 @@ struct ConsoleWorkspaceLeadGroupingTests {
             browser([workspace("w1"), workspace("w2", lead: "w1"), workspace("w3", lead: "w2")], groups: [manual]))
 
         #expect(machine.folders.map(\.name) == ["Mine"])
-        #expect(titles(machine.folders[0].entries) == ["W2", "W3"])
+        #expect(folderTitles(machine, 0) == ["W2", "W3"])
         #expect(titles(machine.ungrouped) == ["W1"])
     }
 
@@ -177,7 +181,7 @@ struct ConsoleWorkspaceLeadGroupingTests {
                 groups: [manual]))
 
         #expect(machine.folders.map(\.name) == ["Mine"])
-        #expect(titles(machine.folders[0].entries) == ["W2"])
+        #expect(folderTitles(machine, 0) == ["W2"])
         #expect(titles(machine.ungrouped) == ["W1", "W3"])
     }
 
@@ -233,6 +237,76 @@ struct ConsoleWorkspaceLeadGroupingTests {
         #expect(Set(machine.folders.map(\.id)).count == 2)
     }
 
+    @Test func aGroupsEditablePartExcludesHelpersPlacedOnlyByTheirLead() throws {
+        let manual = userGroup("Mine", "w1")
+        let machine = try machine(browser([workspace("w1"), workspace("w2", lead: "w1")], groups: [manual]))
+        let folder = try #require(machine.folders.first)
+        let helper = try #require(machine.entries.first { $0.title == "W2" })
+
+        #expect(titles(folder.entries) == ["W1", "W2"])
+        #expect(titles(folder.storedEntries) == ["W1"])
+        #expect(folder.leadPlaced == [helper.id])
+    }
+
+    @Test func aHelperPlacedOnlyByItsLeadCountsAsUngroupedForTheUser() throws {
+        let manual = userGroup("Mine", "w1")
+        let both = browser([workspace("w1"), workspace("w2", lead: "w1"), workspace("w3", lead: "w2")])
+        let placed = browser([workspace("w1"), workspace("w2", lead: "w1")], groups: [manual])
+        let helper = try #require(placed.entries.first { $0.title == "W2" }?.id)
+        let root = try #require(placed.entries.first { $0.title == "W1" }?.id)
+        let automatic = try #require(both.entries.first { $0.title == "W3" }?.id)
+
+        #expect(placed.storedFolder(of: helper) == nil)
+        #expect(placed.storedFolder(of: root)?.name == "Mine")
+        #expect(both.storedFolder(of: automatic) == nil)
+    }
+
+    @Test func aTogglingOfTheAutomaticFolderChangesNoStoredGroup() throws {
+        let store = ConsoleWorkspaceGroupStore(defaults: InMemoryUserDefaults())
+        let first = try machine(browser([workspace("w1"), workspace("w2", lead: "w1")], groups: store.groups))
+        let id = try #require(first.folders.first?.id)
+
+        store.toggleCollapsed(id)
+
+        #expect(store.groups.isEmpty)
+        #expect(store.group(with: id) == nil)
+    }
+
+    @Test func repositorySiblingCardsInTheAgentsListMoveTogetherWithTheirLead() throws {
+        let workspaces = [
+            workspace("w1", checkout: Self.main), workspace("w2", checkout: Self.worktree),
+            workspace("w3", lead: "w2"),
+        ]
+        let grouped = projection(workspaces).groupedWorkspaces()
+
+        #expect(grouped.groups.count == 1)
+        #expect(grouped.groups.first?.isAutomatic == true)
+        #expect(grouped.groups.first?.workspaces.map(\.workspaceID) == ["w1", "w2", "w3"])
+        #expect(grouped.ungrouped.isEmpty)
+    }
+
+    @Test func aWorktreeNamingItsOwnRepositorySiblingMakesNoFolderInTheAgentsList() throws {
+        let workspaces = [
+            workspace("w1", checkout: Self.main), workspace("w2", lead: "w1", checkout: Self.worktree),
+        ]
+        let grouped = projection(workspaces).groupedWorkspaces()
+
+        #expect(grouped.groups.isEmpty)
+        #expect(grouped.ungrouped.count == 2)
+    }
+
+    @Test func aRememberedListingKeepsTheLeadsSoAnOfflineHostStaysGrouped() throws {
+        let defaults = InMemoryUserDefaults()
+        let workspaces = [workspace("w1"), workspace("w2", lead: "w1")]
+        ConsoleWorkspaceMemory(defaults: defaults).record(workspaces, agents: [], terminals: [], on: host)
+
+        let remembered = try #require(ConsoleWorkspaceMemory(defaults: defaults).workspaces(on: host))
+
+        #expect(remembered.map(\.leadID) == [nil, "w1"])
+        let machine = try machine(browser(remembered))
+        #expect(machine.folders.map(\.name) == ["W1"])
+    }
+
     private struct Item: Equatable {
         let id: ConsoleWorkspaceSection.ID
         let lead: ConsoleWorkspaceSection.ID?
@@ -252,8 +326,8 @@ struct ConsoleWorkspaceLeadGroupingTests {
             leadIDs: { $0.lead.map { [$0] } ?? [] }, title: { $0.id.workspaceID })
 
         #expect(parts.grouped.count == 1)
-        #expect(parts.grouped[0].items.map(\.id.workspaceID) == ["w1", "w3"])
-        #expect(parts.grouped[0].items.allSatisfy { $0.id.hostID == other.id })
+        #expect(parts.grouped.first?.items.map(\.id.workspaceID) == ["w1", "w3"])
+        #expect(parts.grouped.first?.items.allSatisfy { $0.id.hostID == other.id } == true)
         #expect(parts.ungrouped.map(\.id.workspaceID) == ["w1", "w2"])
     }
 
@@ -270,9 +344,15 @@ struct ConsoleWorkspaceLeadGroupingTests {
 
         #expect(grouped.groups.map(\.name) == ["Mine", "W1"])
         #expect(grouped.groups.map(\.isAutomatic) == [false, true])
-        #expect(grouped.groups[0].workspaces.map(\.workspaceID) == ["w4"])
-        #expect(grouped.groups[1].workspaces.map(\.workspaceID) == ["w1", "w2"])
+        #expect(grouped.groups.map { $0.workspaces.map(\.workspaceID) } == [["w4"], ["w1", "w2"]])
         #expect(grouped.ungrouped.map(\.workspaceID) == ["w3"])
+    }
+
+    private func projection(_ workspaces: [ConsoleWorkspace]) -> TerminalListProjection {
+        TerminalListProjection(
+            hosts: [host], terminals: workspaces.map { terminal($0.id) }, workspacesByHost: [host.id: workspaces],
+            agents: [], hostStatuses: [host.id: .connected], hostStandingFailures: [:], hostsAwaitingSnapshot: [],
+            hostSyncErrors: [:], workspaceGroups: [])
     }
 
     private func terminal(_ workspaceID: String) -> ConsoleTerminal {

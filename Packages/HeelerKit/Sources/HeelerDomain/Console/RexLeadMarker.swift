@@ -30,7 +30,8 @@ package enum RexLeadMarker {
     package static func lead(ofSession session: RexInventory.Session) -> String? {
         let labels =
             session.windows.flatMap { [$0.label] + $0.terminals.map(\.label) } + session.detached.map(\.label)
-        let leads = Set(labels.compactMap { lead(inLabel: $0) })
-        return leads.count == 1 ? leads.first : nil
+        let markers = labels.compactMap { $0 }.filter(isMarker)
+        let leads = Set(markers.compactMap { lead(inLabel: $0) })
+        return leads.count == 1 && markers.allSatisfy { lead(inLabel: $0) != nil } ? leads.first : nil
     }
 }

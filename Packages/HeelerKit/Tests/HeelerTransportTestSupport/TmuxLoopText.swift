@@ -143,7 +143,7 @@ extension TmuxInventory.Pane {
         command: String = "zsh", path: String = "/home/dev", width: Int = 80, height: Int = 24,
         isDead: Bool = false, hasPipe: Bool = false, status: String = "", agentSession: String = "",
         pipeMark: String = "", attachMark: String = "", worktree: String = "", chatPick: String = "",
-        title: String = "", arguments: [String]? = nil
+        helperLead: String = "", title: String = "", arguments: [String]? = nil
     ) -> TmuxInventory.Pane {
         var made = TmuxInventory.Pane(
             sessionID: "$\(session)", sessionName: sessionName, windowID: "@\(window)", windowIndex: windowIndex,
@@ -151,7 +151,7 @@ extension TmuxInventory.Pane {
             paneIndex: paneIndex, processID: processID,
             command: command, path: path, width: width, height: height, isDead: isDead, hasPipe: hasPipe,
             status: status, agentSession: agentSession, pipeMark: pipeMark, attachMark: attachMark,
-            worktree: worktree, chatPick: chatPick, title: title)
+            worktree: worktree, chatPick: chatPick, helperLead: helperLead, title: title)
         made.foregroundArguments = arguments
         return made
     }

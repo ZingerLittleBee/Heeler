@@ -1174,7 +1174,7 @@ enum ConsoleRailDrop: Equatable {
         layout: ConsoleRailLayout, isOpen: Bool, browser: ConsoleWorkspaceBrowser
     ) -> Self {
         guard let entry = browser.entry(dragged) else { return .nothing }
-        let current = browser.folder(of: entry.id).flatMap { $0.isAutomatic ? nil : $0.id }
+        let current = browser.storedFolder(of: entry.id)?.id
         if let block = layout.block(at: y, isOpen: isOpen) {
             guard block.hostIDs == entry.machineHostIDs, !block.isAutomatic, block.id != current else {
                 return .nothing

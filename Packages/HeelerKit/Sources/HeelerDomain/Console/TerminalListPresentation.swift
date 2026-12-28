@@ -223,7 +223,7 @@ package struct TerminalWorkspaceCustomGroup: Identifiable, Equatable {
         hostIDs: [Host.ID],
         workspaces: [TerminalWorkspaceGroup],
         isCollapsed: Bool,
-        isAutomatic: Bool = false
+        isAutomatic: Bool
     ) {
         self.id = id
         self.name = name
