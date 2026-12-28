@@ -426,8 +426,9 @@ The command is this plugin's pairing screens and Enrollment entrypoint behind
 the modules the command loads, and `test/pair-cli-package.test.js` holds that
 list to the entry's import closure and its dependency ranges to this plugin's.
 The package has its own version, so releasing it does not change
-`PLUGIN_VERSION` or make the app ask Hosts to update the plugin. Release it
-with `make pair-cli` ([releasing guide](../docs/guides/releasing.md#publishing-heeler-pair)).
+`HeelerPluginCompatibility.bundled` or make the app ask Hosts to update the
+plugin. Release it with `make pair-cli`
+([releasing guide](../docs/guides/releasing.md#publishing-heeler-pair)).
 `pair-cli/` never reaches the `plugin` branch.
 
 ## Bootstrap Key lifecycle
@@ -810,6 +811,14 @@ the app's update notice installs from that branch. See
   and the switch asks for the update.
 - The startup and event hooks place the script, so right after the update
   the switch can still ask for it until an Agent's status changes once.
+
+### Updating to 0.16.1
+
+- Plugin 0.16.1 prices `claude-opus-5-6` and `claude-sonnet-5-6` in Usage
+  (price table 2026-12-25). Their Fast mode stays unpriced.
+- A message in a copied or resumed conversation is no longer counted twice,
+  and a file whose modification time alone changed no longer causes a full
+  scan. The existing cache is kept.
 
 ## Usage
 
