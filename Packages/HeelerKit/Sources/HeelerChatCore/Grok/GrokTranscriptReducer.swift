@@ -10,10 +10,10 @@ import HeelerCore
 /// line is read. Entry ids come from byte offsets, never from `eventId`,
 /// which Grok numbers again after a rewind.
 package struct GrokTranscriptReducer: ChatTranscriptReducer {
-    package static let revision = 9
+    package static let revision = 10
 
     /// The directory the session started in, which paths read relative to.
-    package let directory: String?
+    package private(set) var directory: String?
     private var records: [UInt64: GrokUpdateRecord] = [:]
     private var orderedRecords: [GrokUpdateRecord] = []
     private var invalid: Set<UInt64> = []
@@ -47,6 +47,7 @@ package struct GrokTranscriptReducer: ChatTranscriptReducer {
                 invalid.insert(line.offset)
                 continue
             }
+            if case .sessionDirectory(let path) = record.kind { directory = path }
             if records.updateValue(record, forKey: line.offset) != nil {
                 hasDuplicates = true
             }
@@ -347,7 +348,7 @@ package struct GrokTranscriptReducer: ChatTranscriptReducer {
                     kind: .system, title: notes.count > 1 ? String(localized: "Images not sent") : String(localized: "Image not sent"),
                     detail: notes.isEmpty ? nil : notes.joined(separator: "\n"))
                 addNotice(notice, record)
-            case .rewind, .skipped:
+            case .rewind, .skipped, .sessionDirectory:
                 break
             case .unknown(let type):
                 transcript.diagnostics.unknownRecordTypes.insert(type)
@@ -584,6 +585,7 @@ package struct GrokTranscriptReducer: ChatTranscriptReducer {
                 calls[callID]?.taskEnd = end
                 calls[callID]?.taskEndLine = Self.line(record)
             }
+            guard !end.isHidden else { return }
             var detail = end.command.map { [$0] } ?? []
             if end.wasKilled || end.signal == "killed" {
                 detail.append(String(localized: "Killed"))

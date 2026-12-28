@@ -2539,6 +2539,9 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             queryOpenCode: { query in
                 try await session.withTransport { $0.hostServices }.queryOpenCode(query)
             },
+            queryGrokStore: { query in
+                try await session.withTransport { $0.hostServices }.queryGrokStore(query)
+            },
             // A core Host's Accounts are in the Host Helper's Account file (ADR 0033).
             accountDirectories: { kind in
                 let host = try await session.withTransport { $0.hostHelperHost }

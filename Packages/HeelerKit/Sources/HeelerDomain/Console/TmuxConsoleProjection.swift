@@ -1980,6 +1980,9 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
             queryOpenCode: { query in
                 try await session.withTransport { $0.hostServices }.queryOpenCode(query)
             },
+            queryGrokStore: { query in
+                try await session.withTransport { $0.hostServices }.queryGrokStore(query)
+            },
             accountDirectories: { kind in
                 let helperHost = try await session.withTransport { $0.hostHelperHost }
                 let data = try await HostHelperFiles(

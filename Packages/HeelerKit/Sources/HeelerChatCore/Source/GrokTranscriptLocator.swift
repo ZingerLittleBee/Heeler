@@ -35,20 +35,16 @@ package struct GrokTranscriptLocator: Sendable {
     package var groupBudget = 200
 
     package func locate(
-        sessionID: String, directories: [String], configRoot: String? = nil
+        sessionID: String, directories: [String], configRoot: String? = nil, searchesEveryGroup: Bool = true
     ) async throws -> Result<String, Failure> {
         guard ConversationReference.lowercaseUUID(sessionID) != nil else { return .failure(.mismatched) }
-        let grokHomes: [String]
-        if let configRoot {
-            grokHomes = [configRoot]
-        } else {
-            let home = try await files.home()
-            grokHomes = try await files.configRoots(for: .grok, defaultRoot: RemoteFilePath.join(home, ".grok"))
-        }
+        let grokHomes = try await files.grokHomes(configRoot: configRoot)
         var searchedAll = true
         var sawMismatch = false
         let found = try await ChatHostFiles.firstAnswer(across: grokHomes) { grokHome -> String? in
-            switch try await search(in: grokHome, sessionID: sessionID, directories: directories) {
+            switch try await search(
+                in: grokHome, sessionID: sessionID, directories: directories, searchesEveryGroup: searchesEveryGroup)
+            {
             case .success(let path): return path
             case .failure(.mismatched): sawMismatch = true
             case .failure(.notFound(let all)): searchedAll = searchedAll && all
@@ -61,9 +57,9 @@ package struct GrokTranscriptLocator: Sendable {
 
     /// Searches one Grok home (`GROK_HOME`): its `sessions`, then its
     /// worktrees' groups first among the rest.
-    private func search(in grokHome: String, sessionID: String, directories: [String]) async throws
-        -> Result<String, Failure>
-    {
+    private func search(
+        in grokHome: String, sessionID: String, directories: [String], searchesEveryGroup: Bool
+    ) async throws -> Result<String, Failure> {
         let root = RemoteFilePath.join(grokHome, "sessions")
         var tried = Set<String>()
         var searchedAll = true
@@ -99,6 +95,10 @@ package struct GrokTranscriptLocator: Sendable {
                 if let result = try await attempt(entry.name) { return result }
                 break
             }
+        }
+
+        guard searchesEveryGroup else {
+            return .failure(sawMismatch ? .mismatched : .notFound(searchedAll: false))
         }
 
         // Every other group, worktrees first.

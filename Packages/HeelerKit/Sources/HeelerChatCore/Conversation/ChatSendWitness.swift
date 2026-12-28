@@ -71,6 +71,7 @@ package enum ChatSendWitnessVerdict: Equatable, Sendable {
 /// appended after a send's mark, compares it in memory, and keeps nothing.
 package struct ChatSendWitness: Sendable {
     package var logPath: @Sendable (_ transcriptPath: String) -> String
+    package var findLog: (@Sendable (_ transcriptPath: String, _ files: ChatHostFiles) async throws -> String?)? = nil
     /// The prompt and session one complete line records; nil skips the line.
     package var entry: @Sendable (_ line: Data) -> (prompt: String, sessionID: String)?
     /// The most one read takes past the mark.
@@ -79,7 +80,13 @@ package struct ChatSendWitness: Sendable {
     /// The log's size now, the mark for a send about to be pasted: 0 for a
     /// log the program has not written yet, nil when the Host gives no size.
     package func mark(forTranscript path: String, files: ChatHostFiles) async throws -> ChatSendWitnessMark? {
-        let log = logPath(path)
+        let log: String
+        if let findLog {
+            guard let found = try await findLog(path, files) else { return nil }
+            log = found
+        } else {
+            log = logPath(path)
+        }
         guard let status = try await files.status(log) else { return ChatSendWitnessMark(path: log, size: 0) }
         return status.size.map { ChatSendWitnessMark(path: log, size: $0) }
     }
