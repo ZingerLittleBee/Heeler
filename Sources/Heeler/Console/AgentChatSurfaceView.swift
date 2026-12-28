@@ -27,6 +27,7 @@ struct AgentChatSurfaceView: View {
     /// Router truth: the detail shows, with Chat as its surface.
     private let isOnStage: () -> Bool
     private let onSwitch: (ConsoleAgent.ID) -> Void
+    private let onBack: () -> Void
     private let onClosed: () -> Void
     private let showChanges: (() -> Void)?
     /// Opens Files over this screen; nil hides the menu entry.
@@ -77,7 +78,6 @@ struct AgentChatSurfaceView: View {
     @Environment(\.themeAppearance) private var themeAppearance
     /// The terminal's theme for this appearance, which Chat wears too.
     @Environment(\.themeColors) private var themeColors
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.portPreviewOpener) private var portPreview
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -106,6 +106,7 @@ struct AgentChatSurfaceView: View {
         keyboardInset: TerminalKeyboardInset,
         isOnStage: @escaping () -> Bool,
         onSwitch: @escaping (ConsoleAgent.ID) -> Void,
+        onBack: @escaping () -> Void,
         onClosed: @escaping () -> Void,
         showChanges: (() -> Void)?,
         showFiles: (() -> Void)? = nil,
@@ -123,6 +124,7 @@ struct AgentChatSurfaceView: View {
         self.keyboardInset = keyboardInset
         self.isOnStage = isOnStage
         self.onSwitch = onSwitch
+        self.onBack = onBack
         self.onClosed = onClosed
         self.showChanges = showChanges
         self.showFiles = showFiles
@@ -1326,7 +1328,7 @@ struct AgentChatSurfaceView: View {
             actions: backHeaderActions,
             agentActions: composerActions,
             surfaceSwitch: terminalSurfaceSwitch,
-            onBack: showsBackButton && usesVerticalToolbar ? { dismiss() } : nil)
+            onBack: showsBackButton && usesVerticalToolbar ? onBack : nil)
         .prioritizesVerticalDetailToolbar()
     }
 
@@ -1335,7 +1337,7 @@ struct AgentChatSurfaceView: View {
             AgentDetailHeader(
                 palette: themePalette,
                 isExpanded: $isBackHeaderExpanded,
-                onBack: showsBackButton && !usesVerticalToolbar ? { dismiss() } : nil,
+                onBack: showsBackButton && !usesVerticalToolbar ? onBack : nil,
                 actions: backHeaderActions,
                 agentActions: composerActions,
                 surfaceSwitch: terminalSurfaceSwitch,
