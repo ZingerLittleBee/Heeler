@@ -63,7 +63,7 @@ package struct OpenCodeRecordSource: ChatTranscriptSource {
     /// The event counter at the last newer read.
     private var eventSeq: Int64?
     /// The rows held, by `seq`: every row from `lowSeq` to `highSeq`.
-    private var held: Set<Int64> = []
+    private var held: [Int64: String] = [:]
     /// The held rows that can still change.
     private var openRows: Set<Int64> = []
     private var lowSeq: Int64?
@@ -83,9 +83,10 @@ package struct OpenCodeRecordSource: ChatTranscriptSource {
     package var path: String { "opencode:\(session.rawValue)" }
     package var head: Data? { Data(session.rawValue.utf8) }
 
-    /// Past the counter and every row read. A session with no counter row
-    /// has a nil counter.
-    package var readOffset: UInt64 { Self.offset(max(eventSeq ?? 0, highSeq ?? 0)) + 1 }
+    package var readOffset: UInt64 {
+        let countedRows = tables == .v2 ? eventSeq ?? 0 : 0
+        return Self.offset(max(countedRows, highSeq ?? 0)) + 1
+    }
 
     package var windowStart: UInt64? {
         guard isOpen else { return nil }
@@ -135,6 +136,7 @@ package struct OpenCodeRecordSource: ChatTranscriptSource {
             // Over budget, rows deleted from the window, or too many open
             // rows to name: read the tail instead.
             guard !records.overflow, records.windowCount == cursor.knownInWindow,
+                records.rows.allSatisfy({ held[$0.seq, default: $0.id] == $0.id }),
                 openRows.count <= OpenCodeProbe.openRowLimit
             else { return try await startOver(files) }
             eventSeq = records.eventSeq
@@ -246,7 +248,7 @@ package struct OpenCodeRecordSource: ChatTranscriptSource {
                 isOpen = true
                 eventSeq = records.eventSeq
                 firstSeq = records.firstSeq
-                held = []
+                held = [:]
                 openRows = []
                 lowSeq = nil
                 highSeq = nil
@@ -278,7 +280,7 @@ package struct OpenCodeRecordSource: ChatTranscriptSource {
     // MARK: State
 
     private mutating func hold(_ row: OpenCodeRowLine, isNewer: Bool) {
-        held.insert(row.seq)
+        held[row.seq] = row.id
         if row.isFinal {
             openRows.remove(row.seq)
         } else {
@@ -330,17 +332,7 @@ package struct OpenCodeRecordSource: ChatTranscriptSource {
     }
 
     package static func unavailable(_ problem: OpenCodeStoreProblem) -> ChatSourceUnavailable {
-        let reason: ChatSessionStoreProblem =
-            switch problem {
-            case .noStore(let path): .noStore(path: path)
-            case .noDeclaredStore(let path): .noDeclaredStore(path: path)
-            case .noReader: .noReader
-            case .readerTooOld(let version): .readerTooOld(version)
-            case .storeClosed: .storeClosed
-            case .olderOpenCode: .olderOpenCode
-            case .layout(let missing): .unsupportedLayout(missing.joined(separator: ", "))
-            }
-        return ChatSourceUnavailable(reason: .sessionStore(.opencode, reason))
+        ChatSourceUnavailable(reason: .sessionStore(.opencode, ChatSessionStoreProblem(problem)))
     }
 
     private static func offset(_ seq: Int64) -> UInt64 {

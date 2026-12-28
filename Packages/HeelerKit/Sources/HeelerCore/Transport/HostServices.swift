@@ -100,7 +100,7 @@ package protocol HarnessConfigFileAccess: Sendable {
 /// `Transport` refines this for Herdr TUI; herdr-core code depends on it
 /// without going through `Transport` (ADR 0032). Its gh runs are
 /// `GitHubHostCLI`'s (ADR 0065).
-package protocol HostServices: HarnessConfigFileAccess, HostFileHeadAndTailReading, OpenCodeReading, HostProjectReading, HostWorktreeAccess, GitHubHostCLI, DroidChatHookHost, DroidForegroundReading, DevinChatReading, AmpChatHost, HostSystemMetricsReading {
+package protocol HostServices: HarnessConfigFileAccess, HostFileHeadAndTailReading, OpenCodeReading, GrokStoreReading, HostProjectReading, HostWorktreeAccess, GitHubHostCLI, DroidChatHookHost, DroidForegroundReading, DevinChatReading, AmpChatHost, HostSystemMetricsReading {
     /// Stages one normalized app-owned image in private Host temporary
     /// storage. Concrete transports own destination selection, restrictive
     /// permissions, partial-file handling, and atomic completion (ADR 0006).
@@ -127,6 +127,8 @@ package protocol HostServices: HarnessConfigFileAccess, HostFileHeadAndTailReadi
     func runAgentMessage(_ script: Data) async throws -> String
 
     func runPiModelBridge(_ script: Data) async throws -> String
+
+    func handOffFile(_ handoff: HostFileHandoff) async throws -> HostFileHandoff.Outcome
 
     func openWebSocket(socketPath: String) async throws -> any HostWebSocket
 
@@ -227,6 +229,10 @@ package extension HostServices {
     }
 
     func runPiModelBridge(_ script: Data) async throws -> String {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+    }
+
+    func handOffFile(_ handoff: HostFileHandoff) async throws -> HostFileHandoff.Outcome {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
     }
 

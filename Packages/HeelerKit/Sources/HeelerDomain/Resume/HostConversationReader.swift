@@ -785,17 +785,14 @@ package struct HostConversationReader: Sendable {
             let key = entry.name.lowercased()
             if let before, !Self.isOlder(modified: entry.modified, key: key, than: before) { continue }
             lastScanned = ConversationPageCursor(modified: entry.modified, key: key)
-            guard let line = entry.lines.first, let summary = GrokSessionSummary(line),
-                summary.isListed, summary.id == entry.name
+            guard let line = entry.lines.first,
+                let conversation = Self.grokConversation(line, id: entry.name, modified: entry.modified, account: account)
             else { continue }
             if found.count >= Self.limit {
                 hasExtra = true
                 break
             }
-            found.append(
-                ListedConversation(
-                    conversation: Self.grokConversation(summary, modified: entry.modified, account: account),
-                    root: section.root))
+            found.append(ListedConversation(conversation: conversation, root: section.root))
         }
         let hasMore = hasExtra || section.hasMore
         let nextCursor: ConversationPageCursor? =
@@ -811,26 +808,29 @@ package struct HostConversationReader: Sendable {
         in root: String, account: String?, since cutoff: UInt32, before: ConversationPageCursor?
     ) async throws -> SectionPage {
         let sessions = RemoteFilePath.join(root, "sessions")
-        guard
-            let listing = try await files.list(
-                RemoteFileListingRequest(
-                    directory: sessions, kinds: [.directory, .symlink],
-                    maximumEntries: ChatHostFiles.listingEntryCap, maximumScanned: ChatHostFiles.listingScanCap,
-                    sortOrder: .newestModifiedFirst))
-        else { return SectionPage(conversations: []) }
-        let groups = listing.entries
+        let stores = GrokStoreLocator.sessions(inHome: root)
+        let storeEntries = try await files.grokStoreFolders(inHome: root)
+        let listing = try await files.list(
+            RemoteFileListingRequest(
+                directory: sessions, kinds: [.directory, .symlink],
+                maximumEntries: ChatHostFiles.listingEntryCap, maximumScanned: ChatHostFiles.listingScanCap,
+                sortOrder: .newestModifiedFirst))
+        let groups = (listing?.entries ?? [])
             .sorted { ($0.status.modificationTime ?? 0) > ($1.status.modificationTime ?? 0) }
             .prefix(Self.projectFolderLimit)
-        var folders: [(path: String, id: String, modified: UInt32)] = []
+        var folders: [(path: String, id: String, modified: UInt32, isStore: Bool)] = []
+        func add(_ entry: RemoteFileEntry, id: String, in directory: String, isStore: Bool) {
+            guard let modified = entry.status.modificationTime, modified >= cutoff else { return }
+            if let before, !Self.isOlder(modified: modified, key: id, than: before) { return }
+            folders.append((RemoteFilePath.join(directory, entry.name), id, modified, isStore))
+        }
+        for (id, entry) in storeEntries { add(entry, id: id, in: stores, isStore: true) }
         for group in groups {
             let directory = RemoteFilePath.join(sessions, group.name)
             let entries = try await files.list(RemoteFileListingRequest(directory: directory, kinds: [.directory]))
             for entry in entries?.entries ?? [] {
-                guard let id = ConversationReference.lowercaseUUID(entry.name),
-                    let modified = entry.status.modificationTime, modified >= cutoff
-                else { continue }
-                if let before, !Self.isOlder(modified: modified, key: id, than: before) { continue }
-                folders.append((RemoteFilePath.join(directory, entry.name), id, modified))
+                guard let id = ConversationReference.lowercaseUUID(entry.name), storeEntries[id] == nil else { continue }
+                add(entry, id: id, in: directory, isStore: false)
             }
         }
         let recent = folders.sorted {
@@ -848,16 +848,22 @@ package struct HostConversationReader: Sendable {
             }
             budget -= 1
             lastScanned = ConversationPageCursor(modified: folder.modified, key: folder.id)
-            let path = RemoteFilePath.join(folder.path, GrokSessionSummary.fileName)
-            guard RemoteFilePath.isAcceptable(path) else { continue }
-            let head = try await files.read(RemoteFileRange(path: path, offset: 0, maxBytes: GrokSessionSummary.byteLimit))
-            guard let length = head.length, length <= UInt64(GrokSessionSummary.byteLimit),
-                let summary = GrokSessionSummary(head.data), summary.isListed, summary.id == folder.id
-            else { continue }
-            found.append(
-                ListedConversation(
-                    conversation: Self.grokConversation(summary, modified: folder.modified, account: account),
-                    root: root))
+            let conversation: ResumableConversation?
+            if folder.isStore {
+                conversation = try await GrokStoreSummary.readListed(folder: folder.path, files: files).flatMap {
+                    Self.grokConversation($0, id: folder.id, modified: folder.modified, account: account)
+                }
+            } else {
+                let path = RemoteFilePath.join(folder.path, GrokSessionSummary.fileName)
+                guard RemoteFilePath.isAcceptable(path) else { continue }
+                let head = try await files.read(
+                    RemoteFileRange(path: path, offset: 0, maxBytes: GrokSessionSummary.byteLimit))
+                guard let length = head.length, length <= UInt64(GrokSessionSummary.byteLimit) else { continue }
+                conversation = Self.grokConversation(
+                    head.data, id: folder.id, modified: folder.modified, account: account)
+            }
+            guard let conversation else { continue }
+            found.append(ListedConversation(conversation: conversation, root: root))
             if found.count >= Self.limit {
                 hasMore = index + 1 < recent.count
                 break
@@ -873,10 +879,23 @@ package struct HostConversationReader: Sendable {
     }
 
     private static func grokConversation(
-        _ summary: GrokSessionSummary, modified: UInt32, account: String?
-    ) -> ResumableConversation {
-        ResumableConversation(
-            program: .grok, sessionID: summary.id, title: summary.title, directory: startDirectory(summary.directory),
+        _ data: Data, id: String, modified: UInt32, account: String?
+    ) -> ResumableConversation? {
+        guard let summary = GrokSessionSummary(data) else {
+            return GrokStoreSummary(data).flatMap { grokConversation($0, id: id, modified: modified, account: account) }
+        }
+        guard summary.isListed, summary.id == id else { return nil }
+        return ResumableConversation(
+            program: .grok, sessionID: id, title: summary.title, directory: startDirectory(summary.directory),
+            modified: date(modified), accountDirectory: account)
+    }
+
+    private static func grokConversation(
+        _ summary: GrokStoreSummary, id: String, modified: UInt32, account: String?
+    ) -> ResumableConversation? {
+        guard !summary.isArchived, summary.id == id else { return nil }
+        return ResumableConversation(
+            program: .grok, sessionID: id, title: summary.title, directory: startDirectory(summary.directory),
             modified: date(modified), accountDirectory: account)
     }
 

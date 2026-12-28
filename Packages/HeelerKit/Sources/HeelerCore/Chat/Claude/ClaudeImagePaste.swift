@@ -11,7 +11,9 @@ import Foundation
 /// The input box then holds one `[Image #N]` per image, joined by spaces,
 /// followed at once by the remaining lines that are not blank, joined by
 /// line breaks. A path alone on the line above the words loses the line
-/// break between them, and a path below them moves above them.
+/// break between them, and a path below them moves above them. On Windows
+/// (2.1.358, observed live 2026-12-27) a space parts the last image from
+/// those lines, and a path keeps its backslashes.
 package enum ClaudeImagePaste {
     package struct Paste: Equatable, Sendable {
         package var imagePaths: [String]
@@ -46,7 +48,8 @@ package enum ClaudeImagePaste {
             }
         }
         guard !images.isEmpty else { return nil }
-        let recordedText = (images.joined(separator: " ") + lines.joined(separator: "\n"))
+        let gap = images.contains(where: isWindowsPath) ? " " : ""
+        let recordedText = (images.joined(separator: " ") + gap + lines.joined(separator: "\n"))
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return Paste(imagePaths: images, recordedText: recordedText)
     }
@@ -69,16 +72,21 @@ package enum ClaudeImagePaste {
         return !trimmed.contains(#/[^\\][ ]/#) || imagePath(part) != nil
     }
 
-    /// The image file a piece of a line names, unquoted and unescaped as
-    /// Claude Code reads it; nil when it does not end in an image extension.
+    /// The image file a piece of a line names, unquoted and, unless it is a
+    /// Windows path, unescaped as Claude Code reads it; nil when it does not
+    /// end in an image extension.
     private static func imagePath(_ part: Substring) -> String? {
         let trimmed = part.trimmingCharacters(in: .whitespacesAndNewlines)
         var unquoted = Substring(trimmed)
         if let first = trimmed.first, first == "\"" || first == "'", trimmed.last == first {
             unquoted = unquoted.dropFirst().dropLast()
         }
-        let path = unescaped(unquoted)
+        let path = isWindowsPath(String(unquoted)) ? String(unquoted) : unescaped(unquoted)
         return path.contains(#/\.(?:png|jpe?g|gif|webp)$/#.ignoresCase()) ? path : nil
+    }
+
+    private static func isWindowsPath(_ path: String) -> Bool {
+        path.contains(#/^(?:[A-Za-z]:\\|\\\\)/#)
     }
 
     /// `text` with each backslash escape replaced by the character it

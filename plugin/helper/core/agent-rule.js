@@ -17,6 +17,7 @@ export const REPORTED_APPS = {
   opencode: "opencode",
   pi: "pi",
   omp: "omp",
+  grok: "grok",
   "grok-build": "grok",
   antigravity: "agy",
   droid: "droid",
@@ -112,6 +113,7 @@ function baseName(path) {
 }
 
 function knownKind(name) {
+  if (name.startsWith("agent-host-")) return "grok";
   if (ALIASES.has(name)) return ALIASES.get(name);
   return SUPPORTED_KINDS.has(name) ? name : null;
 }

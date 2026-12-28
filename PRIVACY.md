@@ -1,6 +1,6 @@
 # Privacy Policy
 
-_Last updated: December 16, 2026._
+_Last updated: December 28, 2026._
 
 Heeler is a native iOS console for [herdr](https://herdr.dev). It connects to
 machines you control ("Hosts") over SSH. Heeler has no user accounts,
@@ -46,16 +46,26 @@ described below.
   your device and your Host, and Heeler keeps them in memory while the
   Agent stays in the list and does not save them.
 - **Chat.** When you show Chat for a Claude Code, Codex, Pi, Oh My Pi, Grok
-  Build, OpenCode or Antigravity CLI agent, Heeler reads the conversation
-  that agent's own program records on your Host: the transcript file Claude
-  Code, Codex, Pi, Oh My Pi and Grok Build write, and the
-  `transcript_full.jsonl` Antigravity CLI writes for each conversation in its
-  data folder, `~/.gemini/antigravity-cli` by default. For OpenCode, Heeler
-  runs a short read-only query on your Host, with the sqlite3 or python3
-  already there, that reads only the conversation Chat shows from OpenCode's
-  database. It never reads OpenCode's settings or credentials and never
-  changes the database. Through herdr Heeler also reads the agent's screen,
-  to check its input box before sending a message and to show a dialog the
+  Build, OpenCode, Antigravity CLI, Droid, Amp or Devin CLI agent, Heeler
+  reads the conversation that agent's own program records on your Host: the
+  transcript file Claude Code, Codex, Pi, Oh My Pi, Grok Build 1.x and Droid
+  write, and the `transcript_full.jsonl` Antigravity CLI writes for each
+  conversation in its data folder, `~/.gemini/antigravity-cli` by default.
+  For OpenCode and Grok Build 2.0, Heeler runs a short read-only query on
+  your Host, with the sqlite3 or python3 already there or, on a Windows Host,
+  the SQLite library that is part of Windows, that reads only the
+  conversation Chat shows from that program's database. It never reads the
+  program's settings or credentials and never changes the database.
+  For Devin CLI, Heeler runs a read-only query
+  of Devin's own database with the python3 already there. For Amp, a Heeler
+  plugin that you choose to install on the Host gives Heeler the thread open
+  in that terminal, through a socket on the Host that only your account can
+  use. On a Windows Host, Heeler finds a Droid agent's conversation by
+  searching Droid's own log and session files, in the `.factory` folder in
+  your home folder. The search runs on the Host, and only the session's ID,
+  its transcript's path and the Droid process's ID and start time come back
+  to your device. Through herdr Heeler also reads the agent's screen, to
+  check its input box before sending a message and to show a dialog the
   agent is waiting on. Both travel only over the direct SSH connection
   between your device and your Host, and Heeler never changes or deletes the
   transcript. Heeler saves the conversation it has read, without tool
