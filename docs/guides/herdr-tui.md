@@ -47,7 +47,7 @@ Open the Host and tap **Herdr TUI**. **Preflight** runs five checks in order and
 
 Herdr does not record which Workspace started another. When whatever starts a helper Workspace (a lead Agent, a tool's own configuration, or a script of yours) names the lead, Heeler shows the helper in its lead's group in [**By Group**](agents-and-terminals.md#browse-by-group), in the rail and in the Agents list.
 
-Name the lead by setting the `heeler_lead` token on the helper Workspace. Its value is the lead Workspace's id, the one `herdr workspace list` shows:
+Name the lead by setting the `heeler_lead` token on the helper Workspace. Its value is the lead's id: a Workspace id on Herdr, the one `herdr workspace list` shows (a session id on [Tmux](tmux.md) and [Rex](rex.md)):
 
 ```sh
 herdr workspace report-metadata <helper workspace id> --source <name> --token "heeler_lead=<lead workspace id>"
@@ -57,7 +57,7 @@ herdr workspace report-metadata <helper workspace id> --source <name> --token "h
 
 - **Where a helper goes:** If you put the lead in one of your groups, the helper joins that group. Otherwise the lead and its helpers share an automatic group named for the lead. A helper of a helper joins the same group as its lead.
 - **Your groups win:** A Workspace you put in a group stays there, whatever its token says. An automatic group is worked out again at every refresh and is never saved as a group, so it cannot be renamed, moved, or deleted. A Workspace that names a lead cannot be taken out of its lead's group; drag it into a group of your own to keep it somewhere else.
-- **When nothing is grouped:** A token that names a Workspace that is not on the Host is ignored. A Workspace whose repository's worktrees name two different leads, or whose leads form a loop, is left where it was. A lead is only looked up on the Host the token is on, so Workspaces on different Hosts never join.
+- **When nothing is grouped:** A token that names a Workspace that is not on the Host is ignored. A Workspace whose repository's worktrees name two different leads, or whose leads form a loop, is left where it was; a lead in one of your groups ends a loop, and its helpers follow it there. A lead is only looked up on the Host the token is on, so Workspaces on different Hosts never join.
 
 ## The Heeler plugin
 
