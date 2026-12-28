@@ -6,6 +6,7 @@ import { ArchiveUnavailableError, codexLineFilter, forEachCodexLine } from "./co
 import { consumeCodexLine, finishCodexRead } from "./codex-scanner.js";
 import { codexRolloutLimits } from "./codex-limits.js";
 import { priceContribution } from "./pricing.js";
+import { checksumming } from "./read-checksum.js";
 
 const SYNC_CHUNK = 2 << 20;
 
@@ -27,11 +28,12 @@ function preferredClaude(a, b) {
     || collisionFields(a).localeCompare(collisionFields(b));
 }
 
-function forEachPlainFileLineSync(path, start, buffer, shouldParse, onLine, onSkipped) {
+function forEachPlainFileLineSync(path, state, buffer, shouldParse, onLine, onSkipped) {
   const fd = openSync(path, "r");
   try {
-    let position = start;
-    let offset = start;
+    const onChunk = checksumming(state);
+    let position = state.offset;
+    let offset = state.offset;
     let carry = null;
     while (true) {
       const read = readSync(fd, buffer, 0, buffer.length, position);
@@ -52,6 +54,7 @@ function forEachPlainFileLineSync(path, start, buffer, shouldParse, onLine, onSk
         }
         from = newline + 1;
       }
+      onChunk(chunk.subarray(0, from));
       carry = from < chunk.length ? Buffer.from(chunk.subarray(from)) : null;
     }
   } finally {
@@ -113,7 +116,7 @@ async function scanSingleTask(task, cutoff, runtime, agyDirsByAccount, readBuffe
         } else {
           forEachPlainFileLineSync(
             file.path,
-            state.offset,
+            state,
             readBuffer,
             codexLineFilter(state),
             handleCodexLine,
@@ -146,7 +149,7 @@ async function scanSingleTask(task, cutoff, runtime, agyDirsByAccount, readBuffe
       if (!state.finished) {
         forEachPlainFileLineSync(
           file.path,
-          state.offset,
+          state,
           readBuffer,
           adapter.lineFilter(state),
           (line, offset) => {
@@ -188,7 +191,7 @@ async function scanSingleTask(task, cutoff, runtime, agyDirsByAccount, readBuffe
     if (!state.finished) {
       forEachPlainFileLineSync(
         file.path,
-        state.offset,
+        state,
         readBuffer,
         adapter.lineFilter(state),
         (line, offset) => {

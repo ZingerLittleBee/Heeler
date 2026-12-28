@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/chat-troubleshooting.md at 7d8fe70b9 -->
+<!-- Translated from docs/guides/chat-troubleshooting.md at 0059a4302 -->
 # Chat 疑难排解
 
 这里是 [Chat](chat.md) 中常见提示与故障的处理方法。如果某个界面 Chat 无法直接处理，轻点 **Show Agent Terminal** 切回终端继续即可。
@@ -17,7 +17,7 @@ Amp 需要先从 Chat 安装 Heeler 的 Amp 插件并在 Amp 内重新加载（�
 2. 在 Herdr TUI Host 上运行 `herdr integration status`，为未显示 `current` 的程序安装集成（参见 [Herdr TUI 的 Chat 说明](herdr-tui.md#chat)），然后重启 Agent。
 3. 轻点 **Check Again**。
 
-在 Herdr Core、Tmux 或 Rex 上自行启动的 Droid 若提示缺少 hook，请轻点 **Install Droid Hook…**，然后在该终端恢复 Droid（参见 [Droid 配置](chat-agents.md#droid)）。如果 Codex 发过提示仍在等待，请看下一节。
+在 macOS 或 Linux 的 Herdr Core、Tmux 或 Rex 上自行启动的 Droid 若提示缺少 hook，请轻点 **Install Droid Hook…**，然后在该终端恢复 Droid（参见 [Droid 配置](chat-agents.md#droid)）。如果 Codex 发过提示仍在等待，请看下一节。
 
 ## Codex Started Without --no-daemon
 
@@ -49,7 +49,7 @@ Codex 启动时没有加 `--no-daemon`，而共享后台服务正在运行，导
 | **Pi 与 Oh My Pi** | 需要通过 [Host Helper](host-helper.md) 或 **Add Heeler's Extension…** 安装 Heeler 扩展（`heeler-session.js`），并在启用扩展的情况下重启 Agent（未装扩展时，Oh My Pi 会在首条消息后绑定）。参见 [Pi 与 Oh My Pi](chat-agents.md#pi-与-oh-my-pi)。 |
 | **Antigravity CLI** | 发送首条消息时才创建对话（可直接从 Chat 发送）。如果对话已在另一终端打开，第二个 `agy` 不会持有锁，请先关闭另一个终端。 |
 | **OpenCode** | 从 **New Agent**（2.1+）启动，或安装 Heeler 插件（**Let Chat Follow OpenCode…**）后即可绑定。参见 [OpenCode](chat-agents.md#opencode)。 |
-| **Droid** | 在 macOS 和 Linux 的 Herdr Core、Tmux 和 Rex 上，非 **New Agent** 启动的 Droid 需轻点 **Install Droid Hook…**（需要 Python 3），再重启或恢复 Droid。参见 [Droid](chat-agents.md#droid)。 |
+| **Droid** | 在 macOS 和 Linux 的 Herdr Core、Tmux 和 Rex 上，非 **New Agent** 启动的 Droid 需轻点 **Install Droid Hook…**（需要 Python 3），再重启或恢复 Droid。在原生 Windows 上，请先在终端完成登录或回答提示。参见 [Droid](chat-agents.md#droid)。 |
 | **Devin CLI** | 在 macOS 或 Linux 上需要带 SQLite 的 Python 3 以及本地进程内客户端（`devin --process-model=in-process --resume SESSION`）。参见 [Devin CLI](chat-agents.md#devin-cli)。 |
 | **Amp** | 需要从 Chat 安装 Heeler 的 Amp 插件并在 Amp 中重新加载（仅支持 macOS 和 Linux）。参见 [Antigravity CLI 与 Amp](chat-agents.md#antigravity-cli-与-amp)。 |
 | **Windows 无法读取进程** | 请确保 `herdr-core` 或 `rex` 与 SSH 会话处于同一权限级别（均为非管理员），并避免 PowerShell 受限语言模式（Constrained Language Mode）。 |

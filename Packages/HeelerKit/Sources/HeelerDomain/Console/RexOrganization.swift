@@ -93,11 +93,12 @@ package enum RexOrganization {
         workspaceID: String
     ) -> AgentInfo {
         let details = terminal.details
-        let stripped = details.title.map(TerminalTitleGlyphs.strip).flatMap { $0.isEmpty ? nil : $0 }
+        let terminalTitle = Agent.programTitle(details.title)
+        let stripped = terminalTitle.map(TerminalTitleGlyphs.strip).flatMap { $0.isEmpty ? nil : $0 }
         return AgentInfo(
             agentStatus: status, focused: false, paneID: paneID, revision: 0, tabID: tabID, terminalID: paneID,
             workspaceID: workspaceID, agent: kind, cwd: details.directory, foregroundCwd: details.directory,
-            name: terminal.label, terminalTitle: details.title,
+            name: terminal.label, terminalTitle: terminalTitle,
             terminalTitleStripped: stripped ?? AgentNotificationIdentity.kindLabel(kind), tokens: [:])
     }
 }

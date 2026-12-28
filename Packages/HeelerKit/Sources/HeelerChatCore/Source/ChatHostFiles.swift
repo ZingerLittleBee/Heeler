@@ -99,14 +99,17 @@ package struct ChatHostFiles: Sendable {
 
     /// Reads `[start, end)` in pieces of at most `chunk` bytes. Nil when the
     /// file is gone; shorter than asked when the file ends first.
-    package func read(path: String, from start: UInt64, to end: UInt64, chunk: Int) async throws -> Data? {
+    package func read(
+        path: String, from start: UInt64, to end: UInt64, chunk: Int, bytesInFlight: Int? = nil
+    ) async throws -> Data? {
         var data = Data()
         var offset = start
         while offset < end {
             let slice = try await read(
                 RemoteFileRange(
                     path: path, offset: offset,
-                    maxBytes: Int(min(UInt64(chunk), end - offset))))
+                    maxBytes: Int(min(UInt64(chunk), end - offset)),
+                    bytesInFlight: bytesInFlight))
             guard let reportedLength = slice.length else { return nil }
             guard !slice.data.isEmpty else { break }
             data.append(slice.data)

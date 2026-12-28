@@ -394,6 +394,15 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             guard status == .connected, let server else { return }
             memory.noteRexServerLineage(
                 RexServerLineage(server, sessionIDs: inventory.sessions.map(\.id)), for: host.id)
+            if let held = self.inventory, droppedPicks.isEmpty,
+                cachedCommandSchema?.instanceID == server.instanceID || commandSchemaTask != nil,
+                departedAgentsByPane.keys.allSatisfy({ terminalsByPane[$0] != nil || shownAgents.contains($0) }),
+                inventory.withStrippedTitles == held.withStrippedTitles
+            {
+                self.inventory = inventory
+                refreshMissingCheckouts(in: inventory)
+                return
+            }
             noteSessionEvidence(in: inventory, previous: self.inventory)
             self.inventory = inventory
             let marksBefore = seenMarks
@@ -789,8 +798,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     }
 
     private func antigravityForeground(at address: RexPaneAddress) -> Int? {
-        guard kernel == HerdrCoreLocator.linuxKernel || kernel == HerdrCoreLocator.macOSKernel,
-              status == .connected, !isAwaitingSnapshot, let details = listedDetails(at: address),
+        guard status == .connected, !isAwaitingSnapshot, let details = listedDetails(at: address),
               RexAgentRule.agentKind(in: details) == ChatProgram.agy.rawValue else { return nil }
         return details.processID
     }
@@ -899,14 +907,15 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     }
 
     package func chatInputTarget(paneID: String, program: ChatProgram) async throws -> DroidDialogTarget? {
+        let checksUnknown = program == .devin || program == .droid && isOnWindows
         guard program.pinsComposerToSession, !isAwaitingSnapshot, departedAgentsByPane[paneID] == nil,
               let address = RexPaneAddress(paneID: paneID), let listed = listedDetails(at: address),
-              let active = server, let scope = chatCacheScope, (program == .devin || agentsByPane[paneID]?.agent.status != .unknown) else { return nil }
+              let active = server, let scope = chatCacheScope, checksUnknown || agentsByPane[paneID]?.agent.status != .unknown else { return nil }
         let details = try await detailsWithCurrentForeground(at: address, listed: listed, server: active)
         var target = try await chatBinder(at: address, details: details, program: program, server: active)
             .droidDialogTarget(chatRecord(at: address, details: details), scope: scope + "/" + paneID)
         target?.rexServerScope = scope
-        if program == .devin, agentsByPane[paneID]?.agent.status == .unknown, target?.sessionID == nil { return nil }
+        if checksUnknown, agentsByPane[paneID]?.agent.status == .unknown, target?.sessionID == nil { return nil }
         return server == active && chatCacheScope == scope ? target : nil
     }
 
@@ -918,7 +927,8 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         let binder = chatBinder(at: address, details: details, program: .claude, server: activeServer)
         let ask = HerdrCoreSessionBinder.ProcessAsk(
             namesOf: [ChatTranscriptOffVariable.childSession.rawValue],
-            arguments: ClaudePermissionMode.argumentWords, preservesArgumentOrder: true)
+            arguments: ClaudePermissionMode.argumentWords + binder.processAsk.arguments,
+            preservesArgumentOrder: true)
         guard
             let tree = try await binder.readTerminalProcesses(of: chatRecord(at: address, details: details), ask: ask),
             let pid = binder.agentProcess(in: tree), let facts = tree.facts[pid],
@@ -1035,6 +1045,8 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         return details
     }
 
+    package var isOnWindows: Bool { HerdrCoreHostSystem(kernel: kernel) == .windows }
+
     private func chatBinder(
         at address: RexPaneAddress, details: RexTerminalDetails, program: ChatProgram,
         server activeServer: RexServerStatus
@@ -1055,8 +1067,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             hostSystem: HerdrCoreHostSystem(kernel: kernel),
             processScope: .rex(
                 sessionID: address.sessionID, blockID: address.blockID,
-                foregroundNames: Self.foregroundNames(
-                    details, onWindows: HerdrCoreHostSystem(kernel: kernel) == .windows),
+                foregroundNames: Self.foregroundNames(details, onWindows: isOnWindows),
                 foregroundArguments: RexAgentRule.arguments(of: details)))
     }
 
@@ -1281,7 +1292,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     }
 
     package func listAgyModels() async throws -> [AgyModelCatalog.Choice] {
-        let (server, projects) = try await projectConnection()
+        let (server, projects) = try await agentDiscoveryConnection()
         let models = try await projects.listAgyModels()
         guard self.server == server else { throw TransportError.rexServerGone }
         return models
@@ -1775,7 +1786,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         }
         let pick = memory.rexChatPicks(for: host.id)[paneID]?.label ?? ""
         titleRenameTokens[paneID] = "rex:\(activeServer.instanceID):\(pid):\(kind):\(pick)"
-        let terminalTitle = details.title
+        let terminalTitle = Agent.programTitle(details.title)
         let stripped = terminalTitle.map(TerminalTitleGlyphs.strip).flatMap { $0.isEmpty ? nil : $0 }
         let listedAgent = agentsByPane[paneID]?.agent
         let tabID = listedAgent?.tabID ?? terminalsByPane[paneID]?.tabID ?? ""
@@ -2138,15 +2149,18 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         let details = try await detailsWithCurrentForeground(at: address, listed: listed, server: activeServer)
         let record = chatRecord(at: address, details: details)
         let binder = chatBinder(at: address, details: details, program: .opencode, server: activeServer)
-        let ask = HerdrCoreSessionBinder.ProcessAsk(values: ["PATH", "HOME", "XDG_CONFIG_HOME"])
+        let onWindows = binder.isOnWindows
+        let ask = HerdrCoreSessionBinder.ProcessAsk(
+            values: onWindows ? ["HOME", "XDG_CONFIG_HOME"] : ["PATH", "HOME", "XDG_CONFIG_HOME"])
         guard let tree = try await binder.readTerminalProcesses(of: record, ask: ask),
-            let pid = binder.agentProcess(in: tree), let facts = tree.facts[pid],
+            let pid = binder.agentProcess(in: tree), let processID = Int(pid), let facts = tree.facts[pid],
             server == activeServer
         else { throw HarnessConfigEditError.agentEnvironmentUnavailable }
         let path: String?
         switch facts.variables["PATH"] {
         case .value(let value): path = value
         case .unset: path = nil
+        case nil where onWindows: path = nil
         case .unavailable, nil: throw HarnessConfigEditError.agentEnvironmentUnavailable
         }
         let home: String
@@ -2167,6 +2181,10 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             program: program, path: path, directory: details.directory, nonce: nonce)
         let result = try await session.withConnection { link in
             guard link.server == activeServer else { throw TransportError.rexServerGone }
+            if onWindows {
+                return try await link.transport.extensionPlacing.runOpenCodeVersionCommand(
+                    HerdrCoreShellLaunch.windowsVersionCommand(processID: processID, nonce: nonce))
+            }
             return try await link.transport.extensionPlacing.runOpenCodeVersionScript(script)
         }
         guard let found = try? HerdrCoreShellLaunch.parseDiscovery(stdout: result.stdout, nonce: nonce) else {
@@ -2262,7 +2280,8 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         let path = RemoteFilePath.windowsForSFTP(range.path)
         guard path != range.path else { return range }
         return RemoteFileRange(
-            path: path, offset: range.offset, maxBytes: range.maxBytes, skipFileSize: range.skipFileSize)
+            path: path, offset: range.offset, maxBytes: range.maxBytes,
+            bytesInFlight: range.bytesInFlight, skipFileSize: range.skipFileSize)
     }
 
     /// New Terminal starts in the account's home directory and browses with
@@ -2360,5 +2379,28 @@ extension RexConsoleProjection: AmpChatProjection {
         }
         guard try await ampPluginLocation(in: pane) == place else { throw AmpChatProblem.changed }
         return result
+    }
+}
+
+extension RexInventory {
+    fileprivate var withStrippedTitles: RexInventory {
+        var stripped = self
+        for session in stripped.sessions.indices {
+            for window in stripped.sessions[session].windows.indices {
+                for terminal in stripped.sessions[session].windows[window].terminals.indices {
+                    stripped.sessions[session].windows[window].terminals[terminal].details.stripTitle()
+                }
+            }
+            for terminal in stripped.sessions[session].detached.indices {
+                stripped.sessions[session].detached[terminal].details.stripTitle()
+            }
+        }
+        return stripped
+    }
+}
+
+extension RexTerminalDetails {
+    fileprivate mutating func stripTitle() {
+        title = title.map(TerminalTitleGlyphs.strip)
     }
 }

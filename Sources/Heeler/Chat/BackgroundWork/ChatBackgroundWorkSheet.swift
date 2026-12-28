@@ -309,7 +309,7 @@ struct ChatBackgroundWorkActivityCard: View {
             var word = AttributedString(row.status.badgeLabel)
             word.swiftUI.foregroundColor = ChatBackgroundWorkPalette.statusInk(.failed)
             parts.append(word)
-        case .stopped:
+        case .ended, .stopped:
             parts.append(AttributedString(row.status.badgeLabel))
         case .unconfirmed, .quiet:
             if let note = row.note { parts.append(AttributedString(note)) }

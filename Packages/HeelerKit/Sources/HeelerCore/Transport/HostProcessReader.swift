@@ -137,7 +137,7 @@ package enum HostProcessReader {
     private static let outputCap = 2_097_152
     package static let processCap = 64
     /// More open descriptors than this read as unavailable.
-    private static let openFileCap = 1024
+    package static let openFileCap = 1024
 
     package static func makeNonce() -> String {
         var generator = SystemRandomNumberGenerator()

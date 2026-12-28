@@ -186,7 +186,8 @@ package enum HerdrCoreOrganization {
         if !named.isEmpty, !programNames.contains(named) {
             return ResolvedTabLabel(label: name, isAutomatic: false)
         }
-        let title = TerminalTitleGlyphs.strip(lead.title).trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = TerminalTitleGlyphs.strip(Agent.programTitle(lead.title) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty,
             !startsWithPath(lead.title),
             !title.contains("@"),
@@ -452,7 +453,7 @@ package enum HerdrCoreOrganization {
     private static func agentInfo(
         _ record: HerdrCoreTerminalRecord, agent: HerdrCoreAgent, tabID: String, workspaceID: String
     ) -> AgentInfo {
-        let terminalTitle = record.title.isEmpty ? nil : record.title
+        let terminalTitle = Agent.programTitle(record.title.isEmpty ? nil : record.title)
         let stripped = terminalTitle.map(TerminalTitleGlyphs.strip).flatMap { $0.isEmpty ? nil : $0 }
         return AgentInfo(
             agentStatus: agent.status, focused: false, paneID: record.address, revision: 0, tabID: tabID,
