@@ -532,8 +532,8 @@ private struct ClaudeDialogReader {
     private var fullWidth: Int { max(8, columns - 4) }
 
     private static let permissionTitles: [String: BlockedDialogKind] = [
-        "Bash command": .claudeBash, "Edit file": .claudeFileEdit, "Create file": .claudeFileCreate,
-        "Read file": .claudeFileRead, "Fetch": .claudeFetch,
+        "Bash command": .claudeBash, "PowerShell command": .claudeBash, "Edit file": .claudeFileEdit,
+        "Create file": .claudeFileCreate, "Read file": .claudeFileRead, "Fetch": .claudeFetch,
     ]
     private static let planQuestionPrefix = "Claude has written up a plan"
     private static let planQuestion = "Would you like to proceed?"
