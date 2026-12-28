@@ -1396,6 +1396,7 @@ package struct ChatBackgroundWorkItem: Identifiable, Equatable, Codable, Sendabl
     package enum State: Equatable, Codable, Sendable {
         case running
         case completed
+        case ended
         case failed
         case stopped
     }

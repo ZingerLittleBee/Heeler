@@ -1250,6 +1250,7 @@ private struct Builder {
         switch state {
         case .running: .running
         case .completed: .succeeded
+        case .ended: .noResult
         case .failed: .failed
         case .stopped: .interrupted
         }

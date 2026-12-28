@@ -801,8 +801,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     }
 
     private func antigravityForeground(at address: RexPaneAddress) -> Int? {
-        guard kernel == HerdrCoreLocator.linuxKernel || kernel == HerdrCoreLocator.macOSKernel,
-              status == .connected, !isAwaitingSnapshot, let details = listedDetails(at: address),
+        guard status == .connected, !isAwaitingSnapshot, let details = listedDetails(at: address),
               RexAgentRule.agentKind(in: details) == ChatProgram.agy.rawValue else { return nil }
         return details.processID
     }
@@ -911,14 +910,15 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     }
 
     package func chatInputTarget(paneID: String, program: ChatProgram) async throws -> DroidDialogTarget? {
+        let checksUnknown = program == .devin || program == .droid && isOnWindows
         guard program.pinsComposerToSession, !isAwaitingSnapshot, departedAgentsByPane[paneID] == nil,
               let address = RexPaneAddress(paneID: paneID), let listed = listedDetails(at: address),
-              let active = server, let scope = chatCacheScope, (program == .devin || agentsByPane[paneID]?.agent.status != .unknown) else { return nil }
+              let active = server, let scope = chatCacheScope, checksUnknown || agentsByPane[paneID]?.agent.status != .unknown else { return nil }
         let details = try await detailsWithCurrentForeground(at: address, listed: listed, server: active)
         var target = try await chatBinder(at: address, details: details, program: program, server: active)
             .droidDialogTarget(chatRecord(at: address, details: details), scope: scope + "/" + paneID)
         target?.rexServerScope = scope
-        if program == .devin, agentsByPane[paneID]?.agent.status == .unknown, target?.sessionID == nil { return nil }
+        if checksUnknown, agentsByPane[paneID]?.agent.status == .unknown, target?.sessionID == nil { return nil }
         return server == active && chatCacheScope == scope ? target : nil
     }
 
@@ -1295,7 +1295,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     }
 
     package func listAgyModels() async throws -> [AgyModelCatalog.Choice] {
-        let (server, projects) = try await projectConnection()
+        let (server, projects) = try await agentDiscoveryConnection()
         let models = try await projects.listAgyModels()
         guard self.server == server else { throw TransportError.rexServerGone }
         return models

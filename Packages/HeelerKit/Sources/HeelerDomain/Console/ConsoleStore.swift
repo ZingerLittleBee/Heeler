@@ -2295,6 +2295,7 @@ package final class ConsoleStore {
                     try await self.pasteIntoAgent(text, paneID: paneID, on: hostID)
                 }))
         source.requiresIndependentInputSession = hostProjection is RexConsoleProjection
+        source.isOnNativeWindows = { [weak self] in self?.knownChatPlatform(on: hostID) == .nativeWindows }
         if program == .claude, hostProjection is HostConsoleProjection {
             let live = HerdrTUIClaudeSession(
                 files: files,
@@ -6373,7 +6374,7 @@ package final class ConsoleStore {
     ) async -> Agent {
         guard fresh.kind == ChatProgram.agy.rawValue,
             capabilities(for: hostID).offersChat(for: .agy),
-            hostPlatforms[hostID] == .posix
+            hostPlatforms[hostID] != nil
         else { return fresh }
         let files = chatHostFiles(for: hostID)
         do {

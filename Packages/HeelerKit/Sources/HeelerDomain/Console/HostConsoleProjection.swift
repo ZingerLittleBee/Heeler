@@ -87,6 +87,11 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         let task: Task<Void, any Error>
     }
 
+    private struct WindowsDroid: Equatable {
+        let launcher: Int
+        let pid, start, home: String
+    }
+
     private static let eventResyncDebounce: Duration = .milliseconds(200)
     private let snapshotRetryDelay: Duration
     private let onLatencyChange: (@MainActor @Sendable () -> Void)?
@@ -118,6 +123,7 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         String: (revision: UInt64, status: AgentStatus)
     ] = [:]
     private var focusTasks: [String: InFlightFocus] = [:]
+    private var windowsDroids: [String: WindowsDroid] = [:]
     private var focusedPendingSnapshotPanes: Set<String> = []
     private var hasEnded = false
 
@@ -424,17 +430,28 @@ package final class HostConsoleProjection: ConsoleHostProjection {
 
     package func droidDialogTarget(paneID: String) async throws -> DroidDialogTarget? {
         let generation = transportGeneration
+        let known = windowsDroids[paneID]
         async let agentRead = agentInfo(paneID: paneID)
         async let foregroundRead: Result<PaneProcessInfo, any Error> = {
             do { return .success(try await self.processInfo(paneID: paneID)) }
             catch { return .failure(error) }
         }()
+        async let knownSession: Result<DroidForegroundSession?, any Error> = {
+            guard let known else { return .success(nil) }
+            do { return .success(try await self.windowsSession(of: known)) }
+            catch { return .failure(error) }
+        }()
         let agent = try await agentRead
         guard agent.kind == "droid" else {
-            _ = await foregroundRead
+            _ = await (foregroundRead, knownSession)
             return nil
         }
         let foreground = try await foregroundRead.get()
+        if try await isOnNativeWindows() {
+            return try await windowsDroidTarget(
+                of: agent, foreground: foreground, known: known, knownSession: await knownSession,
+                generation: generation)
+        }
         let candidates = (foreground.foregroundProcesses ?? []).filter { ($0.name as NSString).lastPathComponent == "droid" }
         guard let group = foreground.foregroundProcessGroupID,
               let process = candidates.first(where: { $0.pid == group }),
@@ -453,6 +470,51 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         return .init(scope: "\(generation)/\(agent.terminalID)", pid: active?.controller ?? pid,
                      start: active?.controllerStart ?? start, directory: cwd,
                      sessionID: folder == nil ? nil : active?.session, transcriptFolder: folder)
+    }
+
+    private func windowsDroidTarget(
+        of agent: Agent, foreground: PaneProcessInfo, known: WindowsDroid?,
+        knownSession: Result<DroidForegroundSession?, any Error>, generation: UInt64
+    ) async throws -> DroidDialogTarget? {
+        guard let group = foreground.foregroundProcessGroupID,
+              let process = foreground.foregroundProcesses?.first(where: { $0.pid == group }),
+              let cwd = process.cwd ?? agent.foregroundCwd else { return nil }
+        var droid = known
+        var session = known?.launcher == group ? try knownSession.get() : nil
+        if session == nil {
+            droid = try await windowsDroid(startedBy: group)
+            windowsDroids[agent.paneID] = droid
+            if let droid, droid != known { session = try await windowsSession(of: droid) }
+            guard try await processInfo(paneID: agent.paneID).foregroundProcessGroupID == group else { return nil }
+        }
+        guard let droid, generation == transportGeneration else { return nil }
+        let folder = session.flatMap { DroidTranscriptLocator.reportedFolder(file: $0.file, sessionID: $0.session) }
+        return .init(scope: "\(generation)/\(agent.terminalID)", pid: droid.pid, start: droid.start,
+                     directory: RemoteHostPath.trimmingWindowsSeparators(cwd),
+                     sessionID: folder == nil ? nil : session?.session, transcriptFolder: folder)
+    }
+
+    private func windowsSession(of droid: WindowsDroid) async throws -> DroidForegroundSession? {
+        try await withHostServices {
+            try await $0.foregroundDroid(pid: droid.pid, start: droid.start, home: droid.home, cwd: "")
+        }
+    }
+
+    private func windowsDroid(startedBy launcher: Int) async throws -> WindowsDroid? {
+        let root = String(launcher)
+        let facts = try await withHostServices {
+            try await $0.readProcesses(.init(pids: [root], readsStart: true, valuesOf: ["HOME"], descendantsOf: root))
+        }
+        guard let pid = HerdrCoreTerminalProcesses(facts: facts, root: root, scope: .wholeTree)
+                .agentOnWindows(isAgent: { $0?.name == "droid" }),
+              case .value(let start)? = facts[pid]?.start,
+              case .value(let home)? = facts[pid]?.variables["HOME"] else { return nil }
+        return WindowsDroid(launcher: launcher, pid: pid, start: start, home: home)
+    }
+
+    private func isOnNativeWindows() async throws -> Bool {
+        let platform = try await withHostServices { try await $0.hostPlatform() }
+        return platform == .nativeWindows
     }
 
     package func chatInputTarget(paneID: String, program: ChatProgram) async throws -> DroidDialogTarget? {
@@ -496,10 +558,12 @@ package final class HostConsoleProjection: ConsoleHostProjection {
     }
 
     package func droidSessionEvidence(paneID: String, program: ChatProgram = .droid) async throws -> ChatSessionEvidence {
-        guard let target = try await chatInputTarget(paneID: paneID, program: program) else { return .unavailable(.cannotTellSession(program)) }
-        if let id = target.sessionID {
+        let target = try await chatInputTarget(paneID: paneID, program: program)
+        if let target, let id = target.sessionID {
             return .bound(sessionID: id, transcriptRoot: target.transcriptFolder, directory: target.directory)
         }
+        if try await isOnNativeWindows() { return .unavailable(.cannotTellSessionOnWindows(program)) }
+        guard target != nil else { return .unavailable(.cannotTellSession(program)) }
         let agent = try await agentInfo(paneID: paneID)
         return .unavailable(agent.agentSession == nil ? .noSession(program) : .cannotTellSession(program))
     }
@@ -512,7 +576,7 @@ package final class HostConsoleProjection: ConsoleHostProjection {
 
     private func hidesCodexLaunch(_ info: PaneProcessInfo) async -> Bool {
         guard CodexLaunch.launchesOnSharedServer(info) == nil else { return false }
-        return (try? await withHostServices { try await $0.hostPlatform() }) == .nativeWindows
+        return (try? await isOnNativeWindows()) == true
     }
 
     package func codexLaunchInfo(paneID: String) async throws -> PaneProcessInfo {

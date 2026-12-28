@@ -274,7 +274,7 @@ struct HerdrCoreChatTests {
         // it opens Windows' list and never Linux's.
         let windowsPlatform = HostCapabilities(serverKind: .herdrCore, platform: .nativeWindows, coreKernel: "Linux")
         #expect(windowsPlatform.chatPrograms == HostCapabilities.confirmedWindowsCoreChatPrograms)
-        #expect(!windowsPlatform.offersChat(for: .agy))
+        #expect(!windowsPlatform.offersChat(for: .devin))
         #expect(!HostCapabilities(serverKind: .herdrCore, platform: .posix, coreKernel: "FreeBSD").chat)
         let shipped: [(kernel: String, offered: Set<ChatProgram>)] = [
             ("Linux", [.claude, .codex, .grok, .pi, .omp, .agy, .droid, .devin, .opencode, .amp]),

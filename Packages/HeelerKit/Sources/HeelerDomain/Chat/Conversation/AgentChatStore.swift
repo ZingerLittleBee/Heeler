@@ -65,6 +65,7 @@ package struct AgentChatSource: Sendable {
     package var yieldToVisibleChat: (@MainActor @Sendable () async -> Void)? = nil
     /// Whether any Chat on this Host is currently visible on screen.
     package var hasVisibleChatOnHost: (@MainActor @Sendable () -> Bool)? = nil
+    package var isOnNativeWindows: @MainActor @Sendable () -> Bool = { false }
     package var yieldBeforeBackgroundPublish: (@MainActor @Sendable () async -> Void)? = nil
 
     package init(
@@ -714,6 +715,24 @@ package final class AgentChatStore {
     }
 
     package var hasActivePinnedTurn: Bool { program.pinsComposerToSession && activeRecordedTurn != nil }
+    package var isWorkingWithoutStatus: Bool {
+        isDroidWithoutStatus && hasActivePinnedTurn && !lastTurnPredatesDroid
+    }
+    package var turnActivity: ChatAgentActivity {
+        isDroidWithoutStatus && lastTurnPredatesDroid ? .idle : ChatAgentActivity(agent.status)
+    }
+
+    private var isDroidWithoutStatus: Bool {
+        program == .droid && ChatAgentActivity(agent.status) == .unknown
+            && !source.screen.holdsDialogsWhileUnknown && source.isOnNativeWindows()
+    }
+
+    private var lastTurnPredatesDroid: Bool {
+        guard let turnStart = conversation.transcript.turns.last?.startedAt,
+              let droidStart = displayedDroidTarget.flatMap({ HerdrCoreSessionBinder.date(ofWindowsFileTime: $0.start) })
+        else { return false }
+        return turnStart < droidStart
+    }
 
     private var activeRecordedTurn: ChatEntryID? {
         guard case .following = conversation.phase, !conversation.isFromCache, !conversation.hasUnreadRecords,
@@ -1121,6 +1140,7 @@ package final class AgentChatStore {
             }
         }
         if program == .droid {
+            blocked.isOnNativeWindows = source.isOnNativeWindows
             blocked.droidCallStillOpen = { [weak self] request, session in
                 guard let self, followed?.sessionID == session, case .following(let file) = conversation.phase,
                       let offset = conversation.transcript.entries.first(where: { $0.id == request.entryID })?.sourceOffset,
@@ -1313,7 +1333,7 @@ package final class AgentChatStore {
         var isReady = !transcript.entries.isEmpty
         if case .locating = conversation.phase {} else { isReady = true }
         let signals = ChatTurnSignals(
-            activity: ChatAgentActivity(agent.status),
+            activity: turnActivity,
             isBackgroundWorkRunning: isBackgroundWorkRunningForTurns,
             foldsFinishedTurns: foldsFinishedTurns,
             isLive: isHostConnected && !conversation.isFromCache,
@@ -2307,6 +2327,11 @@ package final class AgentChatStore {
         let checksProcess = source.sessionEvidence != nil
         let bindingReturned = !checksProcess && isAwaitingSession && staleSession == nil && reported != .noSession
         let previous = ChatAgentActivity(agent.status)
+        if program == .droid, next.terminalTitle != agent.terminalTitle,
+            next.terminalTitle?.hasPrefix("⛬") == true, source.isOnNativeWindows()
+        {
+            sessionEvidenceMayHaveChanged()
+        }
         agent = next
         lastAgentSnapshotAt = now()
         if statusChanged || sessionChanged || identityChanged {
@@ -2854,23 +2879,17 @@ package final class AgentChatStore {
         lastAgentRefresh = now()
         let recordRevision = sessionRecordRevision
         if let sessionEvidence = source.sessionEvidence {
-            let pinsComposer = program.pinsComposerToSession
+            let program = program
+            let isOnNativeWindows = source.isOnNativeWindows()
             let droidTarget = source.screen.droidTarget
             let cache = processIdentityCache
             let task = Task.detached(priority: .userInitiated) { () async -> ParallelRefreshResult in
                 do {
                     let (evidence, target): (ChatSessionEvidence, DroidDialogTarget?) =
                         try await ProcessIdentityCache.withCache(cache) { () async throws -> (ChatSessionEvidence, DroidDialogTarget?) in
-                            if pinsComposer, let target = try? await droidTarget?(), let id = target.sessionID {
-                                return (
-                                    .bound(
-                                        sessionID: id,
-                                        transcriptRoot: target.transcriptFolder,
-                                        directory: target.directory),
-                                    target
-                                )
-                            }
-                            return (try await sessionEvidence(), nil)
+                            try await AgentChatStore.evidence(
+                                for: program, isOnNativeWindows: isOnNativeWindows, target: droidTarget,
+                                otherwise: sessionEvidence)
                         }
                     return .evidence(evidence, target)
                 } catch {
@@ -3100,7 +3119,7 @@ package final class AgentChatStore {
     }
 
     private func pace(active: Duration) -> Duration {
-        if [.working, .blocked].contains(agent.status) { return active }
+        if [.working, .blocked].contains(agent.status) || isWorkingWithoutStatus { return active }
         if let lastActivity, now().timeIntervalSince(lastActivity) < timing.activeLinger {
             return active
         }
@@ -3240,6 +3259,25 @@ package final class AgentChatStore {
         adopt(resolveReported(fresh.agentSession), replacingAgent: identityChanged)
     }
 
+    private nonisolated static func evidence(
+        for program: ChatProgram, isOnNativeWindows: Bool,
+        target read: (@Sendable () async throws -> DroidDialogTarget?)?,
+        otherwise fallback: @Sendable () async throws -> ChatSessionEvidence
+    ) async throws -> (ChatSessionEvidence, DroidDialogTarget?) {
+        if program.pinsComposerToSession, let target = try? await read?() {
+            if let id = target.sessionID {
+                return (
+                    .bound(
+                        sessionID: id, transcriptRoot: target.transcriptFolder, directory: target.directory),
+                    target)
+            }
+            if program == .droid, isOnNativeWindows {
+                return (.unavailable(.cannotTellSessionOnWindows(program)), nil)
+            }
+        }
+        return (try await fallback(), nil)
+    }
+
     private func readEvidence(_ fallback: @escaping @Sendable () async throws -> ChatSessionEvidence) async throws
         -> (ChatSessionEvidence, DroidDialogTarget?)
     {
@@ -3255,7 +3293,8 @@ package final class AgentChatStore {
             flight = existing
         } else {
             let created = InFlightEvidenceRead(revision: revision, leavesLabels: leavesLabels)
-            let pinsComposer = program.pinsComposerToSession
+            let program = program
+            let isOnNativeWindows = source.isOnNativeWindows()
             let droidTarget = source.screen.droidTarget
             let cache = processIdentityCache
             let priority = SSHOperationContext.priority
@@ -3267,16 +3306,9 @@ package final class AgentChatStore {
                         try await SSHOperationContext.$priority.withValue(priority) { () async throws -> (ChatSessionEvidence, DroidDialogTarget?) in
                             try await ProcessIdentityCache.withCache(cache) { () async throws -> (ChatSessionEvidence, DroidDialogTarget?) in
                                 try await HerdrCoreSessionBinder.$leavesLabels.withValue(leavesLabels) { () async throws -> (ChatSessionEvidence, DroidDialogTarget?) in
-                                    if pinsComposer, let target = try? await droidTarget?(), let id = target.sessionID {
-                                        return (
-                                            .bound(
-                                                sessionID: id,
-                                                transcriptRoot: target.transcriptFolder,
-                                                directory: target.directory),
-                                            target
-                                        )
-                                    }
-                                    return (try await fallback(), nil)
+                                    try await AgentChatStore.evidence(
+                                        for: program, isOnNativeWindows: isOnNativeWindows, target: droidTarget,
+                                        otherwise: fallback)
                                 }
                             }
                         }
@@ -3417,7 +3449,7 @@ package final class AgentChatStore {
     /// bring the check that reads them.
     private func scheduleUnannouncedEvidenceCheck(after reason: ChatUnavailableReason) {
         let arrivesUnannounced = switch reason {
-        case .cannotTellSessionOnRex, .droidSessionUnconfirmed: true
+        case .cannotTellSessionOnRex, .droidSessionUnconfirmed, .cannotTellSessionOnWindows(.droid): true
         default: false
         }
         guard arrivesUnannounced, unannouncedEvidenceChecksTaken < timing.unannouncedEvidenceChecks.count
@@ -5216,7 +5248,7 @@ package final class AgentChatStore {
 
     private var projectionContext: ChatProjectionContext {
         ChatProjectionContext(
-            activity: ChatAgentActivity(agent.status), skillNames: skillNames,
+            activity: turnActivity, skillNames: skillNames,
             requiresIndependentInputSession: source.requiresIndependentInputSession)
     }
 

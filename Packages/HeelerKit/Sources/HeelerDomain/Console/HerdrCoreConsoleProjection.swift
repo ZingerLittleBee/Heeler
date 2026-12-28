@@ -663,7 +663,9 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         terminal.pane = row.pane
         terminal.foregroundCommand = TerminalForegroundCommand.text(of: record)
         if terminalsByPane[address] != terminal { terminalsByPane[address] = terminal }
-        let explanation = row.agent.flatMap { _ in HerdrCoreStatusExplanation(record: record) }
+        let explanation = row.agent.flatMap { _ in
+            HerdrCoreStatusExplanation(record: record, isOnWindowsCore: kernel == HerdrCoreLocator.windowsKernel)
+        }
         if statusExplanations[address] != explanation { statusExplanations[address] = explanation }
         return true
     }
@@ -849,10 +851,12 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         terminalsByPane = rows
         noteDepartedAgents(listed: agents)
         agentsByPane = agents
+        let isOnWindowsCore = kernel == HerdrCoreLocator.windowsKernel
         statusExplanations = Dictionary(
             uniqueKeysWithValues: records.lazy.filter { rows[$0.address]?.isAgent == true }
                 .compactMap { record in
-                    HerdrCoreStatusExplanation(record: record).map { (record.address, $0) }
+                    HerdrCoreStatusExplanation(record: record, isOnWindowsCore: isOnWindowsCore)
+                        .map { (record.address, $0) }
                 })
         workspaces = builder.workspaceRows()
         workspacesByID = builder.workspaceByID

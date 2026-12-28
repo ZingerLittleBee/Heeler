@@ -1437,12 +1437,15 @@ package actor HeelerSSHTransport: Transport {
     }
 
     package func listAgyModels() async throws -> [AgyModelCatalog.Choice] {
-        guard try await hostPlatform() == .posix else { return [] }
-        let result = try await runBoundedScript(
-            AgyModelCatalog.script, feature: String(localized: "Chat"),
-            deadline: chatQueryTimeout,
-            remoteSeconds: max(1, chatQueryTimeout.components.seconds - 2),
-            timeoutMarkerPrefix: "__HEELER_AGY_MODELS_TIMEOUT_", timedOut: .hostFileTimedOut)
+        let platform = try await hostPlatform()
+        let result =
+            platform == .nativeWindows
+            ? try await runWindowsCommand(AgyModelCatalog.windowsCommand, for: .agentDiscovery)
+            : try await runBoundedScript(
+                AgyModelCatalog.script, feature: String(localized: "Chat"),
+                deadline: chatQueryTimeout,
+                remoteSeconds: max(1, chatQueryTimeout.components.seconds - 2),
+                timeoutMarkerPrefix: "__HEELER_AGY_MODELS_TIMEOUT_", timedOut: .hostFileTimedOut)
         guard result.exitStatus == 0 else { return [] }
         return AgyModelCatalog.parse(result.stdout)
     }
@@ -6181,6 +6184,13 @@ extension HeelerSSHTransport: HerdrCoreHostConnection {
     }
 
     package func foregroundDroid(pid: String, start: String, home: String, cwd: String) async throws -> DroidForegroundSession? {
+        if try await hostPlatform() == .nativeWindows {
+            return try await SSHOperationContext.withInteractive {
+                try await DroidForegroundSession.readWindows(pid: pid, start: start, home: home) { [self] script in
+                    try await runWindowsScript(script, for: .processRead)
+                }
+            }
+        }
         guard Int32(pid).map({ $0 > 0 }) == true, RemoteFilePath.isAcceptable(home), RemoteFilePath.isAcceptable(cwd) else { return nil }
         let result = try await runBoundedScript(DroidForegroundSession.script(pid: pid, start: start, home: home, cwd: cwd),
             feature: String(localized: "Droid session"), deadline: .seconds(6), remoteSeconds: 4,

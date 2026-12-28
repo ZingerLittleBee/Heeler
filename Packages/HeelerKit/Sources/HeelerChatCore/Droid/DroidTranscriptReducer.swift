@@ -27,7 +27,18 @@ package struct DroidTranscriptReducer: ChatTranscriptReducer {
             var input: Input?
 
             struct Input: Decodable {
+                struct Questions: Decodable {
+                    private struct Question: Decodable { let question: String }
+
+                    let text: String?
+
+                    init(from decoder: any Decoder) throws {
+                        text = (try? [Question](from: decoder))?.map(\.question).joined(separator: "\n")
+                    }
+                }
+
                 var questionnaire, summary, title, plan: String?
+                var questions: Questions?
                 var file_path, content, old_str, new_str: String?
                 var fireAndForget: Bool?
 
@@ -143,15 +154,17 @@ package struct DroidTranscriptReducer: ChatTranscriptReducer {
         var scripts = DroidScriptBackground()
         var currentTurn: String?
         var missingCall = false
+        let isOnWindows = RemoteHostPath.hasWindowsRoot(directory ?? "")
         for offset in records.keys.sorted() {
             guard let (record, length) = records[offset] else { continue }
             if record.type == "agent_turn_outcome" {
                 if let turn = record.turnId, let index = turns[turn] {
                     switch record.reason {
                     case "completed": transcript.turns[index].ending = .completed
-                    case "cancelled": transcript.turns[index].ending = .interrupted
+                    case "cancelled", "permission_rejected": transcript.turns[index].ending = .interrupted
                     case "error", "failed", "model_provider_unreachable": transcript.turns[index].ending = .failed
-                    default: break
+                    case "spec_handoff" where isOnWindows: transcript.turns[index].ending = .completed
+                    default: if isOnWindows { transcript.turns[index].ending = .failed }
                     }
                 }
                 continue
@@ -212,8 +225,9 @@ package struct DroidTranscriptReducer: ChatTranscriptReducer {
                     let requestText: String? = switch use.name {
                     case "Execute": use.input.command
                     case "Create", "Edit", "Update": use.input.filePath ?? arguments?.file_path
-                    case "AskUser": arguments?.questionnaire
+                    case "AskUser": arguments?.questionnaire ?? arguments?.questions?.text
                     case "ExitSpecMode": arguments?.plan
+                    case BlockedRequestMatch.droidScript where isOnWindows: ""
                     default: nil
                     }
                     if let requestText {
