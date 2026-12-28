@@ -300,6 +300,10 @@ struct AgentChatSurfaceView: View {
         .workspaceTerminalOverview(
             isPresented: $presentationModel.isShowingTerminalOverview, scope: .agents, drawer: workspaceDrawer,
             screenColors: terminal.themes.selection(for: themeAppearance).screenColors(for: themeAppearance),
+            readBatch: { [console, hostID = agent.hostID] paneIDs, leading, onLead in
+                guard console.catalogHost(hostID)?.serverKind == .herdrTUI else { return nil }
+                return await console.readTerminalScreens(paneIDs, on: hostID, leading: leading, onLead: onLead)
+            },
             onPick: pickFromTerminalOverview)
         .alert("Couldn't Change Setting", isPresented: Binding(
             get: { presentationModel.permissionErrorMessage != nil },
@@ -1811,7 +1815,7 @@ struct AgentChatSurfaceView: View {
         var isReady = !conversation.transcript.entries.isEmpty || !pending.isEmpty || !chat.shellCommands.isEmpty
         if case .locating = conversation.phase {} else { isReady = true }
         let signals = ChatTurnSignals(
-            activity: ChatAgentActivity(chat.agent.status),
+            activity: chat.turnActivity,
             isBackgroundWorkRunning: chat.isBackgroundWorkRunningForTurns,
             foldsFinishedTurns: foldsFinishedTurns,
             isLive: ChatTurnSignals.isLive(hostStatus: console.hostStatuses[agent.hostID], conversation: conversation),
@@ -2363,7 +2367,7 @@ struct AgentChatSurfaceView: View {
     private var composerStatus: AgentStatus {
         if program == .devin, [.unknown, .idle, .done].contains(agent.agent.status),
            console.tmuxProjection(on: agent.hostID) != nil, chat?.hasActivePinnedTurn == true { return .working }
-        return agent.agent.status
+        return chat?.isWorkingWithoutStatus == true ? .working : agent.agent.status
     }
 
     private var composerChrome: some View {
@@ -2442,11 +2446,8 @@ struct AgentChatSurfaceView: View {
         }
     }
 
-    /// Runs a Host script, so only where the Host runs them.
     private func loadAgyModels() async {
-        guard program == .agy, console.capabilities(for: agent.hostID).readsProjects,
-            console.isHostReadyForInput(agent.hostID)
-        else { return }
+        guard program == .agy, console.isHostReadyForInput(agent.hostID) else { return }
         if presentationModel.agyModels.isEmpty {
             await waitForInitialTranscriptLoad()
             guard !Task.isCancelled, console.isHostReadyForInput(agent.hostID) else { return }
@@ -3598,13 +3599,15 @@ struct AgentChatSurfaceView: View {
         }
     }
 
-    /// What a Stop guard reads: the screen, then herdr's status.
+    /// What a Stop guard reads: the screen, then the Agent's status.
     private var stopContext: @MainActor () async throws -> ChatStopContext {
         let readScreen = readAgentScreen
         let activity = agentActivity
+        let chat = chat
         return {
             let screen = try await readScreen()
-            return ChatStopContext(screen: screen, activity: activity())
+            return ChatStopContext(
+                screen: screen, activity: chat?.isWorkingWithoutStatus == true ? .working : activity())
         }
     }
 
@@ -4438,6 +4441,9 @@ private struct ComposerFollowWatch: ViewModifier {
         content.onChange(of: chat?.followGeneration, initial: true) { _, generation in
             guard let generation else { return }
             composer.conversationDidChange(to: generation)
+        }
+        .onChange(of: chat?.isWorkingWithoutStatus == true) { _, isWorking in
+            composer.agentStatusDidChange(isWorking ? .working : chat?.agent.status ?? .unknown)
         }
     }
 }

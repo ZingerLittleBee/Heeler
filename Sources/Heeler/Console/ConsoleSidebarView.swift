@@ -416,6 +416,7 @@ private struct ConsoleTerminalSidebarView: View {
             onOpenHost: onOpenHost,
             onShowHostIssues: { ui.isShowingHostIssues = true },
             onNewTerminal: { ui.isStartingTerminal = true },
+            onOpenWorkspaceGroup: { ui.workspaceGroupRequest = $0 },
             onRetryHostIssues: { onRetryIssues(issues) },
             isRetryingHostIssues: isRetryingIssues(issues))
     }
@@ -615,7 +616,7 @@ extension ConsoleView {
                 .navigationBarTitleDisplayMode(.automatic)
                 .toolbar { toolbar(for: tab) }
                 .overlay {
-                    if toolbarHoldsListFilters { filterChoicesAnchor(for: tab) }
+                    if toolbarHoldsListFilters(for: tab) { filterChoicesAnchor(for: tab) }
                 }
                 .navigationDestination(isPresented: fullScreenDetailPresented(for: tab)) {
                     if tab == currentTab {
@@ -665,14 +666,10 @@ extension ConsoleView {
                 sidebarLists(showing: tab)
                     .environment(\.isSidebarColumn, presentation.usesRegularColumns)
                     .navigationTitle(tab.title)
-                    .navigationSplitViewColumnWidth(
-                        min: presentation.sidebarWidth.minimum,
-                        ideal: presentation.sidebarWidth.ideal,
-                        max: presentation.sidebarWidth.maximum)
                     .navigationBarTitleDisplayMode(usesSidebarNavigation ? .inline : .automatic)
                     .toolbar { toolbar(for: tab) }
                     .overlay {
-                        if toolbarHoldsListFilters { filterChoicesAnchor(for: tab) }
+                        if toolbarHoldsListFilters(for: tab) { filterChoicesAnchor(for: tab) }
                     }
                     .toolbar(removing: usesSidebarNavigation ? .title : nil)
                     .bottomBar {
@@ -685,6 +682,11 @@ extension ConsoleView {
                     .toolbar(removing: usesSidebarNavigation ? .sidebarToggle : nil)
                     .modifier(SplitColumnTheme(
                         colors: presentation.usesRegularColumns ? themeColors : nil, fill: \.raised))
+                    .navigationSplitViewColumnWidth(
+                        min: presentation.sidebarWidth.minimum,
+                        ideal: showsGroups && (tab == .agents || usesSidebarNavigation)
+                            ? ConsoleRepositoryMetrics.sidebarWidth : presentation.sidebarWidth.ideal,
+                        max: presentation.sidebarWidth.maximum)
             } detail: {
                 if tab == currentTab {
                     NavigationStack {
@@ -782,8 +784,12 @@ extension ConsoleView {
                 text: tab == .terminals ? Bindable(ui).terminalSearchText : Bindable(ui).agentSearchText,
                 isPresented: tab == .terminals
                     ? Bindable(ui).isTerminalSearchPresented : Bindable(ui).isAgentSearchPresented,
-                placement: .navigationBarDrawer(displayMode: .automatic),
-                prompt: tab == .terminals ? String(localized: "Search Terminals") : String(localized: "Search Agents"))
+                placement: .navigationBarDrawer(
+                    displayMode: tab == .agents && showsGroups ? .always : .automatic),
+                prompt: tab == .terminals
+                    ? String(localized: "Search Terminals")
+                    : showsGroups
+                        ? String(localized: "Workspaces, Agents, Terminals") : String(localized: "Search Agents"))
             .searchFocused($focusedSearch, equals: tab)
             .sidebarSearchDrawer(following: tab)
             .overlay {
@@ -811,16 +817,32 @@ extension ConsoleView {
     func sidebar(for tab: ConsoleTab) -> some View {
         switch tab {
         case .agents:
-            MainActorContent { content }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .overlay(alignment: .bottomTrailing) {
-                    MainActorContent { agentHostIssueCornerOverlay }
-                }
-                .modifier(ConsoleListSearch(
-                    text: Bindable(ui).agentSearchText, isPresented: Bindable(ui).isAgentSearchPresented,
-                    focus: $focusedSearch, tab: .agents,
-                    prompt: "Search Agents", showsField: !usesSidebarNavigation,
-                    scrollActivity: ui.agentListScrollActivity))
+            if showsGroups {
+                MainActorContent { agentsBrowser }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .modifier(ConsoleListSearch(
+                        text: Bindable(ui).agentSearchText, isPresented: Bindable(ui).isAgentSearchPresented,
+                        focus: $focusedSearch, tab: .agents,
+                        prompt: "Workspaces, Agents, Terminals",
+                        showsField: usesSplitColumns && !usesSidebarNavigation,
+                        scrollActivity: ui.agentListScrollActivity))
+                    .background {
+                        if usesSplitColumns, !usesSidebarNavigation {
+                            Color.clear.sidebarSearchDrawer(following: listPresentation.selectedWorkspaceID)
+                        }
+                    }
+            } else {
+                MainActorContent { content }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .bottomTrailing) {
+                        MainActorContent { agentHostIssueCornerOverlay }
+                    }
+                    .modifier(ConsoleListSearch(
+                        text: Bindable(ui).agentSearchText, isPresented: Bindable(ui).isAgentSearchPresented,
+                        focus: $focusedSearch, tab: .agents,
+                        prompt: "Search Agents", showsField: !usesSidebarNavigation,
+                        scrollActivity: ui.agentListScrollActivity))
+            }
         case .terminals:
             if hosts.consoleHosts.isEmpty {
                 noHostsView
@@ -882,12 +904,12 @@ extension ConsoleView {
     static let listFiltersItemID = "console.list-filters"
     static let listPresentationItemID = "console.list-presentation"
 
-    var toolbarHoldsListFilters: Bool {
-        !usesSidebarNavigation && !usesSplitColumns
+    func toolbarHoldsListFilters(for tab: ConsoleTab) -> Bool {
+        !usesSplitColumns && !drawsOwnHeader(for: tab)
     }
 
     func openFilterChoices(for tab: ConsoleTab, from itemID: String) {
-        if toolbarHoldsListFilters {
+        if toolbarHoldsListFilters(for: tab) {
             ui.filterAnchorItem = itemID
             ui.filterAnchorFrame = ui.listBarItems.frame(ofItem: itemID)
         }
@@ -955,6 +977,15 @@ extension ConsoleView {
                         }
                     }
                 }
+                if terminalPresentation.mode == .byGroup {
+                    Section {
+                        Button {
+                            ui.workspaceGroupRequest = .new()
+                        } label: {
+                            ConsoleNewGroupLabel()
+                        }
+                    }
+                }
             } label: {
                 Label("Presentation", systemImage: terminalPresentation.mode.systemImage)
             }
@@ -999,14 +1030,14 @@ extension ConsoleView {
             }
             .toolbarItemBackground(.hidden)
         }
-        if toolbarHoldsListFilters, offersFilters(for: tab), !foldsListFilters {
+        if toolbarHoldsListFilters(for: tab), offersFilters(for: tab), !foldsListFilters {
             ToolbarItem(placement: usesFullScreenPush ? .topBarLeading : .primaryAction) {
                 filterButton(for: tab)
                     .hoverEffect(.highlight)
                     .accessibilityIdentifier(Self.listFiltersItemID)
             }
         }
-        if toolbarHoldsListFilters, !hosts.consoleHosts.isEmpty {
+        if toolbarHoldsListFilters(for: tab), !hosts.consoleHosts.isEmpty {
             ToolbarItem(placement: usesFullScreenPush ? .topBarLeading : .primaryAction) {
                 presentationMenu(for: tab)
                     .hoverEffect(.highlight)
@@ -1031,7 +1062,7 @@ extension ConsoleView {
                 .buttonStyle(SidebarIconButtonStyle())
             }
             .toolbarItemBackground(.hidden)
-        } else if !usesSplitColumns, !hosts.consoleHosts.isEmpty {
+        } else if toolbarHoldsListFilters(for: tab), !hosts.consoleHosts.isEmpty {
             ToolbarItem(placement: .primaryAction) {
                 newItemButton(for: tab).hoverEffect(.highlight)
             }
@@ -1048,12 +1079,15 @@ extension ConsoleView {
     func wideSidebarListMenus(for tab: ConsoleTab) -> some View {
         HStack(spacing: 4) {
             Spacer(minLength: 0)
-            if offersFilters(for: tab), !foldsListFilters {
+            let arrangesList = tab == .terminals || (showsAllAgents && !isSearchingAgents)
+            if arrangesList, offersFilters(for: tab), !foldsListFilters {
                 presentingFilterChoices(filterButton(for: tab), for: tab).roundPointerHighlight()
             }
             if !hosts.consoleHosts.isEmpty {
-                presentingFilterChoices(presentationMenu(for: tab), for: tab, when: foldsListFilters)
-                    .roundPointerHighlight()
+                if arrangesList {
+                    presentingFilterChoices(presentationMenu(for: tab), for: tab, when: foldsListFilters)
+                        .roundPointerHighlight()
+                }
                 overviewButton(for: tab).roundPointerHighlight()
                 newItemButton(for: tab)
             }
@@ -1099,11 +1133,12 @@ extension ConsoleView {
                 .overlay(alignment: .topTrailing) { HostUpdatesBadgeOverlay() }
             Button(ConsoleTab.settings.title, systemImage: "gearshape") { showSettings() }
             Spacer(minLength: 0)
-            if offersFilters(for: tab), !foldsListFilters {
+            let arrangesList = tab == .terminals || (showsAllAgents && !isSearchingAgents)
+            if arrangesList, offersFilters(for: tab), !foldsListFilters {
                 presentingFilterChoices(filterButton(for: tab), for: tab).roundPointerHighlight()
             }
             if !hosts.consoleHosts.isEmpty {
-                presentationMenu(for: tab).roundPointerHighlight()
+                if arrangesList { presentationMenu(for: tab).roundPointerHighlight() }
                 overviewButton(for: tab).roundPointerHighlight()
             }
         }

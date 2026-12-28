@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/agents-and-terminals.md at 7d8fe70b9 -->
+<!-- Translated from docs/guides/agents-and-terminals.md at ef8b6b0da -->
 # 浏览 Agents 与 Terminals
 
 Heeler 的 **Agents** 和 **Terminals** 标签页汇总了所有 Host 上运行的任务。你可以分组、筛选、搜索、置顶重要项，也可以打开 **Overview** 一览所有实时画面。
@@ -18,13 +18,28 @@ Heeler 的 **Agents** 和 **Terminals** 标签页汇总了所有 Host 上运行�
 两个标签页各自记住顶部的视图设置，勾选的 Host 筛选则同时对两个标签页生效。
 
 - **Filter Agents**（圆圈内三条横线）按 Host 与状态筛选，轻点 **All Hosts** 和 **All Status** 可恢复全部；有多台 Host 时，**Terminals** 中对应按钮为 **Filter by Host**。
-- 分组按钮可在 **All Agents**、**By Host** 与 **By Workspace** 之间切换（按 Workspace 分组时每个 Workspace 一张卡片，同一仓库的 worktree 归在同一张卡内）。轻点 Host 或 Workspace 标题可折叠。
+- 分组按钮可在 **All Agents**、**By Host**、**By Workspace**（每个 Workspace 一张卡片，同一仓库的 worktree 归在同一张卡内）与 [**By Group**](#按分组浏览) 之间切换。轻点 Host 或 Workspace 标题可折叠。
 - **+** 可新建 **New Agent**、**New Terminal**，或在 macOS 和 Linux Host 上打开 [**Resume**](chat.md#恢复对话)。
 - 下拉列表即可呼出 **Search Agents** 或 **Search Terminals**。
 
 | 分组菜单 | By Workspace |
 | --- | --- |
-| <a href="../images/agents/grouping-menu.png"><img src="../images/agents/grouping-menu.png" width="260" alt="Agents 列表，分组菜单已打开，列出 All Agents、By Host 和 By Workspace"></a> | <a href="../images/agents/by-workspace.png"><img src="../images/agents/by-workspace.png" width="260" alt="按 By Workspace 分组的 Agents，每个 Workspace 一张卡片，显示其中的 Agent、Host 和改动的行数"></a> |
+| <a href="../images/agents/grouping-menu.png"><img src="../images/agents/grouping-menu.png" width="260" alt="Agents 列表，分组菜单已打开，列出 All Agents、By Host、By Workspace 和 By Group"></a> | <a href="../images/agents/by-workspace.png"><img src="../images/agents/by-workspace.png" width="260" alt="按 By Workspace 分组的 Agents，每个 Workspace 一张卡片，显示其中的 Agent、Host 和改动的行数"></a> |
+
+## 按分组浏览
+
+在分组按钮中选择 **By Group**（Heeler 0.1.31+），每次只看一个 Workspace。左侧边栏按 Host 列出所有 Workspace，右侧页面显示当前打开的那个，其中的 Agent 和终端按主检出目录与各个 worktree 分段排列。
+
+| 一个 Workspace | 显示名称 |
+| --- | --- |
+| <a href="../images/agents/by-group.png"><img src="../images/agents/by-group.png" width="260" alt="By Group 视图，左侧是 Workspace 边栏，右侧是当前 Workspace 的 Agent 和终端"></a> | <a href="../images/agents/by-group-names.png"><img src="../images/agents/by-group-names.png" width="260" alt="展开后的 Workspace 边栏，显示每个 Workspace 的名称和状态"></a> |
+
+- 轻点图标打开对应的 Workspace，也可以把页面拉过顶部或底部，切换到相邻的一个。**All** 列出全部 Agent。
+- 在边栏或页面空白处向右轻扫可显示名称，向左轻扫收起。
+- 把一个图标拖到另一个上即可建立分组，也可以轻点 **New Group**。轻点分组可折叠，长按可编辑或删除。
+- 轻点检出目录旁的 **+**，在该处新建 **New Agent** 或 **New Terminal**；主检出目录还可以新建 **New Worktree…**。
+- Heeler 会自动查找仓库自带的图标。长按图标并轻点 **Choose Icon…**，可换成其他图片。
+- 在 iPhone 上，标签栏会收成边栏底部的一个按钮，轻点即可切换标签页。
 
 ## Overview
 
@@ -43,14 +58,14 @@ Heeler 的 **Agents** 和 **Terminals** 标签页汇总了所有 Host 上运行�
 | 置顶方式 | 操作位置 | 效果 |
 | --- | --- | --- |
 | **Pin Agent** | 向右轻扫或长按某个 Agent。 | 在列表和 [Live Activity](notifications.md#live-activity) 中始终排在未置顶 Agent 之前。 |
-| **Pin Workspace** | 在 **Terminals** 或 **By Workspace** 视图中向右轻扫或长按 Workspace 标题。 | 在两个标签页中都将该 Workspace 置顶。 |
+| **Pin Workspace** | 在 **Terminals** 或 **By Workspace** 视图中向右轻扫或长按 Workspace 标题；在 **By Group** 中长按图标。 | 在两个标签页中都将该 Workspace 置顶。 |
 | **Pin Terminal** | 长按某个终端。 | 将该终端置顶至所属 Workspace 顶部，并把该 Workspace 提至未置顶项之前。 |
 
 重复相同操作即可取消置顶。
 
 ## Terminals
 
-**Terminals** 列出非 Agent 的 Shell 与命令行程序，默认按 **By Workspace** 分组，也可切换为 **By Host** 或 **All Terminals**。
+**Terminals** 列出非 Agent 的 Shell 与命令行程序，默认按 **By Workspace** 分组，也可切换为 **By Host**、**By Group** 或 **All Terminals**。
 
 - 每行显示终端名称、当前目录与运行中的命令。
 - 轻点进入终端，左滑 **Close**，长按可使用后端支持的 **Pin Terminal**、**Pin Workspace**、**Copy Path**、**Rename Tab** 和 **Move to Workspace**。

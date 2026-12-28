@@ -12,6 +12,7 @@
     "opencode": "opencode",
     "pi": "pi",
     "omp": "omp",
+    "grok": "grok",
     "grok-build": "grok",
     "antigravity": "agy",
     "droid": "droid"
@@ -510,6 +511,70 @@
         "kind": "grok",
         "known": true,
         "status": "working"
+      }
+    },
+    {
+      "name": "grok maps to grok while it names the foreground",
+      "source": "Grok Build 2.0.25 on macOS, 2026-12-28: its Program Status reads app=grok",
+      "record": {
+        "address": "t1",
+        "state": "live",
+        "pid": 7,
+        "reason": null,
+        "argv": [
+          "/bin/zsh"
+        ],
+        "cwd": "/work/app",
+        "foreground": {
+          "pid": 4242,
+          "name": "grok",
+          "argv": [
+            "grok"
+          ],
+          "cwd": "/work/app"
+        },
+        "status": {
+          "state": "working",
+          "app": "grok"
+        },
+        "reported": true
+      },
+      "expected": {
+        "kind": "grok",
+        "known": true,
+        "status": "working"
+      }
+    },
+    {
+      "name": "Grok Build's versioned binary is grok by its process name",
+      "source": "Grok Build 2.0.25 on macOS, 2026-12-28: the kernel names the process for ~/.grok/downloads/agent-host-2.0.25-macos-aarch64",
+      "record": {
+        "address": "t1",
+        "state": "live",
+        "pid": 7,
+        "reason": null,
+        "argv": [
+          "/bin/zsh"
+        ],
+        "cwd": "/work/app",
+        "foreground": {
+          "pid": 4242,
+          "name": "agent-host-2.0.2",
+          "argv": [
+            "agent-host-2.0.25-macos-aarch64"
+          ],
+          "cwd": "/work/app"
+        },
+        "status": {
+          "state": "blocked",
+          "app": "grok"
+        },
+        "reported": true
+      },
+      "expected": {
+        "kind": "grok",
+        "known": true,
+        "status": "blocked"
       }
     },
     {

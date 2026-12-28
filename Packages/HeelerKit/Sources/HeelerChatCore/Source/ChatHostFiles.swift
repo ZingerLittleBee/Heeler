@@ -28,6 +28,7 @@ package struct ChatHostFiles: Sendable {
     /// Reads one OpenCode session from OpenCode's database on the Host
     /// (`Transport.queryOpenCode`); nil where nothing can, as in the demo.
     package var queryOpenCode: (@Sendable (_ query: OpenCodeQuery) async throws -> OpenCodeQueryResponse)?
+    package var queryGrokStore: (@Sendable (_ query: GrokStoreQuery) async throws -> GrokStoreQueryResponse)?
     /// The directories of a harness's added Accounts, from the Host's
     /// Account file: each is a config root the harness may file sessions
     /// under besides its default. Empty where the file names none.
@@ -44,6 +45,7 @@ package struct ChatHostFiles: Sendable {
         home: @escaping @Sendable () async throws -> String,
         queryDevin: (@Sendable (DevinSessionQuery) async throws -> DevinSessionPage)? = nil,
         queryOpenCode: (@Sendable (_ query: OpenCodeQuery) async throws -> OpenCodeQueryResponse)? = nil,
+        queryGrokStore: (@Sendable (_ query: GrokStoreQuery) async throws -> GrokStoreQueryResponse)? = nil,
         accountDirectories: @escaping @Sendable (_ kind: SupportedAgentKind) async throws -> [String] = { _ in [] },
         retrySFTP: @escaping @MainActor @Sendable () -> Void = {}
     ) {
@@ -53,6 +55,7 @@ package struct ChatHostFiles: Sendable {
         self.home = home
         self.queryDevin = queryDevin
         self.queryOpenCode = queryOpenCode
+        self.queryGrokStore = queryGrokStore
         self.accountDirectories = accountDirectories
         self.retrySFTP = retrySFTP
     }
@@ -99,14 +102,17 @@ package struct ChatHostFiles: Sendable {
 
     /// Reads `[start, end)` in pieces of at most `chunk` bytes. Nil when the
     /// file is gone; shorter than asked when the file ends first.
-    package func read(path: String, from start: UInt64, to end: UInt64, chunk: Int) async throws -> Data? {
+    package func read(
+        path: String, from start: UInt64, to end: UInt64, chunk: Int, bytesInFlight: Int? = nil
+    ) async throws -> Data? {
         var data = Data()
         var offset = start
         while offset < end {
             let slice = try await read(
                 RemoteFileRange(
                     path: path, offset: offset,
-                    maxBytes: Int(min(UInt64(chunk), end - offset))))
+                    maxBytes: Int(min(UInt64(chunk), end - offset)),
+                    bytesInFlight: bytesInFlight))
             guard let reportedLength = slice.length else { return nil }
             guard !slice.data.isEmpty else { break }
             data.append(slice.data)

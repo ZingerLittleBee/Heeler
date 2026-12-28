@@ -66,8 +66,10 @@ package enum ClaudePermissionMode {
             .union(modes.map { "--permission-mode=\($0)" })).sorted()
     }()
 
-    package static func request(pid: String) -> HostProcessReader.Request {
-        .init(pids: [pid], readsStart: true, argumentsAmong: argumentWords, preservesArgumentOrder: true)
+    package static func request(pid: String, readsDescendants: Bool = false) -> HostProcessReader.Request {
+        .init(
+            pids: [pid], readsStart: true, argumentsAmong: argumentWords, preservesArgumentOrder: true,
+            descendantsOf: readsDescendants ? pid : nil)
     }
 
     /// Unknown option syntax fails closed. `--`, required option values and

@@ -9,6 +9,44 @@ Entries reference the pull request that made the change.
 
 ### Added
 
+- Browse one Workspace at a time in **Agents** and **Terminals** with the new **By Group** view. A rail on the left lists your Workspaces by Host, each with its repository's icon and a ring for its status. Tap one to see its Agents and terminals together, under the main checkout and each worktree, or pull the page past its end to reach the next. Swipe right to show the names. Drag one icon onto another, or tap **New Group**, to keep Workspaces together in a group that folds and can be renamed, edited and deleted. **Choose Icon…** picks another image for a repository. The other views stay as they were. (PR #1258, PR #1355, PR #1451)
+- Use **Chat** with Codex, Antigravity CLI, OpenCode and Droid on native Windows Hosts running Herdr Core or Rex, and with OpenCode and Droid on Herdr TUI there. Codex on Herdr Core and Rex has to be started with `--no-daemon`, as on macOS and Linux. On Herdr Core, Droid's status in **Agents** stays **Unknown**, and so does that of an Antigravity CLI you start yourself without `AGY_CLI_OSC7501` set to `on`; Chat works with both. (PR #1449, PR #1450)
+- Switch **Model** and **Effort** for Pi and Oh My Pi, and answer Pi's question card, from **Chat** on native Windows Hosts. (PR #1449)
+
+### Changed
+
+- Open long conversations in **Chat** sooner, and scroll back through them faster. The Host does far less work for a Claude Code or Codex conversation above about 1 MB, and Grok Build, Pi, Oh My Pi and Droid conversations take fewer round trips: a long one opens about 2.5 times faster on a slow connection. (PR #1393, PR #1423)
+- Have every Claude Code Chat on a Herdr TUI Host ready sooner after connecting. Heeler reads them side by side instead of one after another: with ten Agents on a 100 ms connection that takes about 6 seconds instead of 29. (PR #1417)
+- See the later lines of a streamed reply sooner in an open **Chat**, by about 0.7 seconds a line on a 150 ms connection. (PR #1390)
+- Open large folders, and open or save large files, faster in **Files**. On a slow connection a folder of 1,000 items opens about 3 times faster and one of 10,000 about 12 times, where it could time out before, and a 10 MB file takes about half the time. Picking a folder for **New Agent** gets the same. (PR #1414, PR #1415)
+- Fill the cards in **Overview** together on Herdr TUI Hosts instead of one after another. (PR #1402)
+- Load **Resume Conversation** and **Show More** up to 8 times faster on Hosts with many conversations, and list skills faster on Hosts with several dozen. (PR #1418, PR #1419, PR #1422)
+- Open a tmux Pane that has a long history sooner. (PR #1394)
+- Use less processor time and battery while Agents work. Animated terminal titles no longer rebuild the lists on Herdr Core and Rex Hosts, and long conversations, wide Grok Build panes and large terminal screens cause fewer hitches. (PR #1395, PR #1396, PR #1399, PR #1400, PR #1403, PR #1404)
+
+### Fixed
+
+- Keep the app from freezing for several seconds when you open the first diff in **Changes** after a launch. (PR #1405)
+- Send attached images along with a message to another Agent. **Send To** left them out. With **Command Mode** on, a shell command now stays with the Agent on screen instead of going to the recipient, and text you type while a message is on its way is no longer erased when it arrives. (PR #1416)
+- Keep Claude Code's question card in **Chat** while herdr reports the Agent Working, so you can still answer it. (#1406; PR #1407)
+- Show a Claude Code question in **Chat** as it was asked. A long path in it got a stray space where the terminal wrapped it, and tapping it said the file was no longer on the Host. (#1408; PR #1409)
+- Send to Pi from **Chat** when footer and editor plugins such as `pi-powerline-footer`, `pi-claude-code-ui` and `pi-cc-extensions` change its input box. Chat held the message although the box was empty. (#1389; PR #1391)
+- Show the messages from before a rewind in a Codex conversation you rewound. (PR #1416)
+- Open long Devin CLI sessions in **Chat** again. From about 1,500 messages, on a Mac or a recent Linux, Chat showed none and said to check that Python 3 can read Devin's session database. (PR #1397)
+- Keep a message to OpenCode from staying on "Sending…" after it arrived, and follow `/undo` in OpenCode 1.x. (PR #1449)
+- Answer OpenCode and Amp cards in **Chat** on Rex Hosts. They always said "This prompt changed". (PR #1449)
+- Stop at the messages you sent with **Earlier message** and **Newer message** in the terminal of OpenCode and Agents like it. Only messages of about eight characters or more, sent from this device since you opened the terminal, count. (PR #1416)
+- Message Droid from **Chat** while one background process runs, which Chat refused, and answer Droid 1.42's questions. A background command that ends without an exit code now reads **Exit code unavailable** instead of **Done**. (PR #1450)
+- Fix **Chat** on native Windows Hosts: `C:\...` paths in replies are links, image thumbnails load, a new Claude Code session reads **No Messages Yet** instead of **Conversation Not Found**, its PowerShell permission prompts show as command cards, and messages to Agents on Rex no longer time out. Agents there show the program's name instead of "Windows PowerShell" or a path. (PR #1449)
+- Show Pi's status on native Windows Herdr Core Hosts instead of **Unknown**. If an earlier version of Heeler added `heeler-session.js` there, delete it, restart the Agent and add it again. (PR #1449)
+- Keep **Undo** for a plugin or hook you installed from the app after Heeler restarts, on Rex, tmux and Herdr TUI Hosts. (PR #1449)
+- Get notifications for an Agent that has just started in a tmux Pane on a busy Host. Host Helper could fail to recognize it and then sent none. Needs Host Helper 0.5.29, which Heeler offers as an update. (PR #1386)
+- Price `claude-opus-5-6` and `claude-sonnet-5-6` in **Usage**, which showed them as **Unpriced**; their Fast mode stays unpriced for now. A message in a copied or resumed conversation is no longer counted twice, and a refresh takes the Host less work (price table 2026-12-25, in plugin 0.16.1 and Host Helper 0.5.29). (PR #1371, PR #1424)
+
+## [0.1.30]
+
+### Added
+
 - Create a folder on the Host while picking a directory in **New Agent** or **New Terminal**. **New Folder** in the directory browser asks for a name, creates the folder and opens it, ready to select. The Host needs SFTP. (#1360; PR #1364)
 - Answer Claude Code's timed permission prompts from **Chat** on a Rex Host. In auto mode Claude Code asks before a command it could not check and blocks it by itself after two minutes, and Chat only said "Waiting for Input" and sent you to the terminal. The card now shows the reason and takes **Yes** or **No**, with a note if you like. A countdown to the automatic block stays in view, also on the minimized card and on Herdr TUI Hosts, and a notice says when Claude Code blocked the request because no one answered. A long command on a permission card folds to six lines, with **Show all** for the rest. (PR #1377)
 - See an Antigravity CLI **Swarm** in **Chat** as tasks and reports instead of a sheet of raw board posts. A line above the message field names the goal, how many tasks are done and what a member is doing now, and becomes a round **Swarm** button when there is nothing new. Tapping it opens a panel over the conversation that grows to full screen in place: **Tasks** lists each round with its tasks and their reports, and **Messages** holds the board, filtered by member. Every member has a page with its whole conversation; a message you write there is passed on by the Agent and stays marked until it is, and a member's request for permission shows as a card you can answer. Chat itself keeps one row for the tasks started and one for the round's result, and iPad shows tasks and details side by side in full screen. (PR #1356)
