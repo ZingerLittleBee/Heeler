@@ -7,10 +7,12 @@ final class ConsoleRailExpansion {
     static let slide = Animation.snappy(duration: 0.32)
     private static let paneShown: CGFloat = 74
     private static let widest: CGFloat = 340
+    private static let narrowPage: CGFloat = 280
 
     private(set) var isOpen = false
     private(set) var progress: CGFloat = 0
     private(set) var openWidth: CGFloat = 328
+    private(set) var hasNarrowPage = false
     var leadingInset: CGFloat = 0
     @ObservationIgnored private var dragStart: CGFloat = 0
 
@@ -28,6 +30,8 @@ final class ConsoleRailExpansion {
     func fit(in width: CGFloat) {
         let next = max(ConsoleRailLayout.width, min(width - Self.paneShown, Self.widest))
         if openWidth != next { openWidth = next }
+        let isNarrow = width - ConsoleRailLayout.width < Self.narrowPage
+        if hasNarrowPage != isNarrow { hasNarrowPage = isNarrow }
     }
 
     func setOpen(_ open: Bool, animated: Bool) {

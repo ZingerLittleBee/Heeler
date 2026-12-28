@@ -208,6 +208,7 @@ extension ConsoleView {
             qualifier: row.qualifier,
             saved: row.saved,
             showsHost: false,
+            stacksTrailing: showsNarrowPage,
             precomputedPresentation: row.display.presentation)
     }
 

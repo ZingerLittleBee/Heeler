@@ -679,6 +679,7 @@ extension ConsoleView {
                 changes: console.rowChanges.store(for: key.agent),
                 qualifier: key.qualifier,
                 saved: key.saved,
+                stacksTrailing: showsNarrowPage,
                 precomputedPresentation: key.display.presentation)
         } preview: {
             AgentCardView(
@@ -687,6 +688,7 @@ extension ConsoleView {
                 isPinned: key.isPinned,
                 qualifier: key.qualifier,
                 saved: key.saved,
+                stacksTrailing: showsNarrowPage,
                 precomputedPresentation: key.display.presentation)
         }
         .listRowSeparator(.hidden)

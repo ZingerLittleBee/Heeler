@@ -12,6 +12,8 @@ extension ConsoleView {
         listPresentation.mode == .byGroup && !hosts.consoleHosts.isEmpty
     }
 
+    var showsNarrowPage: Bool { showsGroups && ui.railExpansion.hasNarrowPage }
+
     var showsAllAgents: Bool {
         !showsGroups || workspaceBrowser.entry(listPresentation.selectedWorkspaceID) == nil
     }
