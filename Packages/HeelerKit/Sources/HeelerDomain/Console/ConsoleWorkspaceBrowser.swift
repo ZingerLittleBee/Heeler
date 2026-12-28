@@ -459,7 +459,7 @@ extension ConsoleWorkspaceBrowser {
                     else { return workspace }
                     return ConsoleWorkspace(
                         id: workspace.id, label: workspace.label, order: workspace.order, checkout: checkout,
-                        launchDirectory: workspace.launchDirectory)
+                        launchDirectory: workspace.launchDirectory, leadID: workspace.leadID)
                 }
                 continue
             }
