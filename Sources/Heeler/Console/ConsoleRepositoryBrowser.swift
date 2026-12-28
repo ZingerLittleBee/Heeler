@@ -28,11 +28,14 @@ extension ConsoleView {
             }
         }
         if let entry = workspaceBrowser.entry(listPresentation.selectedWorkspaceID) {
-            return entry.places
-                .filter { entry.places.count == 1 || !listPresentation.isPlaceCollapsed($0.id) }
-                .flatMap { place in
-                    place.agents.filter { !place.rememberedPaneIDs.contains($0.agent.paneID) }.map(\.id)
-                }
+            let selection = usesSplitColumns ? selectedItem.wrappedValue : nil
+            return entry.places.flatMap { place in
+                let isCollapsed = entry.places.count > 1 && listPresentation.isPlaceCollapsed(place.id)
+                return place.agents.filter {
+                    !place.rememberedPaneIDs.contains($0.agent.paneID)
+                        && (!isCollapsed || selection == .agent($0.id))
+                }.map(\.id)
+            }
         }
         return listPresentation.filteredAgentSlice(in: console, filteredHostIDs: hostFilter).filteredIDs
     }
@@ -68,6 +71,20 @@ extension ConsoleView {
         .onChange(of: abandonedWorkspaceID(in: browser), initial: true) { _, abandoned in
             if abandoned != nil { listPresentation.selectWorkspace(nil) }
         }
+        .onChange(of: openedInRail(browser), initial: true) { _, opened in
+            guard let opened, opened.selection != ui.selectionSeenInRail,
+                browser.entry(listPresentation.selectedWorkspaceID) != nil
+            else { return }
+            ui.selectionSeenInRail = opened.selection
+            showRepository(opened.entryID, in: browser)
+        }
+    }
+
+    private func openedInRail(_ browser: ConsoleWorkspaceBrowser) -> ConsoleRailOpenedItem? {
+        guard usesSplitColumns, let selection = selectedItem.wrappedValue,
+            let entry = browser.entries.first(where: { $0.places.contains { $0.holds(selection) } })
+        else { return nil }
+        return ConsoleRailOpenedItem(selection: selection, entryID: entry.id)
     }
 
     private func abandonedWorkspaceID(in browser: ConsoleWorkspaceBrowser) -> ConsoleWorkspaceEntry.ID? {
@@ -261,6 +278,7 @@ extension ConsoleView {
     func showRepository(_ id: ConsoleWorkspaceEntry.ID?, in browser: ConsoleWorkspaceBrowser) -> Bool {
         let current = browser.entry(listPresentation.selectedWorkspaceID)?.id
         guard id != current else { return false }
+        ui.selectionSeenInRail = selectedItem.wrappedValue
         let order = browser.entries.map(\.id)
         let position = { (id: ConsoleWorkspaceEntry.ID?) in id.flatMap { order.firstIndex(of: $0) } ?? -1 }
         ui.repositoryPull.turnPage(forward: position(id) > position(current))
@@ -277,6 +295,21 @@ extension ConsoleView {
 
     func presentAgentSearch() {
         isAgentSearchPresented = true
+    }
+}
+
+private struct ConsoleRailOpenedItem: Equatable {
+    let selection: ConsoleSelection
+    let entryID: ConsoleWorkspaceEntry.ID
+}
+
+extension ConsoleWorkspacePlace {
+    fileprivate func holds(_ selection: ConsoleSelection) -> Bool {
+        switch selection {
+        case .agent(let id): agents.contains { $0.id == id }
+        case .terminal(let id): terminals.contains { $0.id == id }
+        case .leftBehind: false
+        }
     }
 }
 

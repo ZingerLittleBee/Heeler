@@ -106,6 +106,7 @@ final class ConsoleViewState {
     @ObservationIgnored let terminalRowActions = TerminalRowActions()
     @ObservationIgnored let repositoryPull = ConsoleRepositoryPull()
     @ObservationIgnored let railExpansion = ConsoleRailExpansion()
+    @ObservationIgnored var selectionSeenInRail: ConsoleSelection?
     @ObservationIgnored let agentListScrollActivity = ConsoleScrollActivity()
     @ObservationIgnored let keyboardHandoff = TerminalKeyboardHandoff(hardwareKeyboard: .system)
     @ObservationIgnored let detailCrossfade = DetailCrossfade()

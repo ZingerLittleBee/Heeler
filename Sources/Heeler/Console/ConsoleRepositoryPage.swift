@@ -50,10 +50,9 @@ extension ConsoleView {
                     let isLast = place.id == entry.places.last?.id
                     let isCollapsed = folds && !place.isEmpty && listPresentation.isPlaceCollapsed(place.id)
                     Section {
-                        if !isCollapsed {
-                            repositoryRows(
-                                place, isDimmed: isDimmed, pass: pass, qualifiers: qualifiers, saved: saved)
-                        }
+                        repositoryRows(
+                            place, isCollapsed: isCollapsed, isDimmed: isDimmed, pass: pass,
+                            qualifiers: qualifiers, saved: saved)
                         if !isLast {
                             Color.clear
                                 .frame(height: 12)
@@ -112,13 +111,15 @@ extension ConsoleView {
 
     @ViewBuilder
     private func repositoryRows(
-        _ place: ConsoleWorkspacePlace, isDimmed: Bool, pass: Int,
+        _ place: ConsoleWorkspacePlace, isCollapsed: Bool, isDimmed: Bool, pass: Int,
         qualifiers: [ConsoleAgent.ID: String], saved: [ConsoleAgent.ID: HostReadiness]
     ) -> some View {
         let capabilities = console.capabilities(for: place.id.hostID)
         let checkoutPath = place.checkout?.checkoutPath
+        let selection = selectedItem.wrappedValue
+        let shown = { (row: ConsoleSelection) in !isCollapsed || (usesSplitColumns && row == selection) }
         let agents = makeAgentRowKeys(
-            for: place.agents, pass: pass, qualifiers: qualifiers, saved: saved,
+            for: place.agents.filter { shown(.agent($0.id)) }, pass: pass, qualifiers: qualifiers, saved: saved,
             hiding: { ConsoleWorkspaceCard.hiddenTokens(for: $0, checkoutPath: checkoutPath, showsHost: false) }
         ).map { row in
             ConsoleRepositoryAgentKey(
@@ -128,8 +129,7 @@ extension ConsoleView {
                     ? StartAgentStore.LaunchOrigin(beside: row.agent, in: console) : nil)
         }
         let pinned = Set(console.pins.pinnedPaneIDs(for: place.id.hostID))
-        let selection = selectedItem.wrappedValue
-        let terminals = place.terminals.map { terminal in
+        let terminals = place.terminals.filter { shown(.terminal($0.id)) }.map { terminal in
             ConsoleRepositoryTerminalKey(
                 pass: pass, terminal: terminal, showsTab: place.terminals.count > 1,
                 isPinned: pinned.contains(terminal.paneID),
