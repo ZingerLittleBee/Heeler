@@ -22,6 +22,7 @@ package struct ConsoleWorkspacePlace: Identifiable, Equatable, Sendable {
     package let agents: [ConsoleAgent]
     package let terminals: [ConsoleTerminal]
     package let rememberedPaneIDs: Set<String>
+    package var leadID: String? = nil
 
     package var isEmpty: Bool { agents.isEmpty && terminals.isEmpty }
     package var statusCounts: ConsoleHostAgentStatusCounts { .init(agents: agents) }
@@ -69,6 +70,10 @@ package struct ConsoleWorkspaceEntry: Identifiable, Equatable, Sendable {
     package var isRepository: Bool { PinnedWorkspacesStore.isRepositoryKey(id.workspaceID) }
     package var directory: String? { places.first?.directory }
 
+    package var leadIDs: [ID] {
+        places.compactMap { $0.leadID.map { ID(hostID: hostID, workspaceID: $0) } }
+    }
+
     package var memberIDs: [ID] {
         var seen: Set<ID> = []
         return ([id] + places.map(\.id)).filter { seen.insert($0).inserted }
@@ -102,6 +107,7 @@ package struct ConsoleWorkspaceBrowser: Equatable {
     package struct Folder: Identifiable, Equatable {
         package let id: ConsoleWorkspaceGroup.ID
         package let name: String
+        package let isAutomatic: Bool
         package let isCollapsed: Bool
         package let entries: [ConsoleWorkspaceEntry]
     }
@@ -230,16 +236,17 @@ package struct ConsoleWorkspaceBrowser: Equatable {
             let ordered = ranked.enumerated()
                 .sorted { ($0.element.rank, $0.offset) < ($1.element.rank, $1.offset) }
                 .map(\.element.entry)
-            let parts = ConsoleWorkspaceGroup.partition(
-                ordered, hostIDs: machineHostIDs, groups: groups, memberIDs: \.memberIDs)
+            let parts = ConsoleWorkspaceLeadGrouping.partition(
+                ordered, hostIDs: machineHostIDs, groups: groups, memberIDs: \.memberIDs,
+                leadIDs: \.leadIDs, title: \.title)
             return Machine(
                 hostIDs: machineHostIDs,
                 name: machine.name,
                 icon: machine.icon,
-                folders: parts.grouped.map { group, members in
+                folders: parts.grouped.map { part in
                     Folder(
-                        id: group.id, name: group.name,
-                        isCollapsed: collapsedGroupIDs.contains(group.id), entries: members)
+                        id: part.id, name: part.name, isAutomatic: part.isAutomatic,
+                        isCollapsed: collapsedGroupIDs.contains(part.id), entries: part.items)
                 },
                 ungrouped: parts.ungrouped)
         }
@@ -340,7 +347,8 @@ package struct ConsoleWorkspaceBrowser: Equatable {
                     : Set(
                         (members.map(\.agent.paneID) + shells.map(\.paneID)).filter {
                             rememberedPanes.contains(.init(hostID: host.id, paneID: $0))
-                        }))
+                        }),
+                leadID: openByID[id]?.leadID)
         }
 
         func closedMainCheckout(of checkout: RepositoryCheckout) -> ConsoleWorkspacePlace {

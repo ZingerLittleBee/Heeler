@@ -334,13 +334,16 @@ struct TerminalListView: View {
         }
     }
 
+    @ViewBuilder
     private func groupMenu(
         _ group: TerminalWorkspaceCustomGroup, among groups: [TerminalWorkspaceCustomGroup]
     ) -> some View {
-        ConsoleWorkspaceGroupMenu(
-            id: group.id, hostIDs: group.hostIDs,
-            shownIDs: groups.filter { $0.hostIDs == group.hostIDs }.map(\.id),
-            store: console.workspaceGroups, onOpen: onOpenWorkspaceGroup)
+        if !group.isAutomatic {
+            ConsoleWorkspaceGroupMenu(
+                id: group.id, hostIDs: group.hostIDs,
+                shownIDs: groups.filter { $0.hostIDs == group.hostIDs && !$0.isAutomatic }.map(\.id),
+                store: console.workspaceGroups, onOpen: onOpenWorkspaceGroup)
+        }
     }
 
     @ViewBuilder

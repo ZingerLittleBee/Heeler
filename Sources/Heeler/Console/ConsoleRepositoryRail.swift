@@ -166,6 +166,7 @@ struct ConsoleRailLayout: Equatable {
     struct Block: Identifiable, Equatable {
         let id: ConsoleWorkspaceGroup.ID
         let hostIDs: [Host.ID]
+        let isAutomatic: Bool
         let spot: Spot
         let height: CGFloat
         let closedTrim: CGFloat
@@ -219,7 +220,8 @@ struct ConsoleRailLayout: Equatable {
                 let endsSelected = shown.last.map { $0.id == selected } ?? false
                 blocks.append(
                     Block(
-                        id: folder.id, hostIDs: machine.hostIDs, spot: Spot(closed: top, rise: rise),
+                        id: folder.id, hostIDs: machine.hostIDs, isAutomatic: folder.isAutomatic,
+                        spot: Spot(closed: top, rise: rise),
                         height: y - top, closedTrim: endsSelected ? ConsoleRailTab.inset + 3 : 0))
                 y += 6
             }
@@ -1172,9 +1174,11 @@ enum ConsoleRailDrop: Equatable {
         layout: ConsoleRailLayout, isOpen: Bool, browser: ConsoleWorkspaceBrowser
     ) -> Self {
         guard let entry = browser.entry(dragged) else { return .nothing }
-        let current = browser.folder(of: entry.id)?.id
+        let current = browser.folder(of: entry.id).flatMap { $0.isAutomatic ? nil : $0.id }
         if let block = layout.block(at: y, isOpen: isOpen) {
-            guard block.hostIDs == entry.machineHostIDs, block.id != current else { return .nothing }
+            guard block.hostIDs == entry.machineHostIDs, !block.isAutomatic, block.id != current else {
+                return .nothing
+            }
             return .group(block.id)
         }
         switch layout.cell(at: y, isOpen: isOpen)?.item {

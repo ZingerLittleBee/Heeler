@@ -120,11 +120,14 @@ extension ConsoleView {
                     joint: joint,
                     entryMenu: { repositoryMenu($0) },
                     folderMenu: { id, hostIDs in
-                        ConsoleWorkspaceGroupMenu(
-                            id: id, hostIDs: hostIDs,
-                            shownIDs: browser.machines.first { $0.hostIDs == hostIDs }?.folders.map(\.id) ?? [],
-                            store: console.workspaceGroups,
-                            onOpen: { ui.workspaceGroupRequest = $0 })
+                        let folders = browser.machines.first { $0.hostIDs == hostIDs }?.folders ?? []
+                        if folders.first(where: { $0.id == id })?.isAutomatic != true {
+                            ConsoleWorkspaceGroupMenu(
+                                id: id, hostIDs: hostIDs,
+                                shownIDs: folders.filter { !$0.isAutomatic }.map(\.id),
+                                store: console.workspaceGroups,
+                                onOpen: { ui.workspaceGroupRequest = $0 })
+                        }
                     })
             },
             pane: {

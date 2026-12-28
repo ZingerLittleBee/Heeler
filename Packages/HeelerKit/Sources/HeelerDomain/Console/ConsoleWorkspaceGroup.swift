@@ -49,32 +49,6 @@ package struct ConsoleWorkspaceGroup: Identifiable, Equatable, Codable, Sendable
         !hostIDs.isDisjoint(with: serverIDs)
     }
 
-    package static func partition<Item>(
-        _ items: [Item],
-        hostIDs: [Host.ID],
-        groups: [ConsoleWorkspaceGroup],
-        memberIDs: (Item) -> [ConsoleWorkspaceSection.ID]
-    ) -> (grouped: [(group: ConsoleWorkspaceGroup, items: [Item])], ungrouped: [Item]) {
-        let hostGroups = groups.filter { $0.belongs(to: hostIDs) }
-        guard !hostGroups.isEmpty else { return ([], items) }
-
-        var buckets: [ConsoleWorkspaceGroup.ID: [Item]] = [:]
-        var ungrouped: [Item] = []
-        for item in items {
-            let keys = memberIDs(item)
-            if let matched = match(memberIDs: keys, in: hostGroups) {
-                buckets[matched.id, default: []].append(item)
-            } else {
-                ungrouped.append(item)
-            }
-        }
-        let grouped = hostGroups.compactMap { group -> (group: ConsoleWorkspaceGroup, items: [Item])? in
-            guard let members = buckets[group.id], !members.isEmpty else { return nil }
-            return (group, members)
-        }
-        return (grouped, ungrouped)
-    }
-
     package static func match(
         memberIDs: [ConsoleWorkspaceSection.ID],
         in hostGroups: [ConsoleWorkspaceGroup]
