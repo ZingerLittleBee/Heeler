@@ -44,7 +44,7 @@ Codex 启动时没有加 `--no-daemon`，而共享后台服务正在运行，导
 | 程序或情况 | 原因与处理方式 |
 | --- | --- |
 | **Codex** | 新启动的 `--no-daemon` Codex 在首条消息后绑定。执行 `/new` 后若同时开着多个会话，请退出 Codex，运行 `codex resume --no-daemon` 并选择对应对话。未带 `--no-daemon` 请看 [Codex Started Without --no-daemon](#codex-started-without---no-daemon)。 |
-| **Claude Code** | 到达输入提示符后才会登记会话。请先在终端完成登录或确认信任提示。 |
+| **Claude Code** | 到达输入提示符后才会登记会话。请先在终端完成登录或确认信任提示。如果多个终端各自显示着后台会话（例如用 `claude attach` 打开的），请轻点 **Choose a Conversation** 选择。 |
 | **Grok Build** | 执行 `/new` 后同一进程会同时列出新旧对话。请重启 Grok Build 或使用 **Choose a Conversation**。 |
 | **Pi 与 Oh My Pi** | 需要通过 [Host Helper](host-helper.md) 或 **Add Heeler's Extension…** 安装 Heeler 扩展（`heeler-session.js`），并在启用扩展的情况下重启 Agent（未装扩展时，Oh My Pi 会在首条消息后绑定）。参见 [Pi 与 Oh My Pi](chat-agents.md#pi-与-oh-my-pi)。 |
 | **Antigravity CLI** | 发送首条消息时才创建对话（可直接从 Chat 发送）。如果对话已在另一终端打开，第二个 `agy` 不会持有锁，请先关闭另一个终端。 |

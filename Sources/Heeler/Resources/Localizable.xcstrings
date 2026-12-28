@@ -33377,6 +33377,28 @@
         }
       }
     },
+    "Finish signing in or answer any prompt in the terminal. If the terminal shows a background session, choose its conversation here." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ターミナルでサインインや確認プロンプトを完了してください。ターミナルにバックグラウンドセッションが表示されている場合は、ここでその会話を選んでください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在终端完成登录或回答提示。如果终端里显示的是后台会话，请在这里选择它的对话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請在終端機完成登入或回答提示。如果終端機裡顯示的是背景工作階段，請在這裡選擇它的對話。"
+          }
+        }
+      }
+    },
     "Finish the active question or menu in this Devin terminal." : {
       "localizations" : {
         "zh-Hans" : {

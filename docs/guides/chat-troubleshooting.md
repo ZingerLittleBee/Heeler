@@ -43,7 +43,7 @@ On [Herdr Core](herdr-core.md#chat), [Tmux](tmux.md#chat), and [Rex](rex.md#chat
 | Program or situation | Why Chat can't tell and what to do |
 | --- | --- |
 | **Codex** | A fresh `--no-daemon` Codex binds on the first message. If multiple threads stay open after `/new`, exit Codex, run `codex resume --no-daemon`, and pick the conversation. Without `--no-daemon`, see [Codex Started Without --no-daemon](#codex-started-without---no-daemon). |
-| **Claude Code** | Registers its session once it reaches its prompt. Finish signing in or answer startup/trust prompts in the terminal. |
+| **Claude Code** | Registers its session once it reaches its prompt. Finish signing in or answer startup/trust prompts in the terminal. When several terminals each show a background session, such as one opened with `claude attach`, tap **Choose a Conversation**. |
 | **Grok Build** | After `/new`, Grok Build lists both conversations for the same process. Restart Grok Build or use **Choose a Conversation**. |
 | **Pi and Oh My Pi** | Require Heeler's extension (`heeler-session.js`) via [Host Helper](host-helper.md) or **Add Heeler's Extension…**, then restart the Agent with extensions enabled (without it, Oh My Pi binds after its first message). See [Pi and Oh My Pi](chat-agents.md#pi-and-oh-my-pi). |
 | **Antigravity CLI** | Creates its conversation on the first message (you can send it from Chat). A conversation already open in another terminal is not locked by a second `agy`, so close the other terminal first. |
