@@ -47,8 +47,10 @@ package enum GrokDialogParser {
             let shown = lasting.allSatisfy { label in card.lines.contains { $0.option?.names(label) == true } }
             return shown ? forkReason : forkHiddenRowsReason
         }
-        let asks = card.lines.contains { $0.option?.key == freeTextKey }
-        return asks ? questionReason : unknownReason
+        guard let field = card.lines.lazy.compactMap(\.option).first(where: { $0.key == freeTextKey }) else {
+            return unknownReason
+        }
+        return field.isCheckbox ? severalAnswersReason : questionReason
     }
 
     private static let unknownReason =
@@ -57,6 +59,8 @@ package enum GrokDialogParser {
         String(localized: "Grok Build is showing this card for an agent from its dashboard, which may not be this conversation. Answer it with these keys or in the terminal.")
     private static let questionReason =
         String(localized: "Heeler answers only a single question Grok Build asks during its turn. Answer this one with these keys or in the terminal.")
+    private static let severalAnswersReason =
+        String(localized: "Heeler can't choose several answers on a Grok Build card. Answer this one with these keys or in the terminal.")
     private static let forkReason =
         String(localized: "Grok Build's /fork asks this, and every answer forks. Always worktree and Never worktree also save a lasting choice. Answer in the terminal or with these keys.")
     private static let forkHiddenRowsReason =
@@ -112,7 +116,7 @@ package enum GrokDialogParser {
             subject.command = command
             // Cut to fit, the description gives way to the command.
             subject.commandDescription = description?.hasSuffix("…") == true ? nil : description
-        } else if let description, options.contains(where: { $0.label == sendOnce }) {
+        } else if let description, options.contains(where: { startsSubagent.contains($0.label) }) {
             // The subagent's own words, which may read like an edit's.
             title = description.hasSuffix("?") ? String(description.dropLast()) : description
         } else if let description, let target = description.wholeMatch(of: /Allow (\S+) to (.+)/) {
@@ -132,7 +136,8 @@ package enum GrokDialogParser {
             fingerprint: DialogFingerprint(
                 program: .grok, kind: .grokPermission, title: title, sourceSuffix: nil, body: body, progress: nil,
                 options: options),
-            focus: card.focus(of: options), subject: subject, note: hidesRule ? cutRuleNote : review)
+            focus: card.focus(of: options), subject: subject,
+            note: hidesRule ? cutRuleNote : review ?? head.first { $0.text.hasPrefix("Permission mode: ") }?.text)
     }
 
     private static func optionRows(_ lines: ArraySlice<GrokCard.Line>) -> [(index: Int, option: GrokCard.Option)]? {
@@ -192,9 +197,8 @@ package enum GrokDialogParser {
     /// let it show. A known label reads in full even where it was cut.
     private static func permissionRow(_ option: GrokCard.Option) -> PermissionRow? {
         let offered: [(String, DialogOptionRole)] = [
-            ("Yes, proceed", .approve), ("Yes", .approve), (sendOnce, .approve), (sessionEdits, .approvePersistent),
-            (reject, .decline),
-        ]
+            ("Yes, proceed", .approve), ("Yes", .approve), (sessionEdits, .approvePersistent), (reject, .decline),
+        ] + startsSubagent.map { ($0, .approve) }
         if let known = offered.first(where: { option.names($0.0) }) {
             return .offered(label: known.0, role: known.1)
         }
@@ -214,7 +218,9 @@ package enum GrokDialogParser {
     }
 
     private static let reject = "No, reject (type to add feedback)"
-    private static let sendOnce = "Yes, send once"
+    private static let startsSubagent = [
+        "Yes, send once", "Yes, start this subagent", "Yes, resume this subagent", "Yes, run this subagent",
+    ]
     private static let sessionEdits = "Yes, allow all edits during this session"
     private static var folderEdits: Regex<Substring> { /Yes, allow edits in .+ for this session/ }
     private static let alwaysApprove = "Yes, and don't ask again for anything (always-approve mode)"
@@ -273,7 +279,7 @@ package enum GrokDialogParser {
         for index in first..<card.lines.count {
             let line = card.lines[index]
             if let option = line.option {
-                guard field == nil, option.key.count == 1 else { return nil }
+                guard field == nil, option.key.count == 1, !option.isCheckbox else { return nil }
                 if option.key == freeTextKey {
                     guard option.label == freeTextLabel, option.detail == nil, !answers.isEmpty else { return nil }
                     field = index
@@ -381,11 +387,10 @@ package enum GrokDialogParser {
     private static let answerKeys = Array("123456789abcdefghijklmnopqrstuvwxy").map(String.init)
     private static let freeTextKey = "z"
     private static let freeTextLabel = "Type your answer here"
-    private static let waitingLabel = "Waiting on answers for "
+    private static let waitingLabels = ["Waiting on answers for ", "Waiting for answers: "]
 
-    /// The turn's status row above the card: `◆ Waiting on answers for
-    /// <question>`, which a narrow row cuts to a prefix and `…`
-    /// (`turn_status.rs`). Dock rows and blanks may lie between; the
+    /// The turn's status row above the card, which a narrow row cuts to a
+    /// prefix and `…` (`turn_status.rs`). Dock rows and blanks may lie between; the
     /// scrollback, five cells in, ends the search.
     private static func waitsOnAnswers(_ rows: [ScreenRow], above top: Int) -> Bool {
         for index in stride(from: top - 1, through: max(0, top - 12), by: -1) {
@@ -395,10 +400,10 @@ package enum GrokDialogParser {
             let text = row.trimmedText
             guard text.hasPrefix("◆ ") else { continue }
             let label = String(text.dropFirst(2))
-            if label.hasPrefix(waitingLabel) { return true }
+            if waitingLabels.contains(where: { label.hasPrefix($0) }) { return true }
             if let cut = label.firstIndex(of: "…") {
                 let stem = label[..<cut].trimmingCharacters(in: .whitespaces)
-                if stem.count >= "Waiting".count, waitingLabel.hasPrefix(stem) { return true }
+                if stem.count >= "Waiting".count, waitingLabels.contains(where: { $0.hasPrefix(stem) }) { return true }
             }
         }
         return false
@@ -465,6 +470,7 @@ private struct GrokCard {
         /// `(●)`: the cursor on a permission or the subagent panel, a
         /// chosen answer on a question.
         let isMarked: Bool
+        let isCheckbox: Bool
         var label: String
         /// The text two spaces or more after the label: an answer's
         /// description.
@@ -519,13 +525,14 @@ private struct GrokCard {
                 ScreenRow.normalizedSpaces(after).trimmingCharacters(in: .whitespaces))
             var labelColumn = column
             isCut = column + TerminalCellWidth.width(of: text) >= edge - 1
-            if let match = text.wholeMatch(of: /(?:([0-9a-z]+)\s+)?\(([●○])\)(?:\s+(.*))?/) {
+            if let match = text.wholeMatch(of: /(?:([0-9a-z]+)\s+)?(\([●○]\)|\[[ x]\])(?:\s+(.*))?/) {
                 let rest = match.3.map(String.init) ?? ""
                 let gap = rest.range(of: #"\s{2,}"#, options: .regularExpression)
                 let label = gap.map { String(rest[..<$0.lowerBound]) } ?? rest
                 let detail = gap.map { rest[$0.upperBound...].trimmingCharacters(in: .whitespaces) }
                 option = Option(
-                    key: match.1.map(String.init) ?? "", isMarked: match.2 == "●", label: label,
+                    key: match.1.map(String.init) ?? "", isMarked: match.2 == "(●)", isCheckbox: match.2.hasPrefix("["),
+                    label: label,
                     detail: detail.flatMap { $0.isEmpty ? nil : $0 }, isCut: isCut)
                 if let start = match.3?.startIndex {
                     labelColumn += TerminalCellWidth.width(of: String(text[..<start]))
@@ -600,7 +607,7 @@ private struct GrokCard {
             line.text.isEmpty ? "" : String(repeating: " ", count: max(0, line.column - indent)) + line.text
         }
         let content = lines.map(\.text).filter { !Self.isHint($0) }
-            .map { $0.replacingOccurrences(of: "(●)", with: "(○)") }
+            .map { $0.replacingOccurrences(of: "(●)", with: "(○)").replacingOccurrences(of: "[x]", with: "[ ]") }
         return GenericDialogExcerpt(
             rows: lines.map(\.row), numbered: [:], reason: reason,
             fingerprint: DialogFingerprint(program: .grok, excerptRows: content), displayLines: display)

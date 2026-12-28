@@ -412,9 +412,7 @@ package struct GrokScreen: Sendable {
         return offersOptions ? card : nil
     }
 
-    /// A row key, digits or a letter such as `z` or `y`, then the radio
-    /// mark (herdr's Blocked rule for Grok Build).
-    private static let optionRow = #"^┃\s+[0-9a-z]+\s+\([●○]\)(?:\s|$)"#
+    private static let optionRow = #"^┃\s+[0-9a-z]+\s+(?:\([●○]\)|\[[ x]\])(?:\s|$)"#
 
     /// See `promptHasFocus`. With text in the box, a compact footer or the
     /// dashboard view's leaves focus unknown, so it reads as unfocused. For
@@ -481,7 +479,8 @@ package struct GrokScreen: Sendable {
         rows.indices.compactMap { index in
             let text = ScreenRow.normalizedSpaces(rows[index].text)
             guard !boxed[index], text.contains("❯"),
-                let lead = text.range(of: #"^ {3,6}❯ "#, options: .regularExpression)
+                let lead = text.range(of: #"^ {3,6}❯ "#, options: .regularExpression),
+                !answersQuestion(in: rows, at: index, textColumn: text.distance(from: lead.lowerBound, to: lead.upperBound))
             else { return nil }
             var rest = withoutScrollbar(String(text[lead.upperBound...]))
             for time in userRowTimes {
@@ -491,6 +490,12 @@ package struct GrokScreen: Sendable {
             }
             return UserRow(text: rest.trimmingCharacters(in: .whitespaces))
         }
+    }
+
+    private static func answersQuestion(in rows: [ScreenRow], at index: Int, textColumn: Int) -> Bool {
+        guard index > rows.startIndex else { return false }
+        let above = ScreenRow.normalizedSpaces(rows[index - 1].text)
+        return above.prefix { $0 == " " }.count == textColumn && !withoutScrollbar(above).allSatisfy(\.isWhitespace)
     }
 
     private static let userRowTimes = [

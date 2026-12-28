@@ -36131,6 +36131,28 @@
         }
       }
     },
+    "Grok Build won't ask about edits in this folder again in this session." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build はこのセッションで、このフォルダ内の編集について再度尋ねません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 在此会话中不会再询问此文件夹内的编辑操作。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 在此工作階段中不會再詢問此資料夾內的編輯。"
+          }
+        }
+      }
+    },
     "Grok Build would treat this as a /btw side question and keep it out of the conversation. Rephrase it, or ask in the terminal." : {
       "localizations" : {
         "ja" : {
@@ -36216,6 +36238,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這是 Grok Build 的 /fork 提出的問題，任何回答都會分岔。「Always worktree」與「Never worktree」（目前寬度下已隱藏）還會儲存長期選擇。請在終端機中或用這些按鍵回答。"
+          }
+        }
+      }
+    },
+    "Grok Build's auto-review blocked this action." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build の自動レビューがこの操作をブロックしました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的自动审查阻止了此操作。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的自動審查阻擋了此操作。"
+          }
+        }
+      }
+    },
+    "Grok Build's auto-review couldn't check this action." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build の自動レビューはこの操作を確認できませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的自动审查未能检查此操作。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的自動審查無法檢查此操作。"
           }
         }
       }
@@ -37000,6 +37066,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Heeler 無法回答此請求。請在終端機中回答。"
+          }
+        }
+      }
+    },
+    "Heeler can't choose several answers on a Grok Build card. Answer this one with these keys or in the terminal." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler は Grok Build のカードで複数の回答を選択できません。これらのキーまたはターミナルで回答してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 无法在 Grok Build 卡片上选择多个答案。请使用这些按键或在终端中回答。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 無法在 Grok Build 卡片上選擇多個答案。請用這些按鍵或在終端機中回答。"
           }
         }
       }
