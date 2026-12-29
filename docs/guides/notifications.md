@@ -6,7 +6,7 @@ Get end-to-end encrypted pushes on iPhone or iPad when an Agent goes **Blocked**
 
 ### 1. Set up the Host
 
-- **Herdr TUI:** Install the Heeler plugin on your Mac or Linux machine (requires Herdr TUI 0.7.5+ and Node.js 20+). Skip this if you [paired from Herdr TUI's plugin](pairing.md#pair-from-herdr-tuis-plugin).
+- **Herdr TUI:** Install the [Heeler plugin](herdr-tui.md#the-heeler-plugin) (requires Herdr TUI 0.7.5+, plus Node.js 20+ and `npm` on the Host). In **Hosts**, open the Host, tap its **Herdr TUI** Server, then tap **Heeler Plugin > Install Plugin**. Skip this if you [paired from Herdr TUI's plugin](pairing.md#pair-from-herdr-tuis-plugin). To install it by hand instead, run this on your Mac or Linux Host:
 
   ```sh
   herdr plugin install ZingerLittleBee/Heeler --ref plugin --yes
@@ -43,6 +43,7 @@ Every Host you add starts enabled; Heeler writes your notification settings over
 
 Each notification shows the Workspace, Agent, and status (such as **Heeler · Claude** / **Blocked — waiting for input**); tap it to open that Agent.
 
+- **Reply from the notification (Heeler 0.1.31+):** A **Done** notification offers **Reply**, which takes a line of text. It asks you to unlock first, then opens that Agent in Heeler with your text in its draft, ready to send; nothing reaches the Agent until you send it. Heeler adds the button after it decrypts the notification on your device, so the relay still sees nothing.
 - **Changes only:** A status must hold for about five seconds before sending, and the same status is not sent twice in a row. An Agent already Blocked when you enable notifications notifies the next time it becomes Blocked.
 - **While Heeler is open:** Heeler shows its own in-app banner instead of an iOS notification, except for the Agent currently on screen. Silence it with **In-App Banner Sound** in **Settings > Notifications**.
 - **Done is optional:** Turn off **Done** under **Notify Me When** to get only **Blocked** and **Error**. To silence Blocked and Error for a machine, turn off that Host.

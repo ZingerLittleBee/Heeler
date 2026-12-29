@@ -208,6 +208,7 @@ extension HerdrCoreSessionBinder {
     private func heldConversations(of process: HostProcessReader.Facts) async throws -> [Found] {
         guard case .value(let paths) = process.openFiles else { return [] }
         if program == .codex { return try await heldCodexRoots(of: process) }
+        if program == .grok { return try await heldGrokSessions(paths) }
         var seen = Set<String>()
         return paths.compactMap { path -> Found? in
             guard let found = heldConversation(path), seen.insert(found.session).inserted else { return nil }
@@ -224,11 +225,6 @@ extension HerdrCoreSessionBinder {
                 let session = ConversationReference.canonicalUUID(String(leaf.dropLast(".jsonl".count)))
             else { return nil }
             return Found(session: session)
-        case .grok:
-            guard parts.count >= 4, parts[parts.count - 4] == "sessions",
-                let session = ConversationReference.lowercaseUUID(parts[parts.count - 2])
-            else { return nil }
-            return Found(session: session)
         case .opencode:
             for part in parts.reversed() {
                 let stem = part.split(separator: ".").first.map(String.init) ?? part
@@ -240,9 +236,25 @@ extension HerdrCoreSessionBinder {
             return Found(session: session, file: path)
         case .agy:
             return Self.antigravityConversation(held: path).map { Found(session: $0) }
-        case .codex, .droid, .devin, .amp:
+        case .codex, .grok, .droid, .devin, .amp:
             return nil
         }
+    }
+
+    private func heldGrokSessions(_ paths: [String]) async throws -> [Found] {
+        var seen = Set<String>()
+        var found: [Found] = []
+        for path in paths {
+            let store = GrokStoreLocator.folder(ofLease: path)
+            let parts = path.split(separator: "/")
+            guard store != nil || parts.count >= 4 && parts[parts.count - 4] == "sessions",
+                let name = store.map({ $0.split(separator: "/").last }) ?? parts[parts.count - 2],
+                let session = ConversationReference.lowercaseUUID(String(name)), seen.insert(session).inserted
+            else { continue }
+            if let store, try await GrokStoreSummary.readListed(folder: store, files: files) == nil { continue }
+            found.append(Found(session: session))
+        }
+        return found
     }
 
     private func heldCodexRoots(of process: HostProcessReader.Facts) async throws -> [Found] {
@@ -405,20 +417,37 @@ extension HerdrCoreSessionBinder {
     /// `.cwd` a listing would have to read. Those offer what the process holds.
     private func recentGrokBuild(root: String?, directories: [String]) async throws -> [Found] {
         guard let root else { return [] }
-        var folders: [(path: String, session: String, modified: UInt32?)] = []
+        let directories = directories.map(RemoteHostPath.trimmingWindowsSeparators)
+        let stores = try await files.grokStoreFolders(inHome: root)
+        var folders = stores.map { session, entry in
+            (
+                path: RemoteFilePath.join(GrokStoreLocator.sessions(inHome: root), entry.name), session: session,
+                modified: entry.status.modificationTime, isStore: true
+            )
+        }
         for directory in directories {
             guard let group = GrokTranscriptLocator.groupName(forDirectory: directory) else { continue }
             let folder = RemoteFilePath.join(root, "sessions", group)
             let listing = try await files.list(RemoteFileListingRequest(directory: folder, kinds: [.directory]))
             for entry in listing?.entries ?? [] {
-                if let session = ConversationReference.lowercaseUUID(entry.name) {
-                    folders.append((RemoteFilePath.join(folder, entry.name), session, entry.status.modificationTime))
+                if let session = ConversationReference.lowercaseUUID(entry.name), stores[session] == nil {
+                    folders.append(
+                        (RemoteFilePath.join(folder, entry.name), session, entry.status.modificationTime, false))
                 }
             }
         }
         var found: [Found] = []
         for folder in folders.sorted(by: { ($0.modified ?? 0) > ($1.modified ?? 0) }).prefix(Self.summaryReadBudget)
         where found.count < Self.recentCandidateLimit {
+            if folder.isStore {
+                if let summary = try? await GrokStoreSummary.readListed(folder: folder.path, files: files),
+                    let directory = summary.directory.map(RemoteHostPath.trimmingWindowsSeparators),
+                    directories.contains(directory)
+                {
+                    found.append(Found(session: folder.session, modified: folder.modified, title: summary.title))
+                }
+                continue
+            }
             let path = RemoteFilePath.join(folder.path, GrokSessionSummary.fileName)
             guard RemoteFilePath.isAcceptable(path),
                 let head = try? await files.read(
@@ -441,8 +470,8 @@ extension HerdrCoreSessionBinder {
         if let folder { folders.append(folder) }
         if let home {
             let sessions = RemoteFilePath.join(home, ".factory", "sessions")
-            for directory in directories where RemoteFilePath.isAcceptable(directory) {
-                let path = RemoteFilePath.join(sessions, directory.replacingOccurrences(of: "/", with: "-"))
+            for project in directories.compactMap(DroidTranscriptLocator.projectFolder) {
+                let path = RemoteFilePath.join(sessions, project)
                 if !folders.contains(path) { folders.append(path) }
             }
         }
@@ -509,15 +538,14 @@ extension HerdrCoreSessionBinder {
 
     private func recentPiFamily(root: String?, home: String?, directories: [String]) async throws -> [Found] {
         guard let root else { return [] }
+        let directories = directories.map(PiTranscriptLocator.hostDirectory)
         var folders = directories.map { RemoteFilePath.join(root, PiTranscriptLocator.projectKey($0)) }
         // A folder from `PI_CODING_AGENT_SESSION_DIR` holds its files directly.
         folders.append(root)
         // Oh My Pi also uses home-relative keys in recent releases.
         if program == .omp, let home {
-            for directory in directories where directory.hasPrefix(home + "/") {
-                folders.append(
-                    RemoteFilePath.join(root, PiTranscriptLocator.homeRelativeKey(String(directory.dropFirst(home.count + 1)))))
-            }
+            folders += directories.compactMap { PiTranscriptLocator.homeRelativeKey(forDirectory: $0, home: home) }
+                .map { RemoteFilePath.join(root, $0) }
         }
         var found: [Found] = []
         for folder in folders {

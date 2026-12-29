@@ -7,7 +7,7 @@
 
 - 在 Mac 上完成[准备 Host](add-a-host-manually.md#准备-host)。
 - 在 Mac 上已安装 [Homebrew](https://brew.sh/)。
-- 一个可以添加设备的 Tailscale 账号，以及包含 **设置 > 叠加网络（Settings > Overlay Networks）** 的 [Heeler](https://apps.apple.com/app/id6797263135)。
+- 一个可以添加设备的 Tailscale 账号，以及包含 **设置 > 叠加网络** 的 [Heeler](https://apps.apple.com/app/id6797263135)。
 
 本指南用于替代[通过 Tailscale 连接 Heeler](tailscale.md) 的第 2 步。
 
@@ -19,7 +19,7 @@
 nc -vz 127.0.0.1 22
 ```
 
-连接应当成功。如果被拒绝，请检查是否已开启 **Remote Login**（远程登录）。
+连接应当成功。如果被拒绝，请检查是否已开启 **远程登录**。
 
 ## 2. 用 Homebrew 安装 Tailscale
 
@@ -67,7 +67,7 @@ TS_STATE_DIR="$HOME/.local/share/heeler-tailscale"
 > [!IMPORTANT]
 > 在此模式下，tailnet 中任何获准访问这台 Mac 的设备，都可以访问 Mac 本机监听的所有服务（而不仅是 SSH）。请在 tailnet 的[访问控制规则](https://tailscale.com/docs/features/access-control/grants)中，仅允许 Heeler 访问这台 Mac 的 `tcp:22` 端口。
 
-然后继续完成[从 Heeler 加入同一个 tailnet](tailscale.md#3-从-heeler-加入同一个-tailnet)到[验证连接是否正常](tailscale.md#5-验证连接是否正常)的步骤。在[将 Mac 添加为 Host](tailscale.md#4-将-mac-添加为-host)中，通过 **Choose from Tailnet…** 选择 `heeler-mac-userspace`，或直接输入刚才记下的 IPv4 地址。使用 Heeler 期间请保持 Mac 唤醒且**终端 A** 打开。
+然后继续完成[从 Heeler 加入同一个 tailnet](tailscale.md#3-从-heeler-加入同一个-tailnet)到[验证连接是否正常](tailscale.md#5-验证连接是否正常)的步骤。在[将 Mac 添加为 Host](tailscale.md#4-将-mac-添加为-host)中，通过 **从 Tailnet 中选择…** 选择 `heeler-mac-userspace`，或直接输入刚才记下的 IPv4 地址。使用 Heeler 期间请保持 Mac 唤醒且**终端 A** 打开。
 
 ## 5. 登录后自动启动（可选）
 

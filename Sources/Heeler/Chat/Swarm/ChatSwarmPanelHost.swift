@@ -229,7 +229,8 @@ private struct ChatSwarmPanelGrowth: Transition {
                 return effect.scaleEffect(isGrown || growsFromLine ? 1 : seed, anchor: anchor)
             }
             .animation(isGrown ? .easeOut(duration: 0.12) : .easeIn(duration: 0.12).delay(0.16)) {
-                $0.opacity(isShown ? 1 : 0)
+                @Sendable fade in
+                fade.opacity(isShown ? 1 : 0)
             }
     }
 }

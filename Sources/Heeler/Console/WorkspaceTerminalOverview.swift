@@ -798,7 +798,7 @@ struct WorkspaceTerminalOverview: View {
             if let status, let title = status.displayTitle {
                 HStack(spacing: 4) {
                     Circle()
-                        .fill(Color(uiColor: status.inkUIColor))
+                        .fill(Color(uiColor: status.markUIColor))
                         .frame(width: 6, height: 6)
                     Text(title)
                         .foregroundStyle(Color(uiColor: status.inkUIColor))

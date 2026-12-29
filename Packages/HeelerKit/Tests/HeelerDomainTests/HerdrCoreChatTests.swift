@@ -274,7 +274,7 @@ struct HerdrCoreChatTests {
         // it opens Windows' list and never Linux's.
         let windowsPlatform = HostCapabilities(serverKind: .herdrCore, platform: .nativeWindows, coreKernel: "Linux")
         #expect(windowsPlatform.chatPrograms == HostCapabilities.confirmedWindowsCoreChatPrograms)
-        #expect(!windowsPlatform.offersChat(for: .codex))
+        #expect(!windowsPlatform.offersChat(for: .devin))
         #expect(!HostCapabilities(serverKind: .herdrCore, platform: .posix, coreKernel: "FreeBSD").chat)
         let shipped: [(kernel: String, offered: Set<ChatProgram>)] = [
             ("Linux", [.claude, .codex, .grok, .pi, .omp, .agy, .droid, .devin, .opencode, .amp]),
@@ -521,7 +521,7 @@ struct HerdrCoreChatTests {
     }
 
     /// Each of these events, and only these, says the session may have changed.
-    @Test func statusTurnAndForegroundEventsEachCheckAgain() async throws {
+    @Test func statusTurnForegroundAndTitleEventsEachCheckAgain() async throws {
         let rig = Rig(host: host)
         try await rig.start()
         let chat = try rig.chat()
@@ -544,9 +544,13 @@ struct HerdrCoreChatTests {
         await rig.transport.deliver(
             Self.event(sequence: 5, type: "title", data: .object(["title": .string("a title")])))
         try await rig.waitUntil("the title") { rig.store.agents.first?.agent.title == "a title" }
+        try await rig.waitForChecks(5)
+
+        await rig.transport.deliver(
+            Self.event(sequence: 6, type: "title", data: .object(["title": .string("✳ a title")])))
         try await Task.sleep(for: .milliseconds(50))
 
-        #expect(await rig.checks == 4)
+        #expect(await rig.checks == 5)
         chat.end()
         rig.store.setHosts([])
     }

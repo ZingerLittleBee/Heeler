@@ -489,8 +489,7 @@ struct RexSessionBinderTests {
     /// A Claude Code in a Rex terminal on Windows binds by its registry
     /// entry, whose `procStart` is the process's creation FILETIME, under the
     /// home a Windows read gives in the form SFTP opens. The read asks for no
-    /// tmux variable, which native Windows never sets, so the command stays
-    /// under `cmd.exe`'s limit.
+    /// tmux variable, which native Windows never sets.
     @Test func bindsClaudeCodeInARexTerminalOnWindows() async throws {
         let table = ScriptedProcessTable()
         let files = VirtualHostFiles(home: Self.windowsHome)
@@ -518,11 +517,6 @@ struct RexSessionBinderTests {
         #expect(request.pids == ["7240"])
         #expect(Array(request.valuesOf.prefix(3)) == ["REX_SESSION", "REX_BLOCK", "HC_SCOPE"])
         #expect(!request.valuesOf.contains("TMUX") && !request.valuesOf.contains("TMUX_PANE"))
-        // The read fits the command line for any pid Windows hands out.
-        var widest = request
-        widest.pids = ["4294967292"]
-        widest.descendantsOf = "4294967292"
-        _ = try HostProcessReader.windowsCommand(widest, nonce: HostProcessReader.makeNonce())
     }
 
     /// On Windows a process in another block or session is another

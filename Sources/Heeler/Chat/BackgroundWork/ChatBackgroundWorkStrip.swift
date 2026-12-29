@@ -220,8 +220,12 @@ enum ChatBackgroundWorkPalette {
         case .running: Color(uiColor: AgentStatusPalette.yellowInk)
         case .completed: Color(uiColor: AgentStatusPalette.greenInk)
         case .failed: Color(uiColor: AgentStatusPalette.redInk)
-        case .stopped, .unconfirmed, .quiet: Color(uiColor: AgentStatusPalette.mutedInk)
+        case .ended, .stopped, .unconfirmed, .quiet: Color(uiColor: AgentStatusPalette.mutedInk)
         }
+    }
+
+    static func statusMark(_ status: ChatBackgroundWorkPresentation.Status) -> Color {
+        status == .running ? Color(uiColor: AgentStatusPalette.yellowMark) : statusInk(status)
     }
 }
 
@@ -509,7 +513,7 @@ private struct ChatBackgroundWorkRowLabel: View {
     private var title: some View {
         Text(verbatim: row.stripHeadline)
             .font(.subheadline)
-            .foregroundStyle(row.status == .completed || row.status == .stopped ? .secondary : .primary)
+            .foregroundStyle([.completed, .ended, .stopped].contains(row.status) ? .secondary : .primary)
             .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
     }
 
@@ -721,13 +725,13 @@ struct ChatBackgroundWorkGlyph: View {
         Group {
             switch status {
             case .running:
-                ChatBackgroundWorkSpinningArc(size: size.arc, lineWidth: 2, ink: AgentStatusPalette.yellowInk)
+                ChatBackgroundWorkSpinningArc(size: size.arc, lineWidth: 2, ink: AgentStatusPalette.yellowMark)
                     .equatable()
                     // Sits on the line as a symbol does, not on its foot.
                     .alignmentGuide(.firstTextBaseline) { $0[.bottom] - size.arc * 0.16 }
             case .unconfirmed, .quiet:
                 Image(systemName: "clock")
-            case .completed:
+            case .completed, .ended:
                 Image(systemName: "checkmark")
                     .fontWeight(.bold)
             case .failed:
@@ -738,7 +742,7 @@ struct ChatBackgroundWorkGlyph: View {
             }
         }
         .font(size.font)
-        .foregroundStyle(ChatBackgroundWorkPalette.statusInk(status))
+        .foregroundStyle(ChatBackgroundWorkPalette.statusMark(status))
         .accessibilityHidden(true)
     }
 }

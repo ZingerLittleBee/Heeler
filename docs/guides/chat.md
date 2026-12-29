@@ -54,7 +54,7 @@ Ask a side question without interrupting the current turn (supported for Antigra
 Message another Agent on the same Host without leaving this Chat. Typed delivery works across every backend that supports Chat input (including native Windows), while Claude Code's native **Message from @…** delivery (`python3`) requires macOS or Linux.
 
 1. Tap the message field, tap **Send To** (the curved arrow), and pick the target Agent.
-2. Send your message; your next message returns to the current Agent. If Claude Code holds it for approval, tap **Open terminal** within 5 minutes.
+2. Send your message; your next message returns to the current Agent. If Claude Code holds it for approval, the line above the message field says **Approve on … within 5 min**; tap **Open** beside it and approve it there.
 3. To mention an Agent without messaging it, type `@` to insert its name and target ID.
 
 ### Hand work to another Agent

@@ -121,11 +121,15 @@ package enum HerdrCoreLaunch {
     ) -> JSONValue {
         let start = agentStart(
             kind: kind, arguments: arguments, environment: environment, openCodeVersion: openCodeVersion)
+        var environment = start.environment
+        if kind == .antigravity, shell == HerdrCoreShellLaunch.windowsShell, environment["AGY_CLI_OSC7501"] == nil {
+            environment["AGY_CLI_OSC7501"] = "on"
+        }
         var labeled = placement
         if let hint = start.sessionHint { labeled.labels[sessionHintLabel] = hint }
         return request(
             argv: HerdrCoreShellLaunch.argv(shell: shell, program: start.program),
-            name: name, environment: start.environment, placement: labeled)
+            name: name, environment: environment, placement: labeled)
     }
 
     /// A Template by its name, as the core runs it: no shell, session flags or
