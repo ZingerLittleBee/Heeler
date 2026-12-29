@@ -2386,6 +2386,26 @@ package final class ConsoleStore {
                 }
             }
         }
+        if program == .claude, hostProjection is HostConsoleProjection {
+            let projection = hostProjection
+            let availability = ClaudeAnswer.Availability()
+            let processIDs = ClaudeAnswer.ProcessIDs()
+            source.screen.readClaudeRequests = { [weak self] in
+                guard let self, await !availability.skips, await self.hostPlatforms[hostID] != .nativeWindows else {
+                    return []
+                }
+                let pids = try await processIDs.ids(maxAge: .seconds(5)) {
+                    let info = try await self.projection(for: hostID).processInfo(paneID: paneID)
+                    return info.foregroundProcesses?.map(\.pid) ?? []
+                }
+                guard !pids.isEmpty else { throw TransportError.cancelled }
+                let output = try await projection.withHostServices {
+                    try await $0.runAgyMemberScript(ClaudeAnswer.listScript(processIDs: pids), isAnswer: false)
+                }
+                if ClaudeAnswer.isOff(stdout: output) { await availability.noteOff() }
+                return ClaudeAnswer.waiting(stdout: output)
+            }
+        }
         if program == .codex, hostProjection is HostConsoleProjection {
             source.screen.answerCodex = { [weak self] choice in
                 guard let self, await self.hostPlatforms[hostID] != .nativeWindows,

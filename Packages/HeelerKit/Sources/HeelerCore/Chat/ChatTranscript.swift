@@ -1154,11 +1154,12 @@ package struct ChatPendingRequest: Equatable, Sendable {
     /// The change a file call would make, for a card whose dialog the
     /// screen cuts short: Antigravity CLI's edit and write calls.
     package var fileChanges: ChatFileChanges?
+    package var isStarted: Bool
 
     package init(
         entryID: ChatEntryID, callID: String?, kind: ChatToolActivity.Kind, toolName: String,
         summary: String, detail: String? = nil, questions: [ChatQuestion] = [],
-        planFilePath: String? = nil, fileChanges: ChatFileChanges? = nil
+        planFilePath: String? = nil, fileChanges: ChatFileChanges? = nil, isStarted: Bool = false
     ) {
         self.entryID = entryID
         self.callID = callID
@@ -1169,6 +1170,7 @@ package struct ChatPendingRequest: Equatable, Sendable {
         self.questions = questions
         self.planFilePath = planFilePath
         self.fileChanges = fileChanges
+        self.isStarted = isStarted
     }
 }
 
