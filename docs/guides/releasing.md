@@ -440,8 +440,8 @@ unlinked through the app's notice.
 
 ## Publishing heeler-pair
 
-`heeler-pair` is the npm package that shows a Pairing Code on a machine
-without herdr (ADR 0057).
+`heeler-pair` is the npm package that shows a Pairing Code on a macOS or Linux
+machine, whichever of the four backends it runs (ADR 0057).
 It has its own version, in `plugin/pair-cli/package.json`, and is published by
 hand from `main`:
 

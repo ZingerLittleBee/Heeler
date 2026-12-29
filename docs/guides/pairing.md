@@ -132,7 +132,7 @@ Common errors shown by `heeler-pair`, the Herdr TUI plugin popup, or Heeler duri
 
 | What you see | What to do |
 | --- | --- |
-| QR code cut off, or **This terminal is too small for the QR code** / **This terminal is too small for the Pairing Code** | Enlarge or zoom out the terminal, press `q`, and run again. Or copy the code directly: the Heeler plugin (0.14.0+) prints it below **This terminal is too small for the QR code**, while `heeler-pair` 0.1.0 prints **This terminal is too small for the Pairing Code** (press `c` to copy). Send it to your iPhone or iPad and tap **Paste Pairing Code** in **Scan to Pair**. |
+| QR code cut off, or **This terminal is too small for the QR code** | Enlarge the window or zoom out, and the QR code appears. Or copy the Pairing Code printed below the message, send it to your iPhone or iPad, and tap **Paste Pairing Code** in **Scan to Pair**. If no code is printed, press `c`, or update the command (`npx -y heeler-pair@latest`, or the Heeler plugin to 0.14.0+). |
 | **No SSH host key found under /etc/ssh.** | Turn on Remote Login, or run `sudo ssh-keygen -A`, then run again. |
 | **No routable network address found.** | Connect the machine to Wi-Fi, Ethernet, or a VPN, then run again. |
 | Only a private container address like `172.17.x.x` is listed | Pass `--address` and `--port` to `heeler-pair` (or set `pair.json` for the plugin), then run again. |

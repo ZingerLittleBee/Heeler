@@ -45728,16 +45728,6 @@
         }
       }
     },
-    "Install the Heeler plugin and show a QR code while Herdr is open, or add the Host manually over SSH." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在打开 Herdr 的情况下安装 Heeler 插件并显示二维码，或通过 SSH 手动添加主机。"
-          }
-        }
-      }
-    },
     "Install the Heeler plugin for notifications, Live Activity updates, and Herdr's sidebar fields." : {
       "localizations" : {
         "ja" : {
