@@ -80,7 +80,7 @@ struct ShellComposerRow: View {
         .onChange(of: draft.voiceFocusRequests) { _, _ in
             if presentation.acceptsTyping { isFocused = true }
         }
-        .onChange(of: presentation.isLockedForPassword, initial: true) { _, locked in
+        .onChange(of: !presentation.acceptsTyping, initial: true) { _, locked in
             draft.setPasswordLock(locked)
             if locked {
                 isFocused = false
@@ -88,7 +88,7 @@ struct ShellComposerRow: View {
             }
         }
         .onChange(of: isFocused) { _, focused in
-            if focused, presentation.isLockedForPassword { isFocused = false }
+            if focused, !presentation.acceptsTyping { isFocused = false }
         }
         .onDisappear {
             keyboardInset?.leaveSheet(keyboardReturns: false)
@@ -149,8 +149,8 @@ struct ShellComposerRow: View {
     }
 
     private func activate() {
-        guard !presentation.isLockedForPassword, !draft.isLockedForPassword else { return }
-        if draft.recipient != nil, draft.hasMessage {
+        guard !presentation.isLockedForPassword else { return }
+        if presentation.sendsToAgent, !draft.isLockedForPassword {
             guard let target = draft.recipientForSend, let sendTo = self.sendTo?() else { return }
             Task { await sendToModel.send(draft, via: sendTo, to: target) }
         } else {
@@ -328,7 +328,10 @@ struct ShellComposerRow: View {
     }
 
     private var placeholder: String {
-        presentation.acceptsTyping
+        if presentation.returnIsPending {
+            return String(localized: "Password entered, press Return")
+        }
+        return presentation.acceptsTyping
             ? String(localized: "Type a command…")
             : String(localized: "Password prompt: use Fill Password")
     }

@@ -45,12 +45,19 @@ package final class ShellComposerDraft {
 
     package func didSend(_ sent: String, to target: SendToTarget) {
         if recipient?.id == target.id { recipient = nil }
-        let written = TerminalTextSafety.normalizingNewlines(text).trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalized = TerminalTextSafety.normalizingNewlines(text)
+        let written = normalized.trimmingCharacters(in: .whitespacesAndNewlines)
         if written == sent {
             clear()
-        } else if text.hasPrefix(sent) {
+        } else if !sent.isEmpty, text.hasPrefix(sent) {
             let rest = String(text.dropFirst(sent.count))
             applyEditorDraft(rest, selection: NSRange(location: (rest as NSString).length, length: 0))
+        } else if !sent.isEmpty {
+            let trimmedLeading = normalized.drop(while: { $0.isWhitespace || $0.isNewline })
+            if trimmedLeading.hasPrefix(sent) {
+                let rest = String(trimmedLeading.dropFirst(sent.count))
+                applyEditorDraft(rest, selection: NSRange(location: (rest as NSString).length, length: 0))
+            }
         }
     }
 
@@ -168,10 +175,10 @@ package struct ShellComposerPresentation: Equatable, Sendable {
         self.voiceBlocksSend = voiceBlocksSend
     }
 
-    package var acceptsTyping: Bool { !isLockedForPassword }
+    package var acceptsTyping: Bool { !isLockedForPassword && !returnIsPending }
 
     package var sendsToAgent: Bool {
-        hasRecipient && hasDraft && !isLockedForPassword
+        hasRecipient && hasDraft && !isLockedForPassword && !returnIsPending
     }
 
     package var canSend: Bool {
@@ -179,8 +186,8 @@ package struct ShellComposerPresentation: Equatable, Sendable {
         return sendsToAgent || (!isLockedForPassword && takesInput && (hasDraft || returnIsPending))
     }
 
-    package var offersSendTo: Bool { !isLockedForPassword }
-    package var offersVoice: Bool { !isLockedForPassword }
+    package var offersSendTo: Bool { !isLockedForPassword && !returnIsPending }
+    package var offersVoice: Bool { !isLockedForPassword && !returnIsPending }
 }
 
 extension ShellTerminalStore {
@@ -193,8 +200,8 @@ extension ShellTerminalStore {
         }
         guard TerminalTextSafety.containsOnlySafeScalars(text) else { return .refused(.unsafeText) }
         let modes = terminal.modes
-        let isMultiline = TerminalTextSafety.isMultiline(text)
-        if isMultiline, !modes.usesBracketedPaste {
+        let needsBracketedPaste = TerminalTextSafety.requiresBracketedPaste(text)
+        if needsBracketedPaste, !modes.usesBracketedPaste {
             return .refused(.multilineWithoutBracketedPaste)
         }
         guard input.insertSnippet(text, bracketedPaste: modes.usesBracketedPaste) else {

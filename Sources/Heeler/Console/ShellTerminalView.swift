@@ -1069,7 +1069,7 @@ struct ShellTerminalView: View {
     private func sendComposerDraft() {
         composerNotice = nil
         guard composerPresentation.canSend else { return }
-        if !composerPresentation.hasDraft {
+        if passwordPrompts.showsEnteredNotice || !composerPresentation.hasDraft {
             keyboardControl.sendTerminalKey(.enter)
             passwordPrompts.didSendInput(Data([0x0D]))
             return

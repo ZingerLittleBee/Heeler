@@ -68,6 +68,18 @@ struct ShellComposerTests {
         #expect(await transport.attachInputs.filter(isKeystrokes).isEmpty)
     }
 
+    @Test func aSingleLineWithTabIsFramedWhenBracketedPasteIsOnAndRefusedWhenOff() async throws {
+        let (plainTransport, plainStore) = try await liveStore(bracketedPaste: false)
+        #expect(plainStore.sendLine("printf %s 'a\tb'") == .refused(.multilineWithoutBracketedPaste))
+        #expect(await plainTransport.attachInputs.filter(isKeystrokes).isEmpty)
+
+        let (bracketedTransport, bracketedStore) = try await liveStore(bracketedPaste: true)
+        #expect(bracketedStore.sendLine("printf %s 'a\tb'") == .sent)
+        try #require(await eventually { await typed(on: bracketedTransport).count >= 2 })
+        let framed = TerminalBracketedPaste.encode("printf %s 'a\tb'", bracketed: true)
+        #expect(await typed(on: bracketedTransport) == [framed, Self.enter])
+    }
+
     @Test func carriageReturnsAreLineBreaksNotSubmitBytes() async throws {
         let (transport, store) = try await liveStore(bracketedPaste: true)
 
@@ -139,6 +151,9 @@ struct ShellComposerTests {
         #expect(!presentation(draft: "").canSend)
         #expect(!presentation(draft: "  \n").canSend)
         #expect(presentation(draft: "", returnIsPending: true).canSend)
+        #expect(!presentation(draft: "", returnIsPending: true).acceptsTyping)
+        #expect(presentation(draft: "git status", returnIsPending: true).canSend)
+        #expect(!presentation(draft: "git status", returnIsPending: true).acceptsTyping)
         #expect(!presentation(takesInput: false, draft: "", returnIsPending: true).canSend)
         #expect(!presentation(password: true, draft: "", returnIsPending: true).canSend)
     }
@@ -163,6 +178,12 @@ struct ShellComposerTests {
         #expect(!presentation(recipient: false).sendsToAgent)
         #expect(!presentation(draft: " \n").sendsToAgent)
         #expect(!presentation(draft: "", returnIsPending: true).sendsToAgent)
+        #expect(!presentation(draft: "git status", returnIsPending: true).sendsToAgent)
+        #expect(!presentation(draft: "git status", returnIsPending: true).offersSendTo)
+        #expect(!presentation(draft: "git status", returnIsPending: true).offersVoice)
+        #expect(
+            presentation(draft: "git status", returnIsPending: true).canSend,
+            "a filled password with an existing draft still submits Return to the shell")
         #expect(
             presentation(draft: "", returnIsPending: true).canSend,
             "an empty draft with a pending Return still presses Return in the shell")
@@ -219,6 +240,18 @@ struct ShellComposerTests {
         store.composerDraft.applyEditorDraft("check this too", selection: NSRange(location: 14, length: 0))
         store.composerDraft.didSend("check this", to: Self.target)
         #expect(store.composerDraft.text == " too", "what was typed while the message went stays")
+        #expect(store.composerDraft.recipient == nil)
+
+        store.composerDraft.recipient = Self.target
+        store.composerDraft.applyEditorDraft("  check this too", selection: NSRange(location: 16, length: 0))
+        store.composerDraft.didSend("check this", to: Self.target)
+        #expect(store.composerDraft.text == " too", "leading spaces do not leave the sent prefix behind")
+        #expect(store.composerDraft.recipient == nil)
+
+        store.composerDraft.recipient = Self.target
+        store.composerDraft.applyEditorDraft("\n  check this\nmore", selection: NSRange(location: 18, length: 0))
+        store.composerDraft.didSend("check this", to: Self.target)
+        #expect(store.composerDraft.text == "\nmore")
         #expect(store.composerDraft.recipient == nil)
 
         store.composerDraft.recipient = Self.target
