@@ -317,7 +317,7 @@ struct AgentWorkingArc: View {
     var body: some View {
         SpinningArcLayerView(
             lineWidth: lineWidth,
-            strokeColor: AgentStatus.working.inkUIColor,
+            strokeColor: AgentStatus.working.markUIColor,
             startAngle: CGFloat(-50.0 * .pi / 180.0),
             trimFraction: 0.72,
             period: 1.2,

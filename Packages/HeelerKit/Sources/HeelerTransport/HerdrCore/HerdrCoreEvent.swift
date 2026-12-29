@@ -235,7 +235,7 @@ package struct HerdrCoreTerminalRecord: Decodable, Equatable, Sendable {
         records = [:]
         turn = 0
         reported = false
-        title = ""
+        title = pane.title
         parent = nil
         notify = false
         dieWithParent = false
@@ -283,7 +283,7 @@ package struct HerdrCoreTerminalRecord: Decodable, Equatable, Sendable {
         records = [:]
         turn = 0
         reported = false
-        title = ""
+        title = details.title ?? ""
         parent = nil
         notify = false
         dieWithParent = false

@@ -39,7 +39,7 @@ export async function forEachJsonLine(input, { start = 0, skip = 0, onChunk = ()
   let length = 0;
   let offset = start;
   for await (let chunk of input) {
-    onChunk();
+    onChunk(chunk);
     if (skip >= chunk.length) { skip -= chunk.length; continue; }
     if (skip) { chunk = chunk.subarray(skip); skip = 0; }
     let from = 0;

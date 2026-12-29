@@ -232,6 +232,12 @@ function extractParentSender(content) {
   return match && UUID_PATTERN.test(match[1]) ? match[1].toLowerCase() : null;
 }
 
+const listedDirectory = (carry, conversationId, directories) => directories?.get(conversationId)
+  || (carry.parentId ? directories?.get(carry.parentId) : null);
+
+export const agyDirectoryChanged = (carry, conversationId, directories) => carry.counted !== undefined
+  && carry.counted !== (listedDirectory(carry, conversationId, directories) || "unknown");
+
 export function consumeAgyLine(carry, line, conversationId, account, cutoff, directories = null) {
   if (!line || typeof line !== "object") return null;
   if (line.type === "USER_INPUT") {
@@ -259,11 +265,11 @@ export function consumeAgyLine(carry, line, conversationId, account, cutoff, dir
   };
   tokens.total = tokens.input + tokens.cacheRead + tokens.output;
   if (!tokens.total) return null;
-  const resolvedDirectory = directories?.get(conversationId)
-    || (carry.parentId ? directories?.get(carry.parentId) : null)
+  const resolvedDirectory = listedDirectory(carry, conversationId, directories)
     || carry.directory
     || "unknown";
   if (resolvedDirectory !== "unknown") carry.directory = resolvedDirectory;
+  carry.counted = carry.counted === undefined || carry.counted === resolvedDirectory ? resolvedDirectory : null;
   const stepKey = Number.isSafeInteger(line.step_index) ? line.step_index : line.created_at;
   return {
     key: JSON.stringify(account ? ["agy", account, conversationId, stepKey] : ["agy", conversationId, stepKey]),

@@ -301,7 +301,7 @@ struct SidebarListChoices: View {
                                 .font(.body.weight(.semibold))
                                 .opacity(list == shown ? 1 : 0)
                                 .accessibilityHidden(true)
-                            Image(systemName: Self.symbol(for: list))
+                            Image(systemName: list.symbol)
                                 .frame(width: symbolWidth)
                                 .accessibilityHidden(true)
                             Text(list.title)
@@ -320,15 +320,6 @@ struct SidebarListChoices: View {
         .padding(.vertical, 6)
         .frame(minWidth: 220)
         .presentationCompactAdaptation(.popover)
-    }
-
-    private static func symbol(for list: ConsoleTab) -> String {
-        switch list {
-        case .terminals: "terminal"
-        case .github: ConsoleTab.gitHubSymbol
-        case .usage: "chart.bar.xaxis"
-        default: "sparkles"
-        }
     }
 }
 
@@ -471,6 +462,18 @@ struct ListRowVerticalInsets: ViewModifier {
     }
 }
 
+struct ConsoleAgentRowInsets: ViewModifier {
+    let isBesideRail: Bool
+
+    func body(content: Content) -> some View {
+        if isBesideRail {
+            content.listRowInsets(ConsoleRepositoryMetrics.rowInsets)
+        } else {
+            content.modifier(ListRowVerticalInsets(4))
+        }
+    }
+}
+
 struct ConsoleStatusBarModifier: ViewModifier {
     let scheme: ColorScheme?
 
@@ -547,6 +550,7 @@ struct SplitColumnTheme: ViewModifier {
 
 struct ConsoleAgentListStyle: ViewModifier {
     let showsCards: Bool
+    let isBesideRail: Bool
     @Environment(\.isSidebarColumn) private var isSidebarColumn
     @Environment(\.defaultMinListRowHeight) private var minRowHeight
 
@@ -559,6 +563,10 @@ struct ConsoleAgentListStyle: ViewModifier {
                 .listSectionSpacing(.custom(ConsoleWorkspaceCardMetrics.gap))
                 .scrollContentBackground(.hidden)
                 .background(isSidebarColumn ? Color.clear : Color(uiColor: .systemBackground))
+        } else if isBesideRail {
+            content
+                .listStyle(.plain)
+                .contentMargins(.top, 0, for: .scrollContent)
         } else {
             content.listStyle(.plain)
         }

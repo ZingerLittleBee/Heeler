@@ -53,15 +53,16 @@ package enum GrokFileChanges {
         }
         let oldText = item["oldText"]?.stringValue ?? ""
         // Grok creates a file through an edit whose old text is empty.
-        let kind: ChatFileChange.Kind = oldText.isEmpty ? .created : .updated
+        let kind: ChatFileChange.Kind =
+            item["_meta"]?["deleted"] == .bool(true) ? .deleted : oldText.isEmpty ? .created : .updated
         let details = Self.details(item["_meta"]?["details"])
         let groups =
             details.isEmpty
             ? grouped(oldText, newText, startLine: line(item["_meta"]?["new_line"]) ?? 1)
             : details.compactMap(rows)
         let hunks = groups.compactMap(hunk)
-        // A created file may be empty; any other change shows some lines.
-        guard !hunks.isEmpty || kind == .created else { return nil }
+        // A created or deleted file may be empty; any other change shows some lines.
+        guard !hunks.isEmpty || kind != .updated else { return nil }
         return ChatFileChange(path: path, kind: kind, recorded: hunks)
     }
 

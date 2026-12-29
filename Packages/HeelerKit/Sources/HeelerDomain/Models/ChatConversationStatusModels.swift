@@ -82,6 +82,8 @@ extension ChatUnavailableReason {
             String(localized: "The transcript under this session's name holds another conversation.")
         case .unsupportedFormat(let format):
             String(localized: "Chat can't read \(format).")
+        case .sessionStore(.grok, let problem):
+            problem.grokExplanation
         case .sessionStore(_, let problem):
             problem.explanation
         case .startScreen(let program):
@@ -200,7 +202,7 @@ extension ChatUnavailableReason {
     private static let unbrokenNoExtensions = "\u{2011}\u{2011}no\u{2011}extensions"
 
     package var offersOpenCodePluginEdit: Bool {
-        self == .cannotTellSession(.opencode)
+        self == .cannotTellSession(.opencode) || self == .cannotTellSessionOnWindows(.opencode)
     }
 
     package var offersHeelersExtension: Bool {
@@ -317,6 +319,25 @@ extension ChatTranscriptOffVariable {
 }
 
 extension ChatSessionStoreProblem {
+    fileprivate var grokExplanation: String {
+        switch self {
+        case .noStore(let path), .noDeclaredStore(let path):
+            String(localized: "Heeler couldn't find Grok Build's database at \(path).")
+        case .sessionMissing, .subagentSession:
+            String(localized: "Grok Build's database for this conversation isn't on the Host.")
+        case .noReader:
+            String(localized: "Reading Grok Build 2.0's conversations needs sqlite3 or python3 on the Host. Install one, then tap Check Again.")
+        case .readerTooOld(let version):
+            String(localized: "The Host's SQLite \(version) can't read Grok Build's database: Chat needs SQLite 3.25 or newer with JSON support, through sqlite3 or Python 3.6 or newer.")
+        case .storeClosed:
+            String(localized: "Grok Build's database is closed. Chat shows saved messages and checks again.")
+        case .olderOpenCode:
+            String(localized: "Grok Build's database has a layout Chat doesn't read. A newer Grok Build may have changed it.")
+        case .unsupportedLayout(let detail):
+            String(localized: "Grok Build's database has a layout Chat doesn't read (\(detail)). A newer Grok Build may have changed it.")
+        }
+    }
+
     package var explanation: String {
         switch self {
         case .noStore(let path):
@@ -548,7 +569,9 @@ extension ChatProgram {
             return String(localized: "Send a first message in the terminal.")
         case .opencode:
             return String(localized: "Start OpenCode 2.1 or later from New Agent, or add Heeler's plugin.")
-        case .claude, .pi, .omp, .droid:
+        case .claude:
+            return String(localized: "Finish signing in or answer any prompt in the terminal. If the terminal shows a background session, choose its conversation here.")
+        case .pi, .omp, .droid:
             return String(localized: "Finish signing in or answer any prompt in the terminal.")
         case .agy:
             return String(localized: "Send a first message in the terminal, or close the other terminal holding this conversation.")

@@ -36,6 +36,10 @@ package final class PinnedWorkspacesStore {
         "\(repositoryKeyPrefix)\(repoKey)"
     }
 
+    package nonisolated static func isRepositoryKey(_ workspaceKey: String) -> Bool {
+        workspaceKey.hasPrefix(repositoryKeyPrefix)
+    }
+
     package init(
         defaults: UserDefaults = .standard,
         isProtectedDataAvailable: @escaping @MainActor () -> Bool = { ProtectedData.isAvailable }
@@ -115,7 +119,7 @@ package final class PinnedWorkspacesStore {
 
     package func removeWorkspaceIDPins(hostID: Host.ID) {
         let kept = entries.filter {
-            $0.hostID != hostID || $0.workspaceKey.hasPrefix(Self.repositoryKeyPrefix)
+            $0.hostID != hostID || Self.isRepositoryKey($0.workspaceKey)
         }
         guard kept.count != entries.count else { return }
         entries = kept

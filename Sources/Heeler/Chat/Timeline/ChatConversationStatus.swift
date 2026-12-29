@@ -22,7 +22,7 @@ struct ChatUnavailableView: View {
     var droidHooksDisabled = false
 
     private var awaitedDroidStep: String? {
-        reason == .cannotTellSession(.droid) ? droidStartupStep : nil
+        [.cannotTellSession(.droid), .cannotTellSessionOnWindows(.droid)].contains(reason) ? droidStartupStep : nil
     }
 
     private var offersDroidHook: Bool {

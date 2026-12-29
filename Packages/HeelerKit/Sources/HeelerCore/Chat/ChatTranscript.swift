@@ -543,7 +543,8 @@ package struct ChatFileChanges: Equatable, Codable, Sendable {
             }
             return path
         }
-        return relative(path, to: directory) ?? relative(unaliased(path), to: unaliased(directory)) ?? path
+        return relative(path, to: directory) ?? relative(unaliased(path), to: unaliased(directory))
+            ?? RemoteHostPath.windowsRelativePath(path, to: directory) ?? path
     }
 
     /// The changes as Copy and Select Text take them: each file's line, then
@@ -1184,6 +1185,7 @@ package struct ChatRecordedPrompt: Equatable, Sendable {
     /// not say (Claude Code's enqueue). Nil for any other prompt. A send of
     /// one path matches such a prompt when it names one of them.
     package var pastedImagePaths: [String]?
+    package var namedImagePaths: [String]
     /// Whether `text` still holds `[Image #N]` placeholders because the
     /// record has not named their files yet (a Claude Code `enqueue`, or a
     /// `queued_command` absorbed mid-turn without source notes).
@@ -1191,12 +1193,13 @@ package struct ChatRecordedPrompt: Equatable, Sendable {
 
     package init(
         offset: UInt64, text: String, entryID: ChatEntryID? = nil, pastedImagePaths: [String]? = nil,
-        hasUnresolvedImagePlaceholders: Bool = false
+        namedImagePaths: [String] = [], hasUnresolvedImagePlaceholders: Bool = false
     ) {
         self.offset = offset
         self.text = text
         self.entryID = entryID
         self.pastedImagePaths = pastedImagePaths
+        self.namedImagePaths = namedImagePaths
         self.hasUnresolvedImagePlaceholders = hasUnresolvedImagePlaceholders
     }
 
@@ -1214,8 +1217,9 @@ package struct ChatRecordedPrompt: Equatable, Sendable {
 
     /// The path a sent text names when it is exactly one path, the way
     /// Codex's TUI reads a paste as an image path (`normalize_pasted_path`):
-    /// a `file://` URL, optionally in one pair of quotes, else a single
-    /// shell word. Paths compare as written; Heeler sends absolute ones.
+    /// a `file://` URL or a Windows drive path, optionally in one pair of
+    /// quotes, else a single shell word. Paths compare as written; Heeler
+    /// sends absolute ones.
     package static func pastedPath(in text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -1227,6 +1231,12 @@ package struct ChatRecordedPrompt: Equatable, Sendable {
         }
         if unquoted.hasPrefix("file://") {
             return URL(string: String(unquoted)).flatMap { $0.isFileURL ? $0.path(percentEncoded: false) : nil }
+        }
+        let path = String(unquoted)
+        if ChatWindowsPath.belowDrive(path) != nil, !path.contains(where: \.isNewline),
+            !path.contains(where: \.isWhitespace) || ChatImagePath.hasImageExtension(path)
+        {
+            return path
         }
         guard let words = shellWords(trimmed), words.count == 1 else { return nil }
         return words[0]
@@ -1388,6 +1398,7 @@ package struct ChatBackgroundWorkItem: Identifiable, Equatable, Codable, Sendabl
     package enum State: Equatable, Codable, Sendable {
         case running
         case completed
+        case ended
         case failed
         case stopped
     }

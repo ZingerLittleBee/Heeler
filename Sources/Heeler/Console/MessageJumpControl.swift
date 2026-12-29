@@ -493,7 +493,7 @@ struct MessageJumpControlView: View {
                 } else {
                     Image(systemName: systemImage)
                         .font(.system(size: 15, weight: .semibold))
-                        .opacity(TerminalFloatingButtonStyle.iconOpacity)
+                        .modifier(TerminalEdgeTabGlyph(palette: palette))
                 }
             }
         }
@@ -562,15 +562,31 @@ struct TerminalEdgeTabBackground: View {
     static let tabFillOpacity: Double = 0.3
 
     let palette: TerminalThemePalette
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        Self.shape
-            .fill(palette.background.mix(with: palette.foreground, by: 0.16).opacity(Self.tabFillOpacity))
-            .overlay {
-                Self.shape.strokeBorder(palette.foreground.opacity(0.2), lineWidth: 1)
+        Group {
+            if palette.isLight(in: colorScheme) {
+                Color.clear.headerGlass(in: Self.shape)
+            } else {
+                Self.shape
+                    .fill(palette.background.mix(with: palette.foreground, by: 0.16).opacity(Self.tabFillOpacity))
+                    .overlay {
+                        Self.shape.strokeBorder(palette.foreground.opacity(0.2), lineWidth: 1)
+                    }
+                    .shadow(color: .black.opacity(0.3), radius: 12, y: 4)
             }
-            .shadow(color: .black.opacity(0.3), radius: 12, y: 4)
-            .allowsHitTesting(false)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+struct TerminalEdgeTabGlyph: ViewModifier {
+    let palette: TerminalThemePalette
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        content.opacity(palette.isLight(in: colorScheme) ? 1 : TerminalFloatingButtonStyle.iconOpacity)
     }
 }
 
