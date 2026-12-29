@@ -209,7 +209,7 @@ struct CodexRequestCardStoreTests {
         #expect(store.progress == .ready)
     }
 
-    @Test func aTapThatCannotGoAsDataSaysSoAndSendsNoKeys() async throws {
+    @Test func emptyNoneOfTheAboveSendsOtherAndClearsTheCard() async throws {
         let question: [String: Any] = [
             "questions": [
                 [
@@ -227,23 +227,77 @@ struct CodexRequestCardStoreTests {
 
         await store.perform(.choose(ordinal: 3), shownCard: card)
 
-        #expect(store.notice == BlockedCardStore.cannotSendMessage)
-        #expect(await host.choices.isEmpty)
+        #expect(await host.choices.map(\.prompt) == [.question("Which size range?")])
+        #expect(await host.choices.map(\.reply) == [.other])
         #expect(await host.keys == 0)
+        #expect(await host.recorded == [.answer])
+        #expect(store.content == .none)
+        #expect(store.progress == .ready)
     }
 
-    @Test func stopOnARequestCardSaysItCannotBeSentAndSendsNothing() async throws {
-        let host = CodexRequestHost([Self.request()])
+    @Test func stopOnAQuestionRequestCardCancelsAndHandsTurnBack() async throws {
+        let question: [String: Any] = [
+            "questions": [
+                [
+                    "id": "size", "question": "Which size range?", "isOther": true,
+                    "options": [["label": "Small"], ["label": "Large"]],
+                ]
+            ]
+        ]
+        let host = CodexRequestHost([Self.request("item/tool/requestUserInput", params: question)])
         let store = Self.store(host)
-        store.update(activity: .working)
+        store.update(activity: .blocked)
         await store.refresh()
         let card = try #require(Self.card(store))
 
         await store.perform(.dismiss, shownCard: card)
 
+        #expect(await host.choices.map(\.prompt) == [.question("Which size range?")])
+        #expect(await host.choices.map(\.reply) == [.cancel])
+        #expect(await host.keys == 0)
+        #expect(await host.recorded == [.decline])
+        #expect(store.content == .none)
+        #expect(store.composerFocusRequest == 1)
+        #expect(store.replacesComposer == false)
+    }
+
+    @Test func aTapThatCannotGoAsDataSaysSoAndSendsNoKeys() async throws {
+        let question: [String: Any] = [
+            "questions": [
+                [
+                    "id": "size", "question": "Which size range?", "isOther": true,
+                    "options": [["label": "Small"], ["label": "Large"]],
+                ]
+            ]
+        ]
+        let host = CodexRequestHost([Self.request("item/tool/requestUserInput", params: question)])
+        let store = Self.store(host)
+        store.update(activity: .working)
+        await store.refresh()
+        let card = try #require(Self.card(store))
+
+        await store.perform(.respond(ordinal: 3, text: "   "), shownCard: card)
+
         #expect(store.notice == BlockedCardStore.cannotSendMessage)
         #expect(await host.choices.isEmpty)
         #expect(await host.keys == 0)
+    }
+
+    @Test func stopOnACommandRequestCardCancelsAndClearsTheCard() async throws {
+        let host = CodexRequestHost([Self.request()])
+        let store = Self.store(host)
+        store.update(activity: .blocked)
+        await store.refresh()
+        let card = try #require(Self.card(store))
+
+        await store.perform(.dismiss, shownCard: card)
+
+        #expect(await host.choices.map(\.reply) == [.cancel])
+        #expect(await host.keys == 0)
+        #expect(await host.recorded == [.decline])
+        #expect(store.content == .none)
+        #expect(store.composerFocusRequest == 1)
+        #expect(store.replacesComposer == false)
     }
 
     @Test func aHeldCodexRequestCardIsWatchedAtTheRequestIntervalNotTheScreensPace() async throws {

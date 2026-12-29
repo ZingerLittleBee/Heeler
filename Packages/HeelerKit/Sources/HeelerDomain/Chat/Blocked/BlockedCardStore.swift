@@ -1125,7 +1125,7 @@ package final class BlockedCardStore {
             return
         }
         if program == .codex {
-            guard action != .dismiss, let choice = CodexAnswer.choice(action, on: shown.dialog) else {
+            guard let choice = CodexAnswer.choice(action, on: shown.dialog) else {
                 notice = Self.cannotSendMessage
                 return
             }
@@ -1169,12 +1169,17 @@ package final class BlockedCardStore {
             unconfirmedFingerprint = fingerprint
             finish(notice: String(localized: "Heeler sent the answer but Codex hasn't confirmed it yet. Check the terminal before sending again."))
         case .delivered:
+            let isDecline = choice.reply == .cancel || choice.reply == .decline
             answeredGeneration = dialogGeneration
             unsentAnswers?.forgetAnswers(to: fingerprint.value)
-            await io.recordAnswer?(choice.reply == .cancel || choice.reply == .decline ? .decline : .answer)
+            await io.recordAnswer?(isDecline ? .decline : .answer)
             answeredRequests.insert(name)
             quietSince = clock.now()
             clear()
+            if isDecline {
+                if content == .none { answerHandedTurnBack = true }
+                composerFocusRequest += 1
+            }
         }
         return true
     }

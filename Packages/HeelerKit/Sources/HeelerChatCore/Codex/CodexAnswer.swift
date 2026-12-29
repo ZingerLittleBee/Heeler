@@ -16,6 +16,7 @@ package enum CodexAnswer {
             case decline
             case cancel
             case option(String)
+            case other
             case note(String)
         }
 
@@ -41,25 +42,45 @@ package enum CodexAnswer {
             guard dialog.progress == "Question 1/1", let question = dialog.subject.question else { return nil }
             switch action {
             case .choose(let ordinal):
-                guard let option = dialog.option(ordinal), option.role == .answer else { return nil }
-                return Choice(prompt: .question(question), reply: .option(option.label))
+                guard let option = dialog.option(ordinal) else { return nil }
+                switch option.role {
+                case .answer: return Choice(prompt: .question(question), reply: .option(option.label))
+                case .otherText: return Choice(prompt: .question(question), reply: .other)
+                default: return nil
+                }
             case .respond(let ordinal, let text):
                 let note = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard dialog.option(ordinal)?.role == .otherText, !note.isEmpty else { return nil }
                 return Choice(prompt: .question(question), reply: .note(note))
+            case .dismiss:
+                guard dialog.focus.notesText == nil else { return nil }
+                return Choice(prompt: .question(question), reply: .cancel)
             default:
                 return nil
             }
         case .codexExec:
-            guard case .choose(let ordinal) = action, let command = dialog.subject.command,
-                let option = dialog.option(ordinal), let reply = decision(on: option)
-            else { return nil }
-            return Choice(prompt: .command(command), reply: reply)
+            guard let command = dialog.subject.command else { return nil }
+            switch action {
+            case .choose(let ordinal):
+                guard let option = dialog.option(ordinal), let reply = decision(on: option) else { return nil }
+                return Choice(prompt: .command(command), reply: reply)
+            case .dismiss:
+                return Choice(prompt: .command(command), reply: .cancel)
+            default:
+                return nil
+            }
         case .codexPatch:
-            guard case .choose(let ordinal) = action, !dialog.subject.destinations.isEmpty,
-                let option = dialog.option(ordinal), let reply = decision(on: option), reply != .acceptAlways
-            else { return nil }
-            return Choice(prompt: .edit(dialog.subject.destinations), reply: reply)
+            guard !dialog.subject.destinations.isEmpty else { return nil }
+            switch action {
+            case .choose(let ordinal):
+                guard let option = dialog.option(ordinal), let reply = decision(on: option), reply != .acceptAlways
+                else { return nil }
+                return Choice(prompt: .edit(dialog.subject.destinations), reply: reply)
+            case .dismiss:
+                return Choice(prompt: .edit(dialog.subject.destinations), reply: .cancel)
+            default:
+                return nil
+            }
         default:
             return nil
         }
@@ -94,11 +115,17 @@ package enum CodexAnswer {
         return outcome
     }
 
+    private enum Payload {
+        case result([String: Any])
+        case interrupt(threadID: String, turnID: String)
+    }
+
     private static func converse(
         _ choice: Choice, socket: any HostWebSocket, inbox: Inbox, wait: Duration, settle: Duration
     ) async -> Outcome {
         let requestID: String
         let reply: String
+        let interruptID: Int?
         do {
             try await socket.send(
                 text([
@@ -145,15 +172,26 @@ package enum CodexAnswer {
                     requests.append(message)
                 }
             }
-            let matches: [(id: Any, result: [String: Any])] = requests.compactMap { request in
-                guard let id = request["id"], let result = result(choice, for: request, changed: changed) else {
+            let matches: [(id: Any, payload: Payload)] = requests.compactMap { request in
+                guard let id = request["id"], let payload = payload(choice, for: request, changed: changed) else {
                     return nil
                 }
-                return (id, result)
+                return (id, payload)
             }
             guard matches.count == 1, let match = matches.first else { return .absent }
             requestID = String(describing: match.id)
-            reply = text(["id": match.id, "result": match.result])
+            switch match.payload {
+            case .result(let result):
+                interruptID = nil
+                reply = text(["id": match.id, "result": result])
+            case .interrupt(let threadID, let turnID):
+                let nextID = 3 + threads.count
+                interruptID = nextID
+                reply = text([
+                    "id": nextID, "method": "turn/interrupt",
+                    "params": ["threadId": threadID, "turnId": turnID],
+                ])
+            }
         } catch {
             return .absent
         }
@@ -164,6 +202,9 @@ package enum CodexAnswer {
         }
         let resolvedDeadline = ContinuousClock.now + wait
         while let message = await next(from: inbox, until: resolvedDeadline) {
+            if let interruptID, message["method"] == nil, message["id"] as? Int == interruptID, message["error"] != nil {
+                return .absent
+            }
             guard message["method"] as? String == "serverRequest/resolved",
                 let resolved = (message["params"] as? [String: Any])?["requestId"]
             else { continue }
@@ -193,9 +234,9 @@ package enum CodexAnswer {
         }
     }
 
-    private static func result(
+    private static func payload(
         _ choice: Choice, for message: [String: Any], changed: [String: [String]]
-    ) -> [String: Any]? {
+    ) -> Payload? {
         let method = message["method"] as? String
         let params = message["params"] as? [String: Any] ?? [:]
         switch (choice.prompt, choice.reply) {
@@ -206,19 +247,19 @@ package enum CodexAnswer {
             guard shown.contains(where: { $0.map(squeezed) == squeezed(command) }) else { return nil }
             let offered = params["availableDecisions"] as? [Any] ?? []
             switch choice.reply {
-            case .accept: return ["decision": "accept"]
+            case .accept: return .result(["decision": "accept"])
             case .decline:
                 guard offered.contains(where: { $0 as? String == "decline" }) else { return nil }
-                return ["decision": "decline"]
-            case .cancel: return ["decision": "cancel"]
+                return .result(["decision": "decline"])
+            case .cancel: return .result(["decision": "cancel"])
             case .acceptForSession:
                 guard offered.contains(where: { $0 as? String == "acceptForSession" }) else { return nil }
-                return ["decision": "acceptForSession"]
+                return .result(["decision": "acceptForSession"])
             case .acceptAlways:
                 let rules = offered.compactMap { $0 as? [String: Any] }.filter { $0[amendment] != nil }
                 guard rules.count == 1, let rule = rules.first else { return nil }
-                return ["decision": rule]
-            case .option, .note:
+                return .result(["decision": rule])
+            case .option, .other, .note:
                 return nil
             }
         case (.edit(let destinations), _):
@@ -227,11 +268,11 @@ package enum CodexAnswer {
                 isShown(paths, as: destinations)
             else { return nil }
             switch choice.reply {
-            case .accept: return ["decision": "accept"]
-            case .acceptForSession: return ["decision": "acceptForSession"]
-            case .decline: return ["decision": "decline"]
-            case .cancel: return ["decision": "cancel"]
-            case .acceptAlways, .option, .note: return nil
+            case .accept: return .result(["decision": "accept"])
+            case .acceptForSession: return .result(["decision": "acceptForSession"])
+            case .decline: return .result(["decision": "decline"])
+            case .cancel: return .result(["decision": "cancel"])
+            case .acceptAlways, .option, .other, .note: return nil
             }
         case (.question(let text), _):
             guard method == questionMethod,
@@ -246,13 +287,21 @@ package enum CodexAnswer {
                 let same = labels.filter { squeezed($0) == squeezed(shown) }
                 guard same.count == 1 else { return nil }
                 answers = same
+            case .other:
+                guard question["isOther"] as? Bool == true else { return nil }
+                answers = [otherLabel]
             case .note(let note):
                 guard question["isOther"] as? Bool == true else { return nil }
                 answers = [otherLabel, "user_note: \(note)"]
-            case .accept, .acceptForSession, .acceptAlways, .decline, .cancel:
+            case .cancel:
+                guard let threadID = params["threadId"] as? String, !threadID.isEmpty,
+                    let turnID = params["turnId"] as? String, !turnID.isEmpty
+                else { return nil }
+                return .interrupt(threadID: threadID, turnID: turnID)
+            case .accept, .acceptForSession, .acceptAlways, .decline:
                 return nil
             }
-            return ["answers": [id: ["answers": answers]]]
+            return .result(["answers": [id: ["answers": answers]]])
         }
     }
 

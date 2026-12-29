@@ -312,8 +312,10 @@ struct CodexRequestCardTests {
         #expect(dialog.options.first?.detail == "A few")
         let question = CodexAnswer.Choice.Prompt.question("Which size range?")
         #expect(CodexAnswer.choice(.choose(ordinal: 2), on: dialog) == Self.choice(question, .option("Large")))
+        #expect(CodexAnswer.choice(.choose(ordinal: 3), on: dialog) == Self.choice(question, .other))
         #expect(
             CodexAnswer.choice(.respond(ordinal: 3, text: "mine"), on: dialog) == Self.choice(question, .note("mine")))
+        #expect(CodexAnswer.choice(.dismiss, on: dialog) == Self.choice(question, .cancel))
     }
 
     @Test func aQuestionThatTakesNoOtherAnswerHasNoNoteOption() throws {
