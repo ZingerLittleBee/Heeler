@@ -240,6 +240,24 @@ struct AgyRequestCardStoreTests {
         #expect(store.progress == .ready)
         await store.refresh()
         #expect(store.content == .none)
+
+        let goneFormHost = RequestHost(
+            [
+                Self.open(
+                    kind: "question", action: "", target: "Which fruit?\nWhich size?", tool: "ask_question",
+                    questions: [Self.fruit(), Self.fruit("Which size?", options: ["small", "large"])])
+            ], outcome: .absent)
+        let goneForm = Self.store(goneFormHost)
+        goneForm.update(activity: .working)
+        await goneForm.refresh()
+        guard case .card(let goneFormCard) = goneForm.content else {
+            Issue.record("Expected a form card, got \(goneForm.content)")
+            return
+        }
+        await goneFormHost.set([])
+        await goneForm.submit([.option(0), .option(1)], shownCard: goneFormCard)
+        #expect(goneForm.notice == BlockedCardStore.closedMessage)
+        #expect(goneForm.closedPromptNotice == BlockedCardStore.closedMessage)
     }
 
     @Test("Stop on a question has no answer from here and says so")

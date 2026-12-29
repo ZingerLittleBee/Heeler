@@ -761,7 +761,10 @@ package final class BlockedCardStore {
                 finish(notice: Self.changedMessage)
                 return
             }
-            let sendable = program != .agy && shown.request.flatMap { ClaudeAnswer.answers(for: $0, answers) } != nil
+            let sendable =
+                program == .agy
+                ? AgyAnswer.request(questions: form.questions.map(\.text), answers: answers) != nil
+                : shown.request.flatMap { ClaudeAnswer.answers(for: $0, answers) } != nil
             if sendable { closedPromptNotice = Self.closedMessage }
             finish(notice: sendable ? Self.closedMessage : Self.cannotSendMessage)
             return
