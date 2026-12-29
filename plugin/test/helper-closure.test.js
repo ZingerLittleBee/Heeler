@@ -141,7 +141,7 @@ suite("Host Helper closure", () => {
 
   for (const [name, path, calls] of [
     ["session extension", SESSION_EXTENSION, 4],
-    ["OpenCode plugin", OPENCODE_PLUGIN, 3],
+    ["OpenCode plugin", OPENCODE_PLUGIN, 4],
   ]) {
     test(`the ${name} starts only what reads its own process start`, () => {
       const source = readFileSync(path, "utf8");

@@ -148,8 +148,8 @@ package enum HostConversationScan {
                 let target =
                     switch program {
                     case .claude: RemoteFilePath.join(root, "projects")
-                    case .codex, .agy: root
-                    case .pi, .omp, .grok, .droid: RemoteFilePath.join(root, "sessions")
+                    case .codex, .agy, .grok: root
+                    case .pi, .omp, .droid: RemoteFilePath.join(root, "sessions")
                     case .amp: root
                     }
                 let begin = "printf 'P \(program.rawValue) \(index)\\n'"
@@ -187,7 +187,7 @@ package enum HostConversationScan {
             SH='\#(shrinkFunction)'
             CLF='\#(claudeFilterProgram)'
             PIF='\#(piFilterProgram)'
-            GRF='\#(grokFilterProgram)'
+            GRN='\#(grokNewestProgram)'
             DRF='\#(droidFilterProgram)'
             CN='\#(codexNewestProgram)'
             CA=$SH'\#(claudeProgram)'
@@ -313,16 +313,26 @@ package enum HostConversationScan {
                 scan_pi "$1" "$2" "$3"
             }
             scan_grok() {
-                u "$1"
-                find -L "$1/" -mindepth 3 -maxdepth 3 -type f -name summary.json -size +0 -mtime -\#(days) -exec stat -L $SF "$FM" {} + | awk -v co=$CF -v bm="$2" -v bk="$3" -v maxz=\#(request.grokSummaryBytes) "$GRF" | sort -k1,1rn -k2,2r | {
+                u "$1/sessions"
+                u "$1/agent-host/sessions"
+                {
+                    find -L "$1/sessions/" -mindepth 3 -maxdepth 3 -type f -name summary.json -size +0 -mtime -\#(days) -exec stat -L $SF "$FM" {} +
+                    find -L "$1/agent-host/sessions/" -mindepth 2 -maxdepth 2 -type f -name meta.json -size +0 -mtime -\#(days) -exec stat -L $SF "$FM" {} +
+                } | awk -v co=$CF -v bm="$2" -v bk="$3" -v maxz=\#(request.grokSummaryBytes) "$GRN" | sort -k1,1rn -k2,2r | {
                     n=0
                     while read -r m k z p; do
+                        d=${p%/*}
+                        case $p in
+                            */meta.json)
+                                [ -e "$d/grok-last-active-at" ] || continue
+                                [ -e "$d/grok-side-question" ] && continue
+                                ;;
+                        esac
                         if [ "$n" -ge \#(request.headBudget) ]; then
                             printf 'T\n'
                             break
                         fi
                         n=$((n + 1))
-                        d=${p%/*}
                         printf 'F %s %s\n' "$m" "${d##*/}"
                         tr '\n' ' ' < "$p" | awk -v lim=\#(longStringBytes) "$PH"
                     done
@@ -661,6 +671,10 @@ package enum HostConversationScan {
         }
         sub grok {
             my ($size, $path) = @_;
+            if (base($path) eq "meta.json") {
+                my $folder = substr $path, 0, -10;
+                return undef if !-e "$folder/grok-last-active-at" || -e "$folder/grok-side-question";
+            }
             my $data = part($path, -s $path);
             my $text = parent($path) . "\n";
             return $text if $data eq "";
@@ -722,10 +736,17 @@ package enum HostConversationScan {
                 }, \&pi, scan($_[0], 2, qr/$uuid\.jsonl\z/, "filled"));
             },
             grok => sub {
-                list(\#(request.headBudget), sub {
-                    my ($modified, $size, $path) = @{$_[0]};
-                    return $size <= \#(request.grokSummaryBytes) && parent($path) ne "" ? [$modified, lc parent($path), $size, $path] : ();
-                }, \&grok, scan($_[0], 3, qr/^summary\.json\z/, "filled"));
+                my ($root) = @_;
+                my %newest;
+                my @summaries = scan("$root/sessions", 3, qr/^summary\.json\z/, "filled");
+                for (@summaries, scan("$root/agent-host/sessions", 2, qr/^meta\.json\z/, "filled")) {
+                    my ($modified, $size, $path) = @$_;
+                    my $key = lc parent($path);
+                    next if $size > \#(request.grokSummaryBytes) || $key eq "";
+                    $newest{$key} = [$modified, $key, $size, $path]
+                        if !$newest{$key} || base($path) eq "meta.json" || $modified > $newest{$key}[0];
+                }
+                list(\#(request.headBudget), sub { $_[0] }, \&grok, values %newest);
             },
             droid => sub {
                 list(\#(request.headBudget), sub { parent($_[0][2]) =~ /^-/ ? session($_[0]) : () }, \&droid, scan($_[0], 2, qr/^$uuid\.jsonl\z/, "filled"));
@@ -863,12 +884,11 @@ package enum HostConversationScan {
         }
         """#
 
-    private static let grokFilterProgram = #"""
+    private static let grokNewestProgram = #"""
         $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ {
             m = $1 + 0
             z = $2 + 0
             if (z > maxz) next
-            if (co > 0 && m < co) next
             p = $0
             sub(/^[0-9]+ +[0-9]+ /, "", p)
             d = p
@@ -876,8 +896,21 @@ package enum HostConversationScan {
             sub(/^.*\//, "", d)
             if (d == "") next
             k = tolower(d)
-            if (bm != "" && (m > bm + 0 || (m == bm + 0 && k >= bk))) next
-            print m, k, z, p
+            s = p ~ /\/meta\.json$/
+            if (!(k in tm) || s > ts[k] || (s == ts[k] && m > tm[k])) {
+                tm[k] = m
+                ts[k] = s
+                tz[k] = z
+                tp[k] = p
+            }
+        }
+        END {
+            for (k in tm) {
+                m = tm[k]
+                if (co > 0 && m < co) continue
+                if (bm != "" && (m > bm + 0 || (m == bm + 0 && k >= bk))) continue
+                print m, k, tz[k], tp[k]
+            }
         }
         """#
 

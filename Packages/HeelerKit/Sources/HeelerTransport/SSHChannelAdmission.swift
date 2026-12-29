@@ -253,9 +253,10 @@ package actor SSHChannelAdmission {
     }
 
     package func admitSessionExec(
+        priority: Priority = .normal,
         open: @escaping @Sendable () async throws -> any WindowsTerminalExecChannel
     ) async throws -> any WindowsTerminalExecChannel {
-        try await admitCoreExec(.ordinarySession, priority: .normal, open: open)
+        try await admitCoreExec(.ordinarySession, priority: priority, open: open)
     }
 
     private func admitCoreExec(

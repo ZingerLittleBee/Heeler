@@ -28,6 +28,7 @@ package struct ChatHostFiles: Sendable {
     /// Reads one OpenCode session from OpenCode's database on the Host
     /// (`Transport.queryOpenCode`); nil where nothing can, as in the demo.
     package var queryOpenCode: (@Sendable (_ query: OpenCodeQuery) async throws -> OpenCodeQueryResponse)?
+    package var queryGrokStore: (@Sendable (_ query: GrokStoreQuery) async throws -> GrokStoreQueryResponse)?
     /// The directories of a harness's added Accounts, from the Host's
     /// Account file: each is a config root the harness may file sessions
     /// under besides its default. Empty where the file names none.
@@ -44,6 +45,7 @@ package struct ChatHostFiles: Sendable {
         home: @escaping @Sendable () async throws -> String,
         queryDevin: (@Sendable (DevinSessionQuery) async throws -> DevinSessionPage)? = nil,
         queryOpenCode: (@Sendable (_ query: OpenCodeQuery) async throws -> OpenCodeQueryResponse)? = nil,
+        queryGrokStore: (@Sendable (_ query: GrokStoreQuery) async throws -> GrokStoreQueryResponse)? = nil,
         accountDirectories: @escaping @Sendable (_ kind: SupportedAgentKind) async throws -> [String] = { _ in [] },
         retrySFTP: @escaping @MainActor @Sendable () -> Void = {}
     ) {
@@ -53,6 +55,7 @@ package struct ChatHostFiles: Sendable {
         self.home = home
         self.queryDevin = queryDevin
         self.queryOpenCode = queryOpenCode
+        self.queryGrokStore = queryGrokStore
         self.accountDirectories = accountDirectories
         self.retrySFTP = retrySFTP
     }
