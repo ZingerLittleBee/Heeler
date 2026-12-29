@@ -84,7 +84,7 @@ struct AgentUsageBackgroundRefresh {
                                 }
                             let answer = Answer(
                                 state: filtered,
-                                isConnected: !record.serverKind.usesHostHelper || !filtered.couldNotReachHost,
+                                isConnected: !record.usesHostHelper || !filtered.couldNotReachHost,
                                 readAt: .now)
                             landed[index] = answer
                             if case .available = filtered {
@@ -150,7 +150,7 @@ extension AgentUsageBackgroundRefresh {
     ) -> Self {
         Self(readWithLimits: { host, claudeLimits, codexLimits, agyLimits in
             // Nothing says what a Host of an unconfirmed Server Kind runs.
-            guard host.serverKind.hasHostIntegrations else { return nil }
+            guard host.hasHostIntegrations else { return nil }
             var host = host
             host.routes.removeAll { $0.overlayNetworkID != nil }
             guard !host.routes.isEmpty, let resolved = try? credentials.credentials(for: host) else { return nil }

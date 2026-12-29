@@ -12,7 +12,7 @@ package protocol RexTransport: Sendable {
     nonisolated var routeID: UUID? { get }
 
     /// The socket this transport reached.
-    nonisolated var socket: RexSocket { get }
+    nonisolated var socket: RexSocket? { get }
 
     /// The socket connecting looked up because the Host stored none, for the
     /// Host to keep. Nil when the stored one was used.
@@ -284,7 +284,8 @@ extension RexHostConnection {
 /// starts no server.
 package actor RexSSHTransport: RexTransport {
     package nonisolated let routeID: UUID?
-    package nonisolated let socket: RexSocket
+    package nonisolated var socket: RexSocket? { reachedSocket }
+    private nonisolated let reachedSocket: RexSocket
     package nonisolated let foundSocket: RexSocket?
     package nonisolated let foundKernel: String?
     private nonisolated let connection: any RexHostConnection
@@ -302,7 +303,7 @@ package actor RexSSHTransport: RexTransport {
     ) {
         routeID = connection.routeID
         self.connection = connection
-        self.socket = socket
+        reachedSocket = socket
         foundSocket = found?.socket
         foundKernel = found?.kernel
         self.control = control
@@ -352,7 +353,7 @@ package actor RexSSHTransport: RexTransport {
     package func reconnectControl(resuming: Bool) async throws -> RexControlLink {
         if let reconnecting { return try await reconnecting.value }
         let previous = control
-        let task = Task { [connection, socket, options, sleep, nonce] in
+        let task = Task { [connection, socket = reachedSocket, options, sleep, nonce] in
             // The old link's channel holds the events slot until it closes.
             if resuming {
                 await previous.disconnect()
@@ -376,13 +377,13 @@ package actor RexSSHTransport: RexTransport {
     }
 
     package func openDataChannel() async throws -> any HeelerSSHAPIChannel {
-        if let command = RexWindowsDial.command(for: socket) {
+        if let command = RexWindowsDial.command(for: reachedSocket) {
             return try await connection.openRexDataExec(command: command)
         }
         do {
-            return try await connection.openRexDataChannel(socketPath: socket.path)
+            return try await connection.openRexDataChannel(socketPath: reachedSocket.path)
         } catch TransportError.streamLocalOpenFailed {
-            throw await Self.refusal(of: socket, over: connection, nonce: nonce())
+            throw await Self.refusal(of: reachedSocket, over: connection, nonce: nonce())
         }
     }
 

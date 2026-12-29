@@ -15,7 +15,7 @@ struct NewHostWizardView: View {
 
     private let dependencies: HostOnboardingDependencies
     @State private var wizard: NewHostWizard
-    @State private var path: [HostRoutePage] = []
+    @State private var path: [Page] = []
     @State private var isFindingLocalMachine = false
     @State private var setupGuideBackend: HostSetupBackend?
     @State private var didCopyCommand = false
@@ -27,6 +27,11 @@ struct NewHostWizardView: View {
     @FocusState private var isPasswordFocused: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(OverlayNetworkStore.self) private var overlayNetworks: OverlayNetworkStore?
+
+    private enum Page: Hashable {
+        case route(HostRouteDraft.ID)
+        case rexEndpoint
+    }
 
     private enum ConnectField: Hashable {
         case address
@@ -89,10 +94,15 @@ struct NewHostWizardView: View {
                 .onChange(of: path) { _, newPath in
                     if !newPath.isEmpty { dismissKeyboard() }
                 }
-                .navigationDestination(for: HostRoutePage.self) { page in
-                    if case .route(let routeID) = page {
+                .navigationDestination(for: Page.self) { page in
+                    switch page {
+                    case .route(let routeID):
                         HostRouteFormView(
                             draft: Bindable(wizard).draft, routeID: routeID, otherHosts: catalog.hosts)
+                    case .rexEndpoint:
+                        NewRexEndpointView(catalog: catalog, dependencies: dependencies) { added in
+                            close(pointingAt: added)
+                        }
                     }
                 }
         }
@@ -331,10 +341,14 @@ struct NewHostWizardView: View {
                 }
                 .accessibilityIdentifier("hosts.wizard.user")
             if let routeID = wizard.draft.routes.first?.id {
-                NavigationLink(value: HostRoutePage.route(routeID)) {
+                NavigationLink(value: Page.route(routeID)) {
                     Text("More Options")
                 }
             }
+            NavigationLink(value: Page.rexEndpoint) {
+                Text("Use Rex over Tailscale Instead")
+            }
+            .accessibilityIdentifier("hosts.wizard.rexEndpoint")
         } header: {
             Text("Address")
         } footer: {

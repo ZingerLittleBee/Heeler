@@ -170,7 +170,7 @@ package final class HostUpdatesStore {
 
     private func helperItem(of machine: HostMachine) -> HostUpdateItem? {
         guard let reading = helpers[machine.id], reading.unsupportedPlatform == nil else { return nil }
-        let records = machine.servers.filter(\.serverKind.usesHostHelper)
+        let records = machine.servers.filter(\.usesHostHelper)
         guard let record = records.first(where: { isReachable($0.id) }) ?? records.first else { return nil }
         var kinds: [String] = []
         for kind in records.map(\.serverKind.displayName) where !kinds.contains(kind) { kinds.append(kind) }
@@ -209,7 +209,7 @@ package final class HostUpdatesStore {
 
     package func helperDidChange(on machine: HostMachine.ID, reading: HostHelperReading?) {
         if let reading {
-            guard hosts().contains(where: { HostMachine.Connection($0) == machine && $0.serverKind.usesHostHelper }) else {
+            guard hosts().contains(where: { HostMachine.Connection($0) == machine && $0.usesHostHelper }) else {
                 return
             }
             helperNotedAt[machine] = .now
@@ -222,7 +222,7 @@ package final class HostUpdatesStore {
         }
         Task {
             await read(hosts().filter {
-                HostMachine.Connection($0) == machine && $0.serverKind.usesHostHelper && isReachable($0.id)
+                HostMachine.Connection($0) == machine && $0.usesHostHelper && isReachable($0.id)
             })
         }
     }
@@ -255,7 +255,7 @@ package final class HostUpdatesStore {
     }
 
     package func noteHelper(_ reading: HostHelperReading, for id: Host.ID) {
-        guard let record = hosts().first(where: { $0.id == id && $0.serverKind.usesHostHelper }) else { return }
+        guard let record = hosts().first(where: { $0.id == id && $0.usesHostHelper }) else { return }
         let machine = HostMachine.Connection(record)
         helperNotedAt[machine] = .now
         if helpers[machine] != reading {
@@ -302,7 +302,7 @@ package final class HostUpdatesStore {
             return true
         }
         var helperRecords: [HostMachine.ID: Host] = [:]
-        for record in records where record.serverKind.usesHostHelper {
+        for record in records where record.usesHostHelper {
             let machine = HostMachine.Connection(record)
             if skipFresh, helpers[machine] != nil, let notedAt = helperNotedAt[machine],
                 notedAt.duration(to: now) < Self.freshNotedReadingAge

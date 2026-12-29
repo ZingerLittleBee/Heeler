@@ -34,9 +34,14 @@ package protocol HeelerSSHAttachChannel: Sendable {
 extension SSHPTYChannel: HeelerSSHAttachChannel {}
 
 package protocol HeelerSSHAPIChannel: Sendable {
+    nonisolated var httpHost: String { get }
     func write(_ data: Data, timeout: Duration) async throws
     func read(maximumBytes: Int, timeout: Duration) async throws -> Data?
     func close(timeout: Duration) async throws
+}
+
+extension HeelerSSHAPIChannel {
+    package nonisolated var httpHost: String { "localhost" }
 }
 
 extension SSHStreamLocalChannel: HeelerSSHAPIChannel {}

@@ -74,6 +74,7 @@ struct NewTerminalView: View {
                         onSelectNewWorkspace: store.selectNewWorkspace,
                         makeBrowser: makeDirectoryBrowser,
                         home: knownHome,
+                        browsesDirectories: browsesDirectories,
                         directory: { store.openingDirectory(ofWorkspace: $0.id) })
                     if store.target == .newWorkspace {
                         if store.offersWorkspaceName {
@@ -160,6 +161,10 @@ struct NewTerminalView: View {
 
     private var knownHome: String? {
         store.selectedHostID.flatMap { console.knownHomeDirectory(on: $0) }
+    }
+
+    private var browsesDirectories: Bool {
+        store.selectedHostID.map { console.capabilities(for: $0).usesSSH } ?? true
     }
 
     private func makeDirectoryBrowser() -> RemoteDirectoryBrowser? {

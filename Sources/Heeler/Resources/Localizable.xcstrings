@@ -8498,6 +8498,16 @@
         }
       }
     },
+    "A secure connection could not be set up" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法建立安全连接"
+          }
+        }
+      }
+    },
     "A shell runs in its Terminal now. Chat comes back with the next Agent it can read there." : {
       "localizations" : {
         "ja" : {
@@ -12696,6 +12706,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此终端中当前正在运行另一个程序。请先检查再关闭。"
+          }
+        }
+      }
+    },
+    "Another server is listening there" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该地址上运行的是其他服务器"
           }
         }
       }
@@ -17808,6 +17828,16 @@
         }
       }
     },
+    "Chat and New Agent" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对话和新建 Agent"
+          }
+        }
+      }
+    },
     "Chat can't follow %@ side questions yet. Ask in the terminal." : {
       "localizations" : {
         "ja" : {
@@ -18356,6 +18386,16 @@
         }
       }
     },
+    "Check that Tailscale is on for this device, and that Rex is running on the Host with a Tailscale listener." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请确认此设备已开启 Tailscale，并且主机上的 Rex 正在运行且启用了 Tailscale 监听。"
+          }
+        }
+      }
+    },
     "Check that the Host is awake and reachable, then verify its address and port." : {
       "localizations" : {
         "ja" : {
@@ -18526,6 +18566,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请检查主机上的 Rex 版本。"
+          }
+        }
+      }
+    },
+    "Check the address and port." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查地址和端口。"
           }
         }
       }
@@ -24648,6 +24698,16 @@
         }
       }
     },
+    "Could not reach Rex" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接到 Rex"
+          }
+        }
+      }
+    },
     "Could not reach the Certificate Authority: %@" : {
       "localizations" : {
         "ja" : {
@@ -28253,6 +28313,16 @@
         }
       }
     },
+    "Direct uses the Tailscale app on this device. Add a Tailscale network above to connect without it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“直连”使用此设备上的 Tailscale App。在上方添加 Tailscale 网络后，无需该 App 也能连接。"
+          }
+        }
+      }
+    },
     "Direct uses this device's own network connection." : {
       "localizations" : {
         "ja" : {
@@ -30950,6 +31020,16 @@
         }
       }
     },
+    "Enter the machine's full Tailscale name, or the address of its Rex listener when that uses another port." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入机器的完整 Tailscale 名称。如果 Rex 监听的是其他端口，请输入其监听地址。"
+          }
+        }
+      }
+    },
     "Enter the model name the service expects." : {
       "localizations" : {
         "ja" : {
@@ -33210,6 +33290,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在「檔案」或對話中打開的主機檔案，最多會保留在這部裝置上 7 天，且不超過 500 MB，再次打開時不必重新下載。主機上已變更的檔案會重新下載。關閉 Agent 或移除已儲存的對話，會刪除只有它打開過的副本；移除主機會刪除從它保存的副本；「清除對話快取」會刪除全部副本。"
+          }
+        }
+      }
+    },
+    "Files, uploads and Port Preview" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件、上传和端口预览"
           }
         }
       }
@@ -39887,6 +39977,36 @@
         }
       }
     },
+    "Heeler reaches this Host through Rex only, without SSH" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 仅通过 Rex 连接此主机，不使用 SSH"
+          }
+        }
+      }
+    },
+    "Heeler reaches this Host through Rex only. Add the machine with its SSH login to use these too." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 仅通过 Rex 连接此主机。使用 SSH 登录信息添加这台机器后，即可使用上述功能。"
+          }
+        }
+      }
+    },
+    "Heeler reaches this Host through Rex only. Start the Agent in a new Terminal, or add the Host over SSH." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 仅通过 Rex 连接此主机。请在新终端中启动 Agent，或通过 SSH 添加此主机。"
+          }
+        }
+      }
+    },
     "Heeler reaches this Host through this network without turning on a VPN." : {
       "localizations" : {
         "ja" : {
@@ -46199,6 +46319,16 @@
         }
       }
     },
+    "It did not answer in time" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未能及时响应"
+          }
+        }
+      }
+    },
     "It is not on the SSH PATH or at ~/.local/bin/herdr-core, or where its installer puts it on native Windows" : {
       "localizations" : {
         "ja" : {
@@ -51513,6 +51643,16 @@
         }
       }
     },
+    "Needs SSH" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要 SSH"
+          }
+        }
+      }
+    },
     "Needs Setup" : {
       "localizations" : {
         "ja" : {
@@ -53112,6 +53252,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 沒有 Herdr socket。請啟動為此主機設定的 Herdr 執行個體並確認其 socket 路徑，然後重新執行檢查。"
+          }
+        }
+      }
+    },
+    "No Host Can Report Usage" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有主机可以提供用量"
           }
         }
       }
@@ -56536,6 +56686,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 沒有任何程式在監聽"
+          }
+        }
+      }
+    },
+    "Nothing is listening there" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该地址上没有服务在监听"
           }
         }
       }
@@ -64978,6 +65138,16 @@
         }
       }
     },
+    "Push notifications" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "推送通知"
+          }
+        }
+      }
+    },
     "Put Herdr's install directory on the account's non-interactive SSH PATH." : {
       "localizations" : {
         "ja" : {
@@ -70042,12 +70212,42 @@
         }
       }
     },
+    "Rex accepts the account that owns the Host's Tailscale node. Use that account on this device, or let others in on the Host." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rex 接受主机 Tailscale 节点所属的账户。请在此设备上使用该账户，或在主机上允许其他账户访问。"
+          }
+        }
+      }
+    },
     "Rex and Heeler did not agree on the connection's protocol. If this keeps happening, check the Rex version on the Host." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rex 与 Heeler 未能就连接协议达成一致。如果此问题持续出现，请检查主机上的 Rex 版本。"
+          }
+        }
+      }
+    },
+    "Rex answers over HTTP here, and this device does not reach it through Tailscale" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此处的 Rex 使用 HTTP，而此设备并非通过 Tailscale 连接到它"
+          }
+        }
+      }
+    },
+    "Rex did not answer at this address" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rex 在此地址没有响应"
           }
         }
       }
@@ -70148,6 +70348,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rex 未完成连接建立。"
+          }
+        }
+      }
+    },
+    "Rex did not let this Tailscale account in" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rex 未允许此 Tailscale 账户访问"
           }
         }
       }
@@ -70270,6 +70480,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rex 提供 API 修订版 %1$lld，而此版本 Heeler 支持修订版 %2$lld 至 %3$lld"
+          }
+        }
+      }
+    },
+    "Rex over Tailscale" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过 Tailscale 连接 Rex"
           }
         }
       }
@@ -80775,6 +80995,26 @@
         }
       }
     },
+    "Tailscale answered on the Host, but Rex did not" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机上的 Tailscale 已响应，但 Rex 没有响应"
+          }
+        }
+      }
+    },
+    "Tailscale name or URL" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale 名称或 URL"
+          }
+        }
+      }
+    },
     "Take Over" : {
       "localizations" : {
         "ja" : {
@@ -81718,6 +81958,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 個執行中"
+          }
+        }
+      }
+    },
+    "Terminals, typing and Agent status work without SSH. Chat, files, starting Agents, GitHub, Usage and push notifications need the machine added with its SSH login." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "终端、输入和 Agent 状态无需 SSH 即可使用。对话、文件、启动 Agent、GitHub、用量和推送通知需要使用 SSH 登录信息添加这台机器。"
           }
         }
       }
@@ -83528,24 +83778,24 @@
         }
       }
     },
-    "The GitHub tab needs a macOS or Linux Host. Heeler reads pull requests and issues through the gh command there." : {
+    "The GitHub tab needs a macOS or Linux Host added with its SSH login. Heeler reads pull requests and issues through the gh command there." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「GitHub」タブには macOS または Linux のホストが必要です。Heeler はそのホストの gh コマンドでプルリクエストと Issue を読み取ります。"
+            "value" : "「GitHub」タブには SSH ログインで追加した macOS または Linux のホストが必要です。Heeler はそのホストの gh コマンドでプルリクエストと Issue を読み取ります。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“GitHub”标签页需要 macOS 或 Linux 主机。Heeler 会通过该主机上的 gh 命令读取 Pull Request 和 Issue。"
+            "value" : "“GitHub”标签页需要通过 SSH 登录添加的 macOS 或 Linux 主机。Heeler 会通过该主机上的 gh 命令读取 Pull Request 和 Issue。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「GitHub」分頁需要 macOS 或 Linux 主機。Heeler 會透過該主機上的 gh 指令讀取 Pull Request 與 Issue。"
+            "value" : "「GitHub」分頁需要透過 SSH 登入新增的 macOS 或 Linux 主機。Heeler 會透過該主機上的 gh 指令讀取 Pull Request 與 Issue。"
           }
         }
       }
@@ -87608,6 +87858,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "裝置負載過高，相機已暫停。裝置恢復後會自動繼續。"
+          }
+        }
+      }
+    },
+    "The certificate at this address is not valid for it" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此地址的证书与其不匹配"
           }
         }
       }
@@ -94528,6 +94788,16 @@
         }
       }
     },
+    "This connection would not be encrypted" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此连接将不会加密"
+          }
+        }
+      }
+    },
     "This conversation has no messages to hand off yet." : {
       "localizations" : {
         "ja" : {
@@ -94733,6 +95003,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此裝置無法掃描 QR Code。請貼上配對碼，或改為手動新增主機。"
+          }
+        }
+      }
+    },
+    "This device could not find the address" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此设备找不到该地址"
           }
         }
       }
@@ -98290,6 +98570,16 @@
         }
       }
     },
+    "Turn on Tailscale on this device, or choose a Tailscale network for this Host." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在此设备上开启 Tailscale，或为此主机选择一个 Tailscale 网络。"
+          }
+        }
+      }
+    },
     "Turn the switch on to try again. If it keeps failing, check the internet connection, or the network's settings in Edit." : {
       "localizations" : {
         "ja" : {
@@ -100421,6 +100711,16 @@
         }
       }
     },
+    "Usage needs a Host added with its SSH login." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用量需要通过 SSH 登录添加的主机。"
+          }
+        }
+      }
+    },
     "Usage Settings" : {
       "localizations" : {
         "ja" : {
@@ -100461,6 +100761,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "用量和對話將不再使用它。指定其資料夾的啟動預設集仍會設定它。該資料夾及其登入資訊會保留在 %@ 上。"
+          }
+        }
+      }
+    },
+    "Usage and Live Activities" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用量和实时活动"
           }
         }
       }
@@ -100866,6 +101176,16 @@
         }
       }
     },
+    "Use Rex over Tailscale Instead" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "改为通过 Tailscale 连接 Rex"
+          }
+        }
+      }
+    },
     "Use This Conversation" : {
       "localizations" : {
         "ja" : {
@@ -101159,6 +101479,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "改用來自 step-ca 伺服器或外部 CA 的短期有效 OpenSSH 使用者憑證，取代 authorized_keys。"
+          }
+        }
+      }
+    },
+    "Use the Host's full Tailscale name, and check that HTTPS certificates are on for the tailnet." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请使用主机的完整 Tailscale 名称，并确认 tailnet 已启用 HTTPS 证书。"
           }
         }
       }
@@ -104081,6 +104411,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "工作樹"
+          }
+        }
+      }
+    },
+    "Worktrees and GitHub" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作树和 GitHub"
           }
         }
       }

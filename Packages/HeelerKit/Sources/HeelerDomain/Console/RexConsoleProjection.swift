@@ -852,7 +852,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
 
     package func checkChatSession(paneID: String, program: ChatProgram) async throws -> ChatSessionEvidence {
         guard !isAwaitingSnapshot, inventory != nil, departedAgentsByPane[paneID] == nil else { throw TransportError.cancelled }
-        guard HostCapabilities(serverKind: .rex, coreKernel: kernel).offersChat(for: program), let address = RexPaneAddress(paneID: paneID),
+        guard HostCapabilities(serverKind: .rex, coreKernel: kernel, usesSSH: host.usesSSH).offersChat(for: program), let address = RexPaneAddress(paneID: paneID),
             let activeServer = server
         else { return .unavailable(chatCannotTell(program)) }
         guard let listed = listedDetails(at: address) else {
@@ -962,7 +962,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     package func chatCandidates(paneID: String, program: ChatProgram) async throws -> ChatCandidatesAnswer {
         guard program != .agy else { return .noProcess }
         guard !isAwaitingSnapshot, inventory != nil, departedAgentsByPane[paneID] == nil else { throw TransportError.cancelled }
-        guard HostCapabilities(serverKind: .rex, coreKernel: kernel).offersChat(for: program), let address = RexPaneAddress(paneID: paneID),
+        guard HostCapabilities(serverKind: .rex, coreKernel: kernel, usesSSH: host.usesSSH).offersChat(for: program), let address = RexPaneAddress(paneID: paneID),
             let listed = listedDetails(at: address), let activeServer = server
         else { return .noProcess }
         let details = try await detailsWithCurrentForeground(at: address, listed: listed, server: activeServer)
@@ -1227,11 +1227,11 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     }
 
     private var supportsProjectOperations: Bool {
-        kernel == HerdrCoreLocator.macOSKernel || kernel == HerdrCoreLocator.linuxKernel
+        host.usesSSH && (kernel == HerdrCoreLocator.macOSKernel || kernel == HerdrCoreLocator.linuxKernel)
     }
 
     private var supportsAgentLaunch: Bool {
-        supportsProjectOperations || kernel == HerdrCoreLocator.windowsKernel
+        supportsProjectOperations || (host.usesSSH && kernel == HerdrCoreLocator.windowsKernel)
     }
 
     private func projectConnection() async throws -> (RexServerStatus, any RexHostProjects) {
@@ -2290,7 +2290,8 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     package var knownHomeDirectory: String? { inventory?.sessions.lazy.compactMap(\.home).first }
 
     package func remoteHomeDirectory() async throws -> String {
-        try await session.withConnection { $0.transport.browsing }.remoteHomeDirectory()
+        guard host.usesSSH else { return knownHomeDirectory ?? RemoteHostPath.home }
+        return try await session.withConnection { $0.transport.browsing }.remoteHomeDirectory()
     }
 
     package func listRemoteDirectories(at path: String) async throws -> RemoteDirectoryListing {

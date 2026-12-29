@@ -140,6 +140,7 @@ package final class GitHubStore {
     @ObservationIgnored private let cache: any GitHubListCache
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private var machines: [GitHubHost] = []
+    @ObservationIgnored private var hasHosts = false
     /// Hosts that answered that they cannot run gh this way.
     @ObservationIgnored private var unsupported: Set<Host.ID> = []
     @ObservationIgnored private var loadedCaches: Set<Host.ID> = []
@@ -187,7 +188,8 @@ package final class GitHubStore {
     /// nil says the catalog could not be read, so no saved list is swept.
     package func setCatalog(_ catalogHosts: [Host], hostsOutOfSight: Set<Host.ID>?) {
         let previous = machines
-        machines = HostMachine.grouped(catalogHosts).compactMap { machine in
+        hasHosts = !catalogHosts.isEmpty
+        machines = HostMachine.grouped(catalogHosts.filter(\.usesSSH)).compactMap { machine in
             let records = machine.servers.map(\.id)
             guard let first = machine.members.first, !records.isEmpty else { return nil }
             let labels = machine.servers.map { ($0.id, LaunchHostChoice.serverLabel(for: $0)) }
@@ -269,7 +271,7 @@ package final class GitHubStore {
                 && !machine.records.contains { access?.isNativeWindows($0) == true }
         }
         if shown != hosts { hosts = shown }
-        if hasHiddenHostsOnly != (shown.isEmpty && !machines.isEmpty) { hasHiddenHostsOnly.toggle() }
+        if hasHiddenHostsOnly != (shown.isEmpty && hasHosts) { hasHiddenHostsOnly.toggle() }
     }
 
     /// Shows another Host; the tab reads it as it does on opening.

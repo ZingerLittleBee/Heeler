@@ -355,6 +355,8 @@ package extension TransportError {
                 summary: String(localized: "Rex did not let this account in"),
                 detail: socketPath.map { String(localized: "This account may not use the socket at \($0)") },
                 recoverySuggestion: String(localized: "Connect as the account that runs Rex, or start a personal Rex server for this account with rex server install or rex server start."))
+        case .rexEndpointFailed(let reason):
+            Self.rexEndpointPresentation(reason)
         case .rexUnsupportedRevision(let offered):
             Self.rexRevisionPresentation(offered: offered)
         case .rexRejected(let code, let message):
@@ -557,6 +559,40 @@ package extension TransportError {
             detail: detail,
             recoverySuggestion:
                 String(localized: "Check that the Host is awake, then review its routes."))
+    }
+
+    private static func rexEndpointPresentation(_ reason: RexEndpointFailure) -> TransportErrorPresentation {
+        switch reason {
+        case .unreachable(let detail):
+            TransportErrorPresentation(
+                summary: String(localized: "Could not reach Rex"),
+                detail: detail,
+                recoverySuggestion: String(localized:
+                    "Check that Tailscale is on for this device, and that Rex is running on the Host with a Tailscale listener."))
+        case .certificateRefused:
+            TransportErrorPresentation(
+                summary: String(localized: "The certificate at this address is not valid for it"),
+                detail: nil,
+                recoverySuggestion: String(localized:
+                    "Use the Host's full Tailscale name, and check that HTTPS certificates are on for the tailnet."))
+        case .notOverTailscale:
+            TransportErrorPresentation(
+                summary: String(localized: "This connection would not be encrypted"),
+                detail: String(localized: "Rex answers over HTTP here, and this device does not reach it through Tailscale"),
+                recoverySuggestion: String(localized:
+                    "Turn on Tailscale on this device, or choose a Tailscale network for this Host."))
+        case .accountRefused:
+            TransportErrorPresentation(
+                summary: String(localized: "Rex did not let this Tailscale account in"),
+                detail: nil,
+                recoverySuggestion: String(localized:
+                    "Rex accepts the account that owns the Host's Tailscale node. Use that account on this device, or let others in on the Host."))
+        case .notRex:
+            TransportErrorPresentation(
+                summary: String(localized: "Rex did not answer at this address"),
+                detail: String(localized: "Another server is listening there"),
+                recoverySuggestion: String(localized: "Check the address and port."))
+        }
     }
 
     /// Overlay failures name the network, not the Host: the Host was never

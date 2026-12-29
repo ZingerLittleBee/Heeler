@@ -23,6 +23,10 @@ package protocol TransportConnector: Sendable {
         settings: SSHTransportSettings, resuming previous: RexControlLink?
     ) async throws -> any RexTransport
 
+    func connectRexEndpoint(
+        settings: RexEndpointSettings, resuming previous: RexControlLink?
+    ) async throws -> any RexTransport
+
     /// Dials an unconfirmed Host for the one exec that detects its Server Kind.
     /// It reaches SSH and nothing past it, so no server starts (ADR 0031).
     func connectForDetection(
@@ -71,6 +75,12 @@ extension TransportConnector {
 
     package func connectRex(
         settings: SSHTransportSettings, resuming _: RexControlLink?
+    ) async throws -> any RexTransport {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Rex Hosts"))
+    }
+
+    package func connectRexEndpoint(
+        settings _: RexEndpointSettings, resuming _: RexControlLink?
     ) async throws -> any RexTransport {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Rex Hosts"))
     }
@@ -132,6 +142,13 @@ package struct SSHTransportConnector: TransportConnector {
             over: try await HeelerSSHTransport.connect(settings: settings), socket: settings.rexSocket,
             resuming: previous)
     }
+
+    package func connectRexEndpoint(
+        settings: RexEndpointSettings, resuming previous: RexControlLink?
+    ) async throws -> any RexTransport {
+        try await RexEndpointTransport.connect(settings: settings, resuming: previous)
+    }
+
     package init() {}
 }
 

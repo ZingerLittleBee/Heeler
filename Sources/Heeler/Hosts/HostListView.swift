@@ -277,7 +277,7 @@ struct HostListView: View {
                 }
             }
             .sheet(item: $editingHost) { host in
-                HostFormView(store: store, editing: host)
+                HostEditView(store: store, editing: host)
             }
             // A caller that keeps this view's identity across requests
             // still lands on the new one.
@@ -291,7 +291,10 @@ struct HostListView: View {
             .onChange(of: store.hosts.map(\.id)) { _, records in
                 // A Server turned off from its own page has no page left.
                 path.removeAll { route in
-                    if case .server(let id, _) = route { !records.contains(id) } else { false }
+                    switch route {
+                    case .server(let id, _), .rexEndpoint(let id, _): !records.contains(id)
+                    case .host, .settings: false
+                    }
                 }
                 discoveries.retain(store.machines.map(\.id))
             }
@@ -474,6 +477,9 @@ struct HostListView: View {
             } else {
                 ContentUnavailableView("Host removed", systemImage: "server.rack")
             }
+        case .rexEndpoint(let id, let isRequested):
+            RexEndpointDetailView(catalog: store, id: id, removal: removal, console: consoleLink)
+                .modifier(ReturnToOrigin(origin: isRequested ? origin : nil))
         case .settings:
             settings?.page()
         }
@@ -489,6 +495,7 @@ struct HostListView: View {
         _ id: Host.ID?, opensHostHelper: Bool, in store: HostStore, isRequested: Bool = true
     ) -> [HostDetailDestination] {
         guard let id, let record = store.hosts.first(where: { $0.id == id }) else { return [] }
+        guard record.usesSSH else { return [.rexEndpoint(id, isRequested: isRequested)] }
         let host = HostDetailDestination.host(id, isRequested: isRequested)
         guard record.serverKind.isConfirmed else { return [host] }
         return [host, .server(id, opensHostHelper: opensHostHelper)]
@@ -566,7 +573,8 @@ struct HostListView: View {
     private func lookForServers() async {
         let scanner = HostServerScanner(dependencies: onboardingDependencies)
         let reached = reachedHosts
-        for machine in store.machines where reached.contains(machine.id) && discoveries.isDue(machine.id) {
+        for machine in store.machines
+        where machine.representative.usesSSH && reached.contains(machine.id) && discoveries.isDue(machine.id) {
             guard !Task.isCancelled else { return }
             discoveries.noteAttempt(at: machine.id)
             if let scan = await scanner.look(at: machine.representative, asksToTrust: false) {
@@ -613,7 +621,7 @@ struct HostListView: View {
         // Every row is a link, so each one gets the chevron, press highlight
         // and pointer hover; a borderless Retry keeps its own target in it,
         // and VoiceOver offers it as one of the row's actions.
-        NavigationLink(value: HostDetailDestination.host(machine.representative.id)) {
+        NavigationLink(value: HostDetailDestination.detail(of: machine)) {
             HStack(alignment: .center, spacing: 12) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     HostStatusGlyph(tone: entry.presentation.tone, icon: machine.icon)
@@ -734,8 +742,14 @@ enum HostDetailDestination: Hashable {
     /// One Server's page, by its record, over its Host's detail.
     /// `opensHostHelper` opens the Host Helper sheet over it on arrival.
     case server(Host.ID, opensHostHelper: Bool = false)
+    case rexEndpoint(Host.ID, isRequested: Bool = false)
     /// Settings, where it has no tab of its own (ADR 0065).
     case settings
+
+    static func detail(of machine: HostMachine) -> HostDetailDestination {
+        let record = machine.representative
+        return record.usesSSH ? .host(record.id) : .rexEndpoint(record.id)
+    }
 }
 
 /// Settings as the Hosts list pushes it, when both GitHub and Usage take a

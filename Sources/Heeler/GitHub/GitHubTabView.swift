@@ -64,7 +64,7 @@ struct GitHubListScreen: View {
                     ContentUnavailableView {
                         Label("No Host Can Run gh", systemImage: "server.rack")
                     } description: {
-                        Text("The GitHub tab needs a macOS or Linux Host. Heeler reads pull requests and issues through the gh command there.")
+                        Text("The GitHub tab needs a macOS or Linux Host added with its SSH login. Heeler reads pull requests and issues through the gh command there.")
                     }
                 }
             } else {

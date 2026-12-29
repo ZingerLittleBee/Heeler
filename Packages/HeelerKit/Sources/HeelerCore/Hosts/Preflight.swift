@@ -235,6 +235,9 @@ package struct PreflightReport: Equatable, Sendable {
         case .rexServerNotRunning, .rexForwardingRefused, .rexSocketUnreachable, .rexAccountRefused, .rexRejected:
             check = .serverRunning
             hint = error.presentation.message
+        case .rexEndpointFailed:
+            check = .connection
+            hint = error.presentation.message
         case .rexUnsupportedRevision, .rexAnswerUnreadable:
             check = .protocolCompatible
             hint = error.presentation.message

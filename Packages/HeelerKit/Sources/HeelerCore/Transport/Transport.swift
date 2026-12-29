@@ -782,6 +782,8 @@ package enum RemoteShellPath {
 /// Windows drive and UNC paths travel as literal values; POSIX paths retain
 /// the existing conservative login-shell quoting policy.
 package enum RemoteHostPath {
+    package static let home = "~"
+
     package static func isAbsolute(_ path: String) -> Bool {
         if windowsRoot(of: path) != nil { return isSafeWindowsPath(path) }
         return RemoteShellPath.isQuotableAbsolute(path)
@@ -1377,6 +1379,7 @@ package indirect enum TransportError: Error, Sendable, Equatable {
     /// Rex refused this SSH account, or the account may not use the socket
     /// found, named when it is a socket's permissions that refuse it.
     case rexAccountRefused(socketPath: String?)
+    case rexEndpointFailed(RexEndpointFailure)
     /// Rex does not speak the API revision this build does. `offered` is the
     /// newest revision it named, nil when it named none. Never retried.
     case rexUnsupportedRevision(offered: Int?)
@@ -1467,6 +1470,11 @@ package indirect enum TransportError: Error, Sendable, Equatable {
             !failures.contains(where: \.isHostKeySecurityFailure)
                 && !failures.contains(where: \.isSecondFactorFailure)
                 && failures.contains { $0.error.isRetryable }
+        case .rexEndpointFailed(let reason):
+            switch reason {
+            case .unreachable: true
+            case .certificateRefused, .notOverTailscale, .accountRefused, .notRex: false
+            }
         // A peer that is asleep, a slow node, or a device awaiting approval
         // can recover on its own; a missing network, a sign-in, a malformed
         // setting, an address the network never reaches, or a start failure

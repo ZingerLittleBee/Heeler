@@ -166,6 +166,7 @@ package final class NewTerminalStore {
 
     /// A name-only New Workspace opens in the Host's home directory.
     package func selectNewWorkspace() {
+        newWorkspaceDirectory = ""
         target = .newWorkspace
     }
 
@@ -234,7 +235,7 @@ package final class NewTerminalStore {
         } catch {
             throw SubmitFailure(message: StartAgentStore.homeProbeMessage(for: error))
         }
-        guard RemoteHostPath.isAbsolute(home) else {
+        guard home == RemoteHostPath.home || RemoteHostPath.isAbsolute(home) else {
             throw SubmitFailure(message: String(localized: "The Host's home directory is not a usable path: \(home)"))
         }
         return home

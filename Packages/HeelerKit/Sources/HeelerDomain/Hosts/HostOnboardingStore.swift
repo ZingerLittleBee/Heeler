@@ -238,7 +238,7 @@ package final class HostOnboardingStore {
         notRunningTmux = nil
         tmuxStartConfirmation = nil
         tmuxStart = .idle
-        if host.serverKind.usesHostHelper {
+        if host.usesHostHelper {
             let hostHelper = hostHelper ?? makeHostHelper()
             hostHelper.checkStarted()
             self.hostHelper = hostHelper

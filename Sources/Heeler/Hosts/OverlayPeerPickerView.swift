@@ -12,11 +12,12 @@ struct OverlayPeerPickerView: View {
     let chosenAddress: String
     /// Hosts that may already reach a peer, which is then tagged Host.
     let hosts: [Host]
+    let fillsInNamesOnly: Bool
     let onPick: (OverlayPeerCandidate, OverlayPeerCandidate.AddressStyle) -> Void
 
     @State private var model: OverlayPeerPickerModel
     @State private var query = ""
-    @State private var style = OverlayPeerCandidate.AddressStyle.ipAddress
+    @State private var style: OverlayPeerCandidate.AddressStyle
     @Environment(\.dismiss) private var dismiss
 
     init(
@@ -25,14 +26,17 @@ struct OverlayPeerPickerView: View {
         chosenAddress: String = "",
         model: OverlayPeerPickerModel,
         hosts: [Host] = [],
+        fillsInNamesOnly: Bool = false,
         onPick: @escaping (OverlayPeerCandidate, OverlayPeerCandidate.AddressStyle) -> Void
     ) {
         self.network = network
         self.target = target
         self.chosenAddress = chosenAddress
         self.hosts = hosts
+        self.fillsInNamesOnly = fillsInNamesOnly
         self.onPick = onPick
         _model = State(initialValue: model)
+        _style = State(initialValue: fillsInNamesOnly ? .machineName : .ipAddress)
     }
 
     var body: some View {
@@ -52,7 +56,8 @@ struct OverlayPeerPickerView: View {
         .task {
             await model.load()
             // Open on the style the form's address already uses.
-            if let chosen = OverlayPeerList.chosen(
+            if !fillsInNamesOnly,
+               let chosen = OverlayPeerList.chosen(
                 among: model.candidates(matching: ""), address: chosenAddress),
                let chosenStyle = OverlayPeerList.style(dialing: chosenAddress, chosen) {
                 style = chosenStyle
@@ -89,7 +94,7 @@ struct OverlayPeerPickerView: View {
     private var peerList: some View {
         let candidates = model.candidates(matching: query)
         return List {
-            if OverlayPeerList.offersMachineNames(network.kind) {
+            if OverlayPeerList.offersMachineNames(network.kind), !fillsInNamesOnly {
                 Section {
                     Picker("Fill In", selection: $style) {
                         ForEach(OverlayPeerCandidate.AddressStyle.allCases) { @Sendable style in

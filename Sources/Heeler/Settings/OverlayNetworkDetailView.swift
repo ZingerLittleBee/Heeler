@@ -94,7 +94,7 @@ struct OverlayNetworkDetailView: View {
                         pendingOnboardingHostID = member
                     }
                 case .edit(let host):
-                    HostFormView(
+                    HostEditView(
                         store: hostStore, editing: hostStore.machine(containing: host.id)?.formRecord ?? host)
                 }
             }
