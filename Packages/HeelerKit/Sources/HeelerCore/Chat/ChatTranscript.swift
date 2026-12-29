@@ -1187,6 +1187,7 @@ package struct ChatRecordedPrompt: Equatable, Sendable {
     /// not say (Claude Code's enqueue). Nil for any other prompt. A send of
     /// one path matches such a prompt when it names one of them.
     package var pastedImagePaths: [String]?
+    package var namedImagePaths: [String]
     /// Whether `text` still holds `[Image #N]` placeholders because the
     /// record has not named their files yet (a Claude Code `enqueue`, or a
     /// `queued_command` absorbed mid-turn without source notes).
@@ -1194,12 +1195,13 @@ package struct ChatRecordedPrompt: Equatable, Sendable {
 
     package init(
         offset: UInt64, text: String, entryID: ChatEntryID? = nil, pastedImagePaths: [String]? = nil,
-        hasUnresolvedImagePlaceholders: Bool = false
+        namedImagePaths: [String] = [], hasUnresolvedImagePlaceholders: Bool = false
     ) {
         self.offset = offset
         self.text = text
         self.entryID = entryID
         self.pastedImagePaths = pastedImagePaths
+        self.namedImagePaths = namedImagePaths
         self.hasUnresolvedImagePlaceholders = hasUnresolvedImagePlaceholders
     }
 
