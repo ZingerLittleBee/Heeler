@@ -381,7 +381,7 @@ private struct ConsoleAgentStatusDots: View {
         HStack(spacing: 3) {
             ForEach(Array(visible.enumerated()), id: \.offset) { @Sendable _, status in
                 Circle()
-                    .fill(Color(status.inkUIColor))
+                    .fill(Color(status.markUIColor))
                     .frame(width: 7, height: 7)
             }
             if overflow > 0 {

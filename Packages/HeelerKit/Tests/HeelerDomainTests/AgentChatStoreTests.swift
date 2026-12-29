@@ -2273,9 +2273,9 @@ struct AgentChatStoreTests {
         #expect(fixture.store.sendStatuses[third] == .awaiting)
     }
 
-    @Test func anImagePathOnALineOfItsOwnIsRecordedRunIntoTheTextBelowIt() async throws {
+    @Test func anImagePathOnALineOfItsOwnMatchesTheRecordThatNamesItsFile() async throws {
         var adapter = NumberedChatReducer.adapter()
-        adapter.pastedImageEcho = { ClaudeImagePaste.recordedText($0) }
+        adapter.pastedImages = { ClaudeImagePaste.parse($0) }
         let fixture = Fixture(session: Self.first, adapter: adapter)
         await fixture.files.write(NumberedChatReducer.lines(0..<1), at: Self.path(Self.first))
         await fixture.store.step()
@@ -2285,10 +2285,11 @@ struct AgentChatStoreTests {
         fixture.store.updateSends(sends.map { Self.sent($0.id, $0.text, delivered: false) })
         fixture.store.updateSends(sends)
 
-        // Claude Code 2.1.319 records `[Image #1]what changed here`; its
+        // Claude Code 2.1.358 records `[Image #1] what changed here`; its
         // projection puts the path back, as these texts stand for. A path
         // with text after it on its line stays text, recorded as sent.
-        await fixture.files.append(NumberedChatReducer.prompt("/tmp/d.pngwhat changed here"), to: Self.path(Self.first))
+        await fixture.files.append(
+            NumberedChatReducer.prompt("/tmp/d.png what changed here", images: ["/tmp/d.png"]), to: Self.path(Self.first))
         await fixture.files.append(NumberedChatReducer.prompt("/tmp/e.pngwhat else"), to: Self.path(Self.first))
         await fixture.store.step()
 
@@ -2394,7 +2395,7 @@ struct AgentChatStoreTests {
         await fixture.files.append(
             #"""
             {"type":"queue-operation","operation":"enqueue","content":"[Image #1] [Image #2]","sessionId":"\#(Self.first)"}
-            {"type":"queue-operation","operation":"enqueue","content":"[Image #3]看看这个报错","sessionId":"\#(Self.first)"}
+            {"type":"queue-operation","operation":"enqueue","content":"[Image #3] 看看这个报错","sessionId":"\#(Self.first)"}
             """# + "\n",
             to: Self.path(Self.first))
         await fixture.store.step()
@@ -2413,7 +2414,7 @@ struct AgentChatStoreTests {
                         text: "[Image #1] [Image #2]", imageCount: 2, imagePaths: [first, second], delivery: .queued)),
                 .user(
                     ChatUserMessage(
-                        text: "[Image #3]看看这个报错", imageCount: 1, imagePaths: [third], delivery: .queued)),
+                        text: "[Image #3] 看看这个报错", imageCount: 1, imagePaths: [third], delivery: .queued)),
             ])
     }
 
