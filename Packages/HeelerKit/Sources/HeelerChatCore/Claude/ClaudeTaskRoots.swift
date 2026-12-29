@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import HeelerCore
 
@@ -7,6 +8,9 @@ package actor ClaudeTaskRoots {
     package init() {}
 
     package func folder(transcriptPath: String, files: ChatHostFiles) async throws -> String? {
+        if WindowsStagePath.windowsPath(fromSFTP: transcriptPath) != nil {
+            return try await windowsFolder(transcriptPath: transcriptPath, files: files)
+        }
         let cached = names
         if let cached {
             if let folder = try await existingFolder(in: cached, transcriptPath: transcriptPath, files: files) {
@@ -38,11 +42,28 @@ package actor ClaudeTaskRoots {
     }
 
     private func existingFolder(in names: [String], transcriptPath: String, files: ChatHostFiles) async throws -> String? {
-        for name in names {
-            guard
-                let folder = ClaudeTranscriptLocation.taskOutputDirectory(
-                    temporaryDirectory: RemoteFilePath.join("/tmp", name), transcriptPath: transcriptPath)
-            else { continue }
+        let folders = names.compactMap { name in
+            ClaudeTranscriptLocation.taskOutputDirectory(
+                temporaryDirectory: RemoteFilePath.join("/tmp", name), transcriptPath: transcriptPath)
+        }
+        return try await firstDirectory(of: folders, files: files)
+    }
+
+    private func windowsFolder(transcriptPath: String, files: ChatHostFiles) async throws -> String? {
+        let root = RemoteFilePath.join(try await files.home(), "AppData", "Local", "Temp", "claude")
+        let hashed = ClaudeTranscriptLocation.taskOutputDirectory(
+            temporaryDirectory: root, transcriptPath: transcriptPath, projectFolder: Self.hashedProject)
+        let plain = ClaudeTranscriptLocation.taskOutputDirectory(
+            temporaryDirectory: root, transcriptPath: transcriptPath)
+        return try await firstDirectory(of: [hashed, plain].compactMap(\.self), files: files)
+    }
+
+    private static func hashedProject(_ project: String) -> String {
+        SHA256.hash(data: Data(project.lowercased().utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func firstDirectory(of folders: [String], files: ChatHostFiles) async throws -> String? {
+        for folder in folders {
             do {
                 if let status = try await files.status(folder), status.kind == .directory { return folder }
             } catch TransportError.hostFileUnreadable(_) {

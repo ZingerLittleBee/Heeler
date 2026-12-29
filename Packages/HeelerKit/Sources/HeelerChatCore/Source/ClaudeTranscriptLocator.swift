@@ -13,14 +13,16 @@ package struct ClaudeTranscriptLocation: Hashable, Sendable {
         return RemoteFilePath.isAcceptable(path) ? path : nil
     }
 
-    package static func taskOutputDirectory(temporaryDirectory: String, transcriptPath: String) -> String? {
+    package static func taskOutputDirectory(
+        temporaryDirectory: String, transcriptPath: String, projectFolder: (String) -> String = { $0 }
+    ) -> String? {
         guard transcriptPath.hasSuffix(".jsonl") else { return nil }
         let components = transcriptPath.split(separator: "/")
         guard components.count >= 2 else { return nil }
         let session = String(components[components.count - 1].dropLast(".jsonl".count))
         let project = String(components[components.count - 2])
         guard !session.isEmpty else { return nil }
-        let path = RemoteFilePath.join(temporaryDirectory, project, session, "tasks")
+        let path = RemoteFilePath.join(temporaryDirectory, projectFolder(project), session, "tasks")
         return RemoteFilePath.isAcceptable(path) ? path : nil
     }
 
@@ -255,6 +257,8 @@ package struct ClaudeTranscriptLocator: Sendable {
     package static let headProbeLimit = 64 << 10
     package static let candidateLimit = 8
     package static let predictedPathLimit = 32
+    private static let runningSessionLimit = 50
+    private static let runningSessionLength = 16 << 10
 
     package func predictedPaths(
         sessionID: String, directories: [String], configRoot: String? = nil
@@ -286,11 +290,36 @@ package struct ClaudeTranscriptLocator: Sendable {
     private func sessionStarted(config: String, sessionID: String) async throws -> Bool {
         let path = RemoteFilePath.join(config, "session-env", sessionID)
         do {
-            guard let status = try await files.status(path) else { return false }
-            return status.kind == nil || status.kind == .directory
+            if let status = try await files.status(path) {
+                return status.kind == nil || status.kind == .directory
+            }
+            guard WindowsStagePath.windowsPath(fromSFTP: config) != nil else { return false }
+            return try await isRunning(config: config, sessionID: sessionID)
         } catch TransportError.hostFileUnreadable {
             return false
         }
+    }
+
+    private struct RunningSession: Decodable {
+        let sessionId: String
+    }
+
+    private func isRunning(config: String, sessionID: String) async throws -> Bool {
+        guard let session = ConversationReference.canonicalUUID(sessionID) else { return false }
+        let sessions = RemoteFilePath.join(config, "sessions")
+        let listing = try await files.list(
+            RemoteFileListingRequest(
+                directory: sessions, kinds: [.regular], nameSuffixes: [".json"],
+                maximumEntries: Self.runningSessionLimit, sortOrder: .newestModifiedFirst))
+        for entry in listing?.entries ?? [] {
+            let slice = try await files.read(
+                RemoteFileRange(
+                    path: RemoteFilePath.join(sessions, entry.name), offset: 0,
+                    maxBytes: Self.runningSessionLength))
+            guard let running = try? JSONDecoder().decode(RunningSession.self, from: slice.data) else { continue }
+            if ConversationReference.canonicalUUID(running.sessionId) == session { return true }
+        }
+        return false
     }
 
     package struct Plan: Equatable, Sendable {
@@ -308,7 +337,8 @@ package struct ClaudeTranscriptLocator: Sendable {
     package static func plan(directories: [String]) -> Plan {
         var keys: [String] = []
         var prefixes: [String] = []
-        for directory in directories where directory.hasPrefix("/") || RemoteHostPath.isWindowsAbsolute(directory) {
+        for directory in directories.map(RemoteHostPath.trimmingWindowsSeparators)
+        where directory.hasPrefix("/") || RemoteHostPath.isWindowsAbsolute(directory) {
             for key in [
                 ClaudeProjectKey.key(forDirectory: directory),
                 ClaudeProjectKey.unnormalizedKey(forDirectory: directory),

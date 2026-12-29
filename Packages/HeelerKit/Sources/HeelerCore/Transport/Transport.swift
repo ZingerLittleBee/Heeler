@@ -624,6 +624,8 @@ package struct RemoteFileRange: Sendable, Equatable {
     package let maxBytes: Int
     package let bytesInFlight: Int?
     package let skipFileSize: Bool
+    package private(set) var containingDirectory: String?
+    package private(set) var maximumFileSize: UInt64 = 0
 
     package init(
         path: String, offset: UInt64, maxBytes: Int, bytesInFlight: Int? = nil, skipFileSize: Bool = false
@@ -633,6 +635,21 @@ package struct RemoteFileRange: Sendable, Equatable {
         self.maxBytes = maxBytes
         self.bytesInFlight = bytesInFlight
         self.skipFileSize = skipFileSize
+    }
+
+    package init?(
+        relativePath: String, within directory: String, offset: UInt64 = 0, maxBytes: Int,
+        maximumFileSize: UInt64? = nil
+    ) {
+        let root = RemoteFilePath.windowsForSFTP(directory)
+        let path = RemoteFilePath.join(root, relativePath)
+        guard maxBytes > 0, !relativePath.isEmpty, !relativePath.hasPrefix("/"), !relativePath.hasSuffix("/"),
+            !relativePath.contains("\\"), !relativePath.contains(":"),
+            !root.contains("\\"), RemoteFilePath.isAcceptable(root), RemoteFilePath.isAcceptable(path)
+        else { return nil }
+        self.init(path: path, offset: offset, maxBytes: maxBytes)
+        containingDirectory = root
+        self.maximumFileSize = maximumFileSize ?? UInt64(maxBytes - 1)
     }
 }
 
@@ -771,7 +788,11 @@ package enum RemoteHostPath {
     }
 
     package static func isWindowsAbsolute(_ path: String) -> Bool {
-        windowsRoot(of: path) != nil && isSafeWindowsPath(path)
+        hasWindowsRoot(path) && isSafeWindowsPath(path)
+    }
+
+    package static func hasWindowsRoot(_ path: String) -> Bool {
+        windowsRoot(of: path) != nil
     }
 
     /// Whether a Terminal or a session can start in this directory: an absolute POSIX
@@ -826,6 +847,22 @@ package enum RemoteHostPath {
         if trimmed.endIndex == rootEnd { return String(trimmed) }
         return trimmed.split(whereSeparator: { isSeparator($0, windows: root != nil) })
             .last.map(String.init) ?? path
+    }
+
+    package static func windowsRelativePath(_ path: String, to directory: String) -> String? {
+        guard hasWindowsRoot(path), hasWindowsRoot(directory) else { return nil }
+        let child = path.replacingOccurrences(of: "\\", with: "/")
+        let parent = trimmingWindowsSeparators(directory).replacingOccurrences(of: "\\", with: "/")
+        let prefix = parent.hasSuffix("/") ? parent : parent + "/"
+        guard let match = child.range(of: prefix, options: [.anchored, .caseInsensitive]),
+            match.upperBound < child.endIndex
+        else { return nil }
+        return String(path.suffix(child[match.upperBound...].count))
+    }
+
+    package static func trimmingWindowsSeparators(_ path: String) -> String {
+        guard let root = windowsRoot(of: path) else { return path }
+        return String(trimmingSeparators(in: path, after: root.end, windows: true))
     }
 
     private struct WindowsRoot {
@@ -992,10 +1029,11 @@ package struct Agent: Sendable, Equatable {
         let tokens = info.tokens ?? [:]
         let declaration = OpenCodeDeclaration(agent: info.agent, tokens: tokens)
         let ownName = declaration.flatMap { $0.hasOwnName ? $0.agent : nil }
+        let titles = Self.programTitles(raw: info.terminalTitle, stripped: info.terminalTitleStripped)
         self.init(
             terminalID: info.terminalID,
             kind: declaration == nil ? info.agent ?? "unknown" : ChatProgram.opencode.rawValue,
-            title: Self.shownTitle(stripped: info.terminalTitleStripped, raw: info.terminalTitle),
+            title: Self.shownTitle(stripped: titles.stripped, raw: titles.raw),
             status: info.agentStatus,
             workspaceID: info.workspaceID,
             tabID: info.tabID,
@@ -1003,8 +1041,8 @@ package struct Agent: Sendable, Equatable {
             cwd: info.cwd ?? "",
             revision: info.revision,
             name: Self.nonEmpty(info.displayAgent) ?? Self.nonEmpty(info.name) ?? ownName,
-            terminalTitle: info.terminalTitle,
-            terminalTitleStripped: info.terminalTitleStripped,
+            terminalTitle: titles.raw,
+            terminalTitleStripped: titles.stripped,
             paneTitle: info.title,
             agentSession: info.agentSession ?? declaration?.agentSession,
             tokens: declaration == nil ? OpenCodeDeclaration.removed(from: tokens) : tokens,
@@ -1016,10 +1054,10 @@ package struct Agent: Sendable, Equatable {
     }
 
     package mutating func adoptTitles(of pane: PaneInfo) {
-        title = Self.shownTitle(stripped: pane.terminalTitleStripped, raw: pane.terminalTitle)
-        terminalTitle = pane.terminalTitle
-        terminalTitleStripped = pane.terminalTitleStripped
-            ?? pane.terminalTitle.map(Self.strippedSidebarTitle)
+        let titles = Self.programTitles(raw: pane.terminalTitle, stripped: pane.terminalTitleStripped)
+        title = Self.shownTitle(stripped: titles.stripped, raw: titles.raw)
+        terminalTitle = titles.raw
+        terminalTitleStripped = titles.stripped ?? titles.raw.map(Self.strippedSidebarTitle)
         paneTitle = pane.title
     }
 
@@ -1027,6 +1065,20 @@ package struct Agent: Sendable, Equatable {
         var copy = self
         copy.terminalTitle = raw
         return copy
+    }
+
+    private static func programTitles(raw: String?, stripped: String?) -> (raw: String?, stripped: String?) {
+        guard let raw else { return (nil, stripped) }
+        return programTitle(raw).map { ($0, stripped) } ?? (nil, nil)
+    }
+
+    package static func programTitle(_ title: String?) -> String? {
+        guard let title, title != "Windows PowerShell" else { return nil }
+        let launched = title.components(separatedBy: " - ")[0]
+        guard launched.lowercased().hasSuffix(".exe"), RemoteHostPath.isWindowsAbsolute(launched) else {
+            return title
+        }
+        return nil
     }
 
     private static func shownTitle(stripped: String?, raw: String?) -> String {

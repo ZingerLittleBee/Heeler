@@ -445,7 +445,7 @@ package final class AgyAnnotationTitleStore {
             let hostID = projection.host.id
             guard offersAgyChat(hostID), isActive,
                 projection.status == .connected, !projection.isAwaitingSnapshot,
-                hostPlatforms[hostID] == .posix
+                hostPlatforms[hostID] != nil
             else {
                 tasks[hostID]?.task.cancel()
                 tasks[hostID] = nil

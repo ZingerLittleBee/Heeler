@@ -49,8 +49,8 @@ struct CardIconWidth: DynamicProperty {
 }
 
 /// One row of a card. The list rounds the card's ends and clips a swiped
-/// row to them; the row draws the card's fill, the selection beside the
-/// sidebar, and its rule above.
+/// row to them; the row draws the card's fill, the selection, and its rule
+/// above.
 struct ConsoleWorkspaceCardRow: ViewModifier {
     enum Indent {
         /// The row starts at the icon column.
@@ -91,9 +91,13 @@ struct ConsoleWorkspaceCardRow: ViewModifier {
             .navigationLinkIndicatorVisibility(.hidden)
             .listRowBackground(
                 Metrics.fill(inSidebar: isSidebarColumn)
-                    // The selection shows only beside the sidebar, where
-                    // the detail stays on stage; see `ConsoleRowSelection`.
-                    .overlay(isSidebarColumn && isSelected ? ConsoleRowSelection.fill : Color.clear)
+                    .overlay {
+                        if !isSidebarColumn {
+                            ConsoleRowReturnVeil(isSelected: isSelected)
+                        } else if isSelected {
+                            ConsoleRowSelection.fill
+                        }
+                    }
                     .overlay(alignment: .top) { rule }
                     .background { if isSidebarColumn { ListRowCellFocusHalo() } })
     }
@@ -178,9 +182,10 @@ struct ConsoleCheckoutTitleText: View {
     let font: Font
     var detailFont: Font = .footnote
     var isQuiet = false
+    var fadesWhilePending = true
 
     private var titleStyle: AnyShapeStyle {
-        if title.isPending { return AnyShapeStyle(.tertiary) }
+        if title.isPending, fadesWhilePending { return AnyShapeStyle(.tertiary) }
         return isQuiet ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary)
     }
 
@@ -376,7 +381,7 @@ private struct ConsoleAgentStatusDots: View {
         HStack(spacing: 3) {
             ForEach(Array(visible.enumerated()), id: \.offset) { @Sendable _, status in
                 Circle()
-                    .fill(Color(status.inkUIColor))
+                    .fill(Color(status.markUIColor))
                     .frame(width: 7, height: 7)
             }
             if overflow > 0 {
