@@ -64,9 +64,7 @@ package enum TmuxPaneSize {
 
     /// Smallest window area (`client_width` by `client_height` minus that
     /// client's status lines) among non-control, non-`ignore-size` clients
-    /// whose session currently shows `window` and sizes its windows to the
-    /// smallest client (`window-size smallest`); nil when none qualify. Under
-    /// `latest`, `largest` or `manual` another client does not cap the window.
+    /// whose session currently shows `window`; nil when none qualify.
     package static func clientCeiling(from lines: [Data], forWindow window: String) -> Request? {
         var minColumns: Int?
         var minRows: Int?
