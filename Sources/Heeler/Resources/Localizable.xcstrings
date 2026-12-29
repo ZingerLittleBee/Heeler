@@ -37627,6 +37627,29 @@
         }
       }
     },
+    "Heeler can't send that from here. Answer it in the terminal." : {
+      "comment" : "Blocked card notice when an answer cannot go through Claude Code's hook",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ここからは送信できません。ターミナルで回答してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法从这里发送。请在终端中回答。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法從這裡傳送。請在終端機中回答。"
+          }
+        }
+      }
+    },
     "Heeler can't show this change." : {
       "comment" : "On a Swarm member's approval card, under the file's path: the request changes the file, but Heeler could not read what changes",
       "localizations" : {
