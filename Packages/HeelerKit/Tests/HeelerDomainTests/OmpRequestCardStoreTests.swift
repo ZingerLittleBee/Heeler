@@ -178,6 +178,36 @@ struct OmpRequestCardStoreTests {
 
         #expect(store.content == .none)
     }
+
+    @Test("An ask form the transcript shows answered gets no new card and clears a shown one")
+    func anAskFormTheTranscriptShowsAnsweredGetsNoNewCard() async throws {
+        let answered = ChatTranscript(
+            entries: [
+                ChatEntry(
+                    id: ChatEntryID("pi:tool:call-1"), sourceOffset: 0,
+                    content: .tool(
+                        ChatToolActivity(
+                            kind: .question, name: "ask", title: "Which size?",
+                            status: .succeeded, callID: "call-1")))
+            ],
+            pendingRequests: [])
+
+        let coldHost = OmpRequestHost([Self.marker(Self.radio, call: "call-1")])
+        let coldStore = Self.store(coldHost)
+        coldStore.update(activity: .working)
+        coldStore.update(transcript: answered)
+        await coldStore.refresh()
+        #expect(coldStore.content == .none)
+
+        let liveHost = OmpRequestHost([Self.marker(Self.radio, call: "call-1")])
+        let liveStore = Self.store(liveHost)
+        _ = try #require(await Self.shown(liveStore))
+
+        liveStore.update(transcript: answered)
+        #expect(liveStore.content == .none)
+        await liveStore.refresh()
+        #expect(liveStore.content == .none)
+    }
 }
 
 private actor OmpRequestHost {

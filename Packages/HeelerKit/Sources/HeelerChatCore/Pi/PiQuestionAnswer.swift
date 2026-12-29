@@ -171,12 +171,14 @@ package enum PiQuestionAnswer {
         return try? JSONSerialization.data(withJSONObject: ["data": data], options: [.sortedKeys])
     }
 
+    private static let checkFresh = #"if grep -q '^{"v":[0-9]' "$f" 2>/dev/null; then \#(PiRequest.isFresh) || { echo HEELER_PI_ABSENT; exit 0; }; fi"#
+
     package static func waitingScript(callID: String) -> Data {
         let script = """
             d="${HEELER_PI_ANSWERS_DIR:-$HOME/.heeler/pi-answers}"
             f="$d/\(stem(for: callID)).open"
             [ -e "$f" ] || { echo HEELER_PI_ABSENT; exit 0; }
-            \(PiRequest.isFresh) || { echo HEELER_PI_ABSENT; exit 0; }
+            \(checkFresh)
             \(PiRequest.readPid)
             if [ -n "$p" ] && ! kill -0 "$p" 2>/dev/null; then echo HEELER_PI_ABSENT; exit 0; fi
             echo HEELER_PI_OPEN
@@ -205,7 +207,7 @@ package enum PiQuestionAnswer {
             s='\(stem(for: callID))'
             f="$d/$s.open"
             [ -e "$f" ] || { echo HEELER_PI_ABSENT; exit 0; }
-            \(PiRequest.isFresh) || { echo HEELER_PI_ABSENT; exit 0; }
+            \(checkFresh)
             \(PiRequest.readPid)
             if [ -n "$p" ] && ! kill -0 "$p" 2>/dev/null; then echo HEELER_PI_ABSENT; exit 0; fi
             rm -f "$d/$s.result.json"

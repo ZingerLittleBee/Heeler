@@ -94,6 +94,15 @@ package final class AgentRequestWatch {
         if !state.candidates.isEmpty { start(hostID) }
     }
 
+    package func pause(hostID: Host.ID) {
+        guard var state = hosts[hostID], state.task != nil else { return }
+        state.task?.cancel()
+        state.task = nil
+        generations += 1
+        state.generation = generations
+        hosts[hostID] = state
+    }
+
     package func retain(hosts hostIDs: Set<Host.ID>) {
         for hostID in Array(hosts.keys) where !hostIDs.contains(hostID) { stop(hostID: hostID) }
     }
@@ -168,32 +177,52 @@ package final class AgentRequestWatch {
         let stale = state.candidates.filter { pane in
             state.processIDs[pane].map { now() - $0.at >= timing.processIDsMaxAge } ?? true
         }
-        await load(hostID, generation: generation, panes: stale)
+        var hadFailure = await load(hostID, generation: generation, panes: stale)
         var result = match(hostID, open: open)
         if let current = hosts[hostID], current.generation == generation,
             !result.unmatched.isSubset(of: current.foreign), stale != current.candidates
         {
-            await load(hostID, generation: generation, panes: current.candidates.subtracting(stale))
+            let retryFailed = await load(hostID, generation: generation, panes: current.candidates.subtracting(stale))
+            hadFailure = hadFailure || retryFailed
             result = match(hostID, open: open)
         }
-        if hosts[hostID]?.generation == generation { hosts[hostID]?.foreign = result.unmatched }
+        if hosts[hostID]?.generation == generation {
+            if hadFailure {
+                hosts[hostID]?.foreign.formIntersection(result.unmatched)
+            } else {
+                hosts[hostID]?.foreign = result.unmatched
+            }
+        }
         return result.matched
     }
 
-    private func load(_ hostID: Host.ID, generation: Int, panes: Set<String>) async {
-        guard !panes.isEmpty else { return }
+    private func load(_ hostID: Host.ID, generation: Int, panes: Set<String>) async -> Bool {
+        guard !panes.isEmpty else { return false }
         let io = self.io
-        let loaded = await withTaskGroup(of: (String, Set<Int>).self) { group in
+        let loaded = await withTaskGroup(of: (String, Set<Int>?).self) { group in
             for pane in panes {
-                group.addTask { (pane, Set((try? await io.processIDs(hostID, pane)) ?? [])) }
+                group.addTask {
+                    guard let ids = try? await io.processIDs(hostID, pane), !ids.isEmpty else {
+                        return (pane, nil)
+                    }
+                    return (pane, Set(ids))
+                }
             }
-            var all: [String: Set<Int>] = [:]
+            var all: [String: Set<Int>?] = [:]
             for await (pane, ids) in group { all[pane] = ids }
             return all
         }
-        guard hosts[hostID]?.generation == generation else { return }
+        guard hosts[hostID]?.generation == generation else { return true }
         let at = now()
-        for (pane, ids) in loaded { hosts[hostID]?.processIDs[pane] = (ids, at) }
+        var hadFailure = false
+        for (pane, ids) in loaded {
+            if let ids {
+                hosts[hostID]?.processIDs[pane] = (ids, at)
+            } else {
+                hadFailure = true
+            }
+        }
+        return hadFailure
     }
 
     private func match(_ hostID: Host.ID, open: Set<Int>) -> (matched: Set<String>, unmatched: Set<Int>) {

@@ -482,9 +482,9 @@ package final class BlockedCardStore {
             unconfirmedFingerprint = nil
         }
         resolvedToolUseIDs = resolved
-        if program == .claude, case .card(let shown) = content, shown.takesRequest, !shown.requestIsSubagent,
+        if case .card(let shown) = content, shown.takesRequest, !shown.requestIsSubagent,
             let request = shown.request,
-            progress != .acting, isClaudeRequestStarted(request)
+            progress != .acting, isRequestResolvedInTranscript(request)
         {
             clear(recoveringUnsentAnswers: activity != .unknown)
         }
@@ -1613,7 +1613,7 @@ package final class BlockedCardStore {
             absorb(dismissal.request, in: waiting)
             if pendingClaudeDismissal == dismissal { pendingClaudeDismissal = nil }
         }
-        startedRequests = startedClaudeRequestNames(in: waiting)
+        startedRequests = suppressedRequestNames(in: waiting, dialect: dialect)
         var heldName: String?
         if case .card(let shown) = content { heldName = shown.requestName }
         let built = dialect.first(
@@ -1718,6 +1718,24 @@ package final class BlockedCardStore {
                 recordDismissedClaudeRequest(item)
             }
         }
+    }
+
+    private func suppressedRequestNames(in waiting: [AgentRequest.Open], dialect: AgentRequest.Dialect) -> Set<String> {
+        if program == .claude { return startedClaudeRequestNames(in: waiting) }
+        guard !resolvedToolUseIDs.isEmpty else { return [] }
+        return Set(waiting.compactMap { open in
+            guard !answeredRequests.contains(open.name),
+                let callID = dialect.card(open)?.request.callID,
+                resolvedToolUseIDs.contains(callID)
+            else { return nil }
+            return open.name
+        })
+    }
+
+    private func isRequestResolvedInTranscript(_ request: ChatPendingRequest) -> Bool {
+        if program == .claude { return isClaudeRequestStarted(request) }
+        guard let callID = request.callID else { return false }
+        return resolvedToolUseIDs.contains(callID)
     }
 
     private func startedClaudeRequestNames(in waiting: [AgentRequest.Open]) -> Set<String> {

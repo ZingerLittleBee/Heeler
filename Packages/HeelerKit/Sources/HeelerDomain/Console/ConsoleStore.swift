@@ -6150,22 +6150,23 @@ package final class ConsoleStore {
 
     private func trackRequests() {
         for (program, watch) in requestWatches {
-            var tracked: Set<Host.ID> = []
-            if isActive {
-                for projection in hostStates.values.map(\.projection) {
-                    let hostID = projection.host.id
-                    guard projection is HostConsoleProjection, projection.status == .connected,
-                        !projection.isAwaitingSnapshot, hostPlatforms[hostID] != .nativeWindows
-                    else { continue }
-                    let agents = projection.agentsByPane.values.filter { $0.agent.kind == program.rawValue }
-                    let asking = agents.filter { $0.agent.status != .blocked && $0.agent.status != .error }
-                    watch.track(
-                        hostID: hostID, known: Set(agents.map(\.agent.paneID)),
-                        candidates: Set(asking.map(\.agent.paneID)))
-                    tracked.insert(hostID)
+            var retained: Set<Host.ID> = []
+            for projection in hostStates.values.map(\.projection) {
+                let hostID = projection.host.id
+                guard projection is HostConsoleProjection, hostPlatforms[hostID] != .nativeWindows
+                else { continue }
+                retained.insert(hostID)
+                guard isActive, projection.status == .connected, !projection.isAwaitingSnapshot else {
+                    watch.pause(hostID: hostID)
+                    continue
                 }
+                let agents = projection.agentsByPane.values.filter { $0.agent.kind == program.rawValue }
+                let asking = agents.filter { $0.agent.status != .blocked && $0.agent.status != .error }
+                watch.track(
+                    hostID: hostID, known: Set(agents.map(\.agent.paneID)),
+                    candidates: Set(asking.map(\.agent.paneID)))
             }
-            watch.retain(hosts: tracked)
+            watch.retain(hosts: retained)
         }
     }
 

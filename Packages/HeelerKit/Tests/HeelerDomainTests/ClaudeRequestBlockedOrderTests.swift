@@ -197,4 +197,50 @@ struct ClaudeRequestBlockedOrderTests {
 
         #expect(await transport.memberScripts.count == reads)
     }
+
+    @Test("An open request already seen does not alert again after suspend and resume")
+    func anOpenRequestAlreadySeenDoesNotAlertAgainOnReturn() async throws {
+        let output = Output()
+        let (store, _, transport) = await rig(
+            [info("w1:p1", .working)], pids: ["w1:p1": 100], output: output)
+        defer { store.setHosts([]) }
+        await transport.scriptMemberScripts {
+            try? await Task.sleep(for: .milliseconds(60))
+            return await output.text
+        }
+        let sounds = Counter()
+        let banners = AgentNotificationBannerStore(
+            holdDuration: .milliseconds(20), dismissDelay: .seconds(30),
+            presentedAgent: { nil }, triggers: { _ in NotificationTriggerPreferences() },
+            playSound: { sounds.count += 1 })
+        try await waitUntil("the list shows the Agent") { store.agents.count == 1 }
+        banners.agentsDidChange(store.agents)
+        #expect(store.agents.first?.agent.status == .working)
+
+        await output.set("HEELER_CLAUDE_OPEN 100.9\n")
+        try await waitUntil("the Agent reads Blocked") { store.agents.first?.agent.status == .blocked }
+        banners.agentsDidChange(store.agents)
+        try await waitUntil("the alert shows once") { sounds.count == 1 }
+
+        await store.suspend()
+        banners.agentsDidChange(store.agents)
+
+        var sawWorkingOnReturn = false
+        let resumeTask = Task { await store.resume() }
+        for _ in 0..<25 {
+            banners.agentsDidChange(store.agents)
+            if store.agents.first?.agent.status == .working { sawWorkingOnReturn = true }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        await resumeTask.value
+        for _ in 0..<15 {
+            banners.agentsDidChange(store.agents)
+            if store.agents.first?.agent.status == .working { sawWorkingOnReturn = true }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        #expect(!sawWorkingOnReturn)
+        #expect(store.agents.first?.agent.status == .blocked)
+        #expect(sounds.count == 1)
+    }
 }

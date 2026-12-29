@@ -255,4 +255,39 @@ struct PiRequestTests {
             #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent("\(call).json").path))
         }
     }
+
+    @Test func aLiveQuestionFromTheReleasedExtensionStillTakesAnAnswerAfterAMinute() async throws {
+        let folder = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Self.write(#"{"toolCallId":"old-live","pid":\#(Self.live)}"#, "old-live.open", in: folder)
+        try Self.write(#"{"toolCallId":"old-dead","pid":\#(Self.dead)}"#, "old-dead.open", in: folder)
+        try Self.age("old-live.open", seconds: 120, in: folder)
+        try Self.age("old-dead.open", seconds: 120, in: folder)
+
+        let liveWaiting = try Self.run(PiQuestionAnswer.waitingScript(callID: "old-live"), folder: folder)
+        let deadWaiting = try Self.run(PiQuestionAnswer.waitingScript(callID: "old-dead"), folder: folder)
+        #expect(PiQuestionAnswer.isWaiting(stdout: liveWaiting))
+        #expect(!PiQuestionAnswer.isWaiting(stdout: deadWaiting))
+
+        let result = folder.appendingPathComponent("old-live.result.json")
+        let answer = folder.appendingPathComponent("old-live.json")
+        let responder = Task {
+            for _ in 0..<100 where !FileManager.default.fileExists(atPath: answer.path) {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            try Data(#"{"ok":true}"#.utf8).write(to: result)
+        }
+        defer { responder.cancel() }
+
+        let payload = Data(#"{"answers":[{"questionIndex":0,"optionIndexes":[0]}]}"#.utf8)
+        let delivered = try await Task.detached {
+            try Self.run(PiQuestionAnswer.deliveryScript(callID: "old-live", payload: payload), folder: folder)
+        }.value
+        #expect(PiQuestionAnswer.outcome(stdout: delivered) == .delivered)
+
+        let deadDelivered = try Self.run(
+            PiQuestionAnswer.deliveryScript(callID: "old-dead", payload: payload), folder: folder)
+        #expect(PiQuestionAnswer.outcome(stdout: deadDelivered) == .absent)
+        #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent("old-dead.json").path))
+    }
 }

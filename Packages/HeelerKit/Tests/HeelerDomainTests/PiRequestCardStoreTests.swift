@@ -177,6 +177,38 @@ struct PiRequestCardStoreTests {
         #expect(store.content == .none)
         #expect(await host.reads == 0)
     }
+
+    @Test("A question the transcript shows answered gets no new card and clears a shown one")
+    func aQuestionTheTranscriptShowsAnsweredGetsNoNewCard() async {
+        let answered = ChatTranscript(
+            entries: [
+                ChatEntry(
+                    id: ChatEntryID("pi:tool:call-1"), sourceOffset: 0,
+                    content: .tool(
+                        ChatToolActivity(
+                            kind: .question, name: PiQuestionAnswer.toolName, title: "Which size?",
+                            status: .succeeded, callID: "call-1")))
+            ],
+            pendingRequests: [])
+
+        let coldHost = PiRequestHost([Self.marker(call: "call-1")])
+        let coldStore = Self.store(coldHost)
+        coldStore.update(activity: .working)
+        coldStore.update(transcript: answered)
+        await coldStore.refresh()
+        #expect(coldStore.content == .none)
+
+        let liveHost = PiRequestHost([Self.marker(call: "call-1")])
+        let liveStore = Self.store(liveHost)
+        liveStore.update(activity: .working)
+        await liveStore.refresh()
+        #expect(liveStore.content != .none)
+
+        liveStore.update(transcript: answered)
+        #expect(liveStore.content == .none)
+        await liveStore.refresh()
+        #expect(liveStore.content == .none)
+    }
 }
 
 private actor PiRequestHost {

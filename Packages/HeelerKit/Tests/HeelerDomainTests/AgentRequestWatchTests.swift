@@ -21,6 +21,7 @@ struct AgentRequestWatchTests {
         var open: [String] = []
         var hookInstalled = true
         var failing = false
+        var failingProcessPanes: Set<String> = []
         var panes: [String: [Int]] = [:]
         private(set) var listReads = 0
         private(set) var processReads: [String] = []
@@ -28,6 +29,7 @@ struct AgentRequestWatchTests {
         func set(open: [String]) { self.open = open }
         func set(hookInstalled: Bool) { self.hookInstalled = hookInstalled }
         func set(failing: Bool) { self.failing = failing }
+        func set(failingProcessPanes: Set<String>) { self.failingProcessPanes = failingProcessPanes }
         func set(panes: [String: [Int]]) { self.panes = panes }
 
         func list() throws -> String {
@@ -37,8 +39,9 @@ struct AgentRequestWatchTests {
             return open.map { "HEELER_CLAUDE_OPEN \($0)\n" }.joined()
         }
 
-        func processIDs(_ pane: String) -> [Int] {
+        func processIDs(_ pane: String) throws -> [Int] {
             processReads.append(pane)
+            if failingProcessPanes.contains(pane) { throw TransportError.cancelled }
             return panes[pane] ?? []
         }
     }
@@ -63,7 +66,7 @@ struct AgentRequestWatchTests {
                     #expect(id == hostID)
                     return try await remote.list()
                 },
-                processIDs: { _, pane in await remote.processIDs(pane) }),
+                processIDs: { _, pane in try await remote.processIDs(pane) }),
             now: { time.now }, runsLoop: runsLoop)
         let changes = changes
         watch.onChange = { changes.hosts.append($0) }
@@ -312,5 +315,35 @@ struct AgentRequestWatchTests {
         let script = String(decoding: ClaudeAnswer.listOpenScript, as: UTF8.self)
         #expect(script.contains("kill -0"))
         #expect(!script.contains("cat "))
+    }
+
+    @Test("A single failed or empty process read is not cached and retries on the next poll")
+    func aSingleFailedProcessReadDoesNotHideAnOpenRequest() async {
+        let remote = Remote()
+        await remote.set(panes: ["w1:p1": [100], "w1:p2": [200]])
+        await remote.set(open: ["200.9"])
+        await remote.set(failingProcessPanes: ["w1:p2"])
+        let watch = watch(remote)
+        track(watch, ["w1:p1", "w1:p2"])
+
+        await watch.poll(hostID: hostID)
+        #expect(!watch.isOpen(hostID: hostID, paneID: "w1:p2"))
+
+        await remote.set(failingProcessPanes: [])
+        await watch.poll(hostID: hostID)
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p2"))
+
+        let emptyRemote = Remote()
+        await emptyRemote.set(panes: ["w1:p1": []])
+        await emptyRemote.set(open: ["100.9"])
+        let emptyWatch = self.watch(emptyRemote)
+        track(emptyWatch, ["w1:p1"])
+
+        await emptyWatch.poll(hostID: hostID)
+        #expect(!emptyWatch.isOpen(hostID: hostID, paneID: "w1:p1"))
+
+        await emptyRemote.set(panes: ["w1:p1": [100]])
+        await emptyWatch.poll(hostID: hostID)
+        #expect(emptyWatch.isOpen(hostID: hostID, paneID: "w1:p1"))
     }
 }
