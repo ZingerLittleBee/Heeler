@@ -712,6 +712,7 @@ package actor TmuxPaneAttach {
 
     private func ignoreOtherClients(from lines: [Data], window: String) async -> TmuxPaneSize.Request? {
         var failed = false
+        let before = ignoredClients.count
         for name in TmuxPaneSize.otherClients(from: lines, forWindow: window) where !ignoredClients.contains(name) {
             do {
                 try await client.post(TmuxPaneSize.ignoreSizeCommand(of: name))
@@ -719,6 +720,13 @@ package actor TmuxPaneAttach {
             } catch {
                 failed = true
             }
+        }
+        if ignoredClients.count != before, let ready = readyStart {
+            _ = try? await client.post(
+                TmuxControlCommand([
+                    "set-option", "-g", TmuxAttachScript.ignoredClientsOption(session: ready.session),
+                    ignoredClients.joined(separator: " "),
+                ]))
         }
         return failed ? TmuxPaneSize.clientCeiling(from: lines, forWindow: window) : nil
     }
@@ -728,6 +736,11 @@ package actor TmuxPaneAttach {
         ignoredClients = []
         for name in names {
             _ = try? await client.run(TmuxPaneSize.stopIgnoringSizeCommand(of: name), timeout: .seconds(2))
+        }
+        if !names.isEmpty, let ready = readyStart {
+            _ = try? await client.run(
+                TmuxControlCommand(["set-option", "-gu", TmuxAttachScript.ignoredClientsOption(session: ready.session)]),
+                timeout: .seconds(2))
         }
     }
 
