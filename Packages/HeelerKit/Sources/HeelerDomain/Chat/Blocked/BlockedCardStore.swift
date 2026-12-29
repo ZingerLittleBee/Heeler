@@ -391,7 +391,9 @@ package final class BlockedCardStore {
         }
         if program == .claude, io.readClaudeRequests != nil, previous == .blocked, activity == .working, !wasHoldingRequest {
             if let previousCard {
-                noteClaudeDismissal(.dialog(previousCard.dialog))
+                if previousCard.dialog.kind == .claudeBash {
+                    noteClaudeDismissal(.dialog(previousCard.dialog))
+                }
             } else if isVisible, !isSuspended, !dismissedClaudeInCurrentBlock {
                 noteClaudeDismissal(.bash)
             }

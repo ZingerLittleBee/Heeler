@@ -905,6 +905,33 @@ struct ClaudeRequestCardStoreTests {
         #expect(store.progress == .ready)
         #expect(store.content != .card(card))
     }
+
+    @Test("A Blocked-to-Working flicker does not suppress an open question request")
+    func workingFlickerDoesNotSuppressOpenQuestionRequest() async throws {
+        let questionScreen = try ScreenFixture.screen("claude-51-ask-multiselect-checked")
+        let questionRequest = Self.waiting(
+            "10.50", tool: "AskUserQuestion", input: ["questions": [Self.question(multiSelect: true)]])
+        let host = RequestHost([questionRequest], screen: questionScreen)
+        let store = Self.store(host)
+        store.update(activity: .blocked)
+        await store.refresh()
+
+        guard case .card(let screenCard) = store.content else {
+            Issue.record("Expected screen card, got \(store.content)")
+            return
+        }
+        #expect(!screenCard.takesRequest)
+
+        store.update(activity: .working)
+        await store.refresh()
+
+        guard case .card(let requestCard) = store.content else {
+            Issue.record("Expected question request card to remain available while Working, got \(store.content)")
+            return
+        }
+        #expect(requestCard.takesRequest)
+        #expect(requestCard.requestName == "10.50")
+    }
 }
 
 private actor RequestHost {
