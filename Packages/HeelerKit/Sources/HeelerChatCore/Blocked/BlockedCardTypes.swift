@@ -91,6 +91,7 @@ package struct BlockedCard: Equatable, Sendable {
     package var rexRecordEnd: UInt64? = nil
     package var takesData = false
     package var requestName: String? = nil
+    package var requestIsSubagent = false
     package var takesRequest: Bool { requestName != nil }
 
     package init(

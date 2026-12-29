@@ -70,7 +70,7 @@ When **Send** or **Stop** cannot finish cleanly, the Composer keeps your draft a
 
 **Known limits:**
 
-- **Starting `/new`:** After `/new` in Codex, use the terminal until you exit and run `codex resume --no-daemon`. In Pi without Host Helper, `/new` is noticed only after a Chat message fails to appear in the old conversation.
+- **Starting `/new`:** After `/new` in Codex, use the terminal until you exit and run `codex --no-daemon resume`. In Pi without Host Helper, `/new` is noticed only after a Chat message fails to appear in the old conversation.
 - **Federated Terminals:** Omitted; add the other machine as its own Host.
 - **Wrapper scripts:** Scripts that spawn an Agent as a child stay in **Terminals**; use `exec` (for example `exec claude "$@"`) so it appears in **Agents**.
 - **Running as `root` on Linux:** Basic terminals and linger work, but OSC 7577 resume is disabled (`herdr-core` requires an unelevated user).

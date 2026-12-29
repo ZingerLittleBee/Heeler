@@ -431,6 +431,7 @@ extension ConsoleWorkspaceBrowser {
         let awaitingSnapshot = console.hostsAwaitingSnapshot
         let awaitingForeground = console.panesAwaitingForeground
         let recoveryGrace = console.recoveryGraceHostIDs
+        let closing = console.deferredCloseHiddenIDs
         let links = Dictionary(
             hosts.map { host in
                 (
@@ -447,7 +448,8 @@ extension ConsoleWorkspaceBrowser {
             let remembered = memory.workspaces(on: host)
             if console.hasCurrentListing(of: host.id) {
                 let waiting = memory.agents(on: host.id).filter { last in
-                    awaitingForeground.contains(last.id) && !agents.contains { $0.id == last.id }
+                    awaitingForeground.contains(last.id) && !closing.contains(last.id)
+                        && !agents.contains { $0.id == last.id }
                 }
                 agents += waiting
                 rememberedPanes.formUnion(waiting.map(\.id))
@@ -467,7 +469,7 @@ extension ConsoleWorkspaceBrowser {
             let shown = Dictionary(
                 agents.lazy.filter { $0.hostID == host.id }.map { ($0.id, $0) },
                 uniquingKeysWith: { first, _ in first })
-            let last = memory.agents(on: host.id)
+            let last = memory.agents(on: host.id).filter { !closing.contains($0.id) }
             let lastIDs = Set(last.map(\.id))
             agents = agents.filter { $0.hostID != host.id || !lastIDs.contains($0.id) }
                 + last.map { agent in

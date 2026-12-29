@@ -138,4 +138,21 @@ struct ClaudeRequestCardTests {
         #expect(ClaudeRequestCard.first(in: [asked, later], preferring: "1.3")?.name == "1.3")
         #expect(ClaudeRequestCard.first(in: [asked, later], preferring: "9.9")?.name == "1.2")
     }
+
+    @Test func aSubagentRequestCarriesItsSubagentFlag() throws {
+        let main = try #require(
+            ClaudeRequestCard.built(from: Self.waiting("1.1", tool: "Bash", input: ["command": "echo hi"])))
+        #expect(!main.isSubagent)
+
+        let subagentPayload: [String: Any] = [
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "Bash",
+            "agent_id": "agent-sub-1",
+            "tool_input": ["command": "echo hi"],
+        ]
+        let subagentData = try JSONSerialization.data(withJSONObject: subagentPayload)
+        let subagent = try #require(
+            ClaudeRequestCard.built(from: ClaudeAnswer.Waiting(name: "1.2", input: subagentData)))
+        #expect(subagent.isSubagent)
+    }
 }

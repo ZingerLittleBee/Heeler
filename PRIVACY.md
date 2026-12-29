@@ -1,6 +1,6 @@
 # Privacy Policy
 
-_Last updated: December 28, 2026._
+_Last updated: December 29, 2026._
 
 Heeler is a native iOS console for [herdr](https://herdr.dev). It connects to
 machines you control ("Hosts") over SSH. Heeler has no user accounts,
@@ -25,8 +25,8 @@ described below.
   app's shared container so Live Activities can be decrypted while the device
   is locked. The mirror is protected until first unlock and excluded from
   backups. Heeler copies the key over SSH to the corresponding Host so the
-  herdr plugin can encrypt notifications. The Push Relay never receives this
-  key.
+  herdr plugin or the Host Helper, whichever sends that Host's notifications,
+  can encrypt them. The Push Relay never receives this key.
 - **Host list and settings.** Your Hosts and Heeler settings are stored locally.
   Each Host stores its own notification registration and delivery preferences.
 - **Live agent activity.** Terminal output, prompts, and pane contents travel
@@ -311,9 +311,9 @@ details, or other sensitive information in a public issue.
 
 ## Custom relay URL
 
-The herdr plugin and Heeler accept a custom push relay base URL, so you can run
-your own relay instead of the developer-hosted one. The relay source is public
-so its behavior can be inspected.
+The herdr plugin, the Host Helper and Heeler accept a custom push relay base
+URL, so you can run your own relay instead of the developer-hosted one. The
+relay source is public so its behavior can be inspected.
 
 A custom relay only works with an app you build and sign yourself. It must use
 APNs credentials authorized for that app's bundle ID. Only the developer-hosted
