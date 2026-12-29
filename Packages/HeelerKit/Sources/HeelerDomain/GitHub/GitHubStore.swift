@@ -188,7 +188,7 @@ package final class GitHubStore {
     /// nil says the catalog could not be read, so no saved list is swept.
     package func setCatalog(_ catalogHosts: [Host], hostsOutOfSight: Set<Host.ID>?) {
         let previous = machines
-        hasHosts = !catalogHosts.isEmpty
+        hasHosts = catalogHosts.contains(where: \.serverKind.isConfirmed)
         machines = HostMachine.grouped(catalogHosts.filter(\.usesSSH)).compactMap { machine in
             let records = machine.servers.map(\.id)
             guard let first = machine.members.first, !records.isEmpty else { return nil }
