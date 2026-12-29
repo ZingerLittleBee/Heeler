@@ -1008,9 +1008,9 @@ package final class ConsoleListPresentationStore {
             nextFrozenWorkspaceRank = lastDisplayedWorkspaceIDs.count
         }
 
-        let groupTrees = groups.flatMap { group -> [[ConsoleWorkspaceSection]] in
+        let groupTrees = groups.flatMap { group -> [(groupID: ConsoleWorkspaceSection.ID?, sections: [ConsoleWorkspaceSection])] in
             let serverTrees = group.servers.enumerated().flatMap { serverOffset, host
-                -> [(rank: Int, serverOffset: Int, treeOffset: Int, sections: [ConsoleWorkspaceSection])] in
+                -> [(rank: Int, serverOffset: Int, treeOffset: Int, groupID: ConsoleWorkspaceSection.ID?, sections: [ConsoleWorkspaceSection])] in
                 let hostAgents = agentsByHost[host.id] ?? []
                 let buckets = Dictionary(grouping: hostAgents, by: \.agent.workspaceID)
                 var order: [String] = []
@@ -1148,12 +1148,9 @@ package final class ConsoleListPresentationStore {
                     }
                 }
                 var leadOfTop: [String: String] = [:]
-                for tree in trees {
-                    guard let top = tree.first?.id.workspaceID, parentOf[top] == nil,
-                        let lead = helperLeads[top]
-                    else { continue }
+                for (helper, lead) in helperLeads where parentOf[helper] == nil {
                     let leadTop = parentOf[lead] ?? lead
-                    if leadTop != top { leadOfTop[top] = leadTop }
+                    if leadTop != helper { leadOfTop[helper] = leadTop }
                 }
                 var groupOfTop: [String: String] = [:]
                 if !leadOfTop.isEmpty {
@@ -1188,48 +1185,72 @@ package final class ConsoleListPresentationStore {
                 }
                 return trees.enumerated().map { treeOffset, tree in
                     let top = tree.first?.id.workspaceID
+                    let groupID = top.flatMap { groupOfTop[$0] }.map {
+                        ConsoleWorkspaceSection.ID(hostID: host.id, workspaceID: $0)
+                    }
                     let treeRank = top.flatMap { groupOfTop[$0] }.flatMap { groupRank[$0] } ?? rank(of: tree)
-                    return (treeRank, serverOffset, treeOffset, tree)
+                    return (treeRank, serverOffset, treeOffset, groupID, tree)
                 }
             }
             if group.servers.count <= 1 {
-                return serverTrees.map(\.sections)
+                return serverTrees.map { ($0.groupID, $0.sections) }
             }
             return serverTrees
                 .sorted { ($0.rank, $0.serverOffset, $0.treeOffset) < ($1.rank, $1.serverOffset, $1.treeOffset) }
-                .map(\.sections)
+                .map { ($0.groupID, $0.sections) }
         }
 
         let canonicalTrees: [[ConsoleWorkspaceSection]]
         if offlineSavedAgentIDs.isEmpty && workspacePins == nil {
-            canonicalTrees = groupTrees
+            canonicalTrees = groupTrees.map(\.sections)
         } else {
-            canonicalTrees = groupTrees.enumerated()
-                .map { offset, tree -> (offset: Int, tree: [ConsoleWorkspaceSection], isOffline: Bool, rank: Int?) in
-                    let treeAgents = tree.flatMap(\.agents)
-                    let isOffline = !offlineSavedAgentIDs.isEmpty
-                        && !treeAgents.isEmpty
-                        && treeAgents.allSatisfy { offlineSavedAgentIDs.contains($0.id) }
-                    var updatedTree = tree
-                    let rank: Int? = if let workspacePins, let primary = updatedTree.first {
-                        workspacePins.pinRank(
-                            hostID: primary.id.hostID,
-                            workspaceKeys: ConsoleWorkspaceCard.pinKeys(
-                                primary: primary, nested: updatedTree.dropFirst()))
-                    } else {
-                        nil
-                    }
-                    if rank != nil, !updatedTree.isEmpty {
-                        updatedTree[0].isPinned = true
-                    }
-                    return (offset, updatedTree, isOffline, rank)
+            let evaluated = groupTrees.enumerated().map { offset, item in
+                let tree = item.sections
+                let treeAgents = tree.flatMap(\.agents)
+                let isOffline = !offlineSavedAgentIDs.isEmpty
+                    && !treeAgents.isEmpty
+                    && treeAgents.allSatisfy { offlineSavedAgentIDs.contains($0.id) }
+                var updatedTree = tree
+                let rank: Int? = if let workspacePins, let primary = updatedTree.first {
+                    workspacePins.pinRank(
+                        hostID: primary.id.hostID,
+                        workspaceKeys: ConsoleWorkspaceCard.pinKeys(
+                            primary: primary, nested: updatedTree.dropFirst()))
+                } else {
+                    nil
                 }
+                if rank != nil, !updatedTree.isEmpty {
+                    updatedTree[0].isPinned = true
+                }
+                let groupKey = item.groupID ?? updatedTree.first?.id
+                return (
+                    offset: offset, groupKey: groupKey, tree: updatedTree, isOffline: isOffline, rank: rank)
+            }
+            var groupPinRank: [ConsoleWorkspaceSection.ID: Int] = [:]
+            var groupIsOffline: [ConsoleWorkspaceSection.ID: Bool] = [:]
+            var groupOffset: [ConsoleWorkspaceSection.ID: Int] = [:]
+            for item in evaluated {
+                guard let key = item.groupKey else { continue }
+                if let rank = item.rank {
+                    groupPinRank[key] = min(groupPinRank[key] ?? Int.max, rank)
+                }
+                groupIsOffline[key] = (groupIsOffline[key] ?? true) && item.isOffline
+                groupOffset[key] = min(groupOffset[key] ?? Int.max, item.offset)
+            }
+            canonicalTrees = evaluated
                 .sorted { lhs, rhs in
-                    let lhsPinned = lhs.rank != nil
-                    let rhsPinned = rhs.rank != nil
+                    let lhsRank = lhs.groupKey.flatMap { groupPinRank[$0] } ?? lhs.rank
+                    let rhsRank = rhs.groupKey.flatMap { groupPinRank[$0] } ?? rhs.rank
+                    let lhsPinned = lhsRank != nil
+                    let rhsPinned = rhsRank != nil
                     if lhsPinned != rhsPinned { return lhsPinned }
-                    if lhs.isOffline != rhs.isOffline { return !lhs.isOffline }
-                    if let l = lhs.rank, let r = rhs.rank, l != r { return l < r }
+                    let lhsOffline = lhs.groupKey.flatMap { groupIsOffline[$0] } ?? lhs.isOffline
+                    let rhsOffline = rhs.groupKey.flatMap { groupIsOffline[$0] } ?? rhs.isOffline
+                    if lhsOffline != rhsOffline { return !lhsOffline }
+                    if let l = lhsRank, let r = rhsRank, l != r { return l < r }
+                    let lhsGroupOffset = lhs.groupKey.flatMap { groupOffset[$0] } ?? lhs.offset
+                    let rhsGroupOffset = rhs.groupKey.flatMap { groupOffset[$0] } ?? rhs.offset
+                    if lhsGroupOffset != rhsGroupOffset { return lhsGroupOffset < rhsGroupOffset }
                     return lhs.offset < rhs.offset
                 }
                 .map(\.tree)

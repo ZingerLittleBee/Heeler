@@ -30,11 +30,23 @@ package enum WorkspaceHelperGrouping {
             }
         }
         let present = Set(workspaces.map(\.id))
-        for (helper, lead) in declared {
-            var target = lead
+        let validDeclared = declared.filter { helper, lead in
+            lead != helper && present.contains(lead)
+        }
+        for (helper, lead) in validDeclared {
+            var cursor = lead
             var seen: Set<String> = [helper]
-            while let next = declared[target], seen.insert(target).inserted { target = next }
-            if present.contains(target), !seen.contains(target) { leadOf[helper] = target }
+            var cyclic = false
+            while let next = validDeclared[cursor] {
+                guard seen.insert(cursor).inserted else {
+                    cyclic = true
+                    break
+                }
+                cursor = next
+            }
+            if !cyclic, !seen.contains(cursor) {
+                leadOf[helper] = lead
+            }
         }
         return leadOf
     }
@@ -44,8 +56,15 @@ package enum WorkspaceHelperGrouping {
     ) -> [(id: String, group: String)] {
         let present = Set(ids)
         func groupKey(_ id: String) -> String {
-            if let lead = leadOf[id], present.contains(lead) { return lead }
-            return id
+            var best = id
+            var cursor = id
+            var seen: Set<String> = [id]
+            while let next = leadOf[cursor] {
+                guard seen.insert(next).inserted else { return id }
+                if present.contains(next) { best = next }
+                cursor = next
+            }
+            return best
         }
         var members: [String: [String]] = [:]
         for id in ids { members[groupKey(id), default: []].append(id) }

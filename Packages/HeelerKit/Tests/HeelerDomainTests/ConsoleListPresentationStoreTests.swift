@@ -135,7 +135,7 @@ struct ConsoleListPresentationStoreTests {
             workspace("own", "└ own", lead: "own"), workspace("c1", "└ c1", lead: "c2"),
             workspace("c2", "└ c2", lead: "c1"), workspace("plain", "plain", lead: "a"),
         ])
-        #expect(leads == ["h1": "a", "h2": "m", "nested": "m", "plain": "a"])
+        #expect(leads == ["h1": "a", "h2": "m", "nested": "h2", "plain": "a"])
     }
 
     @Test func declaredLeadNeedsNoMarkerAndListedBeforeStillNeedsOne() {
@@ -146,6 +146,106 @@ struct ConsoleListPresentationStoreTests {
             ConsoleWorkspace(id: "p", label: "plain"), ConsoleWorkspace(id: "h", label: "└ helper"),
         ])
         #expect(leads == ["t": "a", "h": "p"])
+    }
+
+    @Test func pinnedLeadKeepsItsHelpersAfterItWithoutMarkingThemPinned() {
+        let host = Host.fixture(name: "studio")
+        let workspacePins = PinnedWorkspacesStore(defaults: InMemoryUserDefaults())
+        let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
+        var helper = ConsoleWorkspace(id: "h", label: "helper", order: 2)
+        helper.helperLead = .declared("lead")
+        let workspaces = [
+            ConsoleWorkspace(id: "other", label: "other", order: 0),
+            ConsoleWorkspace(id: "lead", label: "lead", order: 1),
+            helper,
+        ]
+        let agents = [
+            makeAgent(host: host, workspaceID: "other", paneID: "other:p1", status: .blocked),
+            makeAgent(host: host, workspaceID: "lead", paneID: "lead:p1", status: .idle),
+            makeAgent(host: host, workspaceID: "h", paneID: "h:p1", label: "helper", status: .idle),
+        ]
+        workspacePins.togglePin(hostID: host.id, primaryKey: "lead")
+
+        let cards = ConsoleWorkspaceCard.cards(
+            presentation.workspaceSections(
+                hosts: [host], agents: agents, workspaces: [host.id: workspaces], workspacePins: workspacePins))
+        #expect(cards.map(\.primary.id.workspaceID) == ["lead", "h", "other"])
+        #expect(cards.map(\.isPinned) == [true, false, false])
+
+        workspacePins.togglePin(hostID: host.id, primaryKey: "other")
+        let bothPinned = ConsoleWorkspaceCard.cards(
+            presentation.workspaceSections(
+                hosts: [host], agents: agents, workspaces: [host.id: workspaces], workspacePins: workspacePins))
+        #expect(bothPinned.map(\.primary.id.workspaceID) == ["other", "lead", "h"])
+        #expect(bothPinned.map(\.isPinned) == [true, true, false])
+    }
+
+    @Test func multiLevelHelperFollowsItsPresentLead() {
+        let host = Host.fixture(name: "studio")
+        let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
+        func workspace(_ id: String, _ label: String, order: Int, lead: String? = nil) -> ConsoleWorkspace {
+            var item = ConsoleWorkspace(id: id, label: label, order: order)
+            if let lead { item.helperLead = .declared(lead) }
+            return item
+        }
+
+        let closedRootWorkspaces = [
+            workspace("mid", "mid", order: 0, lead: "root"),
+            workspace("other", "other", order: 1),
+            workspace("sub", "sub", order: 2, lead: "mid"),
+        ]
+        let midAndSubAgents = [
+            makeAgent(host: host, workspaceID: "mid", paneID: "mid:p1", status: .idle),
+            makeAgent(host: host, workspaceID: "other", paneID: "other:p1", status: .idle),
+            makeAgent(host: host, workspaceID: "sub", paneID: "sub:p1", status: .idle),
+        ]
+        let closedRootCards = ConsoleWorkspaceCard.cards(
+            presentation.workspaceSections(
+                hosts: [host], agents: midAndSubAgents, workspaces: [host.id: closedRootWorkspaces]))
+        #expect(closedRootCards.map(\.primary.id.workspaceID) == ["mid", "sub", "other"])
+
+        let allWorkspaces = [
+            workspace("root", "root", order: 0),
+            workspace("mid", "mid", order: 1, lead: "root"),
+            workspace("other", "other", order: 2),
+            workspace("sub", "sub", order: 3, lead: "mid"),
+        ]
+        let emptyRootCards = ConsoleWorkspaceCard.cards(
+            presentation.workspaceSections(
+                hosts: [host], agents: midAndSubAgents, workspaces: [host.id: allWorkspaces]))
+        #expect(emptyRootCards.map(\.primary.id.workspaceID) == ["mid", "sub", "other"])
+
+        let emptyMidAgents = [
+            makeAgent(host: host, workspaceID: "root", paneID: "root:p1", status: .idle),
+            makeAgent(host: host, workspaceID: "other", paneID: "other:p1", status: .idle),
+            makeAgent(host: host, workspaceID: "sub", paneID: "sub:p1", status: .idle),
+        ]
+        let emptyMidCards = ConsoleWorkspaceCard.cards(
+            presentation.workspaceSections(
+                hosts: [host], agents: emptyMidAgents, workspaces: [host.id: allWorkspaces]))
+        #expect(emptyMidCards.map(\.primary.id.workspaceID) == ["root", "sub", "other"])
+    }
+
+    @Test func helperFollowsALeadThatIsItselfACornerMarkedHelper() {
+        let host = Host.fixture(name: "studio")
+        let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
+        var sub = ConsoleWorkspace(id: "sub", label: "sub", order: 3)
+        sub.helperLead = .declared("mid")
+        let workspaces = [
+            ConsoleWorkspace(id: "root", label: "root", order: 0),
+            ConsoleWorkspace(id: "mid", label: "└ mid", order: 1),
+            ConsoleWorkspace(id: "other", label: "other", order: 2),
+            sub,
+        ]
+        let agents = [
+            makeAgent(host: host, workspaceID: "root", paneID: "root:p1", status: .idle),
+            makeAgent(host: host, workspaceID: "mid", paneID: "mid:p1", label: "└ mid", status: .idle),
+            makeAgent(host: host, workspaceID: "other", paneID: "other:p1", status: .idle),
+            makeAgent(host: host, workspaceID: "sub", paneID: "sub:p1", status: .idle),
+        ]
+        let cards = ConsoleWorkspaceCard.cards(
+            presentation.workspaceSections(hosts: [host], agents: agents, workspaces: [host.id: workspaces]))
+        #expect(cards.map(\.primary.id.workspaceID) == ["root", "mid", "sub", "other"])
     }
 
 
