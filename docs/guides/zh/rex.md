@@ -1,7 +1,7 @@
-<!-- Translated from docs/guides/rex.md at 0059a4302 -->
+<!-- Translated from docs/guides/rex.md at e8bc5c3bd -->
 # 连接 Rex
 
-通过 SSH 将 Heeler 连接到 macOS、Linux 或 Windows 上正在运行的 [Rex](https://www.superlogical.com/rex/docs/linux/installation) 终端会话服务端（支持 API revision 12–24）。
+通过 SSH（或[通过 Tailscale，无需 SSH](#通过-tailscale-连接无需-ssh)）将 Heeler 连接到 macOS、Linux 或 Windows 上正在运行的 [Rex](https://www.superlogical.com/rex/docs/linux/installation) 终端会话服务端（支持 API revision 12–24）。
 
 推荐 Heeler 0.1.25+（macOS/Linux 需 0.1.21+，原生 Windows 需 0.1.24+）。Host 上的 Rex 服务端作为独立 Server 与 [Herdr TUI](herdr-tui.md)、[Herdr Core](herdr-core.md) 和 [Tmux](tmux.md) 并列。
 
@@ -33,6 +33,22 @@
 
 **成功的标志是** Host 行显示绿色 **Rex** 标签，Host 页面将其列为 **运行中**，且 Server 页面上 **SSH 连接**、**已安装 Rex**、**Rex 服务器正在运行** 和 **协议兼容** 均通过。日常使用见[浏览 Agents 与 Terminals](agents-and-terminals.md)。
 
+## 通过 Tailscale 连接，无需 SSH
+
+Heeler 0.1.32+ 可以用 Tailscale 地址添加 Rex 服务端，不需要 SSH 登录。可以使用其中的工作区、标签页和窗格、终端、输入和 Agent 状态。Chat、新建 Agent、文件、上传、端口预览、工作树、GitHub、用量、实时活动和后台通知仍需通过 SSH 添加这台机器；Host 页面会在 **需要 SSH** 下列出它们。
+
+1. 在 tailnet 上提供 Rex 服务，登录的 Tailscale 账户要与 iPhone 或 iPad 上使用的相同：
+   - **Mac 应用：** 开启 **Settings > Server > Tailscale > Serve over Tailscale**。
+   - **命令行：** 运行 `rex server tailscale on`，并打开 `rex server status` 中的登录链接。如需重启后仍保持开启，请用 `--tailscale` 启动服务端。
+   - **机器上已有 Tailscale：** 使用 [Tailscale Serve 或 tailnet 地址](https://www.superlogical.com/rex/docs/linux/remote-access)。
+
+   前两种方式会把 Rex 作为独立设备加入 tailnet，默认名称为 `rex`。它们要求 tailnet 已开启 MagicDNS 和 HTTPS 证书。
+2. 在 Heeler 中打开 **主机**，轻点 **+**，再轻点 **改为通过 Tailscale 连接 Rex**。
+3. 如果此设备上的 Tailscale 应用已连接，**网络** 保持 **直连**；否则选择一个 [Heeler 中的 Tailscale 网络](tailscale.md#3-从-heeler-加入同一个-tailnet)，并从 **从 Tailnet 中选择…** 里选择机器。
+4. 输入完整的 Tailscale 名称，例如 `rex.<tailnet>.ts.net`；如果监听的是其他端口，请输入监听地址的 URL。然后轻点 **连接**。
+
+Rex 通过 Tailscale 确认你的身份，因此不要用 `--allow-anonymous` 启动它。如果地址未加密，且不是通过 Tailscale 连接，Heeler 会拒绝连接。
+
 ## 无法连接时
 
 | Host 显示 | 操作方法 |
@@ -43,6 +59,15 @@
 | **Rex 拒绝了此账户的访问** | Rex 运行在另一个账户下，请以该账户重新添加一台 Host。 |
 | **不支持此版本的 Rex** | Heeler 支持 Rex API revision 12 到 24。若提示 revision 过旧请升级 Rex，过新请等待 Heeler 更新。 |
 | **在此主机上未找到 Rex** | 安装并启动 Rex，然后轻点 **重新检查**。 |
+
+通过 Tailscale 添加的 Rex Host：
+
+| Host 显示 | 操作方法 |
+| --- | --- |
+| **无法连接到 Rex** | 确认此设备已开启 Tailscale，并且 Host 上的 Rex 正在运行且启用了 Tailscale 监听。如果提示 Tailscale 已响应但 Rex 没有响应，说明只是 Rex 没有运行。 |
+| **Rex 未允许此 Tailscale 账户访问** | 使用 Rex 设备所属的账户登录 Tailscale，或在 Host 上允许 tailnet 的其他成员访问（`--tailscale-allow-tailnet-members`；使用机器自带的 Tailscale 时为 `--tailnet-allow-identified`）。 |
+| **此地址的证书与其不匹配** | 使用完整的 Tailscale 名称而不是 IP 地址，并确认 tailnet 已开启 HTTPS 证书。 |
+| **此连接将不会加密** | 在此设备上开启 Tailscale，或为该 Host 选择一个 Tailscale 网络。 |
 
 ## Rex 专属特性
 
@@ -89,4 +114,4 @@ Heeler 打开时，在 **设置 > 通知 > 主机** 中开启的 macOS 或 Linux
 
 日常终端和 Chat 不需要它。在 Host 页面 **插件与 Helper** 或 **Rex** Server 页面安装共享的 [Host Helper](host-helper.md)（Rex 需要 **0.5.14 或更新版本**，若已有旧版请先更新；参见[安装 Helper](host-helper.md#安装-helper) 与[检查与修复](host-helper.md#检查与修复)），即可启用后台通知、Live Activity、[Usage](usage.md) 与自动 Pi/Oh My Pi 扩展。Host Helper 绝不会启动 Rex，且原生 Windows 不支持。
 
-最后核对于 2026-12-27，核对依据为 macOS 和 Linux 上的 Rex 1.0.1（API revision 24）与 Host Helper 0.5.28。
+最后核对于 2026-12-30，核对依据为 macOS 和 Linux 上的 Rex 1.0.1（API revision 24）与 Host Helper 0.5.28。

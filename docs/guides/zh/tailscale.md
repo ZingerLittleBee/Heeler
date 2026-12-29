@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/tailscale.md at bf43cef5b -->
+<!-- Translated from docs/guides/tailscale.md at e8bc5c3bd -->
 # 通过 Tailscale 连接 Heeler
 
 Heeler 内置 Tailscale 节点，可自行加入你的 tailnet，因此 iPhone 或 iPad 上无需安装 Tailscale 应用，也不会占用 iOS 系统 VPN 通道。
@@ -11,7 +11,7 @@ Heeler 内置 Tailscale 节点，可自行加入你的 tailnet，因此 iPhone �
 
 ## 1. 准备 Host
 
-先完成[准备 Host](add-a-host-manually.md#准备-host)（macOS、Linux 或 Windows）。无需开启 Tailscale SSH。
+先完成[准备 Host](add-a-host-manually.md#准备-host)（macOS、Linux 或 Windows）。无需开启 Tailscale SSH。如果想不经过 SSH 使用 Rex 服务端，请先按第 3 步加入 tailnet，再按[通过 Tailscale 连接，无需 SSH](rex.md#通过-tailscale-连接无需-ssh)操作。
 
 ## 2. 在 Host 上安装 Tailscale
 
