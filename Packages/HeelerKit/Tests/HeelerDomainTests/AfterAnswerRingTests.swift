@@ -309,4 +309,146 @@ struct AfterAnswerCountTests {
         }
         #expect(nextCard.dialog.fingerprint != card.dialog.fingerprint)
     }
+
+    @Test func canLeaveAfterAnswerRejectsWhenAFollowUpDialogAppearsOnScreen() async throws {
+        let first = try ScreenFixture.screen("codex-01-x1-exec")
+        let followUp = try ScreenFixture.screen("codex-02-x2-patch")
+        let empty = ANSIScreen(rows: [])
+        actor ScreenBox {
+            var current: ANSIScreen
+            init(_ initial: ANSIScreen) { current = initial }
+            func set(_ next: ANSIScreen) { current = next }
+            func read() -> ANSIScreen { current }
+        }
+        let box = ScreenBox(first)
+        var io = BlockedScreenIO(
+            readScreen: { await box.read() },
+            sendKeys: { _ in },
+            paste: { _ in })
+        io.answerCodex = { _ in
+            await box.set(empty)
+            return .delivered
+        }
+        let store = BlockedCardStore(program: .codex, io: io, clock: ManualClock().clock)
+        store.update(activity: .blocked)
+        await store.refresh()
+        guard case .card(let card) = store.content else {
+            Issue.record("No initial card")
+            return
+        }
+        let approve = try #require(card.dialog.options.first { $0.role == .approve })
+        await store.perform(.choose(ordinal: approve.ordinal), shownCard: card)
+
+        #expect(store.confirmedAnswerCount == 1)
+        #expect(store.content == .none)
+
+        await box.set(followUp)
+        #expect(await store.canLeaveAfterAnswer() == false)
+        guard case .card(let nextCard) = store.content else {
+            Issue.record("Expected follow-up card to be presented")
+            return
+        }
+        #expect(nextCard.dialog.fingerprint != card.dialog.fingerprint)
+    }
+
+    @Test func canLeaveAfterAnswerRejectsWhenFollowUpDialogDrawsWhileActivityIsStillWorking() async throws {
+        let first = try ScreenFixture.screen("codex-01-x1-exec")
+        let followUp = try ScreenFixture.screen("codex-02-x2-patch")
+        let empty = ANSIScreen(rows: [])
+        actor ScreenBox {
+            var current: ANSIScreen
+            init(_ initial: ANSIScreen) { current = initial }
+            func set(_ next: ANSIScreen) { current = next }
+            func read() -> ANSIScreen { current }
+        }
+        let box = ScreenBox(first)
+        var io = BlockedScreenIO(
+            readScreen: { await box.read() },
+            sendKeys: { _ in },
+            paste: { _ in })
+        io.answerCodex = { _ in
+            await box.set(empty)
+            return .delivered
+        }
+        let store = BlockedCardStore(program: .codex, io: io, clock: ManualClock().clock)
+        store.update(activity: .blocked)
+        await store.refresh()
+        guard case .card(let card) = store.content else {
+            Issue.record("No initial card")
+            return
+        }
+        let approve = try #require(card.dialog.options.first { $0.role == .approve })
+        await store.perform(.choose(ordinal: approve.ordinal), shownCard: card)
+
+        store.update(activity: .working)
+        await box.set(followUp)
+        #expect(await store.canLeaveAfterAnswer() == false)
+    }
+
+    @Test func canLeaveAfterAnswerRejectsWhenActivityReentersBlockedBeforeDialogDraws() async throws {
+        let first = try ScreenFixture.screen("codex-01-x1-exec")
+        let empty = ANSIScreen(rows: [])
+        actor ScreenBox {
+            var current: ANSIScreen
+            init(_ initial: ANSIScreen) { current = initial }
+            func set(_ next: ANSIScreen) { current = next }
+            func read() -> ANSIScreen { current }
+        }
+        let box = ScreenBox(first)
+        var io = BlockedScreenIO(
+            readScreen: { await box.read() },
+            sendKeys: { _ in },
+            paste: { _ in })
+        io.answerCodex = { _ in
+            await box.set(empty)
+            return .delivered
+        }
+        let store = BlockedCardStore(program: .codex, io: io, clock: ManualClock().clock)
+        store.update(activity: .blocked)
+        await store.refresh()
+        guard case .card(let card) = store.content else {
+            Issue.record("No initial card")
+            return
+        }
+        let approve = try #require(card.dialog.options.first { $0.role == .approve })
+        await store.perform(.choose(ordinal: approve.ordinal), shownCard: card)
+
+        store.update(activity: .working)
+        store.update(activity: .blocked)
+        #expect(store.content == .none)
+        #expect(await store.canLeaveAfterAnswer() == false)
+    }
+
+    @Test func canLeaveAfterAnswerAllowsLeavingWhenStaleBlockedHasNoDialogOnScreen() async throws {
+        let first = try ScreenFixture.screen("codex-01-x1-exec")
+        let empty = ANSIScreen(rows: [])
+        actor ScreenBox {
+            var current: ANSIScreen
+            init(_ initial: ANSIScreen) { current = initial }
+            func set(_ next: ANSIScreen) { current = next }
+            func read() -> ANSIScreen { current }
+        }
+        let box = ScreenBox(first)
+        var io = BlockedScreenIO(
+            readScreen: { await box.read() },
+            sendKeys: { _ in },
+            paste: { _ in })
+        io.answerCodex = { _ in
+            await box.set(empty)
+            return .delivered
+        }
+        let store = BlockedCardStore(program: .codex, io: io, clock: ManualClock().clock)
+        store.update(activity: .blocked)
+        await store.refresh()
+        guard case .card(let card) = store.content else {
+            Issue.record("No initial card")
+            return
+        }
+        let approve = try #require(card.dialog.options.first { $0.role == .approve })
+        await store.perform(.choose(ordinal: approve.ordinal), shownCard: card)
+
+        #expect(store.confirmedAnswerCount == 1)
+        #expect(store.content == .none)
+        #expect(await store.canLeaveAfterAnswer() == true)
+    }
 }

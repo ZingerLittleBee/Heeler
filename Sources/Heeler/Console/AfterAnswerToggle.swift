@@ -1,3 +1,4 @@
+import HeelerCore
 import HeelerDomain
 import SwiftUI
 
@@ -13,23 +14,45 @@ extension AfterAnswerMode {
 @MainActor @Observable
 final class AfterAnswerFeedback {
     static let shared = AfterAnswerFeedback()
-    static let visibleSeconds = 1.5
+    static let visibleDuration: Duration = .milliseconds(1_500)
 
     private(set) var text: String?
+    private(set) var owner: ConsoleAgent.ID?
     private(set) var sequence = 0
+    @ObservationIgnored private var dismissTask: Task<Void, Never>?
 
-    func say(_ message: String) {
+    func say(_ message: String, for agentID: ConsoleAgent.ID) {
         sequence += 1
+        let seen = sequence
+        owner = agentID
         text = message
         AccessibilityNotification.Announcement(message).post()
+        dismissTask?.cancel()
+        dismissTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.visibleDuration)
+            guard !Task.isCancelled else { return }
+            self?.clear(ifSequence: seen)
+        }
+    }
+
+    func clear(ifOwnedBy agentID: ConsoleAgent.ID) {
+        guard owner == agentID else { return }
+        dismissTask?.cancel()
+        dismissTask = nil
+        owner = nil
+        text = nil
     }
 
     func clear(ifSequence seen: Int) {
-        if sequence == seen { text = nil }
+        guard sequence == seen else { return }
+        dismissTask = nil
+        owner = nil
+        text = nil
     }
 }
 
 struct AfterAnswerToggle: View {
+    let agentID: ConsoleAgent.ID
     @AppStorage(AfterAnswerMode.defaultsKey) private var stored = AfterAnswerMode.stay.rawValue
 
     private var mode: AfterAnswerMode { AfterAnswerMode(stored: stored) }
@@ -39,7 +62,7 @@ struct AfterAnswerToggle: View {
             let next = mode.toggled
             stored = next.rawValue
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            AfterAnswerFeedback.shared.say(AfterAnswerLabelText.switched(to: next))
+            AfterAnswerFeedback.shared.say(AfterAnswerLabelText.switched(to: next), for: agentID)
         } label: {
             Image(systemName: mode.symbol)
                 .font(.system(size: 14))
@@ -62,13 +85,14 @@ struct AfterAnswerToggle: View {
 }
 
 struct AfterAnswerLabel: View {
+    let agentID: ConsoleAgent.ID
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let feedback = AfterAnswerFeedback.shared
-        let sequence = feedback.sequence
+        let shownText = feedback.owner == agentID ? feedback.text : nil
         ZStack {
-            if let text = feedback.text {
+            if let text = shownText {
                 Text(verbatim: text)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.primary)
@@ -85,12 +109,7 @@ struct AfterAnswerLabel: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: feedback.text)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: shownText)
         .allowsHitTesting(false)
-        .task(id: sequence) {
-            guard feedback.text != nil else { return }
-            try? await Task.sleep(for: .seconds(AfterAnswerFeedback.visibleSeconds))
-            if !Task.isCancelled { feedback.clear(ifSequence: sequence) }
-        }
     }
 }

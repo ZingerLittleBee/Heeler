@@ -338,11 +338,13 @@ struct AgentChatSurfaceView: View {
     }
 
     private func watchStageExit() {
+        let agentID = agent.id
         let chat = chat
         let composer = composer
         let sideQuestion = session.sideQuestion
         let overrides = session.settingOverrides
         presentationModel.watchStageExit(isOnStage: isOnStage) {
+            AfterAnswerFeedback.shared.clear(ifOwnedBy: agentID)
             chat?.hide(presentationModel.viewerID)
             composer.voice.composerDidLeaveScreen()
             sideQuestion.voice.composerDidLeaveScreen()
@@ -1177,7 +1179,7 @@ struct AgentChatSurfaceView: View {
             }
         }
         .overlay { swarmPanelHost }
-        .overlay { AfterAnswerLabel() }
+        .overlay { AfterAnswerLabel(agentID: agent.id) }
     }
 
     private var chatSurface: some View {
@@ -2406,7 +2408,7 @@ struct AgentChatSurfaceView: View {
             skills: nil,
             keyboardPresentation: $presentationModel.composerKeyboardPresentation,
             prepareKeyboardPresentation: prepareComposerKeyboardPresentation,
-            stripLeading: AnyView(AfterAnswerToggle()),
+            stripLeading: AnyView(AfterAnswerToggle(agentID: agent.id)),
             sendPolicy: chatSendPolicy,
             commandSendPolicy: supportsCommandMode ? { commandSendPolicy } : nil,
             commandMenu: commands,
@@ -4003,12 +4005,14 @@ struct AgentChatSurfaceView: View {
         afterAnswerTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(600))
             guard !Task.isCancelled, isOnStage(), AfterAnswerMode.current() == .next,
-                  let chat, chat.blocked.content == .none
+                  let chat, await chat.blocked.canLeaveAfterAnswer(),
+                  !Task.isCancelled, isOnStage(), AfterAnswerMode.current() == .next,
+                  chat.blocked.content == .none
             else { return }
             guard let target = console.nextGoTarget(
                 after: agent.id, hostFilter: hostFilter, includingDone: AfterAnswerFinished.current())
             else {
-                AfterAnswerFeedback.shared.say(AfterAnswerLabelText.noOtherAgent)
+                AfterAnswerFeedback.shared.say(AfterAnswerLabelText.noOtherAgent, for: agent.id)
                 return
             }
             let title = AgentNotificationIdentity.title(
@@ -4016,7 +4020,8 @@ struct AgentChatSurfaceView: View {
             switchToAgent(target.agent.id)
             AfterAnswerFeedback.shared.say(
                 AfterAnswerLabelText.wentTo(
-                    title, status: target.agent.agent.status, othersWaiting: target.othersWaiting))
+                    title, status: target.agent.agent.status, othersWaiting: target.othersWaiting),
+                for: target.agent.id)
         }
     }
 
