@@ -127,6 +127,7 @@ struct AgentChatStoreTests {
             heldStatus: HeldStatus? = nil,
             heldList: HeldStatus? = nil,
             unreadable: Set<String> = [],
+            movedTranscriptRoot: (@MainActor @Sendable (ConversationReference) -> String?)? = nil,
             onRunningBackgroundWorkChanged: (@MainActor @Sendable (Bool) -> Void)? = nil
         ) {
             let agent = AgentChatStoreTests.agent(session: session, program: program)
@@ -149,15 +150,16 @@ struct AgentChatStoreTests {
                     read: files.read, home: files.home, queryOpenCode: files.queryOpenCode,
                     accountDirectories: files.accountDirectories)
             }
+            var source = AgentChatSource(
+                hostID: AgentChatStoreTests.host, socketLocation: .defaultSession,
+                files: hostFiles, agentInfo: { try await server.read() }, cache: cache,
+                adapter: adapter ?? NumberedChatReducer.adapter(limits: limits, wantsFirstLine: program == .codex),
+                cachedSession: cachedSession, processInfo: processInfo, screen: screen,
+                onRunningBackgroundWorkChanged: onRunningBackgroundWorkChanged)
+            source.movedTranscriptRoot = movedTranscriptRoot
             store = AgentChatStore(
                 agentID: ConsoleAgent.ID(hostID: AgentChatStoreTests.host, paneID: agent.paneID),
-                agent: agent, program: program,
-                source: AgentChatSource(
-                    hostID: AgentChatStoreTests.host, socketLocation: .defaultSession,
-                    files: hostFiles, agentInfo: { try await server.read() }, cache: cache,
-                    adapter: adapter ?? NumberedChatReducer.adapter(limits: limits, wantsFirstLine: program == .codex),
-                    cachedSession: cachedSession, processInfo: processInfo, screen: screen,
-                    onRunningBackgroundWorkChanged: onRunningBackgroundWorkChanged),
+                agent: agent, program: program, source: source,
                 timing: timing, now: { clock.now })
         }
 
@@ -869,6 +871,73 @@ struct AgentChatStoreTests {
         #expect(!reason.explanation.lowercased().contains("install"))
         #expect(reason.offersRetry)
         #expect(!reason.isAwaitingFirstMessage)
+    }
+
+    private static let secondRoot = "/home/dev/.claude-second"
+
+    private final class LiveRoot: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored: String?
+        var value: String? {
+            get { lock.withLock { stored } }
+            set { lock.withLock { stored = newValue } }
+        }
+    }
+
+    @Test func aChatAlreadyFollowingItsTranscriptIsLeftAloneWhenTheLiveFolderBecomesKnown() async throws {
+        let live = LiveRoot()
+        let fixture = Fixture(session: Self.first, movedTranscriptRoot: { _ in live.value })
+        defer { fixture.store.end() }
+        await fixture.files.write(NumberedChatReducer.lines(0..<3), at: Self.path(Self.first))
+        await fixture.store.step()
+        #expect(fixture.store.conversation.phase == .following(path: Self.path(Self.first)))
+        let generation = fixture.store.conversationGeneration
+        let shown = Self.ids(fixture.store)
+        let reads = await fixture.server.reads
+
+        live.value = Self.secondRoot
+        fixture.store.retry()
+        await fixture.store.step()
+        fixture.advance(5)
+        await fixture.store.step()
+
+        #expect(await fixture.server.reads > reads)
+        #expect(fixture.store.conversationGeneration == generation)
+        #expect(fixture.store.conversation.phase == .following(path: Self.path(Self.first)))
+        #expect(Self.ids(fixture.store) == shown)
+    }
+
+    @Test func aChatNotYetFollowingRebuildsOnceWhenTheLiveFolderBecomesKnown() async throws {
+        let live = LiveRoot()
+        let fixture = Fixture(session: Self.first, movedTranscriptRoot: { _ in live.value })
+        defer { fixture.store.end() }
+        await fixture.store.step()
+        #expect(fixture.store.conversation.phase != .unavailable(.awaitingFirstMessage(.claude)))
+        let generation = fixture.store.conversationGeneration
+
+        live.value = Self.secondRoot
+        fixture.advance(5)
+        await fixture.store.step()
+        let rebuilt = fixture.store.conversationGeneration
+        #expect(rebuilt == generation + 1)
+        fixture.advance(5)
+        await fixture.store.step()
+
+        #expect(fixture.store.conversationGeneration == rebuilt)
+    }
+
+    @Test func aChatBuiltUnderTheLiveFolderIsNotRebuiltWhenTheRecordIsReadAgain() async throws {
+        let fixture = Fixture(session: Self.first, movedTranscriptRoot: { _ in Self.secondRoot })
+        defer { fixture.store.end() }
+        await fixture.store.step()
+        let generation = fixture.store.conversationGeneration
+        let reads = await fixture.server.reads
+
+        fixture.advance(5)
+        await fixture.store.step()
+
+        #expect(await fixture.server.reads > reads)
+        #expect(fixture.store.conversationGeneration == generation)
     }
 
     /// Antigravity CLI reports its conversation only after the first message, so
