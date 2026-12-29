@@ -24,6 +24,7 @@ struct StartAgentView: View {
         hosts: [Host], console: ConsoleStore,
         origin: StartAgentStore.LaunchOrigin? = nil,
         gitHubLaunch: StartAgentStore.GitHubLaunch? = nil,
+        place: StartAgentStore.Place? = nil,
         onStarted: @escaping (ConsoleAgent.ID) -> Void
     ) {
         self.hosts = hosts
@@ -57,6 +58,7 @@ struct StartAgentView: View {
                 recordLaunchPreset: { console.recordLaunchPreset($0, for: $1) },
                 origin: origin,
                 gitHubLaunch: gitHubLaunch,
+                place: place,
                 offersDesktopAppNames: { console.capabilities(for: $0).namesNewWorkspaces },
                 offersConnectedWorktrees: { console.capabilities(for: $0).createsWorktrees },
                 capabilities: { console.capabilities(for: $0) },
