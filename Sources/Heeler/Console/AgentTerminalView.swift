@@ -37,6 +37,7 @@ struct AgentTerminalView: View {
     /// Opens another Agent from the terminal's switcher strip. The owner moves
     /// the selection, exactly as a tap in the Agent list would.
     private let onSwitch: (ConsoleAgent.ID) -> Void
+    private let onBack: () -> Void
     /// Leaves the screen after a confirmed close. A callback rather than
     /// `dismiss`: as a split view's detail root this view has nothing to
     /// dismiss — the owner clears the sidebar selection instead, which also
@@ -125,7 +126,6 @@ struct AgentTerminalView: View {
     @State private var certRenewal = SSHCertificateRenewalController()
     @State private var pendingCertRetry = false
     @Environment(\.themeAppearance) private var themeAppearance
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     /// This screen's own hold on the Agent's Composer, which other windows
@@ -187,6 +187,7 @@ struct AgentTerminalView: View {
         isOnStage: @escaping () -> Bool,
         isCommandOnStage: @escaping () -> Bool,
         onSwitch: @escaping (ConsoleAgent.ID) -> Void,
+        onBack: @escaping () -> Void,
         onClosed: @escaping () -> Void,
         showChanges: (() -> Void)? = nil,
         showFiles: (() -> Void)? = nil,
@@ -215,6 +216,7 @@ struct AgentTerminalView: View {
         self.isOnStage = isOnStage
         self.isCommandOnStage = isCommandOnStage
         self.onSwitch = onSwitch
+        self.onBack = onBack
         self.onClosed = onClosed
         self.showChanges = showChanges
         self.showFiles = showFiles
@@ -846,7 +848,8 @@ struct AgentTerminalView: View {
                 ? {
                     let request = console.closeRequest(for: agent)
                     guard request.asksFirst else {
-                        Task { await performClose() }
+                        console.scheduleDeferredClose(agent, title: AgentTerminalDisplayTitle.title(for: agent))
+                        onClosed()
                         return
                     }
                     closeRequest = request
@@ -998,7 +1001,7 @@ struct AgentTerminalView: View {
                     AgentDetailHeader(
                         palette: themePalette,
                         isExpanded: $isBackHeaderExpanded,
-                        onBack: showsBackButton && !usesVerticalToolbar ? { dismiss() } : nil,
+                        onBack: showsBackButton && !usesVerticalToolbar ? onBack : nil,
                         actions: backHeaderActions,
                         agentActions: composerActions,
                         surfaceSwitch: chatSurfaceSwitch,
@@ -1054,7 +1057,7 @@ struct AgentTerminalView: View {
             actions: { backHeaderActions },
             agentActions: { composerActions },
             surfaceSwitch: chatSurfaceSwitch,
-            onBack: showsBackButton && usesVerticalToolbar ? { dismiss() } : nil))
+            onBack: showsBackButton && usesVerticalToolbar ? onBack : nil))
         .prioritizesVerticalDetailToolbar()
     }
 

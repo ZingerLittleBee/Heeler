@@ -331,8 +331,8 @@ package struct HeelerPluginPresentation: Equatable {
     /// protocol check asks that session's server.
     package static func installCommand(session: String, endpoint: HerdrEndpoint?) -> String {
         guard let endpoint else {
-            // As the Setup Guide shows it: the repository's `/` reads alike
-            // in every shell, though `render` would quote it.
+            // The repository's `/` reads alike in every shell, though
+            // `render` would quote it.
             return ([HerdrCommandLine.render(session: session, arguments: [])]
                 + HostSetupGuide.pluginInstallArguments).joined(separator: " ")
         }

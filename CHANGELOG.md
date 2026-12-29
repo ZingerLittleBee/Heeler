@@ -9,12 +9,14 @@ Entries reference the pull request that made the change.
 
 ### Added
 
+- Use **Chat** with Grok Build 2.0, the version Grok Build now updates to. Chat showed **Conversation Not Found** or an old copy of the conversation, and could not answer its prompts. Its conversations now open in Chat, in **Side Chat** and in **Resume** next to 1.x ones, and you can answer its command, edit and subagent prompts and any question with one answer. A question with several answers, or several questions in one card, still needs its keys. On macOS and Linux the Host needs `sqlite3` or `python3`. Its status on Herdr Core, tmux and Rex Hosts needs Host Helper 0.5.30, which Heeler offers as an update. (PR #1454)
 - Browse one Workspace at a time in **Agents** and **Terminals** with the new **By Group** view. A rail on the left lists your Workspaces by Host, each with its repository's icon and a ring for its status. Tap one to see its Agents and terminals together, under the main checkout and each worktree, or pull the page past its end to reach the next. Swipe right to show the names. Drag one icon onto another, or tap **New Group**, to keep Workspaces together in a group that folds and can be renamed, edited and deleted. **Choose Icon…** picks another image for a repository. The other views stay as they were. (PR #1258, PR #1355, PR #1451)
 - Use **Chat** with Codex, Antigravity CLI, OpenCode and Droid on native Windows Hosts running Herdr Core or Rex, and with OpenCode and Droid on Herdr TUI there. Codex on Herdr Core and Rex has to be started with `--no-daemon`, as on macOS and Linux. On Herdr Core, Droid's status in **Agents** stays **Unknown**, and so does that of an Antigravity CLI you start yourself without `AGY_CLI_OSC7501` set to `on`; Chat works with both. (PR #1449, PR #1450)
 - Switch **Model** and **Effort** for Pi and Oh My Pi, and answer Pi's question card, from **Chat** on native Windows Hosts. (PR #1449)
 
 ### Changed
 
+- See the rings, dots and progress bars of working Agents in orange in light mode, where they looked brown. (PR #1462)
 - Open long conversations in **Chat** sooner, and scroll back through them faster. The Host does far less work for a Claude Code or Codex conversation above about 1 MB, and Grok Build, Pi, Oh My Pi and Droid conversations take fewer round trips: a long one opens about 2.5 times faster on a slow connection. (PR #1393, PR #1423)
 - Have every Claude Code Chat on a Herdr TUI Host ready sooner after connecting. Heeler reads them side by side instead of one after another: with ten Agents on a 100 ms connection that takes about 6 seconds instead of 29. (PR #1417)
 - See the later lines of a streamed reply sooner in an open **Chat**, by about 0.7 seconds a line on a 150 ms connection. (PR #1390)
@@ -26,6 +28,12 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Stop showing a message with a photo twice in **Chat** with Claude Code 2.1.358. It was sent once, but a copy stayed at the bottom with "Sent. It hasn't appeared in the conversation yet." (PR #1465)
+- Show the background session a Claude Code terminal has open, such as one picked with `/resume`, in **Chat**, and send messages to it. Chat could stay on **No Messages Yet** while the terminal showed a full conversation. When several terminals each show one and Chat can't tell them apart, it asks you to **Choose a Conversation**. (PR #1455)
+- Keep a Claude Code conversation on screen in **Chat** after you press `←` in the terminal, which moves it to the background. Chat went to an empty **No Messages Yet** until the next message, even once `Esc` had brought the conversation back. (PR #1458)
+- Show the pin of a pinned Workspace in **By Group** while the rail is collapsed. Pinning one there looked as if it did nothing. (PR #1464)
+- Go back from an Agent to the list on iPhone without a flash of **No Agent Selected**, and see the row you came from marked the same way in every view. (PR #1461)
+- Fade the top of **Chat** into the theme's background when the title is folded away, instead of a pale band behind the status bar, and draw the tab on the right edge in glass on light themes, where it was a gray slab. (PR #1461)
 - Keep the app from freezing for several seconds when you open the first diff in **Changes** after a launch. (PR #1405)
 - Send attached images along with a message to another Agent. **Send To** left them out. With **Command Mode** on, a shell command now stays with the Agent on screen instead of going to the recipient, and text you type while a message is on its way is no longer erased when it arrives. (PR #1416)
 - Keep Claude Code's question card in **Chat** while herdr reports the Agent Working, so you can still answer it. (#1406; PR #1407)

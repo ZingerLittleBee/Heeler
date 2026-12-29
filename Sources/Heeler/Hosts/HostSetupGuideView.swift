@@ -342,16 +342,9 @@ struct HostSetupGuideView: View {
             SetupStep(
                 number: number,
                 title: "Pair or Add Manually",
-                detail: backend == .herdrTUI
-                    ? "Install the Heeler plugin and show a QR code while Herdr is open, or add the Host manually over SSH."
-                    : "Show a QR code with Node 20 or newer, or add the Host manually with its SSH address and login."
+                detail: "Show a QR code with Node 20 or newer, or add the Host manually with its SSH address and login."
             ) {
-                if backend == .herdrTUI {
-                    CommandBlock(command: HostSetupGuide.pluginInstallCommand)
-                    CommandBlock(command: HostSetupGuide.pairCommand)
-                } else {
-                    CommandBlock(command: HostSetupGuide.machinePairCommand)
-                }
+                CommandBlock(command: HostSetupGuide.machinePairCommand)
             }
         }
     }
