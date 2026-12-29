@@ -197,15 +197,19 @@ package struct PiTranscriptReducer: ChatTranscriptReducer {
             ChatEntryID("pi:\(record.id ?? String(record.offset))\(suffix)")
         }
         var continuationPending = false
-        func appendEntry(_ id: ChatEntryID, _ record: Record, _ content: ChatEntry.Content) {
-            if continuationPending {
+        func appendEntry(
+            _ id: ChatEntryID, _ record: Record, _ content: ChatEntry.Content, opensContinuation: Bool = false
+        ) {
+            if opensContinuation, continuationPending {
                 transcript.turns.append(ChatTurn(firstEntryID: id, startedAt: Self.date(record)))
                 continuationPending = false
             }
             transcript.entries.append(ChatEntry(id: id, sourceOffset: record.offset, content: content))
         }
-        func add(_ record: Record, _ content: ChatEntry.Content, _ suffix: String = "") {
-            appendEntry(entryID(record, suffix), record, content)
+        func add(
+            _ record: Record, _ content: ChatEntry.Content, _ suffix: String = "", opensContinuation: Bool = false
+        ) {
+            appendEntry(entryID(record, suffix), record, content, opensContinuation: opensContinuation)
         }
         func finish(_ ending: ChatTurn.Ending, at record: Record) {
             if let index = transcript.turns.indices.last {
@@ -364,11 +368,15 @@ package struct PiTranscriptReducer: ChatTranscriptReducer {
                         case "text":
                             if let text = block["text"]?.stringValue, !text.isEmpty {
                                 replied = true
-                                add(record, .assistant(ChatAssistantMessage(text: text)), ":\(index)")
+                                add(
+                                    record, .assistant(ChatAssistantMessage(text: text)), ":\(index)",
+                                    opensContinuation: true)
                             }
                         case "thinking":
                             if let text = block["thinking"]?.stringValue, !text.isEmpty {
-                                add(record, .reasoning(ChatReasoning(text: text)), ":\(index)")
+                                add(
+                                    record, .reasoning(ChatReasoning(text: text)), ":\(index)",
+                                    opensContinuation: true)
                             }
                         case "toolCall":
                             guard let callID = block["id"]?.stringValue, let name = block["name"]?.stringValue else {
@@ -406,7 +414,8 @@ package struct PiTranscriptReducer: ChatTranscriptReducer {
                             {
                                 writes[callID] = (content, ChatOutputReference(offset: record.offset, length: record.length))
                             }
-                            appendEntry(ChatEntryID("pi:tool:\(callID)"), record, .tool(tool))
+                            appendEntry(
+                                ChatEntryID("pi:tool:\(callID)"), record, .tool(tool), opensContinuation: true)
                         default: break
                         }
                     }
@@ -417,20 +426,26 @@ package struct PiTranscriptReducer: ChatTranscriptReducer {
                     switch stopReason {
                     case "stop", "length":
                         finish(.completed, at: record)
-                        continuationPending = replied
+                        if replied { continuationPending = true }
                     case "aborted" where errorMessage == Self.ompSilentAbort:
                         // Oh My Pi ends a turn this way when it hands over to
                         // its own screen, such as a plan to review.
                         if planProposed {
-                            add(record, .notice(ChatNotice(kind: .system, title: String(localized: "Plan ready for review"))), ":end")
+                            add(
+                                record, .notice(ChatNotice(kind: .system, title: String(localized: "Plan ready for review"))),
+                                ":end", opensContinuation: true)
                         }
                         finish(.completed, at: record)
                     case "aborted":
-                        add(record, .notice(ChatNotice(kind: .interrupted, title: String(localized: "Interrupted"))), ":end")
+                        add(
+                            record, .notice(ChatNotice(kind: .interrupted, title: String(localized: "Interrupted"))),
+                            ":end", opensContinuation: true)
                         finish(.interrupted, at: record)
                     case "error" where errorMessage == Self.piAbort:
                         // Pi records Esc during a tool as an error.
-                        add(record, .notice(ChatNotice(kind: .interrupted, title: String(localized: "Interrupted"))), ":end")
+                        add(
+                            record, .notice(ChatNotice(kind: .interrupted, title: String(localized: "Interrupted"))),
+                            ":end", opensContinuation: true)
                         finish(.interrupted, at: record)
                     case "error":
                         add(
@@ -438,7 +453,7 @@ package struct PiTranscriptReducer: ChatTranscriptReducer {
                             .notice(
                                 ChatNotice(
                                     kind: .error, title: String(localized: "Agent error"), detail: message["errorMessage"]?.stringValue)),
-                            ":end")
+                            ":end", opensContinuation: true)
                         // Pi retries a provider error on its own and records
                         // the retry as the error's reply. Until that is
                         // written, an Agent still working is retrying.
@@ -533,7 +548,8 @@ package struct PiTranscriptReducer: ChatTranscriptReducer {
                         transcript.entries[index].content = .tool(tool)
                     } else {
                         calls[callID] = transcript.entries.count
-                        appendEntry(ChatEntryID("pi:tool:\(callID)"), record, .tool(tool))
+                        appendEntry(
+                            ChatEntryID("pi:tool:\(callID)"), record, .tool(tool), opensContinuation: true)
                     }
                 case "custom", "hookMessage":
                     customNotice(record, message)

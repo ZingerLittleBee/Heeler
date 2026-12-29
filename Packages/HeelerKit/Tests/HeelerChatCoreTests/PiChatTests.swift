@@ -1238,6 +1238,32 @@ struct PiChatTests {
         #expect(transcript.turns.map(\.ending) == [.completed, .completed])
     }
 
+    @Test func nonAssistantRecordsAfterCompletedReplyDoNotOpenTurn() {
+        var compacted = PiTranscriptReducer(program: .omp)
+        compacted.append(
+            Self.lines([
+                Self.header,
+                #"{"type":"message","id":"u","parentId":null,"timestamp":"2026-10-15T17:54:10.000Z","message":{"role":"user","content":"finish"}}"#,
+                #"{"type":"message","id":"a","parentId":"u","timestamp":"2026-10-15T17:54:17.000Z","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"stopReason":"stop"}}"#,
+                #"{"type":"compaction","id":"c","parentId":"a","timestamp":"2026-10-15T17:54:18.000Z","summary":"kept summary","firstKeptEntryId":"u"}"#,
+                #"{"type":"message","id":"b","parentId":"c","timestamp":"2026-10-15T17:54:19.000Z","message":{"role":"bashExecution","command":"pwd","output":"/project\n","exitCode":0}}"#,
+            ]))
+        let afterNotices = compacted.transcript(.init(activity: .idle))
+        #expect(afterNotices.turns.map(\.firstEntryID) == [ChatEntryID("pi:u")])
+        #expect(afterNotices.turns.map(\.ending) == [.completed])
+
+        compacted.append(
+            Self.lines([
+                #"{"type":"message","id":"d","parentId":"b","timestamp":"2026-10-15T17:54:20.000Z","message":{"role":"developer","content":[{"type":"text","text":"You stopped with 1 incomplete todo item(s)"}]}}"#,
+                #"{"type":"message","id":"a2","parentId":"d","timestamp":"2026-10-15T17:54:21.000Z","message":{"role":"assistant","content":[{"type":"toolCall","id":"c1","name":"todo","arguments":{}}],"stopReason":"toolUse"}}"#,
+                #"{"type":"message","id":"r1","parentId":"a2","timestamp":"2026-10-15T17:54:21.010Z","message":{"role":"toolResult","toolCallId":"c1","toolName":"todo","content":[{"type":"text","text":"done"}],"isError":false}}"#,
+                #"{"type":"message","id":"a3","parentId":"r1","timestamp":"2026-10-15T17:54:22.000Z","message":{"role":"assistant","content":[{"type":"text","text":"all set"}],"stopReason":"stop"}}"#,
+            ]))
+        let continued = compacted.transcript(.init(activity: .idle))
+        #expect(continued.turns.map(\.firstEntryID) == [ChatEntryID("pi:u"), ChatEntryID("pi:tool:c1")])
+        #expect(continued.turns.map(\.ending) == [.completed, .completed])
+    }
+
     /// A session resumed after its process died mid-tool: the prompt typed
     /// afterwards opens a turn of its own, and the call left without a
     /// result reads as interrupted, not as running or awaiting approval.
