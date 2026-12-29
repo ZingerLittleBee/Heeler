@@ -976,6 +976,7 @@ package struct Agent: Sendable, Equatable {
     /// directory on a Herdr TUI Host, and on herdr-core this same sample
     /// once there is one.
     package let foregroundCwd: String?
+    package let launchPending: Bool
     package let revision: Int
 
     /// The card's primary label (#41): the server-reported name when present,
@@ -996,7 +997,8 @@ package struct Agent: Sendable, Equatable {
         paneTitle: String? = nil, agentSession: AgentSessionInfo? = nil,
         tokens: [String: String] = [:],
         stateLabels: [String: String] = [:], stateChangeSeq: Int? = nil,
-        foregroundCwd: String? = nil
+        foregroundCwd: String? = nil,
+        launchPending: Bool = false
     ) {
         self.terminalID = terminalID
         self.kind = kind
@@ -1016,6 +1018,7 @@ package struct Agent: Sendable, Equatable {
         self.paneID = paneID
         self.cwd = cwd
         self.foregroundCwd = foregroundCwd
+        self.launchPending = launchPending
         self.revision = revision
     }
 
@@ -1045,7 +1048,8 @@ package struct Agent: Sendable, Equatable {
             tokens: declaration == nil ? OpenCodeDeclaration.removed(from: tokens) : tokens,
             stateLabels: info.stateLabels ?? [:],
             stateChangeSeq: info.stateChangeSeq,
-            foregroundCwd: info.foregroundCwd
+            foregroundCwd: info.foregroundCwd,
+            launchPending: info.launchPending ?? false
         )
     }
 

@@ -40,7 +40,7 @@ VPS 仅对外暴露常规的 SSH 服务端口；`2222` 端口始终绑定在 VPS
 
 **运行位置：macOS**
 
-打开 **System Settings > General > Sharing > Remote Login**，开启远程登录并仅允许 Heeler 使用的 Mac 账户访问。本方案不需要完全磁盘访问权限（Full Disk Access）。
+打开 **系统设置 > 通用 > 共享 > 远程登录**，开启远程登录并仅允许 Heeler 使用的 Mac 账户访问。本方案不需要完全磁盘访问权限（Full Disk Access）。
 
 确认本机 SSH 监听正常：
 
@@ -84,7 +84,7 @@ ssh-keygen -lf ~/.ssh/VPS_NAME-tunnel.pub
 
 **运行位置：iOS**
 
-在 Heeler 中打开 **Hosts** 并轻点 **+**，在 **Authentication** 下保持选中 **Device Key**（设备密钥），轻点 **Copy authorized_keys Line** 复制公钥行。格式形如：
+在 Heeler 中打开 **主机** 并轻点 **+**，在 **认证** 下保持选中 **设备密钥**，轻点 **拷贝 authorized_keys 行** 复制公钥行。格式形如：
 
 ```text
 ssh-ed25519 AAAA... heeler
@@ -437,23 +437,23 @@ state = running
 
 **运行位置：iOS**
 
-在 **Hosts** 中轻点 **+**，轻点 **More Options** 填写隧道与 Jump Host 字段，返回后填写第一步的其余内容：
+在 **主机** 中轻点 **+**，轻点 **更多选项** 填写隧道与 Jump Host 字段，返回后填写第一步的其余内容：
 
 | 字段 | 值 |
 |---|---|
-| User | `MAC_USER` |
-| Address | `127.0.0.1` |
-| Port（在 More Options 中） | `TUNNEL_PORT` |
-| Jump Host address（在 More Options 中） | `VPS_PUBLIC_IP` |
-| Jump Host port（在 More Options 中） | `VPS_SSH_PORT` |
-| Jump Host user（在 More Options 中） | `herdr-jump` |
-| Authentication | `Device Key` |
+| 用户 | `MAC_USER` |
+| 地址 | `127.0.0.1` |
+| 端口（在更多选项中） | `TUNNEL_PORT` |
+| 跳板机地址（在更多选项中） | `VPS_PUBLIC_IP` |
+| 跳板机端口（在更多选项中） | `VPS_SSH_PORT` |
+| 跳板机用户名（在更多选项中） | `herdr-jump` |
+| 认证 | **设备密钥** |
 
-在 **More Options** 下，只有填写了 **Jump Host address** 后，Jump Host port 与 Jump Host user 字段才会显示。如果将 **Jump Host user** 留空，Heeler 会复用 Host user，从而被 VPS 拒绝。
+在 **更多选项** 下，只有填写了 **跳板机地址** 后，**跳板机端口** 与 **跳板机用户名** 字段才会显示。如果将 **跳板机用户名** 留空，Heeler 会复用 Host 的用户名，从而被 VPS 拒绝。
 
-轻点 **Connect**。Heeler 会先后分两次独立询问主机密钥确认：先是 VPS Jump Host 的密钥，再是通过反向隧道连上的 Mac 密钥。请分别对照对应系统核对指纹后再轻点 **Trust and Continue**。
+轻点 **连接**。Heeler 会先后分两次独立询问主机密钥确认：先是 VPS Jump Host 的密钥，再是通过反向隧道连上的 Mac 密钥。请分别对照对应系统核对指纹后再轻点 **信任并继续**。
 
-在最后一步，保持勾选你要用的 Server（**Herdr TUI**、**Herdr Core**、**Tmux** 或 **Rex**；具名会话会显示为 **Herdr TUI · name** 或 **Herdr Core · name**），按需为 Host 命名并添加。打开该 Host 并轻点某个 Server 确认 **Preflight** 预检通过，确认 Agent 或终端正常加载，并在 **New Terminal** 中运行 `pwd` 验证。
+在最后一步，保持勾选你要用的 Server（**Herdr TUI**、**Herdr Core**、**Tmux** 或 **Rex**；具名会话会显示为 **Herdr TUI · name** 或 **Herdr Core · name**），按需为 Host 命名并添加。打开该 Host 并轻点某个 Server 确认 **连接前检查** 通过，确认 Agent 或终端正常加载，并用 **新建终端** 打开一个终端，运行 `pwd` 验证。
 
 如需将这条 Jump Host 路由与家庭局域网地址或 Overlay Network 组合使用，让 Heeler 自动选择最先连通的路径，参见[通过多条路由访问 Host](host-routes.md)。
 
@@ -474,7 +474,7 @@ kill TUNNEL_PROCESS_PID
 launchctl print "gui/$(id -u)/dev.herdr.VPS_NAME-reverse-ssh"
 ```
 
-输出应显示新的 PID 以及 `state = running`。在 Heeler 中，在对应 Server 页面轻点 **Preflight** 旁的 **Run Checks Again**，并确认 Agent 或终端正常加载或 **New Terminal** 可正常工作。
+输出应显示新的 PID 以及 `state = running`。在 Heeler 中，在对应 Server 页面轻点 **连接前检查** 旁的 **重新检查**，并确认 Agent 或终端正常加载或 **新建终端** 可正常工作。
 
 ## 步骤 15：加固 Mac 认证配置
 
@@ -515,7 +515,7 @@ PubkeyAuthentication yes
 - [ ] VPS 监听地址严格为 `127.0.0.1:TUNNEL_PORT`。
 - [ ] 已分别独立核对 VPS 与 Mac 的主机密钥指纹，且已将 VPS 主机密钥写入 `~/.ssh/known_hosts`。
 - [ ] LaunchAgent 状态显示为 `state = running`，且杀掉隧道进程后会自动拉起新 PID。
-- [ ] Heeler 预检通过、Agent 或终端正常加载，且可通过 Jump Host 打开 **New Terminal**。
+- [ ] Heeler 预检通过、Agent 或终端正常加载，且可通过 Jump Host **新建终端**。
 
 </details>
 
@@ -624,8 +624,8 @@ scripts/manage-vps-ssh-client.sh revoke \
 3. 将现有的 Device Key 公钥行添加到新 VPS 的 Jump 账户。
 4. 在 Mac 上创建新的 SSH 别名与第二个 LaunchAgent。
 5. 验证新的回环监听端口与自动重连恢复。
-6. 在 Heeler 中打开该 Host 的路由（或新增一条路由），仅修改 Jump Host 相关字段并轻点 **Save**。
-7. 测试 **Preflight** 预检，确认 Agent 或终端正常加载并打开一个 **New Terminal**。
+6. 在 Heeler 中打开该 Host 的路由（或新增一条路由），仅修改 Jump Host 相关字段并轻点 **保存**。
+7. 测试 **连接前检查**，确认 Agent 或终端正常加载，并用 **新建终端** 打开一个终端。
 8. 确认新路径工作正常后，再停止并移除旧路径。
 
 </details>

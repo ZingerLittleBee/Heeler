@@ -387,10 +387,10 @@ the launcher in place.
 
 ## Pairing Code v3 (machine code)
 
-Version 3 is the code `heeler-pair` shows on a machine without herdr, such as
-one whose Servers are herdr-core or tmux (ADR 0057). Its payload is a version
-1 payload, with the same fields, rules and canonical encoding. `sock` and
-`herdr` are not fields of it, so a machine code never has a Herdr endpoint.
+Version 3 is the code `heeler-pair` shows on any macOS or Linux machine,
+whether it runs Herdr TUI, herdr-core, tmux or Rex (ADR 0057). Its payload is a
+version 1 payload, with the same fields, rules and canonical encoding. `sock`
+and `herdr` are not fields of it, so a machine code never has a Herdr endpoint.
 
 The version carries the one thing that differs: where the code was shown. A
 v1 code comes from the popup inside a running Herdr TUI, and the app lists

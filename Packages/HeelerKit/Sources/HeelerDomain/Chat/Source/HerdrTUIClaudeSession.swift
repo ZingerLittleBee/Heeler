@@ -9,6 +9,7 @@ package final class HerdrTUIClaudeSession {
         let pid: String
         let start: String
         let configRoot: String
+        let isDefaultFolder: Bool
     }
 
     private struct Move {
@@ -44,15 +45,16 @@ package final class HerdrTUIClaudeSession {
             case .bound(let reference) = ConversationReference.resolve(reported), reference.program == .claude
         else { return record }
         if let live = try? await liveSession(title: record.title) {
-            if ConversationReference(program: .claude, sessionID: live.sessionID).namesSameSession(as: reference) {
+            let agrees = ConversationReference(program: .claude, sessionID: live.sessionID).namesSameSession(as: reference)
+            if agrees {
                 move = nil
             } else {
                 move = Move(
                     reported: reference,
                     session: AgentSessionInfo(
                         agent: reported.agent, kind: .id, source: reported.source, value: live.sessionID))
-                configRoots[live.sessionID] = live.configRoot
             }
+            configRoots[live.sessionID] = agrees && live.isDefaultFolder ? nil : live.configRoot
         } else if move?.reported != reference {
             move = nil
         }
@@ -63,7 +65,7 @@ package final class HerdrTUIClaudeSession {
         configRoots[reference.sessionID]
     }
 
-    private func liveSession(title: String) async throws -> (sessionID: String, configRoot: String)? {
+    private func liveSession(title: String) async throws -> (sessionID: String, configRoot: String, isDefaultFolder: Bool)? {
         guard let pid = try await claudeCodePID() else { return nil }
         if let process, process.pid == pid, launched?.pid != pid,
             let found = try await entry(of: process, title: title)
@@ -78,18 +80,29 @@ package final class HerdrTUIClaudeSession {
             launched = nil
             return nil
         }
-        let read = Process(pid: pid, start: start, configRoot: configRoot)
+        let read = Process(
+            pid: pid, start: start, configRoot: configRoot,
+            isDefaultFolder: Self.isDefaultFolder(configRoot, facts: facts))
         process = read
         return try await entry(of: read, title: title)
     }
 
-    private func entry(of process: Process, title: String) async throws -> (sessionID: String, configRoot: String)? {
+    private func entry(of process: Process, title: String) async throws
+        -> (sessionID: String, configRoot: String, isDefaultFolder: Bool)?
+    {
         let session = try await ProcessIdentityCache.withCache(identityCache) {
             try await binder.claudeSession(
                 under: process.configRoot, pid: process.pid, start: process.start, title: title)
         }
         guard case .shown(let sessionID, _)? = session else { return nil }
-        return (sessionID, process.configRoot)
+        return (sessionID, process.configRoot, process.isDefaultFolder)
+    }
+
+    private static func isDefaultFolder(_ configRoot: String, facts: HostProcessReader.Facts) -> Bool {
+        guard case .value(let home)? = facts.variables[HerdrCoreSessionBinder.homeVariable],
+            RemoteFilePath.isAcceptable(home)
+        else { return false }
+        return configRoot == RemoteFilePath.join(home, ".claude")
     }
 
     private func claudeCodePID() async throws -> String? {

@@ -878,7 +878,7 @@ struct TerminalRunningBadge: View {
         HStack(spacing: 4) {
             Group {
                 if reduceMotion {
-                    Circle().fill(ink).frame(width: 6, height: 6)
+                    Circle().fill(Color(uiColor: AgentStatus.working.markUIColor)).frame(width: 6, height: 6)
                 } else {
                     AgentWorkingArc(lineWidth: 1.5)
                 }

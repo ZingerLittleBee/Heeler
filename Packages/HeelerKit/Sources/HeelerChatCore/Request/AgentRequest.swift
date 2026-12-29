@@ -16,11 +16,15 @@ package enum AgentRequest {
         package let name: String
         package let dialog: BlockedDialog
         package let request: ChatPendingRequest
+        package let isSubagent: Bool
 
-        package init(name: String, dialog: BlockedDialog, request: ChatPendingRequest) {
+        package init(
+            name: String, dialog: BlockedDialog, request: ChatPendingRequest, isSubagent: Bool = false
+        ) {
             self.name = name
             self.dialog = dialog
             self.request = request
+            self.isSubagent = isSubagent
         }
     }
 
