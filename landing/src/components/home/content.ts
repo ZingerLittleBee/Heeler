@@ -129,7 +129,7 @@ export const faq = [
     a: 'Yes. Heeler is free on the App Store for iPhone and iPad on iOS 18 or newer, with no in-app purchases and no Heeler account. It is open source under Apache-2.0.',
   },
   {
-    q: 'Is Heeler an official Claude Code, Codex, or Herdr app?',
-    a: 'No. Heeler is independent and open source. It is not affiliated with Anthropic, OpenAI, or the Herdr project. <a href="/herdr">See how Heeler works with Herdr</a>.',
+    q: 'Is Heeler an official Claude Code, Codex, Herdr, or Rex app?',
+    a: 'No. Heeler is independent and open source. It is not affiliated with Anthropic, OpenAI, or the Herdr and Rex projects. <a href="/herdr">See how Heeler works with Herdr</a>.',
   },
 ];

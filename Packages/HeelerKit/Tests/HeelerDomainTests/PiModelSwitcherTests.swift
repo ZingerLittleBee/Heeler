@@ -31,6 +31,20 @@ private actor SwitcherGate {
     }
 }
 
+extension PiModelSwitcher {
+    fileprivate convenience init(sessionID: String, run: @escaping @Sendable (Data) async throws -> String) {
+        self.init(
+            sessionID: sessionID,
+            read: {
+                PiModelSwitch.read(stdout: try await run(PiModelSwitch.readScript(sessionID: sessionID)))
+            },
+            send: { request in
+                PiModelSwitch.outcome(
+                    stdout: try await run(PiModelSwitch.switchScript(sessionID: sessionID, request: request)))
+            })
+    }
+}
+
 @MainActor
 struct PiModelSwitcherTests {
     private final class Host: @unchecked Sendable {

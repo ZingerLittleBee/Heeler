@@ -41,7 +41,9 @@ package enum GrokSessionCheck {
     private static func readings(_ grok: GrokScreen, _ input: ChatSessionCheckInput) -> ChatScreenSessionVerdict {
         // At Grok's start the session has no prompt yet, and a message from
         // the Welcome screen is its first.
-        if grok.isWelcome, hasMessages(input.transcript) { return .otherSession(welcomeReason) }
+        if grok.isWelcome, hasMessages(input.transcript) {
+            return input.askedForNewSession ? .unknown : .otherSession(welcomeReason)
+        }
         // Grok prints the line into the scrollback of the session it names
         // (`lifecycle.rs`, `load.rs`), so the screen shows that session,
         // whatever messages follow the line.

@@ -1,49 +1,41 @@
+<!-- Translated from docs/guides/windows-setup.md at 0059a4302 -->
 # Windows 配置
 
-在 Windows 11 上配置 OpenSSH，并将 Heeler 连接到原生 Herdr TUI、[Herdr Core](herdr-core.md#native-windows) 或 [Rex](rex.md)，使用实时 Agent、终端与 Chat（Windows 主机需手动添加，不支持扫码配对）。
+在 Windows 11 上配置 OpenSSH，并将 Heeler 手动连接到原生 [Herdr TUI](herdr-tui.md)、[Herdr Core](herdr-core.md#原生-windows) 或 [Rex](rex.md)。
 
-> [!NOTE]
-> 所有 Windows 后端都需要先完成[第 1 步](#1-启用-ssh)（如使用密钥登录，还请完成[在 Windows 上配置设备密钥](#在-windows-上配置设备密钥)）：
-> - **Herdr TUI（0.9.3+）：** 继续阅读下方[第 2 步](#2-安装并启动原生-herdr)。插件、Chat 以及无法连接时该检查什么，见[连接 Herdr TUI](herdr-tui.md)。
-> - **Herdr Core / Herdr 桌面端：** 转到[连接 Herdr Core 的 Native Windows 一节](herdr-core.md#native-windows)。
-> - **Rex：** 转到[连接 Rex](rex.md)。
-> - **Tmux：** 原生 Windows 暂不支持。
+原生 Windows 主机需通过 SSH 手动添加（不支持扫码配对），Tmux 不支持原生 Windows（请在 WSL 中通过 SSH 运行）。
 
 ## 开始之前
 
-- 在 iPhone 或 iPad 上安装 [Heeler](https://apps.apple.com/app/id6797263135)（0.1.13 或更高版本）。
-- 使用 Herdr TUI 时，在 Windows 上准备原生 Herdr 0.9.3 或更高版本。Herdr Core 和 Rex 只需要本指南的[第 1 步](#1-启用-ssh)。
-- 具备管理员权限的 Windows 11。
-- 请使用同一个 Windows 账户进行 SSH 登录、运行后端、运行编程 Agent（coding agent）以及配置开机自启任务。
-- 下文 Herdr TUI 的示例使用命名会话 `heeler-win-test`；如果选用其他名称，请保持前后一致。
+- 推荐安装 [Heeler](https://apps.apple.com/app/id6797263135) 0.1.31+（0.1.31+ 在 Herdr Core 和 Rex 上新增 Codex、Antigravity CLI、OpenCode 和 Droid 的 Chat，在 Herdr TUI 上新增 OpenCode 和 Droid；0.1.25+ 为原生 Windows Herdr TUI 带来 Chat；0.1.24+ 支持原生 Windows Rex）。
+- 具备管理员权限的 Windows 11，用于开启 OpenSSH Server 和配置防火墙规则。
+- 请使用同一个 Windows 账户登录 SSH、运行后端、运行编程 Agent 和配置开机自启任务。
+- 准备至少一个受支持的后端：**Herdr TUI** 0.9.3+、**Herdr Core**（Herdr 桌面端或独立版 `herdr-core.exe`）或 **Rex**（`rex.exe` 位于 `PATH` 中）。
 
 ## 1. 启用 SSH
 
-**以管理员身份**打开 PowerShell，检查是否已安装 OpenSSH Server：
+**运行位置：Windows**
+
+**以管理员身份**打开 PowerShell，如未安装 OpenSSH Server 则先安装，并设置为开机自启：
 
 ```powershell
 Get-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
-```
-
-如果状态为 `NotPresent`，请安装它：
-
-```powershell
+# 如果 State 为 NotPresent：
 Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
-```
 
-立即启动 SSH 并设置为重启后自动启动：
-
-```powershell
 Set-Service sshd -StartupType Automatic
 Start-Service sshd
 Get-Service sshd
 ```
 
-服务状态应显示为 `Running`。参见 [Microsoft OpenSSH 安装指南](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse)。
+服务状态应显示为 `Running`（参见 [Microsoft OpenSSH 安装指南](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse)）。
 
-### 允许 SSH 通过防火墙
+如果当前网络被标记为 `Public`（公用网络）并拦截了 22 端口，展开下方的防火墙脚本。
 
-在同一个管理员窗口中，查看当前网络配置文件以及 OpenSSH 安装的防火墙规则：
+<details>
+<summary>在 Windows 防火墙中为公用网络放行 SSH</summary>
+
+在同一个管理员 PowerShell 窗口中查看网络配置文件和现有规则：
 
 ```powershell
 Get-NetConnectionProfile
@@ -51,7 +43,7 @@ Get-NetFirewallRule -Name OpenSSH-Server-In-TCP -ErrorAction SilentlyContinue |
     Select-Object Name, Enabled, Profile
 ```
 
-仅限 `Private`（专用网络）的规则不允许在标记为 `Public`（公用网络）的网络上进行 SSH 连接。如果局域网内的 SSH 被拦截，请添加一条允许本地子网访问 TCP 22 端口的入站规则：
+仅限 `Private` 的规则会在 `Public` 网络上拦截 SSH。添加一条允许本地子网在专用和公用网络下访问 TCP 22 端口的规则：
 
 ```powershell
 if (-not (Get-NetFirewallRule -Name Heeler-SSH-LocalSubnet -ErrorAction SilentlyContinue)) {
@@ -62,81 +54,16 @@ if (-not (Get-NetFirewallRule -Name Heeler-SSH-LocalSubnet -ErrorAction Silently
 }
 ```
 
-此规则涵盖了专用和公用网络下的本地子网连接。如果你希望将所有 SSH 访问都限制在该范围内，请检查其他允许 SSH 的防火墙规则。如果使用本地子网以外的 VPN 或跳板机（Jump Host），请改为放行其受信任的源地址。参见 [Microsoft 防火墙规则参考文档](https://learn.microsoft.com/en-us/powershell/module/netsecurity/new-netfirewallrule)。
+若通过本地子网以外的 VPN 或跳板机连接，请改为放行对应受信任的源地址（参见 [Microsoft 防火墙参考](https://learn.microsoft.com/en-us/powershell/module/netsecurity/new-netfirewallrule)）。
 
-## 2. 安装并启动原生 Herdr
+</details>
 
-以用于 SSH 登录的 Windows 账户打开一个普通 PowerShell 窗口，使用官方 Windows 安装脚本安装 Herdr：
+### 在 Windows 上配置 Device Key
 
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "irm https://herdr.dev/install.ps1 | iex"
-```
+适用于**所有** Windows 后端（Herdr TUI、Herdr Core 与 Rex）。在 Heeler 中选择 **设备密钥** 而非 Windows 密码时，Windows OpenSSH 会根据账户是否属于管理员组读取不同的授权密钥文件：
 
-打开一个新的 PowerShell 窗口以加载更新后的 PATH，然后检查：
-
-```powershell
-herdr --version
-herdr remote-api-bridge --check
-```
-
-预期会输出 Herdr 0.9.3 或更高版本，以及桥接标记 `herdr-api-bridge-v1`。参见 [Herdr 原生 Windows 指南](https://herdr.dev/docs/windows-beta/)。
-
-在普通的原生 Windows 终端中先启动一次命名会话，不要使用以管理员身份打开的终端：
-
-```powershell
-herdr --session heeler-win-test
-```
-
-这会初始化一个工作区（Workspace）和 shell 窗格。请在该会话内进入项目目录并启动配置好的编程 Agent。你可以随时分离（detach）Herdr 客户端并在稍后重新连接，会话会继续在后台运行。
-
-在另一个 PowerShell 窗口中确认该会话正在运行：
-
-```powershell
-herdr session list --json
-```
-
-## 3. 从 Heeler 连接
-
-在 Windows 上查看账户名称和网络地址：
-
-```powershell
-whoami
-ipconfig
-```
-
-对于本地账户，请使用 `whoami` 输出中计算机名称后面的用户名，并使用当前活动网络适配器的 IPv4 地址。
-
-在 Heeler 中打开 **主机（Hosts）**，轻点 **+**（列表为空时轻点 **手动添加（Add Manually）**），并填写第一步：
-
-| 字段 | 值 |
-| --- | --- |
-| 地址（Address） | 手机可访问到的 Windows 地址 |
-| 用户（User） | 运行后端的 Windows 账户名 |
-| 端口（在更多选项中） | `22`（除非配置了其他 SSH 端口） |
-| 认证方式（Authentication） | `密码（Password）` 或 `设备密钥（Device Key）` |
-| 密码（Password） | Windows 账户密码（而非 Windows Hello PIN 码） |
-
-轻点 **连接（Connect）**。在轻点 **信任并继续（Trust and Continue）** 之前，请将 Heeler 显示的 SSH 主机密钥指纹与 Windows 上对应的主机公钥进行比对。对于 Ed25519 密钥：
-
-```powershell
-ssh-keygen -lf "$env:ProgramData\ssh\ssh_host_ed25519_key.pub"
-```
-
-在最后一步，保持勾选 **Herdr TUI · heeler-win-test**，然后添加 Host。
-
-连接检查应当全部通过，随后控制台（Console）会显示所选会话中的终端（Terminals）和 Agent（Agents）。你也可以从另一台设备测试 SSH：
-
-```sh
-ssh <username>@<windows-address> "herdr --version"
-ssh <username>@<windows-address> "herdr session list --json"
-```
-
-### 在 Windows 上配置设备密钥
-
-Windows OpenSSH 会根据账户是否属于 **Administrators** 组读取**不同的**授权密钥文件：
-
-- **普通（非管理员）账户：** 将 Heeler 中拷贝的公钥行（**拷贝 authorized_keys 行**）追加到 `%USERPROFILE%\.ssh\authorized_keys`。
-- **管理员账户：** Windows OpenSSH 默认会忽略 `%USERPROFILE%\.ssh\authorized_keys`，改为读取 `%ProgramData%\ssh\administrators_authorized_keys`。请**以管理员身份**打开 PowerShell，将占位符替换为从 Heeler 拷贝的完整公钥行并运行：
+- **普通（非管理员）账户：** 将 Heeler 中的 **拷贝 authorized_keys 行** 追加到 `%USERPROFILE%\.ssh\authorized_keys`。
+- **管理员账户：** Windows OpenSSH 默认忽略 `%USERPROFILE%\.ssh\authorized_keys`，改为读取 `%ProgramData%\ssh\administrators_authorized_keys`。请**以管理员身份**运行 PowerShell：
 
 ```powershell
 $HeelerPublicKey = 'PASTE_AUTHORIZED_KEYS_LINE_HERE'
@@ -145,19 +72,81 @@ Add-Content -LiteralPath $HeelerKeysPath -Value $HeelerPublicKey -Encoding ascii
 icacls.exe $HeelerKeysPath /inheritance:r /grant:r '*S-1-5-32-544:F' '*S-1-5-18:F'
 ```
 
-`icacls.exe` 会将权限严格限制为仅 **Administrators** 与 **SYSTEM** 可访问，这是 `sshd` 接受该文件的必要条件。详见 [Microsoft 密钥管理指南](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_keymanagement)。
+`icacls.exe` 将权限严格限制为仅 **Administrators** 与 **SYSTEM**，这是 `sshd` 接受该文件的必要条件（参见 [Microsoft 密钥管理指南](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_keymanagement)）。
 
-## 4. 开机自动启动 Herdr
+## 2. 安装并启动后端
 
-使用任务计划程序（Task Scheduler）在与 SSH 相同的 Windows 账户下运行无头（headless）服务端。运行命令为：
+**运行位置：Windows**
+
+Heeler 不会自动启动 Windows 后端，请在同一个 SSH 账户下提前启动：
+
+- **Herdr TUI（0.9.3+）：** 在普通（非管理员）PowerShell 窗口中安装并验证：
+
+  ```powershell
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "irm https://herdr.dev/install.ps1 | iex"
+  ```
+
+  打开新的 PowerShell 窗口，确认 `herdr --version`（0.9.3+）和 `herdr remote-api-bridge --check`（输出 `herdr-api-bridge-v1`），然后启动具名会话（可用 `herdr session list --json` 确认）：
+
+  ```powershell
+  herdr --session heeler-win-test
+  ```
+
+  如需通过任务计划程序开机自启，参见[开机自动启动 Herdr TUI](#开机自动启动-herdr-tui)。
+- **Herdr Core（Herdr 桌面端）：** 从 [herdr.dev/download](https://herdr.dev/download/) 或 [herdr.dev/core](https://herdr.dev/core/) 安装（`%LOCALAPPDATA%\Programs\herdr-core\herdr-core.exe`），打开桌面端或在非管理员 PowerShell 窗口启动 `herdr-core`。详见[连接 Herdr Core 的原生 Windows 一节](herdr-core.md#原生-windows)。
+- **Rex：** 从 [Rex 文档](https://www.superlogical.com/rex/docs/linux/installation)或 WinGet 安装（确保 `rex.exe` 在 `PATH` 中），然后启动 Rex 应用或运行 `rex server start`。详见[连接 Rex](rex.md)。
+- **Tmux：** 原生 Windows 不支持，请在 WSL 中通过 SSH 运行并参见[连接 Tmux](tmux.md)。
+
+## 3. 从 Heeler 连接
+
+在 Windows 上查看用户名、IPv4 地址与 Ed25519 主机密钥指纹：
 
 ```powershell
-herdr --session heeler-win-test server
+whoami
+ipconfig
+ssh-keygen -lf "$env:ProgramData\ssh\ssh_host_ed25519_key.pub"
 ```
 
-`server` 命令专为进程监管或服务式运行场景设计。参见 [Herdr CLI 参考文档](https://herdr.dev/docs/cli-reference/#server)。
+在 Heeler 中进入 **主机**，轻点 **+**（或 **手动添加**），填写以下信息：
 
-在普通 PowerShell 窗口中查找完整可执行文件路径和账户主目录：
+| 字段 | 值 |
+| --- | --- |
+| 地址 | 手机可访问的 Windows IPv4、叠加网络或 VPN 地址 |
+| 用户 | Windows 用户名（`whoami` 输出中计算机名后的部分） |
+| 端口（在更多选项中） | `22`（除非改过端口） |
+| 认证方式 | **密码**（Windows 账户密码，而非 Windows Hello PIN）或 **设备密钥** |
+
+轻点 **连接**，核对指纹后轻点 **信任并继续**，勾选运行中的后端（**Herdr TUI · heeler-win-test**、**Herdr Core** 或 **Rex**）。如需连接 Windows 上的具名 **Herdr Core** 会话，添加并打开 Host 后轻点 **按名称添加…**，选择 **Herdr Core**，输入名称并轻点 **开启**。
+
+**成功的标志是**连接检查通过，Host 行显示绿色 Server 标签，且控制台加载出终端和 Agent。
+
+## 支持的功能与进一步检查
+
+原生 Windows 上三种受支持的后端均通过 SSH `exec` 连接（不使用 `direct-streamlocal`），且均不支持 Heeler 插件或 Host Helper：
+
+| 功能 | Herdr TUI（0.9.3+） | Herdr Core | Rex | Tmux |
+| --- | --- | --- | --- | --- |
+| **原生 Windows 支持** | 支持 | 支持 | 支持 | 不支持（请在 WSL 中通过 SSH 使用） |
+| **实时 Agent 与终端** | 支持 | 支持 | 支持 | 不适用 |
+| **Chat 支持的程序** | **8 个：** Claude Code、Codex、Grok Build、Pi、Oh My Pi、Antigravity CLI（SFTP，Heeler 0.1.25+）；OpenCode、Droid（Windows PowerShell，Heeler 0.1.31+） | **8 个：** Claude Code、Grok Build、Pi、Oh My Pi；Codex、Antigravity CLI、OpenCode、Droid（Heeler 0.1.31+） | **8 个：** Claude Code、Grok Build、Pi、Oh My Pi；Codex、Antigravity CLI、OpenCode、Droid（Heeler 0.1.31+） | 不适用 |
+| **文件浏览器** | 不支持 | 支持 | 支持 | 不适用 |
+| **工作树** | 支持 | 不支持 | 不支持 | 不适用 |
+| **Composer 上传（添加图片 / 添加文件）** | 支持（SFTP 至 `AppData\Local\Temp`，图片 16 MiB / 文件 64 MiB） | 支持（`terminal.put`，图片和文件均为 8 MiB） | 支持（SFTP 至 `AppData\Local\Temp`，图片 16 MiB / 文件 64 MiB） | 不适用 |
+| **Pi / Oh My Pi 的 Chat 扩展** | 通过 Herdr 集成 | 应用内 **添加 Heeler 扩展…** 面板 | 应用内 **添加 Heeler 扩展…** 面板 | 不适用 |
+| **OpenCode 的 Chat 插件** | 通过 Herdr 集成 | 应用内 **让“对话”跟随 OpenCode…** 面板（用 OpenCode 2.1 或更新版本从 **新建 Agent** 启动时不需要） | 应用内 **让“对话”跟随 OpenCode…** 面板 | 不适用 |
+| **语音输入** | 支持 | 支持 | 支持 | 不适用 |
+| **扫码配对、插件 / Host Helper、通知、实时活动、用量、端口预览、更改、技能、恢复 / 选择对话** | Windows 上暂不提供 | Windows 上暂不提供 | Windows 上暂不提供 | 不适用 |
+
+各后端日常使用与故障排查，参见[连接 Herdr TUI](herdr-tui.md)、[连接 Herdr Core 的原生 Windows 一节](herdr-core.md#原生-windows)和[连接 Rex](rex.md)。
+
+## 开机自动启动 Herdr TUI
+
+在 Windows 上使用 **Herdr TUI** 时，可通过任务计划程序在你的 SSH 账户下于开机时自动运行无头服务端 `herdr --session <name> server`，无需先登录桌面。
+
+<details>
+<summary>任务计划程序配置与重启验证步骤</summary>
+
+在普通 PowerShell 窗口中查找 `herdr.exe` 完整路径和账户主目录：
 
 ```powershell
 $HeelerHerdrExe = Join-Path $env:LOCALAPPDATA 'Programs\Herdr\bin\herdr.exe'
@@ -168,47 +157,30 @@ $HeelerHerdrExe
 $env:USERPROFILE
 ```
 
-如果固定路径存在，请优先使用该路径；否则使用 `Get-Command` 返回的路径，并在升级 Herdr 后更新计划任务。请将上方输出的实际路径复制到任务计划程序中，而不要粘贴 PowerShell 表达式本身。
-
-**以管理员身份打开任务计划程序（Task Scheduler）**，选择 **创建任务（Create Task）**，并按以下内容配置：
+复制输出的实际路径（不要粘贴 PowerShell 表达式）。**以管理员身份打开任务计划程序**，选择 **创建任务** 并按以下配置：
 
 | 标签页 | 设置 |
 | --- | --- |
-| 常规（General） | 名称：`Herdr Server`。运行账户设为 Heeler 使用的 Windows 账户。 |
-| 常规（General） | 选择 **不管用户是否登录都要运行（Run whether user is logged on or not）**，取消勾选 **不存储密码（Do not store password）**。保持 **使用最高权限运行（Run with highest privileges）** 未勾选。 |
-| 触发器（Triggers） | **启动时（At startup）**，可选延迟 30 秒。 |
-| 操作（Actions） | **启动程序（Start a program）**。程序或脚本：上方输出的完整 `herdr.exe` 路径。 |
-| 操作（Actions） | 添加参数：`--session heeler-win-test server`。起始于：上方输出的账户主目录。 |
-| 条件（Conditions） | 如果需要在电池供电时同样运行服务端，请取消勾选仅在交流电源下启动和切换为电池电源时停止的选项。 |
-| 设置（Settings） | 取消勾选 **如果任务运行时间超过以下时间，停止任务（Stop the task if it runs longer than）**。当任务已在运行时选择 **请勿启动新实例（Do not start a new instance）**。 |
+| 常规 | 名称：`Herdr Server`；运行账户设为 Heeler 使用的 Windows 账户。 |
+| 常规 | 勾选 **不管用户是否登录都要运行**，取消勾选 **不存储密码**，保持 **使用最高权限运行** 未勾选。 |
+| 触发器 | **启动时**（可选延迟 30 秒）。 |
+| 操作 | **启动程序**。程序：上方输出的完整 `herdr.exe` 路径；参数：`--session heeler-win-test server`；起始于：上方输出的账户主目录。 |
+| 条件 | 如需在电池供电时运行，取消勾选交流电源相关限制。 |
+| 设置 | 取消勾选 **如果任务运行时间超过以下时间，停止任务**；若任务已在运行则选择 **请勿启动新实例**。 |
 
-保存时在弹出的 Windows 对话框中输入该 Windows 账户的密码。这允许计划任务在桌面登录之前就以该账户的配置文件和网络权限运行。如果将来修改了账户密码，请重新保存计划任务并输入新密码。切勿使用 SYSTEM 账户运行，否则会使用不同的账户和配置目录。Microsoft 文档详细说明了[任务登录类型](https://learn.microsoft.com/en-us/windows/win32/taskschd/principal-logontype)和[默认的 72 小时执行时间限制](https://learn.microsoft.com/en-us/windows/win32/taskschd/tasksettings-executiontimelimit)。
+保存时输入该 Windows 账户的密码（密码变更后需重新保存；切勿使用 SYSTEM 账户）。详见 [Herdr CLI 参考](https://herdr.dev/docs/cli-reference/#server)以及 Microsoft 的[任务登录类型](https://learn.microsoft.com/en-us/windows/win32/taskschd/principal-logontype)与[默认 72 小时限制](https://learn.microsoft.com/en-us/windows/win32/taskschd/tasksettings-executiontimelimit)。从 Herdr 0.9.4 起，以管理员权限启动的服务端默认仅接受管理员终端，除非加上 `--allow-unelevated-clients` 或配置 `[server] allow_unelevated_clients = true`。
 
-从 Herdr 0.9.4 起，以提升权限运行的服务端（使用最高权限运行，或从以管理员身份打开的终端启动）只接受管理员终端的连接。如需允许普通终端连接，请在启动服务端时加上 `--allow-unelevated-clients`，或在 Herdr 配置中设置 `[server] allow_unelevated_clients = true`。
-
-### 验证已保存的计划任务
-
-首先检查 `herdr session list --json`。如果 `heeler-win-test` 已在运行，请等到其中的 Agent 可以安全停止时，先停止该会话再测试计划任务。Herdr 会拒绝为同一个会话启动第二个服务端。
-
-在任务计划程序中，右键单击 **Herdr Server** 并选择 **运行（Run）**。确认其状态变为 **正在运行（Running）**，然后在 SSH 账户下的 PowerShell 中运行以下检查：
+**验证已保存的计划任务：** 先用 `herdr session list --json` 确认并停止已有 `heeler-win-test` 会话，在任务计划程序中右键 **Herdr Server > 运行**，确认状态为 **正在运行**（上次运行结果 `0x41301` / `267009` 表示仍在运行，属正常），然后在 PowerShell 检查：
 
 ```powershell
 Get-Service sshd | Select-Object Name, Status, StartType
 herdr --session heeler-win-test status server --json
 ```
 
-预期 `sshd` 显示为 `Running` 和 `Automatic`，且 Herdr 的响应包含 `running: true` 和 `session: "heeler-win-test"`。
+预期 `sshd` 为 `Running`/`Automatic`，Herdr 返回 `running: true` 和 `session: "heeler-win-test"`，随后从 Heeler 重连确认。
 
-在提供会话服务期间，该任务会一直保持 **正在运行（Running）** 状态。**上次运行结果（Last Run Result）** 显示为 `0x41301`（`267009`）表示任务仍在运行中，这对于长期运行的服务端属于正常现象。参见 [Microsoft 计划任务状态码文档](https://learn.microsoft.com/en-us/windows/win32/taskschd/task-scheduler-error-and-success-constants)。
+**重启后验证：** 重启 Windows，在登录桌面之前先从 Heeler 连接确认会话正常加载，登录后再重复上述检查。
 
-从 Heeler 重新连接，确认该命名会话能够正常加载。
+</details>
 
-### 重启后验证
-
-当 Agent 可以停止时，重启 Windows。在登录 Windows 桌面之前，先从 Heeler 发起连接并检查命名会话能否正常加载。登录桌面后，重复上方的服务与 API 检查，确认计划任务处于 **正在运行（Running）** 状态。手动运行成功并不能代替重启后的自启验证。
-
-## 支持的功能与进一步检查
-
-原生 Windows Herdr TUI Host 支持手动 SSH 连接、会话选择、实时 Agent（Agents）与终端（Terminals）以及目录浏览。使用 Heeler 0.1.25 或更高版本时，还可以为 Claude Code、Codex、Grok Build、Pi、Oh My Pi、Antigravity CLI 与 Droid 打开 [Chat](chat.md)，通过 SFTP 读取各自的对话文件。配对（Pairing）、Usage、变更（Changes）、技能（Skills）和通知注册目前暂不可用。请在连接前保持 Herdr 处于运行状态；Heeler 不会自动启动 Windows 服务端。
-
-Windows 上的 Herdr Core Host 请参阅[连接 Herdr Core 的 Native Windows 一节](herdr-core.md#native-windows)，Windows 上的 Rex 请参阅[连接 Rex](rex.md)。
+最后核对于 2026-12-28，核对依据为原生 Windows 上的 Herdr TUI、Herdr Core 与 Rex。

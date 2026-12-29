@@ -134,6 +134,29 @@ struct VoiceInputSessionTests {
         #expect(store.voice.phase == .idle)
     }
 
+    @Test func aReplyKeptWhileVoiceSendSettlesIsNotSent() async throws {
+        let fixture = try makeOnDeviceFixture()
+        let store = fixture.makeStore()
+        let chat = ComposerDeliveryPolicy(
+            route: .chat, insertsIntoAttachWhenBlocked: false, outgoingText: { $0 },
+            validate: { _ in nil }, preflight: nil, verify: nil)
+
+        fixture.session.toggle(store.voice)
+        try await waitUntil("recording") { store.voice.isRecording }
+        fixture.live.hear(VoiceHeard(settled: "run the tests", revising: ""))
+        fixture.live.finalText = "run the tests"
+        store.sendVoice(using: fixture.session, policy: chat)
+        #expect(store.voice.sendsWhenSettled)
+
+        store.keepReplyDraft("ship it")
+        #expect(!store.voice.sendsWhenSettled)
+
+        try await waitUntil("settled") { store.voice.phase == .idle }
+        #expect(store.messages.isEmpty)
+        #expect(store.draft == "ship it run the tests")
+        #expect(store.voiceFocusRequests == 1)
+    }
+
     @Test func volcengineStreamsThenSendsTheWholeRecordingWhenTheStreamFails() async throws {
         let stream = FakeVoiceWebSocket(
             answering: [

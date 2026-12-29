@@ -1,5 +1,6 @@
 import UIKit
 import HeelerChatCore
+import HeelerCore
 
 /// The zoomable sheet a row's thumbnail opens. A long press previews it
 /// and becomes the sheet when committed.
@@ -49,7 +50,7 @@ final class ChatImagePreviewController: UIViewController, UIScrollViewDelegate {
         self.animatesImages = animatesImages
         self.loadImage = loadImage
         super.init(nibName: nil, bundle: nil)
-        title = displayTitle ?? (path as NSString).lastPathComponent
+        title = displayTitle ?? RemoteHostPath.lastComponent(of: path)
         preferredContentSize = CGSize(width: 340, height: 340)
     }
 

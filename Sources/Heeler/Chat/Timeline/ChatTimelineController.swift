@@ -1574,8 +1574,8 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
             settleTopJump()
             return
         }
-        collectionView.setContentOffset(CGPoint(x: 0, y: collectionView.minOffsetY), animated: true)
         isTopJumpAnimating = true
+        collectionView.setContentOffset(CGPoint(x: 0, y: collectionView.minOffsetY), animated: true)
         noteCollapseAvailability()
         notePreviousMessageAvailability()
     }
@@ -2176,7 +2176,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         }
         let span = PerfTrace.begin("chat.scroll.did-scroll")
         defer { PerfTrace.end(span) }
-        if disclosureAnchor == nil { latch.scrolled(isAtEnd: isAtEnd) }
+        if disclosureAnchor == nil, !isTopJumpAnimating { latch.scrolled(isAtEnd: isAtEnd) }
         noteFollowing()
         releaseHoldIfBack()
         notePull()

@@ -1,9 +1,12 @@
 # herdr-core lab checklist
 
+> [!NOTE]
+> This is an internal maintainer and QA checklist kept on GitHub only (not published on `docs.heelerapp.com`).
+
 Use this checklist to validate a herdr-core Host on a real Linux machine
 (hc-lab). These are acceptance steps, not a record of a completed test. A
-macOS fixture run is separate evidence; the testing guide
-covers the fixture and CI.
+macOS fixture run is separate evidence covered by the repository's automated
+fixture tests and CI.
 
 ## Setup
 
@@ -265,7 +268,7 @@ Run this once with OpenCode 1.x and once with 2.x, each signed in with the lab's
 | Others untouched | Compare `opencode.json` and every other file in `~/.config/opencode` before and after | No change. `~/.local/state/opencode` is OpenCode's own state, not a setting, and does not count: OpenCode 2.x keeps a `heeler.opencode.session` entry in its `plugin-meta.json` there after Undo and after the Helper's removal |
 | Herdr TUI | Open Chat for OpenCode on a Herdr TUI Host | Its session comes from herdr, with no offer |
 
-A Mac run of 2026-11-02 with OpenCode 2.0.32 passed Offer by hand, Shown change, Apply, Binds by hand and with `hc run`, `/new`, Wrong list, Host detail, Undo, Apply again, Remove the Helper, and Others untouched within `~/.config/opencode` (herdr compatibility). OpenCode 1.x, Changed under it, Undo a changed file, No edit and Herdr TUI were not run there.
+A Mac run of 2026-11-02 with OpenCode 2.0.32 passed Offer by hand, Shown change, Apply, Binds by hand and with `hc run`, `/new`, Wrong list, Host detail, Undo, Apply again, Remove the Helper, and Others untouched within `~/.config/opencode`. OpenCode 1.x, Changed under it, Undo a changed file, No edit and Herdr TUI were not run there.
 
 A signed-in hc-lab run of 2026-11-03 (Debian 13, herdr-core 0.1.13, OpenCode 2.2.2 and 1.19.5 on the owner's endpoint, Host Helper 0.5.3, a debug build with every program in `confirmedLinuxCoreChatPrograms`) passed Offer with `hc run` on 2.2.2, Shown change and Changed under it with no file before, Apply, Binds and `/new` on 2.2.2 (a pick in its `/sessions` list was followed too), Host detail, Undo, Apply again, and Others untouched within `~/.config/opencode`; the `plugin-meta.json` entry that row names was seen on 2.2.2. The plugin list was `plugins` in `cli.json` on 2.2.2 and `plugin` in `tui.json` on 1.19.5. On 1.19.5 the label named each conversation and followed `/new`, but Chat read **No Messages Yet** with the status Unknown, and the 1.x edit was offered only while the login shell's `opencode` was 1.19.5: with 2.2.2 there, a 1.19.5 Agent was offered the 2.x `cli.json`, which 1.19.5 ignores. Remove the Helper failed: with both edits applied and OpenCode 2.2.2 still running, 2.2.2 migrated `tui.json` into a new `cli.json` during the removal, naming the deleted folder, and `diff -r` was clean only after quitting OpenCode and deleting that file by hand. Offer by hand and from a Template, Undo a changed file, No edit and Herdr TUI were not run there.
 
@@ -295,21 +298,20 @@ Use a throwaway account whose login shell is zsh. It needs a real account becaus
 zsh does with a paste it is still reading depends on its line editor. Run the exit race
 above, and look at the prompt line after Send's Ctrl+C.
 
-zsh 5.9 (Debian 5.9-8+b24) dropped the text on hc-lab on 2026-11-02
-(herdr compatibility), so zsh is in
+zsh 5.9 (Debian 5.9-8+b24) dropped the text on hc-lab on 2026-11-02,
+so zsh is in
 `shellsDroppingPasteOnInterrupt` in `HerdrCoreComposerSend` and the notice says **no
 longer in the terminal**, as under bash. Rerun this for another zsh version. If one keeps
 the text, take zsh out of that list, so Send says **may still be in the terminal**, and
 amend ADR 0035 if Send
-should skip the Ctrl+C there. Record the result in herdr compatibility either way.
+should skip the Ctrl+C there. Record the result in your run notes either way.
 
 ## Chat evidence
 
 Run Claude Code against the mock API in core Terminals of a throwaway session on a
 Linux box, signed in to nothing. Record its version, and the raw value beside each
 check that asks for one. The binder's tests read a fake process tree, and these are
-the facts they took on trust, so correct
-herdr compatibility with whatever differs.
+the facts they took on trust, so update the run notes with whatever differs.
 
 | Check | What to do | What to check |
 | --- | --- | --- |
@@ -318,12 +320,14 @@ herdr compatibility with whatever differs.
 | Launchers | Run an npm-installed `claude`, through `npx` too, and a shell script that runs it, then open Chat | The npm and `npx` ones bind; the core's foreground under `npx` has the argv `npm exec` and the package as typed (`npm exec claude`, or `npm exec @anthropic-ai/claude-code@2.1.316`), and a name cut to 15 characters (`npm exec @anthr`). A script that runs it as a child lists as a Terminal, not an Agent, since a script is its own program (ADR 0032); one that `exec`s it leaves Claude Code itself in the foreground, listed as the Agent. Record each process's name from `/proc/<pid>/stat`, and that each shares the Terminal's `HC_SCOPE`. Record what the native installer's binary calls itself |
 | Before its prompt | Use a fresh config dir and stop at the trust dialog, then open Chat | **Can't Tell the Conversation**. No `*.key` file is read. Answer the dialog: Chat follows on the status change, with no Retry |
 | `/clear` and `/resume` | In an open Chat, run each in the terminal | Chat shows the new conversation by the next status change |
+| Background session | In an open Chat, run `/resume` in the terminal and pick a session marked `bg`, press `←` and open another, then Send from Chat. Repeat with a second Terminal showing a third background session | Chat follows the session on screen and the Send lands in that session's Transcript. Claude Code keeps the Terminal's own process on its first conversation: `<config dir>/daemon/attach-journal/` holds a file with that process's `pid` and `procStart` while a background session is on screen, and the shown session's `sessions/<pid>.json` has `"kind":"bg"` with no `unwatched` (Claude Code 2.1.358) |
+| Moved to the background | In an open Chat with a few messages, press `←` in the terminal, then `Esc`, then Send from Chat | Chat keeps showing the conversation throughout, and the Send appears once, in the new Transcript. `←` ends the old Transcript with a `continued-in` record naming a session whose Transcript, history included, is written only with its first message (Claude Code 2.1.358) |
 | Own config dir | Start with `CLAUDE_CONFIG_DIR` naming a scratch folder, while `~/.claude` holds other sessions | Chat reads from the scratch folder |
 | Leaked variable | Start `CLAUDE_CODE_CHILD_SESSION=1 claude`, then `CLAUDE_CODE_SKIP_PROMPT_HISTORY=1 claude`, each with the mock API | **Transcript Saving Is Off** names the variable, and the sessions folder and project folder hold what it says they do |
 | Carried by the core | Use the core from [Leaked environment](#leaked-environment), then start `CLAUDE_CODE_CHILD_SESSION=1 claude` by hand, and a plain `claude` in another Terminal | The first shows the same reason, also pointing at the Host's details, where **Core Environment** names it. The plain one inherits the core's `made-up` value, which Claude Code 2.1.316 ignored, keeping its session record, so Chat binds it |
 | Stale hint | Set the label `heeler.session` on the Terminal with `terminal.label`, holding another pid, then open Chat | The label is gone and Chat does not show the label's session |
 | No polling | With the Host's sshd logging exec requests, keep Chat open on an idle Agent for five minutes | No exec during that time. One status change costs one exec and one read of `sessions/<pid>.json` |
-| Off elsewhere | A Pi Agent on this box | It offers the terminal alone |
+| All 10 Chat programs | Claude Code, Codex, Pi, Oh My Pi, Grok Build, OpenCode, Antigravity CLI, Amp, Droid, and local Devin CLI on macOS and Linux | All 10 are enabled on macOS and Linux Herdr Core (Pi and Oh My Pi bind through Heeler's extension installed by the Host Helper) |
 
 The 2026-11-04 recheck above, with Claude Code 2.1.316 under a `CLAUDE_CONFIG_DIR` of the run's, passed Leaked variable, each text matching what that Claude Code kept, and `/clear`: Chat showed its `/clear` notice and **Idle**, with no **Working for** row; `/resume` was not run. A `/clear` with no status change moved Chat only at the next prompt. Once, during the prompt after a second `/clear`, the row read **Working for 2:02**, counted from the first `/clear`, until Chat followed about 5 seconds later; only a note records it, with no screenshot. A Claude Code from New Agent read **No Messages Yet**, then showed the reply, with `procStart` not recorded. Launchers listed `npx` and a script that `exec`s `claude` as Claude Code Agents with a Composer, each sharing its Terminal's `HC_SCOPE`, but their Chat was not opened. The other rows were not run.
 
@@ -332,12 +336,12 @@ The 2026-11-04 recheck above, with Claude Code 2.1.316 under a `CLAUDE_CONFIG_DI
 These are the owner's checks on hc-lab, with a harness you sign in to, that decide
 whether a program joins `HostCapabilities.confirmedLinuxCoreChatPrograms`. A Mac has
 its own list, from [Chat on a Mac](#chat-on-a-mac), whose Antigravity CLI row, run on
-a Linux core Host, is also agy's Linux check. For each program that passes, add it
-there and record the versions in
-herdr compatibility, and for one that fails, record
-what differed and leave it off. The binder's tests read recordings made with a fake
-model and no account, so also correct the observation for whatever a signed-in run
-shows.
+a Linux core Host, is also agy's Linux check. All 10 Chat programs (Claude Code, Codex,
+Pi, Oh My Pi, Grok Build, OpenCode, Antigravity CLI, Amp, Droid, and local Devin CLI)
+are now enabled on both Linux and macOS Herdr Core. For any new program or re-check,
+record the versions and observations in your run notes. The binder's tests read
+recordings made with a fake model and no account, so also correct the observation for
+whatever a signed-in run shows.
 
 | Check | What to do | What to check |
 | --- | --- | --- |
@@ -358,15 +362,15 @@ shows.
 
 A signed-in hc-lab run of 2026-11-03 (Debian 13, herdr-core 0.1.13), with codex-cli 0.165.0 and Grok Build 1.0.70 signed in by device code and OpenCode 2.2.2 on the owner's endpoint, in a debug build with every program in `confirmedLinuxCoreChatPrograms`, passed Codex without the daemon, Codex by default, A second default Codex, OpenCode 2.x, OpenCode's `/new`, and Off until passed on the candidate's own build. Codex's and Grok Build's `/new` ran as the rows above now read, except that no Send from Chat was tried after Codex's `/new`, where the first message showed a turn. Codex's held rollout's `session_meta` names a root thread, and a signed-in one also carries `creator_account_id` and `creator_user_id`, which a fixture must drop. The shared daemon was the box's 0.160.0, which ended with the first `/quit`; later in the run it updated itself to 0.166.0, and the restarted daemon outlived `/quit`. Its control socket `~/.codex/app-server-control/app-server-control.sock` is a symlink into `/tmp/codex-daemon-<uid>/`. Grok Build bound, its `pid_start` equal to field 22, but a Chat opened before the first message stayed on **Can't Tell the Conversation** until **Check Again**: the core's first `idle` came 0.18 s before Grok wrote its `active_sessions.json` row, and nothing checked again. OpenCode 2.2.2 left `session_part` empty with a real provider and kept the reply in `session_message`'s `data.content`, and a title replaced `OpenCode` about 2.5 s after the prompt. OpenCode's list, OpenCode's other database, OpenCode's title off, OpenCode unconfirmed and Home folders were not run there.
 
-The 2026-11-04 recheck above, with no Host Helper, started Grok Build, Oh My Pi and OpenCode with `terminal.run` in New Agent's exact form, since New Agent's picker there listed only Claude Code and Codex. Grok Build passed in two starts, the core's idle coming 0.14 and 0.13 s before its row: Chat, opened before any message but about 12 s and 1.3 s after the row, read **Looking for the conversation…**, then **No Messages Yet** (4 seconds after opening in the second start), with no **Can't Tell the Conversation** and no **Check Again**; a Chat opened before the row was not run. It showed the reply 5.7 s after the prompt, sent from Chat, and read **Done** at the turn's end. Grok Build's `/new` passed without its message in the terminal: `active_sessions.json` held two rows for one process, Chat showed the banner with **Choose a Conversation**, and the Send was refused as that row says. OpenCode 2.x passed on 2.2.2: **No Messages Yet**, the reply 4.4 s after the prompt, and a Send from Chat. OpenCode's `/new` on 2.2.2, without the plugin, refused the Send and named the other conversation's title. OpenCode unconfirmed passed only for 1.19.5 started in New Agent's form, with no `-s` and no label, which read **Can't Tell the Conversation**; **Choose a Conversation** then listed none, though the store held the conversation that Agent had just had (its stored directory was not checked). OpenCode stays off. 1.19.5 started by hand with `-s` and the launch label, which Heeler never does for 1.x, showed its conversation with no failed step, but both Sends from Chat, 25 minutes apart, said **Heeler can't find the Agent's input box on screen.** and sent nothing, and the last turn's **Working for** row kept counting, to 29:41 over the 28 minutes watched, with the status Unknown, though OpenCode had long since replied. `confirmedLinuxCoreChatPrograms` turns a program on for every release, so 2.2.2's pass cannot turn on OpenCode alone. Codex, OpenCode's list, other database and title off, and Home folders were not run.
+The 2026-11-04 recheck above, with no Host Helper, started Grok Build, Oh My Pi and OpenCode with `terminal.run` in New Agent's exact form, since New Agent's picker there listed only Claude Code and Codex. Grok Build passed in two starts, the core's idle coming 0.14 and 0.13 s before its row: Chat, opened before any message but about 12 s and 1.3 s after the row, read **Looking for the conversation…**, then **No Messages Yet** (4 seconds after opening in the second start), with no **Can't Tell the Conversation** and no **Check Again**; a Chat opened before the row was not run. It showed the reply 5.7 s after the prompt, sent from Chat, and read **Done** at the turn's end. Grok Build's `/new` passed without its message in the terminal: `active_sessions.json` held two rows for one process, Chat showed the banner with **Choose a Conversation**, and the Send was refused as that row says. OpenCode 2.x passed on 2.2.2: **No Messages Yet**, the reply 4.4 s after the prompt, and a Send from Chat. OpenCode's `/new` on 2.2.2, without the plugin, refused the Send and named the other conversation's title. OpenCode unconfirmed passed only for 1.19.5 started in New Agent's form, with no `-s` and no label, which read **Can't Tell the Conversation**; **Choose a Conversation** then listed none, though the store held the conversation that Agent had just had (its stored directory was not checked). At that 2026-11-04 run OpenCode remained off, though all 10 Chat programs (including OpenCode) are now enabled on Linux and macOS Herdr Core. 1.19.5 started by hand with `-s` and the launch label, which Heeler never does for 1.x, showed its conversation with no failed step, but both Sends from Chat, 25 minutes apart, said **Heeler can't find the Agent's input box on screen.** and sent nothing, and the last turn's **Working for** row kept counting, to 29:41 over the 28 minutes watched, with the status Unknown, though OpenCode had long since replied. Codex, OpenCode's list, other database and title off, and Home folders were not run.
 
 ### Chat on a Mac
 
-On a Mac Host with signed-in harnesses and the Host Helper installed as a LaunchAgent. Temporarily turn on each program in `HostCapabilities.confirmedMacOSCoreChatPrograms` that has not passed yet. A program that passes joins that list; Linux keeps its own, `confirmedLinuxCoreChatPrograms`. The Antigravity CLI row also runs on a Linux core Host, where a pass adds agy to Linux's list, as the 2026-11-09 run below did. Record each result as a versioned observation below.
+On a Mac Host with signed-in harnesses and the Host Helper installed as a LaunchAgent. All 10 Chat programs are now enabled in `HostCapabilities.confirmedMacOSCoreChatPrograms` (and Linux's `confirmedLinuxCoreChatPrograms`). Record each re-check result as a versioned observation below.
 
-The run of 2026-11-02, on macOS 27.0.1 with herdr-core 0.1.13, Claude Code 2.1.316, codex-cli 0.165.0, Grok Build 1.0.70, Pi 1.4.0 and Oh My Pi 18.12.3, passed the Claude Code, SIP on, Codex, Pi and Grok Build rows, Oh My Pi with the extension, and Moved on under zsh (herdr compatibility). OpenCode 2.0.32 from New Agent could only be chosen and 2.1 or later was not run, so it stays off on macOS. It stays in `macOSExactCoreChatPrograms`, since no read failed and Heeler's plugin label bound it exactly in the same run.
+The run of 2026-11-02, on macOS 27.0.1 with herdr-core 0.1.13, Claude Code 2.1.316, codex-cli 0.165.0, Grok Build 1.0.70, Pi 1.4.0 and Oh My Pi 18.12.3, passed the Claude Code, SIP on, Codex, Pi and Grok Build rows, Oh My Pi with the extension, and Moved on under zsh. At that run OpenCode 2.0.32 from New Agent could only be chosen and 2.1 or later was not run, so OpenCode remained off until later macOS verification (all 10 Chat programs are now enabled on macOS Herdr Core). It stays in `macOSExactCoreChatPrograms`, since no read failed and Heeler's plugin label bound it exactly in the same run.
 
-The run of 2026-11-08, on macOS 27.0.1 with herdr-core 0.1.18, the Herdr desktop app 0.1.13 and Antigravity CLI 1.5.3, passed agy's Program Status row and the binding in the Antigravity CLI row: Chat could not tell the conversation before the first message and followed it after, showed the new conversation after `/clear` before any Send, bound the typed `agy`, and offered the second one its one conversation to choose (ADR 0034). Every agy there carried `NO_COLOR` from the core's `herdr-core hold` (herdr compatibility), so its Blocked cards and Sends from Chat were run again on a core without it, below.
+The run of 2026-11-08, on macOS 27.0.1 with herdr-core 0.1.18, the Herdr desktop app 0.1.13 and Antigravity CLI 1.5.3, passed agy's Program Status row and the binding in the Antigravity CLI row: Chat could not tell the conversation before the first message and followed it after, showed the new conversation after `/clear` before any Send, bound the typed `agy`, and offered the second one its one conversation to choose (ADR 0034). Every agy there carried `NO_COLOR` from the core's `herdr-core hold`, so its Blocked cards and Sends from Chat were run again on a core without it, below.
 
 A second run that day, on the same versions with a core whose `herdr-core hold` carried no `NO_COLOR`, from a debug build of `814c0360` with agy turned on in `confirmedMacOSCoreChatPrograms`, passed those Blocked cards and Sends from Chat, so Antigravity CLI is on for macOS. An agy from New Agent, drawn in color, read **Blocked** for about 5 seconds before its trust prompt, briefly with a card Heeler can't read, then showed the native trust card, which Chat answered. A first message sent from Chat before the conversation existed was held, as designed, because Heeler couldn't tell which conversation Antigravity CLI showed; sent from the terminal, it bound. Chat then answered a command, a file creation, a file edit (declined), a two-question form with **Skip** on its second page and a multi-select question from their cards, and its Sends went in with no hold for the input box. A message sent while agy worked was held for that reason and never reached it, and **Stop** ended the turn. After `/clear` in the terminal Chat showed the new conversation within 3 seconds, and the Send that followed went in. A `NO_COLOR=1 agy` typed in a New Terminal drew no colors. Chat could not tell its conversation before its first message, which was sent from the terminal and bound it. Chat then answered the same cards, accepting its file edit, sent with no hold for the input box and held a message while agy worked, and **Stop** ended a running `sleep`. That agy ran no `/clear`, and its first message was not sent from Chat. With its detail open, each turn's end read **Idle**, as [Open as it ends](#done-per-device) says. `/resume`, `/rewind` and a Linux core were not run.
 
@@ -405,7 +409,7 @@ conversation before choosing, in light and dark, and attach them to the run's no
 | Codex behind a wrapper | A second default `codex` on that daemon, from a Template and from the desktop app under fish | No list, only `codex resume --no-daemon`. The same with `--no-daemon` on the Template's line says it can't tell, and does not ask to reopen |
 | Herdr TUI | Any Chat on a Herdr TUI Host | No list, whatever it says |
 
-A Mac run of 2026-11-02 with OpenCode 2.0.32 and Pi 1.4.0 passed OpenCode by hand, One label, Process change, Session switch, Send guard, The in-process limit and Codex by default (herdr compatibility). Read first passed only in part: both of OpenCode's store rows and the one Pi transcript opened showed their conversation with **Use This Conversation**, but no candidate failed to read and none was held open or a Status child, so withholding the offer on one that doesn't read was not exercised. For Session switch, the extension labels Pi as it starts, so the pick from before it wrote came after clearing that label by hand with `terminal.label`. A second device, Grok Build's `/new`, a wrapper and Herdr TUI were not run there.
+A Mac run of 2026-11-02 with OpenCode 2.0.32 and Pi 1.4.0 passed OpenCode by hand, One label, Process change, Session switch, Send guard, The in-process limit and Codex by default. Read first passed only in part: both of OpenCode's store rows and the one Pi transcript opened showed their conversation with **Use This Conversation**, but no candidate failed to read and none was held open or a Status child, so withholding the offer on one that doesn't read was not exercised. For Session switch, the extension labels Pi as it starts, so the pick from before it wrote came after clearing that label by hand with `terminal.label`. A second device, Grok Build's `/new`, a wrapper and Herdr TUI were not run there.
 
 A signed-in hc-lab run of 2026-11-03 (Debian 13, herdr-core 0.1.13) with codex-cli 0.165.0 `--no-daemon` and Grok Build 1.0.70, in a debug build with every program in `confirmedLinuxCoreChatPrograms`, passed Grok Build's `/new` (two conversations open in the program and one in the directory, no `s0`-style row, in zoomed light and dark screenshots), One label for both (Codex's names its native process, not the `node` launcher, with the start equal to field 22), Send guard on Codex, and Codex by default. Send guard ran as its row reads: the picked conversation stayed after a Chat Send's turn ended. After `/new`, the next Send's turn ended in `error` (the model was at capacity), so the pick stayed. The turn after that ended `done`, and 6 s later the label was gone and Chat said it can't tell. On Grok Build the pick, and its staying after a Send, passed too, but after `/new` its screen check refused the Send twice, seven minutes apart, so the drop could not happen there. Read first passed only in part: every candidate opened read and offered **Use This Conversation**, and none failed to read. OpenCode by hand, Second device, Process change, Session switch, Codex behind a wrapper and Herdr TUI were not run there, and The in-process limit was not run as written, with no Pi in that stage.
 
@@ -417,8 +421,7 @@ since the [Mac run](#chat-on-a-mac), and for Linux since the signed-in hc-lab ru
 2026-11-03. Until a program passes, use a debug build
 with that set widened for the run, and do not commit that edit. Sign Pi and Oh My Pi in
 on hc-lab, and install the Host Helper first unless a step says otherwise. Record each
-program's version and result as a versioned observation in
-herdr compatibility, keep what differs from the
+program's version and result as a versioned observation in your run notes, keep what differs from the
 recordings beside `Tests/HeelerTests/ChatFixtures/host-evidence`, and update the
 Unverified list in ADR 0034.
 
@@ -445,8 +448,8 @@ The 2026-11-04 recheck above passed Pi without the extension as it reads, with n
 ## Chat typing
 
 Use the same box and Claude Code as [Chat evidence](#chat-evidence). The tests read
-paints a fixture core made of replayed screens, never a live Agent's, so correct
-herdr compatibility with whatever differs. Record
+paints a fixture core made of replayed screens, never a live Agent's, so update your
+run notes with whatever differs. Record
 Claude Code's version, and keep one paint from an observing attach of its prompt and
 one of its permission dialog beside the fixtures in
 `Tests/HeelerTests/ChatFixtures/screens/core-paint`.
@@ -708,7 +711,7 @@ as the agent.
 | Usage Limits | With Claude Code signed in with an account of the Mac's own, turn on Usage Limits for the Host | They read that they need your own login on this Mac, with Token Usage still counting |
 | Remove | Tap **Remove** and confirm | `launchctl print` answers 113, no agent process is left, and the saved listing matches again |
 
-A run of 2026-11-02 on macOS 27.0.1 passed Install, Privacy, Kill, Usage Limits and Remove (herdr compatibility). Its Usage Limits read ran from the SSH exec, not from the agent. The other steps were not run there.
+A run of 2026-11-02 on macOS 27.0.1 passed Install, Privacy, Kill, Usage Limits and Remove. Its Usage Limits read ran from the SSH exec, not from the agent. The other steps were not run there.
 
 ### The Helper and the core
 

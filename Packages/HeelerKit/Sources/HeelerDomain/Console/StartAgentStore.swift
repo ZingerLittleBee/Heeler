@@ -108,6 +108,22 @@ package final class StartAgentStore {
         }
     }
 
+    package struct Place: Equatable, Sendable {
+        package let hostID: Host.ID
+        package let workspaceID: String?
+        package let directory: String
+        package let startsInNewWorktree: Bool
+
+        package init(
+            hostID: Host.ID, workspaceID: String?, directory: String, startsInNewWorktree: Bool
+        ) {
+            self.hostID = hostID
+            self.workspaceID = workspaceID
+            self.directory = directory
+            self.startsInNewWorktree = startsInNewWorktree
+        }
+    }
+
     /// New Agent from Send to Agent on a pull request or an issue (ADR 0065):
     /// where the form opens, and how its Worktree follows the item while the
     /// chosen Workspace is a checkout of the item's repository. The message
@@ -235,6 +251,8 @@ package final class StartAgentStore {
 
     /// Non-nil when the flow was opened from a pull request or an issue.
     package let gitHubLaunch: GitHubLaunch?
+
+    private let place: Place?
 
     /// Whether a change of `selectedHostID` is someone's pick, to remember.
     /// The pick `init` makes is a default: remembered, it would write the
@@ -733,6 +751,7 @@ package final class StartAgentStore {
         recordLaunchPreset: @escaping (String, ConsoleAgent.ID) -> Void = { _, _ in },
         origin: LaunchOrigin? = nil,
         gitHubLaunch: GitHubLaunch? = nil,
+        place: Place? = nil,
         recents: RecentLaunchStore = RecentLaunchStore(),
         offersDesktopAppNames: @escaping (Host.ID) -> Bool = { _ in false },
         offersConnectedWorktrees: @escaping (Host.ID) -> Bool = { _ in false },
@@ -761,6 +780,7 @@ package final class StartAgentStore {
         self.redialServer = redialServer
         self.origin = origin
         self.gitHubLaunch = gitHubLaunch
+        self.place = place
         self.workspacesProvider = workspaces
         self.existingAgentNames = existingAgentNames
         self.discoverAgentKinds = discoverAgentKinds
@@ -780,16 +800,21 @@ package final class StartAgentStore {
         self.selectedHostID =
             origin?.hostID
             ?? gitHubLaunch?.hostID
+            ?? place?.hostID
             ?? recents.preferredHostID(in: hosts)
             ?? (hostChoices.count == 1 ? hostChoices.first?.servers.first?.id : nil)
-        pickedWorkspaceID = gitHubLaunch?.workspaceID
+        pickedWorkspaceID = gitHubLaunch?.workspaceID ?? place?.workspaceID
         directories.connection = selectedHostConnection
         restoreLaunchTarget()
         remembersHostPicks = true
     }
 
     private func restoreLaunchTarget() {
-        if origin == nil, gitHubLaunch == nil, let selectedHostID,
+        if let place, place.hostID == selectedHostID {
+            launchTarget = place.workspaceID == nil ? .newWorkspace : .existingWorkspace
+            newWorkspaceDirectory = place.workspaceID == nil ? place.directory : ""
+            startsInNewWorktree = place.startsInNewWorktree
+        } else if origin == nil, gitHubLaunch == nil, let selectedHostID,
             let source = recents.worktreeSource(for: selectedHostID)
         {
             launchTarget = .newWorkspace

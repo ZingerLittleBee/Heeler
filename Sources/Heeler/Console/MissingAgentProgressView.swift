@@ -7,6 +7,7 @@ struct MissingAgentProgressView: View {
     let theme: TerminalThemeOption
     let appearance: ColorScheme
     var showsStatus = true
+    let onBack: () -> Void
 
     @AppStorage("agent.back-header-expanded") private var isBackHeaderExpanded = false
     @State private var mountedWindow = WindowReference()
@@ -18,7 +19,6 @@ struct MissingAgentProgressView: View {
     @Environment(\.showsDetailBackButton) private var showsBackButton
     @Environment(\.usesVerticalToolbar) private var usesVerticalToolbar
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.self) private var environment
 
     var body: some View {
@@ -37,7 +37,7 @@ struct MissingAgentProgressView: View {
                 AgentDetailHeader(
                     palette: palette,
                     isExpanded: .constant(true),
-                    onBack: showsBackButton && !usesVerticalToolbar ? { dismiss() } : nil,
+                    onBack: showsBackButton && !usesVerticalToolbar ? onBack : nil,
                     title: AgentDetailHeaderTitle(
                         hostName: hostName, serverKind: presentation.serverKind),
                     controlPlacement: controlPlacement,
@@ -73,7 +73,7 @@ struct MissingAgentProgressView: View {
             palette: palette,
             isExpanded: $isBackHeaderExpanded,
             actions: [],
-            onBack: showsBackButton && usesVerticalToolbar ? { dismiss() } : nil)
+            onBack: showsBackButton && usesVerticalToolbar ? onBack : nil)
     }
 
     private var link: HostLink {

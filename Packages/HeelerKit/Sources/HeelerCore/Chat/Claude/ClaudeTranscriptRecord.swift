@@ -91,6 +91,8 @@ package struct ClaudeRecord: Sendable, Equatable {
     /// loaded. They read like user text but nobody typed them.
     package var sourceToolUseID: String?
     package var isCompactSummary = false
+    package var userText: ChatParsedText<ClaudeUserText>?
+    package var compactionSummary: ChatParsedText<ChatDivider>?
     /// On an interrupt marker: the assistant `message.id` it cut short.
     package var interruptedMessageID: String?
     /// On a tool-result record: the denial fields and the reduced
@@ -402,7 +404,8 @@ package struct ClaudeTaskStatus: Sendable, Equatable {
 /// A `queued_command` attachment: a prompt or notification delivered while
 /// a turn was running.
 package struct ClaudeQueuedCommand: Sendable, Equatable {
-    package var text: String
+    package let userText: ChatParsedText<ClaudeUserText>
+    package var text: String { userText.text }
     package var imageCount: Int
     package var imagePaths: [String] = []
     package var sourceUUID: String?
@@ -412,7 +415,7 @@ package struct ClaudeQueuedCommand: Sendable, Equatable {
     package var isMeta: Bool
 
     package init(text: String, imageCount: Int, imagePaths: [String] = [], sourceUUID: String? = nil, commandMode: String? = nil, originKind: String? = nil, isMeta: Bool) {
-        self.text = text
+        userText = ChatParsedText(text)
         self.imageCount = imageCount
         self.imagePaths = imagePaths
         self.sourceUUID = sourceUUID
@@ -436,6 +439,7 @@ package enum ClaudeMetadata: Sendable, Equatable {
     case queueOperation(operation: String, content: String?, timestamp: String?)
     case frameLink(url: String, title: String?, path: String?, count: Int?, timestamp: String?)
     case frameLinkCount(count: Int, timestamp: String?)
+    case callStarted(toolUseID: String)
     /// A type with nothing Chat uses.
     case other(String)
 
@@ -448,7 +452,7 @@ package enum ClaudeMetadata: Sendable, Equatable {
         "file-history-snapshot", "file-history-delta", "continued-in", "content-replacement",
         "api-request-shape", "api-request-blob", "fork-context-ref", "ended-by-model",
         "history-suppression", "attribution-snapshot", "cost-state", "queue-operation",
-        "observer-ref", "summary",
+        "observer-ref", "summary", "call-started",
     ]
 
     fileprivate init(_ raw: RawLine, type: String) {
@@ -481,6 +485,12 @@ package enum ClaudeMetadata: Sendable, Equatable {
                     timestamp: raw.timestamp)
             } else if let count = raw.artifactCount {
                 self = .frameLinkCount(count: count, timestamp: raw.timestamp)
+            } else {
+                self = .other(type)
+            }
+        case "call-started":
+            if let id = raw.toolUseID, !id.isEmpty {
+                self = .callStarted(toolUseID: id)
             } else {
                 self = .other(type)
             }
@@ -531,6 +541,10 @@ package extension ClaudeRecord {
                     denialKind: raw.toolDenialKind, userFeedback: raw.userFeedback,
                     isDenialUnanswered: raw.toolDenialUnanswered,
                     result: raw.toolUseResult.map { ClaudeToolUseResult($0, directory: raw.cwd) })
+            } else if kind == .user {
+                let text = texts.joined(separator: "\n")
+                userText = ChatParsedText(text)
+                if isCompactSummary { compactionSummary = ChatParsedText(text) }
             }
             if let shortened = line.shortenedKeys {
                 markShortened(shortened)
@@ -553,6 +567,7 @@ package extension ClaudeRecord {
                 hasTurnMessageCount: raw.hasTurnMessageCount,
                 pendingWorkflowCount: raw.pendingWorkflowCount,
                 pendingBackgroundAgentCount: raw.pendingBackgroundAgentCount)
+            if raw.subtype == "local_command" { userText = ChatParsedText(system?.content ?? "") }
         case .attachment(let attachmentType):
             guard let rawAttachment = raw.attachment else { break }
             var details = ClaudeAttachmentDetails(planFilePath: rawAttachment.planFilePath)
@@ -820,6 +835,7 @@ private struct RawLine: Decodable {
     var title: String?
     var path: String?
     var artifactCount: Int?
+    var toolUseID: String?
 
     private enum CodingKeys: String, CodingKey {
         case type, subtype, uuid, parentUuid, logicalParentUuid, isSidechain, isMeta, teamName
@@ -832,6 +848,8 @@ private struct RawLine: Decodable {
         case continuedInSessionId, operation, cwd, timestamp
         case messageCount, pendingWorkflowCount, pendingBackgroundAgentCount, level
         case frameUrl, title, path, artifactCount
+        case toolUseId
+        case toolUseIDSnake = "tool_use_id"
     }
 
     init(from decoder: any Decoder) throws {
@@ -895,6 +913,7 @@ private struct RawLine: Decodable {
         title = c.lenient(String.self, .title)
         path = c.lenient(String.self, .path)
         artifactCount = c.lenient(Int.self, .artifactCount)
+        toolUseID = c.lenient(String.self, .toolUseId) ?? c.lenient(String.self, .toolUseIDSnake)
     }
 }
 
@@ -976,6 +995,52 @@ private struct RawBlock: Decodable {
             return [RawBlock(text: text)]
         }
         return container.lenient([RawBlock].self, key)
+    }
+}
+
+private struct RawPermissionRequest: Decodable {
+    var toolName: String?
+    var toolUseID: String?
+    var agentID: String?
+    var toolInput: RawToolInput?
+
+    private enum CodingKeys: String, CodingKey {
+        case toolName = "tool_name"
+        case toolUseID = "tool_use_id"
+        case agentID = "agent_id"
+        case toolInput = "tool_input"
+    }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        toolName = c.lenient(String.self, .toolName)
+        toolUseID = c.lenient(String.self, .toolUseID)
+        agentID = c.lenient(String.self, .agentID)
+        toolInput = c.lenient(RawToolInput.self, .toolInput)
+    }
+}
+
+package struct ClaudePermissionRequest: Sendable {
+    package let toolUse: ClaudeToolUse
+    package let agentID: String?
+
+    package var isSubagent: Bool { agentID != nil }
+
+    package init?(data: Data) {
+        guard let raw = try? JSONDecoder().decode(RawPermissionRequest.self, from: data),
+            let name = raw.toolName, !name.isEmpty
+        else { return nil }
+        toolUse = ClaudeToolUse(
+            id: raw.toolUseID ?? "", name: name, input: raw.toolInput.map(ClaudeToolInput.init) ?? ClaudeToolInput())
+        let trimmed = raw.agentID?.trimmingCharacters(in: .whitespacesAndNewlines)
+        agentID = trimmed?.isEmpty == false ? trimmed : nil
+    }
+}
+
+package extension ClaudeToolUse {
+    init?(permissionRequest data: Data) {
+        guard let request = ClaudePermissionRequest(data: data) else { return nil }
+        self = request.toolUse
     }
 }
 
