@@ -10,7 +10,7 @@ Heeler runs a built-in Tailscale node inside the app and joins your tailnet by i
 
 ## 1. Prepare the Host
 
-Complete [Prepare the Host](add-a-host-manually.md#prepare-the-host) (macOS, Linux, or Windows). You don't need Tailscale SSH.
+Complete [Prepare the Host](add-a-host-manually.md#prepare-the-host) (macOS, Linux, or Windows). You don't need Tailscale SSH. To use a Rex server without SSH, join the tailnet in step 3, then follow [Connect over Tailscale without SSH](rex.md#connect-over-tailscale-without-ssh).
 
 ## 2. Install Tailscale on the Host
 

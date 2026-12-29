@@ -1,6 +1,6 @@
 # Connect Rex
 
-Connect Heeler over SSH to a running [Rex](https://www.superlogical.com/rex/docs/linux/installation) terminal session server on macOS, Linux, or Windows (API revisions 12–24).
+Connect Heeler over SSH, or [over Tailscale without SSH](#connect-over-tailscale-without-ssh), to a running [Rex](https://www.superlogical.com/rex/docs/linux/installation) terminal session server on macOS, Linux, or Windows (API revisions 12–24).
 
 Heeler 0.1.25+ is recommended (0.1.21+ for macOS/Linux, 0.1.24+ for native Windows). Rex runs as its own Server alongside [Herdr TUI](herdr-tui.md), [Herdr Core](herdr-core.md), and [Tmux](tmux.md).
 
@@ -32,6 +32,22 @@ Start Rex before connecting. On macOS and Linux, keep OpenSSH Unix socket forwar
 
 **It worked if** the Host's row shows a green **Rex** tag, the Host's page lists Rex as **Running**, and the Server's page shows **SSH connection**, **Rex installed**, **Rex server running**, and **protocol compatible** passing. See [Agents and Terminals](agents-and-terminals.md) for everyday use.
 
+## Connect over Tailscale without SSH
+
+Heeler 0.1.32+ can add a Rex server by its Tailscale address, with no SSH login. You get its Workspaces, Tabs, and Panes, terminals, typing, and Agent status. Chat, New Agent, files, uploads, Port Preview, worktrees, GitHub, Usage, Live Activity, and background notifications still need the machine added over SSH; the Host's page lists them under **Needs SSH**.
+
+1. Serve Rex on your tailnet, signed in to the same Tailscale account you use on your iPhone or iPad:
+   - **Mac app:** turn on **Settings > Server > Tailscale > Serve over Tailscale**.
+   - **Command line:** run `rex server tailscale on` and open the sign-in link from `rex server status`. Start the server with `--tailscale` to keep it on after a restart.
+   - **Tailscale already on the machine:** use [Tailscale Serve or a tailnet address](https://www.superlogical.com/rex/docs/linux/remote-access).
+
+   The first two add Rex to the tailnet as its own device, named `rex` unless you choose another name. They need MagicDNS and HTTPS certificates turned on for the tailnet.
+2. In Heeler, open **Hosts**, tap **+**, then **Use Rex over Tailscale Instead**.
+3. Under **Network**, keep **Direct** if the Tailscale app is connected on this device. Otherwise choose a [Tailscale network in Heeler](tailscale.md#3-join-the-same-tailnet-from-heeler) and pick the machine from **Choose from Tailnet…**.
+4. Enter the full Tailscale name, such as `rex.<tailnet>.ts.net`, or the listener's URL when it uses another port, and tap **Connect**.
+
+Rex checks who you are through Tailscale, so do not start it with `--allow-anonymous`. Heeler refuses an unencrypted address it does not reach through Tailscale.
+
 ## When it does not connect
 
 | Host reads | What to do |
@@ -42,6 +58,15 @@ Start Rex before connecting. On macOS and Linux, keep OpenSSH Unix socket forwar
 | **Rex did not let this account in** | Rex runs under another account. Add the machine again as another Host with that account's **User**. |
 | **This version of Rex is not supported** | Heeler works with Rex API revisions 12 to 24. Update Rex if the message says it offers an older revision; if it offers a newer one, wait for a Heeler update. |
 | **Rex was not found on this Host** | Install and start Rex, then tap **Run Checks Again**. |
+
+For a Rex Host added over Tailscale:
+
+| Host reads | What to do |
+| --- | --- |
+| **Could not reach Rex** | Check that Tailscale is on for this device, and that Rex is running on the Host with a Tailscale listener. If the message adds that Tailscale answered but Rex did not, only Rex is stopped. |
+| **Rex did not let this Tailscale account in** | Sign in to Tailscale with the account that owns the Rex device, or let other tailnet members in on the Host (`--tailscale-allow-tailnet-members`, or `--tailnet-allow-identified` for Tailscale on the machine). |
+| **The certificate at this address is not valid for it** | Use the full Tailscale name instead of an IP address, and check that HTTPS certificates are on for the tailnet. |
+| **This connection would not be encrypted** | Turn on Tailscale on this device, or choose a Tailscale network for the Host. |
 
 ## What is unique to Rex
 
@@ -88,4 +113,4 @@ While Heeler is open, a macOS or Linux Rex Host enabled under **Settings > Notif
 
 Everyday terminals and Chat work without it. Install the shared [Host Helper](host-helper.md) (**0.5.14 or newer** for Rex; update first if an older Helper is installed for another Server) from **Plugin & Helper** or the **Rex** Server page ([Install the Helper](host-helper.md#install-the-helper), [Check or repair](host-helper.md#check-or-repair)) to add background Notifications, Live Activity, [Usage](usage.md), and automatic Pi/Oh My Pi extensions. Host Helper never starts Rex and is unavailable on native Windows.
 
-Last checked on 2026-12-27 against Rex 1.0.1 on macOS and Linux (API revision 24) and Host Helper 0.5.28.
+Last checked on 2026-12-30 against Rex 1.0.1 on macOS and Linux (API revision 24) and Host Helper 0.5.28.
