@@ -122,7 +122,7 @@ package struct RexHostHelperConnection: HostHelperConnection {
 /// waits on other reads and on stagings (`RexHostStaging`) only. Rex's links
 /// are direct-streamlocal channels, which sshd's `MaxSessions` does not
 /// count (rex-compatibility.md).
-package protocol RexHostReads: HostFileHeadAndTailReading, OpenCodeReading, DroidForegroundReading, DevinChatReading {
+package protocol RexHostReads: HostFileHeadAndTailReading, OpenCodeReading, GrokStoreReading, DroidForegroundReading, DevinChatReading {
     /// A range of a session file, on the SFTP channel Chat keeps open.
     func readFileSlice(_ range: RemoteFileRange) async throws -> RemoteFileSlice
     func readHostFileRange(_ range: RemoteFileRange) async throws -> RemoteFileSlice
@@ -569,6 +569,10 @@ private struct RexReadsOnly: RexHostReads {
 
     package func queryOpenCode(_ query: OpenCodeQuery) async throws -> OpenCodeQueryResponse {
         try await connection.queryOpenCode(query)
+    }
+
+    package func queryGrokStore(_ query: GrokStoreQuery) async throws -> GrokStoreQueryResponse {
+        try await connection.queryGrokStore(query)
     }
 
     package func queryDevin(_ query: DevinSessionQuery) async throws -> DevinSessionPage {

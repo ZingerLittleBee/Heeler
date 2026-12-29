@@ -29,24 +29,37 @@ package actor OpenCodeWindowsReader {
     }
 
     package func answer(_ query: OpenCodeQuery, timeout: Duration) async throws -> OpenCodeQueryResponse {
+        let nonce = OpenCodeProbe.makeNonce()
+        let answer = try await answer(
+            OpenCodeProbe.windowsRequest(query, nonce: nonce), nonce: nonce, timeout: timeout)
+        return try OpenCodeProbe.parseWindows(
+            answer.output, exitStatus: answer.exitStatus, nonce: nonce, query: query)
+    }
+
+    package func answer(_ query: GrokStoreQuery, timeout: Duration) async throws -> GrokStoreQueryResponse {
+        let nonce = OpenCodeProbe.makeNonce()
+        let answer = try await answer(
+            GrokStoreProbe.windowsRequest(query, nonce: nonce), nonce: nonce, timeout: timeout)
+        return try GrokStoreProbe.parseWindows(
+            answer.output, exitStatus: answer.exitStatus, nonce: nonce, query: query)
+    }
+
+    private func answer(
+        _ request: Data, nonce: String, timeout: Duration
+    ) async throws -> (output: Data, exitStatus: Int32) {
         isAnswering = true
         defer {
             isAnswering = false
             scheduleIdleRelease()
         }
-        let nonce = OpenCodeProbe.makeNonce()
-        let answer: (output: Data, exitStatus: Int32)
         do {
-            answer = try await exchange(
-                OpenCodeProbe.windowsRequest(query, nonce: nonce),
-                until: OpenCodeProbe.windowsAnswerEnd(nonce: nonce),
+            return try await exchange(
+                request, until: OpenCodeProbe.windowsAnswerEnd(nonce: nonce),
                 deadline: ContinuousClock.now.advanced(by: timeout))
         } catch {
             await release()
             throw error
         }
-        return try OpenCodeProbe.parseWindows(
-            answer.output, exitStatus: answer.exitStatus, nonce: nonce, query: query)
     }
 
     package func releaseIfIdle() async {

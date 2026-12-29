@@ -32,6 +32,10 @@ package struct ChatSwitchList: Equatable, Sendable {
     }
 
     package static func transcriptRoot(ofTranscript path: String, program: ChatProgram) -> String? {
+        if program == .grok, GrokStoreLocator.isStore(path) {
+            let home = GrokStoreLocator.home(ofStore: path)
+            return RemoteFilePath.isAcceptable(home) ? home : nil
+        }
         let marker: (name: String, depth: Int, dropped: Int)
         switch program {
         case .claude: marker = ("projects", 3, 3)

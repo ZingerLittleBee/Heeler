@@ -960,7 +960,7 @@ final class TerminalAgentChip: UIControl {
             largeContentImage = item.isPinned ? UIImage(systemName: "pin.fill") : nil
         }
         if patch.updatesStatus {
-            dot.backgroundColor = item.status.inkUIColor
+            dot.backgroundColor = item.status.markUIColor
             isWorking = item.status == .working
             updatePulse()
         }

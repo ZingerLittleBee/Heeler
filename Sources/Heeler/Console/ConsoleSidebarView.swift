@@ -432,6 +432,7 @@ private struct ConsoleAgentDetailHost: View {
     let sceneRouting: AgentSceneRouting?
     let shellRoute: Binding<WorkspaceTerminalRoute?>
     let onSwitch: (ConsoleAgent.ID) -> Void
+    let onBack: () -> Void
     let onClosed: () -> Void
     let onSelectTerminal: (ConsoleTerminal) -> Void
     let onChangesDidClose: () -> Void
@@ -469,6 +470,7 @@ private struct ConsoleAgentDetailHost: View {
                     console: deps.console,
                     sceneRouting: sceneRouting),
                 onSwitch: onSwitch,
+                onBack: onBack,
                 onClosed: onClosed,
                 onSelectTerminal: onSelectTerminal,
                 onShowsChanges: { shows in
@@ -1173,6 +1175,7 @@ extension ConsoleView {
                     sceneRouting: sceneRouting,
                     shellRoute: shellRoute(over: id),
                     onSwitch: { selectAgent($0) },
+                    onBack: { leaveDetail(in: tab) },
                     onClosed: { leaveDetail(in: tab, closingAgent: agent) },
                     onSelectTerminal: { selectTerminal($0) },
                     onChangesDidClose: { changesDidClose(in: tab) })
@@ -1263,7 +1266,8 @@ extension ConsoleView {
                 presentation: presentation,
                 theme: terminal.themes.selection(for: themeAppearance),
                 appearance: themeAppearance,
-                showsStatus: !isRestoring)
+                showsStatus: !isRestoring,
+                onBack: { leaveDetail(in: tab) })
         } else {
             MissingAgentUnavailableView(presentation: presentation) { leaveDetail(in: tab) }
         }

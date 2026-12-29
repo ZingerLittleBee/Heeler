@@ -44,7 +44,7 @@ Codex 启动时没有加 `--no-daemon`，而共享后台服务正在运行，导
 | 程序或情况 | 原因与处理方式 |
 | --- | --- |
 | **Codex** | 新启动的 `--no-daemon` Codex 在首条消息后绑定。执行 `/new` 后若同时开着多个会话，请退出 Codex，运行 `codex resume --no-daemon` 并选择对应对话。未带 `--no-daemon` 请看 [Codex Started Without --no-daemon](#codex-started-without---no-daemon)。 |
-| **Claude Code** | 到达输入提示符后才会登记会话。请先在终端完成登录或确认信任提示。 |
+| **Claude Code** | 到达输入提示符后才会登记会话。请先在终端完成登录或确认信任提示。如果多个终端各自显示着后台会话（例如用 `claude attach` 打开的），请轻点 **Choose a Conversation** 选择。 |
 | **Grok Build** | 执行 `/new` 后同一进程会同时列出新旧对话。请重启 Grok Build 或使用 **Choose a Conversation**。 |
 | **Pi 与 Oh My Pi** | 需要通过 [Host Helper](host-helper.md) 或 **Add Heeler's Extension…** 安装 Heeler 扩展（`heeler-session.js`），并在启用扩展的情况下重启 Agent（未装扩展时，Oh My Pi 会在首条消息后绑定）。参见 [Pi 与 Oh My Pi](chat-agents.md#pi-与-oh-my-pi)。 |
 | **Antigravity CLI** | 发送首条消息时才创建对话（可直接从 Chat 发送）。如果对话已在另一终端打开，第二个 `agy` 不会持有锁，请先关闭另一个终端。 |
@@ -83,7 +83,7 @@ Heeler 无法识别当前提示（例如 Pi 在文件夹信任与提问插件之
 - **Chat 提示终端显示的是另一个对话：** 常见于 Grok Build 执行 `/resume` 或 `/fork` 后，或 OpenCode 切换会话后。请在终端切回原对话再发送，或轻点 **Send Anyway** 发给终端当前显示的对话。
 - **Chat 显示的是之前的 Codex 对话：** Codex 收到提示后 Chat 才会跟上新对话。在终端执行 `/new` 或 `/resume` 后发送一条提示即可；执行 `/fork` 或切回旧对话后若未更新，请退出 Codex，运行 `codex --no-daemon resume` 选中对话并发送提示。
 - **问题卡片上的选项是灰色的（Claude Code）：** Claude Code 提问时输入框里还有未发送的文字。轻点 **Open in Terminal** 发送或清空文字后，即可回到卡片作答（**Stop** 仍可用）。
-- **Reading OpenCode's conversations needs `sqlite3` or `python3` on the Host：** 在 Host 安装 `sqlite3` 或 Python 3 后轻点 **Check Again**。如果无法列出 OpenCode 1.x 对话，请通过 **Let Chat Follow OpenCode…** 安装插件或升级到 OpenCode 2.x。
+- **Reading OpenCode's conversations needs `sqlite3` or `python3` on the Host**（或 **Grok Build 2.0's**）**：** 在 Host 安装 `sqlite3` 或 Python 3 后轻点 **Check Again**。如果无法列出 OpenCode 1.x 对话，请通过 **Let Chat Follow OpenCode…** 安装插件或升级到 OpenCode 2.x。
 
 </details>
 

@@ -27,6 +27,7 @@ package final class HerdrTUIClaudeSession {
     private var launched: Launched?
     private var move: Move?
     private var configRoots: [String: String] = [:]
+    private let identityCache = ProcessIdentityCache()
 
     package init(
         files: ChatHostFiles,
@@ -42,7 +43,7 @@ package final class HerdrTUIClaudeSession {
         guard let reported = record.agentSession,
             case .bound(let reference) = ConversationReference.resolve(reported), reference.program == .claude
         else { return record }
-        if let live = try? await liveSession() {
+        if let live = try? await liveSession(title: record.title) {
             if ConversationReference(program: .claude, sessionID: live.sessionID).namesSameSession(as: reference) {
                 move = nil
             } else {
@@ -62,9 +63,11 @@ package final class HerdrTUIClaudeSession {
         configRoots[reference.sessionID]
     }
 
-    private func liveSession() async throws -> (sessionID: String, configRoot: String)? {
+    private func liveSession(title: String) async throws -> (sessionID: String, configRoot: String)? {
         guard let pid = try await claudeCodePID() else { return nil }
-        if let process, process.pid == pid, launched?.pid != pid, let found = try await entry(of: process) {
+        if let process, process.pid == pid, launched?.pid != pid,
+            let found = try await entry(of: process, title: title)
+        {
             return found
         }
         let facts = try await binder.processes(
@@ -77,12 +80,16 @@ package final class HerdrTUIClaudeSession {
         }
         let read = Process(pid: pid, start: start, configRoot: configRoot)
         process = read
-        return try await entry(of: read)
+        return try await entry(of: read, title: title)
     }
 
-    private func entry(of process: Process) async throws -> (sessionID: String, configRoot: String)? {
-        try await binder.readEntry(under: process.configRoot, pid: process.pid, start: process.start)
-            .map { ($0.sessionID, process.configRoot) }
+    private func entry(of process: Process, title: String) async throws -> (sessionID: String, configRoot: String)? {
+        let session = try await ProcessIdentityCache.withCache(identityCache) {
+            try await binder.claudeSession(
+                under: process.configRoot, pid: process.pid, start: process.start, title: title)
+        }
+        guard case .shown(let sessionID, _)? = session else { return nil }
+        return (sessionID, process.configRoot)
     }
 
     private func claudeCodePID() async throws -> String? {

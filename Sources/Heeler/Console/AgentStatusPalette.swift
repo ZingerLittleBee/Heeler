@@ -2,9 +2,9 @@ import UIKit
 import HeelerExtensionCore
 
 extension AgentStatus {
-    /// The one status palette in the app, in two roles: `tintUIColor` is the
+    /// The one status palette in the app: `tintUIColor` is the
     /// wash (low-opacity capsule fills), `inkUIColor` the foreground (badge
-    /// text, the switcher's dot). Both read from the same palette, so a
+    /// text). Both read from the same palette, so a
     /// colour never means two things.
     var tintUIColor: UIColor {
         switch self {
@@ -17,9 +17,8 @@ extension AgentStatus {
         }
     }
 
-    /// The legible end of each status colour, for text and small solid
-    /// indicators. Same hue as the wash; see `AgentStatusPalette` for why
-    /// Latte cannot use the wash directly.
+    /// The legible end of each status colour, for text. Same hue as the wash;
+    /// see `AgentStatusPalette` for why Latte cannot use the wash directly.
     var inkUIColor: UIColor {
         switch self {
         case .blocked, .error: AgentStatusPalette.redInk
@@ -27,6 +26,10 @@ extension AgentStatus {
         case .working: AgentStatusPalette.yellowInk
         default: AgentStatusPalette.mutedInk
         }
+    }
+
+    var markUIColor: UIColor {
+        self == .working ? AgentStatusPalette.yellowMark : inkUIColor
     }
 }
 
@@ -52,6 +55,7 @@ enum AgentStatusPalette {
     /// Latte `subtext1`.
     static let greenInk = flavoured(mocha: 0xA6E3A1, latte: 0x0D7900)
     static let yellowInk = flavoured(mocha: 0xF9E2AF, latte: 0x9F5300)
+    static let yellowMark = flavoured(mocha: 0xF9E2AF, latte: 0xD07E00)
     static let redInk = flavoured(mocha: 0xF38BA8, latte: 0xC70030)
     static let mutedInk = flavoured(mocha: 0xA6ADC8, latte: 0x5C5F77)
 
