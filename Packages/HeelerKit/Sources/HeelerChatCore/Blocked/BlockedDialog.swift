@@ -371,8 +371,6 @@ package struct BlockedDialog: Sendable, Hashable {
     package let fingerprint: DialogFingerprint
     package let focus: DialogFocusState
     package let subject: DialogSubject
-    /// Heeler's own line under the options, about a choice the card leaves
-    /// to the terminal: Grok Build's lasting rule cut short to fit.
     package var note: String? = nil
 
     /// The option at a 1-based ordinal.
@@ -540,6 +538,8 @@ package extension DialogOption {
             return String(localized: "Lets Claude work in this folder for the session.")
         case .grok where folded.contains(DialogRowScanner.comparable("all edits during this session")):
             return String(localized: "Grok Build won't ask about edits again in this session.")
+        case .grok where folded.contains(DialogRowScanner.comparable("allow edits in")):
+            return String(localized: "Grok Build won't ask about edits in this folder again in this session.")
         case .grok:
             return String(localized: "Grok Build saves this rule for the project and won't ask again.")
         case .agy where folded.contains(DialogRowScanner.comparable("persist to settings.json")):

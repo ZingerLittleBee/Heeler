@@ -335,8 +335,10 @@ private struct ConsoleWindowControlsClearance: ViewModifier {
 
 struct ConsoleStaggeredFade: Transition {
     func body(content: Content, phase: TransitionPhase) -> some View {
-        content.animation(phase.isIdentity ? .easeOut(duration: 0.18).delay(0.08) : .easeOut(duration: 0.1)) {
-            $0.opacity(phase.isIdentity ? 1 : 0)
+        let isShown = phase.isIdentity
+        return content.animation(isShown ? .easeOut(duration: 0.18).delay(0.08) : .easeOut(duration: 0.1)) {
+            @Sendable fade in
+            fade.opacity(isShown ? 1 : 0)
         }
     }
 }

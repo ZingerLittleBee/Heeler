@@ -188,7 +188,7 @@ Inside the build, three hooks call `testflight.py`:
 | --- | --- |
 | `ci_post_clone.sh` | Install `gh` and Python 3.12 with Homebrew, wait up to 5 minutes for the tag with this build's number, require its annotation to name this build and commit, save the draft checkpoint, check Apple's inventory and the preceding builds |
 | `ci_pre_xcodebuild.sh` | Verify the HeelerSSH native artifacts, then write the version, build and source commit to `ci_scripts/testflight.generated.xcconfig`. [testflight.xcconfig](../../ci_scripts/testflight.xcconfig) includes it and carries the settings the GitHub archive passes on the command line |
-| `ci_post_xcodebuild.sh` | Check the App Store IPA Xcode Cloud exported (each bundle's version, build and entitlements, and the source commit), validate it with Apple, retain the dSYMs, save `upload_started`, upload, watch Apple for up to 10 minutes and publish the record |
+| `ci_post_xcodebuild.sh` | Check the App Store IPA Xcode Cloud exported (each bundle's version, build and entitlements, and the source commit), validate it with Apple, retain the dSYMs, save `upload_started`, upload, watch Apple for up to 20 minutes and publish the record |
 
 Xcode Cloud signs with its own managed certificate and profiles, so the
 signing secrets of the GitHub builder play no part.
@@ -211,7 +211,7 @@ Xcode Cloud never builds a number twice, so there is no rerun.
 | Outcome | Recovery |
 | --- | --- |
 | The build fails before `upload_started` | `make testflight BUILDER=xcode-cloud` again. The same commit is accepted and gets a new number; the failed tag remains |
-| Upload response is lost, Apple is still processing after 10 minutes, or publication fails | `make testflight-retry TAG=...` finishes it from the Mac: it observes Apple and repairs the record, without building or uploading |
+| Upload response is lost, Apple is still processing after 20 minutes, or publication fails | `make testflight-retry TAG=...` finishes it from the Mac: it observes Apple and repairs the record, without building or uploading |
 | The cut stops after starting the build, as for a low number or a lost tag push | The build finds no tag and fails. Fix the cause and cut again |
 | A GitHub build waits for a runner | Cancel its run, then cut with `BUILDER=xcode-cloud`. The same commit is accepted; the cancelled tag remains and can no longer upload |
 
@@ -440,8 +440,8 @@ unlinked through the app's notice.
 
 ## Publishing heeler-pair
 
-`heeler-pair` is the npm package that shows a Pairing Code on a machine
-without herdr (ADR 0057).
+`heeler-pair` is the npm package that shows a Pairing Code on a macOS or Linux
+machine, whichever of the four backends it runs (ADR 0057).
 It has its own version, in `plugin/pair-cli/package.json`, and is published by
 hand from `main`:
 

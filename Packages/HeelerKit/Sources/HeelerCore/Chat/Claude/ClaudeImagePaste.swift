@@ -1,35 +1,29 @@
 import Foundation
 
 /// How Claude Code takes image paths out of a paste (2.1.319, read in its
-/// paste handler and observed live 2026-11-10), so Chat can tell what it
-/// records for a send.
+/// paste handler and observed live 2026-11-10), so Chat can tell which
+/// record is a send's.
 ///
 /// The paste is read a line at a time. A line that splits, at each space
 /// before a path, into paths alone gives up each image path as an image
 /// and keeps each other path as a line of its own; any other line stays
 /// whole, so an image path with words after it on its line stays text.
-/// The input box then holds one `[Image #N]` per image, joined by spaces,
-/// followed at once by the remaining lines that are not blank, joined by
-/// line breaks. A path alone on the line above the words loses the line
-/// break between them, and a path below them moves above them. On Windows
-/// (2.1.358, observed live 2026-12-27) a space parts the last image from
-/// those lines, and a path keeps its backslashes.
+/// A Windows path keeps its backslashes.
 package enum ClaudeImagePaste {
     package struct Paste: Equatable, Sendable {
         package var imagePaths: [String]
-        package var recordedText: String
+        package var text: String
 
-        package init(imagePaths: [String], recordedText: String) {
+        package init(imagePaths: [String], text: String) {
             self.imagePaths = imagePaths
-            self.recordedText = recordedText
+            self.text = text
         }
     }
 
     /// The image paths Claude Code extracts from a paste of `text` and the
-    /// prompt it records once each `[Image #N]` is put back as its path;
-    /// nil when no line gives up an image. It assumes Claude Code can read
-    /// every image path, as it can a staged image; one it cannot read stays
-    /// text where it was.
+    /// lines it leaves; nil when no line gives up an image. It assumes
+    /// Claude Code can read every image path, as it can a staged image; one
+    /// it cannot read stays text where it was.
     package static func parse(_ text: String) -> Paste? {
         var images: [String] = []
         var lines: [Substring] = []
@@ -48,17 +42,7 @@ package enum ClaudeImagePaste {
             }
         }
         guard !images.isEmpty else { return nil }
-        let gap = images.contains(where: isWindowsPath) ? " " : ""
-        let recordedText = (images.joined(separator: " ") + gap + lines.joined(separator: "\n"))
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return Paste(imagePaths: images, recordedText: recordedText)
-    }
-
-    /// The prompt Claude Code records for a paste of `text`, with each
-    /// `[Image #N]` back as the path it came from, as Chat restores a
-    /// record; nil when no line gives up an image.
-    package static func recordedText(_ text: String) -> String? {
-        parse(text)?.recordedText
+        return Paste(imagePaths: images, text: lines.joined(separator: "\n"))
     }
 
     /// Whether a piece of a line reads as a path: quoted, or an absolute

@@ -184,6 +184,7 @@ struct TerminalThemePalette {
     let foreground: Color
     let accent: Color
     let success: Color
+    var colorScheme: ColorScheme?
 
     /// The fallback for a theme this build cannot resolve: system colours,
     /// which follow the appearance instead of the terminal.
@@ -192,6 +193,10 @@ struct TerminalThemePalette {
         foreground: Color(uiColor: .label),
         accent: .accentColor,
         success: .green)
+
+    func isLight(in surrounding: ColorScheme) -> Bool {
+        (colorScheme ?? surrounding) == .light
+    }
 }
 
 extension TerminalThemeOption {
@@ -204,7 +209,8 @@ extension TerminalThemeOption {
             background: Color(rgb24: packed.bg),
             foreground: foreground,
             accent: packed.p4 == PackedTerminalTheme.absent ? foreground : Color(rgb24: packed.p4),
-            success: packed.p2 == PackedTerminalTheme.absent ? foreground : Color(rgb24: packed.p2))
+            success: packed.p2 == PackedTerminalTheme.absent ? foreground : Color(rgb24: packed.p2),
+            colorScheme: chromeColorScheme(for: colorScheme))
     }
 
     func surfaceBackground(for colorScheme: ColorScheme) -> Color {

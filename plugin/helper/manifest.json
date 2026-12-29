@@ -1,9 +1,9 @@
 {
-  "version": "0.5.29",
+  "version": "0.5.30",
   "files": [
     {
       "path": "core/agent-rule.js",
-      "sha256": "17f18c033e248e777b79b7ca5df8c33d8a46045eedbdc5184f27ba3bf807bacc"
+      "sha256": "a64018a2be8e4d08c9388a72f79bc8d1a55f1628f04a87ecdaa405575045a33a"
     },
     {
       "path": "core/client.js",
@@ -43,7 +43,7 @@
     },
     {
       "path": "extensions/heeler-session.js",
-      "sha256": "fc5a7fb9000b40e41cf3989a05d179c8ec6f4c433c0c38cb19f6d9671176d53a"
+      "sha256": "c48185b3e9f5f21867193e76f95cbc7788ed15ae3c3f586dcedf594a87616425"
     },
     {
       "path": "extensions/opencode/index.js",
@@ -291,7 +291,7 @@
     },
     {
       "path": "tmux/status.js",
-      "sha256": "93a606dee872fd308b8add27c2ee8020af573920767edec02dd5313185934a0e"
+      "sha256": "3397580b196e3df856de6fd406558b13ed147d6d68f07375695f4d8480d4cd1c"
     },
     {
       "path": "tmux/transcript-watcher.js",
@@ -339,7 +339,7 @@
     },
     {
       "path": "version.json",
-      "sha256": "370d193acb80790fae4c2a61810b339c88f2cb3c215137c00dc721921f9842ee"
+      "sha256": "36d4c495726f4a2d7272e3e935029d5e8a8191905ac79e086aec06d4ff048eaa"
     }
   ]
 }
