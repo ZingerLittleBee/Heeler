@@ -136,34 +136,9 @@ package enum ClaudeAnswer {
     }
 
     package static let dialect = AgentRequest.Dialect(
-        program: .claude, listOpenScript: listOpenScript, listScript: { listScript(processIDs: $0) },
-        isOff: { isOff(stdout: $0) }, openProcessIDs: { openProcessIDs(stdout: $0) },
+        program: .claude, listScript: { listScript(processIDs: $0) },
+        isOff: { isOff(stdout: $0) },
         waiting: { waiting(stdout: $0) }, card: { ClaudeRequestCard.built(from: $0) })
-
-    package static let listOpenScript = Data(
-        """
-        d="${HEELER_CLAUDE_ANSWERS_DIR:-$HOME/\(folder)}"
-        [ -r "$d/hook.sh" ] || { echo HEELER_CLAUDE_OFF; exit 0; }
-        for f in "$d/"*.*.open; do
-          [ -e "$f" ] || continue
-          n=${f#"$d/"}
-          n=${n%.open}
-          kill -0 "${n#*.}" 2>/dev/null || continue
-          echo "\(openMarker) $n"
-        done
-
-        """.utf8)
-
-    package static func openProcessIDs(stdout: String) -> Set<Int> {
-        Set(
-            stdout.split(separator: "\n").compactMap { line -> Int? in
-                let words = line.split(separator: " ")
-                guard words.count == 2, words[0] == openMarker,
-                    let claude = words[1].split(separator: ".").first
-                else { return nil }
-                return Int(claude)
-            })
-    }
 
     package static func waiting(stdout: String) -> [AgentRequest.Open] {
         let lines = stdout.split(separator: "\n", omittingEmptySubsequences: true)

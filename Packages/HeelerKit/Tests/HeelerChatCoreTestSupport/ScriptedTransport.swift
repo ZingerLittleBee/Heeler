@@ -38,31 +38,9 @@ package final actor ScriptedTransport: Transport {
         processFacts = facts
     }
 
-    private var paneProcessesByPane: [String: PaneProcessInfo] = [:]
-    package private(set) var paneProcessInfoReads: [String] = []
-
-    package func scriptProcesses(byPane: [String: PaneProcessInfo]) {
-        paneProcessesByPane = byPane
-    }
-
     package func paneProcessInfo(paneID: String) async throws -> PaneProcessInfo {
-        paneProcessInfoReads.append(paneID)
-        if let info = paneProcessesByPane[paneID] { return info }
         guard let paneProcesses else { throw TransportError.hostFeatureUnavailable(feature: "Chat") }
         return paneProcesses
-    }
-
-    private var memberScriptOutput: (@Sendable () async -> String)?
-    package private(set) var memberScripts: [Data] = []
-
-    package func scriptMemberScripts(_ output: @escaping @Sendable () async -> String) {
-        memberScriptOutput = output
-    }
-
-    package func runAgyMemberScript(_ script: Data, isAnswer: Bool) async throws -> String {
-        memberScripts.append(script)
-        guard let memberScriptOutput else { throw TransportError.hostFeatureUnavailable(feature: "Chat") }
-        return await memberScriptOutput()
     }
 
     package func readProcesses(_ request: HostProcessReader.Request) async throws -> [String: HostProcessReader.Facts] {

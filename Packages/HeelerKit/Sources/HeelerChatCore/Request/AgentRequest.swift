@@ -30,27 +30,21 @@ package enum AgentRequest {
 
     package struct Dialect: Sendable {
         package let program: ChatProgram
-        package let listOpenScript: Data
         package let listScript: @Sendable (_ processIDs: [Int]) -> Data
         package let isOff: @Sendable (_ stdout: String) -> Bool
-        package let openProcessIDs: @Sendable (_ stdout: String) -> Set<Int>
         package let waiting: @Sendable (_ stdout: String) -> [Open]
         package let card: @Sendable (Open) -> Built?
 
         package init(
             program: ChatProgram,
-            listOpenScript: Data,
             listScript: @escaping @Sendable (_ processIDs: [Int]) -> Data,
             isOff: @escaping @Sendable (_ stdout: String) -> Bool,
-            openProcessIDs: @escaping @Sendable (_ stdout: String) -> Set<Int>,
             waiting: @escaping @Sendable (_ stdout: String) -> [Open],
             card: @escaping @Sendable (Open) -> Built?
         ) {
             self.program = program
-            self.listOpenScript = listOpenScript
             self.listScript = listScript
             self.isOff = isOff
-            self.openProcessIDs = openProcessIDs
             self.waiting = waiting
             self.card = card
         }
