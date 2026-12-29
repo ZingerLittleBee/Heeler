@@ -725,8 +725,6 @@ private actor FakeAttachPTYChannel: HeelerSSHAttachChannel {
 
     func resize(columns _: Int, rows _: Int, timeout _: Duration) async throws {}
 
-    func close(timeout _: Duration) async throws {}
-
     func exitStatus(timeout _: Duration) async throws -> Int32 { remoteExitStatus }
 
     func close(timeout _: Duration) async throws {}
