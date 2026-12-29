@@ -191,6 +191,7 @@ struct AfterAnswerRingTests {
     }
 }
 
+@MainActor
 @Suite("After I answer mode and label")
 struct AfterAnswerModeTests {
     @Test func stayIsTheDefaultAndOnlyNextIsGo() {
@@ -207,7 +208,7 @@ struct AfterAnswerModeTests {
     }
 
     @Test func theModeIsStoredUnderItsKeyAndReadBackAtFireTime() {
-        nonisolated(unsafe) let defaults = InMemoryUserDefaults()
+        let defaults = InMemoryUserDefaults()
         #expect(AfterAnswerMode.defaultsKey == "chat.after-answer")
         #expect(AfterAnswerMode.current(in: defaults) == .stay)
         defaults.set("next", forKey: AfterAnswerMode.defaultsKey)
@@ -217,7 +218,7 @@ struct AfterAnswerModeTests {
     }
 
     @Test func finishedAgentsAreOffByDefaultAndAMissingValueReadsOff() {
-        nonisolated(unsafe) let defaults = InMemoryUserDefaults()
+        let defaults = InMemoryUserDefaults()
         #expect(AfterAnswerFinished.defaultsKey == "chat.after-answer-finished")
         #expect(!AfterAnswerFinished.current(in: defaults))
         defaults.set(true, forKey: AfterAnswerFinished.defaultsKey)
@@ -229,7 +230,7 @@ struct AfterAnswerModeTests {
     }
 
     @Test func theFinishedChoiceDoesNotChangeTheModeAndTheModeDoesNotChangeIt() {
-        nonisolated(unsafe) let defaults = InMemoryUserDefaults()
+        let defaults = InMemoryUserDefaults()
         defaults.set(true, forKey: AfterAnswerFinished.defaultsKey)
         #expect(AfterAnswerMode.current(in: defaults) == .stay)
         defaults.set("next", forKey: AfterAnswerMode.defaultsKey)
@@ -272,5 +273,40 @@ struct AfterAnswerCountTests {
         #expect(!BlockedCardStore.countsAsAnswer(.choose(ordinal: decline.ordinal), kind: .decline, on: dialog))
         #expect(!BlockedCardStore.countsAsAnswer(.amend(ordinal: decline.ordinal, note: "use b"), kind: .answer, on: dialog))
         #expect(!BlockedCardStore.countsAsAnswer(.choose(ordinal: approve.ordinal), kind: .unknown, on: dialog))
+    }
+
+    @Test func aFollowUpCardImmediatelyAfterApprovalDoesNotCount() async throws {
+        let first = try ScreenFixture.screen("codex-01-x1-exec")
+        let followUp = try ScreenFixture.screen("codex-02-x2-patch")
+        actor ScreenBox {
+            var answered = false
+            func markAnswered() { answered = true }
+            func isAnswered() -> Bool { answered }
+        }
+        let box = ScreenBox()
+        var io = BlockedScreenIO(
+            readScreen: { await box.isAnswered() ? followUp : first },
+            sendKeys: { _ in },
+            paste: { _ in })
+        io.answerCodex = { _ in
+            await box.markAnswered()
+            return .delivered
+        }
+        let store = BlockedCardStore(program: .codex, io: io, clock: ManualClock().clock)
+        store.update(activity: .blocked)
+        await store.refresh()
+        guard case .card(let card) = store.content else {
+            Issue.record("No initial card")
+            return
+        }
+        let approve = try #require(card.dialog.options.first { $0.role == .approve })
+        await store.perform(.choose(ordinal: approve.ordinal), shownCard: card)
+
+        #expect(store.confirmedAnswerCount == 0)
+        guard case .card(let nextCard) = store.content else {
+            Issue.record("Expected follow-up card")
+            return
+        }
+        #expect(nextCard.dialog.fingerprint != card.dialog.fingerprint)
     }
 }

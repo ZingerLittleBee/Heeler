@@ -4002,7 +4002,9 @@ struct AgentChatSurfaceView: View {
         afterAnswerTask?.cancel()
         afterAnswerTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(600))
-            guard !Task.isCancelled, isOnStage(), AfterAnswerMode.current() == .next else { return }
+            guard !Task.isCancelled, isOnStage(), AfterAnswerMode.current() == .next,
+                  let chat, chat.blocked.content == .none
+            else { return }
             guard let target = console.nextGoTarget(
                 after: agent.id, hostFilter: hostFilter, includingDone: AfterAnswerFinished.current())
             else {

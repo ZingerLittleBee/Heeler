@@ -10604,29 +10604,6 @@
         }
       }
     },
-    "After I answer: Stay on this screen keeps you where you are. Swap to the next Agent that needs you opens the next Blocked or Error Agent once you answer, and stays when none is left. A card with several questions waits for Submit Answers on its last step." : {
-      "comment" : "Chat settings footer about After I answer.",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "回答後: 「この画面にとどまる」では今の画面のままです。「対応が必要な次のエージェントへ切り替え」では、回答するとすぐ次の対応待ち(Blocked)またはエラー(Error)のエージェントを開き、残りがなければそのままです。複数の質問があるカードは、最後のステップで「回答を送信」を押すまで待ちます。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "回答后：“留在此屏幕”会让你停在当前位置。“切换到下一个需要你的 Agent”会在你回答后打开下一个处于 Blocked 或 Error 状态的 Agent，没有剩余时则留在原处。包含多个问题的卡片会等到最后一步点击“提交回答”后才生效。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "回答後：「留在此畫面」會讓你停在目前的位置。「切換到下一個需要你的 Agent」會在你回答後開啟下一個處於 Blocked 或 Error 狀態的 Agent，沒有剩餘時則留在原處。包含多個問題的卡片會等到最後一步點擊「提交回答」後才生效。"
-          }
-        }
-      }
-    },
     "After Recording" : {
       "comment" : "Voice Input recognition: the whole recording is sent once the user stops",
       "localizations" : {

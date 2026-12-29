@@ -903,7 +903,7 @@ package final class BlockedCardStore {
             if index == form.questions.count - 1, program == .codex || program == .agy {
                 holdAnsweredRexCall()
                 await io.recordAnswer?(.answer)
-                if await confirm(plan, on: page.fingerprint) { confirmedAnswerCount += 1 }
+                if await confirm(plan, on: page.fingerprint), content == .none { confirmedAnswerCount += 1 }
                 return
             }
             guard let turned, let next = turned.result.dialog else {
@@ -926,7 +926,7 @@ package final class BlockedCardStore {
         guard case .sent = await send(plan.steps, to: page.fingerprint) else { return }
         holdAnsweredRexCall()
         await io.recordAnswer?(.answer)
-        if await confirm(plan, on: page.fingerprint) { confirmedAnswerCount += 1 }
+        if await confirm(plan, on: page.fingerprint), content == .none { confirmedAnswerCount += 1 }
     }
 
     private func answerPi(_ payload: Data, on shown: BlockedCard, declines: Bool = false) async {
@@ -946,8 +946,8 @@ package final class BlockedCardStore {
             unsentAnswers?.forgetAnswers(to: shown.dialog.fingerprint.value)
             piCallsWithoutCard.insert(callID)
             await io.recordAnswer?(.answer)
-            if !declines { confirmedAnswerCount += 1 }
             clear()
+            if !declines { confirmedAnswerCount += 1 }
         case .refused(_, let reason):
             finish(notice: reason ?? String(localized: "Pi's question add-on didn't accept the answers. Check them or answer in the terminal."))
         case .absent:
@@ -1006,7 +1006,6 @@ package final class BlockedCardStore {
                 progress = .ready
                 unconfirmedFingerprint = nil
                 quietSince = clock.now()
-                if !declines { confirmedAnswerCount += 1 }
                 switch request {
                 case .questions:
                     break
@@ -1017,6 +1016,7 @@ package final class BlockedCardStore {
                     }
                 }
                 present(last)
+                if !declines, content == .none { confirmedAnswerCount += 1 }
                 if declines {
                     if content == .none { answerHandedTurnBack = true }
                     composerFocusRequest += 1
@@ -1079,9 +1079,9 @@ package final class BlockedCardStore {
                 progress = .ready
                 unconfirmedFingerprint = nil
                 quietSince = clock.now()
-                if !choice.declines { confirmedAnswerCount += 1 }
                 if let action { record(action, on: shown) }
                 present(last)
+                if !choice.declines, content == .none { confirmedAnswerCount += 1 }
             } else {
                 unconfirmedFingerprint = fingerprint
                 if let last = closed.last?.result.fingerprint, last.matches(fingerprint) {
@@ -1141,9 +1141,9 @@ package final class BlockedCardStore {
             progress = .ready
             unconfirmedFingerprint = nil
             if closed.isMet, let last = closed.last {
-                confirmedAnswerCount += 1
                 if let action { record(action, on: shown) }
                 present(last)
+                if content == .none { confirmedAnswerCount += 1 }
             } else {
                 finish(notice: String(localized: "The Agent hasn't responded yet. Answer in the terminal if it stays."))
             }
@@ -1186,9 +1186,9 @@ package final class BlockedCardStore {
                 progress = .ready
                 unconfirmedFingerprint = nil
                 quietSince = clock.now()
-                if !isDecline { confirmedAnswerCount += 1 }
                 record(action, on: shown)
                 present(last)
+                if !isDecline, content == .none { confirmedAnswerCount += 1 }
                 if isDecline {
                     if content == .none { answerHandedTurnBack = true }
                     composerFocusRequest += 1
