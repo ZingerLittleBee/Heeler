@@ -14,8 +14,7 @@ package extension ChatTranscriptAdapter {
                 limits: TranscriptFollower.Limits(automaticOlderSearch: 4 << 20, skim: .claude),
                 makeReducer: { ClaudeTranscriptReducer(role: .main, transcriptPath: $0.path) },
                 echoKey: { ClaudeTranscriptReducer.echoKey($0) },
-                pastedImageEcho: { ClaudeImagePaste.recordedText($0) },
-                pastedImagePaths: { ClaudeImagePaste.parse($0)?.imagePaths ?? [] },
+                pastedImages: { ClaudeImagePaste.parse($0) },
                 extractsTranscriptArtifacts: true)
         case .codex:
             // Line 1's `session_meta` names the rollout's dialect, so a tail

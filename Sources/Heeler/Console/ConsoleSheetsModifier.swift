@@ -24,6 +24,8 @@ enum ConsoleActiveSheet: Identifiable {
     case tabRename(TabRenameRequest)
     case movePane(MovePaneRequest)
     case handOff(HandOffRequest)
+    case workspaceGroup(ConsoleWorkspaceGroupRequest)
+    case repositoryIcon(ConsoleRepositoryIconRequest)
     case gitHubSend(GitHubSendRequest)
     case gitHubWrite(GitHubWriteSheetRequest)
     case startAgent(StartAgentRequest)
@@ -40,6 +42,8 @@ enum ConsoleActiveSheet: Identifiable {
         case .tabRename(let request): "tabRename-\(request.hostID.uuidString)-\(request.tabID)"
         case .movePane(let request): "movePane-\(request.hostID.uuidString)-\(request.paneID)"
         case .handOff(let request): "handOff-\(request.source.hostID.uuidString)-\(request.source.agent.paneID)"
+        case .workspaceGroup(let request): "workspaceGroup-\(request.id.uuidString)"
+        case .repositoryIcon(let request): "repositoryIcon-\(request.id.uuidString)"
         case .gitHubSend(let request): "gitHubSend-\(request.id.uuidString)"
         case .gitHubWrite(let request): "gitHubWrite-\(request.id.uuidString)"
         case .startAgent(let request): "startAgent-\(request.id.uuidString)"
@@ -267,6 +271,8 @@ private struct ConsoleSheetHost: View {
         if let request = ui.tabRename { return .tabRename(request) }
         if let request = ui.movePaneRequest { return .movePane(request) }
         if let request = ui.handOffRequest { return .handOff(request) }
+        if let request = ui.workspaceGroupRequest { return .workspaceGroup(request) }
+        if let request = ui.repositoryIconRequest { return .repositoryIcon(request) }
         if let request = ui.gitHubSendRequest { return .gitHubSend(request) }
         if let request = ui.gitHubWriteRequest { return .gitHubWrite(request) }
         if let request = ui.startAgentRequest { return .startAgent(request) }
@@ -317,6 +323,8 @@ private struct ConsoleSheetHost: View {
         case .tabRename: ui.tabRename = nil
         case .movePane: ui.movePaneRequest = nil
         case .handOff: ui.handOffRequest = nil
+        case .workspaceGroup: ui.workspaceGroupRequest = nil
+        case .repositoryIcon: ui.repositoryIconRequest = nil
         case .gitHubSend: ui.gitHubSendRequest = nil
         case .gitHubWrite: ui.gitHubWriteRequest = nil
         case .startAgent: ui.startAgentRequest = nil
@@ -434,6 +442,20 @@ private struct ConsoleSheetDestinationView: View {
                 )
                 .modifier(ConsoleSheetPresentationModifier(presentation: presentation))
             }
+        case .workspaceGroup(let request):
+            ConsoleSheetContent(sheetPresentation) { presentation in
+                ConsoleWorkspaceGroupPanel(
+                    request: request,
+                    hosts: deps.hosts.consoleHosts,
+                    console: deps.console,
+                    presentation: ui.listPresentation)
+                .modifier(ConsoleSheetPresentationModifier(presentation: presentation))
+            }
+        case .repositoryIcon(let request):
+            ConsoleSheetContent(sheetPresentation) { presentation in
+                ConsoleRepositoryIconPicker(request: request, console: deps.console)
+                    .modifier(ConsoleSheetPresentationModifier(presentation: presentation))
+            }
         case .gitHubSend(let request):
             let newAgentHosts = deps.hosts.consoleHosts.offeringNewItem(
                 listsTerminals: false, capabilities: { deps.console.capabilities(for: $0) })
@@ -462,7 +484,7 @@ private struct ConsoleSheetDestinationView: View {
             ConsoleSheetContent(sheetPresentation) { presentation in
                 StartAgentView(
                     hosts: deps.hosts.consoleHosts.newAgentDestinations { deps.console.capabilities(for: $0) },
-                    console: deps.console, origin: request.origin,
+                    console: deps.console, origin: request.origin, place: request.place,
                     onStarted: onOpenStartedAgent
                 )
                 .modifier(ConsoleSheetPresentationModifier(presentation: presentation, fitsContent: true))
@@ -884,7 +906,8 @@ private struct ConsoleWhatsNewHost: View {
                     capabilities.offersConversationSwitch(for: $0.chatProgram)
                 }
             },
-            showsLiveActivities: UIDevice.current.userInterfaceIdiom == .phone && !consoleHosts.isEmpty)
+            showsLiveActivities: UIDevice.current.userInterfaceIdiom == .phone && !consoleHosts.isEmpty,
+            browsesWorkspaces: !consoleHosts.isEmpty)
     }
 
     private var isEligible: Bool {
@@ -909,7 +932,8 @@ private struct ConsoleWhatsNewHost: View {
 
 extension ConsoleViewState {
     var isConsoleSheetUp: Bool {
-        titleRename != nil || movePaneRequest != nil || handOffRequest != nil || gitHubSendRequest != nil
+        titleRename != nil || movePaneRequest != nil || handOffRequest != nil
+            || workspaceGroupRequest != nil || repositoryIconRequest != nil || gitHubSendRequest != nil
             || startAgentRequest != nil || isResumingConversation || isStartingTerminal
             || connectionDetailRequest != nil
             || isShowingHostIssues || isShowingHostsSheet || isShowingSettingsSheet
@@ -1039,7 +1063,12 @@ extension ConsoleView {
             if request.asksFirst {
                 pendingTabClose = live
             } else {
-                closeTabNow(live)
+                let title = AgentCardPresentation(
+                    agent: live, layout: console.rowLayout(for: live.hostID)
+                ).switcherTitle
+                let isSelected = notificationRouter.path.last == live.id
+                console.scheduleDeferredClose(live, title: title)
+                if isSelected { clearSelection() }
             }
         }
     }

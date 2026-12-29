@@ -27,6 +27,7 @@ struct AgentChatSurfaceView: View {
     /// Router truth: the detail shows, with Chat as its surface.
     private let isOnStage: () -> Bool
     private let onSwitch: (ConsoleAgent.ID) -> Void
+    private let onBack: () -> Void
     private let onClosed: () -> Void
     private let showChanges: (() -> Void)?
     /// Opens Files over this screen; nil hides the menu entry.
@@ -77,7 +78,6 @@ struct AgentChatSurfaceView: View {
     @Environment(\.themeAppearance) private var themeAppearance
     /// The terminal's theme for this appearance, which Chat wears too.
     @Environment(\.themeColors) private var themeColors
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.portPreviewOpener) private var portPreview
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -106,6 +106,7 @@ struct AgentChatSurfaceView: View {
         keyboardInset: TerminalKeyboardInset,
         isOnStage: @escaping () -> Bool,
         onSwitch: @escaping (ConsoleAgent.ID) -> Void,
+        onBack: @escaping () -> Void,
         onClosed: @escaping () -> Void,
         showChanges: (() -> Void)?,
         showFiles: (() -> Void)? = nil,
@@ -123,6 +124,7 @@ struct AgentChatSurfaceView: View {
         self.keyboardInset = keyboardInset
         self.isOnStage = isOnStage
         self.onSwitch = onSwitch
+        self.onBack = onBack
         self.onClosed = onClosed
         self.showChanges = showChanges
         self.showFiles = showFiles
@@ -300,6 +302,10 @@ struct AgentChatSurfaceView: View {
         .workspaceTerminalOverview(
             isPresented: $presentationModel.isShowingTerminalOverview, scope: .agents, drawer: workspaceDrawer,
             screenColors: terminal.themes.selection(for: themeAppearance).screenColors(for: themeAppearance),
+            readBatch: { [console, hostID = agent.hostID] paneIDs, leading, onLead in
+                guard console.catalogHost(hostID)?.serverKind == .herdrTUI else { return nil }
+                return await console.readTerminalScreens(paneIDs, on: hostID, leading: leading, onLead: onLead)
+            },
             onPick: pickFromTerminalOverview)
         .alert("Couldn't Change Setting", isPresented: Binding(
             get: { presentationModel.permissionErrorMessage != nil },
@@ -1322,7 +1328,7 @@ struct AgentChatSurfaceView: View {
             actions: backHeaderActions,
             agentActions: composerActions,
             surfaceSwitch: terminalSurfaceSwitch,
-            onBack: showsBackButton && usesVerticalToolbar ? { dismiss() } : nil)
+            onBack: showsBackButton && usesVerticalToolbar ? onBack : nil)
         .prioritizesVerticalDetailToolbar()
     }
 
@@ -1331,7 +1337,7 @@ struct AgentChatSurfaceView: View {
             AgentDetailHeader(
                 palette: themePalette,
                 isExpanded: $isBackHeaderExpanded,
-                onBack: showsBackButton && !usesVerticalToolbar ? { dismiss() } : nil,
+                onBack: showsBackButton && !usesVerticalToolbar ? onBack : nil,
                 actions: backHeaderActions,
                 agentActions: composerActions,
                 surfaceSwitch: terminalSurfaceSwitch,
@@ -1448,6 +1454,7 @@ struct AgentChatSurfaceView: View {
             ChatScrollEdgeEffect(
                 controls: floatingControls,
                 showsTimeline: presentation == .timeline,
+                color: themeColors.background,
                 height: topInset + headerObstruction,
                 solid: topInset)
                 .padding(.top, -topInset)
@@ -1811,7 +1818,7 @@ struct AgentChatSurfaceView: View {
         var isReady = !conversation.transcript.entries.isEmpty || !pending.isEmpty || !chat.shellCommands.isEmpty
         if case .locating = conversation.phase {} else { isReady = true }
         let signals = ChatTurnSignals(
-            activity: ChatAgentActivity(chat.agent.status),
+            activity: chat.turnActivity,
             isBackgroundWorkRunning: chat.isBackgroundWorkRunningForTurns,
             foldsFinishedTurns: foldsFinishedTurns,
             isLive: ChatTurnSignals.isLive(hostStatus: console.hostStatuses[agent.hostID], conversation: conversation),
@@ -2363,7 +2370,7 @@ struct AgentChatSurfaceView: View {
     private var composerStatus: AgentStatus {
         if program == .devin, [.unknown, .idle, .done].contains(agent.agent.status),
            console.tmuxProjection(on: agent.hostID) != nil, chat?.hasActivePinnedTurn == true { return .working }
-        return agent.agent.status
+        return chat?.isWorkingWithoutStatus == true ? .working : agent.agent.status
     }
 
     private var composerChrome: some View {
@@ -2442,11 +2449,8 @@ struct AgentChatSurfaceView: View {
         }
     }
 
-    /// Runs a Host script, so only where the Host runs them.
     private func loadAgyModels() async {
-        guard program == .agy, console.capabilities(for: agent.hostID).readsProjects,
-            console.isHostReadyForInput(agent.hostID)
-        else { return }
+        guard program == .agy, console.isHostReadyForInput(agent.hostID) else { return }
         if presentationModel.agyModels.isEmpty {
             await waitForInitialTranscriptLoad()
             guard !Task.isCancelled, console.isHostReadyForInput(agent.hostID) else { return }
@@ -3598,13 +3602,15 @@ struct AgentChatSurfaceView: View {
         }
     }
 
-    /// What a Stop guard reads: the screen, then herdr's status.
+    /// What a Stop guard reads: the screen, then the Agent's status.
     private var stopContext: @MainActor () async throws -> ChatStopContext {
         let readScreen = readAgentScreen
         let activity = agentActivity
+        let chat = chat
         return {
             let screen = try await readScreen()
-            return ChatStopContext(screen: screen, activity: activity())
+            return ChatStopContext(
+                screen: screen, activity: chat?.isWorkingWithoutStatus == true ? .working : activity())
         }
     }
 
@@ -3891,7 +3897,8 @@ struct AgentChatSurfaceView: View {
                 ? {
                     let request = console.closeRequest(for: agent)
                     guard request.asksFirst else {
-                        Task { await performClose() }
+                        console.scheduleDeferredClose(liveAgent, title: AgentTerminalDisplayTitle.title(for: agent))
+                        onClosed()
                         return
                     }
                     presentationModel.closeRequest = request
@@ -4439,6 +4446,9 @@ private struct ComposerFollowWatch: ViewModifier {
             guard let generation else { return }
             composer.conversationDidChange(to: generation)
         }
+        .onChange(of: chat?.isWorkingWithoutStatus == true) { _, isWorking in
+            composer.agentStatusDidChange(isWorking ? .working : chat?.agent.status ?? .unknown)
+        }
     }
 }
 
@@ -4585,38 +4595,28 @@ private struct ChatBottomFade: View {
     }
 }
 
-/// The list's soft edge under the chrome over its top: rows passing beneath
-/// the status bar or the header's controls soften behind a thin material
-/// rather than vanish. At full strength for `solid` from the screen's top,
-/// then fading out across the rest of `height`.
 private struct ChatScrollEdgeEffect: View {
     let controls: ChatFloatingControlsState
     let showsTimeline: Bool
+    let color: Color
     let height: CGFloat
     let solid: CGFloat
-    /// How much of the material shows at full strength: rows stay visible
-    /// through it, softened rather than hidden.
-    var strength: Double = 0.6
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let strength: Double = 0.8
 
     var body: some View {
         let reachesBand = showsTimeline && controls.pinnedPrompt != nil
-        Rectangle()
-            .fill(.ultraThinMaterial)
-            .mask(alignment: .top) {
-                VStack(spacing: 0) {
-                    Rectangle()
-                        .fill(.black.opacity(strength))
-                        .frame(height: reachesBand ? height : min(solid, height))
-                    LinearGradient(
-                        colors: [.black.opacity(strength), .clear], startPoint: .top, endPoint: .bottom)
-                        .frame(height: reachesBand ? 0 : max(0, height - solid))
-                    Spacer(minLength: 0)
-                }
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: reachesBand)
-            }
-            .frame(height: height, alignment: .top)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        let veil = color.opacity(Self.strength)
+        VStack(spacing: 0) {
+            veil
+                .frame(height: reachesBand ? height : min(solid, height))
+            LinearGradient(colors: [veil, color.opacity(0)], startPoint: .top, endPoint: .bottom)
+                .frame(height: reachesBand ? 0 : max(0, height - solid))
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: reachesBand)
+        .frame(height: height, alignment: .top)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

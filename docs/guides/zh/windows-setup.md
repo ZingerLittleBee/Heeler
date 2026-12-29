@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/windows-setup.md at a15070056 -->
+<!-- Translated from docs/guides/windows-setup.md at 0059a4302 -->
 # Windows 配置
 
 在 Windows 11 上配置 OpenSSH，并将 Heeler 手动连接到原生 [Herdr TUI](herdr-tui.md)、[Herdr Core](herdr-core.md#原生-windows) 或 [Rex](rex.md)。
@@ -7,7 +7,7 @@
 
 ## 开始之前
 
-- 推荐安装 [Heeler](https://apps.apple.com/app/id6797263135) 0.1.25+（0.1.25+ 为原生 Windows Herdr TUI 带来 7 个程序的 Chat；0.1.24+ 支持原生 Windows Rex）。
+- 推荐安装 [Heeler](https://apps.apple.com/app/id6797263135) 0.1.31+（0.1.31+ 在 Herdr Core 和 Rex 上新增 Codex、Antigravity CLI、OpenCode 和 Droid 的 Chat，在 Herdr TUI 上新增 OpenCode 和 Droid；0.1.25+ 为原生 Windows Herdr TUI 带来 Chat；0.1.24+ 支持原生 Windows Rex）。
 - 具备管理员权限的 Windows 11，用于开启 OpenSSH Server 和配置防火墙规则。
 - 请使用同一个 Windows 账户登录 SSH、运行后端、运行编程 Agent 和配置开机自启任务。
 - 准备至少一个受支持的后端：**Herdr TUI** 0.9.3+、**Herdr Core**（Herdr 桌面端或独立版 `herdr-core.exe`）或 **Rex**（`rex.exe` 位于 `PATH` 中）。
@@ -116,7 +116,7 @@ ssh-keygen -lf "$env:ProgramData\ssh\ssh_host_ed25519_key.pub"
 | 端口（在更多选项中） | `22`（除非改过端口） |
 | 认证方式 | **密码**（Windows 账户密码，而非 Windows Hello PIN）或 **设备密钥** |
 
-轻点 **连接**，核对指纹后轻点 **信任并继续**，勾选运行中的后端（**Herdr TUI · heeler-win-test**、**Herdr Core** 或 **Rex**）。如需连接 Windows 上的具名 **Herdr Core** 会话，添加并打开 Host 后轻点 **Add by Name…**，选择 **Herdr Core**，输入名称并轻点 **Turn On**。
+轻点 **连接**，核对指纹后轻点 **信任并继续**，勾选运行中的后端（**Herdr TUI · heeler-win-test**、**Herdr Core** 或 **Rex**）。如需连接 Windows 上的具名 **Herdr Core** 会话，添加并打开 Host 后轻点 **按名称添加…**，选择 **Herdr Core**，输入名称并轻点 **开启**。
 
 **成功的标志是**连接检查通过，Host 行显示绿色 Server 标签，且控制台加载出终端和 Agent。
 
@@ -128,13 +128,14 @@ ssh-keygen -lf "$env:ProgramData\ssh\ssh_host_ed25519_key.pub"
 | --- | --- | --- | --- | --- |
 | **原生 Windows 支持** | 支持 | 支持 | 支持 | 不支持（请在 WSL 中通过 SSH 使用） |
 | **实时 Agent 与终端** | 支持 | 支持 | 支持 | 不适用 |
-| **Chat 支持的程序** | **7 个：** Claude Code、Codex、Grok Build、Pi、Oh My Pi、Antigravity CLI、Droid（SFTP，Heeler 0.1.25+） | **4 个：** Claude Code、Grok Build、Pi、Oh My Pi | **4 个：** Claude Code、Grok Build、Pi、Oh My Pi | 不适用 |
-| **Files 文件浏览器** | 不支持 | 支持 | 支持 | 不适用 |
-| **Worktrees** | 支持 | 不支持 | 不支持 | 不适用 |
-| **Composer 上传（Add Image / Add File）** | 支持（SFTP 至 `AppData\Local\Temp`，图片 16 MiB / 文件 64 MiB） | 支持（`terminal.put`，图片和文件均为 8 MiB） | 支持（SFTP 至 `AppData\Local\Temp`，图片 16 MiB / 文件 64 MiB） | 不适用 |
-| **Pi / Oh My Pi 的 Chat 扩展** | 通过 Herdr 集成 | 应用内 **Add Heeler's Extension…** 面板 | 应用内 **Add Heeler's Extension…** 面板 | 不适用 |
+| **Chat 支持的程序** | **8 个：** Claude Code、Codex、Grok Build、Pi、Oh My Pi、Antigravity CLI（SFTP，Heeler 0.1.25+）；OpenCode、Droid（Windows PowerShell，Heeler 0.1.31+） | **8 个：** Claude Code、Grok Build、Pi、Oh My Pi；Codex、Antigravity CLI、OpenCode、Droid（Heeler 0.1.31+） | **8 个：** Claude Code、Grok Build、Pi、Oh My Pi；Codex、Antigravity CLI、OpenCode、Droid（Heeler 0.1.31+） | 不适用 |
+| **文件浏览器** | 不支持 | 支持 | 支持 | 不适用 |
+| **工作树** | 支持 | 不支持 | 不支持 | 不适用 |
+| **Composer 上传（添加图片 / 添加文件）** | 支持（SFTP 至 `AppData\Local\Temp`，图片 16 MiB / 文件 64 MiB） | 支持（`terminal.put`，图片和文件均为 8 MiB） | 支持（SFTP 至 `AppData\Local\Temp`，图片 16 MiB / 文件 64 MiB） | 不适用 |
+| **Pi / Oh My Pi 的 Chat 扩展** | 通过 Herdr 集成 | 应用内 **添加 Heeler 扩展…** 面板 | 应用内 **添加 Heeler 扩展…** 面板 | 不适用 |
+| **OpenCode 的 Chat 插件** | 通过 Herdr 集成 | 应用内 **让“对话”跟随 OpenCode…** 面板（用 OpenCode 2.1 或更新版本从 **新建 Agent** 启动时不需要） | 应用内 **让“对话”跟随 OpenCode…** 面板 | 不适用 |
 | **语音输入** | 支持 | 支持 | 支持 | 不适用 |
-| **扫码配对、插件 / Host Helper、通知、Live Activity、Usage、端口预览、Changes、Skills、Resume / Choose a Conversation** | Windows 上暂不提供 | Windows 上暂不提供 | Windows 上暂不提供 | 不适用 |
+| **扫码配对、插件 / Host Helper、通知、实时活动、用量、端口预览、更改、技能、恢复 / 选择对话** | Windows 上暂不提供 | Windows 上暂不提供 | Windows 上暂不提供 | 不适用 |
 
 各后端日常使用与故障排查，参见[连接 Herdr TUI](herdr-tui.md)、[连接 Herdr Core 的原生 Windows 一节](herdr-core.md#原生-windows)和[连接 Rex](rex.md)。
 
@@ -182,4 +183,4 @@ herdr --session heeler-win-test status server --json
 
 </details>
 
-最后核对于 2026-12-27，核对依据为原生 Windows 上的 Herdr TUI、Herdr Core 与 Rex。
+最后核对于 2026-12-28，核对依据为原生 Windows 上的 Herdr TUI、Herdr Core 与 Rex。
