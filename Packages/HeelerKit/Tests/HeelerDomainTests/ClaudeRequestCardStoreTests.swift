@@ -932,6 +932,243 @@ struct ClaudeRequestCardStoreTests {
         #expect(requestCard.takesRequest)
         #expect(requestCard.requestName == "10.50")
     }
+
+    private static func shrunkGenericScreen(of screen: ANSIScreen, rows count: Int = 6) -> ANSIScreen {
+        let nonEmpty = screen.rows.filter { !$0.trimmedText.isEmpty }
+        let tail = nonEmpty.suffix(count)
+        return ANSIScreen(
+            rows: tail.enumerated().map { index, row in
+                ScreenRow(index: index, runs: row.runs)
+            })
+    }
+
+    @Test("A Bash prompt still open after the terminal shrinks falls back to its request card")
+    func bashStillOpenAfterTerminalShrinksKeepsItsRequest() async throws {
+        let bashScreen = try ScreenFixture.screen("claude-03-bash-touch-permission")
+        let bashRequest = Self.waiting("10.20", tool: "Bash", input: ["command": "touch heeler-probe.txt"])
+        let host = RequestHost([bashRequest], screen: bashScreen)
+        let store = Self.store(host)
+        store.update(activity: .blocked)
+        await store.refresh()
+
+        guard case .card(let screenCard) = store.content, !screenCard.takesRequest else {
+            Issue.record("Expected full Bash screen card, got \(store.content)")
+            return
+        }
+
+        await host.setScreen(Self.shrunkGenericScreen(of: bashScreen))
+        await store.refresh()
+
+        guard case .card(let requestCard) = store.content else {
+            Issue.record("Expected Bash request card after terminal shrunk, got \(store.content)")
+            return
+        }
+        #expect(requestCard.takesRequest)
+        #expect(requestCard.requestName == "10.20")
+
+        await store.refresh()
+        guard case .card(let keptCard) = store.content else {
+            Issue.record("Expected Bash request card to stay while terminal remains shrunk, got \(store.content)")
+            return
+        }
+        #expect(keptCard.requestName == "10.20")
+    }
+
+    @Test("A question still open after the terminal shrinks falls back to its request card")
+    func questionStillOpenAfterTerminalShrinksKeepsItsRequest() async throws {
+        let questionScreen = try ScreenFixture.screen("claude-51-ask-multiselect-checked")
+        let questionRequest = Self.waiting(
+            "10.50", tool: "AskUserQuestion", input: ["questions": [Self.question(multiSelect: true)]])
+        let host = RequestHost([questionRequest], screen: questionScreen)
+        let store = Self.store(host)
+        store.update(activity: .blocked)
+        await store.refresh()
+
+        guard case .card(let screenCard) = store.content, !screenCard.takesRequest else {
+            Issue.record("Expected full question screen card, got \(store.content)")
+            return
+        }
+
+        await host.setScreen(Self.shrunkGenericScreen(of: questionScreen))
+        await store.refresh()
+
+        guard case .card(let requestCard) = store.content else {
+            Issue.record("Expected question request card after terminal shrunk, got \(store.content)")
+            return
+        }
+        #expect(requestCard.takesRequest)
+        #expect(requestCard.requestName == "10.50")
+    }
+
+    @Test("A rerun of a command is offered once the transcript catches up after resume")
+    func rerunOfACommandIsOfferedOnceTheTranscriptCatchesUpAfterResume() async {
+        let command = "touch waited.txt && sleep 45"
+        let staleTranscript = Self.claudeTranscript(lines: [
+            #"{"parentUuid":null,"isSidechain":false,"type":"user","uuid":"u1","message":{"role":"user","content":"run 1"}}"#,
+            #"{"parentUuid":"u1","isSidechain":false,"type":"assistant","uuid":"a1","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"toolu_bash_1","name":"Bash","input":{"command":"touch waited.txt && sleep 45"}}]}}"#,
+            #"{"type":"call-started","sessionId":"s1","toolUseId":"toolu_bash_1","name":"Bash","input":{"command":"touch waited.txt && sleep 45"}}"#,
+        ])
+        let caughtUpTranscript = Self.claudeTranscript(lines: [
+            #"{"parentUuid":null,"isSidechain":false,"type":"user","uuid":"u1","message":{"role":"user","content":"run 1"}}"#,
+            #"{"parentUuid":"u1","isSidechain":false,"type":"assistant","uuid":"a1","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"toolu_bash_1","name":"Bash","input":{"command":"touch waited.txt && sleep 45"}}]}}"#,
+            #"{"type":"call-started","sessionId":"s1","toolUseId":"toolu_bash_1","name":"Bash","input":{"command":"touch waited.txt && sleep 45"}}"#,
+            #"{"parentUuid":"a1","isSidechain":false,"type":"user","uuid":"r1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_bash_1","content":"ok"}]}}"#,
+            #"{"parentUuid":"r1","isSidechain":false,"type":"user","uuid":"u2","message":{"role":"user","content":"run 2"}}"#,
+            #"{"parentUuid":"u2","isSidechain":false,"type":"assistant","uuid":"a2","message":{"id":"m2","role":"assistant","content":[{"type":"tool_use","id":"toolu_bash_2","name":"Bash","input":{"command":"touch waited.txt && sleep 45"}}]}}"#,
+        ])
+
+        let host = RequestHost([Self.waiting("10.900", tool: "Bash", input: ["command": command])])
+        let store = Self.store(host)
+        store.update(activity: .working)
+        store.update(transcript: staleTranscript)
+        store.suspend()
+        store.resume()
+        await store.refresh()
+        #expect(store.content == .none)
+
+        store.update(transcript: caughtUpTranscript)
+        await store.refresh()
+
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected rerun Bash card once transcript caught up, got \(store.content)")
+            return
+        }
+        #expect(card.requestName == "10.900")
+    }
+
+    @Test("A subagent Bash request survives an unrelated Blocked-to-Working transition")
+    func subagentBashSurvivesBlockedToWorkingWithoutMainBash() async {
+        let subagentBash = Self.waiting("10.900", tool: "Bash", input: ["command": "git status"], agentID: "sub-1")
+        let host = RequestHost([subagentBash])
+        let clock = ManualClock()
+        let store = Self.store(host, clock: clock, parkedClock: true)
+        defer { store.hide() }
+        store.show()
+        store.update(activity: .blocked)
+        store.update(activity: .working)
+        await store.refresh()
+
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected subagent Bash card to survive, got \(store.content)")
+            return
+        }
+        #expect(card.requestName == "10.900")
+        #expect(card.requestIsSubagent)
+    }
+
+    @Test("A subagent Bash request survives closing an unrelated generic prompt")
+    func subagentBashSurvivesGenericCardClosingWithoutMainBash() async throws {
+        let editScreen = try ScreenFixture.screen("claude-22-c7-edit")
+        let subagentBash = Self.waiting("10.900", tool: "Bash", input: ["command": "git status"], agentID: "sub-1")
+        let host = RequestHost([], screen: Self.shrunkGenericScreen(of: editScreen), clearScreenOnKeys: true)
+        let store = Self.store(host)
+        store.update(activity: .blocked)
+        await store.refresh()
+
+        guard case .generic = store.content else {
+            Issue.record("Expected generic card, got \(store.content)")
+            return
+        }
+
+        await host.set([subagentBash])
+        await store.press(number: 1)
+        store.update(activity: .working)
+        await store.refresh()
+
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected subagent Bash card after generic prompt closed, got \(store.content)")
+            return
+        }
+        #expect(card.requestName == "10.900")
+        #expect(card.requestIsSubagent)
+    }
+
+    @Test("A question seen again after one blank screen read stays answerable while Working")
+    func questionSeenAgainAfterOneBlankReadStaysAnswerableWhileWorking() async throws {
+        let questionScreen = try ScreenFixture.screen("claude-51-ask-multiselect-checked")
+        let questionRequest = Self.waiting(
+            "10.50", tool: "AskUserQuestion", input: ["questions": [Self.question(multiSelect: true)]])
+        let host = RequestHost([questionRequest], screen: questionScreen)
+        let store = Self.store(host)
+        store.update(activity: .blocked)
+        await store.refresh()
+        guard case .card(let initial) = store.content, !initial.takesRequest else {
+            Issue.record("Expected initial screen card, got \(store.content)")
+            return
+        }
+
+        await host.setScreen(ANSIScreen(rows: []))
+        await store.refresh()
+
+        await host.setScreen(questionScreen)
+        await store.refresh()
+        guard case .card(let reopened) = store.content, !reopened.takesRequest else {
+            Issue.record("Expected screen card to reappear, got \(store.content)")
+            return
+        }
+
+        store.update(activity: .working)
+        await store.refresh()
+
+        guard case .card(let requestCard) = store.content else {
+            Issue.record("Expected question request card while Working after reopening, got \(store.content)")
+            return
+        }
+        #expect(requestCard.takesRequest)
+        #expect(requestCard.requestName == "10.50")
+    }
+
+    @Test("A next screen card clears when its prompt closes during the lingering request read")
+    func nextScreenCardLeavesWhenItsPromptClosesDuringTheLingeringRequestRead() async throws {
+        let bashScreen = try ScreenFixture.screen("claude-03-bash-touch-permission")
+        let editScreen = try ScreenFixture.screen("claude-22-c7-edit")
+        let bashRequest = Self.waiting("10.20", tool: "Bash", input: ["command": "touch heeler-probe.txt"])
+
+        do {
+            let gate = Gate()
+            let host = RequestHost([bashRequest], screen: bashScreen, nextScreenOnKeys: editScreen, gate: gate)
+            let store = Self.store(host)
+            store.update(activity: .blocked)
+            await store.refresh()
+
+            guard case .card(let card) = store.content, !card.takesRequest else {
+                Issue.record("Expected initial Bash screen card, got \(store.content)")
+                return
+            }
+            let alwaysAllow = try #require(card.dialog.options.first { $0.role == .approvePersistent })
+            let acting = Task { await store.perform(.choose(ordinal: alwaysAllow.ordinal), shownCard: card) }
+            for _ in 0..<100_000 where await host.reads < 1 { await Task.yield() }
+
+            store.update(activity: .working)
+            await gate.release()
+            await acting.value
+
+            #expect(store.content == .none)
+            #expect(store.progress == .ready)
+        }
+
+        do {
+            let gate = Gate()
+            let host = RequestHost([bashRequest], screen: bashScreen, nextScreenOnKeys: editScreen, gate: gate)
+            let store = Self.store(host)
+            store.update(activity: .blocked)
+            await store.refresh()
+            guard case .card(let card) = store.content, !card.takesRequest else {
+                Issue.record("Expected initial Bash screen card, got \(store.content)")
+                return
+            }
+
+            let acting = Task { await store.sendKeys(["2"]) }
+            for _ in 0..<100_000 where await host.reads < 1 { await Task.yield() }
+
+            store.update(activity: .working)
+            await gate.release()
+            await acting.value
+
+            #expect(store.content == .none)
+            #expect(store.progress == .ready)
+        }
+    }
 }
 
 private actor RequestHost {
@@ -943,6 +1180,7 @@ private actor RequestHost {
     private var waiting: [ClaudeAnswer.Waiting]
     private var screen: ANSIScreen?
     private var clearScreenOnKeys: Bool
+    private var nextScreenOnKeys: ANSIScreen?
     private let keepsDelivered: Bool
     private let outcome: ClaudeAnswer.Outcome
     private let gate: Gate?
@@ -955,12 +1193,14 @@ private actor RequestHost {
 
     init(
         _ waiting: [ClaudeAnswer.Waiting], screen: ANSIScreen? = nil, clearScreenOnKeys: Bool = false,
+        nextScreenOnKeys: ANSIScreen? = nil,
         keepsDelivered: Bool = false, outcome: ClaudeAnswer.Outcome = .delivered,
         gate: Gate? = nil
     ) {
         self.waiting = waiting
         self.screen = screen
         self.clearScreenOnKeys = clearScreenOnKeys
+        self.nextScreenOnKeys = nextScreenOnKeys
         self.keepsDelivered = keepsDelivered
         self.outcome = outcome
         self.gate = gate
@@ -977,7 +1217,12 @@ private actor RequestHost {
     func noteScreenRead() { screenReads += 1 }
     func noteKeys(_ keys: [String]) {
         self.keys.append(keys)
-        if clearScreenOnKeys { screen = ANSIScreen(rows: []) }
+        if let next = nextScreenOnKeys {
+            screen = next
+            nextScreenOnKeys = nil
+        } else if clearScreenOnKeys {
+            screen = ANSIScreen(rows: [])
+        }
     }
 
     func read() async throws -> [ClaudeAnswer.Waiting] {
