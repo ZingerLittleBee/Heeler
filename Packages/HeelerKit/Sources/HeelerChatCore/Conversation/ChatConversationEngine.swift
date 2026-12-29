@@ -288,12 +288,9 @@ package struct ChatTranscriptAdapter: Sendable {
     /// What a sent prompt and a recorded one are compared on: the text as
     /// the program records it, which drops what Heeler adds when it sends.
     package var echoKey: @Sendable (String) -> String = { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-    /// What the program records for a send it moves pasted image paths
-    /// around in, each placeholder back as its path; nil when it moves none.
-    package var pastedImageEcho: @Sendable (String) -> String? = { _ in nil }
     /// The image files a send gives up as `[Image #N]` placeholders, in
-    /// placeholder order; empty when the send gives up none.
-    package var pastedImagePaths: @Sendable (String) -> [String] = { _ in [] }
+    /// placeholder order, and the text left; nil when it gives up none.
+    package var pastedImages: @Sendable (String) -> ClaudeImagePaste.Paste? = { _ in nil }
     /// Names the conversation from the file's first bytes, for a program
     /// that rewrites them; nil compares the bytes.
     package var identity: TranscriptFollower.Identity?
@@ -332,8 +329,7 @@ package struct ChatTranscriptAdapter: Sendable {
         joinsCachedHistory: Bool = true,
         makeReducer: @escaping @Sendable (ChatReducerSeed) -> any ChatTranscriptReducer,
         echoKey: @escaping @Sendable (String) -> String = { $0.trimmingCharacters(in: .whitespacesAndNewlines) },
-        pastedImageEcho: @escaping @Sendable (String) -> String? = { _ in nil },
-        pastedImagePaths: @escaping @Sendable (String) -> [String] = { _ in [] },
+        pastedImages: @escaping @Sendable (String) -> ClaudeImagePaste.Paste? = { _ in nil },
         identity: TranscriptFollower.Identity? = nil,
         echoesByEntry: Bool = false,
         makeRecordSource: (@Sendable (_ sessionID: String, _ transcriptRoot: String?) -> (any ChatTranscriptSource)?)? = nil,
@@ -349,8 +345,7 @@ package struct ChatTranscriptAdapter: Sendable {
         self.joinsCachedHistory = joinsCachedHistory
         self.makeReducer = makeReducer
         self.echoKey = echoKey
-        self.pastedImageEcho = pastedImageEcho
-        self.pastedImagePaths = pastedImagePaths
+        self.pastedImages = pastedImages
         self.identity = identity
         self.echoesByEntry = echoesByEntry
         self.makeRecordSource = makeRecordSource

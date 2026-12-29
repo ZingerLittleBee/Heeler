@@ -5328,7 +5328,7 @@ package final class AgentChatStore {
         let transcript = conversation.transcript
         typealias RecordedPromptCandidate = (
             candidate: Candidate, key: String, text: String,
-            rawText: String, imagePaths: [String]?,
+            rawText: String, imagePaths: [String]?, namedImagePaths: [String],
             hasUnresolvedImagePlaceholders: Bool
         )
         var cachedRecorded: [RecordedPromptCandidate]?
@@ -5339,6 +5339,7 @@ package final class AgentChatStore {
                     (
                         candidate: $0, key: source.adapter.echoKey(prompt.text), text: String(Self.squeezed(prompt.text)),
                         rawText: prompt.text, imagePaths: prompt.pastedImagePaths,
+                        namedImagePaths: prompt.namedImagePaths,
                         hasUnresolvedImagePlaceholders: prompt.hasUnresolvedImagePlaceholders
                     )
                 }
@@ -5437,22 +5438,26 @@ package final class AgentChatStore {
                     matchedImagePaths = [path]
                 }
             }
-            // The program may move image paths on lines of their own ahead
-            // of the text and drop the line breaks after them
-            // (`[Image #1]what…`), so the restored record differs from the
-            // send; while queued or absorbed mid-turn without source notes,
-            // the record still holds `[Image #N]` placeholders.
-            if match == nil, let text = source.adapter.pastedImageEcho(send.text) {
-                let key = source.adapter.echoKey(text)
-                let paths = source.adapter.pastedImagePaths(send.text)
-                match = recorded.first { prompt in
+            if match == nil, let paste = source.adapter.pastedImages(send.text) {
+                let paths = paste.imagePaths
+                func wording(_ text: String) -> String { Self.wording(of: text, besides: paths) }
+                let sent = wording(source.adapter.echoKey(paste.text))
+                let holding = recorded.filter { prompt in
                     guard isOpen(prompt.candidate) else { return false }
-                    if prompt.key == key { return true }
-                    guard prompt.hasUnresolvedImagePlaceholders, !paths.isEmpty else { return false }
-                    let substituted = ChatRecordedPrompt.replacingImagePlaceholders(
-                        in: prompt.rawText, with: paths)
-                    return substituted != prompt.rawText && source.adapter.echoKey(substituted) == key
-                }?.candidate
+                    if !prompt.namedImagePaths.isEmpty { return prompt.namedImagePaths == paths }
+                    return prompt.hasUnresolvedImagePlaceholders
+                        && prompt.rawText.matches(of: #/\[Image #[0-9]+\]/#).count == paths.count
+                }
+                func isAnotherSends(_ prompt: RecordedPromptCandidate) -> Bool {
+                    let recordedWording = wording(prompt.key)
+                    return sends.contains { other in
+                        guard other.id != send.id, let otherPaste = source.adapter.pastedImages(other.text) else { return false }
+                        return otherPaste.imagePaths == paths
+                            && wording(source.adapter.echoKey(otherPaste.text)) == recordedWording
+                    }
+                }
+                match = (holding.first { wording($0.key) == sent }
+                    ?? holding.first { !$0.namedImagePaths.isEmpty && !isAnotherSends($0) })?.candidate
                 if match != nil {
                     matchedImagePaths = paths
                 }
@@ -5933,6 +5938,12 @@ package final class AgentChatStore {
                 let text = String(squeezed(send.text))
                 return !text.isEmpty && target.contains(text)
             }.map(\.id))
+    }
+
+    private static func wording(of text: String, besides imagePaths: [String]) -> String {
+        var wording = text.replacing(#/\[Image #[0-9]+\]/#, with: "")
+        for path in imagePaths { wording = wording.replacing(path, with: "") }
+        return String(squeezed(wording))
     }
 
     /// `text` without its whitespace, which the editor's wrapping changes.
