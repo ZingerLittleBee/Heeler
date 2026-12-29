@@ -36,11 +36,13 @@ package final class ClaudeRequestWatch {
         var foreign: Set<Int> = []
         var offUntil: ContinuousClock.Instant?
         var failures = 0
+        var awaitingBaseline = false
         var task: Task<Void, Never>?
     }
 
     package var io: IO
     package var onChange: (@MainActor (Host.ID) -> Void)?
+    package var onBaselineSettled: (@MainActor (Host.ID) -> Void)?
     private let timing: Timing
     private let now: @Sendable () -> ContinuousClock.Instant
     private let runsLoop: Bool
@@ -63,8 +65,14 @@ package final class ClaudeRequestWatch {
         hosts[hostID]?.blocked.contains(paneID) == true
     }
 
+    package func isAwaitingBaseline(hostID: Host.ID, paneID: String) -> Bool {
+        guard let state = hosts[hostID], state.awaitingBaseline else { return false }
+        return state.candidates.contains(paneID) && !state.blocked.contains(paneID)
+    }
+
     package func interval(hostID: Host.ID) -> Duration {
-        hosts[hostID]?.blocked.isEmpty == false ? timing.open : timing.quiet
+        guard let state = hosts[hostID] else { return timing.quiet }
+        return !state.blocked.isEmpty || state.awaitingBaseline ? timing.open : timing.quiet
     }
 
     package func track(hostID: Host.ID, known: Set<String>, candidates: Set<String>) {
@@ -73,22 +81,42 @@ package final class ClaudeRequestWatch {
             return
         }
         var state: HostState
+        let activeCandidates = candidates.intersection(known)
         if let existing = hosts[hostID] {
             state = existing
         } else {
             generations += 1
-            state = HostState(generation: generations)
+            state = HostState(generation: generations, awaitingBaseline: !activeCandidates.isEmpty)
         }
         state.known = known
-        state.candidates = candidates.intersection(known)
+        state.candidates = activeCandidates
         state.blocked.formIntersection(known)
         state.processIDs = state.processIDs.filter { state.candidates.contains($0.key) }
         if state.candidates.isEmpty {
             state.task?.cancel()
             state.task = nil
+            state.awaitingBaseline = false
+        } else if let offUntil = state.offUntil, now() < offUntil {
+            state.awaitingBaseline = false
         }
         hosts[hostID] = state
         if !state.candidates.isEmpty { start(hostID) }
+    }
+
+    package func pause(hostID: Host.ID) {
+        guard var state = hosts[hostID] else { return }
+        let wasRunning = state.task != nil
+        state.task?.cancel()
+        state.task = nil
+        if wasRunning || !state.awaitingBaseline || state.failures != 0 || !state.processIDs.isEmpty || !state.foreign.isEmpty {
+            generations += 1
+            state.generation = generations
+            state.failures = 0
+            state.processIDs = [:]
+            state.foreign = []
+            state.awaitingBaseline = true
+            hosts[hostID] = state
+        }
     }
 
     package func retain(hosts hostIDs: Set<Host.ID>) {
@@ -102,7 +130,10 @@ package final class ClaudeRequestWatch {
 
     package func poll(hostID: Host.ID) async {
         guard let started = hosts[hostID], !started.candidates.isEmpty else { return }
-        if let offUntil = started.offUntil, now() < offUntil { return }
+        if let offUntil = started.offUntil, now() < offUntil {
+            settleBaseline(hostID)
+            return
+        }
         let generation = started.generation
         let stdout: String
         do {
@@ -115,18 +146,18 @@ package final class ClaudeRequestWatch {
         hosts[hostID]?.failures = 0
         if ClaudeAnswer.isOff(stdout: stdout) {
             hosts[hostID]?.offUntil = now() + timing.hookRetry
-            set(hostID, blocked: [])
+            finishPoll(hostID, blocked: [])
             return
         }
         hosts[hostID]?.offUntil = nil
         let open = ClaudeAnswer.openProcessIDs(stdout: stdout)
         guard !open.isEmpty else {
-            set(hostID, blocked: [])
+            finishPoll(hostID, blocked: [])
             return
         }
         let matched = await panes(hostID, generation: generation, open: open)
         guard let state = hosts[hostID], state.generation == generation else { return }
-        set(hostID, blocked: state.blocked.subtracting(state.candidates).union(matched))
+        finishPoll(hostID, blocked: state.blocked.subtracting(state.candidates).union(matched))
     }
 
     private func start(_ hostID: Host.ID) {
@@ -146,17 +177,30 @@ package final class ClaudeRequestWatch {
         return interval(hostID: hostID)
     }
 
-    private func set(_ hostID: Host.ID, blocked: Set<String>) {
-        guard let state = hosts[hostID], state.blocked != blocked else { return }
+    private func finishPoll(_ hostID: Host.ID, blocked: Set<String>) {
+        guard let state = hosts[hostID] else { return }
+        let blockedChanged = state.blocked != blocked
+        let baselineSettled = state.awaitingBaseline
         hosts[hostID]?.blocked = blocked
-        onChange?(hostID)
+        hosts[hostID]?.awaitingBaseline = false
+        if blockedChanged {
+            onChange?(hostID)
+        } else if baselineSettled {
+            onBaselineSettled?(hostID)
+        }
+    }
+
+    private func settleBaseline(_ hostID: Host.ID) {
+        guard hosts[hostID]?.awaitingBaseline == true else { return }
+        hosts[hostID]?.awaitingBaseline = false
+        onBaselineSettled?(hostID)
     }
 
     private func noteFailure(_ hostID: Host.ID, generation: Int) {
         guard hosts[hostID]?.generation == generation else { return }
         hosts[hostID]?.failures += 1
         if let failures = hosts[hostID]?.failures, failures >= timing.failuresBeforeClearing {
-            set(hostID, blocked: [])
+            finishPoll(hostID, blocked: [])
         }
     }
 

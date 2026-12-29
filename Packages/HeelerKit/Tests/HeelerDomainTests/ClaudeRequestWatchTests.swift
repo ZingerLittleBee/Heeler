@@ -313,4 +313,60 @@ struct ClaudeRequestWatchTests {
         #expect(script.contains("kill -0"))
         #expect(!script.contains("cat "))
     }
+
+    @Test("Pausing keeps known marks until the next poll and waits for a fresh baseline on other panes")
+    func pauseKeepsMarkUntilNextPoll() async {
+        let remote = Remote()
+        await remote.set(panes: ["w1:p1": [100], "w1:p2": [200]])
+        await remote.set(open: ["200.9"])
+        let watch = watch(remote)
+        var settled: [Host.ID] = []
+        watch.onBaselineSettled = { settled.append($0) }
+        track(watch, ["w1:p1", "w1:p2"])
+        #expect(watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+        #expect(watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p2"))
+
+        await watch.poll(hostID: hostID)
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p2"))
+        #expect(!watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+        #expect(!watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p2"))
+
+        watch.pause(hostID: hostID)
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p2"))
+        #expect(watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+        #expect(!watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p2"))
+
+        track(watch, ["w1:p1", "w1:p2"])
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p2"))
+        #expect(watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+
+        await watch.poll(hostID: hostID)
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p2"))
+        #expect(!watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+        #expect(settled == [hostID])
+
+        await remote.set(open: [])
+        await watch.poll(hostID: hostID)
+        #expect(!watch.isOpen(hostID: hostID, paneID: "w1:p2"))
+    }
+
+    @Test("A Host without the hook settles baseline immediately on poll and after pause")
+    func noHookSettlesBaseline() async {
+        let remote = Remote()
+        await remote.set(hookInstalled: false)
+        let watch = watch(remote)
+        var settled: [Host.ID] = []
+        watch.onBaselineSettled = { settled.append($0) }
+        track(watch, ["w1:p1"])
+        #expect(watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+
+        await watch.poll(hostID: hostID)
+        #expect(!watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+        #expect(settled == [hostID])
+        #expect(changes.hosts.isEmpty)
+
+        watch.pause(hostID: hostID)
+        track(watch, ["w1:p1"])
+        #expect(!watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+    }
 }

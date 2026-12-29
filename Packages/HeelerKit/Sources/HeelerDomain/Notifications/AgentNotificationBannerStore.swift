@@ -57,6 +57,7 @@ package final class AgentNotificationBannerStore {
     @ObservationIgnored private let isSoundEnabled: @MainActor () -> Bool
     @ObservationIgnored private let rexRecipient: @MainActor (ConsoleAgent.ID) -> RexBannerRecipient?
     @ObservationIgnored private let verifyRexRecipient: @MainActor (ConsoleAgent.ID, RexBannerRecipient) async -> Bool
+    @ObservationIgnored private let isAwaitingStatusBaseline: @MainActor (ConsoleAgent.ID) -> Bool
 
     /// - Parameters:
     ///   - holdDuration: how long a transition must hold before announcing.
@@ -75,7 +76,8 @@ package final class AgentNotificationBannerStore {
         playSound: @escaping @MainActor () -> Void = { AudioServicesPlayAlertSound(1007) },
         isSoundEnabled: @escaping @MainActor () -> Bool = { true },
         rexRecipient: @escaping @MainActor (ConsoleAgent.ID) -> RexBannerRecipient? = { _ in nil },
-        verifyRexRecipient: @escaping @MainActor (ConsoleAgent.ID, RexBannerRecipient) async -> Bool = { _, _ in false }
+        verifyRexRecipient: @escaping @MainActor (ConsoleAgent.ID, RexBannerRecipient) async -> Bool = { _, _ in false },
+        isAwaitingStatusBaseline: @escaping @MainActor (ConsoleAgent.ID) -> Bool = { _ in false }
     ) {
         self.holdDuration = holdDuration
         self.dismissDelay = dismissDelay
@@ -85,6 +87,7 @@ package final class AgentNotificationBannerStore {
         self.isSoundEnabled = isSoundEnabled
         self.rexRecipient = rexRecipient
         self.verifyRexRecipient = verifyRexRecipient
+        self.isAwaitingStatusBaseline = isAwaitingStatusBaseline
     }
 
     /// The Console feed, same as the router's: diff each pane's status
@@ -111,6 +114,9 @@ package final class AgentNotificationBannerStore {
             }
             let previous = statuses[id]
             let status = agent.agent.status
+            if previous == nil, isAwaitingStatusBaseline(id) {
+                continue
+            }
             guard status != previous else { continue }
             statuses[id] = status
             cancelHold(for: id)

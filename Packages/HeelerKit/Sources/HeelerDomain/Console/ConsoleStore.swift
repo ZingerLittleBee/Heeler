@@ -41,6 +41,8 @@ package final class ConsoleStore {
     }
 
     package private(set) var agents: [ConsoleAgent] = []
+    package private(set) var claudeRequestBaselineRevision: UInt64 = 0
+    @ObservationIgnored private var awaitingClaudeRequestBaselineIDs: Set<ConsoleAgent.ID> = []
     /// Who `agents` lists. A view that only asks whether an Agent is there
     /// reads this, and is left alone by every change to what an Agent is doing.
     package private(set) var listedAgentIDs: Set<ConsoleAgent.ID> = []
@@ -917,6 +919,9 @@ package final class ConsoleStore {
                 return info.foregroundProcesses?.map(\.pid) ?? []
             })
         claudeRequests.onChange = { [weak self] hostID in
+            self?.scheduleRebuild(hostID: hostID)
+        }
+        claudeRequests.onBaselineSettled = { [weak self] hostID in
             self?.scheduleRebuild(hostID: hostID)
         }
     }
@@ -6130,6 +6135,10 @@ package final class ConsoleStore {
         return copy
     }
 
+    package func isAwaitingClaudeRequestBaseline(for id: ConsoleAgent.ID) -> Bool {
+        awaitingClaudeRequestBaselineIDs.contains(id)
+    }
+
     private func applyingOpenRequest(to row: ConsoleAgent) -> ConsoleAgent {
         guard row.agent.status != .blocked, row.agent.status != .error,
             row.agent.kind == ChatProgram.claude.rawValue,
@@ -6143,22 +6152,22 @@ package final class ConsoleStore {
     }
 
     private func trackClaudeRequests() {
-        var tracked: Set<Host.ID> = []
-        if isActive {
-            for projection in hostStates.values.map(\.projection) {
-                let hostID = projection.host.id
-                guard projection is HostConsoleProjection, projection.status == .connected,
-                    !projection.isAwaitingSnapshot, hostPlatforms[hostID] != .nativeWindows
-                else { continue }
-                let claude = projection.agentsByPane.values.filter { $0.agent.kind == ChatProgram.claude.rawValue }
-                let asking = claude.filter { $0.agent.status != .blocked && $0.agent.status != .error }
-                claudeRequests.track(
-                    hostID: hostID, known: Set(claude.map(\.agent.paneID)),
-                    candidates: Set(asking.map(\.agent.paneID)))
-                tracked.insert(hostID)
+        var present: Set<Host.ID> = []
+        for projection in hostStates.values.map(\.projection) {
+            let hostID = projection.host.id
+            guard projection is HostConsoleProjection, hostPlatforms[hostID] != .nativeWindows else { continue }
+            present.insert(hostID)
+            guard isActive, projection.status == .connected, !projection.isAwaitingSnapshot else {
+                claudeRequests.pause(hostID: hostID)
+                continue
             }
+            let claude = projection.agentsByPane.values.filter { $0.agent.kind == ChatProgram.claude.rawValue }
+            let asking = claude.filter { $0.agent.status != .blocked && $0.agent.status != .error }
+            claudeRequests.track(
+                hostID: hostID, known: Set(claude.map(\.agent.paneID)),
+                candidates: Set(asking.map(\.agent.paneID)))
         }
-        claudeRequests.retain(hosts: tracked)
+        claudeRequests.retain(hosts: present)
     }
 
     private func catalogServerOrder() -> [Host.ID: Int] {
@@ -6189,7 +6198,17 @@ package final class ConsoleStore {
                 .map { (agent.id, $0) }
         })
         let nextAgents = unsorted.consoleSorted(serverOrder: serverOrder) { pinRanks[$0.id] }
+        let nextAwaitingBaseline = Set(unsorted.compactMap { row -> ConsoleAgent.ID? in
+            guard row.agent.status != .blocked, row.agent.status != .error,
+                row.agent.kind == ChatProgram.claude.rawValue,
+                claudeRequests.isAwaitingBaseline(hostID: row.hostID, paneID: row.agent.paneID)
+            else { return nil }
+            return row.id
+        })
+        let baselineChanged = awaitingClaudeRequestBaselineIDs != nextAwaitingBaseline
+        if baselineChanged { awaitingClaudeRequestBaselineIDs = nextAwaitingBaseline }
         if agents != nextAgents { agents = nextAgents }
+        if baselineChanged { claudeRequestBaselineRevision &+= 1 }
         let listed = Set(unsorted.map(\.id))
         if listedAgentIDs != listed { listedAgentIDs = listed }
         closingAgentIDs.formIntersection(Set(rawUnsorted.map(\.id)))

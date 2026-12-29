@@ -91,6 +91,26 @@ struct ClaudeRequestBlockedOrderTests {
         #expect(store.agents.map(\.agent.status) == [.working, .working, .idle])
     }
 
+    private func feedBanners(
+        from store: ConsoleStore, into banners: AgentNotificationBannerStore
+    ) -> Task<Void, Never> {
+        Task { @MainActor in
+            var lastAgents = store.agents
+            var lastRevision = store.claudeRequestBaselineRevision
+            banners.agentsDidChange(lastAgents)
+            while !Task.isCancelled {
+                let agents = store.agents
+                let revision = store.claudeRequestBaselineRevision
+                if agents != lastAgents || revision != lastRevision {
+                    lastAgents = agents
+                    lastRevision = revision
+                    banners.agentsDidChange(agents)
+                }
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+        }
+    }
+
     @Test("The Blocked alert fires once for an open request, and not again when herdr also says Blocked")
     func alertFiresOnce() async throws {
         let output = Output()
@@ -101,14 +121,18 @@ struct ClaudeRequestBlockedOrderTests {
         let banners = AgentNotificationBannerStore(
             holdDuration: .milliseconds(20), dismissDelay: .seconds(30),
             presentedAgent: { nil }, triggers: { _ in NotificationTriggerPreferences() },
-            playSound: { sounds.count += 1 })
-        try await waitUntil("the list shows the Agent") { store.agents.count == 1 }
-        banners.agentsDidChange(store.agents)
-        #expect(store.agents.first?.agent.status == .working)
+            playSound: { sounds.count += 1 },
+            isAwaitingStatusBaseline: { store.isAwaitingClaudeRequestBaseline(for: $0) })
+        let feeder = feedBanners(from: store, into: banners)
+        defer { feeder.cancel() }
+        try await waitUntil("the baseline settles as Working") {
+            store.agents.count == 1
+                && store.agents.first?.agent.status == .working
+                && !store.isAwaitingClaudeRequestBaseline(for: store.agents[0].id)
+        }
+        try await Task.sleep(for: .milliseconds(40))
 
         await output.set("HEELER_CLAUDE_OPEN 100.9\n")
-        try await waitUntil("the Agent reads Blocked") { store.agents.first?.agent.status == .blocked }
-        banners.agentsDidChange(store.agents)
         try await waitUntil("the alert shows") { banners.banner != nil }
         #expect(banners.banner?.target == AgentNotificationTarget(hostID: host.id, paneID: "w1:p1"))
         #expect(sounds.count == 1)
@@ -118,6 +142,131 @@ struct ClaudeRequestBlockedOrderTests {
         herdrBlocked.agent.status = .blocked
         banners.agentsDidChange([herdrBlocked])
         try await Task.sleep(for: .milliseconds(150))
+        #expect(sounds.count == 1)
+    }
+
+    @Test("Cold launch with an already-open Claude request sorts first as Blocked without alerting")
+    func coldLaunchWithOpenRequestDoesNotAlert() async throws {
+        let output = Output()
+        await output.set("HEELER_CLAUDE_OPEN 200.9\n")
+        let (store, host, _) = await rig(
+            [info("w1:p1", .working), info("w1:p2", .working)],
+            pids: ["w1:p1": 100, "w1:p2": 200], output: output)
+        defer { store.setHosts([]) }
+        let sounds = Counter()
+        let banners = AgentNotificationBannerStore(
+            holdDuration: .milliseconds(20), dismissDelay: .seconds(30),
+            presentedAgent: { nil }, triggers: { _ in NotificationTriggerPreferences() },
+            playSound: { sounds.count += 1 },
+            isAwaitingStatusBaseline: { store.isAwaitingClaudeRequestBaseline(for: $0) })
+        let feeder = feedBanners(from: store, into: banners)
+        defer { feeder.cancel() }
+
+        try await waitUntil("the open request sorts first as Blocked") {
+            store.agents.first?.agent.paneID == "w1:p2"
+                && store.agents.first?.agent.status == .blocked
+                && store.agents.allSatisfy { !store.isAwaitingClaudeRequestBaseline(for: $0.id) }
+        }
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(banners.banner == nil)
+        #expect(sounds.count == 0)
+
+        await output.set("HEELER_CLAUDE_OPEN 100.11\n")
+        try await waitUntil("a newly opened request alerts once") { banners.banner != nil }
+        #expect(banners.banner?.target == AgentNotificationTarget(hostID: host.id, paneID: "w1:p1"))
+        #expect(sounds.count == 1)
+    }
+
+    @Test("Suspending and resuming with the same open Claude request does not alert again")
+    func suspendAndResumeDoesNotRepeatAlert() async throws {
+        let output = Output()
+        let (store, host, _) = await rig(
+            [info("w1:p1", .working), info("w1:p2", .working)],
+            pids: ["w1:p1": 100, "w1:p2": 200], output: output)
+        defer { store.setHosts([]) }
+        let sounds = Counter()
+        let banners = AgentNotificationBannerStore(
+            holdDuration: .milliseconds(20), dismissDelay: .seconds(30),
+            presentedAgent: { nil }, triggers: { _ in NotificationTriggerPreferences() },
+            playSound: { sounds.count += 1 },
+            isAwaitingStatusBaseline: { store.isAwaitingClaudeRequestBaseline(for: $0) })
+        let feeder = feedBanners(from: store, into: banners)
+        defer { feeder.cancel() }
+
+        try await waitUntil("initial baseline settles") {
+            store.agents.count == 2
+                && store.agents.allSatisfy { !store.isAwaitingClaudeRequestBaseline(for: $0.id) }
+        }
+        try await Task.sleep(for: .milliseconds(40))
+
+        await output.set("HEELER_CLAUDE_OPEN 200.9\n")
+        try await waitUntil("the first alert shows") { banners.banner != nil }
+        #expect(banners.banner?.target == AgentNotificationTarget(hostID: host.id, paneID: "w1:p2"))
+        #expect(sounds.count == 1)
+        banners.dismiss()
+
+        await store.suspend()
+        try await waitUntil("suspended clears live agents") { store.agents.isEmpty }
+        try await Task.sleep(for: .milliseconds(50))
+
+        await store.resume()
+        try await waitUntil("resumed restores agents and settles baseline") {
+            store.agents.count == 2
+                && store.agents.first?.agent.paneID == "w1:p2"
+                && store.agents.first?.agent.status == .blocked
+                && store.agents.allSatisfy { !store.isAwaitingClaudeRequestBaseline(for: $0.id) }
+        }
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(banners.banner == nil)
+        #expect(sounds.count == 1)
+    }
+
+    @Test("Reconnecting SSH with the same open Claude request does not alert again")
+    func reconnectDoesNotRepeatAlert() async throws {
+        let output = Output()
+        let (store, host, transport) = await rig(
+            [info("w1:p1", .working), info("w1:p2", .working)],
+            pids: ["w1:p1": 100, "w1:p2": 200], output: output)
+        defer { store.setHosts([]) }
+        let sounds = Counter()
+        let banners = AgentNotificationBannerStore(
+            holdDuration: .milliseconds(20), dismissDelay: .seconds(30),
+            presentedAgent: { nil }, triggers: { _ in NotificationTriggerPreferences() },
+            playSound: { sounds.count += 1 },
+            isAwaitingStatusBaseline: { store.isAwaitingClaudeRequestBaseline(for: $0) })
+        let feeder = feedBanners(from: store, into: banners)
+        defer { feeder.cancel() }
+
+        try await waitUntil("initial baseline settles") {
+            store.agents.count == 2
+                && store.agents.allSatisfy { !store.isAwaitingClaudeRequestBaseline(for: $0.id) }
+        }
+        try await Task.sleep(for: .milliseconds(40))
+
+        await output.set("HEELER_CLAUDE_OPEN 200.9\n")
+        try await waitUntil("the first alert shows") { banners.banner != nil }
+        #expect(banners.banner?.target == AgentNotificationTarget(hostID: host.id, paneID: "w1:p2"))
+        #expect(sounds.count == 1)
+        banners.dismiss()
+
+        let reconnectGate = ScriptedTransportCallGate()
+        await transport.gateNextSubscription(using: reconnectGate)
+        await transport.failEventStream(.channelFailed(detail: "ssh disconnect"))
+        try await waitUntil("disconnect clears live agents") {
+            guard case .reconnecting = store.hostStatuses[host.id] else { return false }
+            return store.agents.isEmpty
+        }
+
+        await reconnectGate.open()
+        try await waitUntil("reconnect restores agents and settles baseline") {
+            store.hostStatuses[host.id] == .connected
+                && store.agents.count == 2
+                && store.agents.first?.agent.paneID == "w1:p2"
+                && store.agents.first?.agent.status == .blocked
+                && store.agents.allSatisfy { !store.isAwaitingClaudeRequestBaseline(for: $0.id) }
+        }
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(banners.banner == nil)
         #expect(sounds.count == 1)
     }
 
