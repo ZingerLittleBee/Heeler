@@ -1125,7 +1125,7 @@ package final class BlockedCardStore {
             return
         }
         if program == .codex {
-            guard let choice = CodexAnswer.choice(action, on: shown.dialog) else {
+            guard let choice = CodexAnswer.choice(action, on: shown.dialog, requestName: shown.requestName) else {
                 notice = Self.cannotSendMessage
                 return
             }

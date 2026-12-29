@@ -221,6 +221,51 @@ struct CodexAnswerTests {
         #expect(await Self.deliver(choice, socket) == .delivered)
         #expect(try await Self.replies(socket).first?["decision"] as? String == "decline")
     }
+
+    @Test(arguments: [
+        (["/work/a.txt", "/tmp/k9-moved.txt"], true),
+        (["a.txt", "/tmp/k9-moved.txt"], true),
+        (["/work/a.txt"], false),
+    ])
+    func aFileChangeMoveMatchesBothSourceAndDestination(destinations: [String], matches: Bool) async throws {
+        let resumed =
+            #"{"id":3,"result":{"initialTurnsPage":{"data":[{"items":[{"type":"fileChange","id":"call_1","changes":[{"path":"/work/a.txt","kind":{"type":"update","move_path":"/tmp/k9-moved.txt"}}]}]}]}}}"#
+        let request =
+            #"{"id":0,"method":"item/fileChange/requestApproval","params":{"threadId":"one","itemId":"call_1"}}"#
+        let socket = ScriptedWebSocket(
+            [Self.initialized, Self.loaded, resumed, request, Self.refused], after: Self.resolved)
+        let choice = CodexAnswer.Choice(prompt: .edit(destinations), reply: .accept)
+
+        #expect(await Self.deliver(choice, socket) == (matches ? .delivered : .absent))
+    }
+
+    @Test func aNamedRequestAnswersOnlyItsOwnThreadAndRequestID() async throws {
+        let oneRequest =
+            #"{"id":7,"method":"item/commandExecution/requestApproval","params":{"threadId":"one","command":"touch /tmp/probe"}}"#
+        let twoRequest =
+            #"{"id":8,"method":"item/commandExecution/requestApproval","params":{"threadId":"two","command":"touch /tmp/probe"}}"#
+        let resolved = #"{"method":"serverRequest/resolved","params":{"threadId":"one","requestId":7}}"#
+        let socket = ScriptedWebSocket(
+            [Self.initialized, Self.loaded, Self.resumed, oneRequest, twoRequest], after: resolved)
+        let choice = CodexAnswer.Choice(prompt: .command("touch /tmp/probe"), reply: .accept, requestName: "one#7")
+
+        #expect(await Self.deliver(choice, socket) == .delivered)
+        let sent = await socket.sent.compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+        let answer = try #require(sent.first { $0["result"] != nil })
+        #expect(answer["id"] as? Int == 7)
+    }
+
+    @Test func aStaleNamedRequestNeverApprovesAnotherThreadOrNewerRequest() async throws {
+        let otherThread =
+            #"{"id":7,"method":"item/commandExecution/requestApproval","params":{"threadId":"two","command":"touch /tmp/probe"}}"#
+        let newerID =
+            #"{"id":8,"method":"item/commandExecution/requestApproval","params":{"threadId":"one","command":"touch /tmp/probe"}}"#
+        let socket = ScriptedWebSocket([Self.initialized, Self.loaded, Self.resumed, otherThread, newerID])
+        let choice = CodexAnswer.Choice(prompt: .command("touch /tmp/probe"), reply: .accept, requestName: "one#7")
+
+        #expect(await Self.deliver(choice, socket) == .absent)
+        #expect(try await Self.replies(socket).isEmpty)
+    }
 }
 
 private actor ScriptedWebSocket: HostWebSocket {

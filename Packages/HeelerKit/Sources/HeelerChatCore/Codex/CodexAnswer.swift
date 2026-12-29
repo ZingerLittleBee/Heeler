@@ -22,6 +22,13 @@ package enum CodexAnswer {
 
         package let prompt: Prompt
         package let reply: Reply
+        package let requestName: String?
+
+        package init(prompt: Prompt, reply: Reply, requestName: String? = nil) {
+            self.prompt = prompt
+            self.reply = reply
+            self.requestName = requestName
+        }
     }
 
     package enum Outcome: Equatable, Sendable {
@@ -36,7 +43,7 @@ package enum CodexAnswer {
     private static let questionMethod = "item/tool/requestUserInput"
     private static let amendment = "acceptWithExecpolicyAmendment"
 
-    package static func choice(_ action: DialogAction, on dialog: BlockedDialog) -> Choice? {
+    package static func choice(_ action: DialogAction, on dialog: BlockedDialog, requestName: String? = nil) -> Choice? {
         switch dialog.kind {
         case .codexQuestion:
             guard dialog.progress == "Question 1/1", let question = dialog.subject.question else { return nil }
@@ -44,17 +51,17 @@ package enum CodexAnswer {
             case .choose(let ordinal):
                 guard let option = dialog.option(ordinal) else { return nil }
                 switch option.role {
-                case .answer: return Choice(prompt: .question(question), reply: .option(option.label))
-                case .otherText: return Choice(prompt: .question(question), reply: .other)
+                case .answer: return Choice(prompt: .question(question), reply: .option(option.label), requestName: requestName)
+                case .otherText: return Choice(prompt: .question(question), reply: .other, requestName: requestName)
                 default: return nil
                 }
             case .respond(let ordinal, let text):
                 let note = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard dialog.option(ordinal)?.role == .otherText, !note.isEmpty else { return nil }
-                return Choice(prompt: .question(question), reply: .note(note))
+                return Choice(prompt: .question(question), reply: .note(note), requestName: requestName)
             case .dismiss:
                 guard dialog.focus.notesText == nil else { return nil }
-                return Choice(prompt: .question(question), reply: .cancel)
+                return Choice(prompt: .question(question), reply: .cancel, requestName: requestName)
             default:
                 return nil
             }
@@ -63,9 +70,9 @@ package enum CodexAnswer {
             switch action {
             case .choose(let ordinal):
                 guard let option = dialog.option(ordinal), let reply = decision(on: option) else { return nil }
-                return Choice(prompt: .command(command), reply: reply)
+                return Choice(prompt: .command(command), reply: reply, requestName: requestName)
             case .dismiss:
-                return Choice(prompt: .command(command), reply: .cancel)
+                return Choice(prompt: .command(command), reply: .cancel, requestName: requestName)
             default:
                 return nil
             }
@@ -75,9 +82,9 @@ package enum CodexAnswer {
             case .choose(let ordinal):
                 guard let option = dialog.option(ordinal), let reply = decision(on: option), reply != .acceptAlways
                 else { return nil }
-                return Choice(prompt: .edit(dialog.subject.destinations), reply: reply)
+                return Choice(prompt: .edit(dialog.subject.destinations), reply: reply, requestName: requestName)
             case .dismiss:
-                return Choice(prompt: .edit(dialog.subject.destinations), reply: .cancel)
+                return Choice(prompt: .edit(dialog.subject.destinations), reply: .cancel, requestName: requestName)
             default:
                 return nil
             }
@@ -123,6 +130,13 @@ package enum CodexAnswer {
     private static func converse(
         _ choice: Choice, socket: any HostWebSocket, inbox: Inbox, wait: Duration, settle: Duration
     ) async -> Outcome {
+        let target: (thread: String, id: String)?
+        if let requestName = choice.requestName {
+            guard let parsed = parsedRequestName(requestName) else { return .absent }
+            target = parsed
+        } else {
+            target = nil
+        }
         let requestID: String
         let reply: String
         let interruptID: Int?
@@ -140,15 +154,24 @@ package enum CodexAnswer {
             try await socket.send(text(["id": 2, "method": "thread/loaded/list", "params": [String: Any]()]))
             let loaded = try await response(2, from: inbox, within: wait)["result"] as? [String: Any]
             let threads = loaded?["data"] as? [String] ?? []
-            guard !threads.isEmpty, loaded?["nextCursor"] as? String == nil else { return .absent }
-            for (index, thread) in threads.enumerated() {
+            let resumedThreads: [String]
+            if let target {
+                if loaded?["nextCursor"] as? String == nil {
+                    guard threads.contains(target.thread) else { return .absent }
+                }
+                resumedThreads = [target.thread]
+            } else {
+                guard !threads.isEmpty, loaded?["nextCursor"] as? String == nil else { return .absent }
+                resumedThreads = threads
+            }
+            for (index, thread) in resumedThreads.enumerated() {
                 var params: [String: Any] = ["threadId": thread, "excludeTurns": true]
                 if case .edit = choice.prompt {
                     params["initialTurnsPage"] = ["limit": 1, "sortDirection": "desc", "itemsView": "full"]
                 }
                 try await socket.send(text(["id": 3 + index, "method": "thread/resume", "params": params]))
             }
-            var unanswered = Set(3..<3 + threads.count)
+            var unanswered = Set(3..<3 + resumedThreads.count)
             var requests: [[String: Any]] = []
             var changed: [String: [String]] = [:]
             let resumeDeadline = ContinuousClock.now + wait
@@ -165,15 +188,17 @@ package enum CodexAnswer {
                     if unanswered.isEmpty, settleDeadline == nil {
                         settleDeadline = ContinuousClock.now + settle
                     }
-                    if threads.indices.contains(number - 3) {
-                        changed.merge(changedPaths(in: message, thread: threads[number - 3])) { _, new in new }
+                    if resumedThreads.indices.contains(number - 3) {
+                        changed.merge(changedPaths(in: message, thread: resumedThreads[number - 3])) { _, new in new }
                     }
                 } else {
                     requests.append(message)
                 }
             }
             let matches: [(id: Any, payload: Payload)] = requests.compactMap { request in
-                guard let id = request["id"], let payload = payload(choice, for: request, changed: changed) else {
+                guard let id = request["id"], matchesTarget(target, request: request, id: id),
+                    let payload = payload(choice, for: request, changed: changed)
+                else {
                     return nil
                 }
                 return (id, payload)
@@ -185,7 +210,7 @@ package enum CodexAnswer {
                 interruptID = nil
                 reply = text(["id": match.id, "result": result])
             case .interrupt(let threadID, let turnID):
-                let nextID = 3 + threads.count
+                let nextID = 3 + resumedThreads.count
                 interruptID = nextID
                 reply = text([
                     "id": nextID, "method": "turn/interrupt",
@@ -206,11 +231,32 @@ package enum CodexAnswer {
                 return .absent
             }
             guard message["method"] as? String == "serverRequest/resolved",
-                let resolved = (message["params"] as? [String: Any])?["requestId"]
+                let params = message["params"] as? [String: Any],
+                let resolved = params["requestId"]
             else { continue }
+            if let target, let resolvedThread = params["threadId"] as? String, resolvedThread != target.thread {
+                continue
+            }
             if String(describing: resolved) == requestID { return .delivered }
         }
         return .unknown
+    }
+
+    private static func parsedRequestName(_ name: String) -> (thread: String, id: String)? {
+        guard let hash = name.lastIndex(of: "#") else { return nil }
+        let thread = String(name[..<hash])
+        let id = String(name[name.index(after: hash)...])
+        guard !thread.isEmpty, !id.isEmpty else { return nil }
+        return (thread, id)
+    }
+
+    private static func matchesTarget(
+        _ target: (thread: String, id: String)?, request: [String: Any], id: Any
+    ) -> Bool {
+        guard let target else { return true }
+        let params = request["params"] as? [String: Any]
+        guard params?["threadId"] as? String == target.thread else { return false }
+        return String(describing: id) == target.id
     }
 
     package static func changedPaths(in response: [String: Any], thread: String) -> [String: [String]] {
@@ -220,7 +266,18 @@ package enum CodexAnswer {
         for item in turns.flatMap({ $0["items"] as? [[String: Any]] ?? [] }) where item["type"] as? String == "fileChange" {
             guard let id = item["id"] as? String else { continue }
             let changes = item["changes"] as? [[String: Any]] ?? []
-            paths["\(thread) \(id)"] = changes.compactMap { $0["path"] as? String }
+            var listed: [String] = []
+            for change in changes {
+                if let path = change["path"] as? String, !path.isEmpty, !listed.contains(path) {
+                    listed.append(path)
+                }
+                if let movePath = (change["kind"] as? [String: Any])?["move_path"] as? String,
+                    !movePath.isEmpty, !listed.contains(movePath)
+                {
+                    listed.append(movePath)
+                }
+            }
+            paths["\(thread) \(id)"] = listed
         }
         return paths
     }

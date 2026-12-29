@@ -204,6 +204,20 @@ struct CodexRequestTests {
         #expect(body["paths"] as? [String] == ["/work/notes.md"])
     }
 
+    @Test func aFileChangeMoveCarriesItsMoveTargetFromTheResume() async throws {
+        let resumed =
+            #"{"id":3,"result":{"initialTurnsPage":{"data":[{"items":[{"type":"fileChange","id":"call_1","changes":[{"path":"/work/a.txt","kind":{"type":"update","move_path":"/tmp/k9-moved.txt"}}]}]}]}}}"#
+        let edit =
+            #"{"id":0,"method":"item/fileChange/requestApproval","params":{"threadId":"one","itemId":"call_1"}}"#
+        let socket = RequestSocket([Self.initialized, Self.approval, resumed, edit])
+
+        let open = try #require(try await Self.open(socket).first)
+        let built = try #require(CodexRequestCard.built(from: open))
+
+        #expect(built.dialog.subject.destinations == ["/work/a.txt", "/tmp/k9-moved.txt"])
+        #expect(built.dialog.body == ["Destination: /work/a.txt", "Destination: /tmp/k9-moved.txt"])
+    }
+
     @Test func aServerThatDoesNotAnswerIsNotAnAnswerOfNoRequest() async {
         let socket = RequestSocket([])
 
@@ -266,6 +280,27 @@ struct CodexRequestCardTests {
         #expect(CodexAnswer.choice(.choose(ordinal: 1), on: dialog) == Self.choice(command, .accept))
         #expect(CodexAnswer.choice(.choose(ordinal: 2), on: dialog) == Self.choice(command, .acceptAlways))
         #expect(CodexAnswer.choice(.choose(ordinal: 3), on: dialog) == Self.choice(command, .cancel))
+    }
+
+    @Test(arguments: [
+        ("/bin/zsh -lc 'cat notes.txt | tee /tmp/k9-out.txt'", "cat notes.txt"),
+        ("/bin/zsh -lc 'cd /tmp && cat notes.txt | tee -a /tmp/k9-out.txt'", "cat notes.txt"),
+        ("/bin/zsh -lc 'rg token | tee /tmp/k9-out.txt'", "rg token"),
+        ("/bin/zsh -lc 'cat notes.txt' | tee /tmp/k9-out.txt", "cat notes.txt"),
+    ])
+    func aCommandCardKeepsTheFullCommandWhenCommandActionsDropsPartOfIt(raw: String, action: String) throws {
+        let built = try #require(
+            CodexRequestCard.built(
+                from: Self.open(
+                    Self.command,
+                    [
+                        "command": raw,
+                        "commandActions": [["command": action]],
+                        "availableDecisions": ["accept", "cancel"],
+                    ])))
+
+        #expect(built.dialog.subject.command == raw)
+        #expect(built.dialog.body.contains("$ \(raw)"))
     }
 
     @Test func aCommandCardOffersOnlyWhatTheServerOffers() throws {

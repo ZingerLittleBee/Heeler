@@ -29,7 +29,7 @@ package enum CodexRequestCard {
     private static func command(_ params: [String: Any], name: String, entry: ChatEntryID) -> AgentRequest.Built? {
         guard let raw = params["command"] as? String else { return nil }
         let actions = (params["commandActions"] as? [[String: Any]] ?? []).compactMap { $0["command"] as? String }
-        let shown = actions.count == 1 && !actions[0].isEmpty ? actions[0] : raw
+        let shown = shownCommand(raw: raw, actions: actions)
         let offered = params["availableDecisions"] as? [Any] ?? []
         guard params["networkApprovalContext"] as? [String: Any] == nil else { return nil }
         var options = [approve("Yes, proceed", shortcut: "y", role: .approve)]
@@ -123,6 +123,70 @@ package enum CodexRequestCard {
         return built(
             name: name, kind: .codexQuestion, title: text, body: [], progress: "Question 1/1", options: options,
             subject: subject, request: request)
+    }
+
+    private static func shownCommand(raw: String, actions: [String]) -> String {
+        guard actions.count == 1, let action = actions.first, !action.isEmpty,
+            let script = unwrappedShellScript(raw), script == action
+        else { return raw }
+        return action
+    }
+
+    private static func unwrappedShellScript(_ command: String) -> String? {
+        guard let words = splitShellWords(command) else { return nil }
+        return CodexToolSummary.shellScript(words)
+    }
+
+    private static func splitShellWords(_ command: String) -> [String]? {
+        var words: [String] = []
+        var current = ""
+        var hasWord = false
+        var quote: Character?
+        var index = command.startIndex
+        while index < command.endIndex {
+            let char = command[index]
+            index = command.index(after: index)
+            if let active = quote {
+                if char == active {
+                    quote = nil
+                } else if active == "\"", char == "\\" {
+                    guard index < command.endIndex else { return nil }
+                    let next = command[index]
+                    if next == "\"" || next == "\\" || next == "$" || next == "`" {
+                        current.append(next)
+                        index = command.index(after: index)
+                    } else {
+                        current.append(char)
+                    }
+                } else {
+                    current.append(char)
+                }
+                continue
+            }
+            if char.isWhitespace {
+                if hasWord {
+                    words.append(current)
+                    current = ""
+                    hasWord = false
+                }
+            } else if char == "'" || char == "\"" {
+                quote = char
+                hasWord = true
+            } else if char == "\\" {
+                guard index < command.endIndex else { return nil }
+                current.append(command[index])
+                index = command.index(after: index)
+                hasWord = true
+            } else if "|&;<>()$`".contains(char) {
+                return nil
+            } else {
+                current.append(char)
+                hasWord = true
+            }
+        }
+        guard quote == nil else { return nil }
+        if hasWord { words.append(current) }
+        return words
     }
 
     private static func approve(_ label: String, shortcut: String, role: DialogOptionRole) -> DialogOption {

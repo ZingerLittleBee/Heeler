@@ -148,6 +148,7 @@ struct CodexRequestCardStoreTests {
 
         #expect(await host.choices.map(\.prompt) == [.command("touch /tmp/probe")])
         #expect(await host.choices.map(\.reply) == [.accept])
+        #expect(await host.choices.map(\.requestName) == ["one#0"])
         #expect(await host.keys == 0)
         #expect(await host.recorded == [.answer])
         #expect(store.content == .none)
@@ -344,5 +345,143 @@ struct CodexRequestCardStoreTests {
         await store.refresh()
 
         #expect(store.content == .none)
+    }
+
+    @Test func aStaleCardNeverApprovesAnotherThreadsSameCommand() async throws {
+        let server = MockCodexServer(threads: [
+            "one": [],
+            "two": [MockCodexServer.Pending(id: 9, command: "touch /tmp/probe")],
+        ])
+        let host = CodexRequestHost([Self.request(id: 7)])
+        var io = BlockedScreenIO(
+            readScreen: { try await host.readScreen() },
+            sendKeys: { _ in await host.typed() },
+            paste: { _ in await host.typed() })
+        io.readRequests = { try await host.read() }
+        io.answerCodex = { choice in
+            await CodexAnswer.deliver(choice, over: server.connect(), wait: .seconds(5), settle: .milliseconds(100))
+        }
+        let store = BlockedCardStore(program: .codex, io: io, clock: ManualClock().clock)
+        store.update(activity: .working)
+        await store.refresh()
+        let card = try #require(Self.card(store))
+
+        await store.perform(.choose(ordinal: 1), shownCard: card)
+
+        #expect(await server.answered == [])
+        #expect(store.notice == BlockedCardStore.closedMessage)
+    }
+
+    @Test func twoThreadsWaitingOnTheSameCommandAnswerTheirOwnRequest() async throws {
+        let server = MockCodexServer(threads: [
+            "one": [MockCodexServer.Pending(id: 7, command: "touch /tmp/probe")],
+            "two": [MockCodexServer.Pending(id: 9, command: "touch /tmp/probe")],
+        ])
+        let host = CodexRequestHost([Self.request(id: 7)])
+        var io = BlockedScreenIO(
+            readScreen: { try await host.readScreen() },
+            sendKeys: { _ in await host.typed() },
+            paste: { _ in await host.typed() })
+        io.readRequests = { try await host.read() }
+        io.answerCodex = { choice in
+            await CodexAnswer.deliver(choice, over: server.connect(), wait: .seconds(5), settle: .milliseconds(100))
+        }
+        let store = BlockedCardStore(program: .codex, io: io, clock: ManualClock().clock)
+        store.update(activity: .working)
+        await store.refresh()
+        let card = try #require(Self.card(store))
+
+        await store.perform(.choose(ordinal: 1), shownCard: card)
+
+        #expect(await server.answered == [7])
+        #expect(store.content == .none)
+    }
+}
+
+private actor MockCodexServer {
+    struct Pending: Sendable {
+        let id: Int
+        let command: String
+    }
+
+    private let threads: [String: [Pending]]
+    private(set) var answered: [Int] = []
+
+    init(threads: [String: [Pending]]) {
+        self.threads = threads
+    }
+
+    nonisolated func connect() -> any HostWebSocket {
+        Connection(server: self)
+    }
+
+    func handle(_ line: String) -> [String] {
+        guard let obj = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] else {
+            return []
+        }
+        if let method = obj["method"] as? String {
+            switch method {
+            case "initialize":
+                return [CodexAnswer.text(["id": obj["id"] as Any, "result": [String: Any]()])]
+            case "thread/loaded/list":
+                return [CodexAnswer.text(["id": obj["id"] as Any, "result": ["data": Array(threads.keys).sorted()]])]
+            case "thread/resume":
+                let thread = (obj["params"] as? [String: Any])?["threadId"] as? String ?? ""
+                var out = [CodexAnswer.text(["id": obj["id"] as Any, "result": [String: Any]()])]
+                for pending in threads[thread] ?? [] {
+                    out.append(
+                        CodexAnswer.text([
+                            "id": pending.id,
+                            "method": "item/commandExecution/requestApproval",
+                            "params": [
+                                "threadId": thread,
+                                "command": pending.command,
+                                "availableDecisions": ["accept", "cancel"],
+                            ],
+                        ]))
+                }
+                return out
+            default:
+                return []
+            }
+        }
+        if let id = obj["id"] as? Int, obj["result"] != nil {
+            answered.append(id)
+            let thread = threads.first { $0.value.contains { $0.id == id } }?.key ?? ""
+            return [
+                CodexAnswer.text([
+                    "method": "serverRequest/resolved",
+                    "params": ["threadId": thread, "requestId": id],
+                ])
+            ]
+        }
+        return []
+    }
+
+    private actor Connection: HostWebSocket {
+        private let server: MockCodexServer
+        private var queue: [String] = []
+        private var isClosed = false
+
+        init(server: MockCodexServer) {
+            self.server = server
+        }
+
+        func send(_ text: String) async throws {
+            let replies = await server.handle(text)
+            queue.append(contentsOf: replies)
+        }
+
+        func receive() async throws -> String {
+            while queue.isEmpty {
+                if isClosed { throw CancellationError() }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            return queue.removeFirst()
+        }
+
+        func close() async {
+            isClosed = true
+        }
     }
 }
