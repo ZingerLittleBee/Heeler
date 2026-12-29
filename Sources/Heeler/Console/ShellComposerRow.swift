@@ -77,15 +77,19 @@ struct ShellComposerRow: View {
             sendToModel.lifetimeEnded(serial: serial)
         }
         .onChange(of: draft.text) { _, text in sendToModel.draftDidChange(text) }
-        .onChange(of: draft.voiceFocusRequests) { _, _ in isFocused = true }
-        .onChange(of: presentation.isLockedForPassword) { _, locked in
+        .onChange(of: draft.voiceFocusRequests) { _, _ in
+            if presentation.acceptsTyping { isFocused = true }
+        }
+        .onChange(of: presentation.isLockedForPassword, initial: true) { _, locked in
             draft.setPasswordLock(locked)
             if locked {
                 isFocused = false
                 sendToModel.isPickerShown = false
             }
         }
-        .onAppear { draft.setPasswordLock(presentation.isLockedForPassword) }
+        .onChange(of: isFocused) { _, focused in
+            if focused, presentation.isLockedForPassword { isFocused = false }
+        }
         .onDisappear {
             keyboardInset?.leaveSheet(keyboardReturns: false)
             draft.voice.composerDidLeaveScreen()
@@ -259,9 +263,13 @@ struct ShellComposerRow: View {
 
     private func pickerWillClose() {
         guard sendToModel.returnsFocusFromPicker else { return }
+        sendToModel.returnsFocusFromPicker = false
+        guard presentation.acceptsTyping else {
+            keyboardInset?.leaveSheet(keyboardReturns: false)
+            return
+        }
         let keptFocus = isFocused
         isFocused = true
-        sendToModel.returnsFocusFromPicker = false
         keyboardInset?.leaveSheet(keyboardReturns: !keptFocus)
     }
 
@@ -297,7 +305,8 @@ struct ShellComposerRow: View {
                 draftLabel: String(localized: "Command to send to the terminal"),
                 onHardwareReturn: { if presentation.canSend { activate() } },
                 onComposingChange: { draft.setEditorComposing($0) },
-                isCommandLine: true)
+                isCommandLine: true,
+                isEditable: presentation.acceptsTyping)
                 .allowsHitTesting(presentation.acceptsTyping)
                 .accessibilityIdentifier("shellTerminal.composerField")
             if draft.text.isEmpty {

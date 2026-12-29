@@ -1974,6 +1974,7 @@ struct AgentComposerTextEditor: UIViewRepresentable {
     /// Paste Image, for a system paste of a clipboard holding an image and no text.
     var onPasteImage: (() -> Void)? = nil
     var isCommandLine = false
+    var isEditable = true
 
     func makeCoordinator() -> Coordinator {
         Coordinator(onEdit: onEdit, onComposingChange: onComposingChange, isFocused: $isFocused)
@@ -1994,6 +1995,7 @@ struct AgentComposerTextEditor: UIViewRepresentable {
         textView.updateMonospaced(isMonospaced)
         textView.updateVisuallyHidden(isVisuallyHidden)
         textView.updateCommandLine(isCommandLine)
+        textView.isEditable = isEditable
         textView.onKeyboardHandoffSettled = onKeyboardHandoffSettled
         textView.onHardwareReturn = onHardwareReturn
         textView.onHardwareEscape = onHardwareEscape
@@ -2007,6 +2009,7 @@ struct AgentComposerTextEditor: UIViewRepresentable {
         textView.draftLabel = draftLabel
         textView.updateMonospaced(isMonospaced)
         textView.updateVisuallyHidden(isVisuallyHidden)
+        if textView.isEditable != isEditable { textView.isEditable = isEditable }
         textView.mentions = mentions
         if textView.text != text {
             textView.text = text
@@ -2022,7 +2025,7 @@ struct AgentComposerTextEditor: UIViewRepresentable {
         textView.onHardwareReturn = onHardwareReturn
         textView.onHardwareEscape = onHardwareEscape
         textView.onPasteImage = onPasteImage
-        let shouldFocus = isFocused
+        let shouldFocus = isFocused && isEditable
         let coordinator = context.coordinator
         coordinator.wantsFocus = shouldFocus
         guard shouldFocus != textView.isFirstResponder else { return }
@@ -2034,7 +2037,7 @@ struct AgentComposerTextEditor: UIViewRepresentable {
         DispatchQueue.main.async { [weak textView] in
             guard let textView else { return }
             if shouldFocus {
-                guard !textView.isFirstResponder else { return }
+                guard textView.isEditable, !textView.isFirstResponder else { return }
                 if let keyboardHandoffID {
                     guard textView.window != nil,
                           isKeyboardHandoffCurrent(keyboardHandoffID)
@@ -2137,6 +2140,7 @@ struct AgentComposerTextEditor: UIViewRepresentable {
         /// A tap into the folded input lands in the one line it shows; the
         /// caret goes back where the draft was left.
         func textViewShouldBeginEditing(_ textView: UITextView) -> Bool {
+            guard textView.isEditable else { return false }
             foldedSelection = textView.textContainer.maximumNumberOfLines == 1
                 ? textView.selectedRange : nil
             return true

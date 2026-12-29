@@ -615,7 +615,9 @@ struct ShellTerminalView: View {
                 if let window = sceneWindow?.window {
                     keyboardInset.inheritPresentedKeyboard(in: window)
                 }
-                if inputMode == .composer, keyboardHandoff?.consumeShellTerminal() == true {
+                if inputMode == .composer, composerPresentation.acceptsTyping,
+                    keyboardHandoff?.consumeShellTerminal() == true
+                {
                     Self.prepareKeyboardMode(.text, inset: keyboardInset)
                     isComposerFocused = true
                 }
@@ -832,7 +834,16 @@ struct ShellTerminalView: View {
         if keyboardMode == .controls {
             keyboardInset.skipKeyboardRideLeavingToolsDock()
         }
-        Self.prepareKeyboardMode(mode, inset: keyboardInset)
+        let expectsSystemKeyboard =
+            mode == .text && restoresSystemKeyboard
+            && (inputMode != .composer || composerPresentation.acceptsTyping)
+        if mode == .controls {
+            Self.prepareKeyboardMode(.controls, inset: keyboardInset)
+        } else if expectsSystemKeyboard {
+            Self.prepareKeyboardMode(.text, inset: keyboardInset)
+        } else {
+            keyboardInset.resumeHeightCapture()
+        }
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
@@ -848,7 +859,7 @@ struct ShellTerminalView: View {
         case .text:
             guard restoresSystemKeyboard else { return }
             if inputMode == .composer {
-                isComposerFocused = true
+                isComposerFocused = composerPresentation.acceptsTyping
             } else if !keyboardControl.isFirstResponder {
                 keyboardControl.requestKeyboard()
             }
@@ -867,7 +878,7 @@ struct ShellTerminalView: View {
         if isKeyboardUpForHandoff {
             hideKeyboard()
         } else if inputMode == .composer {
-            isComposerFocused = true
+            isComposerFocused = composerPresentation.acceptsTyping
         } else {
             keyboardControl.requestKeyboard()
         }
@@ -1034,7 +1045,7 @@ struct ShellTerminalView: View {
         guard passwordReturnsKeyboard, !keyboardControl.isFirstResponder else { return }
         if keyboardMode == .controls, TerminalKeyboardMode.controlsReleaseFirstResponder { return }
         if inputMode == .composer {
-            isComposerFocused = true
+            isComposerFocused = composerPresentation.acceptsTyping
         } else {
             keyboardControl.requestKeyboard()
         }
@@ -1047,7 +1058,8 @@ struct ShellTerminalView: View {
         let takesKeyboard = keyboardMode == .text || !TerminalKeyboardMode.controlsReleaseFirstResponder
         switch mode {
         case .composer:
-            isComposerFocused = takesKeyboard
+            isComposerFocused = takesKeyboard && composerPresentation.acceptsTyping
+            if !isComposerFocused { keyboardControl.dismissKeyboard() }
         case .raw:
             isComposerFocused = false
             if keyboardMode == .text { keyboardControl.requestKeyboard() }
