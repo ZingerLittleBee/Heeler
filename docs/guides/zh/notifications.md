@@ -44,6 +44,7 @@
 
 通知会列出 Workspace、Agent 与状态（例如 **Heeler · Claude** / **Blocked — waiting for input**），轻点即可直达该 Agent。
 
+- **直接在通知上回复：** **Done** 通知提供 **Reply**，可输入一行文字。它会先要求解锁，然后在 Heeler 中打开对应的 Agent，并把你的文字放进该 Agent 的草稿，等你发送；在你发送之前，不会有任何内容送达 Agent。Heeler 在你的设备上解密通知之后才添加这个按钮，因此中继服务器仍然什么都看不到。
 - **仅在状态变化时发送：** 状态需持续约 5 秒才会发出，同一状态不会连续重复推送。开启通知前已处于 Blocked 的 Agent，会在下一次进入 Blocked 时提醒。
 - **Heeler 打开时：** Heeler 会在顶部显示应用内横幅而非系统通知（当前正在查看的 Agent 除外）；如需静音，在 **Settings > Notifications** 关闭 **In-App Banner Sound**。
 - **Done 可选：** 在 **Notify Me When** 下关闭 **Done** 可只接收 **Blocked** 与 **Error**；如需完全关闭某台机器的通知，请关闭该 Host。
