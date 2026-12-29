@@ -119,41 +119,59 @@ struct TmuxPaneSizeTests {
         #expect(
             TmuxPaneSize.clientCeiling(
                 from: lines([
-                    "1 @0 80  on attached,focused,control-mode",
-                    "1 @0 30 10 on attached,focused,control-mode",
-                    "0 @0 30 10 on attached,focused,ignore-size",
-                    "0 @1 30 10 on attached,focused",
+                    "1 @0 80  on attached,focused,control-mode smallest",
+                    "1 @0 30 10 on attached,focused,control-mode smallest",
+                    "0 @0 30 10 on attached,focused,ignore-size smallest",
+                    "0 @1 30 10 on attached,focused smallest",
                 ]),
                 forWindow: "@0") == nil)
 
         #expect(
             TmuxPaneSize.clientCeiling(
-                from: lines(["0 @0 160 50 on attached,focused"]),
+                from: lines(["0 @0 160 50 on attached,focused smallest"]),
                 forWindow: "@0") == .init(columns: 160, rows: 49))
         #expect(
             TmuxPaneSize.clientCeiling(
-                from: lines(["0 @0 160 50 off attached,focused"]),
+                from: lines(["0 @0 160 50 off attached,focused smallest"]),
                 forWindow: "@0") == .init(columns: 160, rows: 50))
         #expect(
             TmuxPaneSize.clientCeiling(
-                from: lines(["0 @0 160 50 2 attached,focused"]),
+                from: lines(["0 @0 160 50 2 attached,focused smallest"]),
                 forWindow: "@0") == .init(columns: 160, rows: 48))
         // When client_height <= status lines, tmux sets CLIENT_STATUSOFF so all rows hold the window.
         #expect(
             TmuxPaneSize.clientCeiling(
-                from: lines(["0 @0 80 4 5 attached,focused"]),
+                from: lines(["0 @0 80 4 5 attached,focused smallest"]),
                 forWindow: "@0") == .init(columns: 80, rows: 4))
 
         // Multiple qualifying clients on @0 cap each axis to the smallest client showing @0.
         #expect(
             TmuxPaneSize.clientCeiling(
                 from: lines([
-                    "0 @0 120 50 on attached,focused",
-                    "0 @0 140 32 2 attached",
-                    "0 @2 20 8 on attached,focused",
-                    "0 @0 25 9 on attached,ignore-size",
+                    "0 @0 120 50 on attached,focused smallest",
+                    "0 @0 140 32 2 attached smallest",
+                    "0 @2 20 8 on attached,focused smallest",
+                    "0 @0 25 9 on attached,ignore-size smallest",
                 ]),
                 forWindow: "@0") == .init(columns: 120, rows: 30))
+    }
+
+    @Test func clientCeilingAppliesOnlyWhenTheWindowSizesToTheSmallestClient() {
+        let lines = { (rows: [String]) in rows.map { Data($0.utf8) } }
+
+        for option in ["latest", "largest", "manual"] {
+            #expect(
+                TmuxPaneSize.clientCeiling(
+                    from: lines(["0 @0 80 24 on attached,focused \(option)"]),
+                    forWindow: "@0") == nil)
+        }
+        #expect(
+            TmuxPaneSize.clientCeiling(
+                from: lines([
+                    "0 @0 80 24 on attached,focused latest",
+                    "0 @0 100 30 on attached,focused smallest",
+                ]),
+                forWindow: "@0") == .init(columns: 100, rows: 29))
     }
 
     @Test func aDesktopCeilingCapsRequestsWhileStillCorrectingTheOtherAxis() {

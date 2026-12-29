@@ -42,7 +42,7 @@ package enum TmuxPaneSize {
 
     package static let geometryFormat = "#{window_id} #{window_width} #{window_height} #{pane_width} #{pane_height}"
     package static let clientsFormat =
-        "#{client_control_mode} #{window_id} #{client_width} #{client_height} #{status} #{client_flags}"
+        "#{client_control_mode} #{window_id} #{client_width} #{client_height} #{status} #{client_flags} #{window-size}"
 
     package struct Request: Equatable, Sendable {
         package var columns: Int
@@ -64,7 +64,9 @@ package enum TmuxPaneSize {
 
     /// Smallest window area (`client_width` by `client_height` minus that
     /// client's status lines) among non-control, non-`ignore-size` clients
-    /// whose session currently shows `window`; nil when none qualify.
+    /// whose session currently shows `window` and sizes its windows to the
+    /// smallest client (`window-size smallest`); nil when none qualify. Under
+    /// `latest`, `largest` or `manual` another client does not cap the window.
     package static func clientCeiling(from lines: [Data], forWindow window: String) -> Request? {
         var minColumns: Int?
         var minRows: Int?
@@ -72,8 +74,9 @@ package enum TmuxPaneSize {
             let fields = String(decoding: line, as: UTF8.self)
                 .split(separator: " ", omittingEmptySubsequences: false)
                 .map(String.init)
-            guard fields.count == 6,
+            guard fields.count == 7,
                 fields[0] == "0",
+                fields[6] == "smallest",
                 fields[1] == window,
                 let width = Int(fields[2]),
                 let height = Int(fields[3]),

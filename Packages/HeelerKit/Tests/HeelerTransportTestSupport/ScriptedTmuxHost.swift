@@ -932,13 +932,13 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
             return (block(users + heeler), [])
         case "list-clients" where words.contains(TmuxPaneSize.clientsFormat):
             let desktops = (desktopClients[client.socket] ?? []).map { desktop in
-                "\(desktop.controlMode ? 1 : 0) \(desktop.windowID) \(desktop.width) \(desktop.height) \(desktop.status) \(desktop.flags)"
+                "\(desktop.controlMode ? 1 : 0) \(desktop.windowID) \(desktop.width) \(desktop.height) \(desktop.status) \(desktop.flags) smallest"
             }
             let controls = controlClients.keys.sorted().compactMap { key -> String? in
                 guard let other = controlClients[key], other.socket == client.socket else { return nil }
                 var flags = ["attached", "focused", "control-mode"]
                 if other.ignoringSize { flags.append("ignore-size") }
-                return "1 \(other.window ?? "@99") 80  on \(flags.joined(separator: ","))"
+                return "1 \(other.window ?? "@99") 80  on \(flags.joined(separator: ",")) smallest"
             }
             return (block(desktops + controls), [])
         case "display-message" where words.contains(TmuxKey.paneKeyModeFormat):
