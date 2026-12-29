@@ -12,6 +12,7 @@ const REX_SESSION_FOLDER = "heeler-session";
 const REX_SWEEP_LIMIT = 256;
 const SOCKET_TIMEOUT_MS = 1500;
 const PS_TIMEOUT_MS = 5000;
+const POWERSHELL_TIMEOUT_MS = 10000;
 const TMUX_TIMEOUT_MS = 8000;
 const ROUTE_POLL_INITIAL_MS = 250;
 const ROUTE_POLL_MID_MS = 500;
@@ -32,11 +33,34 @@ function outputOf(start) {
   });
 }
 
+function windowsPowerShell() {
+  const root = process.env.SystemRoot;
+  return root ? `${root}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe` : null;
+}
+
 /** What the app's process reader reads for this process, or null. */
 async function processStart(pid) {
   try {
     if (process.platform === "linux") return startTimeFromStat(await readFile(`/proc/${pid}/stat`, "utf8"));
-    if (process.platform === "win32") return null;
+    if (process.platform === "win32") {
+      const powerShell = windowsPowerShell();
+      if (!powerShell) return null;
+      const output = await outputOf((finish) =>
+        execFile(
+          powerShell,
+          [
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            `(Get-Process -Id ${Number(pid)}).StartTime.ToFileTimeUtc()`,
+          ],
+          { timeout: POWERSHELL_TIMEOUT_MS, windowsHide: true },
+          finish,
+        ),
+      );
+      return /^\d+$/.test(output.trim()) ? output.trim() : null;
+    }
     const output = await outputOf((finish) =>
       execFile(
         "/bin/ps",
@@ -81,6 +105,7 @@ let labels = Promise.resolve();
 function sendSessionLabel(socket, terminal, session, notWritten, onWritten) {
   labels = labels.then(async () => {
     ownStart ??= await processStart(process.pid);
+    if (!ownStart && process.platform === "win32") return notWritten?.();
     const value = { session, pid: process.pid, ...(ownStart ? { start: ownStart } : {}) };
     const request = {
       jsonrpc: "2.0",

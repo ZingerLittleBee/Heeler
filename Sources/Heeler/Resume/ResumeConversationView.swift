@@ -9,6 +9,7 @@ struct ResumeConversationView: View {
     private let hosts: [Host]
     private let onOpen: (ConsoleAgent.ID) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(hosts: [Host], console: ConsoleStore, onOpen: @escaping (ConsoleAgent.ID) -> Void) {
         self.hosts = hosts
@@ -40,6 +41,9 @@ struct ResumeConversationView: View {
                 }
                 ToolbarItem(placement: .principal) {
                     ResumeHostTitle(store: store)
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    ResumeDisplayOptionsMenu(store: store)
                 }
             }
         }
@@ -99,24 +103,19 @@ struct ResumeConversationView: View {
         let groupsWithMore = store.groupsWithMore(among: groups.map(\.kind))
         bookmarked
         ForEach(groups) { group in
-            Section {
-                ForEach(group.conversations) { listed in
-                    row(listed)
-                        .task(id: listed) { await store.readTitle(of: listed) }
+            if group.kind == .all {
+                Section {
+                    groupRows(for: group, hasMore: groupsWithMore.contains(group.kind))
                 }
-                if store.loadingGroup == group.kind || groupsWithMore.contains(group.kind) {
-                    ResumeGroupShowMoreRow(
-                        isLoading: store.loadingGroup == group.kind,
-                        isDisabled: store.isLoadingMore
-                    ) {
-                        store.loadMore(for: group.kind)
-                    }
+            } else {
+                Section {
+                    groupRows(for: group, hasMore: groupsWithMore.contains(group.kind))
+                } header: {
+                    ResumeGroupHeader(group: group, store: store)
                 }
-            } header: {
-                ResumeGroupHeader(group: group, store: store)
             }
         }
-        if store.isLoading || (groups.isEmpty && store.isReadingTitles) {
+        if store.isLoading || (groups.isEmpty && (store.isReadingTitles || store.isLoadingMore)) {
             Section {
                 HStack {
                     Spacer()
@@ -126,9 +125,40 @@ struct ResumeConversationView: View {
             }
             .listRowBackground(Color.clear)
         } else if groups.isEmpty, store.bookmarkedRows.isEmpty, store.failures.isEmpty {
-            if store.hasConversations || (store.isSearching && store.hasBookmarks) {
+            if !store.isSearching, store.hasHiddenDoneConversations {
                 Section {
-                    ContentUnavailableView.search(text: store.searchText)
+                    ContentUnavailableView {
+                        Label("All Conversations Marked Done", systemImage: "checkmark.circle")
+                    } description: {
+                        Text("Done conversations are hidden by the filter.")
+                    } actions: {
+                        Button("Show Done") {
+                            withAnimation(reduceMotion ? nil : .snappy) {
+                                store.hideDone = false
+                            }
+                        }
+                        .accessibilityIdentifier("resume.showDone.empty")
+                    }
+                }
+                .listRowBackground(Color.clear)
+            } else if store.hasConversations || (store.isSearching && store.hasBookmarks) {
+                Section {
+                    if store.hasHiddenDoneConversations {
+                        ContentUnavailableView {
+                            Label("No Results for \u{201C}\(store.searchText)\u{201D}", systemImage: "magnifyingglass")
+                        } description: {
+                            Text("Done conversations are hidden by the filter.")
+                        } actions: {
+                            Button("Show Done") {
+                                withAnimation(reduceMotion ? nil : .snappy) {
+                                    store.hideDone = false
+                                }
+                            }
+                            .accessibilityIdentifier("resume.showDone.search")
+                        }
+                    } else {
+                        ContentUnavailableView.search(text: store.searchText)
+                    }
                 }
                 .listRowBackground(Color.clear)
             } else {
@@ -152,20 +182,62 @@ struct ResumeConversationView: View {
                 Button("Try Again") { store.retryFailures() }
             }
         }
-        if !groups.isEmpty, !store.isLoading, !store.isSearching,
+        if (!groups.isEmpty || !store.bookmarkedRows.isEmpty || !store.failures.isEmpty), !store.isLoading, !(groups.isEmpty && store.isLoadingMore),
+            store.hiddenDoneCount > 0
+        {
+            ResumeHiddenDoneSection(count: store.hiddenDoneCount) {
+                withAnimation(reduceMotion ? nil : .snappy) {
+                    store.hideDone = false
+                }
+            }
+        }
+        if !store.isLoading, !store.isSearching, !(groups.isEmpty && store.isLoadingMore),
             store.isLoadingMoreFolders || (store.canLoadMoreFolders && !store.hasLoadMoreFailure)
         {
             ResumeEarlierFoldersSection(
+                title: String(localized: "Show Earlier Folders"),
                 isLoading: store.isLoadingMoreFolders,
                 isDisabled: store.isLoadingMore
             ) {
                 store.loadMoreFolders()
             }
+        } else if !store.isLoading, !store.isSearching, !(groups.isEmpty && store.isLoadingMore),
+            store.sortOrder != .recentActivity,
+            store.isLoadingMore || (store.canLoadMore && !store.hasLoadMoreFailure)
+        {
+            ResumeEarlierFoldersSection(
+                title: String(localized: "Show Earlier Conversations"),
+                isLoading: store.isLoadingMore,
+                isDisabled: store.isLoadingMore
+            ) {
+                Task { await store.loadMore() }
+            }
         } else if !groups.isEmpty, !store.isLoading {
             Section {
             } footer: {
-                Text(
-                    "Shows conversations from the last \(HostConversationReader.windowDays) days, newest first.")
+                if store.sortOrder == .recentActivity {
+                    Text(
+                        "Shows conversations from the last \(HostConversationReader.windowDays) days, newest first.")
+                } else {
+                    Text(
+                        "Shows conversations from the last \(HostConversationReader.windowDays) days.")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func groupRows(for group: ResumeConversationStore.ConversationGroup, hasMore: Bool) -> some View {
+        ForEach(group.conversations) { listed in
+            row(listed)
+                .task(id: listed) { await store.readTitle(of: listed) }
+        }
+        if store.loadingGroup == group.kind || hasMore {
+            ResumeGroupShowMoreRow(
+                isLoading: store.loadingGroup == group.kind,
+                isDisabled: store.isLoadingMore
+            ) {
+                store.loadMore(for: group.kind)
             }
         }
     }
@@ -209,8 +281,19 @@ struct ResumeConversationView: View {
 
     @ViewBuilder
     private func row(_ listed: ListedConversation, in place: RowPlace = .list) -> some View {
-        rowContent(listed, in: place)
-            .swipeActions(edge: .trailing) {
+        let isDone = store.isDone(listed)
+        rowContent(listed, in: place, isDone: isDone)
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                Button {
+                    withAnimation(reduceMotion ? nil : .snappy) {
+                        store.toggleDone(listed)
+                    }
+                } label: {
+                    Label(
+                        isDone ? String(localized: "Not Done") : String(localized: "Done"),
+                        systemImage: isDone ? "arrow.uturn.backward.circle" : "checkmark.circle.fill")
+                }
+                .tint(isDone ? .orange : .green)
                 if place == .bookmarked || store.isBookmarked(listed) {
                     Button(role: .destructive) {
                         store.removeBookmark(listed)
@@ -226,6 +309,17 @@ struct ResumeConversationView: View {
                     .tint(.orange)
                 }
             }
+            .contextMenu {
+                Button {
+                    withAnimation(reduceMotion ? nil : .snappy) {
+                        store.toggleDone(listed)
+                    }
+                } label: {
+                    Label(
+                        isDone ? String(localized: "Mark Not Done") : String(localized: "Mark Done"),
+                        systemImage: isDone ? "arrow.uturn.backward.circle" : "checkmark.circle")
+                }
+            }
     }
 
     private func folder(of listed: ListedConversation, in place: RowPlace) -> String? {
@@ -234,7 +328,10 @@ struct ResumeConversationView: View {
     }
 
     @ViewBuilder
-    private func rowContent(_ listed: ListedConversation, in place: RowPlace) -> some View {
+    private func rowContent(_ listed: ListedConversation, in place: RowPlace, isDone: Bool) -> some View {
+        let directoryLabel = place == .list && store.showsDirectoryInRow
+            ? listed.conversation.directory.map { RemoteHostPath.lastComponent(of: $0) }
+            : nil
         if let holder = store.holder(of: listed) {
             Button {
                 dismiss()
@@ -242,6 +339,7 @@ struct ResumeConversationView: View {
             } label: {
                 ResumeConversationRow(
                     title: store.title(of: listed), listed: listed, accountName: store.accountName(of: listed),
+                    directoryLabel: directoryLabel, isDone: isDone,
                     holderName: holder.agent.displayName, holderServer: store.serverLabel(of: holder),
                     folder: folder(of: listed, in: place))
             }
@@ -250,6 +348,7 @@ struct ResumeConversationView: View {
             NavigationLink(value: listed) {
                 ResumeConversationRow(
                     title: store.title(of: listed), listed: listed, accountName: store.accountName(of: listed),
+                    directoryLabel: directoryLabel, isDone: isDone,
                     holderName: nil, holderServer: nil, folder: folder(of: listed, in: place))
             }
         }
@@ -305,6 +404,7 @@ private struct ResumeGroupShowMoreRow: View {
 }
 
 private struct ResumeEarlierFoldersSection: View {
+    let title: String
     let isLoading: Bool
     let isDisabled: Bool
     let action: () -> Void
@@ -322,7 +422,7 @@ private struct ResumeEarlierFoldersSection: View {
                                 .id(spinnerID)
                             Text("Loading…")
                         } else {
-                            Text("Show Earlier Folders")
+                            Text(title)
                             Image(systemName: "chevron.down")
                                 .font(.caption2.weight(.semibold))
                         }
@@ -345,6 +445,66 @@ private struct ResumeEarlierFoldersSection: View {
                 if isLoading { spinnerID = UUID() }
             }
         }
+    }
+}
+
+private struct ResumeHiddenDoneSection: View {
+    let count: Int
+    let showDone: () -> Void
+
+    var body: some View {
+        Section {
+            HStack {
+                Spacer()
+                Button(action: showDone) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark.circle")
+                            .accessibilityHidden(true)
+                        Text("Show \(count) Done")
+                    }
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .background(.fill.tertiary, in: Capsule())
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("resume.showDone.footer")
+                Spacer()
+            }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+        }
+    }
+}
+
+private struct ResumeDisplayOptionsMenu: View {
+    @Bindable var store: ResumeConversationStore
+
+    var body: some View {
+        Menu {
+            Section("Sort By") {
+                Picker("Sort By", selection: $store.sortOrder) {
+                    ForEach(ResumeConversationSortOrder.allCases, id: \.self) { order in
+                        Text(order.title).tag(order)
+                    }
+                }
+            }
+            Section("Filter") {
+                Toggle(isOn: $store.hideDone) {
+                    Label("Hide Done", systemImage: "checkmark.circle")
+                }
+            }
+        } label: {
+            Label(
+                "Sort and Filter",
+                systemImage: store.hasActiveDisplayCustomization
+                    ? "line.3.horizontal.decrease.circle.fill"
+                    : "line.3.horizontal.decrease.circle")
+        }
+        .disabled(store.isResuming)
+        .accessibilityIdentifier("resume.displayOptions")
     }
 }
 
@@ -373,6 +533,13 @@ private struct ResumeGroupHeader: View {
                 Text("Unknown directory")
                     .fontWeight(.semibold)
                     .foregroundStyle(.primary)
+            case .program(let program):
+                AgentKindBadge(kind: program.agentKind, size: 16)
+                Text(program.displayName)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.primary)
+            case .all:
+                EmptyView()
             }
         }
         .lineLimit(1)
@@ -494,6 +661,8 @@ private struct ResumeConversationRow: View {
     let title: String
     let listed: ListedConversation
     let accountName: String?
+    let directoryLabel: String?
+    let isDone: Bool
     let holderName: String?
     let holderServer: String?
     var folder: String?
@@ -501,8 +670,21 @@ private struct ResumeConversationRow: View {
     var body: some View {
         HStack(spacing: 12) {
             AgentKindBadge(kind: listed.conversation.program.agentKind, size: 28)
+                .overlay(alignment: .bottomTrailing) {
+                    if isDone {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(.white, .green)
+                            .padding(1.5)
+                            .background(Circle().fill(Color(uiColor: .secondarySystemGroupedBackground)))
+                            .offset(x: 5, y: 5)
+                            .transition(.scale.combined(with: .opacity))
+                    }
+                }
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
+                    .foregroundStyle(isDone ? .secondary : .primary)
                     .lineLimit(2)
                 if let holderName {
                     HStack(spacing: 5) {
@@ -527,6 +709,15 @@ private struct ResumeConversationRow: View {
                             Text(modified.formatted(.relative(presentation: .named)))
                                 .foregroundStyle(.secondary)
                         }
+                        if let directoryLabel {
+                            if listed.conversation.modified != nil {
+                                Text(verbatim: "·")
+                                    .foregroundStyle(.tertiary)
+                            }
+                            Text(directoryLabel)
+                                .foregroundStyle(.secondary)
+                                .truncationMode(.middle)
+                        }
                         if let accountName {
                             Text(accountName)
                                 .font(.caption)
@@ -541,7 +732,24 @@ private struct ResumeConversationRow: View {
                 }
             }
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(accessibilityDescription))
+    }
+
+    private var accessibilityDescription: String {
+        var parts = [title]
+        if isDone { parts.append(String(localized: "Done")) }
+        if let holderName {
+            parts.append(String(localized: "Open in Agent \(holderName)"))
+            if let holderServer { parts.append(holderServer) }
+        } else {
+            if let modified = listed.conversation.modified {
+                parts.append(modified.formatted(.relative(presentation: .named)))
+            }
+            if let directoryLabel { parts.append(directoryLabel) }
+            if let accountName { parts.append(accountName) }
+        }
+        return parts.joined(separator: ", ")
     }
 }
 

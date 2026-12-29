@@ -21,12 +21,14 @@ package extension AgentInfo {
         title: String = "Task",
         revision: Int = 1,
         name: String? = nil,
-        tokens: [String: String]? = nil
+        tokens: [String: String]? = nil,
+        launchPending: Bool? = nil
     ) -> AgentInfo {
         AgentInfo(
             agentStatus: status, focused: false, paneID: paneID, revision: revision,
             tabID: "\(workspaceID):t1", terminalID: "term_\(paneID)",
             workspaceID: workspaceID, agent: kind, cwd: "/work/\(workspaceID)",
+            launchPending: launchPending,
             name: name, terminalTitleStripped: title, tokens: tokens)
     }
 }

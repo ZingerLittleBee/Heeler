@@ -1,0 +1,19 @@
+import Foundation
+
+extension RepositoryIconFinder {
+    static let stockIcons = Set(
+        """
+        06102e1a21 081832466b 0906f9ca5e 09d4391482 0ed3984c5f 115a4c768a 12a5bcee26 17987b79bb 1823bb2696
+        1b52399808 1d98044f13 24045aa194 28644aa9d9 2869541f73 28c6bf0301 28f1aa1191 29c9746c05 2a9fbc26ef
+        2c5e6034ff 2c8023cc82 2ccbfd967d 2cdf18485f 37bec189ad 408bd74661 459ca609d3 45eabe5eea 46de6e255a
+        4723e4b45e 4a537e155f 4c19a13c23 4cde12118d 4d1e077104 4d6372eebd 6037658d22 60bf0eadf7 67c777a454
+        6893eb1323 6a84f41e14 6cdf97c119 704c929133 7165a53c74 718d6fea48 72905b854c 72c391ebcc 73e48dbfb7
+        7565660356 75b2d164a5 8266f1b723 853db043d8 8756459b63 8b1c4652ef 8ca12fe024 8e19b410a1 8e3093a86f
+        9502e47a2c 9c0ad672d8 9dfc1c058c a0807e5dfd a11777cc47 a2993adc87 a2f5908281 a40d73e9c6 a414e65bb0
+        a4e47a6545 a4e68c8d6d a6ac2a8ccf a6d6b8609d adf6ba01db af98450595 b17590f737 b18bceb64d b441f37d6a
+        b824ebdd48 bcfb4b7928 bd495a391d c023e50595 c4df70d39d c8ca0ad132 c8f9ed8f5c cc5dc66a3a cf265a45d3
+        cf9e8b2c87 d0e1f58536 d0ef06e7ed d10c199a8f d5f1c8d34e db77bb4b7b dc2b22cea5 dc9ada4725 dcd3cd8083
+        dcdc2306c2 df36fcfb72 e4adcbcedc f091b6b0bc f26fee45c0 f35d84ff13 fadd836e03 fc44b0a379 fe53fe8d0d
+        ff10afd6e1
+        """.split(whereSeparator: \.isWhitespace).map(String.init))
+}

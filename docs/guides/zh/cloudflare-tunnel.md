@@ -3,7 +3,7 @@
 
 Cloudflare Tunnel 通过一条只由 Host 主动发起的出站连接把你的 Host 接入 Cloudflare，路由器无需开放任何端口。手机上运行的 Cloudflare 客户端 App 再承载 Heeler 的 SSH 会话。
 
-这与 [Overlay Network](overlay-networks.md) 是两条不同的路径：你不需要在 **Settings > Overlay Networks** 里添加任何内容。Cloudflare 自己的 App 在手机上以系统 VPN 的方式运行，使 Host 的私有地址可通过常规 **Direct** 路由访问。由于它占用了 iOS 系统 VPN 通道，无法与其它 VPN 应用（例如官方 Tailscale 客户端）同时启用（Heeler 内置的 Overlay Network 不属于系统 VPN，可以与它并存）。
+这与 [Overlay Network](overlay-networks.md) 是两条不同的路径：你不需要在 **设置 > 叠加网络** 里添加任何内容。Cloudflare 自己的 App 在手机上以系统 VPN 的方式运行，使 Host 的私有地址可通过常规 **直连** 路由访问。由于它占用了 iOS 系统 VPN 通道，无法与其它 VPN 应用（例如官方 Tailscale 客户端）同时启用（Heeler 内置的 Overlay Network 不属于系统 VPN，可以与它并存）。
 
 ## 选择方案
 
@@ -65,9 +65,9 @@ Cloudflare Tunnel 通过一条只由 Host 主动发起的出站连接把你的 H
 
 按[准备 Host](add-a-host-manually.md#准备-host) 中的说明，在 Mac 上准备好后端、账户与登录方式，然后按以下步骤添加 Host：
 
-1. 打开 **Hosts** 并轻点 **+**。填写第 2 步的地址。在 **More Options** 下，**Network** 保持 **Direct**，端口保持 `22`，**Jump Host** 留空。（**Direct** 表示由 Heeler 自己发起连接，是 VPN App 让该地址变得可达。）
-2. 填写 **User** 和登录方式，然后轻点 **Connect**。
-3. 仅在显示的指纹与 Mac 上的一致时轻点 **Trust and Continue**，然后保持勾选你想要的 Server 并添加 Host。
+1. 打开 **主机** 并轻点 **+**。填写第 2 步的地址。在 **更多选项** 下，**网络** 保持 **直连**，端口保持 `22`，**跳板机** 留空。（**直连** 表示由 Heeler 自己发起连接，是 VPN App 让该地址变得可达。）
+2. 填写 **用户** 和登录方式，然后轻点 **连接**。
+3. 仅在显示的指纹与 Mac 上的一致时轻点 **信任并继续**，然后保持勾选你想要的 Server 并添加 Host。
 4. 如果 iOS 询问 Heeler 是否可以访问本地网络，请允许。Mac 的地址属于私有地址，缺少该权限时路由会失败。
 
 在家时 Mac 通常也会在局域网地址上响应。同一个 Host 可以配置多条路由，因此可以把局域网地址作为第二条路由加入，由 Heeler 选用最先连通的一条。参见[多条路由](host-routes.md#添加路由)。
@@ -75,11 +75,11 @@ Cloudflare Tunnel 通过一条只由 Host 主动发起的出站连接把你的 H
 ## 验证连接
 
 1. Cloudflare One Agent 显示 **Connected**，且 **Networking > Tunnels** 中的隧道为 **Healthy**。
-2. 从 **Hosts** 打开该 Host，确认 **Routes** 下标记为 **In Use** 的路由就是指向 Mac 私有地址的那一条。
+2. 从 **主机** 打开该 Host，确认 **线路** 下标记为 **使用中** 的路由就是指向 Mac 私有地址的那一条。
 3. Host 各项检查全部通过，会话中的 Agent 或终端正常加载。
-4. 打开一个 **New Terminal**，运行 `pwd` 能输出 Mac 上的目录。
-5. 关闭手机 Wi-Fi，在蜂窝网络下重复上述测试，并再次检查 **In Use**。
-6. 切出 Heeler 超过 20 秒后再返回，确认 Host 和终端能够自动重连，并再次检查 **In Use**，确认重连使用的路由。VPN App 会在后台维护自己的连接。
+4. 轻点 **新建终端**，运行 `pwd` 能输出 Mac 上的目录。
+5. 关闭手机 Wi-Fi，在蜂窝网络下重复上述测试，并再次检查 **使用中**。
+6. 切出 Heeler 超过 20 秒后再返回，确认 Host 和终端能够自动重连，并再次检查 **使用中**，确认重连使用的路由。VPN App 会在后台维护自己的连接。
 
 ## 故障排查
 
@@ -94,7 +94,7 @@ Cloudflare Tunnel 通过一条只由 Host 主动发起的出站连接把你的 H
 | 手机已连接，但 SSH 超时 | 依次核对三处：**Networking > Routes** 中的路由 CIDR、Split Tunnels 中的同一地址，以及 VPN App 是否显示 **Connected**。再确认 Mac 未休眠且已开启“远程登录”。 |
 | 路由 CIDR 正确，但流量到不了 Mac | Split Tunnels 可能仍是 **Exclude** 模式，且覆盖了 Mac 所在的网段。把 Mac 的地址加入 include 列表，或删除覆盖它的 exclude 记录。 |
 | 改完设置，手机上没有任何变化 | 等待十分钟，然后断开并重新连接 VPN App。 |
-| 手机就在 Mac 的局域网内，却显示 **Can't Connect** 并超时 | iOS 可能拒绝给 Heeler 本地网络权限。请检查手机上的 **Settings > Privacy & Security > Local Network**。 |
+| 手机就在 Mac 的局域网内，却显示 **无法连接** 并超时 | iOS 可能拒绝给 Heeler 本地网络权限。请检查手机上的 **设置 > 隐私与安全性 > 本地网络**。 |
 | SSH 登录失败 | 检查用户名、“远程登录”访问权限，以及所用的密钥或密码。 |
 | SSH 正常，但后端检查失败 | 查看该 Server 页面上未通过的具体检查项；通常是该账户下未安装或未运行所选后端（Herdr TUI、Herdr Core、Tmux 或 Rex）、命令不在 `PATH` 中，或开启了错误的 Server。 |
 | 局域网内其它设备能访问本不该访问的服务 | CIDR 路由会暴露其中的所有地址，且默认允许组织内每台已注册设备使用它。把路由收窄到 Mac 的 `/32`，并在 **Traffic policies** 中添加 Gateway 网络策略，只放行需要访问的目标。 |
@@ -134,7 +134,7 @@ iOS 无法运行 `cloudflared`，因此任意 TCP 隧道的客户端部分需要
 
    该监听只留在 VPS 的回环接口上。
 
-4. **在 Heeler 中添加 Host**，把路由的 **Jump Host** 设为该 VPS，地址填 `127.0.0.1`，端口填 `2222`。Heeler 先登录 VPS，向它请求这个回环端口，然后与 Mac 单独完成一次 SSH 握手。
+4. **在 Heeler 中添加 Host**，把路由的 **跳板机** 设为该 VPS，地址填 `127.0.0.1`，端口填 `2222`。Heeler 先登录 VPS，向它请求这个回环端口，然后与 Mac 单独完成一次 SSH 握手。
 
 如果始终收不到 SSH banner，且 VPS 日志中显示浏览器登录而不是使用 service token，说明你遇到了 `cloudflared` 的已知回归（[cloudflared#1674](https://github.com/cloudflare/cloudflared/issues/1674)）：该版本中 `access tcp` 忽略了 service token。请固定使用可用的版本，并在确认该 issue 后再升级。
 

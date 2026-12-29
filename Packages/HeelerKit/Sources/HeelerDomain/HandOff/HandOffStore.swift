@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import HeelerChatCore
 import HeelerCore
 
 /// How the Agent that gets a Hand Off is asked to use it.
@@ -295,7 +296,7 @@ extension ConsoleStore {
             }
             path = nil
         case .following(let followed):
-            path = followed
+            path = GrokStoreLocator.isStore(followed) ? nil : followed
         }
         return HandOffSource(
             agentName: agent.agent.displayName,

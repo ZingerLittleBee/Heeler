@@ -11,6 +11,7 @@ package struct OpenCodeDeclaration: Equatable, Sendable {
     package let agent: String
     package let sessionID: OpenCodeSessionID?
     package let database: String?
+    package let windowsDatabase: String?
 
     package init?(agent: String?, tokens: [String: String]) {
         guard let agent, !agent.isEmpty, tokens[Self.agentToken] == agent,
@@ -19,6 +20,7 @@ package struct OpenCodeDeclaration: Equatable, Sendable {
         self.agent = agent
         sessionID = tokens[Self.sessionToken].flatMap(OpenCodeSessionID.init)
         database = tokens[Self.databaseToken].flatMap(Self.databasePath)
+        windowsDatabase = tokens[Self.databaseToken].flatMap(Self.windowsDatabasePath)
     }
 
     package var hasOwnName: Bool { agent != Self.program }
@@ -31,6 +33,14 @@ package struct OpenCodeDeclaration: Equatable, Sendable {
 
     package static func databasePath(_ path: String) -> String? {
         guard path.hasPrefix("/") || path.hasPrefix("~/"), !path.hasSuffix("/"),
+            !path.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+        else { return nil }
+        return path
+    }
+
+    package static func windowsDatabasePath(_ path: String) -> String? {
+        guard path.hasPrefix("~/") || path.hasPrefix("~\\") || RemoteHostPath.isWindowsAbsolute(path),
+            path.last != "/", path.last != "\\",
             !path.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
         else { return nil }
         return path

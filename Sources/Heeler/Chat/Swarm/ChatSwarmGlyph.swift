@@ -23,7 +23,7 @@ struct ChatSwarmGlyph: View {
         switch kind {
         case .working:
             if spins {
-                arc(ink ?? ChatBackgroundWorkPalette.statusInk(.running))
+                arc(ink ?? ChatBackgroundWorkPalette.statusMark(.running))
             } else {
                 dot(ink ?? Color(uiColor: AgentStatusPalette.yellow))
             }

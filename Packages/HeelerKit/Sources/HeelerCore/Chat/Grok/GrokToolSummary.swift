@@ -219,7 +219,7 @@ package struct GrokToolCall: Sendable {
         "search_replace": .fileEdit, "write": .fileWrite, "list_dir": .listing, "todo_write": .todo,
         "spawn_subagent": .agent, "ask_user_question": .question, "web_fetch": .web, "web_search": .web,
         "x_search": .web, "use_tool": .mcp, "get_command_or_subagent_output": .other,
-        "kill_command_or_subagent": .other, "monitor": .other,
+        "kill_command_or_subagent": .other, "monitor": .other, "glob": .search, "delete": .fileEdit, "execute": .command,
     ]
 
     /// Grok's own kinds, then the ACP kinds.
@@ -328,7 +328,9 @@ package struct GrokToolCall: Sendable {
         // A question's answers show in its questions, and its result holds
         // nothing more for an expanded row to read.
         if notRun == nil, summary.kind != .question {
-            tool.output = (subagentEnd?.preview != nil ? subagentEndLine : nil) ?? taskEndLine ?? outputLine
+            tool.output =
+                (subagentEnd?.preview != nil ? subagentEndLine : nil)
+                ?? (taskEnd?.preview == nil && output?.preview != nil ? nil : taskEndLine) ?? outputLine
         }
         if outputIsTruncated, tool.output != nil, tool.output == outputLine {
             tool.preview?.isTruncated = true
@@ -379,7 +381,7 @@ package struct GrokToolCall: Sendable {
         default:
             // A command or a monitor in the background shows its output
             // once its task ends.
-            if let end = taskEnd { return end.preview }
+            if let end = taskEnd { return end.preview ?? output?.preview }
             return output?.preview
         }
     }

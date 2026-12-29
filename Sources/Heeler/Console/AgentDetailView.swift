@@ -20,6 +20,7 @@ struct AgentDetailView: View {
     private let isOnStage: () -> Bool
     private let isVisible: () -> Bool
     private let onSwitch: (ConsoleAgent.ID) -> Void
+    private let onBack: () -> Void
     private let onClosed: () -> Void
     private let onSelectTerminal: ((ConsoleTerminal) -> Void)?
     /// Told whether Changes is shown in place of the terminal, so the
@@ -106,6 +107,7 @@ struct AgentDetailView: View {
         keyboardInset: TerminalKeyboardInset,
         stage: AgentDetailStage,
         onSwitch: @escaping (ConsoleAgent.ID) -> Void,
+        onBack: @escaping () -> Void,
         onClosed: @escaping () -> Void,
         onSelectTerminal: ((ConsoleTerminal) -> Void)? = nil,
         onShowsChanges: ((Bool) -> Void)? = nil,
@@ -133,6 +135,7 @@ struct AgentDetailView: View {
         self.isOnStage = isOnStage
         self.isVisible = stage.isVisible
         self.onSwitch = onSwitch
+        self.onBack = onBack
         self.onClosed = onClosed
         self.onSelectTerminal = onSelectTerminal
         self.onShowsChanges = onShowsChanges
@@ -560,6 +563,7 @@ struct AgentDetailView: View {
                             // it to another window still shows Chat.
                             isOnStage: { isVisible() && showsChatSurface && !windowHasEnded },
                             onSwitch: onSwitch,
+                            onBack: onBack,
                             onClosed: onClosed,
                             showChanges: offersChanges ? { changes.open() } : nil,
                             showFiles: offersFiles ? { showFiles() } : nil,
@@ -597,6 +601,7 @@ struct AgentDetailView: View {
                                 isVisible() && showsAgentTerminal
                             },
                             onSwitch: onSwitch,
+                            onBack: onBack,
                             onClosed: onClosed,
                             showChanges: offersChanges ? { changes.open() } : nil,
                             showFiles: offersFiles ? { showFiles() } : nil,
