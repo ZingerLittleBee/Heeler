@@ -112,8 +112,9 @@ package enum CodexLaunch {
 
     /// The words of a Codex's own command line that decide the shared server,
     /// for a read of its argument vector that keeps only these, in order, where
-    /// nothing else names that command line (a Rex terminal). Every other word
-    /// reads as a placeholder and never leaves the Host (`HostProcessReader`).
+    /// nothing else names that command line (a Rex terminal, or any on Windows).
+    /// Every other word reads as a placeholder and never leaves the Host
+    /// (`HostProcessReader`).
     package static let launchWords: [String] = ownServerOptions
         .union(["--remote", "--"])
         .union(ownServerShortOptions.map { "-\($0)" })

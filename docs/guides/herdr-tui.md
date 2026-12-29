@@ -91,7 +91,7 @@ herdr integration install claude
 ```
 
 - **Supported programs & per-agent setup:** All 10 programs work on macOS and Linux; see [Chat](chat.md) and [Chat agents](chat-agents.md) for details, including `codex --no-daemon`, Amp's plugin, and [OpenCode custom launchers](chat-agents.md#opencode).
-- **Native Windows (Heeler 0.1.25+):** 7 programs (Claude Code, Codex, Grok Build, Pi, Oh My Pi, Antigravity CLI, and Droid) work over SFTP; OpenCode, Amp, and Devin CLI open on their terminal. See [Windows setup](windows-setup.md#supported-features-and-further-checks).
+- **Native Windows:** 6 programs (Claude Code, Codex, Grok Build, Pi, Oh My Pi, and Antigravity CLI) work over SFTP (Heeler 0.1.25+), and OpenCode and Droid work through Windows PowerShell (Heeler 0.1.31+); Amp and Devin CLI open on their terminal. See [Windows setup](windows-setup.md#supported-features-and-further-checks).
 
 **It worked if** opening the Agent shows **Show Chat** and its conversation. If Chat reads **Waiting for Conversation**, see [Chat troubleshooting](chat-troubleshooting.md#waiting-for-conversation).
 

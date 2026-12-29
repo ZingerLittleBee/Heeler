@@ -8,10 +8,10 @@ Usage is read on each macOS or Linux Host by the Heeler plugin (Herdr TUI) or th
 
 | Backend | What to set up |
 | --- | --- |
-| Herdr TUI (macOS or Linux) | Install or update the [Heeler plugin](herdr-tui.md#the-heeler-plugin) with the command below. |
+| Herdr TUI (macOS or Linux) | Install the [Heeler plugin](herdr-tui.md#the-heeler-plugin) from the **Herdr TUI** Server page (**Heeler Plugin > Install Plugin**). |
 | Herdr Core, Tmux, or Rex (macOS or Linux) | Install [Host Helper](host-helper.md#install-the-helper) from **Plugin & Helper** on the Host page or the Server page. |
 
-For **Herdr TUI**, run on your Mac or Linux Host:
+To install or update the Heeler plugin by hand instead:
 
 **Run on: Mac or Linux**
 

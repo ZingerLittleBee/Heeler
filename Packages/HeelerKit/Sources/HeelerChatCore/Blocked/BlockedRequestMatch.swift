@@ -9,9 +9,29 @@ import HeelerCore
 /// call order.
 package enum BlockedRequestMatch {
     package static func request(for dialog: BlockedDialog, in requests: [ChatPendingRequest]) -> ChatPendingRequest? {
-        let candidates = requests.filter { matches($0, dialog) }
+        let candidates = exactOrScripted(requests.filter { matches($0, dialog) }, dialog, in: requests)
         if dialog.program.pinsComposerToSession, candidates.count != 1 { return nil }
-        return candidates.first
+        guard var request = candidates.first else { return nil }
+        if request.toolName == droidScript, let asked = dialog.subject.command ?? dialog.subject.filePath {
+            request.summary = asked
+        }
+        return request
+    }
+
+    package static let droidScript = "Script"
+    package static let grokScript = "execute"
+
+    private static func exactOrScripted(
+        _ exact: [ChatPendingRequest], _ dialog: BlockedDialog, in requests: [ChatPendingRequest]
+    ) -> [ChatPendingRequest] {
+        guard exact.isEmpty, dialog.kind == .grokPermission,
+            let asked = dialog.subject.command ?? dialog.subject.filePath
+        else { return exact }
+        return requests.filter { $0.toolName == grokScript }.map { script in
+            var request = script
+            request.summary = asked
+            return request
+        }
     }
 
     /// Every request the dialog could be asking about, oldest first: those
@@ -19,7 +39,7 @@ package enum BlockedRequestMatch {
     /// a command nor a file, the spawns its title names. A start of one of
     /// these shows a Grok Build answer took (`BlockedCardStore`).
     package static func requests(answering dialog: BlockedDialog, in requests: [ChatPendingRequest]) -> [ChatPendingRequest] {
-        requests.filter { matches($0, dialog) || asksToStart($0, dialog) }
+        exactOrScripted(requests.filter { matches($0, dialog) || asksToStart($0, dialog) }, dialog, in: requests)
     }
 
     private static func matches(_ request: ChatPendingRequest, _ dialog: BlockedDialog) -> Bool {
@@ -43,6 +63,7 @@ package enum BlockedRequestMatch {
             guard let path = subject.filePath else { return false }
             return request.summary == path || (path.hasPrefix("./") && request.summary.hasSuffix(String(path.dropFirst())))
         case .droidPermission:
+            if request.toolName == droidScript { return subject.command?.contains("...") != true }
             if let command = subject.command {
                 guard request.toolName == "Execute" else { return false }
                 return request.summary == command || DroidDialog.matchesCommandRows(subject.commandRows, command: request.summary)
@@ -50,6 +71,7 @@ package enum BlockedRequestMatch {
             }
             guard let path = subject.filePath, ["Create", "Edit", "Update"].contains(request.toolName),
                   request.toolName == subject.toolName || subject.toolName == "Update" else { return false }
+            if RemoteHostPath.hasWindowsRoot(request.summary) { return samePath(request.summary, path) }
             return request.summary == path || (!path.hasPrefix("/") && request.summary.hasSuffix("/" + path))
         case .droidQuestion:
             guard let title = subject.question else { return false }
@@ -156,10 +178,13 @@ package enum BlockedRequestMatch {
         guard request.kind == .agent, dialog.asksInTitle, dialog.subject.command == nil,
             dialog.subject.filePath == nil
         else { return false }
-        let asked = words("Allow " + request.summary)
+        let asked = ["Allow \(request.summary)"]
+            + ["Start", "Resume", "Run"].map { "\($0) subagent \"\(request.summary)\"" }
         let title = words(dialog.title)
-        guard title.hasSuffix("…") else { return asked == title }
-        return asked.hasPrefix(words(String(title.dropLast())))
+        let shown = title.hasSuffix("…\"") ? String(title.dropLast()) : title
+        guard shown.hasSuffix("…") else { return asked.contains { words($0) == title } }
+        let start = words(String(shown.dropLast()))
+        return asked.contains { words($0).hasPrefix(start) }
     }
 
     /// `text` with each run of whitespace as one space, trimmed.
@@ -381,19 +406,27 @@ package enum BlockedRequestMatch {
     /// Dialogs name a file relative to the project; calls use full paths.
     private static func sameFile(_ path: String, _ shown: String?) -> Bool {
         guard let shown else { return false }
-        let name = (shown as NSString).lastPathComponent
-        return !name.isEmpty && name == (path as NSString).lastPathComponent
+        let screen = slashed(shown, as: path)
+        if RemoteHostPath.hasWindowsRoot(path), !screen.split(separator: "/").contains("..") {
+            return samePath(path, shown)
+        }
+        let name = (screen as NSString).lastPathComponent
+        return !name.isEmpty && name == (slashed(path, as: path) as NSString).lastPathComponent
     }
 
     /// A Read dialog shows the whole path (wrapped), relative to the project
     /// for a file inside it. Every staged image is `image.<ext>` in its own
     /// folder, so the folders must agree too.
     private static func samePath(_ path: String, _ shown: String?) -> Bool {
-        let screen = DialogRowScanner.comparable(shown ?? "")
-        let call = DialogRowScanner.comparable(path)
+        let screen = DialogRowScanner.comparable(slashed(shown ?? "", as: path))
+        let call = DialogRowScanner.comparable(slashed(path, as: path))
         guard !screen.isEmpty else { return false }
         if screen.hasPrefix("~/") { return call.hasSuffix(screen.dropFirst()) }
         return call == screen || call.hasSuffix("/" + screen)
+    }
+
+    private static func slashed(_ text: String, as path: String) -> String {
+        RemoteHostPath.hasWindowsRoot(path) ? text.replacingOccurrences(of: "\\", with: "/") : text
     }
 
     private static func asks(_ request: ChatPendingRequest, _ question: String) -> Bool {

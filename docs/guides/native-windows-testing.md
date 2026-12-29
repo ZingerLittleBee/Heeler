@@ -433,9 +433,9 @@ the version under test.
    `\\.\pipe\herdr-core-<user>-<session>.sock`.
 3. The Console lists the core's Terminals and Agents, each in a card named for
    its directory. Rename and Worktrees are not offered; Chat is available for
-   Claude Code, Grok Build, Pi, and Oh My Pi (step 24). An Agent with a
-   directory offers neither Changes nor Skills, under More, in the header or on
-   its status line.
+   Claude Code, Codex, Grok Build, Pi, Oh My Pi, Antigravity CLI, OpenCode, and
+   Droid (step 24). An Agent with a directory offers neither Changes nor Skills,
+   under More, in the header or on its status line.
 4. Open an Agent. Direct Input types into it and its output follows.
 5. Open a Shell Terminal. Rotate or resize it, run a full-screen program, and
    scroll back.
@@ -569,12 +569,22 @@ PowerShell 5.1 through sshd. Sign in to each program yourself. Never open Claude
 Code's `.key` files.
 
 24. In a local build, verify the enabled programs in
-    `HostCapabilities.confirmedWindowsCoreChatPrograms` (Claude Code, Grok
-    Build, Pi, and Oh My Pi). Codex and OpenCode are not candidates on native
-    Windows Herdr Core, and stay off. On a native Windows Herdr TUI Host, 7
-    file-based programs offer Chat (Claude Code, Codex, Grok Build, Pi, Oh My
-    Pi, Antigravity CLI, and Droid). Native Windows Rex supports the same 4
-    Chat programs as Herdr Core (Claude Code, Grok Build, Pi, and Oh My Pi).
+    `HostCapabilities.confirmedWindowsCoreChatPrograms` (Claude Code, Codex,
+    Grok Build, Pi, Oh My Pi, Antigravity CLI, OpenCode, and Droid). Codex is
+    bound from the files its process holds open, OpenCode from its database and
+    Heeler's plugin, Antigravity CLI from the conversation lock `agy` holds, and
+    Droid from its log. The run that added these four is under
+    [Chat results on three backends](#chat-results-on-three-backends). On a native
+    Windows Herdr TUI Host, 8 programs offer Chat (Claude Code, Codex, Grok Build,
+    Pi, Oh My Pi, and Antigravity CLI from their files, OpenCode from its database,
+    and Droid from its log). Droid's session comes from
+    `%USERPROFILE%\.factory\logs\droid-log-single.log` on all three backends,
+    since herdr 0.9.5 keeps the first session a Droid process reports. Run
+    `/new`, `/clear`, and `/resume` in its terminal, and check that Chat follows
+    each. herdr-core 0.1.23 does not answer the status probe Droid 1.42.0 sends,
+    so Droid stays **Unknown** there; a running turn still shows **Working for**
+    and **Stop** in Chat. Rex records Droid's status itself. Native Windows Rex
+    supports the same 8 Chat programs as Herdr Core.
 25. Start Claude Code from New Agent, reach its prompt, send one message and open
     Chat. It shows that conversation. On the machine, in PowerShell, compare
     `(Get-Process -Id <pid>).StartTime.ToFileTimeUtc()` of `claude.exe` with
@@ -743,10 +753,10 @@ its own scope: herdr-core Hosts.
 
 Native Windows **Rex** also connects over SSH `exec` through a `rex.exe` stdio
 bridge to its Windows named pipe (no Unix socket forwarding). It supports the
-same 4 Chat programs as native Windows Herdr Core (Claude Code, Grok Build, Pi,
-and Oh My Pi), Files browsing, and SFTP uploads (up to 16 MiB for images and
-64 MiB for files), with no Host Helper, notifications, Live Activity, Usage,
-Changes, Skills, or Resume.
+same 8 Chat programs as native Windows Herdr Core (Claude Code, Codex, Grok
+Build, Pi, Oh My Pi, Antigravity CLI, OpenCode, and Droid), Files browsing, and
+SFTP uploads (up to 16 MiB for images and 64 MiB for files), with no Host
+Helper, notifications, Live Activity, Usage, Changes, Skills, or Resume.
 
 The Windows pairing plugin, its Bootstrap Key forced command, and automatic
 Device Key enrollment are excluded. The plugin manifest still excludes
@@ -976,3 +986,42 @@ result was seen once unless it says otherwise.
   no `live-activity.enabled-hosts`, and its confirmation names the trusted host key.
   The Host had no recent-workspace entry, so that half was not seen. The test key
   lines were removed with the access list kept, and the key was refused.
+
+### Chat results on three backends
+
+Chat ran against one Windows 11 ARM64 virtual machine on 2026-12-27 and 2026-12-28:
+build 26100.9711, Windows PowerShell 5.1.26100.9711, OpenSSH 10.4p1 with no
+`DefaultShell`, and an administrator account over SSH. The backends were herdr 0.9.5,
+herdr-core 0.1.23 and Rex 1.0.1, started in the desktop session. The phone was a
+Heeler Debug Simulator build on iOS 27.0. Claude Code 2.1.358, Codex 0.180.0, Pi
+1.12.0, Oh My Pi 19.8.14 and OpenCode 2.6.7 answered through an endpoint the run set.
+Antigravity CLI 1.6.4 and Droid 1.42.0 ran on signed-in accounts. These runs did not
+follow steps 1 to 36 one by one.
+
+- Passed on Herdr TUI, Herdr Core and Rex: all seven programs bound, showed their
+  conversation and sent from Chat, and Stop ended a turn of Antigravity CLI and Droid.
+- Antigravity CLI, passed: command cards, an image, `/clear`, and New Agent in an
+  untrusted folder.
+- Droid, passed:
+  - Herdr TUI: a file card, two questions with their review page, an image, `/clear`
+    and `/resume`.
+  - Herdr Core: command and question cards, `/new`, a message during a turn, a message
+    while a background process ran, and New Agent in an untrusted folder, with trust
+    answered in the terminal. A background command that ended by itself read **Exit
+    code unavailable**.
+  - Rex: file create and edit cards, a denied edit that left the file unchanged, and a
+    command card.
+- Codex with the PowerShell function of
+  [Chat Agents](chat-agents.md#codex), passed under Windows PowerShell 5.1: `codex`
+  typed on Herdr TUI and Herdr Core, herdr's `agent start`, and New Agent's launch
+  command run on Herdr Core each started one Codex with a single `--no-daemon`. Chat
+  bound and sent on both backends.
+- Seen:
+  - Droid took about 4 to 5 seconds to receive a message from Chat.
+  - Droid stayed **Unknown** in Agents on Herdr Core.
+  - On Herdr TUI, a Codex started with a `CODEX_HOME` that is not an Account read
+    **Conversation Not Found**.
+  - After a herdr server restart, Claude Code came back in its pane and Codex did not,
+    with the PowerShell function and without it.
+- Not run: Grok Build, an account that is not an administrator, an x64 machine, Droid's
+  multi-select questions and Spec pages, and the function under PowerShell 7.

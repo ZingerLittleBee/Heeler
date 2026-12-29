@@ -9,7 +9,5 @@ package enum HostSetupGuide {
     package static let pluginInstallArguments = [
         "plugin", "install", pluginRepository, "--ref", pluginBranch, "--yes",
     ]
-    package static let pluginInstallCommand = (["herdr"] + pluginInstallArguments).joined(separator: " ")
-    package static let pairCommand = "herdr plugin action invoke heeler.pair"
     package static let machinePairCommand = "npx -y heeler-pair@latest"
 }

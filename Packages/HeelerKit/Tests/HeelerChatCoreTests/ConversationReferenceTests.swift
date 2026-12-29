@@ -100,20 +100,18 @@ struct ConversationReferenceTests {
         }
     }
 
-    /// Grok Build files a session under the id exactly as it created it, a
-    /// lowercase UUIDv7, so the id binds unchanged.
-    @Test func grokBindsALowercaseUUIDv7() {
+    @Test(arguments: [Self.grokID, "01900000-0000-4000-8000-000000000001"])
+    func grokBindsALowercaseUUID(id: String) {
         #expect(
-            ConversationReference.resolve(Self.session(source: "herdr:grok", agent: "grok", value: Self.grokID))
-                == .bound(ConversationReference(program: .grok, sessionID: Self.grokID)))
+            ConversationReference.resolve(Self.session(source: "herdr:grok", agent: "grok", value: id))
+                == .bound(ConversationReference(program: .grok, sessionID: id)))
     }
 
     /// Lowercasing another id could name a folder Grok Build never wrote, so
-    /// every other value, an uppercase UUIDv7 or another UUID version
-    /// included, is a session Chat can't locate.
+    /// every other value, an uppercase UUID included, is a session Chat
+    /// can't locate.
     @Test(arguments: [
         "0190A1B2-C3D4-7E5F-8A6B-7C8D9E0F1A2B",
-        "01900000-0000-4000-8000-000000000001",
         "not-an-id",
         "",
     ])
