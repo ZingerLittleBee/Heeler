@@ -531,10 +531,17 @@ package actor ScriptedCoreHost: HerdrCoreHostConnection, ServerKindDetectionConn
         switch purpose {
         case .locator: try runWindowsCoreProbe(command)
         case .checkoutRead: try runWindowsCheckoutRead(command)
-        case .processRead: try runWindowsProcessRead(command)
+        case .processRead: throw TransportError.malformedResponse("A process read is a script, not a command")
         case .serverKindDetection: try runWindowsServerKindDetection(command)
         case .agentDiscovery: try runWindowsAgentDiscovery(command)
         }
+    }
+
+    package func runWindowsScript(_ script: String, for purpose: WindowsHostExec) async throws -> GitExecResult {
+        guard purpose == .processRead else {
+            throw TransportError.malformedResponse("Only a process read runs as a script")
+        }
+        return runWindowsProcessRead(script)
     }
 
     private func runWindowsCoreProbe(_ command: String) throws -> GitExecResult {
@@ -560,13 +567,12 @@ package actor ScriptedCoreHost: HerdrCoreHostConnection, ServerKindDetectionConn
     }
 
     /// Prints what its script would for the processes set on this Host.
-    private func runWindowsProcessRead(_ command: String) throws -> GitExecResult {
+    private func runWindowsProcessRead(_ script: String) -> GitExecResult {
         log.append("windows-process-read")
-        let body = try WindowsPowerShellTestSupport.decoded(command)
-        scripts.append(body)
+        scripts.append(script)
         if let windowsProcessAnswer { return windowsProcessAnswer }
         return GitExecResult(
-            stdout: shellBanner + Data(windowsProcesses.output(forScript: body).utf8), stderr: Data(), exitStatus: 0)
+            stdout: shellBanner + Data(windowsProcesses.output(forScript: script).utf8), stderr: Data(), exitStatus: 0)
     }
 
     package func setWindowsProcesses(_ processes: [WindowsProcessTable.Process]) {

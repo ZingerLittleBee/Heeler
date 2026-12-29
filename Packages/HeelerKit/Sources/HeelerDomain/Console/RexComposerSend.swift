@@ -22,6 +22,7 @@ package final class RexComposerSend: CheckedComposerSend {
     package typealias Outcome = CheckedSendOutcome
 
     package nonisolated static let submitWindow: Duration = .seconds(2)
+    package nonisolated static let windowsSessionCheckWindow: Duration = .seconds(10)
 
     /// Why a checked step stopped before its next write.
     private struct Halt: Error {
@@ -221,7 +222,7 @@ package final class RexComposerSend: CheckedComposerSend {
                 let currentHolder: RexAgentHolder
                 do {
                     currentHolder = try await self.stillHoldsAfterPaste(
-                        held, on: requests, in: projection, pasteStart: pasteStart)
+                        held, on: requests, in: projection, since: pasteStart)
                 } catch {
                     _ = await verifyRefusal
                     throw error
@@ -240,12 +241,17 @@ package final class RexComposerSend: CheckedComposerSend {
                 if let refusal = await verifyRefusal {
                     throw Halt(outcome: .refused(refusal))
                 }
-                guard self.clock.now() - submitCheckStart < Self.submitWindow else {
-                    throw Halt(outcome: .refused(.notSubmitted(Self.windowPassed)))
+                let checking = self.clock.now() - submitCheckStart
+                if checking >= Self.submitWindow {
+                    guard projection.isOnWindows, checking < Self.windowsSessionCheckWindow else {
+                        throw Halt(outcome: .refused(.notSubmitted(Self.windowPassed)))
+                    }
+                    _ = try await self.stillHoldsAfterPaste(
+                        held, on: requests, in: projection, since: self.clock.now())
                 }
             } else {
                 let currentHolder = try await self.stillHoldsAfterPaste(
-                    held, on: requests, in: projection, pasteStart: pasteStart)
+                    held, on: requests, in: projection, since: pasteStart)
                 if checksConversation {
                     let picked = await RexFreshForegroundContext.withProcess(
                         address: paneAddress, serverCoreID: serverCoreID, process: currentHolder.process
@@ -366,7 +372,7 @@ package final class RexComposerSend: CheckedComposerSend {
 
     private func stillHoldsAfterPaste(
         _ held: RexAgentHolder, on requests: RexBlockRequests, in projection: RexConsoleProjection,
-        pasteStart: ContinuousClock.Instant
+        since start: ContinuousClock.Instant
     ) async throws -> RexAgentHolder {
         let read: RexAgentHolder.Read
         do {
@@ -379,7 +385,7 @@ package final class RexComposerSend: CheckedComposerSend {
             if projection.agentStatus(at: address, heldBy: now) == .blocked {
                 throw Halt(outcome: .refused(.notSubmitted(Self.becameBlocked)))
             }
-            guard clock.now() - pasteStart < Self.submitWindow else {
+            guard clock.now() - start < Self.submitWindow else {
                 throw Halt(outcome: .refused(.notSubmitted(Self.windowPassed)))
             }
             return now

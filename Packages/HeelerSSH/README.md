@@ -170,6 +170,29 @@ are not drained; the caller closes the handle, and libssh2 discards the
 replies to that handle's outstanding requests. An open for writing is not
 drained either.
 
+Directory listings do not use libssh2's SFTP calls. `libssh2_sftp_readdir_ex`
+sends one READDIR at a time, which costs a round trip for every 100 names, so
+`SFTPDirectoryExchange` writes OPENDIR, READDIR and CLOSE to the client's own
+channel (`libssh2_sftp_get_channel`), keeps several READDIR requests in flight,
+reads the replies itself and applies them in request order. The number in
+flight grows while replies return within 50 ms of the shortest round trip and
+shrinks when they queue, so a slow link carries one or two batches ahead of a
+terminal's output.
+
+A server may not take a second READDIR on a handle. An end of directory that
+answers a request sent beside others is therefore checked by one more READDIR
+in front of the CLOSE. If names follow that end, or a request sent beside
+others is refused, the listing starts again with one request at a time.
+
+Reading the channel past libssh2 is sound only while the listing holds the
+SFTP gate and both parsers stand between packets. A listing therefore ends
+when every reply to it has arrived, or retires the client. Before it starts,
+libssh2 has to have read every reply it waits for: the listing finishes a file
+close that timed out, which also resets libssh2's read state, and makes an
+fstat if a file is open for writing. Its request IDs start at 0x80000000, far
+above the counter libssh2 starts at 0, so a late reply to a read that was given
+up is never taken for one of its own.
+
 Waits are released session-wide rather than per channel. libssh2 buffers what
 it decrypts, so an operation reading its own channel consumes the packets the
 others are blocked on and the socket keeps no edge to report; `SessionActivity`

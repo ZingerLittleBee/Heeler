@@ -102,18 +102,6 @@ package struct ConversationReference: Hashable, Sendable {
         return text
     }
 
-    /// The text unchanged when it is a lowercase UUIDv7, the only id Grok
-    /// Build creates, or nil. It is never lowercased: Grok names the session
-    /// folder and `sessionId` with the id as given, so another case would
-    /// name a folder it never wrote.
-    package static func lowercaseUUIDv7(_ text: String) -> String? {
-        guard
-            text.utf8.count == 36,
-            text.wholeMatch(of: /[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/) != nil
-        else { return nil }
-        return text
-    }
-
     package init(program: ChatProgram, sessionID: String) {
         self.program = program
         self.sessionID = sessionID
@@ -168,7 +156,7 @@ package extension ChatProgram {
                 acceptsTranscriptPath: true)
         case .grok:
             ChatSessionNaming(
-                source: "herdr:grok", agent: "grok", sessionID: ConversationReference.lowercaseUUIDv7,
+                source: "herdr:grok", agent: "grok", sessionID: ConversationReference.lowercaseUUID,
                 acceptsTranscriptPath: false)
         case .agy:
             // herdr names the program `antigravity_cli` and reports the

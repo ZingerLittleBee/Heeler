@@ -28,8 +28,7 @@ package enum HerdrCoreEnvironmentCheck {
         "PI_PROGRAM_STATUS",
     ]
     package static let prefixes = ["HERDR_"]
-    /// Holds past this many processes are not read, which keeps the Windows
-    /// command well under its limit.
+    /// Holds past this many processes are not read.
     package static let processCap = 16
 
     /// The core first, then its holds, each once and only as a pid the reader
@@ -56,8 +55,8 @@ package enum HerdrCoreEnvironmentCheck {
     /// The same names on a native Windows Host, from the block in each process's
     /// own memory. No value leaves the Host there either. It ran on Windows build
     /// 26200 with herdr-core 0.1.16 (`docs/agents/herdr-compatibility.md`).
-    package static func windowsCommand(pids: [Int], nonce: String) throws -> String {
-        try HostProcessReader.windowsCommand(request(pids: pids), nonce: nonce)
+    package static func windowsScript(pids: [Int], nonce: String) throws -> String {
+        try HostProcessReader.windowsScript(request(pids: pids), nonce: nonce)
     }
 
     /// Every name any of `pids` holds.

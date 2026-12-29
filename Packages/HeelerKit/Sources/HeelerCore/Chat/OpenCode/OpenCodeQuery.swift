@@ -38,6 +38,10 @@ package struct OpenCodeQuery: Equatable, Sendable {
     package var readsClosedStore = false
     package var database: String?
 
+    package var listsOtherStores: Bool {
+        if case .tail = kind { database == nil } else { false }
+    }
+
     package init(
         session: OpenCodeSessionID? = nil, kind: Kind, tables: Tables = .v2, readsClosedStore: Bool = false,
         database: String? = nil
@@ -185,8 +189,9 @@ package enum OpenCodeStoreProblem: Equatable, Sendable {
 /// The same bounded, read-only session query on any SSH backend that serves OpenCode history.
 package protocol OpenCodeReading: Sendable {
     /// Reads one OpenCode session from OpenCode's own database on the Host
-    /// (ADR 0025): one read-only script over one exec, one query at a time
-    /// per connection. A query past its deadline throws `.hostFileTimedOut`
+    /// (ADR 0025): one read-only script over one exec, or on native Windows
+    /// one exec kept open between queries, and one query at a time per
+    /// connection. A query past its deadline throws `.hostFileTimedOut`
     /// and never redials the Host; a reader failure that is no store problem
     /// Chat can name throws `.hostStoreUnreadable`.
     func queryOpenCode(_ query: OpenCodeQuery) async throws -> OpenCodeQueryResponse
