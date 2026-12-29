@@ -932,13 +932,13 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
             return (block(users + heeler), [])
         case "list-clients" where words.contains(TmuxPaneSize.clientsFormat):
             let desktops = (desktopClients[client.socket] ?? []).map { desktop in
-                "\(desktop.controlMode ? 1 : 0) \(desktop.windowID) \(desktop.width) \(desktop.height) \(desktop.status) \(desktop.flags) smallest"
+                "\(desktop.controlMode ? 1 : 0) \(desktop.windowID) \(desktop.width) \(desktop.height) \(desktop.status) \(desktop.flags) \(desktop.name)"
             }
             let controls = controlClients.keys.sorted().compactMap { key -> String? in
                 guard let other = controlClients[key], other.socket == client.socket else { return nil }
                 var flags = ["attached", "focused", "control-mode"]
                 if other.ignoringSize { flags.append("ignore-size") }
-                return "1 \(other.window ?? "@99") 80  on \(flags.joined(separator: ",")) smallest"
+                return "1 \(other.window ?? "@99") 80  on \(flags.joined(separator: ",")) client-\(key)"
             }
             return (block(desktops + controls), [])
         case "display-message" where words.contains(TmuxKey.paneKeyModeFormat):
@@ -998,6 +998,17 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
         case "refresh-client":
             if words.contains("-A") {
                 return (block(["%continue \(pane.paneID)"]), [])
+            }
+            if let target = Self.value(of: "-t", in: words),
+                let index = desktopClients[client.socket]?.firstIndex(where: { $0.name == target })
+            {
+                let flags = (Self.value(of: "-f", in: words) ?? "").split(separator: ",").map(String.init)
+                var desktop = desktopClients[client.socket]![index]
+                if flags.contains("ignore-size") { desktop.ignoringSize = true }
+                if flags.contains("!ignore-size") { desktop.ignoringSize = false }
+                desktopClients[client.socket]![index] = desktop
+                let changed = recalculateWindow(desktop.windowID, on: client.socket)
+                return (block([]), changed ? [desktop.windowID] : [])
             }
             guard var updated = controlClients[id] else { return (block([]), []) }
             if let flags = Self.value(of: "-f", in: words) {

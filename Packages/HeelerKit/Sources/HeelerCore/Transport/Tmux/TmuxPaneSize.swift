@@ -42,7 +42,7 @@ package enum TmuxPaneSize {
 
     package static let geometryFormat = "#{window_id} #{window_width} #{window_height} #{pane_width} #{pane_height}"
     package static let clientsFormat =
-        "#{client_control_mode} #{window_id} #{client_width} #{client_height} #{status} #{client_flags} #{window-size}"
+        "#{client_control_mode} #{window_id} #{client_width} #{client_height} #{status} #{client_flags} #{client_name}"
 
     package struct Request: Equatable, Sendable {
         package var columns: Int
@@ -74,7 +74,6 @@ package enum TmuxPaneSize {
                 .map(String.init)
             guard fields.count == 7,
                 fields[0] == "0",
-                fields[6] == "smallest",
                 fields[1] == window,
                 let width = Int(fields[2]),
                 let height = Int(fields[3]),
@@ -90,6 +89,26 @@ package enum TmuxPaneSize {
         }
         guard let minColumns, let minRows else { return nil }
         return Request(columns: minColumns, rows: minRows)
+    }
+
+    package static func otherClients(from lines: [Data], forWindow window: String) -> [String] {
+        lines.compactMap { line in
+            let fields = String(decoding: line, as: UTF8.self)
+                .split(separator: " ", omittingEmptySubsequences: false)
+                .map(String.init)
+            guard fields.count == 7, fields[0] == "0", fields[1] == window, !fields[6].isEmpty else { return nil }
+            let flags = fields[5].split(separator: ",")
+            guard !flags.contains("ignore-size"), !flags.contains("control-mode") else { return nil }
+            return fields[6]
+        }
+    }
+
+    package static func ignoreSizeCommand(of client: String) -> TmuxControlCommand {
+        TmuxControlCommand(["refresh-client", "-t", client, "-f", "ignore-size"])
+    }
+
+    package static func stopIgnoringSizeCommand(of client: String) -> TmuxControlCommand {
+        TmuxControlCommand(["refresh-client", "-t", client, "-f", "!ignore-size"])
     }
 
     private static func statusLineCount(_ status: String) -> Int? {

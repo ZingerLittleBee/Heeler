@@ -39,6 +39,7 @@ package actor TmuxPaneAttach {
     private let onActivity: (@Sendable () -> Void)?
     private var window: String?
     private var ignoringSize = false
+    private var ignoredClients: [String] = []
     private var lastSizedWindow: (width: Int, height: Int)?
     private var settled: (geometry: TmuxPaneGeometry, columns: Int, rows: Int, ceiling: TmuxPaneSize.Request?)?
     private var lastPainted: (paneWidth: Int, paneHeight: Int, viewColumns: Int, viewRows: Int)?
@@ -281,6 +282,7 @@ package actor TmuxPaneAttach {
         resizeDebounceTask = nil
         notificationSyncTask?.cancel()
         notificationSyncTask = nil
+        await stopIgnoringOtherClients()
         await client.close()
         finishOutput(.success(()))
     }
@@ -382,7 +384,7 @@ package actor TmuxPaneAttach {
                 let line = geometryReply.lines.first,
                 let initial = TmuxPaneGeometry(line)
             {
-                let ceiling = TmuxPaneSize.clientCeiling(from: clientsReply.lines, forWindow: ready.window)
+                let ceiling = await ignoreOtherClients(from: clientsReply.lines, window: ready.window)
                 let targetColumns = viewColumns
                 let targetRows = viewRows
                 if initial.paneWidth == initial.windowWidth, initial.paneHeight == initial.windowHeight {
@@ -625,6 +627,7 @@ package actor TmuxPaneAttach {
             guard (try? await client.post(TmuxPaneSize.ignoreSizeCommand(releasing: releasing))) != nil else { return }
             ignoringSize = true
             settled = nil
+            await stopIgnoringOtherClients()
             return
         }
         let targetColumns = viewColumns
@@ -704,7 +707,28 @@ package actor TmuxPaneAttach {
             return .unreadable
         }
         guard reply.succeeded else { return .unreadable }
-        return .ceiling(TmuxPaneSize.clientCeiling(from: reply.lines, forWindow: window))
+        return .ceiling(await ignoreOtherClients(from: reply.lines, window: window))
+    }
+
+    private func ignoreOtherClients(from lines: [Data], window: String) async -> TmuxPaneSize.Request? {
+        var failed = false
+        for name in TmuxPaneSize.otherClients(from: lines, forWindow: window) where !ignoredClients.contains(name) {
+            do {
+                try await client.post(TmuxPaneSize.ignoreSizeCommand(of: name))
+                ignoredClients.append(name)
+            } catch {
+                failed = true
+            }
+        }
+        return failed ? TmuxPaneSize.clientCeiling(from: lines, forWindow: window) : nil
+    }
+
+    private func stopIgnoringOtherClients() async {
+        let names = ignoredClients
+        ignoredClients = []
+        for name in names {
+            _ = try? await client.run(TmuxPaneSize.stopIgnoringSizeCommand(of: name), timeout: .seconds(2))
+        }
     }
 
     private func readGeometry() async throws -> TmuxPaneGeometry? {

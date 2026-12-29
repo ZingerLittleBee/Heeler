@@ -119,59 +119,63 @@ struct TmuxPaneSizeTests {
         #expect(
             TmuxPaneSize.clientCeiling(
                 from: lines([
-                    "1 @0 80  on attached,focused,control-mode smallest",
-                    "1 @0 30 10 on attached,focused,control-mode smallest",
-                    "0 @0 30 10 on attached,focused,ignore-size smallest",
-                    "0 @1 30 10 on attached,focused smallest",
+                    "1 @0 80  on attached,focused,control-mode /dev/ttys001",
+                    "1 @0 30 10 on attached,focused,control-mode /dev/ttys002",
+                    "0 @0 30 10 on attached,focused,ignore-size /dev/ttys003",
+                    "0 @1 30 10 on attached,focused /dev/ttys004",
                 ]),
                 forWindow: "@0") == nil)
 
         #expect(
             TmuxPaneSize.clientCeiling(
-                from: lines(["0 @0 160 50 on attached,focused smallest"]),
+                from: lines(["0 @0 160 50 on attached,focused /dev/ttys005"]),
                 forWindow: "@0") == .init(columns: 160, rows: 49))
         #expect(
             TmuxPaneSize.clientCeiling(
-                from: lines(["0 @0 160 50 off attached,focused smallest"]),
+                from: lines(["0 @0 160 50 off attached,focused /dev/ttys006"]),
                 forWindow: "@0") == .init(columns: 160, rows: 50))
         #expect(
             TmuxPaneSize.clientCeiling(
-                from: lines(["0 @0 160 50 2 attached,focused smallest"]),
+                from: lines(["0 @0 160 50 2 attached,focused /dev/ttys007"]),
                 forWindow: "@0") == .init(columns: 160, rows: 48))
         // When client_height <= status lines, tmux sets CLIENT_STATUSOFF so all rows hold the window.
         #expect(
             TmuxPaneSize.clientCeiling(
-                from: lines(["0 @0 80 4 5 attached,focused smallest"]),
+                from: lines(["0 @0 80 4 5 attached,focused /dev/ttys008"]),
                 forWindow: "@0") == .init(columns: 80, rows: 4))
 
         // Multiple qualifying clients on @0 cap each axis to the smallest client showing @0.
         #expect(
             TmuxPaneSize.clientCeiling(
                 from: lines([
-                    "0 @0 120 50 on attached,focused smallest",
-                    "0 @0 140 32 2 attached smallest",
-                    "0 @2 20 8 on attached,focused smallest",
-                    "0 @0 25 9 on attached,ignore-size smallest",
+                    "0 @0 120 50 on attached,focused /dev/ttys009",
+                    "0 @0 140 32 2 attached /dev/ttys010",
+                    "0 @2 20 8 on attached,focused /dev/ttys011",
+                    "0 @0 25 9 on attached,ignore-size /dev/ttys012",
                 ]),
                 forWindow: "@0") == .init(columns: 120, rows: 30))
     }
 
-    @Test func clientCeilingAppliesOnlyWhenTheWindowSizesToTheSmallestClient() {
+    @Test func otherClientsListsDesktopClientsOnTheWindowThatStillCountTowardItsSize() {
         let lines = { (rows: [String]) in rows.map { Data($0.utf8) } }
 
-        for option in ["latest", "largest", "manual"] {
-            #expect(
-                TmuxPaneSize.clientCeiling(
-                    from: lines(["0 @0 80 24 on attached,focused \(option)"]),
-                    forWindow: "@0") == nil)
-        }
         #expect(
-            TmuxPaneSize.clientCeiling(
+            TmuxPaneSize.otherClients(
                 from: lines([
-                    "0 @0 80 24 on attached,focused latest",
-                    "0 @0 100 30 on attached,focused smallest",
+                    "1 @0 80  on attached,focused,control-mode client-1",
+                    "0 @0 100 30 on attached,focused /dev/ttys001",
+                    "0 @0 90 30 on attached,focused,ignore-size /dev/ttys002",
+                    "0 @1 90 30 on attached,focused /dev/ttys003",
+                    "0 @0 70 20 2 attached /dev/ttys004",
                 ]),
-                forWindow: "@0") == .init(columns: 100, rows: 29))
+                forWindow: "@0") == ["/dev/ttys001", "/dev/ttys004"])
+        #expect(TmuxPaneSize.otherClients(from: [], forWindow: "@0").isEmpty)
+        #expect(
+            TmuxPaneSize.ignoreSizeCommand(of: "/dev/ttys001").line
+                == #"refresh-client -t "/dev/ttys001" -f ignore-size"#)
+        #expect(
+            TmuxPaneSize.stopIgnoringSizeCommand(of: "/dev/ttys001").line
+                == #"refresh-client -t "/dev/ttys001" -f "!ignore-size""#)
     }
 
     @Test func aDesktopCeilingCapsRequestsWhileStillCorrectingTheOtherAxis() {
