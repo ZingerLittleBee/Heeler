@@ -29,7 +29,7 @@ const REX_SESSION_FOLDER = "heeler-session";
 /** A folder nothing tidied for long is still looked through only this far. */
 const REX_SWEEP_LIMIT = 256;
 /** Programs known to report done, so their idle ends no turn (tmux-heeler-status-v1.json). */
-export const DONE_REPORTERS = new Set(["claude-code", "codex", "pi", "omp", "grok-build", "droid", "antigravity"]);
+export const DONE_REPORTERS = new Set(["claude-code", "codex", "pi", "omp", "grok", "grok-build", "droid", "antigravity"]);
 
 /** The start time in a Linux `/proc/<pid>/stat`, in clock ticks since boot. */
 export function startTimeFromStat(stat) {
@@ -145,6 +145,35 @@ function sendSessionLabel(socket, terminal, session, file, notSent) {
   }).catch(() => {});
 }
 
+const WINDOWS_HELD_OPEN = new Set(["EPERM", "EACCES", "EBUSY"]);
+const REPLACE_RETRY_MS = 50;
+const REPLACE_RETRIES = 100;
+
+function isHeldOpen(error) {
+  return process.platform === "win32" && WINDOWS_HELD_OPEN.has(error?.code);
+}
+
+async function replaceFile(from, to) {
+  for (let left = REPLACE_RETRIES; ; left -= 1) {
+    try {
+      return await rename(from, to);
+    } catch (error) {
+      if (left === 0 || !isHeldOpen(error)) throw error;
+    }
+    await new Promise((done) => setTimeout(done, REPLACE_RETRY_MS).unref());
+  }
+}
+
+function discard(path) {
+  try {
+    rmSync(path, { force: true });
+    return true;
+  } catch (error) {
+    if (!isHeldOpen(error)) throw error;
+    return false;
+  }
+}
+
 const ASK_PROMPT = "rpiv:ask-user:prompt";
 const ASK_BLOCKED = "rpiv:ask-user:blocked";
 const ASK_ANSWER = "rpiv:ask-user:answer";
@@ -174,13 +203,13 @@ export function bridgeQuestionAnswers(program, folder = answersFolder()) {
       if (!entry) return;
       clearInterval(entry.timer);
       openQuestionnaires.delete(stem);
-      for (const name of [`${stem}.open`, `${stem}.json`]) rmSync(join(folder, name), { force: true });
+      for (const name of [`${stem}.open`, `${stem}.json`]) discard(join(folder, name));
     };
 
     const writeResult = async (stem, verdict) => {
       const path = join(folder, `${stem}.result.json`);
       await writeFile(`${path}.tmp`, JSON.stringify(verdict), { mode: 0o600 });
-      await rename(`${path}.tmp`, path);
+      await replaceFile(`${path}.tmp`, path);
     };
 
     const take = (stem, toolCallId) => {
@@ -189,7 +218,7 @@ export function bridgeQuestionAnswers(program, folder = answersFolder()) {
       try {
         value = JSON.parse(readFileSync(path, "utf8"));
       } catch (error) {
-        if (error?.code === "ENOENT") return;
+        if (error?.code === "ENOENT" || isHeldOpen(error)) return;
         value = null;
       }
       rmSync(path, { force: true });
@@ -321,7 +350,7 @@ async function answerForm(original, html, options, toolCallId, folder) {
         try {
           data = JSON.parse(readFileSync(path(".json"), "utf8"))?.data;
         } catch (error) {
-          if (error?.code === "ENOENT") return;
+          if (error?.code === "ENOENT" || isHeldOpen(error)) return;
         }
         rmSync(path(".json"), { force: true });
         const ok = data !== null && typeof data === "object" && !Array.isArray(data);
@@ -339,7 +368,7 @@ async function answerForm(original, html, options, toolCallId, folder) {
     return await Promise.race([answered, original(html, { ...options, signal })]);
   } finally {
     clearInterval(timer);
-    for (const suffix of [".open", ".json"]) rmSync(path(suffix), { force: true });
+    for (const suffix of [".open", ".json"]) discard(path(suffix));
   }
 }
 
@@ -404,7 +433,7 @@ export function bridgeModelSwitch(program, folder = modelsFolder()) {
       const tmp = `${path}.${process.pid}.${++writeSeq}.tmp`;
       try {
         await writeFile(tmp, JSON.stringify(value), { mode: 0o600 });
-        await rename(tmp, path);
+        await replaceFile(tmp, path);
       } catch (error) {
         rmSync(tmp, { force: true });
         throw error;
@@ -413,9 +442,7 @@ export function bridgeModelSwitch(program, folder = modelsFolder()) {
 
     const removeFiles = (target) => {
       if (!target) return;
-      for (const suffix of [".json", ".switch.json", ".result.json"]) {
-        rmSync(join(folder, `${target}${suffix}`), { force: true });
-      }
+      for (const suffix of [".json", ".switch.json", ".result.json"]) discard(join(folder, `${target}${suffix}`));
     };
 
     const writeState = async () => {
@@ -459,10 +486,10 @@ export function bridgeModelSwitch(program, folder = modelsFolder()) {
       try {
         request = JSON.parse(readFileSync(path, "utf8"));
       } catch (error) {
-        if (error?.code === "ENOENT") return;
+        if (error?.code === "ENOENT" || isHeldOpen(error)) return;
         request = null;
       }
-      rmSync(path, { force: true });
+      if (!discard(path)) return;
       if (request === null || typeof request !== "object") {
         return writeResult({ ok: false, code: "invalid_payload", reason: "unreadable request" }, activeStem);
       }
@@ -536,10 +563,12 @@ export function bridgeModelSwitch(program, folder = modelsFolder()) {
               }
             }
           }
-          rmSync(join(folder, `${stem}.switch.json`), { force: true });
-          rmSync(join(folder, `${stem}.result.json`), { force: true });
+          discard(join(folder, `${stem}.switch.json`));
+          discard(join(folder, `${stem}.result.json`));
         }
-        await publish();
+        const published = publish();
+        if (process.platform === "win32") published.catch(() => {});
+        else await published;
         if (!timer) {
           timer = setInterval(() => {
             if (polling) return;
@@ -601,6 +630,7 @@ export default async function heelerSession(program) {
     return;
   }
   const socket = process.env.HC_TERMINAL_SOCKET;
+  reportStatusWithoutTerminalReply();
 
   let reported;
   const reportSession = (_event, context) => {
@@ -632,6 +662,10 @@ export default async function heelerSession(program) {
       reportQuestionBlocked(program, writeStatus);
     }
   }
+}
+
+function reportStatusWithoutTerminalReply() {
+  if (process.platform === "win32") process.env.PI_PROGRAM_STATUS ??= "1";
 }
 
 function wireQuestionBlocked(program, write, state) {
@@ -1089,7 +1123,7 @@ async function reportToRex(program, path) {
           // Whole or not at all: Chat may read at any moment.
           await writeFile(`${path}.tmp`, JSON.stringify(value), { mode: 0o600 });
           if (quit) return rm(`${path}.tmp`, { force: true });
-          await rename(`${path}.tmp`, path);
+          await replaceFile(`${path}.tmp`, path);
         })
         .catch(notWritten);
     } catch {

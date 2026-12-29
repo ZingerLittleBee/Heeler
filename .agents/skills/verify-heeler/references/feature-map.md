@@ -16,15 +16,18 @@ User-POV verification map grounded in Heeler's SwiftUI views under `Sources/Heel
 
 ## 2. Agents Tab, Empty State, and New Agent
 
-- **Source files**: `Sources/Heeler/Console/ConsoleAgentsTabView.swift`, `Sources/Heeler/Console/AgentCardView.swift`, `Sources/Heeler/Console/ConsoleWorkspaceCards.swift`, `Sources/Heeler/Console/ConsoleOfflineHostsEmptyView.swift`, `Sources/Heeler/Console/ConsoleHostIssueRow.swift`, `Sources/Heeler/Console/StartAgentView.swift`, `Sources/Heeler/Console/RemoteDirectoryBrowserView.swift`, `Sources/Heeler/Demo/DemoScreenshotMode.swift`
-- **Entry path**: `Agents` tab (default launch tab). With no Hosts configured, `ContentUnavailableView` offers Scan to Pair, Add Manually, Setup Guide, and Try Demo (`demo.banner.addHost`, `demo.banner.exit`). With Hosts configured, toolbar opens New Agent (`StartAgentView`) or Resume.
+- **Source files**: `Sources/Heeler/Console/ConsoleAgentsTabView.swift`, `Sources/Heeler/Console/AgentCardView.swift`, `Sources/Heeler/Console/ConsoleWorkspaceCards.swift`, `Sources/Heeler/Console/ConsoleRepositoryBrowser.swift`, `Sources/Heeler/Console/ConsoleRepositoryRail.swift`, `Sources/Heeler/Console/ConsoleRepositoryPage.swift`, `Sources/Heeler/Console/ConsoleRepositorySearch.swift`, `Sources/Heeler/Console/ConsoleWorkspaceGroupPanel.swift`, `Sources/Heeler/Console/ConsoleOfflineHostsEmptyView.swift`, `Sources/Heeler/Console/ConsoleHostIssueRow.swift`, `Sources/Heeler/Console/StartAgentView.swift`, `Sources/Heeler/Console/RemoteDirectoryBrowserView.swift`, `Sources/Heeler/Demo/DemoScreenshotMode.swift`
+- **Entry path**: `Agents` tab (default launch tab). With no Hosts configured, `ContentUnavailableView` offers Scan to Pair, Add Manually, Setup Guide, and Try Demo (`demo.banner.addHost`, `demo.banner.exit`). With Hosts configured, toolbar opens New Agent (`StartAgentView`) or Resume. The By Group list view adds a Workspace rail on the left that switches between All (every Agent) and one Workspace.
 - **Key interactions & selectors**:
-  - List view modes: flat, grouped by host, by workspace.
+  - List view modes: flat, grouped by host, by workspace, by group. By Group replaces the system navigation and tab bars with its own header and a tab bar that folds to one icon.
+  - Workspace rail (By Group): `console.workspace-rail`, `console.workspace.all`, `console.workspace.<title>`, `console.workspace-group.<name>`, `console.workspace.new-group`. Long-press an icon for its menu, drag it onto another to group them, pull the page past either end to switch.
+  - Workspace page (By Group): `console.workspace.page`, `console.workspace.title`, `console.workspace.search`, `console.workspace.actions`, `console.workspace.new` on each checkout, `console.workspace.reconnect` while the Host is offline. Tap a checkout header to fold it.
+  - Workspace search (By Group): `console.workspace.search-field`, `console.workspace.search-results`. Group panel: `workspace-group.name`, `workspace-group.save`.
   - Status & host filters: `console.filters.hosts`, `agents.status-filter.all`, `agents.status-filter.<status>`, `agents.status-filter.clear-empty`, `agents.status-filter.clear-search`.
   - New Agent sheet: `startAgent.agent`, `start-workspace-picker`, `new-workspace`, `startAgent.worktreeBranch`, `startAgent.regenerateBranch`, `startAgent.preset`.
   - Remote Directory Browser opened from New Agent's Browse action.
-- **Observable pass criteria**: Rows reflect live Agent statuses (Blocked, Working, Done, Idle); search and status filters narrow rows accurately and clear cleanly; New Agent launches a real Agent and transitions directly to its detail screen.
-- **Screenshot targets**: Populated Agents list (pull slightly to verify large title + search field when testing header), filtered empty state, New Agent sheet, Demo Mode banner.
+- **Observable pass criteria**: Rows reflect live Agent statuses (Blocked, Working, Done, Idle); search and status filters narrow rows accurately and clear cleanly; New Agent launches a real Agent and transitions directly to its detail screen; a Workspace page lists the main checkout and each worktree at the same level, Agents before terminals, and keeps its folds, groups, and selection after a relaunch.
+- **Screenshot targets**: Populated Agents list (pull slightly to verify large title + search field when testing header), filtered empty state, Workspace page with a worktree, folded group, New Agent sheet, Demo Mode banner. `--demo-screenshots --demo-workspaces` stages repositories, worktrees, and terminals.
 
 ## 3. Agent Detail, Chat, and Composer
 
@@ -51,9 +54,9 @@ User-POV verification map grounded in Heeler's SwiftUI views under `Sources/Heel
 
 - **Source files**: `Sources/Heeler/Console/TerminalListView.swift`, `Sources/Heeler/Console/NewTerminalView.swift`, `Sources/Heeler/Console/ShellTerminalView.swift`, `Sources/Heeler/Console/WorkspaceTerminalDetailView.swift`, `Sources/Heeler/Terminal/TerminalScreenView.swift`, `Sources/Heeler/Terminal/TerminalKeyboard.swift`, `Sources/Heeler/Terminal/TerminalKeysKeyboard.swift`
 - **Entry path**: `Terminals` tab on iPhone (or Terminals list in iPad sidebar), or Open Terminal from an Agent detail.
-- **Key interactions & selectors**: Switch By Workspace vs By Host presentation, search shells, workspace rename (`terminals.renameWorkspace.<id>`), host issues corner badge (`terminals.hostIssues.badge`), open a shell pane and type with system or custom terminal keys keyboard (`TerminalKeysKeyboard`).
+- **Key interactions & selectors**: Switch By Workspace, By Host, and By Group presentation, search shells, workspace rename (`terminals.renameWorkspace.<id>`), host issues corner badge (`terminals.hostIssues.badge`), open a shell pane and type with system or custom terminal keys keyboard (`TerminalKeysKeyboard`). By Group shows the Workspace groups as blocks that fold on their own.
 - **Observable pass criteria**: Shell panes group under their workspace or host, new terminal creation opens the live Ghostty screen immediately, custom terminal keys (Ctrl, Esc, arrows, Tab) deliver input cleanly, and closing a terminal updates the list without leaving stale selection.
-- **Screenshot targets**: Terminals list (By Workspace / By Host), active Shell Terminal with terminal key bar visible.
+- **Screenshot targets**: Terminals list (By Workspace / By Host / By Group), active Shell Terminal with terminal key bar visible.
 
 ## 6. Resume Conversation
 

@@ -2161,6 +2161,7 @@ actor SessionDriver {
         path: String,
         offset: UInt64,
         maxBytes: Int,
+        bytesInFlight: Int? = nil,
         skipFileSize: Bool = false,
         timeout: Duration
     ) async throws -> SSHSFTPFileSlice {
@@ -2188,6 +2189,7 @@ actor SessionDriver {
                 path: path,
                 offset: offset,
                 maxBytes: maxBytes,
+                bytesInFlight: bytesInFlight,
                 skipFileSize: skipFileSize,
                 timeout: timeout,
                 deadline: deadline)
@@ -2209,10 +2211,12 @@ actor SessionDriver {
         path: String,
         offset: UInt64,
         maxBytes: Int,
+        bytesInFlight: Int?,
         skipFileSize: Bool,
         timeout: Duration,
         deadline: ContinuousClock.Instant
     ) async throws -> (data: Data, length: UInt64?)? {
+        let asked = ContinuousClock.now
         guard
             let fileID = try await openSFTPHandleIfPresent(
                 sftpID: id,
@@ -2220,26 +2224,19 @@ actor SessionDriver {
                 kind: .fileForReading,
                 deadline: deadline)
         else { return nil }
+        let roundTrip = asked.duration(to: .now)
 
         do {
             if offset > 0 {
                 try await seekSFTPFileToStart(sftpID: id, fileID: fileID, offset: offset)
             }
-            var contents = Data()
-            var reachedEOF = false
-            while contents.count < maxBytes {
-                guard
-                    let chunk = try await readSFTPFileChunk(
-                        sftpID: id,
-                        fileID: fileID,
-                        wanted: maxBytes - contents.count,
-                        deadline: deadline)
-                else {
-                    reachedEOF = true
-                    break
-                }
-                contents.append(chunk.prefix(maxBytes - contents.count))
-            }
+            let (contents, reachedEOF) = try await readSFTPFileBytes(
+                sftpID: id,
+                fileID: fileID,
+                maxBytes: maxBytes,
+                bytesInFlight: bytesInFlight,
+                roundTrip: roundTrip,
+                deadline: deadline)
             let reportedSize: UInt64?
             if reachedEOF, !contents.isEmpty || offset == 0 {
                 reportedSize = offset + UInt64(contents.count)
@@ -2308,10 +2305,12 @@ actor SessionDriver {
             guard let fileID else { return nil }
 
             do {
+                let asked = ContinuousClock.now
                 let status = try await sftpFileStatusWithinUse(
                     sftpID: id,
                     fileID: fileID,
                     deadline: deadline)
+                let roundTrip = asked.duration(to: .now)
                 var head = Data()
                 while head.count < headBytes {
                     guard
@@ -2332,16 +2331,14 @@ actor SessionDriver {
                         let tailStart = size - wantTail
                         let tailLimit = Int(wantTail)
                         try await seekSFTPFileToStart(sftpID: id, fileID: fileID, offset: tailStart)
-                        while tail.count < tailLimit {
-                            guard
-                                let chunk = try await readSFTPFileChunk(
-                                    sftpID: id,
-                                    fileID: fileID,
-                                    wanted: tailLimit - tail.count,
-                                    deadline: deadline)
-                            else { break }
-                            tail.append(chunk.prefix(tailLimit - tail.count))
-                        }
+                        tail = try await readSFTPFileBytes(
+                            sftpID: id,
+                            fileID: fileID,
+                            maxBytes: tailLimit,
+                            bytesInFlight: tailLimit > Self.pacedSFTPReadLeastBytes ? .max : nil,
+                            roundTrip: roundTrip,
+                            deadline: deadline
+                        ).data
                     }
                 }
                 try await closeSFTPFileWithinUse(
@@ -2757,6 +2754,69 @@ actor SessionDriver {
     static func sftpReadBufferBytes(wanted: Int?) -> Int {
         guard let wanted else { return maximumSFTPReadBufferBytes }
         return min(maximumSFTPReadBufferBytes, max(minimumSFTPReadBufferBytes, wanted / 4))
+    }
+
+    static let pacedSFTPReadTime: Duration = .seconds(2)
+    static let pacedSFTPReadFirstBytes = 64 * 1_024
+    static let pacedSFTPReadLeastBytes = 256 * 1_024
+    static let pacedSFTPReadMostInFlight = 256 * 1_024
+    static let measuredSFTPReadQueueTime: Duration = .milliseconds(15)
+
+    private func readSFTPFileBytes(
+        sftpID: UInt64,
+        fileID: UInt64,
+        maxBytes: Int,
+        bytesInFlight: Int?,
+        roundTrip: Duration,
+        deadline: ContinuousClock.Instant
+    ) async throws -> (data: Data, reachedEOF: Bool) {
+        var contents = Data()
+        var limit = maxBytes
+        var bytesInFlight = bytesInFlight
+        if bytesInFlight != nil, isSFTPWaitedFor(sftpID) {
+            limit = min(limit, Self.pacedSFTPReadLeastBytes)
+            bytesInFlight = nil
+        }
+        let cutoff = ContinuousClock.now.advanced(by: Self.pacedSFTPReadTime)
+        var first: (bytes: Int, arrival: ContinuousClock.Instant)?
+        var measured: Int?
+        while contents.count < limit {
+            var wanted = limit - contents.count
+            if let bytesInFlight {
+                let most = min(bytesInFlight, Self.pacedSFTPReadMostInFlight)
+                let window =
+                    bytesInFlight == .max
+                    ? measured ?? Self.pacedSFTPReadLeastBytes - contents.count
+                    : min(most, contents.count + max(most / 4, Self.pacedSFTPReadFirstBytes))
+                if isSFTPWaitedFor(sftpID) || ContinuousClock.now >= cutoff {
+                    limit = min(limit, max(contents.count + window, Self.pacedSFTPReadLeastBytes))
+                }
+                wanted = min(limit - contents.count, window)
+            }
+            guard
+                let chunk = try await readSFTPFileChunk(
+                    sftpID: sftpID,
+                    fileID: fileID,
+                    wanted: wanted,
+                    deadline: deadline)
+            else { return (contents, true) }
+            contents.append(chunk.prefix(limit - contents.count))
+            guard bytesInFlight == .max, contents.count <= Self.pacedSFTPReadLeastBytes else { continue }
+            if let first, contents.count >= Self.pacedSFTPReadLeastBytes / 2 {
+                let carrying = max(first.arrival.duration(to: .now), .microseconds(1))
+                let filling =
+                    Double(contents.count - first.bytes)
+                    * ((roundTrip + Self.measuredSFTPReadQueueTime) / carrying)
+                measured = max(
+                    Self.pacedSFTPReadFirstBytes, Int(min(filling, Double(Self.pacedSFTPReadMostInFlight))))
+            }
+            first = first ?? (contents.count, .now)
+        }
+        return (contents, false)
+    }
+
+    private func isSFTPWaitedFor(_ id: UInt64) -> Bool {
+        stateMachine.sftpIdleWaiters.contains { $0.sftpID == id }
     }
 
     private func readSFTPFileChunk(

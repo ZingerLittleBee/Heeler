@@ -3,6 +3,7 @@ import HeelerDomain
 
 struct AgentCloseUndoOverlay: View {
     let console: ConsoleStore
+    var bottomRoom: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -27,6 +28,7 @@ struct AgentCloseUndoOverlay: View {
                         }
                     }
                 )
+                .padding(.bottom, bottomRoom)
                 .id(pending.id)
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }

@@ -41,6 +41,7 @@ package enum ChatImagePreviewReader {
 
     /// The file's status, checked before any of it is read.
     package static func stamp(path: String, files: ChatHostFiles) async throws -> ChatImageStamp {
+        let path = RemoteFilePath.windowsForSFTP(path)
         guard RemoteFilePath.isAcceptable(path) else { throw ChatImagePreviewError.invalidPath }
         try Task.checkCancellation()
         guard let status = try await files.status(path) else { throw ChatImagePreviewError.missing }
@@ -55,6 +56,7 @@ package enum ChatImagePreviewReader {
     package static func read(
         path: String, stamp: ChatImageStamp, files: ChatHostFiles, kept: Kept? = nil
     ) async throws -> Data {
+        let path = RemoteFilePath.windowsForSFTP(path)
         guard RemoteFilePath.isAcceptable(path) else { throw ChatImagePreviewError.invalidPath }
         let length = stamp.size
         guard length > 0, length <= maximumBytes else { throw ChatImagePreviewError.tooLarge }

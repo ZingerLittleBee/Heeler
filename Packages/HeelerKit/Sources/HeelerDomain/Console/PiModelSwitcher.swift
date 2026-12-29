@@ -19,17 +19,22 @@ package final class PiModelSwitcher {
     package private(set) var pending: PiModelSwitch.Request?
     package private(set) var isApplying = false
 
-    @ObservationIgnored private let run: @Sendable (Data) async throws -> String
+    @ObservationIgnored private let read: @Sendable () async throws -> PiModelSwitch.Read
+    @ObservationIgnored private let send: @Sendable (PiModelSwitch.Request) async throws -> PiModelSwitch.Outcome
 
-    package init(sessionID: String, run: @escaping @Sendable (Data) async throws -> String) {
+    package init(
+        sessionID: String,
+        read: @escaping @Sendable () async throws -> PiModelSwitch.Read,
+        send: @escaping @Sendable (PiModelSwitch.Request) async throws -> PiModelSwitch.Outcome
+    ) {
         self.sessionID = sessionID
-        self.run = run
+        self.read = read
+        self.send = send
     }
 
     package func refresh() async {
         do {
-            let output = try await run(PiModelSwitch.readScript(sessionID: sessionID))
-            switch PiModelSwitch.read(stdout: output) {
+            switch try await read() {
             case .ready(let next):
                 state = next
                 phase = .ready
@@ -99,8 +104,7 @@ package final class PiModelSwitcher {
         while let request = current {
             current = nil
             do {
-                let output = try await run(PiModelSwitch.switchScript(sessionID: sessionID, request: request))
-                switch PiModelSwitch.outcome(stdout: output) {
+                switch try await send(request) {
                 case .delivered:
                     await refresh()
                     if phase == .needsUpdate {

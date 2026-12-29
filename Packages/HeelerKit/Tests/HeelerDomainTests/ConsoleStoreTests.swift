@@ -3439,6 +3439,131 @@ struct ConsoleStoreTests {
         #expect(await transport.paneSendInputs.isEmpty)
     }
 
+    private func launchPendingStore(
+        status: AgentStatus,
+        launchPending: Bool = true,
+        foreground: PaneProcessInfo
+    ) async throws -> (ConsoleStore, ScriptedTransport, Host) {
+        let host = Host.fixture()
+        let info = AgentInfo.fixture(
+            paneID: "w1:p1", status: status, kind: "claude", launchPending: launchPending)
+        let transport = ScriptedTransport(snapshot: .fixture(agents: [info]))
+        await transport.setAgentPromptFailure(
+            HerdrAPIError(code: "agent_not_ready", message: "agent w1:p1 is not an active named agent"))
+        await transport.scriptChat(
+            files: ChatHostFiles(
+                status: { _ in nil },
+                list: { _ in nil },
+                read: { _ in throw TransportError.cancelled },
+                home: { "/home/test" }),
+            agent: Agent(info))
+        await transport.scriptProcesses(foreground, facts: [:])
+        let store = makeStore(transports: [host.id: transport])
+        store.setHosts([host])
+        await store.resume()
+        try await waitUntil("the agent should arrive") { store.agents.count == 1 }
+        return (store, transport, host)
+    }
+
+    @Test func aPromptToALaunchPendingWorkingAgentFallsBackToPaneInput() async throws {
+        let (store, transport, host) = try await launchPendingStore(
+            status: .working,
+            foreground: PaneProcessInfo(paneID: "w1:p1", foregroundProcessGroupID: 20, shellPid: 10))
+        defer { store.setHosts([]) }
+
+        let returned = try await store.promptAgent(
+            AgentPromptParams(target: "w1:p1", text: "check this\r\n/tmp/img.png "),
+            on: host.id)
+
+        #expect(returned.paneID == "w1:p1")
+        #expect(returned.launchPending)
+        #expect(await transport.agentPromptParams.count == 1)
+        let inputs = await transport.paneSendInputs
+        #expect(inputs.map(\.text) == ["check this\n/tmp/img.png ", nil])
+        #expect(inputs.map(\.keys) == [nil, ["enter"]])
+    }
+
+    @Test func aLaunchPendingAgentStillBootingKeepsAgentNotReady() async throws {
+        let (store, transport, host) = try await launchPendingStore(
+            status: .unknown,
+            foreground: PaneProcessInfo(paneID: "w1:p1", foregroundProcessGroupID: 20, shellPid: 10))
+        defer { store.setHosts([]) }
+
+        await #expect(
+            throws: HerdrAPIError(
+                code: "agent_not_ready", message: "agent w1:p1 is not an active named agent")
+        ) {
+            try await store.promptAgent(AgentPromptParams(target: "w1:p1", text: "hello"), on: host.id)
+        }
+        #expect(await transport.paneSendInputs.isEmpty)
+    }
+
+    @Test func aLaunchPendingBlockedAgentThrowsBlockedWithoutTyping() async throws {
+        let (store, transport, host) = try await launchPendingStore(
+            status: .blocked,
+            foreground: PaneProcessInfo(paneID: "w1:p1", foregroundProcessGroupID: 20, shellPid: 10))
+        defer { store.setHosts([]) }
+
+        await #expect(throws: HerdrAPIError(code: "agent_blocked", message: "agent claude is blocked")) {
+            try await store.promptAgent(AgentPromptParams(target: "w1:p1", text: "hello"), on: host.id)
+        }
+        #expect(await transport.paneSendInputs.isEmpty)
+    }
+
+    @Test func aLaunchPendingWorkingAgentWithShellForegroundDoesNotType() async throws {
+        let (store, transport, host) = try await launchPendingStore(
+            status: .working,
+            foreground: PaneProcessInfo(
+                paneID: "w1:p1", foregroundProcessGroupID: 10,
+                foregroundProcesses: [PaneProcessInfoProcess(name: "zsh", pid: 10)], shellPid: 10))
+        defer { store.setHosts([]) }
+
+        await #expect(
+            throws: HerdrAPIError(
+                code: "agent_not_ready", message: "agent w1:p1 is not an active named agent")
+        ) {
+            try await store.promptAgent(AgentPromptParams(target: "w1:p1", text: "rm -rf build"), on: host.id)
+        }
+        #expect(await transport.paneSendInputs.isEmpty)
+    }
+
+    @Test func aNonLaunchPendingAgentNotReadyDoesNotFallBackToPaneInput() async throws {
+        let (store, transport, host) = try await launchPendingStore(
+            status: .working,
+            launchPending: false,
+            foreground: PaneProcessInfo(paneID: "w1:p1", foregroundProcessGroupID: 20, shellPid: 10))
+        defer { store.setHosts([]) }
+
+        await #expect(
+            throws: HerdrAPIError(
+                code: "agent_not_ready", message: "agent w1:p1 is not an active named agent")
+        ) {
+            try await store.promptAgent(AgentPromptParams(target: "w1:p1", text: "hello"), on: host.id)
+        }
+        #expect(await transport.paneSendInputs.isEmpty)
+    }
+
+    @Test func composerDeliversFirstSendWithImageToLaunchPendingWorkingAgent() async throws {
+        let (store, transport, _) = try await launchPendingStore(
+            status: .working,
+            foreground: PaneProcessInfo(paneID: "w1:p1", foregroundProcessGroupID: 20, shellPid: 10))
+        defer { store.setHosts([]) }
+        let agent = try #require(store.agents.first)
+        let composer = store.composerSession(for: agent).composer
+        composer.imageStagingDidComplete(operationID: 1, path: "/tmp/heeler/shot.png", preview: nil)
+        composer.replaceDraft(with: "Check this screenshot")
+
+        let result = await composer.send(policy: .terminal)
+
+        #expect(result == .deliveredViaPrompt)
+        #expect(composer.draft.isEmpty)
+        #expect(composer.imageAttachments.isEmpty)
+        #expect(composer.messages.last?.state == .delivered(.acknowledged))
+        let inputs = await transport.paneSendInputs
+        #expect(inputs.map(\.text) == ["Check this screenshot /tmp/heeler/shot.png ", nil])
+        #expect(inputs.map(\.keys) == [nil, ["enter"]])
+    }
+
     @Test func aDeclarationThatArrivesLaterRefreshesTheAgent() async throws {
         let host = Host.fixture()
         let transport = ScriptedTransport(

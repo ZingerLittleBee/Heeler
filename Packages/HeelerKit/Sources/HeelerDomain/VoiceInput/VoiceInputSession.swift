@@ -222,6 +222,13 @@ package final class ComposerVoiceInput {
         return pending
     }
 
+    package func cancelScheduledSend() {
+        sendsWhenSettled = false
+        if let current = pending, current.sends {
+            pending = VoiceDraftText(text: current.text, sends: false)
+        }
+    }
+
     /// Drops the recording and any text still on its way: the recording
     /// bar's Cancel, Direct Input, the Blocked Card, or the last detail
     /// leaving.
