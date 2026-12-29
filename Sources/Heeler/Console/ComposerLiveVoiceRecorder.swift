@@ -282,10 +282,9 @@ private struct ComposerRecordingDot: View {
         Circle()
             .fill(Color(uiColor: .systemRed))
             .frame(width: 8, height: 8)
-            .opacity(reduceMotion ? 1 : (isDim ? 0.25 : 1))
-            .animation(
-                reduceMotion ? nil : .easeInOut(duration: 0.6).repeatForever(autoreverses: true),
-                value: isDim)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.6).repeatForever(autoreverses: true)) {
+                $0.opacity(reduceMotion ? 1 : (isDim ? 0.25 : 1))
+            }
             .onAppear {
                 if !reduceMotion { isDim = true }
             }

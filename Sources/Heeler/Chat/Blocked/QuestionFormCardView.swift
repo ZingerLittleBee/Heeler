@@ -15,7 +15,6 @@ struct QuestionFormCard: View {
     let store: BlockedCardStore
     let maxHeight: CGFloat
     @State private var draft: QuestionFormDraft
-    @State private var answerVoice = CardAnswerVoice()
     @FocusState private var isTextFocused: Bool
 
     init(card: BlockedCard, form: QuestionForm, store: BlockedCardStore, maxHeight: CGFloat) {
@@ -60,7 +59,7 @@ struct QuestionFormCard: View {
                         BlockedOptionPreview(text: preview)
                     }
                 }
-                .disabled(!isReady || answerVoice.voice.blocksSend)
+                .disabled(!isReady || store.answerVoice.voice.blocksSend)
             }
             // A page starts at its top.
             .id(page)
@@ -82,7 +81,7 @@ struct QuestionFormCard: View {
         .onChange(of: draft) { _, draft in
             store.keepFormDraft(draft, on: card)
         }
-        .onChange(of: page) { answerVoice.voice.cancel() }
+        .onChange(of: page) { store.answerVoice.voice.cancel() }
     }
 
     private var prompt: some View {
@@ -154,7 +153,7 @@ struct QuestionFormCard: View {
                 BlockedAnswerEntry(
                     placeholder: textFieldPlaceholder,
                     text: Binding(get: { draft.text }, set: { if $0 != draft.text { draft.type($0) } }),
-                    isFocused: $isTextFocused, answerVoice: answerVoice,
+                    isFocused: $isTextFocused, answerVoice: store.answerVoice,
                     keyboardType: question.isNumeric ? .numbersAndPunctuation : .default,
                     offersVoice: !question.isNumeric)
                     .opacity(
@@ -183,14 +182,14 @@ struct QuestionFormCard: View {
                         Label("Back", systemImage: "chevron.backward")
                     }
                     .buttonStyle(BlockedButtonStyle())
-                    .disabled(answerVoice.voice.blocksSend)
+                    .disabled(store.answerVoice.voice.blocksSend)
                 }
                 BlockedPrimaryButton(
                     title: draft.isLastPage ? String(localized: "Submit Answers") : String(localized: "Next"),
                     action: advance
                 )
                 .disabled(
-                    answerVoice.voice.blocksSend
+                    store.answerVoice.voice.blocksSend
                         || (draft.isLastPage ? draft.answers == nil : draft.answer(at: page) == nil))
             }
         }

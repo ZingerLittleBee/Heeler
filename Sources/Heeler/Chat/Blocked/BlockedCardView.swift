@@ -74,7 +74,6 @@ private struct BlockedDialogCard: View {
     /// terminal's focus has followed it (`showPreview`).
     @State private var previewChoice: Int?
     @State private var pinnedChoicesHeight: CGFloat = 0
-    @State private var answerVoice = CardAnswerVoice()
     @FocusState private var isTextFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -453,7 +452,7 @@ private struct BlockedDialogCard: View {
         BlockedPrimaryButton(title: selectionTitle) {
             perform(.submitSelection(selection, text: text))
         }
-        .disabled((selection.isEmpty && text == nil) || dialog.answersHeld || answerVoice.voice.blocksSend)
+        .disabled((selection.isEmpty && text == nil) || dialog.answersHeld || store.answerVoice.voice.blocksSend)
     }
 
     /// The question this page asks as the call spells it out, where the
@@ -899,7 +898,7 @@ private struct BlockedDialogCard: View {
                 VStack(alignment: .leading, spacing: 10) {
                     BlockedAnswerEntry(
                         placeholder: String(localized: "Type your own answer"), text: $text,
-                        isFocused: $isTextFocused, answerVoice: answerVoice,
+                        isFocused: $isTextFocused, answerVoice: store.answerVoice,
                         isHeld: !isReady || dialog.answersHeld)
                     selectionButton(writing: hasText ? text : nil)
                 }
@@ -907,7 +906,7 @@ private struct BlockedDialogCard: View {
                 BlockedAnswerEntry(
                     placeholder: [.agyQuestion, .devinQuestion].contains(dialog.kind)
                         ? String(localized: "Type your own answer") : field.label,
-                    text: $text, isFocused: $isTextFocused, answerVoice: answerVoice,
+                    text: $text, isFocused: $isTextFocused, answerVoice: store.answerVoice,
                     isHeld: !isReady || dialog.answersHeld,
                     stop: stopTitle.map { title in
                         .init(title: title, isEnabled: store.canStop) { perform(.dismiss) }
@@ -1766,6 +1765,7 @@ struct BlockedTextField: View {
     var isFocused: FocusState<Bool>.Binding
     var isMultiline = false
     var keyboardType: UIKeyboardType = .default
+    var isVisuallyHidden = false
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
@@ -1773,34 +1773,37 @@ struct BlockedTextField: View {
             Image(systemName: "pencil")
                 .foregroundStyle(.secondary)
                 .padding(.top, isMultiline ? 4 : 0)
+                .opacity(isVisuallyHidden ? 0 : 1)
                 .accessibilityHidden(true)
             Group {
                 if isMultiline {
-                    TextField(placeholder, text: $text, axis: .vertical)
+                    TextField(isVisuallyHidden ? "" : placeholder, text: $text, axis: .vertical)
                         .lineLimit(3...6)
                 } else {
-                    TextField(placeholder, text: $text)
+                    TextField(isVisuallyHidden ? "" : placeholder, text: $text)
                         .submitLabel(.done)
                 }
             }
             .focused(isFocused)
             .keyboardType(keyboardType)
+            .foregroundStyle(isVisuallyHidden ? .clear : .primary)
+            .tint(isVisuallyHidden ? .clear : nil)
         }
         .padding(.horizontal, BlockedCardStyle.rowInset)
         .padding(.vertical, isMultiline ? 10 : 0)
         .frame(minHeight: 46)
-        // A card short of room squeezes the row, and the lines it holds
-        // would spill out over the card.
         .fixedSize(horizontal: false, vertical: isMultiline)
-        .background(ThemeVeil.control, in: BlockedCardStyle.shape)
+        .background(isVisuallyHidden ? .clear : ThemeVeil.control, in: BlockedCardStyle.shape)
         .overlay {
-            if isFocused.wrappedValue {
+            if isFocused.wrappedValue, !isVisuallyHidden {
                 BlockedCardStyle.shape.strokeBorder(Color.accentColor, lineWidth: 1.5)
             }
         }
-        // The whole row takes the tap, not only the text's line.
         .contentShape(BlockedCardStyle.shape)
-        .onTapGesture { isFocused.wrappedValue = true }
+        .onTapGesture {
+            if !isVisuallyHidden { isFocused.wrappedValue = true }
+        }
+        .accessibilityHidden(isVisuallyHidden)
         .opacity(isEnabled ? 1 : 0.45)
     }
 }

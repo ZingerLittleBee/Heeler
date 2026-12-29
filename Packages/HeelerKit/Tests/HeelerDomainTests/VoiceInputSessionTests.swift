@@ -859,6 +859,31 @@ struct CardAnswerVoiceTests {
         #expect(first.voice !== second.voice)
     }
 
+    @Test func blockedCardStoreCancelsVoiceOnHideCollapseAndEnd() async throws {
+        let io = BlockedScreenIO(
+            readScreen: { ANSIScreen(rows: []) },
+            sendKeys: { _ in },
+            paste: { _ in })
+        let store = BlockedCardStore(program: .claude, io: io, clock: ManualClock().clock)
+        let (session, _) = try makeSession()
+
+        session.toggle(store.answerVoice.voice)
+        try await waitUntil("recording before hide") { store.answerVoice.voice.isRecording }
+        store.hide()
+        #expect(store.answerVoice.voice.phase == .idle)
+
+        session.toggle(store.answerVoice.voice)
+        try await waitUntil("recording before collapse") { store.answerVoice.voice.isRecording }
+        store.isCollapsed = true
+        #expect(store.answerVoice.voice.phase == .idle)
+
+        store.isCollapsed = false
+        session.toggle(store.answerVoice.voice)
+        try await waitUntil("recording before end") { store.answerVoice.voice.isRecording }
+        store.end()
+        #expect(store.answerVoice.voice.phase == .idle)
+    }
+
     private func waitUntil(
         _ comment: Comment,
         timeout: Duration = .seconds(20),

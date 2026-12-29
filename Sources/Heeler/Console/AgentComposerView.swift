@@ -1355,6 +1355,7 @@ struct AgentComposerView: View {
         AgentComposerPrimaryControl(
             status: status, draft: store.draft,
             hasAttachments: !store.imageAttachments.isEmpty || store.hasPendingAttachments,
+            isStreamingVoice: showsWordsInInput,
             canStop: store.acceptsDelivery && interrupt != nil && !store.stop.isHeldAfterSend
                 && !store.isWorkingInBackgroundOnly,
             alsoWhileBlocked: store.offersStopWhileBlocked)

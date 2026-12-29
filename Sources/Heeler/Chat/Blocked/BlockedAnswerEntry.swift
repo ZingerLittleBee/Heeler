@@ -100,7 +100,6 @@ struct BlockedAnswerEntry: View {
         .onChange(of: showsBar) { _, shown in
             if shown { explained = nil }
         }
-        .onDisappear { answerVoice.cardDidLeave() }
     }
 
     private func bindVoice() {
@@ -176,26 +175,32 @@ struct BlockedAnswerEntry: View {
         }
     }
 
-    @ViewBuilder
     private var field: some View {
-        if showsWordsInField {
-            HStack(alignment: .center, spacing: 10) {
-                Image(systemName: "pencil")
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                ComposerLiveVoiceText(
-                    draft: text, selection: NSRange(location: NSNotFound, length: 0), heard: voice.heard,
-                    placeholder: String(localized: "Start speaking"), showsCaret: voice.isRecording)
-            }
-            .padding(.horizontal, BlockedCardStyle.rowInset)
-            .padding(.vertical, 4)
-            .frame(minHeight: 46)
-            .fixedSize(horizontal: false, vertical: true)
-            .background(ThemeVeil.control, in: BlockedCardStyle.shape)
-        } else {
+        ComposerOverlayReplacementLayout {
             BlockedTextField(
-                placeholder: placeholder, text: $text, isFocused: isFocused, keyboardType: keyboardType)
+                placeholder: placeholder, text: $text, isFocused: isFocused, keyboardType: keyboardType,
+                isVisuallyHidden: showsWordsInField)
                 .disabled(isHeld)
+            if showsWordsInField {
+                HStack(alignment: .center, spacing: 10) {
+                    Image(systemName: "pencil")
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    ComposerLiveVoiceText(
+                        draft: text, selection: NSRange(location: NSNotFound, length: 0), heard: voice.heard,
+                        placeholder: String(localized: "Start speaking"), showsCaret: voice.isRecording)
+                }
+                .padding(.horizontal, BlockedCardStyle.rowInset)
+                .padding(.vertical, 4)
+                .frame(minHeight: 46)
+                .fixedSize(horizontal: false, vertical: true)
+                .background(ThemeVeil.control, in: BlockedCardStyle.shape)
+                .overlay {
+                    if isFocused.wrappedValue {
+                        BlockedCardStyle.shape.strokeBorder(Color.accentColor, lineWidth: 1.5)
+                    }
+                }
+            }
         }
     }
 

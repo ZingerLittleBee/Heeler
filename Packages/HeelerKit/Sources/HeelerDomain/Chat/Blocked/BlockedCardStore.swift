@@ -127,7 +127,12 @@ package final class BlockedCardStore {
     /// Confirmed answers the transcript can't show, for the timeline.
     package private(set) var history = BlockedHistory()
     /// Folded to a bar; a new dialog unfolds it.
-    package var isCollapsed = false
+    package let answerVoice = CardAnswerVoice()
+    package var isCollapsed = false {
+        didSet {
+            if isCollapsed { answerVoice.cardDidLeave() }
+        }
+    }
     @ObservationIgnored private var keptDraft: (generation: Int, draft: QuestionFormDraft)?
     @ObservationIgnored private var keptSelection: (generation: Int, ordinals: Set<Int>)?
 
@@ -313,6 +318,7 @@ package final class BlockedCardStore {
 
     package func hide() {
         isVisible = false
+        answerVoice.cardDidLeave()
         updateWatching()
     }
 
@@ -555,6 +561,7 @@ package final class BlockedCardStore {
     /// resend.
     package func perform(_ action: DialogAction, shownCard: BlockedCard? = nil) async {
         guard progress == .ready || (action == .dismiss && canStop), case .card(let shown) = content else { return }
+        answerVoice.cardDidLeave()
         if shown.dialog.kind == .piQuestion {
             if action == .dismiss, let cancel = try? JSONSerialization.data(withJSONObject: ["cancel": true]) {
                 await answerPi(cancel, on: shown)
@@ -717,6 +724,7 @@ package final class BlockedCardStore {
         guard progress == .ready, case .card(let shown) = content, let form = QuestionForm(card: shown),
             answers.count == form.questions.count
         else { return }
+        answerVoice.cardDidLeave()
         if shown.dialog.kind == .piQuestion {
             guard let payload = PiQuestionAnswer.payload(for: answers) else { return }
             await answerPi(payload, on: shown)
@@ -2143,6 +2151,7 @@ package final class BlockedCardStore {
             shownSessionCheck = fingerprint == nil ? nil : captureSessionCheck?()
             if !keepsCard {
                 dialogGeneration += 1
+                answerVoice.cardDidLeave()
                 keptDraft = nil
                 if let degraded, fingerprint.map(degraded.fingerprint.matches) != true { self.degraded = nil }
                 if fingerprint != nil {
@@ -2189,7 +2198,13 @@ package final class BlockedCardStore {
         let note = next == .unreadable ? whyBlocked(on: observation.screen, showsDialog: observation.result.dialog != nil) : nil
         if note != unreadableNote { unreadableNote = note }
         if next != .none, answerHandedTurnBack { answerHandedTurnBack = false }
-        if next != content { content = next }
+        if next != content {
+            content = next
+            if case .card = next {
+            } else {
+                answerVoice.cardDidLeave()
+            }
+        }
         syncAutoBlock(observation.autoBlock, continuesDialog: shownGeneration == dialogGeneration)
         readPreambleIfNeeded()
         switch content {
@@ -2306,6 +2321,7 @@ package final class BlockedCardStore {
     }
 
     private func clear(recoveringUnsentAnswers: Bool = false) {
+        answerVoice.cardDidLeave()
         if content != .none { content = .none }
         if unreadableNote != nil { unreadableNote = nil }
         if progress != .ready { progress = .ready }
