@@ -1,6 +1,6 @@
 import { execFile, spawn } from "node:child_process";
-import { rmSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { readJSON, writeJSON } from "./cache.js";
 import { cacheClaudeLimits, failed, strings } from "./claude-limits.js";
 import { agyExecutable, agySearchPath } from "./runtime-record.js";
@@ -19,6 +19,9 @@ export const agyAtOrBefore = (version, limit = LAST_UNSAFE_AGY_VERSION) => {
   return true;
 };
 
+const LAST_AGY_VERSION_WITHOUT_LOGIN_STATUS = [1, 5, 27];
+
+const SIGN_IN_PROMPT = /^Authentication required\./m;
 const AUTH_FAILURE = /(?:not logged in|authentication (?:required|expired|failed)|please (?:log|sign) in|unauthenticated|login required|re-authenticate|sign in to continue)/i;
 
 function groupPrefix(name) {
@@ -121,6 +124,16 @@ function agyEnv(runtime) {
   return env;
 }
 
+function browserlessLinuxEnvs(runtime, directory) {
+  const standIns = join(directory, "no-browser");
+  mkdirSync(standIns, { recursive: true, mode: 0o700 });
+  writeFileSync(join(standIns, "xdg-open"), "#!/bin/sh\n", { mode: 0o700 });
+  const env = agyEnv(runtime);
+  env.PATH = [standIns, env.PATH].filter(Boolean).join(delimiter);
+  const fileCredentials = { ...env, SSH_CONNECTION: "127.0.0.1 0 127.0.0.1 22" };
+  return [fileCredentials, env];
+}
+
 /**
  * The version of `agy`. Versions at or after 1.1.11 are cached per file
  * identity; older or unparseable versions are re-checked on each allowed read.
@@ -152,10 +165,10 @@ export function keychainUsable(runtime, directory) {
   }, error => resolve(!error)));
 }
 
-function runAgyUsageCommand(executable, runtime, directory) {
+function runAgyUsageCommand(executable, env, directory, { stopAtSignInPrompt = false } = {}) {
   return new Promise(resolve => {
     const child = spawn(executable, ["-p", "/usage", "--output-format", "json"], {
-      cwd: directory, env: agyEnv(runtime), stdio: ["ignore", "pipe", "pipe"], detached: true,
+      cwd: directory, env, stdio: ["ignore", "pipe", "pipe"], detached: true,
     });
     let result = null;
     let stdout = "";
@@ -198,6 +211,7 @@ function runAgyUsageCommand(executable, runtime, directory) {
       if (result || stderrBytes >= 64 * 1024) return;
       stderrBytes += Buffer.byteLength(chunk);
       stderr += chunk.slice(0, 64 * 1024);
+      if (stopAtSignInPrompt && SIGN_IN_PROMPT.test(stderr)) finish(unavailable("notSignedIn"));
     });
     child.on("exit", terminateGroup);
     child.on("close", code => {
@@ -215,6 +229,23 @@ function runAgyUsageCommand(executable, runtime, directory) {
   });
 }
 
+function reportsSignedOut(executable, env, directory) {
+  return new Promise(resolve => execFile(executable, ["login", "--status"], {
+    cwd: directory, env, timeout: 5_000, killSignal: "SIGKILL", maxBuffer: 64 * 1024,
+  }, (error, _, stderr) => resolve(/not signed in/i.test(stderr))));
+}
+
+async function readAgyLimitsOnLinux(executable, runtime, directory, version) {
+  const envs = browserlessLinuxEnvs(runtime, directory);
+  for (const env of envs) {
+    const reading = await runAgyUsageCommand(executable, env, directory, { stopAtSignInPrompt: true });
+    if (reading.reason !== "notSignedIn") return reading;
+  }
+  if (agyAtOrBefore(version, LAST_AGY_VERSION_WITHOUT_LOGIN_STATUS)) return unavailable("notSignedIn");
+  const signedOut = await Promise.all(envs.map(env => reportsSignedOut(executable, env, directory)));
+  return signedOut.every(Boolean) ? unavailable("notSignedIn") : failed("requestFailed");
+}
+
 export async function readAgyLimits(runtime, directory, version = null, options = {}) {
   const executable = agyExecutable(runtime);
   if (!executable) return unavailable("programMissing");
@@ -223,7 +254,8 @@ export async function readAgyLimits(runtime, directory, version = null, options 
     const usable = typeof options.keychainOk === "boolean" ? options.keychainOk : await keychainUsable(runtime, directory);
     if (!usable) return unavailable("keychainUnavailable");
   }
-  return runAgyUsageCommand(executable, runtime, directory);
+  if (process.platform === "linux") return readAgyLimitsOnLinux(executable, runtime, directory, version);
+  return runAgyUsageCommand(executable, agyEnv(runtime), directory);
 }
 
 export const AGY_REQUEST = "agy-request.json";
