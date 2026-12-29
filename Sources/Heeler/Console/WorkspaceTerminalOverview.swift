@@ -222,12 +222,19 @@ struct WorkspacePaneCloser {
     func scope(of target: Target) -> TerminalCloseScope {
         switch target {
         case .pane(let terminal):
+            if let agent = agent(at: terminal) {
+                return ConsoleView.closeScope(for: agent, in: console)
+            }
             if console.closesWorkspaceWithTab(of: terminal) { return .workspace }
             return console.closesTab(of: terminal) ? .tab : .pane
         case .tab(let group):
             guard let first = group.terminals.first else { return .tab }
+            let hidden = console.deferredCloseHiddenIDs
             let isLast = !console.terminals(on: first.hostID, workspaceID: first.workspaceID)
-                .contains { $0.tabID != group.id }
+                .contains { terminal in
+                    terminal.tabID != group.id
+                        && !(terminal.agentID.map { hidden.contains($0) } ?? false)
+                }
             return isLast ? .workspace : .tab
         }
     }
@@ -246,9 +253,19 @@ struct WorkspacePaneCloser {
             }
             let panes = String(
                 localized: "Closes all \(group.terminals.count) terminals in this tab and stops what they are running.")
-            guard scope(of: target) == .workspace else { return panes }
-            return [panes, TerminalCloseScope.workspaceMessage(naming: first.workspaceLabel)]
-                .joined(separator: "\n\n")
+            let loss = group.terminals.compactMap(agent(at:)).reduce(into: AgentCloseLoss()) { combined, agent in
+                if case .closeAgent(let agentLoss) = console.closeRequest(for: agent) {
+                    combined.formUnion(agentLoss)
+                }
+            }
+            var parts = [panes]
+            if let lossMessage = loss.tabMessage {
+                parts.append(lossMessage)
+            }
+            if scope(of: target) == .workspace {
+                parts.append(TerminalCloseScope.workspaceMessage(naming: first.workspaceLabel))
+            }
+            return parts.joined(separator: "\n\n")
         }
     }
 

@@ -1434,10 +1434,29 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             throw Self.unavailable
         }
         if let detachedOwner = inventory.sessions.first(where: { RexOrganization.detachedTabID(ofSession: $0.id) == tabID }) {
-            guard detachedOwner.detached.count == 1, let terminal = detachedOwner.detached.first else {
+            guard !detachedOwner.detached.isEmpty else {
                 throw Self.unavailable
             }
-            try await closePane(RexPaneAddress(sessionID: detachedOwner.id, blockID: terminal.blockID).paneID)
+            let targets = detachedOwner.detached.map {
+                (RexPaneAddress(sessionID: detachedOwner.id, blockID: $0.blockID), $0.details)
+            }
+            for (address, details) in targets {
+                try await verifyForegroundBeforeClose(at: address, listed: details, server: server)
+            }
+            let emptiesSession = closeEmptiesSession(
+                detachedOwner.id, closing: Set(detachedOwner.detached.map(\.blockID)))
+            do {
+                for (address, _) in targets {
+                    try await session.closeBlock(address, undoable: true, keepingTo: server)
+                }
+            } catch {
+                await refreshTerminalInventory()
+                throw error
+            }
+            if emptiesSession {
+                await session.destroySessionIfEmpty(detachedOwner.id, keepingTo: server)
+            }
+            await refreshTerminalInventory()
             return
         }
         guard let owningSession = inventory.sessions.first(where: { $0.windows.contains(where: { $0.id == tabID }) }),

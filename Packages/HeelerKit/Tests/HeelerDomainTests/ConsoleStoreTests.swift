@@ -2700,6 +2700,59 @@ struct ConsoleStoreTests {
         #expect(store.pins.isPinned(hostID: host.id, paneID: "w2:p1"))
     }
 
+    @Test func closeTabCommitsPendingDeferredCloseInSiblingTabOfSameWorkspace() async throws {
+        let rig = try await DeferredCloseRig.start(
+            agents: [
+                Self.claudeAgentInfo(paneID: "w1:p1", tabID: "w1:t1", session: Self.reportedSessionUUID),
+                Self.claudeAgentInfo(paneID: "w1:p2", tabID: "w1:t2", session: Self.reportedSessionUUID),
+            ],
+            tabs: [Self.tabInfo("w1:t1", number: 1, paneCount: 1), Self.tabInfo("w1:t2", number: 2, paneCount: 1)])
+        defer { rig.store.setHosts([]) }
+        let agent1 = try #require(rig.store.agents.first { $0.agent.paneID == "w1:p1" })
+
+        rig.store.scheduleDeferredClose(agent1, title: "Claude 1")
+        #expect(rig.store.pendingAgentClose?.agent.id == agent1.id)
+        #expect(!rig.store.agents.contains { $0.id == agent1.id })
+
+        try await rig.store.closeTab("w1:t2", on: agent1.hostID)
+
+        try await waitUntil("both tabs should be closed without reviving pending agent") {
+            let closed = Set(await rig.transport.closedTabs.map(\.tabID))
+            return closed == ["w1:t1", "w1:t2"]
+        }
+        #expect(rig.store.pendingAgentClose == nil)
+        #expect(!rig.store.agents.contains { $0.id == agent1.id })
+    }
+
+    @Test func closeTabCarriesAndClearsPendingDeferredCloseInSameTab() async throws {
+        let rig = try await DeferredCloseRig.start(
+            agents: [
+                Self.claudeAgentInfo(paneID: "w1:p1", tabID: "w1:t1", session: Self.reportedSessionUUID),
+                Self.claudeAgentInfo(paneID: "w1:p2", tabID: "w1:t1", session: Self.reportedSessionUUID),
+            ],
+            tabs: [Self.tabInfo("w1:t1", number: 1, paneCount: 2), Self.tabInfo("w1:t2", number: 2, paneCount: 1)])
+        defer { rig.store.setHosts([]) }
+        let agent1 = try #require(rig.store.agents.first { $0.agent.paneID == "w1:p1" })
+
+        rig.store.scheduleDeferredClose(agent1, title: "Claude 1")
+        #expect(rig.store.pendingAgentClose?.agent.id == agent1.id)
+
+        try await rig.store.closeTab("w1:t1", on: agent1.hostID)
+
+        #expect(await rig.transport.closedTabs == [TabTarget(tabID: "w1:t1")])
+        #expect(rig.store.pendingAgentClose == nil)
+        #expect(!rig.store.agents.contains { $0.id == agent1.id })
+    }
+
+    @Test func agentCloseLossTabMessageCoversTurnAndConversationLosses() {
+        #expect(AgentCloseLoss().tabMessage == nil)
+        #expect(AgentCloseLoss.workspace.tabMessage == nil)
+        #expect(AgentCloseLoss.turn.tabMessage?.contains("Resume") == true)
+        #expect(AgentCloseLoss.conversation.tabMessage?.contains("Resume") == true)
+        #expect(AgentCloseLoss([.turn, .conversation]).tabMessage?.contains("Resume") == true)
+        #expect(AgentCloseLoss([.turn, .conversation, .workspace]).tabMessage == AgentCloseLoss([.turn, .conversation]).tabMessage)
+    }
+
     @Test func closeAgentAloneInItsTabClosesTheTabAndDropsItsPin() async throws {
         // tab.close (#8 swipe action): an Agent whose pane is its tab's last
         // takes the tab with it, and its pin must not dangle onto an id

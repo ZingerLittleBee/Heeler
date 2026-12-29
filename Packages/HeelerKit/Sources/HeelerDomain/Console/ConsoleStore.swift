@@ -4168,8 +4168,54 @@ package final class ConsoleStore {
     }
 
     package func closeTab(_ tabID: String, on hostID: Host.ID) async throws {
+        let workspaceID =
+            terminals.first { $0.hostID == hostID && $0.tabID == tabID }?.workspaceID
+            ?? agents.first { $0.hostID == hostID && $0.agent.tabID == tabID }?.agent.workspaceID
+            ?? hostStates[hostID]?.projection.agentsByPane.values.first { $0.agent.tabID == tabID }?.agent.workspaceID
+        var carriedPending: (
+            pending: PendingAgentClose, previouslyDone: Set<ResumableConversation.ID>, didToggleDone: Bool
+        )?
+        if let pending = pendingAgentClose, pending.agent.hostID == hostID {
+            if pending.agent.agent.tabID == tabID {
+                carriedPending = (pending, deferredClosePreviouslyDoneIDs, deferredCloseDidToggleDone)
+                clearPendingCloseState()
+                committingDeferredCloseAgents[pending.agent.id] =
+                    rawLiveAgent(for: pending.agent.id) ?? pending.agent
+                committingDeferredCloseInFlight.insert(pending.agent.id)
+                rebuild()
+            } else if pending.agent.agent.workspaceID == workspaceID {
+                commitPendingAgentCloseNow()
+            }
+        }
         let shells = terminals.filter { $0.hostID == hostID && $0.tabID == tabID && !$0.isAgent }
-        try await closeWholeTab(tabID, on: hostID)
+        do {
+            try await closeWholeTab(tabID, on: hostID)
+            if let carried = carriedPending {
+                let carriedID = carried.pending.agent.id
+                committingDeferredCloseInFlight.remove(carriedID)
+                if rawLiveAgent(for: carriedID) == nil, isHostSettledConnected(carriedID.hostID) {
+                    committingDeferredCloseAgents.removeValue(forKey: carriedID)
+                }
+                finishCarriedDeferredClose()
+            }
+        } catch {
+            if let carried = carriedPending {
+                let carriedID = carried.pending.agent.id
+                committingDeferredCloseInFlight.remove(carriedID)
+                committingDeferredCloseAgents.removeValue(forKey: carriedID)
+                if pendingAgentClose == nil {
+                    deferredClosePreviouslyDoneIDs = carried.previouslyDone
+                    deferredCloseDidToggleDone = carried.didToggleDone
+                    pendingAgentClose = carried.pending
+                    armDeferredCloseTimer(
+                        for: carried.pending.id, delay: max(deferredCloseDelay / 2, .milliseconds(1)))
+                } else {
+                    revertMarkedDoneIfNeeded(carried.pending, previouslyDone: carried.previouslyDone)
+                }
+                finishCarriedDeferredClose()
+            }
+            throw error
+        }
         for shell in shells {
             pins.removePin(hostID: hostID, paneID: shell.paneID)
             await terminalConnections.remove(

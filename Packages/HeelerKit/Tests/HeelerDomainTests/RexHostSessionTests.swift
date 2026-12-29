@@ -895,6 +895,62 @@ struct RexHostSessionTests {
         let transfersAfterRejected = await server.requests.filter { $0.method == RexControlProtocol.transferWindowMethod }
         #expect(transfersAfterRejected.count == 1)
     }
+
+    @MainActor
+    @Test func projectionCloseTabClosesMultipleDetachedTerminalsAndDestroysEmptySession() async throws {
+        var detachedA = FakeRexWorld.Block("block:detached-a")
+        detachedA.program = "zsh"
+        var detachedB = FakeRexWorld.Block("block:detached-b")
+        detachedB.program = "tail"
+        let studio = FakeRexWorld.Session(
+            id: "session:detached-only", label: "Detached Only", activeWindowID: nil,
+            windows: [], detached: [detachedA, detachedB])
+        let world = FakeRexWorld(sessions: [studio])
+        let server = await server(world)
+        await server.answer(RexControlProtocol.closeBlockMethod) { [world] request in
+            let blockID = request.payload?["block_id"]?.stringValue ?? ""
+            world.update { sessions in
+                if let index = sessions.firstIndex(where: { $0.id == "session:detached-only" }) {
+                    sessions[index].detached.removeAll { $0.id == blockID }
+                }
+            }
+            return .result(["block_id": .string(blockID), "revision": 4])
+        }
+        await server.answer(RexControlProtocol.destroySessionMethod) { [world] request in
+            let sessionID = request.payload?["session_id"]?.stringValue ?? ""
+            world.update { sessions in sessions.removeAll { $0.id == sessionID } }
+            return .result(["revision": 5])
+        }
+        var welcome = FakeRexServer.Welcome()
+        welcome.apiRevision = 24
+        welcome.serverRevision = 24
+        let host = Host(address: "rex.example", username: "dev", serverKind: .rex, rexSocket: RexSocket(path: Self.path))
+        let rexSession = session(Dialer([ScriptedRexHost(control: [.server(server, welcome: welcome)])]))
+        let defaults = InMemoryUserDefaults()
+        let projection = RexConsoleProjection(
+            host: host, session: rexSession, memory: HerdrCoreHostMemory(defaults: defaults),
+            pins: PinnedAgentsStore(), onChange: {})
+        projection.start(isActive: true)
+        defer { projection.end() }
+
+        var projectionBudget = PollBudget(.seconds(15))
+        while projectionBudget.hasTimeLeft, projection.inventory == nil || projection.apiRevision != 24 {
+            try await projectionBudget.nextPoll()
+        }
+        try #require(projection.inventory != nil)
+        try #require(projection.apiRevision == 24)
+
+        try await projection.closeTab(RexOrganization.detachedTabID(ofSession: "session:detached-only"))
+
+        let closedBlocks = await server.requests
+            .filter { $0.method == RexControlProtocol.closeBlockMethod }
+            .compactMap { $0.payload?["block_id"]?.stringValue }
+        #expect(closedBlocks == ["block:detached-a", "block:detached-b"])
+        let destroyedSessions = await server.requests
+            .filter { $0.method == RexControlProtocol.destroySessionMethod }
+            .compactMap { $0.payload?["session_id"]?.stringValue }
+        #expect(destroyedSessions == ["session:detached-only"])
+    }
 }
 
 /// A snapshot of a session's updates, for a wait's condition.
