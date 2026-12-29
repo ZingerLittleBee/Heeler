@@ -3897,7 +3897,8 @@ struct AgentChatSurfaceView: View {
                 ? {
                     let request = console.closeRequest(for: agent)
                     guard request.asksFirst else {
-                        Task { await performClose() }
+                        console.scheduleDeferredClose(liveAgent, title: AgentTerminalDisplayTitle.title(for: agent))
+                        onClosed()
                         return
                     }
                     presentationModel.closeRequest = request
