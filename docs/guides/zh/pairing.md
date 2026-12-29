@@ -133,7 +133,7 @@ npx -y heeler-pair@latest --port 2222 --address 192.168.1.10
 
 | 现象 | 处理方法 |
 | --- | --- |
-| 二维码被截断，或显示 **This terminal is too small for the QR code** / **This terminal is too small for the Pairing Code** | 调大窗口或缩小终端字号，按 `q` 后重试。也可直接复制配对码：Heeler 插件（0.14.0+）会在 **This terminal is too small for the QR code** 下方直接打印配对码；`heeler-pair` 0.1.0 会显示 **This terminal is too small for the Pairing Code**（按 `c` 复制）。将其传到 iPhone 或 iPad，在 **扫码配对** 中轻点 **粘贴配对码**。 |
+| 二维码被截断，或显示 **This terminal is too small for the QR code** | 调大窗口或缩小终端字号，二维码会自动出现。也可以复制提示下方打印的配对码，传到 iPhone 或 iPad，在 **扫码配对** 中轻点 **粘贴配对码**。如果没有打印配对码，按 `c`，或更新配对命令（`npx -y heeler-pair@latest`，或将 Heeler 插件更新到 0.14.0+）。 |
 | **No SSH host key found under /etc/ssh.** | 开启“远程登录”，或运行 `sudo ssh-keygen -A` 后重试。 |
 | **No routable network address found.** | 将机器连接到 Wi-Fi、以太网或 VPN 后重试。 |
 | 仅列出类似 `172.17.x.x` 的容器内网地址 | 给 `heeler-pair` 传入 `--address` 和 `--port`（使用插件时配置 `pair.json`）后重试。 |
