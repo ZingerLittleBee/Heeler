@@ -9,10 +9,10 @@ Usage 由每台 macOS 或 Linux Host 上的 Heeler 插件（Herdr TUI）或共�
 
 | 后端 | 配置方式 |
 | --- | --- |
-| Herdr TUI（macOS 或 Linux） | 用下方命令在 Host 上安装或更新 [Heeler 插件](herdr-tui.md#heeler-插件)。 |
+| Herdr TUI（macOS 或 Linux） | 在 **Herdr TUI** Server 页面安装 [Heeler 插件](herdr-tui.md#heeler-插件)（**Heeler Plugin > Install Plugin**）。 |
 | Herdr Core、Tmux 或 Rex（macOS 或 Linux） | 在 Heeler 的 Host 页面（**Plugin & Helper**）或对应 Server 页面安装 [Host Helper](host-helper.md#安装-helper)。 |
 
-仅 **Herdr TUI** 需在 Host 上执行：
+也可以手动安装或更新 Heeler 插件：
 
 **运行位置：Mac 或 Linux**
 

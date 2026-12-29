@@ -71,7 +71,7 @@ Heeler 在连接或检查时绝不会启动 Herdr Core，请先启动桌面端�
 
 **已知限制：**
 
-- **执行 `/new`：** 在 Codex 中执行 `/new` 后，请先使用终端直至退出并运行 `codex resume --no-daemon`。未装 Host Helper 的 Pi 只有在 Chat 消息未出现在旧对话中之后才会察觉 `/new`。
+- **执行 `/new`：** 在 Codex 中执行 `/new` 后，请先使用终端直至退出并运行 `codex --no-daemon resume`。未装 Host Helper 的 Pi 只有在 Chat 消息未出现在旧对话中之后才会察觉 `/new`。
 - **Federated Terminals：** 不显示；请将另一台机器添加为独立 Host。
 - **包装脚本：** 以子进程启动 Agent 的脚本会留在 **Terminals** 中，请用 `exec`（如 `exec claude "$@"`）使其进入 **Agents**。
 - **在 Linux 上以 `root` 运行：** 基础终端和 linger 可用，但会禁用 OSC 7577 恢复（`herdr-core` 需要非特权用户）。
