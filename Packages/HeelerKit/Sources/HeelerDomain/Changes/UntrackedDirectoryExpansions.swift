@@ -16,9 +16,6 @@ package final class UntrackedDirectoryExpansions {
 
     @ObservationIgnored private let list:
         @Sendable (UntrackedDirectoryRequest) async throws -> UntrackedDirectoryListing
-    /// Bumped only by ``collapseAll()``. An individual toggle does not
-    /// invalidate a listing of a different directory.
-    @ObservationIgnored private var generation = 0
     @ObservationIgnored private var nextRequestID = 0
     /// The listing each directory is waiting on. Nil after that directory
     /// collapses, so a late result cannot fill a newer open.
@@ -47,7 +44,6 @@ package final class UntrackedDirectoryExpansions {
         tasks.removeAll()
         expansions = [:]
         requestIDs = [:]
-        generation += 1
     }
 
     /// Expands `directory`, or collapses it when it is already open.
@@ -59,7 +55,6 @@ package final class UntrackedDirectoryExpansions {
             requestIDs[directory] = nil
             return
         }
-        let started = generation
         nextRequestID += 1
         let requestID = nextRequestID
         requestIDs[directory] = requestID
@@ -77,22 +72,15 @@ package final class UntrackedDirectoryExpansions {
                 task.cancel()
             }
             try Task.checkCancellation()
-            guard accepts(directory, started: started, requestID: requestID) else { return }
+            guard requestIDs[directory] == requestID else { return }
             expansions[directory] = .loaded(listing)
         } catch is CancellationError, TransportError.cancelled {
-            guard accepts(directory, started: started, requestID: requestID) else { return }
+            guard requestIDs[directory] == requestID else { return }
             expansions.removeValue(forKey: directory)
         } catch {
-            guard accepts(directory, started: started, requestID: requestID) else { return }
+            guard requestIDs[directory] == requestID else { return }
             expansions[directory] = .failed(Self.message(for: error))
         }
-    }
-
-    /// True when this listing is still the one the directory is waiting on.
-    private func accepts(_ directory: Data, started: Int, requestID: Int) -> Bool {
-        started == generation
-            && requestIDs[directory] == requestID
-            && expansions[directory] == .loading
     }
 
     private static func message(for error: any Error) -> String {

@@ -52,7 +52,7 @@ package final class HostServerScanner {
     @ObservationIgnored private let knownHosts: any KnownHostsStore
     @ObservationIgnored private let credentials: HostCredentialsProvider
     @ObservationIgnored private let borrowConnection: @Sendable (Host) async -> (any ServerKindDetectionConnection)?
-    @ObservationIgnored private let overlays: any OverlayRouteResolver
+    @ObservationIgnored private let overlays: any OverlayRouteResolver = OverlayRouteDefaults.current()
     /// The transport has no confirmation timeout of its own; an unanswered
     /// candidate is declined.
     @ObservationIgnored private let fingerprintTimeout: Duration
@@ -66,14 +66,12 @@ package final class HostServerScanner {
 
     package init(
         dependencies: HostOnboardingDependencies = HostOnboardingDependencies(),
-        overlays: any OverlayRouteResolver = OverlayRouteDefaults.current(),
         fingerprintTimeout: Duration = .seconds(60)
     ) {
         connector = dependencies.connector
         knownHosts = dependencies.knownHosts
         credentials = dependencies.credentials
         borrowConnection = dependencies.borrowDetectionConnection
-        self.overlays = overlays
         self.fingerprintTimeout = fingerprintTimeout
     }
 

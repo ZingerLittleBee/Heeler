@@ -20,26 +20,12 @@ struct ConsoleHostsTabRequest {
 }
 
 enum ConsoleActiveSheet: Identifiable {
-    enum Kind: Equatable {
-        case titleRename
-        case tabRename
-        case movePane
-        case handOff
-        case gitHubSend
-        case gitHubWrite
-        case startAgent
-        case resumeConversation
-        case newTerminal
-        case connectionDetail
-        case hostIssues
-        case hosts
-        case settings
-    }
-
     case titleRename(AgentTitleRenameStore)
     case tabRename(TabRenameRequest)
     case movePane(MovePaneRequest)
     case handOff(HandOffRequest)
+    case workspaceGroup(ConsoleWorkspaceGroupRequest)
+    case repositoryIcon(ConsoleRepositoryIconRequest)
     case gitHubSend(GitHubSendRequest)
     case gitHubWrite(GitHubWriteSheetRequest)
     case startAgent(StartAgentRequest)
@@ -50,30 +36,14 @@ enum ConsoleActiveSheet: Identifiable {
     case hosts
     case settings
 
-    var kind: Kind {
-        switch self {
-        case .titleRename: .titleRename
-        case .tabRename: .tabRename
-        case .movePane: .movePane
-        case .handOff: .handOff
-        case .gitHubSend: .gitHubSend
-        case .gitHubWrite: .gitHubWrite
-        case .startAgent: .startAgent
-        case .resumeConversation: .resumeConversation
-        case .newTerminal: .newTerminal
-        case .connectionDetail: .connectionDetail
-        case .hostIssues: .hostIssues
-        case .hosts: .hosts
-        case .settings: .settings
-        }
-    }
-
     var id: String {
         switch self {
         case .titleRename(let store): "titleRename-\(store.id.uuidString)"
         case .tabRename(let request): "tabRename-\(request.hostID.uuidString)-\(request.tabID)"
         case .movePane(let request): "movePane-\(request.hostID.uuidString)-\(request.paneID)"
         case .handOff(let request): "handOff-\(request.source.hostID.uuidString)-\(request.source.agent.paneID)"
+        case .workspaceGroup(let request): "workspaceGroup-\(request.id.uuidString)"
+        case .repositoryIcon(let request): "repositoryIcon-\(request.id.uuidString)"
         case .gitHubSend(let request): "gitHubSend-\(request.id.uuidString)"
         case .gitHubWrite(let request): "gitHubWrite-\(request.id.uuidString)"
         case .startAgent(let request): "startAgent-\(request.id.uuidString)"
@@ -118,13 +88,11 @@ struct ConsoleDeferredAuxiliaryHost: View {
     let usesSidebarNavigation: Bool
     let currentTab: () -> ConsoleTab
     let shownListTab: () -> ConsoleTab
-    let settingsUnderHosts: () -> Bool
     let isPresentingOverConsole: @MainActor () -> Bool
     let onPickFromList: (ConsoleSelection?) -> Void
     let onRouterPathChanged: ([ConsoleAgent.ID], [ConsoleAgent.ID]) -> Void
     let onRepeatLandings: () -> Void
     let onUsesSidebarChanged: (Bool) -> Void
-    let onSelectTab: (ConsoleTab) -> Void
     let onSelectAgent: (ConsoleAgent.ID) -> Void
     let onOpenStartedAgent: (ConsoleAgent.ID) -> Void
     let onOpenStartedTerminal: (ConsoleTerminal) -> Void
@@ -153,13 +121,11 @@ struct ConsoleDeferredAuxiliaryHost: View {
                 usesSidebarNavigation: usesSidebarNavigation,
                 currentTab: currentTab,
                 shownListTab: shownListTab(),
-                settingsUnderHosts: settingsUnderHosts(),
                 isPresentingOverConsole: isPresentingOverConsole,
                 onPickFromList: onPickFromList,
                 onRouterPathChanged: onRouterPathChanged,
                 onRepeatLandings: onRepeatLandings,
                 onUsesSidebarChanged: onUsesSidebarChanged,
-                onSelectTab: onSelectTab,
                 onSelectAgent: onSelectAgent,
                 onOpenStartedAgent: onOpenStartedAgent,
                 onOpenStartedTerminal: onOpenStartedTerminal,
@@ -198,13 +164,11 @@ struct ConsoleAuxiliaryHosts: View {
     let usesSidebarNavigation: Bool
     let currentTab: () -> ConsoleTab
     let shownListTab: ConsoleTab
-    let settingsUnderHosts: Bool
     let isPresentingOverConsole: @MainActor () -> Bool
     let onPickFromList: (ConsoleSelection?) -> Void
     let onRouterPathChanged: ([ConsoleAgent.ID], [ConsoleAgent.ID]) -> Void
     let onRepeatLandings: () -> Void
     let onUsesSidebarChanged: (Bool) -> Void
-    let onSelectTab: (ConsoleTab) -> Void
     let onSelectAgent: (ConsoleAgent.ID) -> Void
     let onOpenStartedAgent: (ConsoleAgent.ID) -> Void
     let onOpenStartedTerminal: (ConsoleTerminal) -> Void
@@ -266,7 +230,6 @@ struct ConsoleAuxiliaryHosts: View {
 
     private func updateSheetActions() {
         sheetActions.currentTab = currentTab
-        sheetActions.onSelectTab = onSelectTab
         sheetActions.onSelectAgent = onSelectAgent
         sheetActions.onOpenStartedAgent = onOpenStartedAgent
         sheetActions.onOpenStartedTerminal = onOpenStartedTerminal
@@ -284,7 +247,6 @@ struct ConsoleAuxiliaryHosts: View {
 @MainActor
 private final class ConsoleSheetActions {
     var currentTab: () -> ConsoleTab = { .agents }
-    var onSelectTab: (ConsoleTab) -> Void = { _ in }
     var onSelectAgent: (ConsoleAgent.ID) -> Void = { _ in }
     var onOpenStartedAgent: (ConsoleAgent.ID) -> Void = { _ in }
     var onOpenStartedTerminal: (ConsoleTerminal) -> Void = { _ in }
@@ -309,6 +271,8 @@ private struct ConsoleSheetHost: View {
         if let request = ui.tabRename { return .tabRename(request) }
         if let request = ui.movePaneRequest { return .movePane(request) }
         if let request = ui.handOffRequest { return .handOff(request) }
+        if let request = ui.workspaceGroupRequest { return .workspaceGroup(request) }
+        if let request = ui.repositoryIconRequest { return .repositoryIcon(request) }
         if let request = ui.gitHubSendRequest { return .gitHubSend(request) }
         if let request = ui.gitHubWriteRequest { return .gitHubWrite(request) }
         if let request = ui.startAgentRequest { return .startAgent(request) }
@@ -326,7 +290,7 @@ private struct ConsoleSheetHost: View {
             get: { activeSheet },
             set: { next in
                 guard next == nil else { return }
-                clearSheet(ui.lastPresentedSheetKind ?? activeSheet?.kind)
+                clearSheet(ui.lastPresentedSheet ?? activeSheet)
             })
     }
 
@@ -339,7 +303,6 @@ private struct ConsoleSheetHost: View {
                     ui: ui,
                     currentTab: { actions.currentTab() },
                     shownListTab: shownListTab,
-                    onSelectTab: { actions.onSelectTab($0) },
                     onSelectAgent: { actions.onSelectAgent($0) },
                     onOpenStartedAgent: { actions.onOpenStartedAgent($0) },
                     onOpenStartedTerminal: { actions.onOpenStartedTerminal($0) },
@@ -354,12 +317,14 @@ private struct ConsoleSheetHost: View {
             }
     }
 
-    private func clearSheet(_ kind: ConsoleActiveSheet.Kind?) {
-        switch kind {
+    private func clearSheet(_ sheet: ConsoleActiveSheet?) {
+        switch sheet {
         case .titleRename: ui.titleRename = nil
         case .tabRename: ui.tabRename = nil
         case .movePane: ui.movePaneRequest = nil
         case .handOff: ui.handOffRequest = nil
+        case .workspaceGroup: ui.workspaceGroupRequest = nil
+        case .repositoryIcon: ui.repositoryIconRequest = nil
         case .gitHubSend: ui.gitHubSendRequest = nil
         case .gitHubWrite: ui.gitHubWriteRequest = nil
         case .startAgent: ui.startAgentRequest = nil
@@ -374,8 +339,8 @@ private struct ConsoleSheetHost: View {
     }
 
     private func handleDismiss() {
-        let dismissed = ui.lastPresentedSheetKind
-        ui.lastPresentedSheetKind = nil
+        let dismissed = ui.lastPresentedSheet
+        ui.lastPresentedSheet = nil
         switch dismissed {
         case .newTerminal:
             ui.gitHubTerminalHostID = nil
@@ -411,7 +376,6 @@ private struct ConsoleSheetDestinationView: View {
     let ui: ConsoleViewState
     let currentTab: () -> ConsoleTab
     let shownListTab: ConsoleTab
-    let onSelectTab: (ConsoleTab) -> Void
     let onSelectAgent: (ConsoleAgent.ID) -> Void
     let onOpenStartedAgent: (ConsoleAgent.ID) -> Void
     let onOpenStartedTerminal: (ConsoleTerminal) -> Void
@@ -433,7 +397,7 @@ private struct ConsoleSheetDestinationView: View {
     var body: some View {
         content
             .onAppear {
-                ui.lastPresentedSheetKind = sheet.kind
+                ui.lastPresentedSheet = sheet
             }
     }
 
@@ -478,6 +442,20 @@ private struct ConsoleSheetDestinationView: View {
                 )
                 .modifier(ConsoleSheetPresentationModifier(presentation: presentation))
             }
+        case .workspaceGroup(let request):
+            ConsoleSheetContent(sheetPresentation) { presentation in
+                ConsoleWorkspaceGroupPanel(
+                    request: request,
+                    hosts: deps.hosts.consoleHosts,
+                    console: deps.console,
+                    presentation: ui.listPresentation)
+                .modifier(ConsoleSheetPresentationModifier(presentation: presentation))
+            }
+        case .repositoryIcon(let request):
+            ConsoleSheetContent(sheetPresentation) { presentation in
+                ConsoleRepositoryIconPicker(request: request, console: deps.console)
+                    .modifier(ConsoleSheetPresentationModifier(presentation: presentation))
+            }
         case .gitHubSend(let request):
             let newAgentHosts = deps.hosts.consoleHosts.offeringNewItem(
                 listsTerminals: false, capabilities: { deps.console.capabilities(for: $0) })
@@ -506,7 +484,7 @@ private struct ConsoleSheetDestinationView: View {
             ConsoleSheetContent(sheetPresentation) { presentation in
                 StartAgentView(
                     hosts: deps.hosts.consoleHosts.newAgentDestinations { deps.console.capabilities(for: $0) },
-                    console: deps.console, origin: request.origin,
+                    console: deps.console, origin: request.origin, place: request.place,
                     onStarted: onOpenStartedAgent
                 )
                 .modifier(ConsoleSheetPresentationModifier(presentation: presentation, fitsContent: true))
@@ -565,8 +543,6 @@ private struct ConsoleSheetDestinationView: View {
                 ConsoleHostsTabView(
                     deps: deps,
                     ui: ui,
-                    settingsUnderHosts: false,
-                    selectTab: onSelectTab,
                     onOpenUsage: onOpenUsage,
                     onOpenHostFromSettings: onOpenHostFromSettings,
                     onReconnectHost: onReconnectHost,
@@ -930,7 +906,8 @@ private struct ConsoleWhatsNewHost: View {
                     capabilities.offersConversationSwitch(for: $0.chatProgram)
                 }
             },
-            showsLiveActivities: UIDevice.current.userInterfaceIdiom == .phone && !consoleHosts.isEmpty)
+            showsLiveActivities: UIDevice.current.userInterfaceIdiom == .phone && !consoleHosts.isEmpty,
+            browsesWorkspaces: !consoleHosts.isEmpty)
     }
 
     private var isEligible: Bool {
@@ -955,7 +932,8 @@ private struct ConsoleWhatsNewHost: View {
 
 extension ConsoleViewState {
     var isConsoleSheetUp: Bool {
-        titleRename != nil || movePaneRequest != nil || handOffRequest != nil || gitHubSendRequest != nil
+        titleRename != nil || movePaneRequest != nil || handOffRequest != nil
+            || workspaceGroupRequest != nil || repositoryIconRequest != nil || gitHubSendRequest != nil
             || startAgentRequest != nil || isResumingConversation || isStartingTerminal
             || connectionDetailRequest != nil
             || isShowingHostIssues || isShowingHostsSheet || isShowingSettingsSheet
@@ -972,20 +950,8 @@ extension ConsoleViewState {
 }
 
 extension ConsoleView {
-    var isConsoleSheetUp: Bool { ui.isConsoleSheetUp }
-
-    var sheetPresentation: ConsoleSheetPresentation {
-        ConsoleSheetPresentation(horizontalSizeClass: horizontalSizeClass)
-    }
-
     func connectionDetail(for id: Host.ID) -> HostConnectionDetailPresentation? {
-        connectionDetail(for: ConsoleConnectionDetailRequest(id: id))
-    }
-
-    func connectionDetail(
-        for request: ConsoleConnectionDetailRequest
-    ) -> HostConnectionDetailPresentation? {
-        Self.connectionDetail(for: request, hosts: hosts, console: console)
+        Self.connectionDetail(for: ConsoleConnectionDetailRequest(id: id), hosts: hosts, console: console)
     }
 
     static func connectionDetail(
@@ -1097,7 +1063,12 @@ extension ConsoleView {
             if request.asksFirst {
                 pendingTabClose = live
             } else {
-                closeTabNow(live)
+                let title = AgentCardPresentation(
+                    agent: live, layout: console.rowLayout(for: live.hostID)
+                ).switcherTitle
+                let isSelected = notificationRouter.path.last == live.id
+                console.scheduleDeferredClose(live, title: title)
+                if isSelected { clearSelection() }
             }
         }
     }
@@ -1110,16 +1081,6 @@ extension ConsoleView {
                 tabCloseError = ConsoleStore.tabCloseFailureMessage(for: error)
             }
         }
-    }
-
-    func confirmTabClose() {
-        guard let agent = pendingTabClose else { return }
-        pendingTabClose = nil
-        closeTabNow(agent)
-    }
-
-    func savedChatRemovalMessage(for agent: ConsoleAgent) -> String {
-        Self.savedChatRemovalMessage(for: agent, in: console)
     }
 
     static func savedChatRemovalMessage(for agent: ConsoleAgent, in console: ConsoleStore) -> String {
@@ -1141,10 +1102,6 @@ extension ConsoleView {
     static func closeScope(for agent: ConsoleAgent, in console: ConsoleStore) -> TerminalCloseScope {
         if console.closesWorkspaceWithTab(of: agent) { return .workspace }
         return console.closesTab(of: agent) ? .tab : .pane
-    }
-
-    func tabCloseMessage(for agent: ConsoleAgent) -> String {
-        Self.tabCloseMessage(for: agent, in: console)
     }
 
     static func tabCloseMessage(for agent: ConsoleAgent, in console: ConsoleStore) -> String {

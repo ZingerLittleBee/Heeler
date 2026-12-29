@@ -30,7 +30,7 @@ struct HerdrCoreWindowsChatTests {
     private static let bracketedPasteOn = "\u{1B}[?2004h"
     private static let readyScreen = "claude-01-ready"
     private static let dialogScreen = "claude-02-c1-bash-blocked"
-    private static let candidates: Set<ChatProgram> = [.claude, .grok, .pi, .omp]
+    private static let candidates: Set<ChatProgram> = [.claude, .codex, .grok, .pi, .omp]
 
     private static func foreground(argv: [String]) -> JSONValue {
         .object([
@@ -188,16 +188,6 @@ struct HerdrCoreWindowsChatTests {
 
     // MARK: Which programs
 
-    /// Every candidate passed its owner's check on Windows, and Codex and OpenCode are
-    /// no candidates.
-    @Test func theShippedListOffersOnlyWhatPassedOnWindows() {
-        let shipped = HostCapabilities(serverKind: .herdrCore, platform: .nativeWindows, coreKernel: "Windows")
-        #expect(shipped.chat)
-        for program in ChatProgram.allCases {
-            #expect(shipped.offersChat(for: program) == Self.candidates.contains(program), "\(program)")
-        }
-    }
-
     @Test func aHostOffersEachProgramOnlyOnceItIsMarkedPassed() {
         let none = HostCapabilities(
             serverKind: .herdrCore, platform: .nativeWindows, coreKernel: "Windows", coreWindowsChatPrograms: [])
@@ -213,12 +203,11 @@ struct HerdrCoreWindowsChatTests {
         }
     }
 
-    @Test func codexAndOpenCodeStayOffEvenIfSomethingMarksThemPassed() {
+    @Test func devinStaysOffEvenIfSomethingMarksItPassed() {
         let all = HostCapabilities(
             serverKind: .herdrCore, platform: .nativeWindows, coreKernel: "Windows",
             coreWindowsChatPrograms: Set(ChatProgram.allCases))
-        #expect(!all.offersChat(for: .codex))
-        #expect(!all.offersChat(for: .opencode))
+        #expect(!all.offersChat(for: .devin))
         #expect(all.offersChat(for: .claude))
     }
 
@@ -260,16 +249,6 @@ struct HerdrCoreWindowsChatTests {
             terminal: Self.record(program: program, app: app), image: image, offered: nil)
         #expect(fixture.agent.agent.kind == program)
         #expect(fixture.console.chatProgram(for: fixture.agent) == ChatProgram(rawValue: program))
-        fixture.finish()
-    }
-
-    @Test(arguments: [("codex", "codex"), ("opencode", "opencode")])
-    func theStoreOffersCodexAndOpenCodeNothing(program: String, app: String) async throws {
-        let fixture = try await Fixture(
-            terminal: Self.record(program: program, app: app), image: "\(program).exe",
-            offered: Set(ChatProgram.allCases))
-        #expect(fixture.agent.agent.kind == program)
-        #expect(fixture.console.chatProgram(for: fixture.agent) == nil)
         fixture.finish()
     }
 
@@ -405,8 +384,8 @@ struct HerdrCoreWindowsChatTests {
 
     // MARK: Grok Build
 
-    /// Its row gives the session, and its directory is no path the Host's file calls
-    /// take, so the listing finds the group (`GrokTranscriptLocatorTests`).
+    /// Its row gives the session, and its directory names the group
+    /// (`GrokTranscriptLocatorTests`).
     @Test func grokBuildsChatFollowsItsTranscriptFromTheOneRowThatMatches() async throws {
         let fixture = try await Fixture(terminal: Self.record(program: "grok", app: "grok-build"), image: "grok.exe")
         let row = #"{"session_id":"\#(Self.session)","pid":\#(Self.agentPid),"pid_start":\#(Self.agentStart),"cwd":"C:\\Users\\me\\proj"}"#

@@ -2,12 +2,12 @@ import SwiftUI
 import HeelerCore
 
 @MainActor
-final class WhatsNewResumeAction {
-    var perform: () -> Void = {}
+final class WhatsNewConsoleActions {
+    var perform: (WhatsNewAction) -> Void = { _ in }
 }
 
 extension EnvironmentValues {
-    @Entry var whatsNewResume: WhatsNewResumeAction? = nil
+    @Entry var whatsNewActions: WhatsNewConsoleActions? = nil
 }
 
 struct WhatsNewSettingsLink: View {
@@ -133,19 +133,17 @@ struct WhatsNewDetailView: View {
     let store: WhatsNewStore
     let highlight: WhatsNewHighlight
 
-    @Environment(\.whatsNewResume) private var resume
+    @Environment(\.whatsNewActions) private var actions
     @Environment(\.openURL) private var openURL
     @State private var isVisible = false
     @ScaledMetric(relativeTo: .footnote) private var stepBadgeSize: CGFloat = 24
 
     private var action: WhatsNewAction? {
         switch highlight.action {
-        case .resumeConversation:
-            resume != nil && highlight.isRelevant(in: store.context) ? .resumeConversation : nil
-        case .openURL(let url):
-            .openURL(url)
-        case nil:
-            nil
+        case .resumeConversation, .browseByGroup:
+            actions != nil && highlight.isRelevant(in: store.context) ? highlight.action : nil
+        case .openURL, nil:
+            highlight.action
         }
     }
 
@@ -208,7 +206,7 @@ struct WhatsNewDetailView: View {
 
     private func perform(_ action: WhatsNewAction) {
         switch action {
-        case .resumeConversation: resume?.perform()
+        case .resumeConversation, .browseByGroup: actions?.perform(action)
         case .openURL(let url): openURL(url)
         }
     }

@@ -1,14 +1,6 @@
 import Foundation
 
 import HeelerCore
-import HeelerChatCore
-import HeelerTransport
-#if canImport(HeelerCoreTestSupport)
-import HeelerCoreTestSupport
-#endif
-#if canImport(HeelerChatCoreTestSupport)
-import HeelerChatCoreTestSupport
-#endif
 
 /// What the inventory loop's script prints, written by hand: tests of the
 /// reader and the scripted tmux Host speak the loop's own text, so the reader

@@ -401,7 +401,7 @@ struct OverlayNetworkDetailView: View {
             return String(localized: "Turn the switch on to try again. If it keeps failing, check the internet connection, or the network's settings in Edit.")
         }
         if network.kind == .zerotier, !status.isOnline {
-            return ZeroTierNodeIDCopy.authorizationHint
+            return String(localized: "On a private network, an admin authorizes this node ID before it can join.")
         }
         return nil
     }

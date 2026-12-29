@@ -303,7 +303,7 @@ package final class TerminalConnectionPool {
             }
             return
         }
-        budget.markIdle(key: budgetKey(key), ownerID: entry.retentionID)
+        budget.touch(key: budgetKey(key), ownerID: entry.retentionID)
         let timeout = idleTimeout
         entry.expiry = Task { @MainActor [weak self, weak entry] in
             do { try await Task.sleep(for: timeout) } catch { return }

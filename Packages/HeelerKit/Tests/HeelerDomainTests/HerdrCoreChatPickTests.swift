@@ -180,12 +180,6 @@ struct HerdrCoreChatPickTests {
             store = ConsoleStore(
                 prefetchesProcessBoundChats: false,
                 chatCache: VolatileChatTranscriptCache(),
-                makeSession: { _, subscriptions in
-                    EventsSession(
-                        subscriptions: subscriptions,
-                        connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                        keepalive: nil)
-                },
                 makeCoreSession: { _ in HerdrCoreHostSession(connect: { transport }, keepalive: nil) },
                 coreLinuxChatPrograms: Set(ChatProgram.allCases),
                 chatTiming: timing,
@@ -927,8 +921,7 @@ struct HerdrCoreChatPickTests {
 
     /// hc-lab D1: Grok Build 1.0.70 wrote its `active_sessions.json` row 0.18 s after
     /// the core's idle, and nothing checked after it until Check Again. While Chat
-    /// can't tell, one more check follows a few seconds after an idle report, and no
-    /// other: no clock asks again.
+    /// can't tell, one more check follows a few seconds after an idle report.
     @Test func aGrokRowWrittenJustAfterIdleBindsAtTheOneLaterCheck() async throws {
         let rig = try await grokRig(steppedByTheTest: true)
         let chat = try rig.chat()

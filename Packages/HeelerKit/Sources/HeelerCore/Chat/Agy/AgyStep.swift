@@ -8,7 +8,7 @@ import HeelerExtensionCore
 /// in that order, so a line cut short still says what it was. The full file
 /// records tool arguments as JSON values; the compact `transcript.jsonl`
 /// beside it encodes them as strings and cuts long fields.
-package struct AgyStep: Sendable {
+package struct AgyStep: Equatable, Sendable {
     package enum Kind: Equatable, Sendable {
         /// `USER_INPUT`: a prompt, wrapped in `<USER_REQUEST>`.
         case userInput
@@ -40,7 +40,7 @@ package struct AgyStep: Sendable {
 
     /// One `tool_calls` element. agy records no call id: results follow
     /// their planner response in call order.
-    package struct Call: Sendable {
+    package struct Call: Equatable, Sendable {
         package let name: String
         package let args: JSONValue?
 
@@ -50,26 +50,15 @@ package struct AgyStep: Sendable {
         }
     }
 
-    package struct Media: Sendable {
+    package struct Media: Equatable, Sendable {
         package let mimeType: String?
         package let uri: String?
-
-        package init(mimeType: String?, uri: String?) {
-            self.mimeType = mimeType
-            self.uri = uri
-        }
     }
 
     package struct SystemMessage: Equatable, Sendable {
         package let timestamp: Date?
         package let sender: String?
         package let text: String
-
-        package init(timestamp: Date?, sender: String?, text: String) {
-            self.timestamp = timestamp
-            self.sender = sender
-            self.text = text
-        }
     }
 
     package let offset: UInt64
@@ -161,11 +150,11 @@ package struct AgyStep: Sendable {
             }
         }
         return AgyStep(
-            offset: line.offset, length: line.length, isTruncated: line.isTruncated,
+            offset: line.offset, length: line.length, isTruncated: line.isTruncated, shortenedKeys: line.shortenedKeys,
             stepIndex: integer(value["step_index"]), kind: kind(type), status: status(value["status"]?.stringValue),
             createdAt: value["created_at"]?.stringValue.flatMap(date), model: value["model"]?.stringValue,
             content: value["content"]?.stringValue, thinking: value["thinking"]?.stringValue, calls: calls,
-            error: value["error"]?.stringValue, media: media, shortenedKeys: line.shortenedKeys)
+            error: value["error"]?.stringValue, media: media)
     }
 
     private static func kind(_ type: String) -> Kind {
@@ -307,26 +296,5 @@ package struct AgyStep: Sendable {
         guard let start = header.range(of: key) else { return nil }
         let token = header[start.upperBound...].prefix { !$0.isWhitespace }
         return token.isEmpty ? nil : String(token)
-    }
-
-    package init(
-        offset: UInt64, length: Int, isTruncated: Bool, stepIndex: Int?, kind: Kind, status: Status, createdAt: Date?,
-        model: String?, content: String?, thinking: String?, calls: [Call], error: String?, media: [Media],
-        shortenedKeys: Set<String>? = nil
-    ) {
-        self.offset = offset
-        self.length = length
-        self.isTruncated = isTruncated
-        self.shortenedKeys = shortenedKeys
-        self.stepIndex = stepIndex
-        self.kind = kind
-        self.status = status
-        self.createdAt = createdAt
-        self.model = model
-        self.content = content
-        self.thinking = thinking
-        self.calls = calls
-        self.error = error
-        self.media = media
     }
 }

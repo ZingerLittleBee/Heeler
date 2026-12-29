@@ -7,7 +7,6 @@ import HeelerDomain
 /// the Composer: running work, work no read vouches for, then what finished
 /// since the user's latest message, each a group of rows. A Workflow opens
 /// to the agents its journal lists, and a Command to its whole command.
-/// Like the strip, it only shows; nothing here stops work.
 struct ChatBackgroundWorkSheet: View {
     let chat: AgentChatStore
     let isHostConnected: Bool
@@ -310,7 +309,7 @@ struct ChatBackgroundWorkActivityCard: View {
             var word = AttributedString(row.status.badgeLabel)
             word.swiftUI.foregroundColor = ChatBackgroundWorkPalette.statusInk(.failed)
             parts.append(word)
-        case .stopped:
+        case .ended, .stopped:
             parts.append(AttributedString(row.status.badgeLabel))
         case .unconfirmed, .quiet:
             if let note = row.note { parts.append(AttributedString(note)) }

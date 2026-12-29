@@ -166,9 +166,6 @@ struct DiffSurface: Equatable, Sendable {
     let hunkBand: UIColor
     /// Context line numbers and the hunk band's text.
     let secondaryText: UIColor
-    /// The theme's appearance, which its colours are derived for; nil on the
-    /// system's surface, whose colours adapt on their own.
-    let themeStyle: UIUserInterfaceStyle?
     /// A theme's palettes, derived once with its surface; nil on the
     /// system's, which uses the tuned ones.
     let themedPalettes: ThemedPalettes?
@@ -185,7 +182,6 @@ struct DiffSurface: Equatable, Sendable {
         background: .systemBackground,
         hunkBand: DiffPalette.adaptive(light: 0xF6F8FA, dark: 0x111214),
         secondaryText: DiffPalette.adaptive(light: 0x3C3C43, lightAlpha: 0.74, dark: 0xEBEBF5, darkAlpha: 0.6),
-        themeStyle: nil,
         themedPalettes: nil)
 
     /// A theme's surface: the system's secondary text, moved toward black or
@@ -197,7 +193,6 @@ struct DiffSurface: Equatable, Sendable {
             background: background,
             hunkBand: hunkBand,
             secondaryText: secondaryText,
-            themeStyle: style,
             themedPalettes: ThemedPalettes(
                 standard: DiffPalette.github.themed(on: background, secondaryText: secondaryText, style: style),
                 differentiating: DiffPalette.blueMauve.themed(

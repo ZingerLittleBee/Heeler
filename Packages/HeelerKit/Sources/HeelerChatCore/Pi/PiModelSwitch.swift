@@ -1,6 +1,10 @@
 import Foundation
+import HeelerCore
 
 package enum PiModelSwitch {
+    private static let folderUnderHome = ".heeler/pi-models"
+    private static let maximumStateBytes = 4 * 1024 * 1024
+
     package struct Model: Equatable, Hashable, Sendable {
         package let provider: String
         package let id: String
@@ -51,10 +55,6 @@ package enum PiModelSwitch {
         }
     }
 
-    package static func stem(for sessionID: String) -> String {
-        PiQuestionAnswer.stem(for: sessionID)
-    }
-
     private static func quoted(_ text: String) -> String {
         "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
@@ -62,7 +62,7 @@ package enum PiModelSwitch {
     package static func readScript(sessionID: String) -> Data {
         Data("""
             d="${HEELER_PI_MODELS_DIR:-$HOME/.heeler/pi-models}"
-            s=\(quoted(stem(for: sessionID)))
+            s=\(quoted(PiQuestionAnswer.stem(for: sessionID)))
             if [ -e "$d/$s.json" ]; then echo HEELER_PIM_STATE; cat "$d/$s.json"; echo; else echo HEELER_PIM_ABSENT; fi
 
             """.utf8)
@@ -72,7 +72,7 @@ package enum PiModelSwitch {
         let json = String(decoding: request.json, as: UTF8.self)
         return Data("""
             d="${HEELER_PI_MODELS_DIR:-$HOME/.heeler/pi-models}"
-            s=\(quoted(stem(for: sessionID)))
+            s=\(quoted(PiQuestionAnswer.stem(for: sessionID)))
             [ -e "$d/$s.json" ] || { echo HEELER_PIM_ABSENT; exit 0; }
             rm -f "$d/$s.result.json"
             printf '%s' \(quoted(json)) > "$d/$s.tmp" && mv "$d/$s.tmp" "$d/$s.switch.json" || { echo HEELER_PIM_ABSENT; exit 0; }
@@ -87,12 +87,40 @@ package enum PiModelSwitch {
             """.utf8)
     }
 
+    package static func read(sessionID: String, over services: any HostServices) async throws -> Read {
+        let home = try await services.hostHomeDirectory()
+        let path = RemoteFilePath.join(home, folderUnderHome, "\(PiQuestionAnswer.stem(for: sessionID)).json")
+        let slice = try await services.readHostFileRange(
+            RemoteFileRange(path: path, offset: 0, maxBytes: maximumStateBytes))
+        guard slice.length != nil else { return .absent }
+        return read(state: slice.data)
+    }
+
+    package static func handOff(
+        sessionID: String, request: Request, over services: any HostServices
+    ) async throws -> Outcome {
+        let stem = PiQuestionAnswer.stem(for: sessionID)
+        let handedOff = try await services.handOffFile(
+            HostFileHandoff(
+                folderUnderHome: folderUnderHome, marker: "\(stem).json", request: "\(stem).switch.json",
+                result: "\(stem).result.json", contents: request.json, patience: .seconds(8)))
+        return switch handedOff {
+        case .absent: .absent
+        case .answered(let result): outcome(result: result)
+        case .pending: .unknown
+        }
+    }
+
     package static func read(stdout: String) -> Read {
         let lines = stdout.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
         if lines.contains("HEELER_PIM_ABSENT") { return .absent }
-        guard let marker = lines.firstIndex(of: "HEELER_PIM_STATE"), lines.indices.contains(marker + 1),
-            let object = try? JSONSerialization.jsonObject(with: Data(lines[marker + 1].utf8)) as? [String: Any]
+        guard let marker = lines.firstIndex(of: "HEELER_PIM_STATE"), lines.indices.contains(marker + 1)
         else { return .unknown }
+        return read(state: Data(lines[marker + 1].utf8))
+    }
+
+    private static func read(state: Data) -> Read {
+        guard let object = try? JSONSerialization.jsonObject(with: state) as? [String: Any] else { return .unknown }
         func model(_ value: Any?) -> Model? {
             guard let entry = value as? [String: Any], let provider = entry["provider"] as? String,
                 let id = entry["id"] as? String, !provider.isEmpty, !id.isEmpty
@@ -112,9 +140,13 @@ package enum PiModelSwitch {
     package static func outcome(stdout: String) -> Outcome {
         let lines = stdout.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
         if lines.contains("HEELER_PIM_ABSENT") { return .absent }
-        guard let marker = lines.firstIndex(of: "HEELER_PIM_RESULT"), lines.indices.contains(marker + 1),
-            let object = try? JSONSerialization.jsonObject(with: Data(lines[marker + 1].utf8)) as? [String: Any]
+        guard let marker = lines.firstIndex(of: "HEELER_PIM_RESULT"), lines.indices.contains(marker + 1)
         else { return .unknown }
+        return outcome(result: Data(lines[marker + 1].utf8))
+    }
+
+    private static func outcome(result: Data) -> Outcome {
+        guard let object = try? JSONSerialization.jsonObject(with: result) as? [String: Any] else { return .unknown }
         if object["ok"] as? Bool == true { return .delivered }
         let code = object["code"] as? String ?? "refused"
         if code == "busy" { return .busy }

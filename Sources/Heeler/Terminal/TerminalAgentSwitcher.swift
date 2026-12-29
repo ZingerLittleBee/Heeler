@@ -78,21 +78,6 @@ extension TerminalAgentSwitcherItem {
         }
     }
 
-    /// Maps a Console row through the same pin store the list uses, so a pin
-    /// made on either surface shows up on the other.
-    @MainActor
-    init(
-        agent: ConsoleAgent, pins: PinnedAgentsStore, layout: AgentRowLayout = .heelerDefault,
-        qualifier: String? = nil
-    ) {
-        self.init(
-            id: agent.id,
-            title: AgentCardPresentation(agent: agent, layout: layout).switcherTitle,
-            status: agent.agent.status,
-            isPinned: pins.isPinned(hostID: agent.hostID, paneID: agent.agent.paneID),
-            qualifier: qualifier)
-    }
-
     /// The strip's chips, in the Console's order. A chip shows only Row 1,
     /// so chips whose Row 1 reads the same carry their program's name.
     ///
@@ -435,13 +420,6 @@ final class TerminalAgentSwitcherBar: UIView, UIScrollViewDelegate,
     /// The strip as it currently reads, in order.
     private(set) var chips: [TerminalAgentChip] = []
 
-    /// The stack's arranged chips, in layout order. `chips` is the model;
-    /// this is what the stack is actually laying out, so a leftover hole
-    /// after a reorder shows up here.
-    var arrangedChips: [TerminalAgentChip] {
-        row.arrangedSubviews.compactMap { $0 as? TerminalAgentChip }
-    }
-
     /// Gutter between the strip's ends and the first and last chip.
     private static let rowInset: CGFloat = 8
 
@@ -741,14 +719,9 @@ final class TerminalAgentSwitcherBar: UIView, UIScrollViewDelegate,
         let image = UIImage(systemName: item.isPinned ? "pin.slash" : "pin")
         return UIMenu(children: [
             UIAction(title: title, image: image) { [weak self] _ in
-                self?.performPinToggle(for: item)
+                self?.onTogglePin?(item.id)
             }
         ])
-    }
-
-    /// The Pin / Unpin action: same path the menu item takes.
-    func performPinToggle(for item: TerminalAgentSwitcherItem) {
-        onTogglePin?(item.id)
     }
 
     /// The item the interaction's chip currently represents. Nil when the
@@ -910,10 +883,6 @@ final class TerminalAgentChip: UIControl {
     }
 
     let id: ConsoleAgent.ID
-    var title: String? { label.text }
-    var qualifier: String? { qualifierLabel.isHidden ? nil : qualifierText }
-    var isPulsing: Bool { dot.layer.animation(forKey: Self.pulseKey) != nil }
-    var showsPinIndicator: Bool { !pinView.isHidden }
 
     private let dot = UIView()
     private let label = UILabel()
@@ -991,7 +960,7 @@ final class TerminalAgentChip: UIControl {
             largeContentImage = item.isPinned ? UIImage(systemName: "pin.fill") : nil
         }
         if patch.updatesStatus {
-            dot.backgroundColor = item.status.inkUIColor
+            dot.backgroundColor = item.status.markUIColor
             isWorking = item.status == .working
             updatePulse()
         }
@@ -1015,14 +984,11 @@ final class TerminalAgentChip: UIControl {
         dot.translatesAutoresizingMaskIntoConstraints = false
         dot.layer.cornerRadius = Self.dotSize / 2
 
-        let initialFont = Self.scaledFont(for: traitCollection)
         label.translatesAutoresizingMaskIntoConstraints = false
-        label.font = initialFont
         label.adjustsFontForContentSizeCategory = true
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        qualifierLabel.font = initialFont
         qualifierLabel.adjustsFontForContentSizeCategory = true
         qualifierLabel.isHidden = true
         qualifierLabel.setContentHuggingPriority(.required, for: .horizontal)
@@ -1051,7 +1017,6 @@ final class TerminalAgentChip: UIControl {
         let height = heightAnchor.constraint(equalToConstant: Self.baseHeight)
         heightConstraint = height
         let width = widthAnchor.constraint(lessThanOrEqualToConstant: Self.baseMaximumWidth)
-        width.priority = .required
         widthLimit = width
         NSLayoutConstraint.activate([
             height,
@@ -1109,12 +1074,11 @@ final class TerminalAgentChip: UIControl {
 
 /// Trailing icon that enters or leaves Direct Input without living inside
 /// the chip scroller. The same glyph on every width.
-enum TerminalAgentSwitcherModeControl {
-    case button(
-        systemImage: String,
-        accessibilityLabel: String,
-        accessibilityHint: String,
-        action: () -> Void)
+struct TerminalAgentSwitcherModeControl {
+    let systemImage: String
+    let accessibilityLabel: String
+    let accessibilityHint: String
+    let action: () -> Void
 }
 
 /// The resident Agent strip: the chips over their own fill, with the keyboard
@@ -1152,7 +1116,13 @@ struct TerminalAgentSwitcherRow: View {
                 .fill(Color(uiColor: .separator))
                 .frame(width: hairline, height: min(rowHeight - 16, max(20, rowHeight * 0.5)))
             if let modeControl {
-                modeControlView(modeControl)
+                trailingIconButton(
+                    systemImage: modeControl.systemImage,
+                    pointSize: Self.composerGlyphPointSize,
+                    horizontalOffset: Self.groupedGlyphOffset,
+                    accessibilityLabel: modeControl.accessibilityLabel,
+                    accessibilityHint: modeControl.accessibilityHint,
+                    action: modeControl.action)
             }
             if isKeyboardUp, let switchKeyboard {
                 trailingIconButton(
@@ -1180,20 +1150,6 @@ struct TerminalAgentSwitcherRow: View {
                 .frame(height: hairline)
         }
         .background(ThemeVeil.strip)
-    }
-
-    @ViewBuilder
-    private func modeControlView(_ control: TerminalAgentSwitcherModeControl) -> some View {
-        switch control {
-        case let .button(systemImage, accessibilityLabel, accessibilityHint, action):
-            trailingIconButton(
-                systemImage: systemImage,
-                pointSize: Self.composerGlyphPointSize,
-                horizontalOffset: Self.groupedGlyphOffset,
-                accessibilityLabel: accessibilityLabel,
-                accessibilityHint: accessibilityHint,
-                action: action)
-        }
     }
 
     @ViewBuilder

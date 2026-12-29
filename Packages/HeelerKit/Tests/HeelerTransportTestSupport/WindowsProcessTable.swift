@@ -1,15 +1,5 @@
 import Foundation
 
-import HeelerCore
-import HeelerChatCore
-import HeelerTransport
-#if canImport(HeelerCoreTestSupport)
-import HeelerCoreTestSupport
-#endif
-#if canImport(HeelerChatCoreTestSupport)
-import HeelerChatCoreTestSupport
-#endif
-
 /// What a native Windows Host's process read prints, from the facts the
 /// read's own script names: its `$ids`, `$root`, `$want`, `$names` and `$pre`.
 /// `say` and CIM are the Host's, so this prints the lines the script's body prints.
@@ -120,9 +110,5 @@ package struct WindowsProcessTable: Sendable {
         return Set(body.split(separator: ",").map { $0.dropFirst().dropLast().uppercased() })
     }
 
-    package init(
-        processes: [Int: Process] = [:]
-    ) {
-        self.processes = processes
-    }
+    package init() {}
 }

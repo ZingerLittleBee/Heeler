@@ -9,7 +9,6 @@ struct AgySwarmOpening: Equatable, Sendable {
 
     var names: [String] = []
     var addressesAll = false
-    var hasUnknownName = false
     var tag: Tag?
     var body: String
     var report: String?
@@ -27,10 +26,7 @@ struct AgySwarmOpening: Equatable, Sendable {
                 addressesAll = true
             } else {
                 let found = index.resolved(token, in: post)
-                guard !found.isEmpty else {
-                    hasUnknownName = true
-                    break
-                }
+                guard !found.isEmpty else { break }
                 for name in found where !names.contains(name) { names.append(name) }
             }
             cursor = Self.skippingSeparators(in: text, from: stop)
@@ -185,12 +181,6 @@ enum AgySwarmText {
             if title.count > shortWords { break }
         }
         return title.isEmpty ? nil : capped(title, at: wordsLimit)
-    }
-
-    static func oneLine(_ text: String?) -> String? {
-        guard let text else { return nil }
-        let line = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        return line.isEmpty ? nil : line
     }
 
     static func plain(_ source: String) -> String {
@@ -350,7 +340,7 @@ private extension AgySwarmText {
         let words = line.split(whereSeparator: \.isWhitespace)
         guard words.count <= 3, let last = words.last else { return false }
         let path = last.trimmingCharacters(in: CharacterSet(charactersIn: "`'\"<>()[]"))
-        return path.contains("/") && ChatImagePath.hasMediaExtension(path)
+        return (path.contains("/") || RemoteHostPath.isWindowsAbsolute(path)) && ChatImagePath.hasMediaExtension(path)
     }
 
     static func listItem(_ line: Substring) -> Substring? {

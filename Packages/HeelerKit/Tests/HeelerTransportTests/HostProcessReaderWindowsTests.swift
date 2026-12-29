@@ -25,25 +25,24 @@ struct HostProcessReaderWindowsTests {
         argumentsAmong: ["--no-daemon"],
         descendantsOf: "7868")
 
-    private func decoded(_ request: HostProcessReader.Request) throws -> String {
-        try WindowsPowerShellTestSupport.decoded(HostProcessReader.windowsCommand(request, nonce: Self.nonce))
+    private func script(_ request: HostProcessReader.Request) throws -> String {
+        try HostProcessReader.windowsScript(request, nonce: Self.nonce)
     }
 
-    @Test("The largest read a binder asks for fits what cmd.exe takes, and a larger one is refused")
-    func fitsTheCommandLine() throws {
-        let command = try HostProcessReader.windowsCommand(Self.binderRequest, nonce: Self.nonce)
-        #expect(command.utf8.count <= HostProcessReader.windowsCommandLimit)
-        let pids = (1...HostProcessReader.processCap).map { String(4_000_000_000 + $0) }
-        let tooMany = HostProcessReader.Request(
-            pids: pids, readsStart: true, valuesOf: Self.binderRequest.valuesOf, descendantsOf: pids[0])
-        #expect(throws: HostProcessReader.Refusal.self) {
-            _ = try HostProcessReader.windowsCommand(tooMany, nonce: Self.nonce)
-        }
+    @Test("A read takes as many processes as the cap, and a larger one is refused")
+    func readsUpToTheCap() throws {
+        let pids = (0...HostProcessReader.processCap).map { String(4_000_000_000 + $0) }
+        var request = Self.binderRequest
+        request.pids = Array(pids.dropLast())
+        request.descendantsOf = pids[0]
+        #expect(try script(request).contains("$ids=@(\(request.pids.joined(separator: ",")))"))
+        request.pids = pids
+        #expect(throws: HostProcessReader.Refusal.tooManyProcesses(pids.count)) { _ = try script(request) }
     }
 
     @Test("Only the variables asked for are named, and HOME is the Windows home")
     func namesOnlyWhatItAsks() throws {
-        let script = try decoded(
+        let script = try self.script(
             .init(pids: ["7868"], valuesOf: ["HC_SCOPE", "HOME"], namesOf: ["CLAUDE_CODE_CHILD_SESSION"]))
         let lines = script.split(separator: "\n").map(String.init)
         #expect(lines.contains("$want=@('HC_SCOPE','USERPROFILE')"))
@@ -56,7 +55,7 @@ struct HostProcessReaderWindowsTests {
 
     @Test("A prefix prints a whole plain name and never a value, and a read with none matches nothing")
     func namesWithAPrefix() throws {
-        let check = try decoded(HerdrCoreEnvironmentCheck.request(pids: [7868]))
+        let check = try script(HerdrCoreEnvironmentCheck.request(pids: [7868]))
         let lines = check.split(separator: "\n").map(String.init)
         #expect(lines.contains("$pre='^(?:HERDR_)[A-Z0-9_]*$'"))
         #expect(lines.contains("$want=@()"))
@@ -66,30 +65,20 @@ struct HostProcessReaderWindowsTests {
         #expect(!naming.contains("$v)"))
         #expect(!naming.contains("hexOf"))
 
-        let without = try decoded(Self.binderRequest).split(separator: "\n").map(String.init)
+        let without = try script(Self.binderRequest).split(separator: "\n").map(String.init)
         #expect(without.contains("$pre=''"))
-    }
-
-    @Test("The core's environment check fits the command line with every hold it reads")
-    func theEnvironmentCheckFits() throws {
-        let pids = HerdrCoreEnvironmentCheck.processIDs(
-            core: 4_294_967_295, holders: (1...40).map { 4_294_967_295 - $0 })
-        #expect(pids.count == HerdrCoreEnvironmentCheck.processCap)
-        let command = try HostProcessReader.windowsCommand(
-            HerdrCoreEnvironmentCheck.request(pids: pids), nonce: Self.nonce)
-        #expect(command.utf8.count <= HostProcessReader.windowsCommandLimit)
     }
 
     @Test("A read with no walk asks for no tree")
     func noWalkNoList() throws {
-        let script = try decoded(.init(pids: ["7868"], readsStart: true))
+        let script = try self.script(.init(pids: ["7868"], readsStart: true))
         #expect(script.split(separator: "\n").map(String.init).contains("$root=0"))
         #expect(!script.contains("gcim"))
     }
 
     @Test("A process's memory and times are opened for reading only")
     func readsOnly() throws {
-        let script = try decoded(Self.binderRequest)
+        let script = try self.script(Self.binderRequest)
         // QUERY_INFORMATION | VM_READ.
         #expect(script.contains("OpenProcess(0x410,false,p)"))
         for writes in ["WriteProcessMemory", "CreateRemoteThread", "TerminateProcess", "Start-Process", "Invoke-Expression", "iex "] {
@@ -106,7 +95,7 @@ struct HostProcessReaderWindowsTests {
             "mount", "mv", "ni", "nv", "ps", "pwd", "r", "rd", "ren", "ri", "rm", "rmdir", "rp", "rv", "sc", "select",
             "set", "si", "sl", "sleep", "sort", "sp", "start", "sv", "type", "where",
         ]
-        let script = try decoded(Self.binderRequest)
+        let script = try self.script(Self.binderRequest)
         let defined = script.split(separator: "\n").compactMap { line -> String? in
             guard line.hasPrefix("function "), let open = line.firstIndex(of: "(") else { return nil }
             return String(line[line.index(line.startIndex, offsetBy: "function ".count)..<open])
@@ -115,7 +104,7 @@ struct HostProcessReaderWindowsTests {
         for name in defined { #expect(!aliases.contains(name.lowercased()), "\(name)") }
     }
 
-    @Test("A bad pid, name or argument stays out of the command")
+    @Test("A bad pid, name or argument stays out of the script")
     func refusals() {
         let bad: [HostProcessReader.Request] = [
             .init(pids: ["1;calc"]),
@@ -128,7 +117,7 @@ struct HostProcessReaderWindowsTests {
         ]
         for request in bad {
             #expect(throws: HostProcessReader.Refusal.self) {
-                _ = try HostProcessReader.windowsCommand(request, nonce: Self.nonce)
+                _ = try script(request)
             }
         }
     }
@@ -222,16 +211,16 @@ struct HostProcessReaderWindowsTests {
 
     // MARK: A Rex Host's read (ADR 0056)
 
-    @Test("A Rex Host's read runs the one Windows command and parses what it prints")
-    func rexReadRunsTheCommandOnce() async throws {
-        let commands = Mutex<[String]>([])
-        let facts = try await HostProcessReader.readWindows(Self.printedRequest, nonce: Self.nonce) { command in
-            commands.withLock { $0.append(command) }
+    @Test("A Rex Host's read runs the one Windows script and parses what it prints")
+    func rexReadRunsTheScriptOnce() async throws {
+        let scripts = Mutex<[String]>([])
+        let facts = try await HostProcessReader.readWindows(Self.printedRequest, nonce: Self.nonce) { script in
+            scripts.withLock { $0.append(script) }
             return GitExecResult(stdout: Data(Self.printed.utf8), stderr: Data(), exitStatus: 0)
         }
 
-        let expected = try HostProcessReader.windowsCommand(Self.printedRequest, nonce: Self.nonce)
-        #expect(commands.withLock { $0 } == [expected])
+        let expected = try script(Self.printedRequest)
+        #expect(scripts.withLock { $0 } == [expected])
         #expect(facts["3792"]?.name == "claude")
         #expect(facts["3792"]?.parent == "7868")
         #expect(facts["7868"]?.variables["HOME"] == .value("/C:/Users/me"))

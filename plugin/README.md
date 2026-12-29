@@ -387,10 +387,10 @@ the launcher in place.
 
 ## Pairing Code v3 (machine code)
 
-Version 3 is the code `heeler-pair` shows on a machine without herdr, such as
-one whose Servers are herdr-core or tmux (ADR 0057). Its payload is a version
-1 payload, with the same fields, rules and canonical encoding. `sock` and
-`herdr` are not fields of it, so a machine code never has a Herdr endpoint.
+Version 3 is the code `heeler-pair` shows on any macOS or Linux machine,
+whether it runs Herdr TUI, herdr-core, tmux or Rex (ADR 0057). Its payload is a
+version 1 payload, with the same fields, rules and canonical encoding. `sock`
+and `herdr` are not fields of it, so a machine code never has a Herdr endpoint.
 
 The version carries the one thing that differs: where the code was shown. A
 v1 code comes from the popup inside a running Herdr TUI, and the app lists
@@ -426,8 +426,9 @@ The command is this plugin's pairing screens and Enrollment entrypoint behind
 the modules the command loads, and `test/pair-cli-package.test.js` holds that
 list to the entry's import closure and its dependency ranges to this plugin's.
 The package has its own version, so releasing it does not change
-`PLUGIN_VERSION` or make the app ask Hosts to update the plugin. Release it
-with `make pair-cli` ([releasing guide](../docs/guides/releasing.md#publishing-heeler-pair)).
+`HeelerPluginCompatibility.bundled` or make the app ask Hosts to update the
+plugin. Release it with `make pair-cli`
+([releasing guide](../docs/guides/releasing.md#publishing-heeler-pair)).
 `pair-cli/` never reaches the `plugin` branch.
 
 ## Bootstrap Key lifecycle
@@ -810,6 +811,14 @@ the app's update notice installs from that branch. See
   and the switch asks for the update.
 - The startup and event hooks place the script, so right after the update
   the switch can still ask for it until an Agent's status changes once.
+
+### Updating to 0.16.1
+
+- Plugin 0.16.1 prices `claude-opus-5-6` and `claude-sonnet-5-6` in Usage
+  (price table 2026-12-25). Their Fast mode stays unpriced.
+- A message in a copied or resumed conversation is no longer counted twice,
+  and a file whose modification time alone changed no longer causes a full
+  scan. The existing cache is kept.
 
 ## Usage
 

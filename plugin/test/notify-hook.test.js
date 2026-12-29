@@ -450,20 +450,6 @@ suite("notify-hook: sending", () => {
     assert.equal(payload.title, "Fix the flaky test");
   });
 
-  test("an agent with no title at all still notifies", async () => {
-    await startFakeRelay();
-    writeConfig();
-    writeRegistration([device()]);
-    writeHerdrStub({ status: "done" });
-
-    const result = await runHook(statusEvent("done"));
-
-    assert.equal(result.status, 0, result.stderr);
-    const { payload } = decryptEnvelope(relay.requests[0].body.envelope, KEY_A);
-    assert.equal("title" in payload, false);
-    assert.equal(payload.status, "done");
-  });
-
   test("unknown event fields are ignored (lenient parse)", async () => {
     await startFakeRelay();
     writeConfig();

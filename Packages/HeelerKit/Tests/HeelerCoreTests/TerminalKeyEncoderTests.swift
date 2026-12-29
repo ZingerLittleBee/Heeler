@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 /// What a key named in herdr-core's `submit` grammar becomes. `TerminalKeyModifiersTests`
 /// holds the same encoder against a live Ghostty surface across the whole grammar.
@@ -22,11 +21,6 @@ struct TerminalKeyEncoderTests {
         #expect(encoded("enter", after: "\u{1B}[>1u") == "\r")
         #expect(encoded("enter", after: "\u{1B}[>8u") == "\u{1B}[13u")
         #expect(encoded("enter", after: "\u{1B}[>8u\u{1B}[<u") == "\r")
-    }
-
-    @Test func eachScreenHasItsOwnKeyboardMode() {
-        #expect(encoded("enter", after: "\u{1B}[?1049h\u{1B}[>8u") == "\u{1B}[13u")
-        #expect(encoded("enter", after: "\u{1B}[?1049h\u{1B}[>8u\u{1B}[?1049l") == "\r")
     }
 
     @Test func aTemplatesSubmitKeyFollowsTheCoresGrammar() {

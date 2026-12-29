@@ -10,10 +10,6 @@ struct ChatTimelineActions {
     var loadOlder: @MainActor () -> Void = {}
     /// Whether `loadOlder` can start a Host read right now.
     var canLoadOlder: @MainActor () -> Bool = { true }
-    /// Haptic feedback when holding Jump to Top triggers loading earlier history.
-    var topJumpLoadFeedback: @MainActor () -> Void = {
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-    }
     /// The list asks for earlier history by itself while its rows do not
     /// fill the screen.
     var loadOlderAutomatically: @MainActor () -> Void = {}
@@ -26,6 +22,7 @@ struct ChatTimelineActions {
     /// Shown in an expanded tool row whose output was never read.
     var missingOutputText: String = String(localized: "Output is available when connected.")
     var loadImage: ChatImagePreviewController.Loader = { _ in throw ChatImagePreviewError.unavailable }
+    var findImage: ChatImageFinder?
     /// Files preview, also used for staged videos on Hosts without Files browsing.
     var previewFile: (@MainActor (String, String?) -> Void)?
     var offersFiles = false
@@ -303,14 +300,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         let revision: Int
     }
 
-    /// How many times a row was built into a cell, for tests.
-    private(set) var cellBuilds = 0
-    /// Whether the list follows its end, for tests.
-    var isFollowing: Bool { latch.isFollowing }
-    /// What the Load Earlier row shows of a pull, for tests.
-    var olderPullPhase: ChatOlderPull.Phase { olderPull.phase }
     var timeline: ChatCollectionView { collectionView }
-    var geometry: ChatTimelineGeometry { layout.geometry }
     var canCollapseTrajectory: Bool { collapseTarget != nil }
     private var canLoadOlderHistory: Bool {
         guard actions.canLoadOlder() else { return false }
@@ -440,7 +430,6 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
             [weak self] cell, _, id in
             guard let self, let row = rowsByID[id] else { return }
             PerfTrace.count("chat.cell.configure")
-            cellBuilds += 1
             cell.rowID = id
             let isExpanded = expanded.contains(id)
             let files = expandedFiles[id] ?? []
@@ -525,9 +514,19 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
             actions.previewFile?(path, title)
             return
         }
-        ChatImagePreviewController(
-            path: path, displayTitle: title, placeholder: thumbnail, loadImage: actions.loadImage)
-            .present(from: self)
+        guard ChatImageCandidates.searches(path), let find = actions.findImage else {
+            ChatImagePreviewController(
+                path: path, displayTitle: title, placeholder: thumbnail, loadImage: actions.loadImage)
+                .present(from: self)
+            return
+        }
+        let sheet = UIHostingController(
+            rootView: ChatImageOpenSheet(
+                written: path, title: title, find: find, loadImage: actions.loadImage,
+                thumbnails: actions.thumbnails))
+        sheet.modalPresentationStyle = .pageSheet
+        sheet.sheetPresentationController?.detents = [.large()]
+        present(sheet, animated: true)
     }
 
     // MARK: Updates
@@ -1575,8 +1574,8 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
             settleTopJump()
             return
         }
-        collectionView.setContentOffset(CGPoint(x: 0, y: collectionView.minOffsetY), animated: true)
         isTopJumpAnimating = true
+        collectionView.setContentOffset(CGPoint(x: 0, y: collectionView.minOffsetY), animated: true)
         noteCollapseAvailability()
         notePreviousMessageAvailability()
     }
@@ -1657,7 +1656,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         pendingTopJumpLoad = PendingTopJumpLoad(firstContentRowBefore: firstBuilt)
         olderPull.phase = .requested
         olderRequestHasShown = false
-        actions.topJumpLoadFeedback()
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         actions.loadOlder()
     }
 
@@ -1908,11 +1907,6 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         }
     }
 
-    /// Whether a changed file's diff is open, for tests.
-    func isFileExpanded(_ id: ChatRowID, path: String) -> Bool {
-        expandedFiles[id]?.contains(path) == true
-    }
-
     /// Applies a change to what a row shows open, reads what it now needs,
     /// and lays the row out again in place.
     private func disclose(_ id: ChatRowID, expanding: Bool, _ change: () -> Void) {
@@ -1932,11 +1926,6 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
             restore(anchor)
         }
         finishDisclosure(expanding: expanding)
-    }
-
-    /// Whether a turn or group header is open, for tests.
-    func isOpen(_ id: ChatRowID) -> Bool {
-        openHeaders.contains(id)
     }
 
     /// Opens or closes a turn or group header. The rows it holds come and
@@ -2187,7 +2176,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         }
         let span = PerfTrace.begin("chat.scroll.did-scroll")
         defer { PerfTrace.end(span) }
-        if disclosureAnchor == nil { latch.scrolled(isAtEnd: isAtEnd) }
+        if disclosureAnchor == nil, !isTopJumpAnimating { latch.scrolled(isAtEnd: isAtEnd) }
         noteFollowing()
         releaseHoldIfBack()
         notePull()

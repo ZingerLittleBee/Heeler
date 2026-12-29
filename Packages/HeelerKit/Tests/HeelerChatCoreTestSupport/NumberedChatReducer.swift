@@ -2,9 +2,6 @@ import Foundation
 
 import HeelerCore
 import HeelerChatCore
-#if canImport(HeelerCoreTestSupport)
-import HeelerCoreTestSupport
-#endif
 
 /// A stand-in program format for Chat's plumbing tests. Each `{"n":k}`
 /// line becomes one user entry `n-k`; the conversation is titled with the
@@ -140,7 +137,7 @@ package struct NumberedChatReducer: ChatTranscriptReducer {
                 record?.prompt.map {
                     ChatRecordedPrompt(
                         offset: line.offset, text: $0, entryID: ChatEntryID("p-\(line.offset)"),
-                        pastedImagePaths: record?.images)
+                        pastedImagePaths: record?.images, namedImagePaths: record?.images ?? [])
                 }
             },
             links: ChatTranscriptLinks(

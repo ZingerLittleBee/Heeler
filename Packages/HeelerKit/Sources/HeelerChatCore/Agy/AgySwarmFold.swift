@@ -188,8 +188,7 @@ struct AgySwarmClock: Sendable {
     func phone(_ date: Date?) -> Date? { date.map { $0.addingTimeInterval(-skew) } }
 
     func task(
-        _ plan: AgySwarmTaskPlan, state: AgySwarmTaskState, index: AgySwarmPostIndex, changedAt: Date? = nil,
-        stoppedAt: Date? = nil
+        _ plan: AgySwarmTaskPlan, state: AgySwarmTaskState, index: AgySwarmPostIndex, stoppedAt: Date? = nil
     ) -> AgySwarmTask {
         let report = plan.finalReport.flatMap { index[$0] }
         let finished = report?.source.date ?? stoppedAt
@@ -197,6 +196,6 @@ struct AgySwarmClock: Sendable {
             id: plan.id, member: plan.member, helps: plan.helps, title: plan.title, state: state,
             preview: report.flatMap { $0.preview.isEmpty ? nil : $0.preview }, report: plan.finalReport,
             earlierReports: Array(plan.reports.dropLast()), startedAt: phone(plan.openedAt),
-            finishedAt: phone(finished), changedAt: phone(changedAt ?? finished ?? plan.openedAt))
+            finishedAt: phone(finished))
     }
 }

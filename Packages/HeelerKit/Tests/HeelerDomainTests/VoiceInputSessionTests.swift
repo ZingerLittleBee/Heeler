@@ -36,12 +36,8 @@ struct VoiceInputSessionTests {
     ) throws -> Fixture {
         let settings = VoiceInputSettings(defaults: InMemoryUserDefaults(), secrets: InMemorySecretStore())
         if ready {
-            try settings.save(service: .preset(.openAI), custom: .init(), apiKey: "sk-test", consented: true)
-        }
-        if let endpoint = settings.endpoint {
-            try settings.save(service: .preset(.openAI), custom: .init(), apiKey: "", consented: false,
+            try settings.save(service: .preset(.openAI), custom: .init(), apiKey: "sk-test", consented: true,
                               options: .init(languages: ["zh", "en"]))
-            #expect(settings.options(for: endpoint).languages == ["zh", "en"])
         }
         let recorder = FakeVoiceRecorder()
         let transcriber = ScriptedTranscriber(results: results)
@@ -136,6 +132,29 @@ struct VoiceInputSessionTests {
         #expect(store.voiceFocusRequests == 0, "Send leaves the keyboard down")
         #expect(store.draft.isEmpty)
         #expect(store.voice.phase == .idle)
+    }
+
+    @Test func aReplyKeptWhileVoiceSendSettlesIsNotSent() async throws {
+        let fixture = try makeOnDeviceFixture()
+        let store = fixture.makeStore()
+        let chat = ComposerDeliveryPolicy(
+            route: .chat, insertsIntoAttachWhenBlocked: false, outgoingText: { $0 },
+            validate: { _ in nil }, preflight: nil, verify: nil)
+
+        fixture.session.toggle(store.voice)
+        try await waitUntil("recording") { store.voice.isRecording }
+        fixture.live.hear(VoiceHeard(settled: "run the tests", revising: ""))
+        fixture.live.finalText = "run the tests"
+        store.sendVoice(using: fixture.session, policy: chat)
+        #expect(store.voice.sendsWhenSettled)
+
+        store.keepReplyDraft("ship it")
+        #expect(!store.voice.sendsWhenSettled)
+
+        try await waitUntil("settled") { store.voice.phase == .idle }
+        #expect(store.messages.isEmpty)
+        #expect(store.draft == "ship it run the tests")
+        #expect(store.voiceFocusRequests == 1)
     }
 
     @Test func volcengineStreamsThenSendsTheWholeRecordingWhenTheStreamFails() async throws {
@@ -692,7 +711,6 @@ private final class FakeLiveTranscriber: VoiceStreamRecognizer {
     var downloadGate: ScriptedTransportCallGate?
     private(set) var started: [(locale: String, keywords: [String])] = []
     private(set) var downloads: [String] = []
-    private(set) var cancels = 0
     private var onText: (@MainActor (VoiceHeard) -> Void)?
     private var language = ""
     private var keywords: [String] = []
@@ -720,9 +738,7 @@ private final class FakeLiveTranscriber: VoiceStreamRecognizer {
         return finalText
     }
 
-    func cancel() {
-        cancels += 1
-    }
+    func cancel() {}
 
     func downloadModel(language: String, progress: @escaping @MainActor (Double) -> Void) async throws {
         downloads.append(language)

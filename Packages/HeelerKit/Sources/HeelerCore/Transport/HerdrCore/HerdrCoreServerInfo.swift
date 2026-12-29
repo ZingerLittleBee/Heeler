@@ -81,11 +81,8 @@ package struct HerdrCoreServerInfo: Equatable, Sendable {
 /// `server.status`, which answers on a framed channel 0 before any subscribe.
 package struct HerdrCoreServerStatus: Equatable, Sendable {
     package let coreID: String
-    package let version: String
     package let pid: Int
     package let uptimeMilliseconds: Int
-    package let live: Int
-    package let finished: Int
     /// The `herdr-core hold` processes the core's Terminals run under, which
     /// start them with the hold's environment, not the core's: `holders[].pid`
     /// and `holder.pid`, each once, in that order. Empty until a first Terminal.
@@ -102,9 +99,6 @@ package struct HerdrCoreServerStatus: Equatable, Sendable {
         self.coreID = coreID
         self.pid = pid
         uptimeMilliseconds = uptime
-        version = result["version"]?.stringValue ?? ""
-        live = HerdrCoreWire.integer(result["live"]) ?? 0
-        finished = HerdrCoreWire.integer(result["finished"]) ?? 0
         var holders: [JSONValue] = []
         if case .array(let listed) = result["holders"] { holders = listed }
         if let current = result["holder"] { holders.append(current) }

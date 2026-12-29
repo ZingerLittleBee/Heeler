@@ -74,6 +74,7 @@ final class HeelerAppModel {
         sceneDirectory: AgentSceneDirectory,
         hostStore: HostStore = HostStore(),
         console: ConsoleStore = ConsoleStore(
+            workspaceMemory: ConsoleWorkspaceMemory(defaults: .standard),
             bookmarks: BookmarkedConversationStore(defaults: .standard),
             followRecords: ChatFollowRecordStore(defaults: .standard),
             chatCache: FileChatTranscriptCache(), hostFileCache: HostFileCache(),
@@ -83,6 +84,7 @@ final class HeelerAppModel {
                 defaults: .standard,
                 saveDebounce: HerdrCoreHostMemory.defaultSaveDebounce),
             harnessEdits: HarnessConfigEditStore(defaults: .standard),
+            doneConversations: ResumeDoneStore(defaults: .standard),
             pendingTitleRenames: PendingAgentTitleRenameStore(defaults: .standard),
             unsentText: UnsentTextStore(file: UnsentTextStore.defaultFile)),
         overlayNetworks: OverlayNetworkStore = OverlayNetworkStore(),
@@ -457,6 +459,7 @@ final class HeelerAppModel {
         case .background:
             HostLatencySampleStore.shared.didEnterBackground()
             console.saveUnsentText()
+            console.flushPendingAgentCloseForBackground()
             console.flushCoreHostMemory()
             console.cancelForegroundActivationPreparation()
             activity.didEnterBackground()
@@ -472,7 +475,6 @@ final class HeelerAppModel {
     /// went stale and asks for the next run.
     func refreshUsageInBackground() async {
         protectedDataDidBecomeAvailable()
-        guard !hostStore.isCatalogUnavailable else { return }
         guard await scheduleUsageRefresh(), let publisher = console.usageWidgets else { return }
         await AgentUsageBackgroundRefresh.live().run(
             hosts: hostStore.integratedHosts, publisher: publisher, isUsageEnabled: { console.isUsageEnabled })
@@ -534,7 +536,6 @@ final class HeelerAppModel {
                 }
                 try? await Task.sleep(for: Self.hostUpdatesConnectSettleDelay)
                 await console.yieldToActiveAgentListScroll()
-                guard !Task.isCancelled else { return }
                 hostUpdates.reachabilityDidChange()
                 let reachable = arrived.filter { console.canReachNotificationFiles($0) }
                 guard !reachable.isEmpty else { return }
@@ -574,7 +575,6 @@ final class HeelerAppModel {
                 }
                 try? await Task.sleep(for: Self.notificationRegistrationConnectSettleDelay)
                 await console.yieldToActiveAgentListScroll()
-                guard !Task.isCancelled else { return }
                 let reachable = changed.filter { console.canReachNotificationFiles($0) }
                 guard !reachable.isEmpty else { return }
                 await self.notificationPreferences.refresh(reachable)
@@ -600,7 +600,6 @@ final class HeelerAppModel {
                 for id in reachable {
                     await console.yieldToForegroundChatLoad(on: id)
                 }
-                guard !Task.isCancelled else { return }
                 let stillReachable = reachable.filter { console.canReachNotificationFiles($0) }
                 guard !stillReachable.isEmpty else { return }
                 await self.notificationPreferences.refreshForDeviceToken(stillReachable)

@@ -4,15 +4,18 @@ package struct WhatsNewContext: Equatable, Sendable {
     package var resumesConversations = false
     package var switchesChatConversations = false
     package var showsLiveActivities = false
+    package var browsesWorkspaces = false
 
     package init(
         resumesConversations: Bool = false,
         switchesChatConversations: Bool = false,
-        showsLiveActivities: Bool = false
+        showsLiveActivities: Bool = false,
+        browsesWorkspaces: Bool = false
     ) {
         self.resumesConversations = resumesConversations
         self.switchesChatConversations = switchesChatConversations
         self.showsLiveActivities = showsLiveActivities
+        self.browsesWorkspaces = browsesWorkspaces
     }
 }
 
@@ -30,11 +33,12 @@ package enum WhatsNewMedia: Equatable, Sendable {
 
 package enum WhatsNewAction: Equatable, Sendable {
     case resumeConversation
+    case browseByGroup
     case openURL(URL)
 
     package var title: String {
         switch self {
-        case .resumeConversation: String(localized: "Try It", comment: "What's New: opens the feature a highlight describes")
+        case .resumeConversation, .browseByGroup: String(localized: "Try It", comment: "What's New: opens the feature a highlight describes")
         case .openURL: String(localized: "Learn More")
         }
     }
@@ -46,6 +50,7 @@ package struct WhatsNewHighlight: Identifiable, Equatable, Sendable {
         case resumesConversations
         case switchesChatConversations
         case showsLiveActivities
+        case browsesWorkspaces
     }
 
     package let id: String
@@ -63,6 +68,7 @@ package struct WhatsNewHighlight: Identifiable, Equatable, Sendable {
         case .resumesConversations: context.resumesConversations
         case .switchesChatConversations: context.switchesChatConversations
         case .showsLiveActivities: context.showsLiveActivities
+        case .browsesWorkspaces: context.browsesWorkspaces
         }
     }
 
@@ -70,6 +76,21 @@ package struct WhatsNewHighlight: Identifiable, Equatable, Sendable {
 
     package static var catalog: [WhatsNewHighlight] {
         [
+            WhatsNewHighlight(
+                id: "0.1.31.by-group",
+                version: "0.1.31",
+                title: String(localized: "Browse by Group", comment: "What's New highlight title"),
+                summary: String(
+                    localized: "The new By Group view lists your Workspaces beside the page. Open one to see its Agents, terminals and worktrees together.",
+                    comment: "What's New highlight for the By Group view of the Agents tab"),
+                steps: [
+                    String(localized: "On the Agents tab, tap the grouping button and choose By Group.", comment: "What's New step"),
+                    String(localized: "Tap a Workspace's icon to open it. Swipe right to show the names.", comment: "What's New step"),
+                    String(localized: "Drag one icon onto another to put them in a group.", comment: "What's New step"),
+                ],
+                media: .video("by-group"),
+                action: .browseByGroup,
+                relevance: .browsesWorkspaces),
             WhatsNewHighlight(
                 id: "0.1.26.resume-conversation",
                 version: "0.1.26",
@@ -112,16 +133,5 @@ package struct WhatsNewHighlight: Identifiable, Equatable, Sendable {
                 action: URL(string: "https://docs.heelerapp.com/notifications").map(WhatsNewAction.openURL),
                 relevance: .showsLiveActivities),
         ]
-    }
-
-    package init(id: String, version: String, title: String, summary: String, steps: [String], media: WhatsNewMedia, action: WhatsNewAction?, relevance: Relevance) {
-        self.id = id
-        self.version = version
-        self.title = title
-        self.summary = summary
-        self.steps = steps
-        self.media = media
-        self.action = action
-        self.relevance = relevance
     }
 }

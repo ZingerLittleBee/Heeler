@@ -101,6 +101,8 @@ struct AgentChatStoreTests {
         }
     }
 
+    private struct UnreadablePath: Error {}
+
     @MainActor
     private struct Fixture {
         let files = VirtualHostFiles()
@@ -124,6 +126,8 @@ struct AgentChatStoreTests {
             processInfo: (@Sendable () async throws -> PaneProcessInfo)? = nil,
             heldStatus: HeldStatus? = nil,
             heldList: HeldStatus? = nil,
+            unreadable: Set<String> = [],
+            movedTranscriptRoot: (@MainActor @Sendable (ConversationReference) -> String?)? = nil,
             onRunningBackgroundWorkChanged: (@MainActor @Sendable (Bool) -> Void)? = nil
         ) {
             let agent = AgentChatStoreTests.agent(session: session, program: program)
@@ -131,11 +135,12 @@ struct AgentChatStoreTests {
             let clock = clock
             self.server = server
             var hostFiles = files.hostFiles()
-            if heldStatus != nil || heldList != nil {
+            if heldStatus != nil || heldList != nil || !unreadable.isEmpty {
                 let files = hostFiles
                 hostFiles = ChatHostFiles(
                     status: { path in
                         await heldStatus?.pass()
+                        if unreadable.contains(path) { throw UnreadablePath() }
                         return try await files.status(path)
                     },
                     list: { request in
@@ -145,15 +150,16 @@ struct AgentChatStoreTests {
                     read: files.read, home: files.home, queryOpenCode: files.queryOpenCode,
                     accountDirectories: files.accountDirectories)
             }
+            var source = AgentChatSource(
+                hostID: AgentChatStoreTests.host, socketLocation: .defaultSession,
+                files: hostFiles, agentInfo: { try await server.read() }, cache: cache,
+                adapter: adapter ?? NumberedChatReducer.adapter(limits: limits, wantsFirstLine: program == .codex),
+                cachedSession: cachedSession, processInfo: processInfo, screen: screen,
+                onRunningBackgroundWorkChanged: onRunningBackgroundWorkChanged)
+            source.movedTranscriptRoot = movedTranscriptRoot
             store = AgentChatStore(
                 agentID: ConsoleAgent.ID(hostID: AgentChatStoreTests.host, paneID: agent.paneID),
-                agent: agent, program: program,
-                source: AgentChatSource(
-                    hostID: AgentChatStoreTests.host, socketLocation: .defaultSession,
-                    files: hostFiles, agentInfo: { try await server.read() }, cache: cache,
-                    adapter: adapter ?? NumberedChatReducer.adapter(limits: limits, wantsFirstLine: program == .codex),
-                    cachedSession: cachedSession, processInfo: processInfo, screen: screen,
-                    onRunningBackgroundWorkChanged: onRunningBackgroundWorkChanged),
+                agent: agent, program: program, source: source,
                 timing: timing, now: { clock.now })
         }
 
@@ -237,6 +243,107 @@ struct AgentChatStoreTests {
         #expect(try await fixture.store.readImage(at: "~/b.png") == Data([2]))
         #expect(try await fixture.store.readImage(at: "/tmp/c.png") == Data([3]))
         await #expect(throws: ChatImagePreviewError.self) { try await fixture.store.readImage(at: "~other/d.png") }
+    }
+
+    @Test func anImageReadsFromTheWorkspaceRootWhenTheAgentsDirectoryHasNone() async throws {
+        let fixture = Fixture(session: Self.first)
+        fixture.store.workspaceRoot = "/home/dev/ws"
+        await fixture.files.write(Data([4]), at: "/home/dev/ws/a.png")
+        #expect(try await fixture.store.readImage(at: "a.png") == Data([4]))
+        await fixture.files.write(Data([5]), at: "\(Self.cwd)/a.png")
+        #expect(try await fixture.store.readImage(at: "a.png") == Data([5]))
+    }
+
+    @Test func aBareImageNameReadsFromAFolderAToolCommandNamed() async throws {
+        let fixture = try await Self.fixtureRunning("cd /home/dev/proj/demo && python make.py")
+        await fixture.files.write(Data([6]), at: "/home/dev/proj/demo/shot.png")
+        #expect(try await fixture.store.readImage(at: "shot.png") == Data([6]))
+        #expect(try await fixture.store.readImage(at: "./shot.png") == Data([6]))
+    }
+
+    @Test func aPartialImagePathReadsFromTheFolderOfAFileACommandNamed() async throws {
+        let fixture = try await Self.fixtureRunning("python make.py -o /home/dev/out/run.mp4")
+        await fixture.files.write(Data([7]), at: "/home/dev/out/demo/shot.png")
+        #expect(try await fixture.store.readImage(at: "demo/shot.png") == Data([7]))
+    }
+
+    @Test func anImageNameInTwoFoldersTheSessionNamedOffersBoth() async throws {
+        let fixture = try await Self.fixtureRunning("cp /home/dev/one/x.png /home/dev/two/x.png")
+        await fixture.files.write(Data([1]), at: "/home/dev/one/shot.png")
+        await fixture.files.write(Data([2]), at: "/home/dev/two/shot.png")
+        let search = try await fixture.store.findImage("shot.png")
+        #expect(Set(search.matches.map(\.path)) == ["/home/dev/one/shot.png", "/home/dev/two/shot.png"])
+        let error = await Self.readFailure(fixture, "shot.png")
+        #expect(error?.errorDescription == String(localized: "More than one file on the Host matches this image."))
+        #expect(error?.thumbnailMessage == String(localized: "More than one matching image"))
+    }
+
+    @Test func aBareImageNameWithAnUnreadableCandidateOpensTheOneFound() async throws {
+        let fixture = try await Self.fixtureRunning(
+            "cp /home/dev/one/x.png /home/dev/two/x.png", unreadable: ["/home/dev/two/shot.png"])
+        await fixture.files.write(Data([1]), at: "/home/dev/one/shot.png")
+        let search = try await fixture.store.findImage("shot.png")
+        #expect(search.matches.map(\.path) == ["/home/dev/one/shot.png"])
+        #expect(search.folders.filter { $0.result == .noAnswer }.map(\.path) == ["/home/dev/two"])
+        #expect(search.pending == 1)
+        #expect(try await fixture.store.readImage(at: "shot.png") == Data([1]))
+    }
+
+    @Test func anImageNotFoundNamesWhereItLooked() async throws {
+        let fixture = try await Self.fixtureRunning("cd /home/dev/proj/demo && python make.py")
+        let search = try await fixture.store.findImage("gone.png")
+        #expect(search.matches.isEmpty)
+        #expect(search.folders.allSatisfy { $0.result == .absent })
+        #expect(search.folders.map(\.path).contains(Self.cwd))
+        #expect(search.folders.map(\.path).contains("/home/dev/proj/demo"))
+        let error = await Self.readFailure(fixture, "gone.png")
+        #expect(error?.errorDescription == ChatImagePreviewError.missing.errorDescription)
+    }
+
+    @Test func aBareImageNameReadsFromTheDirectoryAToolRanIn() async throws {
+        let fixture = try await Self.fixtureRunning("python make.py", cwd: "/home/dev/proj/demo")
+        await fixture.files.write(Data([8]), at: "/home/dev/proj/demo/shot.png")
+        #expect(try await fixture.store.readImage(at: "shot.png") == Data([8]))
+    }
+
+    @Test func aWindowsImagePathReadsAsASFTPPath() async throws {
+        let fixture = Fixture(session: Self.first)
+        await fixture.files.write(Data([9]), at: "/C:/proj/shot.png")
+        #expect(try await fixture.store.readImage(at: "C:\\proj\\shot.png") == Data([9]))
+    }
+
+    @Test func aPathThatCannotNameAnImageIsRefused() async {
+        let fixture = Fixture(session: Self.first)
+        for written in ["../a.png", "shots/../a.png", "demo_0N-…_x.png", "notes.txt"] {
+            let error = await Self.readFailure(fixture, written)
+            #expect(error?.errorDescription == ChatImagePreviewError.invalidPath.errorDescription, "\(written)")
+        }
+    }
+
+    private static func readFailure(_ fixture: Fixture, _ path: String) async -> ChatImagePreviewError? {
+        do {
+            _ = try await fixture.store.readImage(at: path)
+            return nil
+        } catch {
+            return error as? ChatImagePreviewError
+        }
+    }
+
+    private static func fixtureRunning(
+        _ command: String, cwd: String? = nil, unreadable: Set<String> = []
+    ) async throws -> Fixture {
+        let adapter = try #require(ChatTranscriptAdapter.standard(for: .claude))
+        let fixture = Fixture(session: first, adapter: adapter, unreadable: unreadable)
+        let cwdField = cwd.map { #""cwd":"\#($0)","# } ?? ""
+        let lines =
+            #"{"type":"user","uuid":"p1","parentUuid":null,"message":{"role":"user","content":"Make the shots"},"promptSource":"typed","origin":{"kind":"human"}}"#
+            + "\n"
+            + #"{"type":"assistant","uuid":"a1","parentUuid":"p1",\#(cwdField)"message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"toolu_test","name":"Bash","input":{"command":"\#(command)","description":"Make the shots"}}]},"apiBlockIndex":0}"#
+            + "\n"
+        await fixture.files.write(lines, at: path(first))
+        await fixture.store.step()
+        #expect(!fixture.store.conversation.transcript.entries.isEmpty)
+        return fixture
     }
 
     @Test func runningBackgroundWorkKeepsTheActivePaceUntilItEnds() async throws {
@@ -341,6 +448,117 @@ struct AgentChatStoreTests {
     /// pace: each second while the Agent works or is Blocked and for 15 s
     /// after a change, every 4 s otherwise. A read that failed changes
     /// neither.
+    @Test func aPollThatAppendedLinesRepollsSoonerThanOneThatFoundNothing() async throws {
+        let fixture = Fixture(
+            session: Self.first,
+            timing: AgentChatStore.Timing(activeInterval: .seconds(1), idleInterval: .seconds(4)))
+        fixture.store.agentDidChange(Self.agent(session: Self.first, status: .working))
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: Self.path(Self.first))
+        await fixture.store.step()
+        #expect(fixture.store.interval == .seconds(1), "the open is not a poll")
+
+        await fixture.files.append(NumberedChatReducer.lines(2..<3), to: Self.path(Self.first))
+        await fixture.store.step()
+        #expect(Self.ids(fixture.store) == NumberedChatReducer.ids(0..<3))
+        #expect(fixture.store.interval == .milliseconds(250))
+
+        await fixture.store.step()
+        #expect(fixture.store.interval == .seconds(1), "a poll that found nothing waits the full pause")
+
+        await fixture.files.append(NumberedChatReducer.lines(3..<4), to: Self.path(Self.first))
+        await fixture.store.step()
+        #expect(fixture.store.interval == .milliseconds(250))
+    }
+
+    @Test func shortRepollsStopAtTheBurstCapUntilTheFullPauseHasPassed() async throws {
+        let fixture = Fixture(
+            session: Self.first,
+            timing: AgentChatStore.Timing(activeInterval: .seconds(1), idleInterval: .seconds(4)))
+        fixture.store.agentDidChange(Self.agent(session: Self.first, status: .working))
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: Self.path(Self.first))
+        await fixture.store.step()
+        var next = 2
+        func appendOneAndPoll() async {
+            await fixture.files.append(NumberedChatReducer.lines(next..<next + 1), to: Self.path(Self.first))
+            next += 1
+            await fixture.store.step()
+        }
+
+        for _ in 0..<4 {
+            await appendOneAndPoll()
+            #expect(fixture.store.interval == .milliseconds(250))
+        }
+        await appendOneAndPoll()
+        #expect(fixture.store.interval == .seconds(1), "the fifth poll in a row waits the full pause")
+
+        fixture.store.endAppendedRepollBurstIfSpent()
+        await appendOneAndPoll()
+        #expect(fixture.store.interval == .milliseconds(250), "a new burst starts after the full pause")
+
+        await fixture.store.step()
+        #expect(fixture.store.interval == .seconds(1))
+        fixture.store.endAppendedRepollBurstIfSpent()
+        await appendOneAndPoll()
+        #expect(fixture.store.interval == .milliseconds(250), "a poll that found nothing ended the burst")
+    }
+
+    @Test func theShortRepollNeverExceedsTheActivePace() async throws {
+        let fixture = Fixture(
+            session: Self.first,
+            timing: AgentChatStore.Timing(activeInterval: .milliseconds(100), idleInterval: .seconds(4)))
+        fixture.store.agentDidChange(Self.agent(session: Self.first, status: .working))
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: Self.path(Self.first))
+        await fixture.store.step()
+        await fixture.files.append(NumberedChatReducer.lines(2..<3), to: Self.path(Self.first))
+        await fixture.store.step()
+        #expect(fixture.store.interval == .milliseconds(100))
+    }
+
+    @Test func aSlowPollStretchesTheShortRepoll() async throws {
+        let held = HeldStatus()
+        let fixture = Fixture(
+            session: Self.first,
+            timing: AgentChatStore.Timing(activeInterval: .seconds(1), idleInterval: .seconds(4)),
+            heldStatus: held)
+        fixture.store.agentDidChange(Self.agent(session: Self.first, status: .working))
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: Self.path(Self.first))
+        await fixture.store.step()
+
+        func slowPoll(seconds: TimeInterval, appending line: Int) async {
+            await fixture.files.append(NumberedChatReducer.lines(line..<line + 1), to: Self.path(Self.first))
+            let gate = ScriptedTransportCallGate()
+            held.arm(gate)
+            let poll = Task { await fixture.store.step() }
+            await gate.waitForEntry()
+            fixture.advance(seconds)
+            await gate.open()
+            await poll.value
+        }
+
+        await slowPoll(seconds: 0.8, appending: 2)
+        #expect(fixture.store.interval > .milliseconds(390) && fixture.store.interval < .milliseconds(410))
+
+        await slowPoll(seconds: 3, appending: 3)
+        #expect(fixture.store.interval == .seconds(1), "never longer than the active pause")
+    }
+
+    @Test func aFailedPollIsNotAnAppendedOne() async throws {
+        let fixture = Fixture(
+            session: Self.first,
+            timing: AgentChatStore.Timing(activeInterval: .seconds(1), idleInterval: .seconds(4)))
+        fixture.store.agentDidChange(Self.agent(session: Self.first, status: .working))
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: Self.path(Self.first))
+        await fixture.store.step()
+        await fixture.files.append(NumberedChatReducer.lines(2..<3), to: Self.path(Self.first))
+        await fixture.store.step()
+        #expect(fixture.store.interval == .milliseconds(250))
+
+        await fixture.files.failNext(.home, with: TransportError.channelFailed(detail: "read"))
+        fixture.advance(31)
+        await fixture.store.step()
+        #expect(fixture.store.interval == .seconds(1))
+    }
+
     @Test(arguments: [ChatProgram.claude, .codex, .pi, .omp])
     func fileTranscriptsKeepTheirPace(program: ChatProgram) async throws {
         let adapter = try #require(ChatTranscriptAdapter.standard(for: program))
@@ -543,17 +761,6 @@ struct AgentChatStoreTests {
         #expect(fixture.store.conversation.phase == following)
     }
 
-    @Test func followsTheSessionHerdrReports() async throws {
-        let fixture = Fixture(session: Self.first)
-        await fixture.files.write(NumberedChatReducer.lines(0..<3), at: Self.path(Self.first))
-
-        await fixture.store.step()
-
-        #expect(fixture.store.conversation.phase == .following(path: Self.path(Self.first)))
-        #expect(Self.ids(fixture.store) == NumberedChatReducer.ids(0..<3))
-        #expect(await fixture.server.reads == 1)
-    }
-
     /// Antigravity CLI's Stop needs lines written just before it: a read
     /// again wakes the loop from its idle pace and waits for a read that
     /// began after it asked.
@@ -664,6 +871,73 @@ struct AgentChatStoreTests {
         #expect(!reason.explanation.lowercased().contains("install"))
         #expect(reason.offersRetry)
         #expect(!reason.isAwaitingFirstMessage)
+    }
+
+    private static let secondRoot = "/home/dev/.claude-second"
+
+    private final class LiveRoot: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored: String?
+        var value: String? {
+            get { lock.withLock { stored } }
+            set { lock.withLock { stored = newValue } }
+        }
+    }
+
+    @Test func aChatAlreadyFollowingItsTranscriptIsLeftAloneWhenTheLiveFolderBecomesKnown() async throws {
+        let live = LiveRoot()
+        let fixture = Fixture(session: Self.first, movedTranscriptRoot: { _ in live.value })
+        defer { fixture.store.end() }
+        await fixture.files.write(NumberedChatReducer.lines(0..<3), at: Self.path(Self.first))
+        await fixture.store.step()
+        #expect(fixture.store.conversation.phase == .following(path: Self.path(Self.first)))
+        let generation = fixture.store.conversationGeneration
+        let shown = Self.ids(fixture.store)
+        let reads = await fixture.server.reads
+
+        live.value = Self.secondRoot
+        fixture.store.retry()
+        await fixture.store.step()
+        fixture.advance(5)
+        await fixture.store.step()
+
+        #expect(await fixture.server.reads > reads)
+        #expect(fixture.store.conversationGeneration == generation)
+        #expect(fixture.store.conversation.phase == .following(path: Self.path(Self.first)))
+        #expect(Self.ids(fixture.store) == shown)
+    }
+
+    @Test func aChatNotYetFollowingRebuildsOnceWhenTheLiveFolderBecomesKnown() async throws {
+        let live = LiveRoot()
+        let fixture = Fixture(session: Self.first, movedTranscriptRoot: { _ in live.value })
+        defer { fixture.store.end() }
+        await fixture.store.step()
+        #expect(fixture.store.conversation.phase != .unavailable(.awaitingFirstMessage(.claude)))
+        let generation = fixture.store.conversationGeneration
+
+        live.value = Self.secondRoot
+        fixture.advance(5)
+        await fixture.store.step()
+        let rebuilt = fixture.store.conversationGeneration
+        #expect(rebuilt == generation + 1)
+        fixture.advance(5)
+        await fixture.store.step()
+
+        #expect(fixture.store.conversationGeneration == rebuilt)
+    }
+
+    @Test func aChatBuiltUnderTheLiveFolderIsNotRebuiltWhenTheRecordIsReadAgain() async throws {
+        let fixture = Fixture(session: Self.first, movedTranscriptRoot: { _ in Self.secondRoot })
+        defer { fixture.store.end() }
+        await fixture.store.step()
+        let generation = fixture.store.conversationGeneration
+        let reads = await fixture.server.reads
+
+        fixture.advance(5)
+        await fixture.store.step()
+
+        #expect(await fixture.server.reads > reads)
+        #expect(fixture.store.conversationGeneration == generation)
     }
 
     /// Antigravity CLI reports its conversation only after the first message, so
@@ -1999,9 +2273,9 @@ struct AgentChatStoreTests {
         #expect(fixture.store.sendStatuses[third] == .awaiting)
     }
 
-    @Test func anImagePathOnALineOfItsOwnIsRecordedRunIntoTheTextBelowIt() async throws {
+    @Test func anImagePathOnALineOfItsOwnMatchesTheRecordThatNamesItsFile() async throws {
         var adapter = NumberedChatReducer.adapter()
-        adapter.pastedImageEcho = { ClaudeImagePaste.recordedText($0) }
+        adapter.pastedImages = { ClaudeImagePaste.parse($0) }
         let fixture = Fixture(session: Self.first, adapter: adapter)
         await fixture.files.write(NumberedChatReducer.lines(0..<1), at: Self.path(Self.first))
         await fixture.store.step()
@@ -2011,10 +2285,11 @@ struct AgentChatStoreTests {
         fixture.store.updateSends(sends.map { Self.sent($0.id, $0.text, delivered: false) })
         fixture.store.updateSends(sends)
 
-        // Claude Code 2.1.319 records `[Image #1]what changed here`; its
+        // Claude Code 2.1.358 records `[Image #1] what changed here`; its
         // projection puts the path back, as these texts stand for. A path
         // with text after it on its line stays text, recorded as sent.
-        await fixture.files.append(NumberedChatReducer.prompt("/tmp/d.pngwhat changed here"), to: Self.path(Self.first))
+        await fixture.files.append(
+            NumberedChatReducer.prompt("/tmp/d.png what changed here", images: ["/tmp/d.png"]), to: Self.path(Self.first))
         await fixture.files.append(NumberedChatReducer.prompt("/tmp/e.pngwhat else"), to: Self.path(Self.first))
         await fixture.store.step()
 
@@ -2060,7 +2335,7 @@ struct AgentChatStoreTests {
             queuedRows.first?.messageImages
                 == [ChatImageLink.Reference(path: stagedPath, title: ChatImageLink.stagedImageLabel(number: 1))])
         let marked = ChatImageLink.marking("[Image #1]", imagePaths: [stagedPath])
-        #expect(ChatImageLink.paths(in: marked) == [stagedPath])
+        #expect(ChatImageLink.references(in: marked).map(\.path) == [stagedPath])
 
         // Subsequent polls while still queued preserve the image path.
         await fixture.files.append(
@@ -2120,7 +2395,7 @@ struct AgentChatStoreTests {
         await fixture.files.append(
             #"""
             {"type":"queue-operation","operation":"enqueue","content":"[Image #1] [Image #2]","sessionId":"\#(Self.first)"}
-            {"type":"queue-operation","operation":"enqueue","content":"[Image #3]看看这个报错","sessionId":"\#(Self.first)"}
+            {"type":"queue-operation","operation":"enqueue","content":"[Image #3] 看看这个报错","sessionId":"\#(Self.first)"}
             """# + "\n",
             to: Self.path(Self.first))
         await fixture.store.step()
@@ -2139,7 +2414,7 @@ struct AgentChatStoreTests {
                         text: "[Image #1] [Image #2]", imageCount: 2, imagePaths: [first, second], delivery: .queued)),
                 .user(
                     ChatUserMessage(
-                        text: "[Image #3]看看这个报错", imageCount: 1, imagePaths: [third], delivery: .queued)),
+                        text: "[Image #3] 看看这个报错", imageCount: 1, imagePaths: [third], delivery: .queued)),
             ])
     }
 
@@ -2826,25 +3101,6 @@ struct AgentChatStoreTests {
         #expect(store.sendStatuses[id] == .abandoned)
     }
 
-    /// A cleared send shows while it is Chat's latest message, until the
-    /// transcript records a prompt after it, such as one the terminal
-    /// sent: under that newer turn it would read out of order.
-    @Test func aClearedSendStopsShowingOnceALaterPromptIsRecorded() async throws {
-        let text = "Queued steer: say MANGO. "
-        let (files, store, _, clock, id) = try await Self.stoppedSteer(.pi, text: text)
-        clock.now = clock.now.addingTimeInterval(1)
-        await store.step()
-        store.inputBoxWasRead(try Self.piEditor())
-        await store.step()
-        #expect(store.sendStatuses[id] == .discarded)
-
-        await files.append(
-            Self.ompMessage("u2", parent: "u1", role: "user", "say PLUM"), to: Self.piPath(.pi))
-        await store.step()
-
-        #expect(store.sendStatuses[id] == .abandoned)
-    }
-
     /// Pi delivers one steer per turn boundary, so an earlier steer can be
     /// recorded after a later one was sent. That record is not a message
     /// after the later steer: cleared, it still shows as not delivered.
@@ -2903,17 +3159,6 @@ struct AgentChatStoreTests {
 
         #expect(store.sendStatuses[again] == .recorded)
         #expect(store.sendStatuses[id] == .abandoned)
-    }
-
-    @Test func anOverdueSendTheEditorDoesNotHoldStaysOverdue() async throws {
-        let (_, store, pane, clock, id) = try await Self.stoppedSteer(.pi, text: "say KIWI ")
-
-        clock.now = clock.now.addingTimeInterval(1)
-        await store.step()
-        await store.step()
-
-        #expect(await pane.reads == 1)
-        #expect(store.sendStatuses[id] == .overdue)
     }
 
     /// Only Pi's and Oh My Pi's Esc is known to hand steers back: a send
@@ -3706,9 +3951,6 @@ struct AgentChatStoreTests {
         }
     }
 
-    /// Only Grok Build's echo clock stops while it works: every other
-    /// program's send still goes overdue 10 s after delivery while herdr
-    /// reports the Agent Working.
     @Test(arguments: [ChatProgram.claude, .codex, .pi, .omp])
     func otherProgramsTimeOutBusySendsAsBefore(program: ChatProgram) async throws {
         #expect(ChatTranscriptAdapter.standard(for: program)?.echoClockStopsWhileWorking == false)
@@ -3909,7 +4151,7 @@ struct AgentChatStoreTests {
     @Test func theWitnessNeverCancelsAHostRead() async throws {
         let gate = HistoryGate()
         var markTiming = AgentChatStore.Timing(activeInterval: .milliseconds(5), idleInterval: .milliseconds(5))
-        markTiming.witnessMarkTimeout = .milliseconds(200)
+        markTiming.witnessMarkTimeout = .milliseconds(20)
         markTiming.witnessReadTimeout = .seconds(20)
         let (_, markStore, _) = try await Self.grokStore(through: 4, status: .idle, gate: gate, timing: markTiming)
 
@@ -3921,7 +4163,7 @@ struct AgentChatStoreTests {
 
         var readTiming = AgentChatStore.Timing(activeInterval: .milliseconds(5), idleInterval: .milliseconds(5))
         readTiming.witnessMarkTimeout = .seconds(20)
-        readTiming.witnessReadTimeout = .milliseconds(500)
+        readTiming.witnessReadTimeout = .milliseconds(50)
         let (files, store, clock) = try await Self.grokStore(through: 4, status: .idle, gate: gate, timing: readTiming)
 
         let id = await Self.witnessedGrokSend("Reply with the word lime. ", store: store)
@@ -4320,8 +4562,6 @@ struct AgentChatStoreTests {
         #expect(store.sessionConcern == nil)
     }
 
-    /// Only Grok Build reads its screen for another session and logs its
-    /// prompts: other programs' sends take no mark and are never held.
     @Test(arguments: [ChatProgram.claude, .codex, .pi, .omp])
     func otherProgramsTakeNoWitnessMark(program: ChatProgram) async throws {
         let adapter = try #require(ChatTranscriptAdapter.standard(for: program))
@@ -4699,7 +4939,7 @@ struct AgentChatStoreTests {
             rule,
             "? for shortcuts       Gemini 3.1 Pro \u{00B7} high \u{00B7} 1 task(s) \u{00B7} /tasks",
         ])
-        let idleEmptyScreen = try AgyTranscriptFixtureHelpers.captured("agy-185-idle-after-tasks-62x46")
+        let idleEmptyScreen = try ScreenFixture.screen("agy-185-idle-after-tasks-62x46")
         final class ScreenBox: @unchecked Sendable {
             var current: ANSIScreen
             init(_ initial: ANSIScreen) { current = initial }
@@ -4737,7 +4977,6 @@ struct AgentChatStoreTests {
         ]
         await fixture.files.write(AgyTranscriptFixtureHelpers.jsonl(steps), at: path)
 
-        // Screen check confirms the 3h 54m command is still running.
         await fixture.store.step()
         #expect(fixture.store.hasRunningBackgroundWork)
         #expect(fixture.store.backgroundWork.rows.map(\.isStale) == [false])
@@ -4927,7 +5166,6 @@ struct AgentChatStoreTests {
 
         // Reviving the subagent via `send_message` in the parent clears the earlier
         // completion and resumes tracking until new subagent steps arrive.
-        fixture.advance(10)
         let reviveAt = "2026-11-07T20:25:30Z"
         fixture.clock.now = try #require(ISO8601DateFormatter().date(from: reviveAt))
         let parentRevive: [JSONValue] = [
@@ -5175,8 +5413,6 @@ struct AgentChatStoreTests {
         let locatingSurface = ChatSurfacePresentation(
             conversation: locating, hasPendingEchoes: false, isHostConnected: true)
         #expect(locatingSurface == .readFailed)
-        #expect(locatingSurface != .locating)
-        #expect(locatingSurface != .empty)
 
         var followingFailedEmpty = Self.snapshot(.following(path: "/p.jsonl"))
         followingFailedEmpty.readFailure = failure

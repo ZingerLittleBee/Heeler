@@ -123,8 +123,21 @@ package extension ChatProgram {
 }
 
 /// Why a program's session store cannot give Chat the conversation herdr
-/// reports (ADR 0025). Only OpenCode keeps one.
+/// reports (ADR 0025).
 package enum ChatSessionStoreProblem: Equatable, Sendable {
+    package init(_ problem: OpenCodeStoreProblem) {
+        self =
+            switch problem {
+            case .noStore(let path): .noStore(path: path)
+            case .noDeclaredStore(let path): .noDeclaredStore(path: path)
+            case .noReader: .noReader
+            case .readerTooOld(let version): .readerTooOld(version)
+            case .storeClosed: .storeClosed
+            case .olderOpenCode: .olderOpenCode
+            case .layout(let missing): .unsupportedLayout(missing.joined(separator: ", "))
+            }
+    }
+
     /// No database where Chat reads it, the path shown with `~` for home.
     case noStore(path: String)
     case noDeclaredStore(path: String)
@@ -215,6 +228,7 @@ package struct ChatConversationSnapshot: Equatable, Sendable {
     }
 
     package var phase: Phase = .locating
+    package var isReadByQuery = false
     package var transcript = ChatTranscript()
     /// Every entry shown comes from the device: the Host has not confirmed
     /// them on this visit, or the file has since gone.
@@ -238,6 +252,7 @@ package struct ChatConversationSnapshot: Equatable, Sendable {
     /// before what was read.
     package var readsFromStart = false
     package var windowStart: UInt64?
+    package var continuation: String?
     /// Bumped when offsets read before may now locate other records: the
     /// file was rewritten, replaced or moved, or is shorter than the saved
     /// document read it to.
@@ -245,36 +260,8 @@ package struct ChatConversationSnapshot: Equatable, Sendable {
     package var revision = 0
     package var entriesVersion: UInt64 = 0
 
-    package init(
-        phase: Phase = .locating,
-        transcript: ChatTranscript = ChatTranscript(),
-        isFromCache: Bool = false,
-        older: ChatOlderHistory = .reachedStart,
-        olderAwaitsUser: Bool = false,
-        seeksLatestPrompt: Bool = false,
-        readFailure: TransportError? = nil,
-        readOffset: UInt64 = 0,
-        hasUnreadRecords: Bool = false,
-        readsFromStart: Bool = false,
-        windowStart: UInt64? = nil,
-        layoutGeneration: Int = 0,
-        revision: Int = 0,
-        entriesVersion: UInt64 = 0
-    ) {
+    package init(phase: Phase = .locating) {
         self.phase = phase
-        self.transcript = transcript
-        self.isFromCache = isFromCache
-        self.older = older
-        self.olderAwaitsUser = olderAwaitsUser
-        self.seeksLatestPrompt = seeksLatestPrompt
-        self.readFailure = readFailure
-        self.readOffset = readOffset
-        self.hasUnreadRecords = hasUnreadRecords
-        self.readsFromStart = readsFromStart
-        self.windowStart = windowStart
-        self.layoutGeneration = layoutGeneration
-        self.revision = revision
-        self.entriesVersion = entriesVersion
     }
 }
 
@@ -284,11 +271,6 @@ package struct ChatConversationSnapshot: Equatable, Sendable {
 package struct ChatReducerSeed: Sendable {
     package let path: String
     package let firstLine: ChatLine?
-
-    package init(path: String, firstLine: ChatLine?) {
-        self.path = path
-        self.firstLine = firstLine
-    }
 }
 
 /// How Chat reads one program's transcript.
@@ -306,12 +288,9 @@ package struct ChatTranscriptAdapter: Sendable {
     /// What a sent prompt and a recorded one are compared on: the text as
     /// the program records it, which drops what Heeler adds when it sends.
     package var echoKey: @Sendable (String) -> String = { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-    /// What the program records for a send it moves pasted image paths
-    /// around in, each placeholder back as its path; nil when it moves none.
-    package var pastedImageEcho: @Sendable (String) -> String? = { _ in nil }
     /// The image files a send gives up as `[Image #N]` placeholders, in
-    /// placeholder order; empty when the send gives up none.
-    package var pastedImagePaths: @Sendable (String) -> [String] = { _ in [] }
+    /// placeholder order, and the text left; nil when it gives up none.
+    package var pastedImages: @Sendable (String) -> ClaudeImagePaste.Paste? = { _ in nil }
     /// Names the conversation from the file's first bytes, for a program
     /// that rewrites them; nil compares the bytes.
     package var identity: TranscriptFollower.Identity?
@@ -350,8 +329,7 @@ package struct ChatTranscriptAdapter: Sendable {
         joinsCachedHistory: Bool = true,
         makeReducer: @escaping @Sendable (ChatReducerSeed) -> any ChatTranscriptReducer,
         echoKey: @escaping @Sendable (String) -> String = { $0.trimmingCharacters(in: .whitespacesAndNewlines) },
-        pastedImageEcho: @escaping @Sendable (String) -> String? = { _ in nil },
-        pastedImagePaths: @escaping @Sendable (String) -> [String] = { _ in [] },
+        pastedImages: @escaping @Sendable (String) -> ClaudeImagePaste.Paste? = { _ in nil },
         identity: TranscriptFollower.Identity? = nil,
         echoesByEntry: Bool = false,
         makeRecordSource: (@Sendable (_ sessionID: String, _ transcriptRoot: String?) -> (any ChatTranscriptSource)?)? = nil,
@@ -367,8 +345,7 @@ package struct ChatTranscriptAdapter: Sendable {
         self.joinsCachedHistory = joinsCachedHistory
         self.makeReducer = makeReducer
         self.echoKey = echoKey
-        self.pastedImageEcho = pastedImageEcho
-        self.pastedImagePaths = pastedImagePaths
+        self.pastedImages = pastedImages
         self.identity = identity
         self.echoesByEntry = echoesByEntry
         self.makeRecordSource = makeRecordSource
@@ -541,7 +518,7 @@ package actor ChatConversationEngine {
     private let adapter: ChatTranscriptAdapter
     private let now: @Sendable () -> Date
     /// How often entries that keep changing are saved.
-    private let saveInterval: TimeInterval
+    private let saveInterval: TimeInterval = 10
 
     /// Where the Agent runs and was launched, which Claude files sessions
     /// under, and the newest directory the transcript says it moved to.
@@ -555,11 +532,13 @@ package actor ChatConversationEngine {
     /// A transcript was followed: one missing now has gone, not yet to come.
     private var hasFollowed = false
     private var hasAttemptedLocate = false
+    private var nextGrokStoreLook: Date?
     /// What herdr reported the Agent doing when a search of every Claude
     /// project directory last looked for the new conversation's file. It
     /// comes with a prompt, under a directory the Agent reports, so until
     /// the Agent does something else, looking there is enough.
     private var newConversationActivity: ChatAgentActivity?
+    private var continuationSearchActivity: ChatAgentActivity?
     /// The last open's word that a delivered message went unrecorded.
     /// Claude Code writes a message as it takes it, so a session that lost
     /// one saves nothing, and is not a new conversation still to start.
@@ -572,6 +551,7 @@ package actor ChatConversationEngine {
     private var cached: ChatCacheDocument?
     /// The line before the window is too long to page past.
     private var olderUnreadable = false
+    private var historyBase: HistoryBase?
     /// The request for older history still reading, between its pages.
     private var olderSearch: OlderSearch?
     private var context = ChatProjectionContext()
@@ -582,10 +562,10 @@ package actor ChatConversationEngine {
     private var lastSavedArtifacts: [ChatArtifact]?
     private var turnSwarms: [ChatEntryID: ChatTurnSwarm.Shown] = [:]
     private var codexRoot: String?
-    private let artifactDirectoryLimits: ChatArtifactDirectoryFollower.Limits
+    private let artifactDirectoryLimits = ChatArtifactDirectoryFollower.Limits()
     private var artifactDirectoryFollower = ChatArtifactDirectoryFollower()
     private var restoredDirectoryArtifacts: [ChatArtifact]?
-    private let claudeArtifactBackscanLimits: ClaudeArtifactBackscan.Limits
+    private let claudeArtifactBackscanLimits = ClaudeArtifactBackscan.Limits()
     private var claudeArtifactBackscan = ClaudeArtifactBackscan()
     private var backscannedArtifacts: [ChatArtifact] = []
     private var artifactScanCoverageStart: UInt64?
@@ -628,12 +608,10 @@ package actor ChatConversationEngine {
     private static let keptMemberPeeks = 8
     private static let startSearchPages = 8
 
-    private let agySwarmLimits: AgySwarmFollower.Limits
     private var agySwarm = AgySwarmFollower()
     private var agySwarmFold = AgySwarmFold()
     private var agySwarmTranscriptPath: String?
     private var agyMemberPeeks: [PeekedConversation] = []
-    private let agySideQuestionLimits: AgySideQuestionFollower.Limits
     private var agySideQuestions = AgySideQuestionFollower()
     private var agySideQuestionWakes = 0
     private var grokSideQuestions = GrokSideQuestionFollower()
@@ -659,13 +637,8 @@ package actor ChatConversationEngine {
         files: ChatHostFiles,
         cache: any ChatTranscriptCache,
         adapter: ChatTranscriptAdapter,
-        saveInterval: TimeInterval = 10,
         workflowLimits: WorkflowLimits = WorkflowLimits(),
         agyBackgroundWorkLimits: AgyBackgroundWorkFollower.Limits = AgyBackgroundWorkFollower.Limits(),
-        agySwarmLimits: AgySwarmFollower.Limits = AgySwarmFollower.Limits(),
-        agySideQuestionLimits: AgySideQuestionFollower.Limits = AgySideQuestionFollower.Limits(),
-        artifactDirectoryLimits: ChatArtifactDirectoryFollower.Limits = ChatArtifactDirectoryFollower.Limits(),
-        claudeArtifactBackscanLimits: ClaudeArtifactBackscan.Limits = ClaudeArtifactBackscan.Limits(),
         transcriptRoot: String? = nil,
         sessionMayPrecedeItsStore: Bool = false,
         startsAwaitingFirstMessage: Bool = false,
@@ -685,13 +658,8 @@ package actor ChatConversationEngine {
         self.files = files
         self.cache = cache
         self.adapter = adapter
-        self.saveInterval = saveInterval
         self.workflowLimits = workflowLimits
         self.agyBackgroundWorkLimits = agyBackgroundWorkLimits
-        self.agySwarmLimits = agySwarmLimits
-        self.agySideQuestionLimits = agySideQuestionLimits
-        self.artifactDirectoryLimits = artifactDirectoryLimits
-        self.claudeArtifactBackscanLimits = claudeArtifactBackscanLimits
         self.now = now
     }
 
@@ -771,6 +739,8 @@ package actor ChatConversationEngine {
                 } else {
                     stop(.unidentifiedSession(reference.program))
                 }
+            } else if let store = try await grokStore() {
+                try await follow(store)
             } else if let preloaded = try await fastLocateCachedFile() {
                 try await follow(
                     preloaded.path, preloadedStatus: preloaded.status, preloadedHead: preloaded.head,
@@ -796,6 +766,7 @@ package actor ChatConversationEngine {
         }
         noteReadProgress()
         projectIfNeeded()
+        await locateContinuation(searchesEveryProject: false)
         return snapshot
     }
 
@@ -821,6 +792,7 @@ package actor ChatConversationEngine {
                 switch try await source.poll(files) {
                 case .unchanged:
                     self.source = source
+                    if let store = try await grokStoreReplacingTranscript() { try await follow(store) }
                 case .appended(let lines):
                     if isCacheBacked {
                         try await hydrateFromCache()
@@ -847,7 +819,30 @@ package actor ChatConversationEngine {
         }
         noteReadProgress()
         projectIfNeeded()
+        await locateContinuation(searchesEveryProject: continuationSearchActivity != context.activity)
         return snapshot
+    }
+
+    private func locateContinuation(searchesEveryProject: Bool) async {
+        guard reference.program == .claude, case .following = snapshot.phase,
+            let linked = snapshot.transcript.links.continuedInSessionID
+                .flatMap(reference.program.sessionNaming.sessionID),
+            linked != reference.sessionID
+        else {
+            update { $0.continuation = nil }
+            return
+        }
+        guard snapshot.continuation != linked,
+            let found = try? await ClaudeTranscriptLocator(files: files).locate(
+                sessionID: linked, directories: claudeDirectories, searchesEveryProject: searchesEveryProject,
+                configRoot: transcriptRoot)
+        else { return }
+        if searchesEveryProject { continuationSearchActivity = context.activity }
+        guard case .success = found else {
+            update { $0.continuation = nil }
+            return
+        }
+        update { $0.continuation = linked }
     }
 
     private func noteReadProgress() {
@@ -866,10 +861,6 @@ package actor ChatConversationEngine {
     package func relocate(context: ChatProjectionContext) async -> ChatConversationSnapshot {
         guard await acquireMutationGate() else { return snapshot }
         defer { releaseMutationGate() }
-        return await relocateLocked(context: context)
-    }
-
-    private func relocateLocked(context: ChatProjectionContext) async -> ChatConversationSnapshot {
         guard reference.program == .codex, !adapter.readsByQuery, let current = source?.path else {
             return await pollLocked(context: context)
         }
@@ -957,8 +948,27 @@ package actor ChatConversationEngine {
         if let lines = try await source.open(files) {
             try await start(source, lines: lines)
         } else {
-            stop(.notFound(searchedAll: true))
+            stop(isUnstartedGrok ? .awaitingFirstMessage(.grok) : .notFound(searchedAll: true))
         }
+    }
+
+    private static let grokStoreLookInterval: TimeInterval = 10
+
+    private var isUnstartedGrok: Bool {
+        reference.program == .grok && !hasFollowed && cached == nil && !lostAMessage
+    }
+
+    private func grokStore() async throws -> GrokStoreRecordSource? {
+        guard reference.program == .grok, files.queryGrokStore != nil else { return nil }
+        nextGrokStoreLook = now().addingTimeInterval(Self.grokStoreLookInterval)
+        return try await GrokStoreLocator(files: files).locate(
+            sessionID: reference.sessionID, configRoot: transcriptRoot
+        ).map { GrokStoreRecordSource(session: reference.sessionID, path: $0) }
+    }
+
+    private func grokStoreReplacingTranscript() async throws -> GrokStoreRecordSource? {
+        guard source is TranscriptFollower, nextGrokStoreLook.map({ now() >= $0 }) ?? true else { return nil }
+        return try await grokStore()
     }
 
     /// Reads one page of history above the oldest line read. A request goes
@@ -980,12 +990,6 @@ package actor ChatConversationEngine {
     ) async -> ChatConversationSnapshot {
         guard await acquireMutationGate() else { return snapshot }
         defer { releaseMutationGate() }
-        return await loadOlderLocked(context: context, automatic: automatic, seeksPrompt: seeksPrompt)
-    }
-
-    private func loadOlderLocked(
-        context: ChatProjectionContext, automatic: Bool = false, seeksPrompt: Bool = false
-    ) async -> ChatConversationSnapshot {
         setContext(context)
         if isCacheBacked {
             do {
@@ -1009,7 +1013,7 @@ package actor ChatConversationEngine {
         // So the opener compared below can only come from this page.
         projectIfNeeded()
         if olderSearch == nil {
-            guard var first = source, first.hasOlder, !olderUnreadable,
+            guard var first = source, first.hasOlder || pendingHistoryBase != nil, !olderUnreadable,
                 !((automatic || seeksPrompt) && snapshot.olderAwaitsUser)
             else { return snapshot }
             let allowance: Int?
@@ -1021,6 +1025,7 @@ package actor ChatConversationEngine {
             }
             first.beginOlderSearch()
             source = first
+            historyBase?.follower.beginOlderSearch()
             // Each page projects everything loaded again, so a long search
             // reads larger pages.
             olderSearch = OlderSearch(
@@ -1035,22 +1040,26 @@ package actor ChatConversationEngine {
         let limit = search.allowance.map { min(search.pageLength, $0) }
         search.allowance = search.allowance.map { $0 - (limit ?? 0) }
         do {
-            switch try await source.loadOlder(files, length: limit ?? search.pageLength, limit: limit) {
-            case .lines(let lines):
-                self.source = source
-                reducer?.prepend(lines)
-            case .headReached:
-                self.source = source
-            case .unreadable:
-                olderUnreadable = true
-            case .beyondLimit:
-                // A line longer than this page; the next is larger.
-                break
-            case .missing, .rewritten:
-                endOlderSearch()
-                return await openLocked(
-                    directories: directories, context: context, lostAMessage: lostAMessage,
-                    requiresLiveBody: requiresLiveBody)
+            if !source.hasOlder, let base = pendingHistoryBase {
+                try await loadHistoryBase(base, length: limit ?? search.pageLength, limit: limit)
+            } else {
+                switch try await source.loadOlder(files, length: limit ?? search.pageLength, limit: limit) {
+                case .lines(let lines):
+                    self.source = source
+                    reducer?.prepend(lines)
+                case .headReached:
+                    self.source = source
+                case .unreadable:
+                    olderUnreadable = true
+                case .beyondLimit:
+                    // A line longer than this page; the next is larger.
+                    break
+                case .missing, .rewritten:
+                    endOlderSearch()
+                    return await openLocked(
+                        directories: directories, context: context, lostAMessage: lostAMessage,
+                        requiresLiveBody: requiresLiveBody)
+                }
             }
             needsProjection = true
             update { $0.readFailure = nil }
@@ -1083,9 +1092,11 @@ package actor ChatConversationEngine {
         if reachedGoal {
             update { $0.olderAwaitsUser = false }
             endOlderSearch()
-        } else if snapshot.older == .reachedStart || self.source?.hasOlder != true || olderUnreadable {
+        } else if snapshot.older == .reachedStart || olderUnreadable
+            || (self.source?.hasOlder != true && pendingHistoryBase == nil)
+        {
             endOlderSearch()
-        } else if self.source?.olderSearchExhausted != false {
+        } else if olderSearchExhausted {
             if search.seeksPrompt { update { $0.olderAwaitsUser = true } }
             endOlderSearch()
         } else if search.allowance == 0 {
@@ -1094,6 +1105,58 @@ package actor ChatConversationEngine {
             endOlderSearch()
         }
         return snapshot
+    }
+
+    private struct HistoryBase {
+        let rolloutID: String
+        let firstLine: ChatLine
+        var follower: TranscriptFollower
+    }
+
+    private var pendingHistoryBase: CodexHistoryBase? {
+        (reducer as? CodexRolloutReducer)?.pendingHistoryBase
+    }
+
+    private var olderSearchExhausted: Bool {
+        guard let source else { return true }
+        guard !source.hasOlder, let historyBase else { return source.olderSearchExhausted }
+        return historyBase.follower.olderSearchExhausted
+    }
+
+    private func loadHistoryBase(_ base: CodexHistoryBase, length: Int, limit: Int?) async throws {
+        guard var codex = reducer as? CodexRolloutReducer else { return }
+        if historyBase?.rolloutID != base.baseRolloutID {
+            historyBase = try await openHistoryBase(base)
+        }
+        var lines: [ChatLine] = []
+        if var opened = historyBase {
+            switch try await opened.follower.loadOlder(files, length: length, limit: limit) {
+            case .lines(let page):
+                historyBase = opened
+                lines = page
+            case .beyondLimit:
+                return
+            case .headReached, .unreadable, .missing, .rewritten:
+                break
+            }
+        }
+        codex.setBaseSegment(
+            rolloutID: base.baseRolloutID, path: historyBase?.follower.path ?? "", lines: lines,
+            firstLine: historyBase?.firstLine)
+        reducer = codex
+    }
+
+    private func openHistoryBase(_ base: CodexHistoryBase) async throws -> HistoryBase? {
+        guard let livePath = source?.path,
+            let root = codexRoot ?? CodexTranscriptLocator.root(ofRolloutPath: livePath),
+            let path = try await CodexTranscriptLocator(files: files, now: now).path(
+                ofRollout: base.baseRolloutID, root: root),
+            case .line(let head)? = try await files.firstLine(of: path, initialBytes: 64 << 10, limit: 1 << 20)
+        else { return nil }
+        var follower = TranscriptFollower.reading(path, before: base.endByteOffset, limits: adapter.limits)
+        follower.beginOlderSearch()
+        return HistoryBase(
+            rolloutID: base.baseRolloutID, firstLine: ChatLine(offset: 0, data: head), follower: follower)
     }
 
     private func endOlderSearch() {
@@ -1129,7 +1192,13 @@ package actor ChatConversationEngine {
     package func save(force: Bool = false) async {
         guard await acquireMutationGate() else { return }
         defer { releaseMutationGate() }
-        let entries = snapshot.transcript.recordedEntries
+        var entries = snapshot.transcript.recordedEntries
+        var turns = snapshot.transcript.turns
+        let codex = reducer as? CodexRolloutReducer
+        if let codex, codex.holdsHistoryBase {
+            entries.removeAll { codex.isInHistoryBase($0.id) }
+            turns.removeAll { codex.isInHistoryBase($0.firstEntryID) }
+        }
         guard case .following(let path) = snapshot.phase, let source,
             let head = source.head, !entries.isEmpty
         else { return }
@@ -1146,7 +1215,8 @@ package actor ChatConversationEngine {
             if lastSave.revision == snapshot.revision, lastSavedArtifacts == mergedArtifacts { return }
             if !force, date.timeIntervalSince(lastSave.date) < saveInterval { return }
         }
-        let reachedStart = (joined?.reachedStart ?? (windowStart == 0)) || olderUnreadable
+        let continuesHistoryBase = codex?.holdsHistoryBase == true || codex?.pendingHistoryBase != nil
+        let reachedStart = (joined?.reachedStart ?? (windowStart == 0 && !continuesHistoryBase)) || olderUnreadable
         let savedArtifactScanCoverage = reachedStart ? 0 : min(artifactScanCoverageStart ?? windowStart, windowStart)
         let hadTransientState =
             !transcript.unrecordedEntryIDs.isEmpty
@@ -1163,8 +1233,9 @@ package actor ChatConversationEngine {
                 item.taskID.flatMap { foundTeammates[$0] }?.id != item.id
             },
             steps: transcript.steps,
-            latestPromptOffset: transcript.latestPromptOffset, turns: savedTurns(transcript.turns),
-            precedingTurnEnd: transcript.precedingTurnEnd, model: transcript.model,
+            latestPromptOffset: transcript.latestPromptOffset, turns: savedTurns(turns),
+            precedingTurnEnd: codex?.holdsHistoryBase == true ? nil : transcript.precedingTurnEnd,
+            model: transcript.model,
             effort: transcript.effort, permissionMode: transcript.permissionMode,
             tailAnchor: source.savedTailAnchor, hadTransientState: hadTransientState,
             olderAwaitsUser: snapshot.olderAwaitsUser ? true : nil,
@@ -1723,8 +1794,7 @@ package actor ChatConversationEngine {
             items: snapshot.transcript.listedBackgroundWork,
             files: files,
             limits: agyBackgroundWorkLimits,
-            at: date,
-            isCancellation: Self.isCancellation)
+            at: date)
         if case .following(let currentPath) = snapshot.phase, currentPath == path {
             agyBackgroundWork = follower
             return evidence
@@ -1749,9 +1819,7 @@ package actor ChatConversationEngine {
             root: AgyTranscriptLocator.root(ofTranscript: path),
             coordinatorID: coordinatorID,
             files: files,
-            limits: agySwarmLimits,
-            now: now,
-            isCancellation: Self.isCancellation)
+            now: now)
         guard case .following(let currentPath) = snapshot.phase, currentPath == path, agySwarmTranscriptPath == path
         else { return nil }
         agySwarm = follower
@@ -1805,10 +1873,10 @@ package actor ChatConversationEngine {
             let result = await follower.poll(
                 transcriptPath: path,
                 sessionID: reference.sessionID,
+                parentPrompts: (source as? GrokStoreRecordSource)?.promptHashes ?? [],
                 files: files,
                 expectingActivity: expectingActivity,
-                at: date,
-                isCancellation: Self.isCancellation)
+                at: date)
             if case .following(let currentPath) = snapshot.phase, currentPath == path {
                 if sideQuestionWakes != wakes { follower.wake() }
                 grokSideQuestions = follower
@@ -1829,8 +1897,7 @@ package actor ChatConversationEngine {
                 transcriptPath: path,
                 files: files,
                 expectingActivity: expectingActivity,
-                at: date,
-                isCancellation: Self.isCancellation)
+                at: date)
             if case .following(let currentPath) = snapshot.phase, currentPath == path {
                 if sideQuestionWakes != wakes { follower.wake() }
                 ompSideQuestions = follower
@@ -1859,10 +1926,8 @@ package actor ChatConversationEngine {
             parentID: parentID,
             parentOffset: snapshot.readOffset,
             files: files,
-            limits: agySideQuestionLimits,
             expectingActivity: expectingActivity,
-            at: date,
-            isCancellation: Self.isCancellation)
+            at: date)
         if case .following(let currentPath) = snapshot.phase, currentPath == path {
             if agySideQuestionWakes != wakes { follower.wake() }
             agySideQuestions = follower
@@ -1904,8 +1969,7 @@ package actor ChatConversationEngine {
                 forceRefresh: forceRefresh,
                 files: files,
                 limits: artifactDirectoryLimits,
-                at: date,
-                isCancellation: Self.isCancellation)
+                at: date)
             if case .following(let currentPath) = snapshot.phase, currentPath == path {
                 artifactDirectoryFollower = follower
                 if follower.hasCompletedScan {
@@ -1937,8 +2001,7 @@ package actor ChatConversationEngine {
                 forceRefresh: forceRefresh,
                 files: files,
                 limits: claudeArtifactBackscanLimits,
-                at: date,
-                isCancellation: Self.isCancellation)
+                at: date)
             if case .following(let currentPath) = snapshot.phase, currentPath == path {
                 claudeArtifactBackscan = scanner
                 backscannedArtifacts = status.found
@@ -2421,14 +2484,18 @@ package actor ChatConversationEngine {
             return .found(try await DroidTranscriptLocator(files: files).locate(
                 sessionID: reference.sessionID, directories: directories, reportedFolder: transcriptRoot))
         case .grok:
+            let isNew = isUnstartedGrok && snapshot.phase == .unavailable(.awaitingFirstMessage(.grok))
+            let searchesEveryGroup = !isNew || context.activity != newConversationActivity
             switch try await GrokTranscriptLocator(files: files).locate(
-                sessionID: reference.sessionID, directories: directories, configRoot: transcriptRoot)
+                sessionID: reference.sessionID, directories: directories, configRoot: transcriptRoot,
+                searchesEveryGroup: searchesEveryGroup)
             {
             case .success(let path): return .found(path)
-            case .failure(.notFound(searchedAll: false)) where mayStillBeToStart:
-                // Its row and folder come as it starts, and `updates.jsonl` with
-                // the first message.
-                return .unavailable(.awaitingFirstMessage(reference.program))
+            case .failure(.notFound(let searchedAll))
+            where !searchesEveryGroup || (mayStillBeToStart && !searchedAll)
+                || (isUnstartedGrok && GrokStoreLocator.namesUnifiedSession(reference.sessionID)):
+                newConversationActivity = context.activity
+                return .unavailable(.awaitingFirstMessage(.grok))
             case .failure(.notFound(let searchedAll)):
                 return .unavailable(.notFound(searchedAll: searchedAll))
             case .failure(.mismatched): return .unavailable(.mismatched)
@@ -2536,7 +2603,7 @@ package actor ChatConversationEngine {
 
     private func fastLocateCachedFile() async throws -> FastLocatedFile? {
         guard reference.program != .codex, !adapter.readsByQuery,
-            let cached, !cached.transcriptPath.isEmpty
+            let cached, !cached.transcriptPath.isEmpty, !GrokStoreLocator.isStore(cached.transcriptPath)
         else { return nil }
         let path = cached.transcriptPath
         if let transcriptRoot, !Self.pathIsUnderRoot(path, root: transcriptRoot) {
@@ -2749,6 +2816,7 @@ package actor ChatConversationEngine {
         isCacheBacked = true
         hasFollowed = true
         olderUnreadable = false
+        historyBase = nil
         olderSearch = nil
         needsProjection = false
         var restored = Self.restoredTranscript(from: cached)
@@ -2760,6 +2828,7 @@ package actor ChatConversationEngine {
         update(mayChangeEntries: true) {
             $0.transcript = restored
             $0.phase = .following(path: path)
+            $0.isReadByQuery = false
             $0.readFailure = nil
             $0.isFromCache = false
             $0.olderAwaitsUser = cached.olderAwaitsUser ?? false
@@ -2819,10 +2888,12 @@ package actor ChatConversationEngine {
         isCacheBacked = false
         hasFollowed = true
         olderUnreadable = false
+        historyBase = nil
         olderSearch = nil
         needsProjection = true
         update {
             $0.phase = .following(path: source.path)
+            $0.isReadByQuery = !(source is TranscriptFollower)
             $0.readFailure = nil
             $0.isFromCache = false
             // A fresh tail loads earlier messages by itself again.
@@ -2859,6 +2930,7 @@ package actor ChatConversationEngine {
         endOlderSearch()
         source = nil
         reducer = nil
+        historyBase = nil
         isCacheBacked = false
         update {
             $0.phase = .unavailable(reason)
@@ -2894,7 +2966,7 @@ package actor ChatConversationEngine {
         var context = context
         context.windowStart = windowStart
         var transcript = reducer.transcript(context)
-        var reachedStart = windowStart == 0
+        var reachedStart = windowStart == 0 && pendingHistoryBase == nil
         var gaveUpSeekingPrompt = false
         if let joined = joinedCache(windowStart: windowStart) {
             let live = Set(transcript.entries.map(\.id))

@@ -37,6 +37,7 @@ struct AgentCardView: View {
     var showsHost = true
     /// Where the Agent's mark goes.
     var lead = AgentCardLead.row
+    var stacksTrailing = false
     /// Precomputed presentation from the list row's memoization key so the row
     /// avoids running `AgentRowRenderer` twice per pass.
     var precomputedPresentation: AgentCardPresentation? = nil
@@ -67,8 +68,9 @@ struct AgentCardView: View {
     var body: some View {
         let _ = PerfTrace.count("AgentCardView.body")
         let presentation = presentation
-        let lines = resolvedLines(for: presentation)
+        var lines = resolvedLines(for: presentation)
         let speaksStatus = !lines.places(.statusBadge)
+        let footer = stacksTrailing ? lines.takeTrailing() : []
         let trailingContext = AgentCardTrailingContext(
             hostName: agent.hostName,
             saved: saved,
@@ -119,6 +121,7 @@ struct AgentCardView: View {
                             isPinned: isPinned,
                             isSaved: saved != nil,
                             isOnCard: lead == .card,
+                            lineLimit: stacksTrailing ? 2 : 1,
                             trailing: lines.title,
                             trailingContext: trailingContext)
                         AgentCardDetailLines(
@@ -126,6 +129,9 @@ struct AgentCardView: View {
                             titleLine: nil,
                             isSaved: saved != nil,
                             trailingContext: trailingContext)
+                        if !footer.isEmpty {
+                            AgentCardTrailingView(entries: footer, isOwnLine: true, context: trailingContext)
+                        }
                     }
                 }
             }
@@ -206,6 +212,7 @@ private struct AgentCardTitleLine: View {
     let isPinned: Bool
     let isSaved: Bool
     let isOnCard: Bool
+    var lineLimit = 1
     let trailing: [AgentCardTrailing]
     let trailingContext: AgentCardTrailingContext
 
@@ -218,7 +225,8 @@ private struct AgentCardTitleLine: View {
                     tokens: titleTokens,
                     qualifier: qualifier,
                     isSaved: isSaved,
-                    isOnCard: isOnCard)
+                    isOnCard: isOnCard,
+                    lineLimit: lineLimit)
             }
             if isPinned {
                 Image(systemName: "pin.fill")
@@ -339,22 +347,18 @@ private struct AgentCardTrailingEntryList: View {
     @ViewBuilder
     var body: some View {
         if entries.count <= 3 {
-            if !entries.isEmpty {
-                AgentCardTrailingEntryItem(
-                    entry: entries[0],
-                    index: 0,
-                    followsText: false,
-                    isOwnLine: isOwnLine,
-                    context: context)
-            }
-            if entries.count > 1 {
-                AgentCardTrailingEntryItem(
-                    entry: entries[1],
-                    index: 1,
-                    followsText: entries[0].isText && entries[1].isText,
-                    isOwnLine: isOwnLine,
-                    context: context)
-            }
+            AgentCardTrailingEntryItem(
+                entry: entries[0],
+                index: 0,
+                followsText: false,
+                isOwnLine: isOwnLine,
+                context: context)
+            AgentCardTrailingEntryItem(
+                entry: entries[1],
+                index: 1,
+                followsText: entries[0].isText && entries[1].isText,
+                isOwnLine: isOwnLine,
+                context: context)
             if entries.count > 2 {
                 AgentCardTrailingEntryItem(
                     entry: entries[2],
@@ -462,6 +466,7 @@ private struct AgentCardTitle: View {
     /// A saved entry's title recedes, so it never reads as a running Agent.
     var isSaved = false
     var isOnCard = false
+    var lineLimit = 1
 
     private var font: Font {
         isOnCard ? AgentCardView.cardTitleFont : .headline
@@ -470,7 +475,7 @@ private struct AgentCardTitle: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             AgentRowText(tokens: tokens, isSecondary: isSaved)
-                .lineLimit(1)
+                .lineLimit(lineLimit)
             if let qualifier {
                 Text(verbatim: "· \(qualifier)")
                     .foregroundStyle(.secondary)
@@ -489,10 +494,14 @@ struct AgentRowText: View {
     let tokens: [RenderedToken]
     var isSecondary = false
 
+    @Environment(\.searchHighlight) private var searchHighlight
+
     @ViewBuilder
     var body: some View {
         if tokens.isEmpty {
             Text(verbatim: "")
+        } else if !searchHighlight.isEmpty {
+            Text(attributedText)
         } else if tokens.count == 1 {
             Text(verbatim: tokens[0].text)
                 .foregroundStyle(Self.tokenColor(dim: tokens[0].dim == true, isSecondary: isSecondary))
@@ -530,6 +539,7 @@ struct AgentRowText: View {
             span.foregroundColor = Self.tokenColor(dim: token.dim == true, isSecondary: isSecondary)
             result.append(span)
         }
+        result.highlight(searchHighlight)
         return result
     }
 }
@@ -554,8 +564,6 @@ enum AgentCardLead: Equatable {
     case card
 }
 
-
-
 /// A card's lines: the title's, which ends with any right side of the row
 /// slots up to the one it shows, then one line per later slot that shows
 /// anything, on either side. A row whose fields all show nothing gives way:
@@ -571,7 +579,6 @@ struct AgentCardLines: Equatable, Sendable {
         var trailing: [AgentCardTrailing]
     }
 
-    /// Ends the title's line, before the status.
     var title: [AgentCardTrailing] = []
     var details: [Line] = []
 
@@ -580,7 +587,7 @@ struct AgentCardLines: Equatable, Sendable {
     /// `showsStatusBadge` say whether those entries have anything to show.
     init(
         presentation: AgentCardPresentation, headingTakesTitle: Bool,
-        showsHost: Bool, showsTotals: Bool, showsStatusBadge: Bool = false, requiresHost: Bool = false
+        showsHost: Bool, showsTotals: Bool, showsStatusBadge: Bool = false
     ) {
         func shown(_ entries: [AgentCardTrailing]) -> [AgentCardTrailing] {
             entries.filter { entry in
@@ -621,10 +628,13 @@ struct AgentCardLines: Equatable, Sendable {
                 details[details.count - 1].trailing += line.trailing
             }
         }
-        if requiresHost, !places(.host) {
-            if details.isEmpty { details = [Line(leading: [], trailing: [])] }
-            details[0].trailing.insert(.host, at: 0)
-        }
+    }
+
+    mutating func takeTrailing() -> [AgentCardTrailing] {
+        let taken = title + details.flatMap(\.trailing)
+        title = []
+        details = details.filter { !$0.leading.isEmpty }.map { Line(leading: $0.leading, trailing: []) }
+        return taken
     }
 
     /// Whether any line ends with `entry`.

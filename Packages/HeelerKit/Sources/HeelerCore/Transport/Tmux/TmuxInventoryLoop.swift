@@ -25,12 +25,6 @@ package enum TmuxInventoryLoop {
         package var kernel: String?
         package var shell: String?
         package var versionLine: String?
-
-        package init(kernel: String? = nil, shell: String? = nil, versionLine: String? = nil) {
-            self.kernel = kernel
-            self.shell = shell
-            self.versionLine = versionLine
-        }
     }
 
     package enum Event: Equatable, Sendable {
@@ -41,9 +35,6 @@ package enum TmuxInventoryLoop {
         case gone
     }
 
-    package static let heartbeatTicks = 5
-    package static let titleTicks = 10
-    package static let quietNameCheckTicks = 3
     package static let silenceLimit = Duration.seconds(30)
     package static let argumentBytes = 4096
 
@@ -605,10 +596,6 @@ package enum TmuxInventoryLoop {
             pendingArguments = [:]
             return inventory
         }
-
-        private static func bytes(hex: Data.SubSequence) -> Data? {
-            TmuxInventoryLoop.bytes(hex: hex)
-        }
     }
 
     fileprivate static func parseArguments(
@@ -760,12 +747,6 @@ package enum TmuxPaneForeground: Equatable, Sendable {
         /// The leader of the Pane's foreground process group (`tpgid`), nil
         /// when the Host could not name a live leader.
         package var foregroundPID: Int?
-
-        package init(instance: TmuxServerInstance, pane: TmuxInventory.Pane, foregroundPID: Int? = nil) {
-            self.instance = instance
-            self.pane = pane
-            self.foregroundPID = foregroundPID
-        }
     }
 
     case serverNotRunning

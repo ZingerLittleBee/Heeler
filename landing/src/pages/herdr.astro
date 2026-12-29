@@ -4,15 +4,16 @@ import appStoreBadge from '../assets/badges/app-store-badge.svg';
 import chatShot from '../assets/screens/chat-iphone.png';
 import consoleShot from '../assets/screens/console-iphone.png';
 import terminalShot from '../assets/screens/live-terminal-iphone.png';
-import { pairCommands } from '../components/home/content';
+import { pairCommand, pairCommands } from '../components/home/content';
 import { links } from '../data/links';
 import Layout from '../layouts/Layout.astro';
 import '../styles/substrate/index.css';
 import '../styles/landing.css';
 
-const title = 'Herdr on iPhone & iPad: Heeler for Herdr TUI and Herdr Core';
+const title = 'Herdr on iOS (iPhone & iPad): Heeler for Herdr TUI & Core';
 const description =
-  'Use Herdr TUI and Herdr desktop (Herdr Core) on iPhone and iPad with Heeler, a free app: every Agent, live terminals, Chat, and notifications over SSH.';
+  'Use Herdr TUI and Herdr desktop (Herdr Core) on iPhone and iPad with Heeler, a free iOS app: every Agent, live terminals, Chat, and notifications over SSH.';
+const homeUrl = new URL('/', Astro.site).href;
 const canonical = new URL('/herdr', Astro.site).href;
 const guide = (slug: string) => `${links.docs}${slug}`;
 const herdrMobile = 'https://herdr.dev/mobile/';
@@ -48,6 +49,13 @@ const structuredData = {
       inLanguage: 'en',
       isPartOf: { '@id': `${Astro.site}#website` },
       about: { '@id': `${Astro.site}#app` },
+    },
+    {
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Home', item: homeUrl },
+        { '@type': 'ListItem', position: 2, name: 'Herdr', item: canonical },
+      ],
     },
   ],
 };
@@ -143,7 +151,7 @@ const structuredData = {
           <dl>
             <div>
               <dt>macOS and Linux</dt>
-              <dd>Herdr 0.7.5 or newer. Heeler reaches Herdr's API socket through SSH stream-local forwarding and opens terminals on an SSH PTY. Pair by scanning a QR code from the Heeler plugin.</dd>
+              <dd>Herdr 0.7.5 or newer. Heeler reaches Herdr's API socket through SSH stream-local forwarding and opens terminals on an SSH PTY. Pair by scanning a QR code with <code>npx -y heeler-pair@latest</code> (or optionally from the Heeler plugin popup).</dd>
             </div>
             <div>
               <dt>Native Windows</dt>
@@ -151,6 +159,7 @@ const structuredData = {
             </div>
           </dl>
           <div class="card-links">
+            <a class="text-link card-link" href={guide('herdr-tui')} target="_blank" rel="noopener">Herdr TUI guide</a>
             <a class="text-link card-link" href={guide('pairing')} target="_blank" rel="noopener">Pairing guide</a>
             <a class="text-link card-link" href={guide('windows-setup')} target="_blank" rel="noopener">Windows setup</a>
           </div>
@@ -165,7 +174,7 @@ const structuredData = {
             </div>
             <div>
               <dt>Native Windows</dt>
-              <dd>Heeler runs <code>herdr-core connect</code> over SSH to reach <code>herdr-core.exe</code> on its named pipe. Chat works for Claude Code, Grok Build, Pi, and Oh My Pi; the Host Helper is not available.</dd>
+              <dd>Heeler runs <code>herdr-core connect</code> over SSH to reach <code>herdr-core.exe</code> on its named pipe. Chat works for Claude Code, Codex, Grok Build, Pi, Oh My Pi, OpenCode, Antigravity CLI, and Droid; the Host Helper is not available.</dd>
             </div>
           </dl>
           <div class="card-links">
@@ -195,13 +204,18 @@ const structuredData = {
         </li>
         <li>
           <h3>Add the machine</h3>
-          <p>With Herdr TUI on macOS or Linux, install the Heeler plugin and show a Pairing Code, then tap Scan to Pair in Heeler's Hosts tab:</p>
+          <p>On macOS or Linux (for either Herdr TUI or Herdr Core), run <code>heeler-pair</code> to show a Pairing Code, then tap Scan to Pair in Heeler's Hosts tab:</p>
+          <pre class="code"><code>{pairCommand}</code></pre>
+          <p>
+            If you run Herdr TUI and already plan to install the Heeler plugin, you can optionally show the Pairing Code from inside Herdr instead:
+          </p>
           <pre class="code"><code>{pairCommands.join('\n')}</code></pre>
           <p>
-            On a Mac or Linux machine with Herdr Core and no Herdr TUI, run <code>npx -y heeler-pair@latest</code> instead. Both need Node.js 20 or newer. On Windows, or whenever you prefer, tap + in Hosts and enter the address and SSH user, and Heeler lists what the machine runs.
+            Both need Node.js 20 or newer. On Windows, or whenever you prefer, tap + in Hosts and enter the address and SSH user, and Heeler lists what the machine runs.
           </p>
           <div class="card-links">
             <a class="text-link card-link" href={guide('pairing')} target="_blank" rel="noopener">Pairing guide</a>
+            <a class="text-link card-link" href={guide('herdr-tui')} target="_blank" rel="noopener">Herdr TUI guide</a>
             <a class="text-link card-link" href={guide('herdr-core')} target="_blank" rel="noopener">Herdr Core guide</a>
             <a class="text-link card-link" href={guide('windows-setup')} target="_blank" rel="noopener">Windows setup</a>
           </div>
@@ -287,7 +301,7 @@ const structuredData = {
         </div>
         <div>
           <h3>Does Heeler work with Herdr TUI?</h3>
-          <p>Yes. On macOS and Linux, install the Heeler plugin and pair by scanning a QR code. On native Windows, Herdr 0.9.3 or newer works over OpenSSH, and you add the machine by its address.</p>
+          <p>Yes. On macOS and Linux, pair by scanning a QR code with <code>npx -y heeler-pair@latest</code> (or optionally from the Heeler plugin popup). On native Windows, Herdr 0.9.3 or newer works over OpenSSH, and you add the machine by its address.</p>
         </div>
         <div>
           <h3>Does Heeler work with the Herdr desktop app?</h3>
@@ -296,7 +310,7 @@ const structuredData = {
         <div>
           <h3>How do I start Herdr at boot on Windows?</h3>
           <p>
-            Create a Task Scheduler task that runs <code>herdr --session &lt;name&gt; server</code> at startup under the Windows account you use for SSH. Heeler connects to a running Herdr and does not start the Windows server itself. <a class="text-link" href={`${guide('windows-setup')}#4-start-herdr-automatically-at-boot`} target="_blank" rel="noopener">Windows setup</a> lists every setting.
+            Create a Task Scheduler task that runs <code>herdr --session &lt;name&gt; server</code> at startup under the Windows account you use for SSH. Heeler connects to a running Herdr and does not start the Windows server itself. <a class="text-link" href={`${guide('windows-setup')}#start-herdr-tui-automatically-at-boot`} target="_blank" rel="noopener">Windows setup</a> lists every setting.
           </p>
         </div>
         <div>
@@ -305,7 +319,7 @@ const structuredData = {
         </div>
         <div>
           <h3>Is Heeler made by the Herdr team?</h3>
-          <p>No. Heeler is independent and open source under Apache-2.0. It is not affiliated with Anthropic, OpenAI, or the Herdr project.</p>
+          <p>No. Heeler is independent and open source under Apache-2.0. It is not affiliated with Anthropic, OpenAI, or the Herdr and Rex projects.</p>
         </div>
       </div>
     </div>

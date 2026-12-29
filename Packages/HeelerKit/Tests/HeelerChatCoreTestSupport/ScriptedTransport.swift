@@ -21,7 +21,6 @@ package final actor ScriptedTransport: Transport {
     /// resubscribe-on-membership-change behavior asserts on this.
     package private(set) var capturedSubscriptions: [[EventSubscription]] = []
     package private(set) var paneReadParams: [PaneReadParams] = []
-    package private(set) var agentReadCount = 0
     private var chatFiles: ChatHostFiles?
     private var chatAgent: Agent?
     package private(set) var chatAgentReads: [AgentTarget] = []
@@ -65,14 +64,12 @@ package final actor ScriptedTransport: Transport {
     /// Host paths `fileStatus` answers when no Chat files are scripted;
     /// any other path does not exist.
     private var scriptedFileStatuses: [String: RemoteFileStatus]?
-    package private(set) var fileStatusPaths: [String] = []
 
     package func setFileStatuses(_ statuses: [String: RemoteFileStatus]) {
         scriptedFileStatuses = statuses
     }
 
     package func fileStatus(atPath path: String) async throws -> RemoteFileStatus? {
-        fileStatusPaths.append(path)
         if chatFiles == nil, let scriptedFileStatuses { return scriptedFileStatuses[path] }
         guard let chatFiles else { throw TransportError.hostFeatureUnavailable(feature: "Chat") }
         return try await chatFiles.status(path)
@@ -113,10 +110,7 @@ package final actor ScriptedTransport: Transport {
     package private(set) var closedPanes: [PaneTarget] = []
     package private(set) var closedTabs: [TabTarget] = []
     private var closeFailure: TransportError?
-    package private(set) var listedWorktreeWorkspaceIDs: [String] = []
     package private(set) var removedWorktreeRequests: [WorktreeRemovalRequest] = []
-    private var worktreeListResponse: WorktreeListResponse?
-    private var worktreeListFailure: (any Error)?
     private var worktreeRemoveFailure: (any Error)?
     private var worktreeRemoveResponsePath: String?
     private var nextWorktreeAuthorizationGate: ScriptedTransportCallGate?
@@ -131,8 +125,6 @@ package final actor ScriptedTransport: Transport {
     package private(set) var paneMetadataReports: [PaneReportMetadataParams] = []
     private var paneMetadataFailure: TransportError?
     private var renameFailure: TransportError?
-    private var startFailure: TransportError?
-    private var startedAgent: AgentInfo?
     private var shellTerminalIdentity = ShellTerminalIdentity(
         paneID: "w1:p-shell",
         tabID: "w1:t-shell",
@@ -155,6 +147,7 @@ package final actor ScriptedTransport: Transport {
     private var pingFailures: [Int: TransportError] = [:]
     private var pingGate: ScriptedTransportCallGate?
     private var closeGate: ScriptedTransportCallGate?
+    private var nextPaneOrTabCloseGate: ScriptedTransportCallGate?
 
     private var serverInfo: ServerInfo
     private var snapshot: SessionSnapshot
@@ -184,9 +177,6 @@ package final actor ScriptedTransport: Transport {
     package private(set) var stageRequests: [PreparedImage] = []
     private var stageOutcomes: [Result<StagedImage, AttachmentStagingError>] = []
     private var stageGate: ScriptedTransportCallGate?
-    package private(set) var fileStageRequests: [PreparedFile] = []
-    private var fileStageOutcomes: [Result<StagedFile, AttachmentStagingError>] = []
-    private var fileStageGate: ScriptedTransportCallGate?
     /// The Host's current Notification Registration file bytes; nil scripts
     /// "no device registered yet".
     package private(set) var notificationRegistration: Data?
@@ -204,7 +194,6 @@ package final actor ScriptedTransport: Transport {
     package private(set) var notificationConfig: Data?
     /// Every `notify.json` replace received, in order.
     package private(set) var replacedNotificationConfigs: [Data] = []
-    package private(set) var notificationConfigReads = 0
     /// The Host's current `sidebar.json` bytes; nil scripts "no snapshot yet"
     /// so layout precedence can fall through.
     package private(set) var sidebarLayout: Data?
@@ -294,17 +283,6 @@ package final actor ScriptedTransport: Transport {
         nextAgentPromptGate = gate
     }
 
-    /// Scripts the `AgentInfo` `startAgent` returns; without it the fake
-    /// synthesizes a Working agent from the start params.
-    package func setStartedAgent(_ agent: AgentInfo) {
-        startedAgent = agent
-    }
-
-    /// Makes every subsequent `startAgent` throw `failure`.
-    package func setStartFailure(_ failure: TransportError?) {
-        startFailure = failure
-    }
-
     package func configureShellTerminalCreation(
         identity: ShellTerminalIdentity = ShellTerminalIdentity(
             paneID: "w1:p-shell",
@@ -333,13 +311,6 @@ package final actor ScriptedTransport: Transport {
         closeFailure = failure
     }
 
-    package func configureWorktreeList(
-        _ response: WorktreeListResponse?, failure: (any Error)? = nil
-    ) {
-        worktreeListResponse = response
-        worktreeListFailure = failure
-    }
-
     package func setWorktreeRemoveFailure(_ failure: (any Error)?) {
         worktreeRemoveFailure = failure
     }
@@ -352,7 +323,6 @@ package final actor ScriptedTransport: Transport {
         nextWorktreeAuthorizationGate = gate
     }
 
-    /// Makes every subsequent rename (agent or workspace) throw `failure`.
     package func setFocusFailure(_ failure: TransportError?) {
         focusFailure = failure
     }
@@ -371,14 +341,6 @@ package final actor ScriptedTransport: Transport {
     ) {
         stageOutcomes = outcomes
         stageGate = gate
-    }
-
-    package func configureFileStaging(
-        outcomes: [Result<StagedFile, AttachmentStagingError>],
-        gate: ScriptedTransportCallGate? = nil
-    ) {
-        fileStageOutcomes = outcomes
-        fileStageGate = gate
     }
 
     package func gateNextAttachEnd(on gate: ScriptedTransportCallGate) {
@@ -546,14 +508,8 @@ package final actor ScriptedTransport: Transport {
         replacedUsageAccountFiles.append(contents)
     }
 
-    /// Scripts what every subsequent Heeler plugin read answers.
     private var agentUsage: Result<AgentUsageReport, any Error> = .failure(AgentUsageError.invalidReport)
     package private(set) var agentUsageReads = 0
-    package private(set) var agentUsageClaudeLimits: [Bool] = []
-    package private(set) var agentUsageCodexLimits: [Bool] = []
-    package private(set) var agentUsageAgyLimits: [Bool] = []
-    package private(set) var agentUsageTimeZones: [String] = []
-    package private(set) var agentUsagePluginRoots: [String] = []
     private var nextAgentUsageGate: ScriptedTransportCallGate?
 
     package func gateNextAgentUsageRead(_ gate: ScriptedTransportCallGate) {
@@ -569,11 +525,6 @@ package final actor ScriptedTransport: Transport {
         agyLimits: Bool = true, pluginRoot: String
     ) async throws -> AgentUsageReport {
         agentUsageReads += 1
-        agentUsageClaudeLimits.append(claudeLimits)
-        agentUsageCodexLimits.append(codexLimits)
-        agentUsageAgyLimits.append(agyLimits)
-        agentUsageTimeZones.append(timeZone)
-        agentUsagePluginRoots.append(pluginRoot)
         let result = agentUsage
         let gate = nextAgentUsageGate
         nextAgentUsageGate = nil
@@ -616,6 +567,16 @@ package final actor ScriptedTransport: Transport {
     /// waiting — so a test can pin a session teardown mid-flight.
     package func gateNextClose(using gate: ScriptedTransportCallGate) {
         closeGate = gate
+    }
+
+    package func gateNextPaneOrTabClose(using gate: ScriptedTransportCallGate) {
+        nextPaneOrTabCloseGate = gate
+    }
+
+    private func passPaneOrTabCloseGate() async {
+        let gate = nextPaneOrTabCloseGate
+        nextPaneOrTabCloseGate = nil
+        await gate?.waitUntilOpen()
     }
 
     /// Parks the next terminal open after recording its request. Tests use the
@@ -711,7 +672,6 @@ package final actor ScriptedTransport: Transport {
     }
 
     package func readAgent(_ params: AgentReadParams) async throws -> PaneReadResult {
-        agentReadCount += 1
         return PaneReadResult(
             format: params.format ?? .text, paneID: params.target, revision: 0,
             source: params.source, tabID: "t", text: paneTexts[params.target] ?? "",
@@ -740,8 +700,6 @@ package final actor ScriptedTransport: Transport {
 
     package func startAgent(_ request: AgentLaunchRequest) async throws -> Agent {
         agentStarts.append(request)
-        if let startFailure { throw startFailure }
-        if let startedAgent { return Agent(startedAgent) }
         // Synthesize a freshly-Working agent so the caller and the follow-up
         // snapshot see the same pane the real server would report.
         return Agent(
@@ -755,8 +713,6 @@ package final actor ScriptedTransport: Transport {
         _ request: AgentLaunchRequest, worktree: WorktreeSpec
     ) async throws -> Agent {
         worktreeStarts.append((request, worktree))
-        if let startFailure { throw startFailure }
-        if let startedAgent { return Agent(startedAgent) }
         // The real server answers with an agent in the *new* worktree
         // workspace, not the source one.
         return Agent(
@@ -769,8 +725,6 @@ package final actor ScriptedTransport: Transport {
         _ request: AgentLaunchRequest, workspace: NewWorkspaceSpec
     ) async throws -> Agent {
         workspaceStarts.append((request, workspace))
-        if let startFailure { throw startFailure }
-        if let startedAgent { return Agent(startedAgent) }
         return Agent(
             .fixture(
                 paneID: "nw1:pnew", status: .working, workspaceID: "nw1",
@@ -778,22 +732,15 @@ package final actor ScriptedTransport: Transport {
     }
 
     package func closePane(_ params: PaneTarget) async throws {
+        await passPaneOrTabCloseGate()
         if let closeFailure { throw closeFailure }
         closedPanes.append(params)
     }
 
     package func closeTab(_ params: TabTarget) async throws {
+        await passPaneOrTabCloseGate()
         if let closeFailure { throw closeFailure }
         closedTabs.append(params)
-    }
-
-    package func listWorktrees(forWorkspaceID workspaceID: String) async throws -> WorktreeListResponse {
-        listedWorktreeWorkspaceIDs.append(workspaceID)
-        if let worktreeListFailure { throw worktreeListFailure }
-        guard let worktreeListResponse else {
-            throw TransportError.channelFailed(detail: "no worktree list scripted")
-        }
-        return worktreeListResponse
     }
 
     package func removeWorktree(
@@ -942,27 +889,6 @@ package final actor ScriptedTransport: Transport {
         return try stageOutcomes.removeFirst().get()
     }
 
-    package func stageFile(
-        _ file: PreparedFile,
-        progress: @escaping @Sendable (AttachmentStageProgress) async -> Void
-    ) async throws -> StagedFile {
-        fileStageRequests.append(file)
-        await progress(
-            AttachmentStageProgress(transferredBytes: 0, totalBytes: file.byteCount))
-        let gate = fileStageGate
-        fileStageGate = nil
-        await gate?.waitUntilOpen()
-        try Task.checkCancellation()
-        await progress(
-            AttachmentStageProgress(
-                transferredBytes: file.byteCount,
-                totalBytes: file.byteCount))
-        guard !fileStageOutcomes.isEmpty else {
-            throw AttachmentStagingError.transferFailed
-        }
-        return try fileStageOutcomes.removeFirst().get()
-    }
-
     package func readNotificationRegistration() async throws -> Data? {
         notificationRegistrationReads += 1
         if let failure = notificationRegistrationReadFailure { throw failure }
@@ -987,7 +913,6 @@ package final actor ScriptedTransport: Transport {
     }
 
     package func readNotificationConfig() async throws -> Data? {
-        notificationConfigReads += 1
         if let failure = notificationRegistrationReadFailure { throw failure }
         return notificationConfig
     }
@@ -1201,10 +1126,19 @@ package actor ScriptedTransportCallGate {
     }
 
     package func waitForEntry(count: Int = 1) async {
-        guard entryCount < count else { return }
-        await withCheckedContinuation { continuation in
-            entryWaiters.append((count, continuation))
+        while entryCount < count, !Task.isCancelled {
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { entryWaiters.append((count, $0)) }
+            } onCancel: {
+                Task { await self.releaseEntryWaiters() }
+            }
         }
+    }
+
+    private func releaseEntryWaiters() {
+        let waiting = entryWaiters
+        entryWaiters = []
+        for waiter in waiting { waiter.continuation.resume() }
     }
 
     package func open() {

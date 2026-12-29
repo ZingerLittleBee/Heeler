@@ -11,7 +11,7 @@ import HeelerTransportTestSupport
 import HeelerDomainTestSupport
 import HeelerExtensionCore
 
-/// The binder on native Windows, through the real Windows read's command and parser
+/// The binder on native Windows, through the real Windows read's script and parser
 /// over the tree #586 recorded: `powershell.exe` as the foreground, the Agent its
 /// child. The start values are FILETIMEs. A Claude Code registry entry carries one in
 /// `procStart`, as 2.1.286 and 2.1.316 wrote it on the owner's machine, or in
@@ -69,9 +69,7 @@ struct HerdrCoreWindowsSessionBinderTests {
                 program: program,
                 processes: { request in
                     let nonce = "0123456789abcdef01234567"
-                    let command = try HostProcessReader.windowsCommand(request, nonce: nonce)
-                    #expect(command.utf8.count <= HostProcessReader.windowsCommandLimit)
-                    let script = try WindowsPowerShellTestSupport.decoded(command)
+                    let script = try HostProcessReader.windowsScript(request, nonce: nonce)
                     await execs.add(script)
                     return try HostProcessReader.parseWindows(
                         stdout: Data(table.output(forScript: script).utf8), nonce: nonce, request: request)
@@ -144,7 +142,8 @@ struct HerdrCoreWindowsSessionBinderTests {
         #expect(evidence == .unavailable(.cannotTellSessionOnWindows(.claude)))
         #expect(await rig.execCount == 1)
         #expect(await rig.readPaths == [Self.registryPath])
-        #expect(await rig.files.listings.isEmpty)
+        #expect(
+            await rig.files.listings.map(\.directory) == ["\(Self.home)/.claude/daemon/attach-journal"])
     }
 
     @Test("Claude Code binds from procStart, where 2.1.286 and 2.1.316 wrote the creation time on Windows")
@@ -454,13 +453,11 @@ struct HerdrCoreWindowsSessionBinderTests {
 
     // MARK: Programs with no Chat here
 
-    /// Antigravity CLI's evidence is a file it holds open, which Windows reads never
-    /// hold, so it is no candidate either.
-    @Test("Codex, OpenCode and Antigravity CLI cost no exec and no read", arguments: [ChatProgram.codex, .opencode, .agy])
-    func programsOutOfScope(program: ChatProgram) async throws {
-        let rig = Rig(agentImage: "\(program.rawValue).exe")
-        let evidence = try await rig.binder(program).check(try Self.record())
-        #expect(evidence == .unavailable(.cannotTellSessionOnWindows(program)))
+    @Test("Devin CLI costs no exec and no read")
+    func programOutOfScope() async throws {
+        let rig = Rig(agentImage: "devin.exe")
+        let evidence = try await rig.binder(.devin).check(try Self.record())
+        #expect(evidence == .unavailable(.cannotTellSessionOnWindows(.devin)))
         #expect(await rig.execCount == 0)
         #expect(await rig.readPaths.isEmpty)
     }
@@ -479,7 +476,7 @@ struct HerdrCoreWindowsSessionBinderTests {
         let reason = ChatUnavailableReason.cannotTellSessionOnWindows(program)
         #expect(!reason.explanation.localizedCaseInsensitiveContains("helper"))
         #expect(!reason.explanation.localizedCaseInsensitiveContains("install"))
-        #expect(!reason.offersOpenCodePluginEdit)
+        #expect(reason.offersOpenCodePluginEdit == (program == .opencode))
         #expect(reason.offersRetry)
     }
 }

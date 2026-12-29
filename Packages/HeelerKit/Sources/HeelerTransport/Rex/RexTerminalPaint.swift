@@ -183,12 +183,6 @@ package struct RexTerminalPaint: Sendable {
         package var overflowed = false
         package var replay = Data()
         package var settling = false
-
-        package init(run: Run, number: Int, modesID: UInt64) {
-            self.run = run
-            self.number = number
-            self.modesID = modesID
-        }
     }
 
     private enum Timer {
@@ -590,24 +584,6 @@ package struct RexTerminalPaint: Sendable {
         nextID += 1
         return nextID
     }
-
-    package init(
-        parameters: Parameters,
-        isPainted: Bool = false,
-        isDirty: Bool = false,
-        hasEnded: Bool = false,
-        paintCount: Int = 0,
-        exactPaintCount: Int = 0,
-        droppedReplayBytes: UInt64 = 0
-    ) {
-        self.parameters = parameters
-        self.isPainted = isPainted
-        self.isDirty = isDirty
-        self.hasEnded = hasEnded
-        self.paintCount = paintCount
-        self.exactPaintCount = exactPaintCount
-        self.droppedReplayBytes = droppedReplayBytes
-    }
 }
 
 /// The control-link calls behind each `RexTerminalRead`, and how their
@@ -655,16 +631,6 @@ package enum RexTerminalReads {
             package let number: Double?
             package let ansi: Bool?
             package let set: Bool?
-
-            package init(
-                number: Double?,
-                ansi: Bool?,
-                set: Bool?
-            ) {
-                self.number = number
-                self.ansi = ansi
-                self.set = set
-            }
         }
         package let modes: [Entry]?
     }

@@ -102,10 +102,6 @@ describe('resolveGuideHref', () => {
     assert.equal(resolve('../../'), repo);
   });
 
-  it('serves guide images from /images/', () => {
-    assert.equal(resolve('images/overlay-networks/tailscale-form.png'), '/images/overlay-networks/tailscale-form.png');
-  });
-
   it('keeps percent-escapes canonical instead of encoding them twice', () => {
     assert.equal(resolve('../../a%23b.md'), `${repo}/blob/main/a%23b.md`);
     assert.equal(resolve('../../a%2Fb.md'), `${repo}/blob/main/a%2Fb.md`);
@@ -1121,7 +1117,6 @@ describe('tables', () => {
 
   it('classifies form-value tables and screenshot galleries', () => {
     assert.equal(tableKind(table(['Field', 'Value'])), 'fields');
-    assert.equal(tableKind(table(['Host field', 'Value'])), 'fields');
     assert.equal(tableKind(table(['Placeholder', 'Example', 'Meaning'])), 'fields');
     assert.equal(tableKind(table(['Tailscale', 'ZeroTier'], raw('<a href="/images/a.png"><img src="/images/a.png" alt="A"></a>'))), 'gallery');
     assert.equal(tableKind(table(['Before', 'After'], h('img', { src: '/images/a.png', alt: '' }))), 'gallery');

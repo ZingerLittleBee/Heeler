@@ -28,7 +28,6 @@ struct TailscaleStatus: Equatable, Sendable {
     var backendState: BackendState
     var authURL: URL?
     var addresses: [String]
-    var health: [String]
     /// This node and its peers, for the detail screen.
     var details = OverlayNodeDetails()
     /// The addresses this node's network map routes into the tailnet.
@@ -73,8 +72,7 @@ struct TailscaleStatus: Equatable, Sendable {
         switch progress {
         case .online(let addresses): .online(addresses: addresses)
         case .needsLogin(let url): .needsLogin(url)
-        case .failed(let message) where backendState == .needsMachineAuth: .waiting(message)
-        case .failed(let message): .failed(message)
+        case .failed(let message): .waiting(message)
         case .waiting: .starting
         }
     }
@@ -83,7 +81,6 @@ struct TailscaleStatus: Equatable, Sendable {
         let BackendState: String?
         let AuthURL: String?
         let TailscaleIPs: [String]?
-        let Health: [String]?
         let SelfNode: PeerWire?
         let Peer: [String: PeerWire]?
         /// Present while an exit node is selected.
@@ -92,7 +89,7 @@ struct TailscaleStatus: Equatable, Sendable {
         let CurrentTailnet: PresenceWire?
 
         enum CodingKeys: String, CodingKey {
-            case BackendState, AuthURL, TailscaleIPs, Health, Peer, ExitNodeStatus, CurrentTailnet
+            case BackendState, AuthURL, TailscaleIPs, Peer, ExitNodeStatus, CurrentTailnet
             case SelfNode = "Self"
         }
     }
@@ -135,7 +132,6 @@ struct TailscaleStatus: Equatable, Sendable {
             backendState: backendState,
             authURL: authURL,
             addresses: addresses,
-            health: wire.Health ?? [],
             details: details(node: wire.SelfNode, peers: wire.Peer, addresses: addresses),
             routes: routes)
     }

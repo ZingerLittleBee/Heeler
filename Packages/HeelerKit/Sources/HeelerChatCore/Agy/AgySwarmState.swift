@@ -110,12 +110,10 @@ package struct AgySwarmTask: Identifiable, Equatable, Sendable {
     package var earlierReports: [Int]
     package var startedAt: Date?
     package var finishedAt: Date?
-    package var changedAt: Date?
 
     package init(
         id: Int, member: String, helps: String? = nil, title: String, state: AgySwarmTaskState, preview: String? = nil,
-        report: Int? = nil, earlierReports: [Int] = [], startedAt: Date? = nil, finishedAt: Date? = nil,
-        changedAt: Date? = nil
+        report: Int? = nil, earlierReports: [Int] = [], startedAt: Date? = nil, finishedAt: Date? = nil
     ) {
         self.id = id
         self.member = member
@@ -127,7 +125,6 @@ package struct AgySwarmTask: Identifiable, Equatable, Sendable {
         self.earlierReports = earlierReports
         self.startedAt = startedAt
         self.finishedAt = finishedAt
-        self.changedAt = changedAt
     }
 
     package var openingSeq: Int { id % AgySwarmRoundFolder.sharedPostStride }

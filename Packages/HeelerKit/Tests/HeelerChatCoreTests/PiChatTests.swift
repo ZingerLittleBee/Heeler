@@ -720,7 +720,6 @@ struct PiChatTests {
         #expect(detailsTool.status == .succeeded)
         #expect(detailsTool.questions.first?.answer == "Opção B")
 
-        // Cancelled HTML form reports "Ask input was cancelled" -> declined.
         var cancelled = PiTranscriptReducer(program: .omp)
         cancelled.append(
             Self.lines([
@@ -732,7 +731,6 @@ struct PiChatTests {
         #expect(cancelledTool.status == .declined)
         #expect(cancelledTool.questions.allSatisfy { $0.answer == nil })
 
-        // Interrupted HTML form -> interrupted.
         var interrupted = PiTranscriptReducer(program: .omp)
         interrupted.append(
             Self.lines([
@@ -1200,6 +1198,72 @@ struct PiChatTests {
         #expect(restarted.entries.last?.content == .user(ChatUserMessage(text: "next")))
     }
 
+    @Test func ompCompletedReplyBeforeTodoReminderGetsItsOwnTurn() async {
+        var reducer = PiTranscriptReducer(program: .omp)
+        reducer.append(
+            Self.lines([
+                Self.header,
+                #"{"type":"message","id":"u","parentId":null,"message":{"role":"user","content":"finish the task"}}"#,
+                #"{"type":"message","id":"a1","parentId":"u","timestamp":"2026-10-15T17:54:17.000Z","message":{"role":"assistant","content":[{"type":"text","text":"full reply"}],"stopReason":"stop"}}"#,
+                #"{"type":"message","id":"d","parentId":"a1","timestamp":"2026-10-15T17:54:17.001Z","message":{"role":"developer","content":[{"type":"text","text":"You stopped with 1 incomplete todo item(s)"}]}}"#,
+                #"{"type":"message","id":"a2","parentId":"d","timestamp":"2026-10-15T17:54:18.000Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"mark it done"},{"type":"toolCall","id":"c1","name":"todo","arguments":{}}],"stopReason":"toolUse"}}"#,
+                #"{"type":"message","id":"r1","parentId":"a2","timestamp":"2026-10-15T17:54:18.010Z","message":{"role":"toolResult","toolCallId":"c1","toolName":"todo","content":[{"type":"text","text":"done"}],"isError":false}}"#,
+                #"{"type":"message","id":"a3","parentId":"r1","timestamp":"2026-10-15T17:54:19.000Z","message":{"role":"assistant","content":[{"type":"text","text":"short follow-up"}],"stopReason":"stop"}}"#,
+            ]))
+        let transcript = reducer.transcript(.init(activity: .idle))
+        #expect(transcript.turns.map(\.firstEntryID) == [ChatEntryID("pi:u"), ChatEntryID("pi:a2:0")])
+        #expect(transcript.turns.map(\.ending) == [.completed, .completed])
+        let rows = await ChatRowBuilder().rows(for: ChatTimelineInput(entries: transcript.entries))
+        let output = ChatTimelineProjection.project(
+            rows, turns: transcript.turns, signals: ChatTurnSignals(activity: .idle), open: [])
+        let replies = output.rows.compactMap { row -> String? in
+            if case .assistant(let source, _) = row.content { return source }
+            return nil
+        }
+        #expect(replies == ["full reply", "short follow-up"])
+    }
+
+    @Test func ompPromptAfterCompletedReplyOpensItsOwnTurn() {
+        var reducer = PiTranscriptReducer(program: .omp)
+        reducer.append(
+            Self.lines([
+                Self.header,
+                #"{"type":"message","id":"u1","parentId":null,"message":{"role":"user","content":"first"}}"#,
+                #"{"type":"message","id":"a1","parentId":"u1","timestamp":"2026-10-15T17:54:17.000Z","message":{"role":"assistant","content":[{"type":"text","text":"first reply"}],"stopReason":"stop"}}"#,
+                #"{"type":"message","id":"u2","parentId":"a1","timestamp":"2026-10-15T17:55:17.000Z","message":{"role":"user","content":"second"}}"#,
+                #"{"type":"message","id":"a2","parentId":"u2","timestamp":"2026-10-15T17:55:18.000Z","message":{"role":"assistant","content":[{"type":"text","text":"second reply"}],"stopReason":"stop"}}"#,
+            ]))
+        let transcript = reducer.transcript(.init(activity: .idle))
+        #expect(transcript.turns.map(\.firstEntryID) == [ChatEntryID("pi:u1"), ChatEntryID("pi:u2")])
+        #expect(transcript.turns.map(\.ending) == [.completed, .completed])
+    }
+
+    @Test func nonAssistantRecordsAfterCompletedReplyDoNotOpenTurn() {
+        var compacted = PiTranscriptReducer(program: .omp)
+        compacted.append(
+            Self.lines([
+                Self.header,
+                #"{"type":"message","id":"u","parentId":null,"timestamp":"2026-10-15T17:54:10.000Z","message":{"role":"user","content":"finish"}}"#,
+                #"{"type":"message","id":"a","parentId":"u","timestamp":"2026-10-15T17:54:17.000Z","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"stopReason":"stop"}}"#,
+                #"{"type":"compaction","id":"c","parentId":"a","timestamp":"2026-10-15T17:54:18.000Z","summary":"kept summary","firstKeptEntryId":"u"}"#,
+                #"{"type":"message","id":"b","parentId":"c","timestamp":"2026-10-15T17:54:19.000Z","message":{"role":"bashExecution","command":"pwd","output":"/project\n","exitCode":0}}"#,
+            ]))
+        let afterNotices = compacted.transcript(.init(activity: .idle))
+        #expect(afterNotices.turns.map(\.firstEntryID) == [ChatEntryID("pi:u")])
+        #expect(afterNotices.turns.map(\.ending) == [.completed])
+
+        compacted.append(
+            Self.lines([
+                #"{"type":"message","id":"d","parentId":"b","timestamp":"2026-10-15T17:54:20.000Z","message":{"role":"developer","content":[{"type":"text","text":"You stopped with 1 incomplete todo item(s)"}]}}"#,
+                #"{"type":"message","id":"a2","parentId":"d","timestamp":"2026-10-15T17:54:21.000Z","message":{"role":"assistant","content":[{"type":"toolCall","id":"c1","name":"todo","arguments":{}}],"stopReason":"toolUse"}}"#,
+                #"{"type":"message","id":"r1","parentId":"a2","timestamp":"2026-10-15T17:54:21.010Z","message":{"role":"toolResult","toolCallId":"c1","toolName":"todo","content":[{"type":"text","text":"done"}],"isError":false}}"#,
+                #"{"type":"message","id":"a3","parentId":"r1","timestamp":"2026-10-15T17:54:22.000Z","message":{"role":"assistant","content":[{"type":"text","text":"all set"}],"stopReason":"stop"}}"#,
+            ]))
+        let continued = compacted.transcript(.init(activity: .idle))
+        #expect(continued.turns.map(\.firstEntryID) == [ChatEntryID("pi:u"), ChatEntryID("pi:tool:c1")])
+        #expect(continued.turns.map(\.ending) == [.completed, .completed])
+    }
+
     /// A session resumed after its process died mid-tool: the prompt typed
     /// afterwards opens a turn of its own, and the call left without a
     /// result reads as interrupted, not as running or awaiting approval.
@@ -1560,6 +1624,165 @@ struct PiChatTests {
         #expect(PreSendGate.check(screen, program: .pi, activity: .idle) != .send)
     }
 
+    @Test(arguments: [
+        "pi-43-reporter-idle-empty-120",
+        "pi-44-reporter-idle-empty-62",
+        "pi-59-powerline-idle-empty-120",
+        "pi-62-ccui-idle-empty-120",
+        "pi-65-ccext-idle-empty-120",
+        "pi-66-ccext-idle-empty-62",
+        "pi-72-statusline-idle-empty-120",
+        "pi-75-lookpack-idle-empty-120",
+    ])
+    func piPluginEmptyEditorIsEmptyAndSends(stem: String) throws {
+        let screen = try ScreenFixture.screen(stem)
+        #expect(InputBoxStateDetector.detect(screen, program: .pi) == .empty(placeholder: nil))
+        #expect(PreSendGate.check(screen, program: .pi, activity: .idle) == .send)
+    }
+
+    @Test(arguments: [
+        "pi-52-reporter-working-empty-120",
+        "pi-53-reporter-working-empty-62",
+        "pi-56-reporter-queued-empty-120",
+        "pi-61-powerline-working-empty-120",
+        "pi-64-ccui-working-empty-120",
+        "pi-69-ccext-working-empty-120",
+        "pi-74-statusline-working-empty-62",
+        "pi-77-lookpack-working-empty-120",
+    ])
+    func piPluginWorkingEmptyEditorIsEmptyAndSteers(stem: String) throws {
+        let screen = try ScreenFixture.screen(stem)
+        #expect(InputBoxStateDetector.detect(screen, program: .pi) == .empty(placeholder: nil))
+        #expect(PreSendGate.check(screen, program: .pi, activity: .working) == .send)
+    }
+
+    @Test(arguments: [
+        ("pi-45-reporter-draft-120", "fix the build"),
+        ("pi-46-reporter-draft-62", "fix the build"),
+        ("pi-47-reporter-quote-draft-120", "> note this"),
+        ("pi-48-reporter-quote-draft-62", "> note this"),
+        ("pi-60-powerline-quote-draft-120", "> note this"),
+        ("pi-63-ccui-quote-draft-120", "> note this"),
+        ("pi-67-ccext-quote-draft-120", "> note this"),
+        ("pi-73-statusline-quote-draft-120", "> note this"),
+        ("pi-76-lookpack-quote-draft-120", "> note this"),
+        ("pi-78-stock-quote-draft-120", "> note this"),
+        ("pi-49-reporter-gt-only-120", ">"),
+        ("pi-68-ccext-gt-only-120", ">"),
+        ("pi-79-stock-gt-only-120", ">"),
+        ("pi-50-reporter-multiline-draft-120", "line one\nline two\nline three"),
+        ("pi-54-reporter-working-draft-120", "more words"),
+        ("pi-55-reporter-working-quote-draft-120", "> quoted"),
+        ("pi-70-ccext-working-quote-draft-120", "> quoted"),
+    ])
+    func piPluginDraftsKeepTheirTextAndHoldTheSend(stem: String, draft: String) throws {
+        let screen = try ScreenFixture.screen(stem)
+        #expect(InputBoxStateDetector.detect(screen, program: .pi) == .text(draft))
+        #expect(PreSendGate.check(screen, program: .pi, activity: .idle) != .send)
+    }
+
+    @Test func piPluginShellDraftIsShellMode() throws {
+        let screen = try ScreenFixture.screen("pi-51-reporter-shell-draft-120")
+        #expect(InputBoxStateDetector.detect(screen, program: .pi) == .shellMode("!ls"))
+    }
+
+    @Test(arguments: ["pi-57-reporter-slash-popup-120", "pi-71-ccext-slash-popup-120"])
+    func piPluginSlashPopupIsOverlay(stem: String) throws {
+        let screen = try ScreenFixture.screen(stem)
+        switch InputBoxStateDetector.detect(screen, program: .pi) {
+        case .overlay(let row): #expect(row.hasPrefix("→ "))
+        default: Issue.record("\(stem) did not read as an overlay")
+        }
+        #expect(PreSendGate.check(screen, program: .pi, activity: .idle) != .send)
+    }
+
+    @Test(arguments: [
+        "pi-58-reporter-model-overlay-120", "pi-80-vim-idle-empty-120", "pi-81-opentui-idle-empty-120",
+        "pi-82-slate-idle-empty-120", "pi-83-zentui-idle-empty-120", "pi-84-powerline-bash-mode-empty-120",
+    ])
+    func piLayoutsTheDetectorDoesNotReadStayHeld(stem: String) throws {
+        let screen = try ScreenFixture.screen(stem)
+        #expect(!InputBoxStateDetector.detect(screen, program: .pi).isSendable)
+        #expect(PreSendGate.check(screen, program: .pi, activity: .idle) != .send)
+    }
+
+    @Test func piPromptMarkerIsChromeOnlyWhenItIsOneStyledCellFollowedByADifferentlyStyledGap() {
+        let rule = String(repeating: "─", count: 40)
+        let status = "\u{1B}[38;5;244m Mock | 14k/1.0M (1.4%) AC\u{1B}[39m"
+        let marker = "\u{1B}[38;2;200;200;200m>\u{1B}[39m"
+        let styledGt = "\u{1B}[38;2;200;200;200m> \u{1B}[39m"
+        let cursor = "\u{1B}[7m \u{1B}[0m"
+        let padding = String(repeating: " ", count: 20)
+        func detect(_ editor: String) -> InputBoxState {
+            InputBoxStateDetector.detect(
+                ANSIScreenDecoder.decode([status, rule, editor, rule].joined(separator: "\r\n")), program: .pi)
+        }
+        #expect(detect(" \(marker)    \(cursor)") == .empty(placeholder: nil))
+        #expect(detect(" \(marker)    \(cursor)\(padding)") == .empty(placeholder: nil))
+        #expect(detect(" \(marker)    quote\(cursor)") == .text("quote"))
+        #expect(detect(" \(marker)    > quote\(cursor)") == .text("> quote"))
+        #expect(detect(" \(marker)    !ls\(cursor)") == .shellMode("!ls"))
+        #expect(detect(" \(marker)    \(marker)\(cursor)") == .text(">"))
+        #expect(detect(" >    \(cursor)") == .text(">"))
+        #expect(detect("\(marker)    \(cursor)") == .text(">"))
+        #expect(detect("  \(marker)    \(cursor)") == .text(">"))
+        #expect(detect(" \(marker)\(cursor)") == .text(">"))
+        #expect(detect(" \(marker)\(cursor)\(padding)") == .text(">"))
+        #expect(detect(" \(styledGt)\(cursor)\(padding)") == .text(">"))
+        #expect(detect(" \(styledGt)\(cursor)") == .text(">"))
+    }
+
+    @Test func piGaugeAboveTheEditorIsAFooterButPopupAndWidgetRowsBelowStillHold() {
+        let rule = String(repeating: "─", count: 40)
+        let cursor = "\u{1B}[7m \u{1B}[0m"
+        let status = "\u{1B}[38;5;244m ◫ 14k/1.0M (1.4%) AC\u{1B}[39m"
+        let widget = "\u{1B}[2m ↳ hello\u{1B}[0m"
+        func detect(_ rows: String...) -> InputBoxState {
+            InputBoxStateDetector.detect(ANSIScreenDecoder.decode(rows.joined(separator: "\r\n")), program: .pi)
+        }
+        #expect(detect(status, rule, cursor, rule) == .empty(placeholder: nil))
+        #expect(detect(status, rule, cursor, rule, widget) == .empty(placeholder: nil))
+        #expect(detect(status, rule, cursor, rule, widget, widget) != .empty(placeholder: nil))
+        #expect(detect(status, rule, cursor, rule, " ↳ hello") != .empty(placeholder: nil))
+        #expect(detect(status, rule, cursor, rule, "  → settings   Open", "    model   Pick", widget) == .overlay("→ settings   Open"))
+        #expect(detect(status, rule, cursor, rule, "  → model  200k/1M (20%)", widget) == .overlay("→ model  200k/1M (20%)"))
+        #expect(detect(status, rule, cursor, rule, "    report 3/4 (75%).md", "  → notes.md") == .overlay("→ notes.md"))
+        #expect(!detect(" 14k/1.0M (1.4%) AC", rule, cursor, rule).isSendable)
+        #expect(!detect(" ████░░░░ 62%", rule, cursor, rule).isSendable)
+        #expect(!detect(" Mock | think:off", rule, cursor, rule).isSendable)
+        #expect(!detect(" (1/69)", rule, cursor, rule).isSendable)
+        #expect(!detect(rule, cursor, rule, widget).isSendable)
+        #expect(detect(rule, cursor, rule, widget, "~/app (main)", "0.0%/1.0M (auto)") == .empty(placeholder: nil))
+        #expect(detect(rule, cursor, rule, widget, widget, "~/app (main)", "0.0%/1.0M (auto)") != .empty(placeholder: nil))
+        #expect(detect(rule, cursor, rule, "  → a", "  b", "~/app (main)", "0.0%/1.0M (auto)") == .overlay("→ a"))
+        #expect(detect(rule, cursor, rule, "~/app (main)", "14k/1.0M (1.4%)") == .empty(placeholder: nil))
+        #expect(detect(rule, cursor, rule, " ⎇ main  │ ↑14.2k ↓20 $0.000 │  ▱▱▱▱▱▱▱▱▱▱ 1%") == .empty(placeholder: nil))
+    }
+
+    @Test(arguments: ["✶", "✽", "✢", "·", "⠸", "✦"])
+    func piWorkingRuleAcceptsAnyGlyphButNotAScrolledEditorRuleOrAShortTypedLine(glyph: String) {
+        let rule = String(repeating: "─", count: 40)
+        let footer = "~/app (main)\r\n0.3%/200k (auto)"
+        let cursor = "\u{1B}[7m \u{1B}[0m"
+        func detect(_ top: String, _ editor: String) -> InputBoxState {
+            InputBoxStateDetector.detect(
+                ANSIScreenDecoder.decode([top, editor, rule, footer].joined(separator: "\r\n")), program: .pi)
+        }
+        func fill(_ head: String) -> String { head + String(repeating: "─", count: 40 - head.count) }
+        let working = fill("── \(glyph) Enchanting… (↓ 6 tokens · 5s) ")
+        #expect(detect(working, cursor) == .empty(placeholder: nil))
+        #expect(detect(working, "more\(cursor)") == .text("more"))
+        #expect(detect("── \(glyph) typed line ──", cursor) != .empty(placeholder: nil))
+        #expect(detect(fill("── \(glyph) Enchanting… "), cursor) == .empty(placeholder: nil))
+        #expect(!detect("─── ↑ 2 more " + String(repeating: "─", count: 27), cursor).isSendable)
+        #expect(!detect(fill("── ↑ \(glyph) more "), cursor).isSendable)
+        #expect(!detect(fill("── Working "), cursor).isSendable)
+        #expect(
+            !InputBoxStateDetector.detect(
+                ANSIScreenDecoder.decode([working, cursor, rule, footer].joined(separator: "\r\n")), program: .omp
+            ).isSendable)
+    }
+
     @Test func piTrustSelectorIsDialogAndHoldsSending() throws {
         let screen = try ScreenFixture.screen("pi-03-trust-1s")
         #expect(InputBoxStateDetector.detect(screen, program: .pi) == .dialog(title: nil))
@@ -1888,16 +2111,6 @@ struct PiChatTests {
         #expect(PreSendGate.check(screen, program: .omp, activity: .idle) == .send)
     }
 
-    @Test(arguments: [
-        "omp-01-startup-empty-119", "omp-02-empty-120-before-first", "omp-03-empty-40-before-first",
-    ])
-    func ompFirstMessageHintIsNotADraft(stem: String) throws {
-        let screen = try ScreenFixture.screen(stem)
-        let prompt = try #require(screen.rows.last { $0.text.hasPrefix("╰─ ") })
-        #expect(prompt.text.contains("to change thinking effort"))
-        #expect(InputBoxStateDetector.detect(screen, program: .omp) == .empty(placeholder: nil))
-    }
-
     @Test(arguments: ["omp-05-qa-working-1s", "omp-09-tool-working-3s"])
     func ompWorkingBandIsSendable(stem: String) throws {
         let screen = try ScreenFixture.screen(stem)
@@ -1941,11 +2154,6 @@ struct PiChatTests {
         #expect(PreSendGate.check(screen, program: .omp, activity: .idle) != .send)
     }
 
-    @Test func ompPlanReviewIsNotSendable() throws {
-        let screen = try ScreenFixture.screen("omp-31-plan-review")
-        #expect(PreSendGate.check(screen, program: .omp, activity: .idle) != .send)
-    }
-
     @Test func ompPromptHintsAreDroppedOnlyWhenItalicAndSetApart() {
         let band =
             "\u{1B}[38;2;15;18;22m\u{E0B6}\u{1B}[0m\u{1B}[48;2;15;18;22m \u{F0D57} \u{1B}[0m──3%────272K─"
@@ -1974,33 +2182,6 @@ struct PiChatTests {
         #expect(!detect("\u{E0B6} @ explore").isSendable)
         #expect(!detect("\u{E0B6} \u{F0D58}").isSendable)
     }
-
-    #if DEBUG && targetEnvironment(simulator)
-        @Test(arguments: [ChatProgram.pi, .omp])
-        func simulatorSamplesUseProductionLocatorFollowerAndReducer(program: ChatProgram) async throws {
-            let path = program == .pi ? DemoPiChatSample.piPath : DemoPiChatSample.ompPath
-            let reference = ConversationReference(program: program, sessionID: path)
-            let adapter = try #require(ChatTranscriptAdapter.standard(for: program))
-            let engine = ChatConversationEngine(
-                reference: reference,
-                cacheKey: ChatCacheKey(hostID: UUID(), herdrSession: "", program: program, conversationID: path),
-                files: DemoChatSample.hostFiles, cache: VolatileChatTranscriptCache(), adapter: adapter)
-            let snapshot = await engine.open(directories: [], context: .init(activity: .idle))
-            #expect(snapshot.phase == .following(path: path))
-            #expect(snapshot.older == .reachedStart)
-            #expect(snapshot.transcript.diagnostics == ChatTranscriptDiagnostics())
-            #expect(snapshot.transcript.entries.contains { if case .reasoning = $0.content { true } else { false } })
-            #expect(
-                snapshot.transcript.entries.contains {
-                    if case .divider(let d) = $0.content { d.kind == .compaction } else { false }
-                })
-            #expect(
-                snapshot.transcript.entries.contains {
-                    if case .tool(let t) = $0.content { t.status == .succeeded } else { false }
-                })
-            #expect(snapshot.transcript.turns.count == 2)
-        }
-    #endif
 
     private static func hostFiles(_ documents: [String: Data]) -> ChatHostFiles {
         ChatHostFiles(

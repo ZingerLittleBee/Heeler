@@ -16,6 +16,7 @@ extension HerdrCoreSessionBinder {
     package static let codexHomeVariable = "CODEX_HOME"
     /// `app-server --managed-daemon`, and its `app-server daemon pid-update-loop`.
     package static let codexDaemonArguments = ["--managed-daemon", "app-server", "pid-update-loop"]
+    package static let codexLaunchArguments = Array(Set(codexDaemonArguments + CodexLaunch.launchWords)).sorted()
 
     /// Embedded Codex holds its own rollout from the first prompt. The shared
     /// daemon holds every window's and no window holds any, so a daemon under the
@@ -39,11 +40,11 @@ extension HerdrCoreSessionBinder {
         guard let roots = try await readCodexRolloutRoots(rollouts) else { return cannotTell }
         if roots.count > 1 { return multipleSessions }
         guard let root = roots.first else { return cannotTell }
-        return .bound(sessionID: root.threadID, transcriptRoot: codexHome, directory: root.directory)
+        return .bound(sessionID: root.threadID, transcriptRoot: codexHome, directory: startDirectory(root.cwd))
     }
 
     func readCodexRolloutRoots(_ rollouts: [CodexRolloutSegment]) async throws -> [CodexRolloutHead]? {
-        let cache = activeProcessIdentityCache
+        let cache = ProcessIdentityCache.current
         var roots: [CodexRolloutHead] = []
         var uncached: [CodexRolloutSegment] = []
         for rollout in rollouts {
@@ -52,12 +53,6 @@ extension HerdrCoreSessionBinder {
             } else {
                 uncached.append(rollout)
             }
-        }
-        if uncached.count == 1, let single = uncached.first {
-            guard let head = try await CodexRolloutHead.read(single, files: files) else { return nil }
-            cache?.storeCodexRolloutHead(head, forPath: single.path)
-            if head.isRoot { roots.append(head) }
-            return roots
         }
         if !uncached.isEmpty {
             let files = files
@@ -120,18 +115,19 @@ extension HerdrCoreSessionBinder {
     /// a thread of its own, which a window on the daemon never holds (Codex CLI
     /// 0.165.0, `host-evidence/codex/no-daemon.json` and `default-daemon.json`), and
     /// which a script under Codex's name can hide `--no-daemon` from the arguments of.
-    /// Rex names no command line, so there the launch is read from the Codex's own
+    /// Rex names no command line, and on Windows the foreground can be the shell or
+    /// the shim a Codex runs under, so there the launch is read from the Codex's own
     /// arguments (`codexProcessAsk`).
     package func isCodexOnSharedDaemon(
         _ record: HerdrCoreTerminalRecord, tree: HerdrCoreTerminalProcesses, process: HostProcessReader.Facts
     ) async throws -> Bool {
         if tree.descendants.contains(where: { Self.isManagedDaemon(tree.facts[$0]) }) { return true }
         let launchesOnSharedServer: Bool? =
-            switch processScope {
-            case .rex:
+            if readsLaunchFromItsProcess {
                 process.name == "codex"
                     ? CodexLaunch.launchesOnSharedServer(orderedArguments: process.argumentVector) : nil
-            case .herdrCore, .tmux: CodexLaunch.launchesOnSharedServer(foreground: record.foreground)
+            } else {
+                CodexLaunch.launchesOnSharedServer(foreground: record.foreground)
             }
         guard Self.rollouts(heldBy: process).isEmpty, !Self.holdsAThreadLock(process),
             let codexHome = codexHome(of: process), launchesOnSharedServer == true
@@ -139,17 +135,21 @@ extension HerdrCoreSessionBinder {
         return try await files.status(CodexLaunch.controlSocketPath(codexHome: codexHome)) != nil
     }
 
-    /// On a Rex terminal, also the words of each process's own command line that
-    /// say how a Codex was launched, in order, with every other word left out.
+    private var readsLaunchFromItsProcess: Bool {
+        if case .rex = processScope { true } else { isOnWindows }
+    }
+
+    /// On a Rex terminal and on Windows, also the words of each process's own command
+    /// line that say how a Codex was launched, in order, with every other word left out.
     package var codexProcessAsk: ProcessAsk {
-        guard case .rex = processScope else {
+        guard readsLaunchFromItsProcess else {
             return ProcessAsk(
                 values: [Self.homeVariable, Self.codexHomeVariable], arguments: Self.codexDaemonArguments,
                 readsOpenFiles: true)
         }
         return ProcessAsk(
             values: [Self.homeVariable, Self.codexHomeVariable],
-            arguments: Array(Set(Self.codexDaemonArguments + CodexLaunch.launchWords)).sorted(),
+            arguments: Self.codexLaunchArguments,
             preservesArgumentOrder: true, readsOpenFiles: true)
     }
 
@@ -162,8 +162,7 @@ extension HerdrCoreSessionBinder {
     }
 
     private static func isManagedDaemon(_ process: HostProcessReader.Facts?) -> Bool {
-        guard case .value(let arguments)? = process?.arguments else { return false }
-        return arguments.contains("--managed-daemon")
+        carries("--managed-daemon", process)
     }
 
     package static func isCodexDaemon(_ process: HostProcessReader.Facts?) -> Bool {
@@ -332,6 +331,10 @@ extension HerdrCoreSessionBinder {
         return seconds * 10_000_000 + ticks
     }
 
+    package static func date(ofWindowsFileTime text: String) -> Date? {
+        Int64(text).map { Date(timeIntervalSince1970: Double($0) / 10_000_000 - Double(fileTimeEpochOffset)) }
+    }
+
     /// Seconds from 1601 to 1970.
     private static let fileTimeEpochOffset: Int64 = 11_644_473_600
 
@@ -385,10 +388,18 @@ extension HerdrCoreSessionBinder {
             return .bound(sessionID: session, transcriptRoot: nil, directory: nil)
         }
         guard let label = record.labels[HerdrCoreLaunch.sessionHintLabel],
-            let session = OpenCodeSessionID(label), let argv = record.foreground?.argv,
+            let session = OpenCodeSessionID(label), let argv = launchArguments(of: process, in: record),
             zip(argv, argv.dropFirst()).contains(where: { $0 == "-s" && $1 == label })
         else { return cannotTell }
         return .bound(sessionID: session.rawValue, transcriptRoot: nil, directory: nil)
+    }
+
+    private func launchArguments(
+        of process: HostProcessReader.Facts, in record: HerdrCoreTerminalRecord
+    ) -> [String]? {
+        guard isOnWindows else { return record.foreground?.argv }
+        guard case .value(let arguments) = process.argumentVector else { return nil }
+        return arguments
     }
 
     func checkCachedOpenCode(
@@ -456,14 +467,6 @@ extension HerdrCoreSessionBinder {
     package struct AntigravityLock: Hashable {
         package let session: String
         package let root: String
-
-        package init(
-            session: String,
-            root: String
-        ) {
-            self.session = session
-            self.root = root
-        }
     }
 
     /// agy holds `<data root>/presence/<conversation id>.lock` under an exclusive
@@ -478,23 +481,26 @@ extension HerdrCoreSessionBinder {
     /// A new agy makes its conversation (folder, database and lock) only with its
     /// first prompt, so before that there is none to tell, and a Send starts it. That
     /// holds only for an agy with nothing to say otherwise: the Terminal's own
-    /// foreground, holding no file of any conversation, with no other `agy` under
-    /// it, which a walk that did not answer cannot rule out, and started with no
-    /// flag that opens a conversation it already has. One opened that way on a
-    /// conversation another agy holds never locks it and, on Linux, holds none of
-    /// its files about 30 s after it starts (agy 1.5.23), so only its argv tells it
-    /// from a new one. Any other argument does not count. A launcher in front is the
+    /// foreground, or on Windows one under it, holding no file of any conversation,
+    /// with no other `agy` there, which a walk that did not answer cannot rule out,
+    /// and started with no flag that opens a conversation it already has. One opened
+    /// that way on a conversation another agy holds never locks it and, on Linux, holds
+    /// none of its files about 30 s after it starts (agy 1.5.23), so only its argv tells
+    /// it from a new one. Any other argument does not count. A launcher in front is the
     /// foreground in agy's place, and one that goes by `agy` itself has the real one
     /// under it. The name rules out a shell left in the foreground after agy exits,
     /// which the Agent's rule takes for the Agent when nothing runs under it (ADR 0034).
     ///
     /// Heeler's own launch of `agy` that the core has not sampled yet reads as
-    /// launching, whether its shell still reads its startup files or has just become
-    /// that agy, which would otherwise read the same until the core's first sample.
+    /// launching while its shell has no agy under it, and on macOS and Linux also when
+    /// the shell has just become that agy, which would otherwise read the same until
+    /// the core's first sample.
     package func checkAntigravity(_ record: HerdrCoreTerminalRecord, tree: HerdrCoreTerminalProcesses) -> ChatSessionEvidence {
         let launch = unsampledAntigravityLaunch(record, tree: tree)
-        let isTheOnlyAgy = tree.walkAnswered && !tree.descendants.contains(where: { tree.facts[$0]?.name == "agy" })
-        if let launch, isTheOnlyAgy, tree.facts[tree.root]?.name == HerdrCoreShellLaunch.processName(of: launch) {
+        let agyBelow = tree.descendants.filter { tree.facts[$0]?.name == "agy" }
+        if let launch, tree.walkAnswered, agyBelow.isEmpty,
+            tree.facts[tree.root]?.name == HerdrCoreShellLaunch.processName(of: launch)
+        {
             return .launching
         }
         guard let pid = agentProcess(in: tree), let process = tree.facts[pid],
@@ -507,21 +513,25 @@ extension HerdrCoreSessionBinder {
             // The root the process really writes under, whatever its `HOME` says.
             return .bound(sessionID: lock.session, transcriptRoot: lock.root, directory: nil)
         }
-        guard process.name == "agy", !files.contains(where: Self.isAntigravityConversationFile), isTheOnlyAgy
+        guard process.name == "agy", !files.contains(where: Self.isAntigravityConversationFile),
+            tree.walkAnswered, agyBelow.allSatisfy({ $0 == pid })
         else { return cannotTell }
         // The agy the launch's `exec` made of its shell, under the same pid.
         if launch != nil, pid == tree.root { return .launching }
-        guard let foreground = record.foreground, foreground.pid.map(String.init) == pid,
-              let argv = antigravityArguments(foreground, process: process), !argv.isEmpty,
-              !Self.antigravityOpensAConversation(argv)
+        guard isOnWindows || record.foreground?.pid.map(String.init) == pid,
+            let argv = antigravityArguments(record.foreground, process: process), !argv.isEmpty,
+            !Self.antigravityOpensAConversation(argv)
         else { return cannotTell }
         return .unavailable(.noConversationYet(program))
     }
 
     /// The agy's argv: the core's record of the foreground, or on a Rex Host, which
-    /// names none, the process's own, with only ``antigravityConversationWords`` kept.
-    private func antigravityArguments(_ foreground: HerdrCoreForeground, process: HostProcessReader.Facts) -> [String]? {
-        guard case .rex = processScope else { return foreground.argv }
+    /// names none, and on Windows, where that can be the shell or script in front of
+    /// it, the process's own, with only ``antigravityConversationWords`` kept.
+    private func antigravityArguments(
+        _ foreground: HerdrCoreForeground?, process: HostProcessReader.Facts
+    ) -> [String]? {
+        guard readsLaunchFromItsProcess else { return foreground?.argv }
         guard case .value(let argv) = process.argumentVector else { return nil }
         return argv
     }
@@ -533,7 +543,8 @@ extension HerdrCoreSessionBinder {
     package static let antigravityConversationFlags: Set<String> = ["conversation", "resume", "r", "continue", "c"]
     package static let antigravityConversationIDFlags: Set<String> = ["conversation", "resume", "r"]
 
-    /// Every spelling of those flags, the only words a Rex Host reports from agy's argv.
+    /// Every spelling of those flags, the only words a Rex or Windows Host reports from
+    /// agy's argv.
     package static var antigravityConversationWords: [String] {
         antigravityConversationFlags.sorted().flatMap { ["-" + $0, "--" + $0] }
     }
@@ -558,23 +569,35 @@ extension HerdrCoreSessionBinder {
     /// The shell of Heeler's own launch of `agy`, with or without arguments
     /// (`HerdrCoreShellLaunch`), from the Terminal's record. Nil for any other Terminal.
     package func antigravityLaunch(in record: HerdrCoreTerminalRecord) -> String? {
-        guard program == .agy, let launch = HerdrCoreShellLaunch.launch(in: record.argv), launch.program.first == "agy"
-        else { return nil }
+        guard program == .agy else { return nil }
+        if isOnWindows {
+            let launched = HerdrCoreForeground(pid: record.pid, name: "", argv: record.argv, cwd: record.cwd)
+            guard record.argv.first == HerdrCoreShellLaunch.windowsShell,
+                HerdrCoreAgentRule.windowsTerminalEndsWithItsProgram(launched),
+                HerdrCoreAgentRule.arguments(of: launched, runningKind: ChatProgram.agy.rawValue) != nil
+            else { return nil }
+            return HostProcessReader.windowsProgramName(HerdrCoreShellLaunch.windowsShell)
+        }
+        guard let launch = HerdrCoreShellLaunch.launch(in: record.argv), launch.program.first == "agy" else { return nil }
         return launch.shell
     }
 
     /// That launch's shell while the core has sampled nothing but the launch itself: no
     /// foreground, as a new Terminal's record starts, or the Terminal's own process
     /// still running the launch's argv. The walk must start at that process, which
-    /// the `exec` keeps (herdr compatibility). A restarted Terminal runs the core's
-    /// shell under another argv, so a shell left there never reads as a launch.
+    /// the `exec` on macOS and Linux keeps (herdr compatibility). A restarted Terminal
+    /// runs the core's shell under another argv, so a shell left there never reads as a
+    /// launch.
     private func unsampledAntigravityLaunch(
         _ record: HerdrCoreTerminalRecord, tree: HerdrCoreTerminalProcesses
     ) -> String? {
         guard let shell = antigravityLaunch(in: record), let terminal = record.pid, tree.root == String(terminal)
         else { return nil }
-        if let foreground = record.foreground, foreground.pid != terminal || foreground.argv != record.argv {
-            return nil
+        if let foreground = record.foreground {
+            let runsTheLaunch =
+                isOnWindows
+                ? foreground.argv.dropFirst() == record.argv.dropFirst() : foreground.argv == record.argv
+            guard foreground.pid == terminal, runsTheLaunch else { return nil }
         }
         return shell
     }
@@ -623,9 +646,11 @@ extension HerdrCoreSessionBinder {
     }
 
     /// `HOME`, for the data root a pick and the candidate list read under, and on a
-    /// Rex Host the flags of agy's argv that open a conversation.
+    /// Rex or Windows Host the flags of agy's argv that open a conversation.
     package var antigravityProcessAsk: ProcessAsk {
-        guard case .rex = processScope else { return ProcessAsk(values: [Self.homeVariable], readsOpenFiles: true) }
+        guard readsLaunchFromItsProcess else {
+            return ProcessAsk(values: [Self.homeVariable], readsOpenFiles: true)
+        }
         return ProcessAsk(
             values: [Self.homeVariable], arguments: Self.antigravityConversationWords, preservesArgumentOrder: true,
             readsOpenFiles: true)

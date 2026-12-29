@@ -30,29 +30,13 @@ package final class ChatImageThumbnails {
         /// The file the stamp describes.
         fileprivate let read: @Sendable (String, ChatImageStamp, @escaping Turn) async throws -> Data
 
-        package init(
-            stamp: @escaping @Sendable (String) async throws -> ChatImageStamp,
-            read: @escaping @Sendable (String, ChatImageStamp) async throws -> Data
-        ) {
-            self.stamp = { path, turn in
-                await turn(path)
-                try Task.checkCancellation()
-                return try await stamp(path)
-            }
-            self.read = { path, fileStamp, turn in
-                await turn(path)
-                try Task.checkCancellation()
-                return try await read(path, fileStamp)
-            }
-        }
-
         package init(files: ChatHostFiles, kept: ChatImagePreviewReader.Kept? = nil) {
             stamp = { path, turn in
-                try await ChatImagePreviewReader.stamp(path: path, files: files.waiting(for: turn))
+                try await ChatImagePreviewReader.stamp(path: path, files: files.waiting { _ in await turn(path) })
             }
             read = { path, fileStamp, turn in
                 try await ChatImagePreviewReader.read(
-                    path: path, stamp: fileStamp, files: files.waiting(for: turn), kept: kept)
+                    path: path, stamp: fileStamp, files: files.waiting { _ in await turn(path) }, kept: kept)
             }
         }
     }
@@ -76,6 +60,7 @@ package final class ChatImageThumbnails {
     @ObservationIgnored private var runs = 0
     /// What each path's file was when last read, which finds its kept copy.
     @ObservationIgnored private var stamps: [String: ChatImageStamp] = [:]
+    @ObservationIgnored private var sizes: [String: CGSize] = [:]
     /// Paths a tap asked to read whatever their size.
     @ObservationIgnored private var readsWhole: Set<String> = []
     @ObservationIgnored private var isHostConnected = true
@@ -106,6 +91,10 @@ package final class ChatImageThumbnails {
     /// The picture a row shows for `path`, if one does.
     package func image(of path: String) -> HeelerPlatformImage? {
         if case .loaded(let image)? = phases[path] { image } else { nil }
+    }
+
+    package func pictureSize(of path: String) -> CGSize? {
+        if case .loaded(let image)? = phases[path] { image.size } else { sizes[path] }
     }
 
     /// A row showing `path` came on screen.
@@ -168,13 +157,6 @@ package final class ChatImageThumbnails {
         guard isConnected else { return }
         for path in shown.keys where phases[path] == .offline {
             enqueue(path)
-        }
-    }
-
-    /// Resolves once no read is queued or running, for tests.
-    package func settled() async {
-        while let run = current {
-            await run.task.value
         }
     }
 
@@ -250,6 +232,7 @@ package final class ChatImageThumbnails {
         switch outcome {
         case .image(let image, let stamp):
             stamps[path] = stamp
+            sizes[path] = image.size
             phases[path] = .loaded(image)
         case .large(let bytes):
             phases[path] = .large(bytes: bytes)
@@ -287,7 +270,7 @@ package final class ChatImageThumbnails {
             guard request.readsWhole || stamp.size <= automaticBytes else { return .large(stamp.size) }
             let data = try await source.read(request.path, stamp, turn)
             let decoded = try await ChatImagePreviewDecoder.shared.decode(data, maximumPixelSize: maximumPixelSize)
-            let image = HeelerPlatformImageFactory.make(cgImage: decoded)
+            let image = HeelerPlatformImage(cgImage: decoded)
             cache.insert(image, cost: decoded.bytesPerRow * decoded.height, for: key)
             return .image(image, stamp)
         } catch let error as ChatImagePreviewError {
@@ -330,16 +313,6 @@ package final class ChatImageThumbnailCache: @unchecked Sendable {
         fileprivate var name: NSString {
             let time = stamp.modificationTime.map(String.init) ?? "-"
             return "\(scope.uuidString)\n\(stamp.size)\n\(time)\n\(path)" as NSString
-        }
-
-        package init(
-            scope: UUID,
-            path: String,
-            stamp: ChatImageStamp
-        ) {
-            self.scope = scope
-            self.path = path
-            self.stamp = stamp
         }
     }
 

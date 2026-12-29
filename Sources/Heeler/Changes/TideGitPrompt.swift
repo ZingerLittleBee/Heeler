@@ -124,11 +124,6 @@ struct TideGitItem: Equatable {
         ].filter { $0.count > 0 }
     }
 
-    /// What the prompt reads, as "main ⇣1 ⇡2 +3".
-    var text: String {
-        ([(isDetached ? "@" : "") + location] + counts).joined(separator: " ")
-    }
-
     /// Tide's `string shorten -m24`: the first 23 characters and an ellipsis.
     static func shortened(_ name: String) -> String {
         name.count > truncationLength

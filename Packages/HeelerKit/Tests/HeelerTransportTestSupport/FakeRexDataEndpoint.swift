@@ -21,16 +21,6 @@ package final class FakeRexTicketBook: @unchecked Sendable {
         package let block: String
         /// The control client that asked: each client has its own stream of a block.
         package let client: String?
-
-        package init(
-            session: String,
-            block: String,
-            client: String?
-        ) {
-            self.session = session
-            self.block = block
-            self.client = client
-        }
     }
 
     private struct Issued {
@@ -209,15 +199,15 @@ package actor FakeRexDataEndpoint {
     package var streamCount: Int { streams.count }
 
     package func waitForStreams(_ count: Int) async {
-        while streams.count < count { await waitForChange() }
+        while streams.count < count, await changed() {}
     }
 
     package func waitForHandshakes(_ count: Int) async {
-        while handshakes.count < count { await waitForChange() }
+        while handshakes.count < count, await changed() {}
     }
 
     package func waitForClientCloses(_ count: Int) async {
-        while clientCloses.count < count { await waitForChange() }
+        while clientCloses.count < count, await changed() {}
     }
 
     package func nonce(of stream: Int) -> UInt64 {
@@ -414,6 +404,15 @@ package actor FakeRexDataEndpoint {
         await withCheckedContinuation { waiters.append($0) }
     }
 
+    private func changed() async -> Bool {
+        await withTaskCancellationHandler {
+            await waitForChange()
+        } onCancel: {
+            Task { await self.signalChange() }
+        }
+        return !Task.isCancelled
+    }
+
     private func signalChange() {
         let waiting = waiters
         waiters = []
@@ -479,13 +478,11 @@ package final class FakeRexTerminalReads: @unchecked Sendable {
     private let lock = NSLock()
     private var redraw: Data
     private var title: String
-    private var wraparound: Bool
     private var calls: [String] = []
 
-    package init(redraw: String, title: String = "shell", wraparound: Bool = true) {
+    package init(redraw: String, title: String = "shell") {
         self.redraw = Data(redraw.utf8)
         self.title = title
-        self.wraparound = wraparound
     }
 
     /// The short names of the reads made, in order.
@@ -511,7 +508,7 @@ package final class FakeRexTerminalReads: @unchecked Sendable {
             case "modes":
                 return .result([
                     "screen": "primary",
-                    "modes": [["name": "wraparound", "number": 7, "ansi": false, "set": .bool(wraparound)]],
+                    "modes": [["name": "wraparound", "number": 7, "ansi": false, "set": true]],
                 ])
             case "title":
                 return .result(["title": .string(title)])
@@ -553,6 +550,7 @@ package final class FakeRexTerminalReads: @unchecked Sendable {
 extension RexDataLink.Options {
     package static var testing: RexDataLink.Options {
         var options = RexDataLink.Options()
+        options.closeDeadline = .seconds(15)
         options.keepalive = nil
         return options
     }

@@ -29,7 +29,7 @@ package struct HerdrCoreStatusExplanation: Equatable, Sendable {
     private static let pipePanePrograms: Set<String> = ["codex", "grok", "opencode", "omp", "agy"]
 
     /// Nil unless the record holds an Agent reading Unknown.
-    package init?(record: HerdrCoreTerminalRecord) {
+    package init?(record: HerdrCoreTerminalRecord, isOnWindowsCore: Bool = false) {
         guard let agent = HerdrCoreAgentRule.agent(in: record), agent.status == .unknown else {
             return nil
         }
@@ -47,11 +47,10 @@ package struct HerdrCoreStatusExplanation: Equatable, Sendable {
             return
         }
         offersGrokBuildEdit = agent.kind == "grok"
-        if let noted {
-            let release = noted.release
-            text = program.map {
-                String(localized: "\($0) hasn't reported a status. It reports one from version \(release), so an older version stays Unknown.")
-            } ?? String(localized: "This program hasn't reported a status. It reports one from version \(release), so an older version stays Unknown.")
+        if let noted, isOnWindowsCore, agent.kind == "agy" {
+            text = String(localized: "\(noted.program) hasn't reported a status. On Windows, start version \(noted.release) or later from New Agent, or set AGY_CLI_OSC7501 to on before you start it yourself.")
+        } else if let noted {
+            text = String(localized: "\(noted.program) hasn't reported a status. It reports one from version \(noted.release), so an older version stays Unknown.")
         } else {
             text = program.map { String(localized: "\($0) hasn't reported a status.") }
                 ?? String(localized: "This program hasn't reported a status.")

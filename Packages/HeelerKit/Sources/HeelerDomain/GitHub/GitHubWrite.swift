@@ -196,20 +196,6 @@ package struct GitHubWriteResult: Sendable, Equatable {
             return false
         }
     }
-
-    package init(
-        write: GitHubWrite,
-        item: GitHubItem,
-        outcome: GitHubWriteOutcome,
-        detail: GitHubItemDetail?,
-        readFailure: GitHubReadFailure?
-    ) {
-        self.write = write
-        self.item = item
-        self.outcome = outcome
-        self.detail = detail
-        self.readFailure = readFailure
-    }
 }
 
 /// A write's result that came after the screen it began on had gone, for
@@ -218,14 +204,6 @@ package struct GitHubWriteReport: Identifiable, Equatable {
     package let id = UUID()
     package let host: GitHubHost
     package let result: GitHubWriteResult
-
-    package init(
-        host: GitHubHost,
-        result: GitHubWriteResult
-    ) {
-        self.host = host
-        self.result = result
-    }
 }
 
 /// What `GitHubStore.write` came to, for the screen that asked.

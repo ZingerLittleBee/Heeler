@@ -45,7 +45,7 @@ package enum HerdrCoreHostSystem: Hashable, Sendable {
 /// their own scopes (`ProcessScope`).
 ///
 /// Claude Code's `<config dir>/sessions/<pid>.json` is read by name, so the
-/// `<pid>.<hash>.key` beside it before the prompt is never read or listed.
+/// `<pid>.<hash>.key` beside it before the prompt is never read.
 package struct HerdrCoreSessionBinder: Sendable {
     package enum ProcessScope: Hashable, Sendable {
         case herdrCore
@@ -79,7 +79,6 @@ package struct HerdrCoreSessionBinder: Sendable {
     package var macOSExactPrograms = HostCapabilities.macOSExactCoreChatPrograms
     /// How a Terminal's processes identify their Pane and server instance.
     package var processScope = ProcessScope.herdrCore
-    package var processIdentityCache: ProcessIdentityCache? = nil
 
     package init(
         program: ChatProgram,
@@ -91,9 +90,7 @@ package struct HerdrCoreSessionBinder: Sendable {
         isDroppedPick: @escaping @Sendable (String) async -> Bool = { _ in false },
         now: @escaping @Sendable () -> Date = { Date() },
         hostSystem: HerdrCoreHostSystem = .other,
-        macOSExactPrograms: Set<ChatProgram> = HostCapabilities.macOSExactCoreChatPrograms,
-        processScope: ProcessScope = .herdrCore,
-        processIdentityCache: ProcessIdentityCache? = nil
+        processScope: ProcessScope = .herdrCore
     ) {
         self.program = program
         self.processes = processes
@@ -104,25 +101,20 @@ package struct HerdrCoreSessionBinder: Sendable {
         self.isDroppedPick = isDroppedPick
         self.now = now
         self.hostSystem = hostSystem
-        self.macOSExactPrograms = macOSExactPrograms
         self.processScope = processScope
-        self.processIdentityCache = processIdentityCache
     }
 
     @TaskLocal package static var leavesLabels = false
-
-    var activeProcessIdentityCache: ProcessIdentityCache? {
-        processIdentityCache ?? ProcessIdentityCache.current
-    }
 
     /// What an npm install runs as on Windows, where a program cannot retitle itself.
     package static let windowsRuntimes: Set<String> = ["node", "bun"]
     package static let homeVariable = "HOME"
     package static let xdgConfigHomeVariable = "XDG_CONFIG_HOME"
     private static let configVariable = "CLAUDE_CONFIG_DIR"
+    private static let claudeSearchServer = "--ant-search-server"
     private static let factoryHomeOverride = "FACTORY_HOME_OVERRIDE"
     /// Past this no registry entry was ever this long, so it is not one.
-    private static let entryLimit = 64 * 1024
+    static let entryLimit = 64 * 1024
 
     /// `coreCarries` is what the core's own environment holds, from the Host's
     /// leak check, so a reason can point at the Host notice.
@@ -130,8 +122,8 @@ package struct HerdrCoreSessionBinder: Sendable {
         if isOnWindows, !HostCapabilities.windowsCoreChatCandidates.contains(program) { return cannotTell }
         let bindsExactly = !isOnMacOS || macOSExactPrograms.contains(program)
         let isUnsampledLaunch = bindsExactly && record.foreground == nil && antigravityLaunch(in: record) != nil
-        let cache = activeProcessIdentityCache
-        let cacheKey = (bindsExactly && !isOnWindows && !isUnsampledLaunch)
+        let cache = ProcessIdentityCache.current
+        let cacheKey = (bindsExactly && !isUnsampledLaunch)
             ? cache.flatMap { processKey(for: record, cache: $0) }
             : nil
         if let cache, let cacheKey, let cached = cache.lookupProcess(cacheKey) {
@@ -143,7 +135,7 @@ package struct HerdrCoreSessionBinder: Sendable {
         }
         guard
             let tree = try await readTerminalProcesses(
-                of: record, ask: processAsk, from: isUnsampledLaunch ? record.pid : nil)
+                of: record, ask: checkAsk(for: record), from: isUnsampledLaunch ? record.pid : nil)
         else {
             return await evidenceWithoutProcesses(in: record)
         }
@@ -201,7 +193,8 @@ package struct HerdrCoreSessionBinder: Sendable {
             switch program {
             case .claude:
                 evidence = try await checkCachedClaudeCode(
-                    labels: labels, pid: cached.agentPID, start: cached.start, facts: cached.facts)
+                    labels: labels, pid: cached.agentPID, start: cached.start, facts: cached.facts,
+                    title: record.title)
             case .grok:
                 evidence = try await checkCachedGrokBuild(
                     pid: cached.agentPID, start: cached.start, facts: cached.facts)
@@ -274,11 +267,11 @@ package struct HerdrCoreSessionBinder: Sendable {
                 transcriptRoot(of: process) != nil
             else { return }
         case .grok:
-            guard process.name == "grok", grokHome(of: process) != nil else { return }
+            guard HerdrCoreAgentRule.names(process.name, "grok"), grokHome(of: process) != nil else { return }
         case .opencode:
             guard process.name == "opencode" else { return }
         case .pi, .omp:
-            guard piCacheable, process.name == program.rawValue else { return }
+            guard piCacheable, process.name == program.rawValue || isWindowsRuntime(process) else { return }
         case .droid:
             guard process.name == "droid",
                 case .value(let home)? = process.variables[Self.homeVariable],
@@ -304,8 +297,8 @@ package struct HerdrCoreSessionBinder: Sendable {
         tree: HerdrCoreTerminalProcesses,
         cache: ProcessIdentityCache
     ) {
-        guard pid == tree.root,
-            pid == String(key.foregroundPID),
+        guard pid == tree.root || isSupervisedOhMyPi(process, under: tree.root) || isOnWindows && program == .droid,
+            tree.root == String(key.foregroundPID),
             tree.rootIsForeground,
             tree.sharesScope(pid),
             let scope = tree.scope,
@@ -334,11 +327,15 @@ package struct HerdrCoreSessionBinder: Sendable {
         labels: [String: String],
         pid: String,
         start: String,
-        facts: HostProcessReader.Facts
+        facts: HostProcessReader.Facts,
+        title: String
     ) async throws -> ChatSessionEvidence? {
         guard let configRoot = transcriptRoot(of: facts) else { return nil }
-        if let entry = try await readEntry(under: configRoot, pid: pid, start: start) {
-            return .bound(sessionID: entry.sessionID, transcriptRoot: configRoot, directory: entry.directory)
+        switch try await claudeSession(under: configRoot, pid: pid, start: start, title: title) {
+        case .shown(let sessionID, let directory):
+            return .bound(sessionID: sessionID, transcriptRoot: configRoot, directory: directory)
+        case .undetermined: return nil
+        case nil: break
         }
         if let value = labels[HerdrCoreSessionHint.sessionLabel],
             let hint = HerdrCoreSessionHint(label: value),
@@ -379,9 +376,9 @@ package struct HerdrCoreSessionBinder: Sendable {
         return hostSystem.cannotTellSession(program)
     }
 
-    /// A native Windows Host, whose foreground is the Terminal's first process, usually
-    /// PowerShell, and whose processes go by their image's name (herdr compatibility,
-    /// one machine's observation). Only the programs in
+    /// A native Windows Host, whose foreground can be the PowerShell a program runs
+    /// under, and up to herdr-core 0.1.20 is always the Terminal's first process, and
+    /// whose processes go by their image's name (herdr compatibility). Only the programs in
     /// `HostCapabilities.windowsCoreChatCandidates` are checked there.
     package var isOnWindows: Bool { hostSystem == .windows }
 
@@ -402,20 +399,6 @@ package struct HerdrCoreSessionBinder: Sendable {
         package var arguments: [String] = []
         package var preservesArgumentOrder = false
         package var readsOpenFiles = false
-
-        package init(
-            values: [String] = [],
-            namesOf: [String] = [],
-            arguments: [String] = [],
-            preservesArgumentOrder: Bool = false,
-            readsOpenFiles: Bool = false
-        ) {
-            self.values = values
-            self.namesOf = namesOf
-            self.arguments = arguments
-            self.preservesArgumentOrder = preservesArgumentOrder
-            self.readsOpenFiles = readsOpenFiles
-        }
     }
 
     package var processAsk: ProcessAsk {
@@ -423,7 +406,8 @@ package struct HerdrCoreSessionBinder: Sendable {
         case .claude:
             ProcessAsk(
                 values: [Self.homeVariable, Self.configVariable],
-                namesOf: ChatTranscriptOffVariable.allCases.map(\.rawValue))
+                namesOf: ChatTranscriptOffVariable.allCases.map(\.rawValue),
+                arguments: isOnWindows ? [Self.claudeSearchServer] : [])
         case .codex: codexProcessAsk
         case .grok: grokProcessAsk
         case .devin: ProcessAsk(arguments: DevinSession.arguments, readsOpenFiles: true)
@@ -445,6 +429,17 @@ package struct HerdrCoreSessionBinder: Sendable {
         }
     }
 
+    private func checkAsk(for record: HerdrCoreTerminalRecord) -> ProcessAsk {
+        var ask = processAsk
+        if program == .opencode, isOnWindows,
+            let session = record.labels[HerdrCoreLaunch.sessionHintLabel].flatMap(OpenCodeSessionID.init)
+        {
+            ask.arguments = ["-s", session.rawValue]
+            ask.preservesArgumentOrder = true
+        }
+        return ask
+    }
+
     /// The process that is this program's Agent, by ADR 0034's rule for it. Nil when
     /// two are equally near, or, for Pi and Oh My Pi, when no process is named for it.
     package func agentProcess(in tree: HerdrCoreTerminalProcesses) -> String? {
@@ -452,7 +447,8 @@ package struct HerdrCoreSessionBinder: Sendable {
         case .claude:
             isOnWindows
                 ? tree.agentOnWindows(
-                    isAgent: Self.isClaudeCode, followsLauncher: true, isTool: Self.isToolOfClaudeCode,
+                    isAgent: Self.isClaudeCode, followsLauncher: true,
+                    isTool: { Self.isToolOfClaudeCode($0) || Self.carries(Self.claudeSearchServer, $0) },
                     runtimes: Self.windowsRuntimes)
                 : (tree.agent(
                     isAgent: Self.isClaudeCode, followsLauncher: true, isTool: Self.isToolOfClaudeCode)
@@ -460,16 +456,23 @@ package struct HerdrCoreSessionBinder: Sendable {
         case .codex: codexAgent(in: tree)
         case .grok:
             isOnWindows
-                ? tree.agentOnWindows(isAgent: { $0?.name == "grok" }) : tree.agent(isAgent: { $0?.name == "grok" })
+                ? tree.agentOnWindows(isAgent: { HerdrCoreAgentRule.names($0?.name, "grok") })
+                : tree.agent(isAgent: { HerdrCoreAgentRule.names($0?.name, "grok") })
         case .devin: tree.nearestAgent(isAgent: { $0?.name == "devin" })
-        case .droid: tree.agent(isAgent: { $0?.name == "droid" })
+        case .droid:
+            isOnWindows
+                ? tree.agentOnWindows(isAgent: { $0?.name == "droid" }) : tree.agent(isAgent: { $0?.name == "droid" })
         case .amp: tree.agent(isAgent: { $0?.name == "amp" })
-        case .opencode: tree.agent(isAgent: { $0?.name == "opencode" })
+        case .opencode:
+            isOnWindows
+                ? tree.agentOnWindows(isAgent: { $0?.name == "opencode" })
+                : tree.agent(isAgent: { $0?.name == "opencode" })
         case .pi, .omp: piFamilyAgent(in: tree)
         // A native binary that calls itself `agy`, with nothing of its own under
-        // it at the prompt (agy 1.5.3, `host-evidence/agy`). Windows never asks:
-        // its reads hold no open files, so `check` answers before any exec there.
-        case .agy: tree.agent(isAgent: { $0?.name == "agy" })
+        // it at the prompt (agy 1.5.3, `host-evidence/agy`).
+        case .agy:
+            isOnWindows
+                ? tree.agentOnWindows(isAgent: { $0?.name == "agy" }) : tree.agent(isAgent: { $0?.name == "agy" })
         }
     }
 
@@ -508,11 +511,12 @@ package struct HerdrCoreSessionBinder: Sendable {
         return nil
     }
 
-    /// The hook atomically replaces one file per foreground Droid. A label can
-    /// wake Chat, but only the process's current record authorizes a send.
+    /// The hook atomically replaces one file per foreground Droid, except on
+    /// Windows, where nothing reads it. A label can wake Chat, but only the
+    /// process's current record authorizes a send.
     package func droidDialogTarget(_ record: HerdrCoreTerminalRecord, scope: String) async throws -> DroidDialogTarget? {
         let directory = record.foreground?.cwd ?? record.cwd
-        if program == .droid, !isOnWindows, let cache = activeProcessIdentityCache,
+        if program == .droid, let cache = ProcessIdentityCache.current,
             let key = processKey(for: record, cache: cache),
             let cached = cache.lookupProcess(key)
         {
@@ -538,16 +542,15 @@ package struct HerdrCoreSessionBinder: Sendable {
         switch try await checkDroid(pid: pid, start: start, process: process, directory: directory) {
         case .bound(let session, let root, _):
             (id, folder) = (session, root)
-            if !isOnWindows, let cache = activeProcessIdentityCache,
-                let key = processKey(for: record, cache: cache)
-            {
+            if let cache = ProcessIdentityCache.current, let key = processKey(for: record, cache: cache) {
                 cacheProcessIfEligible(key: key, pid: pid, process: process, tree: tree, cache: cache)
             }
-        case .unavailable(.cannotTellSession(.droid)), .unavailable(.droidSessionUnconfirmed): (id, folder) = (nil, nil)
+        case .unavailable(.cannotTellSession(.droid)), .unavailable(.cannotTellSessionOnWindows(.droid)),
+            .unavailable(.droidSessionUnconfirmed): (id, folder) = (nil, nil)
         default: return nil
         }
         var disabled = false
-        if id == nil, case .value(let home)? = process.variables[Self.homeVariable], RemoteFilePath.isAcceptable(home),
+        if id == nil, !isOnWindows, case .value(let home)? = process.variables[Self.homeVariable], RemoteFilePath.isAcceptable(home),
            let settings = try? await files.read(.init(path: RemoteFilePath.join(home, ".factory", "settings.json"), offset: 0, maxBytes: 256 << 10)) {
             disabled = DroidChatHook.disabled(in: settings.data)
         }
@@ -566,6 +569,13 @@ package struct HerdrCoreSessionBinder: Sendable {
     ) async throws -> ChatSessionEvidence {
         guard case .value(let home)? = process.variables[Self.homeVariable],
               RemoteFilePath.isAcceptable(home) else { return cannotTell }
+        if isOnWindows {
+            guard let active = try await foregroundDroid?(pid, start, home, directory),
+                  let id = ConversationReference.canonicalUUID(active.session),
+                  let folder = DroidTranscriptLocator.reportedFolder(file: active.file, sessionID: id)
+            else { return cannotTell }
+            return .bound(sessionID: id, transcriptRoot: folder, directory: nil)
+        }
         let path = RemoteFilePath.join(home, ".factory", "heeler-session", "\(pid).json")
         let slice = try await files.read(RemoteFileRange(path: path, offset: 0, maxBytes: Self.entryLimit))
         guard slice.length != nil, slice.data.count < Self.entryLimit,
@@ -611,8 +621,11 @@ package struct HerdrCoreSessionBinder: Sendable {
         // Claude Code honors `CLAUDE_CODE_CHILD_SESSION` only for some values and
         // surroundings: 2.1.316 ignored `made-up` and kept both an entry and a
         // Transcript (#579). Its own entry says which happened.
-        if let entry = try await readEntry(under: configRoot, pid: pid, start: start) {
-            return .bound(sessionID: entry.sessionID, transcriptRoot: configRoot, directory: entry.directory)
+        switch try await claudeSession(under: configRoot, pid: pid, start: start, title: record.title) {
+        case .shown(let sessionID, let directory):
+            return .bound(sessionID: sessionID, transcriptRoot: configRoot, directory: directory)
+        case .undetermined: return cannotTell
+        case nil: break
         }
         if let transcriptOff { return transcriptOff }
         for hint in hints {
@@ -638,7 +651,7 @@ package struct HerdrCoreSessionBinder: Sendable {
         let isAmpLocationAsk = program == .amp && root == nil
             && ask.values == [Self.homeVariable, Self.xdgConfigHomeVariable]
             && ask.namesOf.isEmpty && ask.arguments.isEmpty && !ask.readsOpenFiles
-        if isAmpLocationAsk, !isOnWindows, let cache = activeProcessIdentityCache,
+        if isAmpLocationAsk, !isOnWindows, let cache = ProcessIdentityCache.current,
             let key = processKey(for: record, cache: cache),
             let cached = cache.lookupProcess(key)
         {
@@ -652,7 +665,7 @@ package struct HerdrCoreSessionBinder: Sendable {
         guard let tree = try await readTerminalProcessesUncached(of: record, ask: ask, from: root) else {
             return nil
         }
-        if isAmpLocationAsk, !isOnWindows, let cache = activeProcessIdentityCache,
+        if isAmpLocationAsk, !isOnWindows, let cache = ProcessIdentityCache.current,
             let key = processKey(for: record, cache: cache),
             let pid = ampProcess(in: tree, foreground: record.foreground),
             let process = tree.facts[pid],
@@ -803,6 +816,11 @@ package struct HerdrCoreSessionBinder: Sendable {
         return names.contains(ChatTranscriptOffVariable.childSession.rawValue)
     }
 
+    static func carries(_ argument: String, _ process: HostProcessReader.Facts?) -> Bool {
+        guard case .value(let arguments)? = process?.arguments else { return false }
+        return arguments.contains(argument)
+    }
+
     /// Node takes the title `claude`, and the native installer's binary is
     /// `claude`, or its version when run from `versions/` directly.
     static func isClaudeCode(_ process: HostProcessReader.Facts?) -> Bool {
@@ -828,35 +846,6 @@ package struct HerdrCoreSessionBinder: Sendable {
         case .unavailable?, nil:
             return nil
         }
-    }
-
-    // MARK: Registry
-
-    /// On Windows Claude Code 2.1.286 and 2.1.316 wrote the creation FILETIME as
-    /// decimal digits in `procStart`, with no `procStartFt` (one machine, herdr-core
-    /// 0.1.16, 2026-11-03), though 2.1.316's source text names `procStartFt` there.
-    /// A Windows read takes `procStartFt` and falls back to `procStart` (herdr
-    /// compatibility).
-    private struct RegistryEntry: Decodable {
-        let pid: Int?
-        let sessionId: String
-        let procStart: String?
-        let procStartFt: String?
-        let cwd: String?
-    }
-
-    func readEntry(
-        under configRoot: String, pid: String, start: String
-    ) async throws -> (sessionID: String, directory: String?)? {
-        let path = RemoteFilePath.join(configRoot, "sessions", "\(pid).json")
-        let slice = try await files.read(RemoteFileRange(path: path, offset: 0, maxBytes: Self.entryLimit))
-        guard slice.length != nil, slice.data.count < Self.entryLimit,
-            let entry = try? JSONDecoder().decode(RegistryEntry.self, from: slice.data),
-            (isOnWindows ? entry.procStartFt ?? entry.procStart : entry.procStart) == start,
-            entry.pid.map(String.init) == pid,
-            let sessionID = ConversationReference.canonicalUUID(entry.sessionId)
-        else { return nil }
-        return (sessionID, startDirectory(entry.cwd))
     }
 
     // MARK: Hints
@@ -897,8 +886,7 @@ package struct HerdrCoreTerminalProcesses: Sendable {
     /// panes, so a process run in one inside a Rex terminal shows it.
     package static let nestedMultiplexerVariables = [tmuxVariable, tmuxPaneVariable, scopeVariable]
 
-    /// Those a read asks for. Native Windows runs no tmux, and its process
-    /// read goes in one command line `cmd.exe` caps, so it asks for
+    /// Those a read asks for. Native Windows runs no tmux, so it asks for
     /// herdr-core's alone.
     package static func nestedMultiplexerVariables(onWindows: Bool) -> [String] {
         onWindows ? [scopeVariable] : nestedMultiplexerVariables
@@ -939,6 +927,7 @@ package struct HerdrCoreTerminalProcesses: Sendable {
         /// `nestedMultiplexerVariables` the read asked for, a value or unset,
         /// which a process in the terminal carries too.
         case rex(sessionID: String, blockID: String, outer: [String: HostProcessReader.Variable])
+        case wholeTree
     }
 
     package let facts: [String: HostProcessReader.Facts]
@@ -1004,6 +993,8 @@ package struct HerdrCoreTerminalProcesses: Sendable {
                     || variables[Self.rexSessionVariable] == .unset
             else { return false }
             return outer.allSatisfy { name, value in variables[name] == value }
+        case .wholeTree:
+            return true
         }
     }
 
@@ -1016,6 +1007,8 @@ package struct HerdrCoreTerminalProcesses: Sendable {
             return variables[Self.tmuxVariable] == .unavailable || variables[Self.tmuxPaneVariable] == .unavailable
         case .rex:
             return variables[Self.rexBlockVariable] == .unavailable
+        case .wholeTree:
+            return false
         }
     }
 
@@ -1035,8 +1028,8 @@ package struct HerdrCoreTerminalProcesses: Sendable {
             && facts[pid]?.name == facts[agent]?.name
     }
 
-    /// On Windows the foreground is the Terminal's first process for its whole life,
-    /// usually a PowerShell that is never the Agent, and a program under npm goes by
+    /// On Windows the foreground can be a PowerShell that is never the Agent, for the
+    /// Terminal's whole life up to herdr-core 0.1.20, and a program under npm goes by
     /// its runtime's image. So: the nearest process named for the program, the
     /// foreground included, else the nearest runtime under the foreground,
     /// with no following past it, since its children go by the same name whatever they
@@ -1061,6 +1054,11 @@ package struct HerdrCoreTerminalProcesses: Sendable {
         agent(isAgent: isAgent, followsLauncher: followsLauncher, isTool: isTool).flatMap {
             isAgent(facts[$0]) ? $0 : nil
         }
+    }
+
+    package func onlyChild(of pid: String, where matches: (HostProcessReader.Facts?) -> Bool) -> String? {
+        let children = descendants.filter { sharesScope($0) && facts[$0]?.parent == pid && matches(facts[$0]) }
+        return children.count == 1 ? children[0] : nil
     }
 
     package func nearestScriptInterpreter() -> String? {
@@ -1095,7 +1093,7 @@ package struct HerdrCoreTerminalProcesses: Sendable {
         let allowsWithheldRoot: Bool =
             switch scope {
             case .tmux, .rex: scopeIsUnavailable(root)
-            case .herdrCore, nil: false
+            case .herdrCore, .wholeTree, nil: false
             }
         guard rootInScope || allowsWithheldRoot else { return nil }
         var children: [String: [String]] = [:]

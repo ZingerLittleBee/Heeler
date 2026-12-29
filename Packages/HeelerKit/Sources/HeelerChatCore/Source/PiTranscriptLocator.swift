@@ -69,6 +69,7 @@ package struct PiTranscriptLocator: Sendable {
         root: String, id: String, home: String, reference: ConversationReference, directories: [String],
         isAgentsOwn: Bool, searchesEveryProject: Bool
     ) async throws -> Result<String, PiTranscriptUnavailable> {
+        let directories = directories.map(Self.hostDirectory)
         var queue = directories.filter(RemoteFilePath.isAcceptable).map { directory in
             RemoteFilePath.join(root, Self.projectKey(directory))
         }
@@ -76,10 +77,8 @@ package struct PiTranscriptLocator: Sendable {
         if isAgentsOwn { queue.append(root) }
         // OMP also uses home-relative keys in recent releases.
         if reference.program == .omp {
-            for directory in directories where directory.hasPrefix(home + "/") {
-                let relative = String(directory.dropFirst(home.count + 1))
-                queue.append(RemoteFilePath.join(root, Self.homeRelativeKey(relative)))
-            }
+            queue += directories.compactMap { Self.homeRelativeKey(forDirectory: $0, home: home) }
+                .map { RemoteFilePath.join(root, $0) }
         }
         var searchedAll = searchesEveryProject
         if searchesEveryProject {
@@ -125,8 +124,16 @@ package struct PiTranscriptLocator: Sendable {
         "--" + encoded(String(directory.dropFirst())) + "--"
     }
 
-    package static func homeRelativeKey(_ relative: String) -> String {
-        "-" + encoded(relative)
+    package static func homeRelativeKey(forDirectory directory: String, home: String) -> String? {
+        let prefix = home + "/"
+        let isWindows = WindowsStagePath.windowsPath(fromSFTP: home) != nil
+        guard isWindows ? directory.lowercased().hasPrefix(prefix.lowercased()) : directory.hasPrefix(prefix)
+        else { return nil }
+        return "-" + encoded(String(directory.dropFirst(prefix.count)))
+    }
+
+    package static func hostDirectory(_ directory: String) -> String {
+        RemoteFilePath.windowsForSFTP(RemoteHostPath.trimmingWindowsSeparators(directory))
     }
 
     private static func encoded(_ path: String) -> String {
@@ -169,9 +176,8 @@ package struct PiTranscriptLocator: Sendable {
         return .failure(.mismatched)
     }
 
-    package init(files: ChatHostFiles, directoryBudget: Int = 200) {
+    package init(files: ChatHostFiles) {
         self.files = files
-        self.directoryBudget = directoryBudget
     }
 }
 

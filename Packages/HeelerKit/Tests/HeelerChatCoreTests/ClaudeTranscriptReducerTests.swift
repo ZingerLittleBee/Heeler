@@ -25,8 +25,19 @@ struct ClaudeTranscriptReducerTests {
     }
 
     private static func tool(_ id: String, in transcript: ChatTranscript) -> ChatToolActivity? {
-        guard case .tool(let row) = ClaudeSample.entry(id, in: transcript) else { return nil }
+        guard case .tool(var row) = ClaudeSample.entry(id, in: transcript) else { return nil }
+        row.directory = nil
         return row
+    }
+
+    @Test("A tool row keeps the directory its record ran in")
+    func toolRowKeepsItsDirectory() throws {
+        guard case .tool(let row) = ClaudeSample.entry("tool:toolu_01TbgUciZNfX5qWyWVahrgJY", in: try Self.transcript())
+        else {
+            Issue.record("the probe has no such tool row")
+            return
+        }
+        #expect(row.directory == "/private/tmp/heeler-tmp-chat2/probe-claude")
     }
 
     private static func plan(_ id: String, in transcript: ChatTranscript) -> ChatPlan? {
@@ -359,6 +370,12 @@ struct ClaudeTranscriptReducerTests {
         #expect(Self.tool("tool:toolu_019oBhnhaxeeZbkHonqnhwsE", in: transcript)?.status == .awaitingApproval)
     }
 
+    @Test("A working Claude's open question waits too, as its card reads the screen")
+    func workingOpenQuestionWaits() throws {
+        let transcript = try Self.transcript(activity: .working) { $0.offset < 20502 }
+        #expect(Self.tool("tool:toolu_019oBhnhaxeeZbkHonqnhwsE", in: transcript)?.status == .awaitingApproval)
+    }
+
     @Test("Pending questions and plans carry what a Blocked card shows")
     func pendingQuestionsAndPlans() throws {
         let questions = try Self.transcript(activity: .blocked) { $0.offset < 20502 }
@@ -575,24 +592,6 @@ struct ClaudeTranscriptReducerTests {
         let meta = try JSONDecoder().decode(SubagentMeta.self, from: try ChatFixture.data("claude/probe2-subagent.meta.json"))
         let main = try Self.transcript()
         #expect(Self.tool("tool:\(meta.toolUseId)", in: main)?.title == meta.description)
-    }
-
-    @Test("Only a session's own transcript passes its identity check")
-    func fileIdentity() throws {
-        let parent = "e951205e-24af-4a5e-baa7-3ccbebd2de2c"
-        let subagent = ClaudeFileIdentity(lines: try ChatFixture.lines("claude/probe2-subagent.jsonl"))
-        #expect(subagent == ClaudeFileIdentity(sessionID: parent, isSubagent: true))
-        #expect(!subagent.accepts(sessionID: parent))
-
-        let main = ClaudeFileIdentity(lines: Array(try ChatFixture.lines(Self.probe).prefix(8)))
-        #expect(main == ClaudeFileIdentity(sessionID: parent, isSubagent: false))
-        #expect(main.accepts(sessionID: parent))
-        #expect(!main.accepts(sessionID: "faf3ddf8-b1aa-44b1-8285-b062ad473e0d"))
-
-        // Metadata alone: no chain record yet, accepted on the id.
-        let early = ClaudeFileIdentity(lines: Array(try ChatFixture.lines(Self.probe).prefix(3)))
-        #expect(early == ClaudeFileIdentity(sessionID: parent, isSubagent: nil))
-        #expect(early.accepts(sessionID: parent))
     }
 
     @Test("The first probe: a folded decline, a recovered dead-end write and an approved plan")

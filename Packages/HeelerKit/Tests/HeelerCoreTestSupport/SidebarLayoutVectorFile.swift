@@ -16,7 +16,6 @@ package struct SidebarLayoutVectorFile: Decodable, Sendable {
 
     package struct Valid: Decodable, Sendable, CustomStringConvertible {
         package let name: String
-        /// Plugin input only. Never passed to the Swift snapshot decoder.
         package let toml: String
         package let snapshot: Snapshot
         package var description: String { name }
@@ -24,7 +23,6 @@ package struct SidebarLayoutVectorFile: Decodable, Sendable {
 
     package struct Invalid: Decodable, Sendable, CustomStringConvertible {
         package let name: String
-        /// The rejected TOML. Swift does not parse it.
         package let toml: String
         /// Expected diagnostic category, e.g. "parse_error".
         package let error: String

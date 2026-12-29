@@ -28,13 +28,29 @@ package enum AgentNotificationRenderer {
         userInfo: [AnyHashable: Any], keys: [NotificationKeyRecord],
         detailed: (UUID) -> Bool = { _ in false }
     ) -> AgentNotificationAlert {
+        rendering(userInfo: userInfo, keys: keys, detailed: detailed).alert
+    }
+
+    package static func category(
+        userInfo: [AnyHashable: Any], keys: [NotificationKeyRecord]
+    ) -> AgentNotificationCategory? {
+        rendering(userInfo: userInfo, keys: keys, detailed: { _ in false }).category
+    }
+
+    private static func rendering(
+        userInfo: [AnyHashable: Any], keys: [NotificationKeyRecord],
+        detailed: (UUID) -> Bool
+    ) -> (alert: AgentNotificationAlert, category: AgentNotificationCategory?) {
         guard let (record, payload) = NotificationEnvelope.open(userInfo: userInfo, keys: keys)
-        else { return fallback }
+        else { return (fallback, nil) }
+        let category = AgentNotificationCategory(status: payload.status)
         if detailed(record.hostID) {
-            return detailedAlert(payload: payload)
+            return (detailedAlert(payload: payload), category)
         }
-        return alert(
-            workspace: payload.project, agentKind: payload.agentKind, status: payload.status)
+        return (
+            alert(workspace: payload.project, agentKind: payload.agentKind, status: payload.status),
+            category
+        )
     }
 
     /// What the extension hands back to iOS: the push's content with the
@@ -45,10 +61,11 @@ package enum AgentNotificationRenderer {
         rewriting content: UNNotificationContent, keys: [NotificationKeyRecord],
         detailed: (UUID) -> Bool = { _ in false }
     ) -> UNNotificationContent {
-        let alert = alert(userInfo: content.userInfo, keys: keys, detailed: detailed)
+        let (alert, category) = rendering(userInfo: content.userInfo, keys: keys, detailed: detailed)
         guard let rewritten = content.mutableCopy() as? UNMutableNotificationContent else {
             return content
         }
+        rewritten.categoryIdentifier = category?.rawValue ?? ""
         rewritten.title = alert.title
         // Cleared, not left alone: the relay's generic wrap may have set a
         // subtitle, and the decrypted copy has no use for one.

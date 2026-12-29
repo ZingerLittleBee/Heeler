@@ -17,13 +17,14 @@ package struct ChatBackgroundWorkPresentation: Equatable, Sendable {
         /// Running, with no sign of it for longer than such work runs.
         case quiet
         case completed
+        case ended
         case failed
         case stopped
 
         package var isFinished: Bool {
             switch self {
             case .running, .unconfirmed, .quiet: false
-            case .completed, .failed, .stopped: true
+            case .completed, .ended, .failed, .stopped: true
             }
         }
 
@@ -39,6 +40,8 @@ package struct ChatBackgroundWorkPresentation: Equatable, Sendable {
                 String(
                     localized: "Agent status Done", defaultValue: "Done",
                     comment: "Agent status, not the button that closes a sheet")
+            case .ended:
+                String(localized: "Exit code unavailable")
             case .failed:
                 String(localized: "Failed")
             case .stopped:
@@ -50,11 +53,6 @@ package struct ChatBackgroundWorkPresentation: Equatable, Sendable {
     package struct Fraction: Equatable, Sendable {
         package var done: Int
         package var total: Int
-
-        package init(done: Int, total: Int) {
-            self.done = done
-            self.total = total
-        }
     }
 
     /// One agent of a Workflow, as its journal lists it.
@@ -64,14 +62,6 @@ package struct ChatBackgroundWorkPresentation: Equatable, Sendable {
         package let label: String
         package let phase: String?
         package let accessibilityLabel: String
-
-        package init(id: String, status: Status, label: String, phase: String?, accessibilityLabel: String) {
-            self.id = id
-            self.status = status
-            self.label = label
-            self.phase = phase
-            self.accessibilityLabel = accessibilityLabel
-        }
     }
 
     package struct Row: Identifiable, Equatable, Sendable {
@@ -211,24 +201,6 @@ package struct ChatBackgroundWorkPresentation: Equatable, Sendable {
                 return caption.isEmpty || caption == base ? base : "\(base) · \(caption)"
             }
         }
-
-        package init(id: String, kind: ChatBackgroundWorkItem.Kind, status: Status, title: String, caption: String, detail: String?, fraction: Fraction?, time: String?, note: String?, shortNote: String?, usage: String?, agents: [Agent], reportedOutput: String? = nil, exitCode: Int? = nil, accessibilityLabel: String) {
-            self.id = id
-            self.kind = kind
-            self.status = status
-            self.title = title
-            self.caption = caption
-            self.detail = detail
-            self.fraction = fraction
-            self.time = time
-            self.note = note
-            self.shortNote = shortNote
-            self.usage = usage
-            self.agents = agents
-            self.reportedOutput = reportedOutput
-            self.exitCode = exitCode
-            self.accessibilityLabel = accessibilityLabel
-        }
     }
 
     /// The line that stands over the rows, or for them: how many are in
@@ -239,11 +211,6 @@ package struct ChatBackgroundWorkPresentation: Equatable, Sendable {
             /// `unconfirmed` counts every row no read vouches for.
             package let status: Status
             package let text: String
-
-            package init(status: Status, text: String) {
-                self.status = status
-                self.text = text
-            }
         }
 
         /// The first state there is, which the line's glyph shows.
@@ -252,11 +219,6 @@ package struct ChatBackgroundWorkPresentation: Equatable, Sendable {
 
         package var text: String { counts.map(\.text).joined(separator: " · ") }
         package var accessibilityValue: String { counts.map(\.text).joinedAsPhrases() }
-
-        package init(status: Status, counts: [Count]) {
-            self.status = status
-            self.counts = counts
-        }
     }
 
     package let rows: [Row]
@@ -274,12 +236,9 @@ package struct ChatBackgroundWorkPresentation: Equatable, Sendable {
     package var overflow: Int { max(0, rows.count - Self.stripLimit) }
     package var running: [Row] { rows.filter { $0.status == .running } }
     package var notUpdating: [Row] { rows.filter { $0.status == .unconfirmed || $0.status == .quiet } }
-    package var unfinished: [Row] { rows.filter { !$0.status.isFinished } }
     package var finished: [Row] { rows.filter(\.status.isFinished) }
-    package var hasRunning: Bool { rows.contains { $0.status == .running } }
-    package var hasFailed: Bool { rows.contains { $0.status == .failed } }
     /// Only running rows show a moving time.
-    package var ticks: Bool { hasRunning }
+    package var ticks: Bool { rows.contains { $0.status == .running } }
 
     /// What still runs first, then what wants a look, then what ended well.
     package var summary: Summary? {
@@ -287,6 +246,7 @@ package struct ChatBackgroundWorkPresentation: Equatable, Sendable {
         let notUpdating = rows.count { $0.status == .unconfirmed || $0.status == .quiet }
         let failed = rows.count { $0.status == .failed }
         let completed = rows.count { $0.status == .completed }
+        let ended = rows.count { $0.status == .ended }
         let stopped = rows.count { $0.status == .stopped }
         // Each count with its own word, whole, as "2 failed".
         var counts: [Summary.Count] = []
@@ -301,6 +261,7 @@ package struct ChatBackgroundWorkPresentation: Equatable, Sendable {
         }
         if failed > 0 { counts.append(.init(status: .failed, text: String(localized: "\(failed) failed"))) }
         if completed > 0 { counts.append(.init(status: .completed, text: String(localized: "\(completed) done"))) }
+        if ended > 0 { counts.append(.init(status: .ended, text: String(localized: "\(ended) ended"))) }
         if stopped > 0 { counts.append(.init(status: .stopped, text: String(localized: "\(stopped) stopped"))) }
         guard let first = counts.first else { return nil }
         return Summary(status: first.status, counts: counts)
@@ -367,6 +328,7 @@ package struct ChatBackgroundWorkPresentation: Equatable, Sendable {
             switch row.item.state {
             case .running: !isLive ? .unconfirmed : row.isStale ? .quiet : .running
             case .completed: .completed
+            case .ended: .ended
             case .failed: .failed
             case .stopped: .stopped
             }
@@ -391,7 +353,7 @@ package struct ChatBackgroundWorkPresentation: Equatable, Sendable {
                 return item.launchedAt.map { max(0, now.timeIntervalSince($0)) }
             case .unconfirmed, .quiet:
                 return nil
-            case .completed, .failed, .stopped:
+            case .completed, .ended, .failed, .stopped:
                 if let milliseconds = item.usage?.durationMilliseconds { return TimeInterval(milliseconds) / 1_000 }
                 guard let launchedAt = item.launchedAt, let endedAt = item.endedAt else { return nil }
                 return max(0, endedAt.timeIntervalSince(launchedAt))
@@ -446,6 +408,7 @@ package struct ChatBackgroundWorkPresentation: Equatable, Sendable {
             case .quiet:
                 lastSeen.map { String(localized: "no updates since \($0)") } ?? String(localized: "no recent updates")
             case .completed: String(localized: "done")
+            case .ended: status.badgeLabel
             case .failed: String(localized: "failed")
             case .stopped: String(localized: "stopped")
             }

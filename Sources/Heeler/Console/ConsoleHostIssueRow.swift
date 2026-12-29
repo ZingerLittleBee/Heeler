@@ -3,167 +3,7 @@ import UIKit
 import HeelerCore
 import HeelerDomain
 
-/// One Host condition as a row in its Host's section, shared by the Agents
-/// and Terminals lists so a Host reads the same in both. The header above
-/// names the Host, so the row does not repeat it; VoiceOver still hears the
-/// whole sentence. A row that navigates opens the Host in the Hosts tab.
-struct ConsoleHostIssueRow: View {
-    let issue: ConsoleHostStatusPresentation
-    /// The section lists several Servers of its Host and names only the Host,
-    /// so the row says the whole sentence, which names the Server too.
-    let namesServer: Bool
-    let onOpenHost: (Host.ID) -> Void
-
-    init(
-        issue: ConsoleHostStatusPresentation, namesServer: Bool = false,
-        onOpenHost: @escaping (Host.ID) -> Void
-    ) {
-        self.issue = issue
-        self.namesServer = namesServer
-        self.onOpenHost = onOpenHost
-    }
-
-    var body: some View {
-        if issue.navigates {
-            Button { onOpenHost(issue.hostID) } label: { label }
-                .buttonStyle(.plain)
-                .hoverEffect(.highlight)
-                .accessibilityHint("Opens this Host's settings.")
-        } else {
-            label
-        }
-    }
-
-    private var label: some View {
-        HStack(spacing: 8) {
-            Image(systemName: issue.systemImage)
-                .foregroundStyle(tint)
-            Text(namesServer ? issue.message : issue.sectionMessage)
-                .font(.footnote)
-                .foregroundStyle(issue.isCritical ? Color.red : Color.secondary)
-                .lineLimit(2)
-                .accessibilityLabel(issue.message)
-            Spacer(minLength: 0)
-            if issue.navigates {
-                ConsoleListRowChevron()
-            }
-        }
-        .contentShape(Rectangle())
-    }
-
-    private var tint: Color {
-        switch issue.severity {
-        case .critical: .red
-        case .warning: .orange
-        case .informational: .secondary
-        }
-    }
-}
-
-/// The flat lists' Host conditions (#316), atop the list in both tabs:
-/// one compact row for a single Host, and a summary once there are several,
-/// so unreachable Hosts cannot push the inventory off screen. The summary
-/// opens the Hosts in a bottom sheet rather than expanding in the list. It
-/// sits on the page itself, not on a card, so it never reads as one of the
-/// Terminals tab's Workspace cards; callers clear the row's background and
-/// inset it to their content. The full sentence is what VoiceOver reads;
-/// the connection sheet shows it too.
-struct ConsoleHostIssueList: View {
-    let issues: [ConsoleHostStatusPresentation]
-    let onOpenHost: (Host.ID) -> Void
-    /// Presents `ConsoleHostIssuesSheet` for the summary.
-    let onShowAll: () -> Void
-    /// The leading column every row shares, as wide as a terminal row's
-    /// tile, and the gap after it: all text starts on one edge.
-    static let iconColumn: CGFloat = 30
-    static let iconGap: CGFloat = 12
-    private static let summaryTitleFont = Font.subheadline.weight(.semibold)
-    private static let summaryCountFont = Font.footnote
-    private static let summaryLineSpacing: CGFloat = 4
-
-    var body: some View {
-        if let summary = ConsoleHostIssueSummary(issues: issues) {
-            fixedHeight { summaryRow(summary) }
-        } else if let issue = issues.first {
-            fixedHeight { ConsoleHostIssueCompactRow(issue: issue, onOpenHost: onOpenHost) }
-        }
-    }
-
-    /// The list below stays put while Hosts connect: the height comes from
-    /// two hidden lines in the summary's fonts, and the row only overlays
-    /// them, so no condition can make it taller. It still follows the text
-    /// size.
-    private func fixedHeight(@ViewBuilder row: () -> some View) -> some View {
-        VStack(spacing: Self.summaryLineSpacing) {
-            Text(verbatim: " ").font(Self.summaryTitleFont)
-            Text(verbatim: " ").font(Self.summaryCountFont)
-        }
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity)
-        .hidden()
-        .overlay { row() }
-    }
-
-    private func summaryRow(_ summary: ConsoleHostIssueSummary) -> some View {
-        Button(action: onShowAll) {
-            HStack(spacing: Self.iconGap) {
-                // A tile as on terminal rows, centered on the text beside it;
-                // its color is the worst state's, so no badge is needed.
-                TerminalTile(systemImage: "server.rack", tint: summary.tone.tint)
-                VStack(alignment: .leading, spacing: Self.summaryLineSpacing) {
-                    Text(summary.title)
-                        .font(Self.summaryTitleFont)
-                        .foregroundStyle(Color.primary)
-                    ConsoleHostIssueCountLine(counts: summary.counts)
-                        .font(Self.summaryCountFont)
-                        .foregroundStyle(Color.secondary)
-                }
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                ConsoleListRowChevron()
-            }
-            .frame(maxHeight: .infinity)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .hoverEffect(.highlight)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(summary.title), \(summary.detail)")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityHint("Lists these Hosts.")
-    }
-}
-
-/// The summary's counts on one line, the most serious first. Those that do
-/// not fit fold into "+2", never splitting "1 connecting" or wrapping onto a
-/// line the row has no room for; the sheet and VoiceOver have them all.
-private struct ConsoleHostIssueCountLine: View {
-    let counts: [ConsoleHostIssueSummary.Count]
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            ForEach(Array(stride(from: counts.count, to: 0, by: -1)), id: \.self) { @Sendable shown in
-                MainActorContent { line(showing: shown) }
-            }
-        }
-    }
-
-    private func line(showing shown: Int) -> some View {
-        HStack(spacing: 12) {
-            ForEach(counts.prefix(shown), id: \.text) { @Sendable count in
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(count.tone.tint)
-                        .frame(width: 6, height: 6)
-                    Text(count.text)
-                }
-            }
-            if shown < counts.count {
-                Text(verbatim: "+\(counts.count - shown)")
-            }
-        }
-    }
-}
+private let iconGap: CGFloat = 12
 
 /// The Hosts behind the flat lists' summary, in a sheet, each once whatever
 /// Servers it has on (ADR 0058). A Host that cannot connect pushes the
@@ -266,9 +106,9 @@ struct ConsoleHostIssuesSheet<Detail: View & SendableMetatype>: View {
         let renewAction = {
             certRenewal.startRenewal(for: profile, sourceID: sourceID)
         }
-        return HStack(spacing: ConsoleHostIssueList.iconGap) {
+        return HStack(spacing: iconGap) {
             Button(action: renewAction) {
-                HStack(spacing: ConsoleHostIssueList.iconGap) {
+                HStack(spacing: iconGap) {
                     HostStatusGlyph(tone: issue.tone, icon: issue.icon)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(issue.hostName)
@@ -319,7 +159,7 @@ struct ConsoleHostIssuesSheet<Detail: View & SendableMetatype>: View {
     }
 
     private func row(_ issue: ConsoleHostStatusPresentation) -> some View {
-        HStack(spacing: ConsoleHostIssueList.iconGap) {
+        HStack(spacing: iconGap) {
             HostStatusGlyph(tone: issue.tone, icon: issue.icon)
             VStack(alignment: .leading, spacing: 2) {
                 // Full strength: every Host here has a problem, so the
@@ -340,76 +180,6 @@ struct ConsoleHostIssuesSheet<Detail: View & SendableMetatype>: View {
     }
 }
 
-/// One Host condition on a single line: the Host's glyph and name, as on
-/// its section header, and a few words of status.
-struct ConsoleHostIssueCompactRow: View {
-    let issue: ConsoleHostStatusPresentation
-    let onOpenHost: (Host.ID) -> Void
-
-    var body: some View {
-        if issue.navigates {
-            Button { onOpenHost(issue.hostID) } label: { label }
-                .buttonStyle(.plain)
-                .hoverEffect(.highlight)
-                .accessibilityHint("Shows this Host's connection details.")
-        } else {
-            label
-        }
-    }
-
-    private var label: some View {
-        HStack(spacing: ConsoleHostIssueList.iconGap) {
-            // In the summary tile's column, so names start where its title
-            // does.
-            HostStatusGlyph(tone: issue.tone, icon: issue.icon)
-                .frame(width: ConsoleHostIssueList.iconColumn)
-            Text(issue.hostName)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(HostReadiness(text: issue.status, tone: issue.tone).nameEmphasis.color)
-                .lineLimit(1)
-            Spacer(minLength: 8)
-            Text(issue.status)
-                .font(.footnote)
-                .foregroundStyle(Color.secondary)
-                .lineLimit(1)
-            // Every row keeps the chevron's width, so statuses line up.
-            ConsoleListRowChevron()
-                .opacity(issue.navigates ? 1 : 0)
-        }
-        .frame(maxHeight: .infinity)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(issue.message)
-    }
-}
-
-/// The chevron a Console list row draws for itself when it opens a sheet or
-/// another tab instead of pushing, in the list's own disclosure color. Only
-/// where the list's NavigationLink rows show theirs; see
-/// `consoleListShowsDisclosure`.
-struct ConsoleListRowChevron: View {
-    @Environment(\.consoleListShowsDisclosure) private var showsDisclosure
-
-    var body: some View {
-        if showsDisclosure {
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Color(uiColor: .tertiaryLabel))
-                .frame(width: 12)
-                .accessibilityHidden(true)
-        }
-    }
-}
-
-extension EnvironmentValues {
-    /// Whether a Console list's NavigationLink rows show disclosure
-    /// chevrons, as a collapsed split view's pushing list does. An expanded
-    /// split view's sidebar marks the selected row instead, so a drawn
-    /// chevron there would be the list's only one. The sidebar's own size
-    /// class is compact either way, so the split view's owner says which.
-    @Entry var consoleListShowsDisclosure = true
-}
-
 /// Bottom-trailing floating Host status tile for the Agents and Terminals
 /// lists: expands briefly when a Host enters an issue state (or escalates to a
 /// failure), then settles into a compact squircle tile with a linear bottom
@@ -420,8 +190,6 @@ struct ConsoleHostIssueCornerBadge: View {
     let onOpenHost: (Host.ID) -> Void
     let onShowAll: () -> Void
     var accessibilityID: String
-    var autoCollapseDelay: Duration = .seconds(3)
-    var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     var scrollActivity: ConsoleScrollActivity? = nil
 
     @State private var isExpanded: Bool
@@ -441,18 +209,12 @@ struct ConsoleHostIssueCornerBadge: View {
         onOpenHost: @escaping (Host.ID) -> Void,
         onShowAll: @escaping () -> Void,
         accessibilityID: String = "agents.hostIssues.badge",
-        autoCollapseDelay: Duration = .seconds(3),
-        sleep: @escaping @Sendable (Duration) async throws -> Void = {
-            try await Task.sleep(for: $0)
-        },
         scrollActivity: ConsoleScrollActivity? = nil
     ) {
         self.issues = issues
         self.onOpenHost = onOpenHost
         self.onShowAll = onShowAll
         self.accessibilityID = accessibilityID
-        self.autoCollapseDelay = autoCollapseDelay
-        self.sleep = sleep
         self.scrollActivity = scrollActivity
         _isExpanded = State(initialValue: !issues.isEmpty)
     }
@@ -495,7 +257,7 @@ struct ConsoleHostIssueCornerBadge: View {
             let generation = collapseGeneration
             guard isExpanded, generation > 0 else { return }
             do {
-                try await sleep(autoCollapseDelay)
+                try await Task.sleep(for: .seconds(3))
             } catch {
                 return
             }
@@ -668,7 +430,6 @@ private struct ConsoleHostIssueBottomBar: View {
     @Environment(\.isSidebarListShown) private var isSidebarListShown
 
     private static let height: CGFloat = 2.5
-    private static let cycleSeconds: CFTimeInterval = 1.6
 
     private var barUIColor: UIColor {
         switch tone {
@@ -691,7 +452,6 @@ private struct ConsoleHostIssueBottomBar: View {
             ConsoleHostIssueIndeterminateBar(
                 fillColor: barUIColor,
                 trackColor: trackUIColor,
-                cycleSeconds: Self.cycleSeconds,
                 isAnimating: scenePhase == .active && isSidebarListShown)
                 .frame(height: Self.height)
                 .allowsHitTesting(false)
@@ -709,7 +469,6 @@ private struct ConsoleHostIssueBottomBar: View {
 private struct ConsoleHostIssueIndeterminateBar: UIViewRepresentable {
     let fillColor: UIColor
     let trackColor: UIColor
-    let cycleSeconds: CFTimeInterval
     let isAnimating: Bool
 
     @Environment(\.colorScheme) private var colorScheme
@@ -719,7 +478,6 @@ private struct ConsoleHostIssueIndeterminateBar: UIViewRepresentable {
         BarView(
             fillColor: fillColor,
             trackColor: trackColor,
-            cycleSeconds: cycleSeconds,
             isAnimating: isAnimating,
             colorScheme: colorScheme,
             colorSchemeContrast: colorSchemeContrast)
@@ -729,7 +487,6 @@ private struct ConsoleHostIssueIndeterminateBar: UIViewRepresentable {
         view.configure(
             fillColor: fillColor,
             trackColor: trackColor,
-            cycleSeconds: cycleSeconds,
             isAnimating: isAnimating,
             colorScheme: colorScheme,
             colorSchemeContrast: colorSchemeContrast)
@@ -743,12 +500,12 @@ private struct ConsoleHostIssueIndeterminateBar: UIViewRepresentable {
 
     final class BarView: UIView {
         private static let animationKey = "heeler.hostIssueBar.slide"
+        private static let cycleSeconds: CFTimeInterval = 1.6
 
         private let trackLayer = CALayer()
         private let thumbLayer = CALayer()
         private var fillColor: UIColor
         private var trackColor: UIColor
-        private var cycleSeconds: CFTimeInterval
         private var isAnimating: Bool
         private var colorScheme: ColorScheme
         private var colorSchemeContrast: ColorSchemeContrast
@@ -758,14 +515,12 @@ private struct ConsoleHostIssueIndeterminateBar: UIViewRepresentable {
         init(
             fillColor: UIColor,
             trackColor: UIColor,
-            cycleSeconds: CFTimeInterval,
             isAnimating: Bool,
             colorScheme: ColorScheme,
             colorSchemeContrast: ColorSchemeContrast
         ) {
             self.fillColor = fillColor
             self.trackColor = trackColor
-            self.cycleSeconds = cycleSeconds
             self.isAnimating = isAnimating
             self.colorScheme = colorScheme
             self.colorSchemeContrast = colorSchemeContrast
@@ -787,7 +542,6 @@ private struct ConsoleHostIssueIndeterminateBar: UIViewRepresentable {
         func configure(
             fillColor: UIColor,
             trackColor: UIColor,
-            cycleSeconds: CFTimeInterval,
             isAnimating: Bool,
             colorScheme: ColorScheme,
             colorSchemeContrast: ColorSchemeContrast
@@ -803,16 +557,9 @@ private struct ConsoleHostIssueIndeterminateBar: UIViewRepresentable {
                 self.colorSchemeContrast = colorSchemeContrast
                 updateColors()
             }
-            let cycleChanged = self.cycleSeconds != cycleSeconds
-            if cycleChanged {
-                self.cycleSeconds = cycleSeconds
-            }
-            let animatingChanged = self.isAnimating != isAnimating
-            if animatingChanged {
+            if self.isAnimating != isAnimating {
                 self.isAnimating = isAnimating
-            }
-            if cycleChanged || animatingChanged {
-                syncAnimation(forceRestart: cycleChanged)
+                syncAnimation(forceRestart: false)
             }
         }
 
@@ -867,7 +614,7 @@ private struct ConsoleHostIssueIndeterminateBar: UIViewRepresentable {
             let thumbWidth = max(width * 0.52, min(width, 10))
             let travel = max(width - thumbWidth, 0)
             let shouldAnimate =
-                isAnimating && window != nil && width > 0 && bounds.height > 0 && travel > 0 && cycleSeconds > 0
+                isAnimating && window != nil && width > 0 && bounds.height > 0 && travel > 0
             if shouldAnimate {
                 if forceRestart {
                     thumbLayer.removeAnimation(forKey: Self.animationKey)
@@ -876,14 +623,14 @@ private struct ConsoleHostIssueIndeterminateBar: UIViewRepresentable {
                 let slide = CABasicAnimation(keyPath: "position.x")
                 slide.fromValue = thumbWidth / 2
                 slide.toValue = thumbWidth / 2 + travel
-                slide.duration = cycleSeconds / 2
+                slide.duration = Self.cycleSeconds / 2
                 slide.autoreverses = true
                 slide.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
                 slide.repeatCount = .infinity
                 slide.isRemovedOnCompletion = false
                 let mediaNow = CACurrentMediaTime()
                 let layerNow = thumbLayer.convertTime(mediaNow, from: nil)
-                let phase = mediaNow.truncatingRemainder(dividingBy: cycleSeconds)
+                let phase = mediaNow.truncatingRemainder(dividingBy: Self.cycleSeconds)
                 slide.beginTime = layerNow - phase
                 thumbLayer.add(slide, forKey: Self.animationKey)
             } else if thumbLayer.animation(forKey: Self.animationKey) != nil {

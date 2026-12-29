@@ -32,10 +32,32 @@ package enum ClaudeAnswer {
     }
 
     package actor Availability {
-        private var isOff = false
+        private var offUntil: ContinuousClock.Instant?
+        private let now: @Sendable () -> ContinuousClock.Instant
+        private let retryAfter: Duration
+
+        package init(
+            now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now },
+            retryAfter: Duration = .seconds(60)
+        ) {
+            self.now = now
+            self.retryAfter = retryAfter
+        }
+
+        package var skips: Bool { offUntil.map { now() < $0 } ?? false }
+        package func noteOff() { offUntil = now() + retryAfter }
+    }
+
+    package actor ProcessIDs {
+        private var stored: (ids: [Int], at: ContinuousClock.Instant)?
         package init() {}
-        package var skips: Bool { isOff }
-        package func noteOff() { isOff = true }
+
+        package func ids(maxAge: Duration, load: @Sendable () async throws -> [Int]) async throws -> [Int] {
+            if let stored, ContinuousClock.now - stored.at < maxAge { return stored.ids }
+            let ids = try await load()
+            stored = ids.isEmpty ? nil : (ids, ContinuousClock.now)
+            return ids
+        }
     }
 
     package typealias Delivery = @Sendable () async throws -> Outcome
@@ -166,7 +188,8 @@ package enum ClaudeAnswer {
     package static func decision(
         _ choice: Choice, for request: ChatPendingRequest, among waiting: [Waiting]
     ) -> (name: String, payload: Data)? {
-        let matches = waiting.compactMap { entry -> (String, [String: Any])? in
+        let named = ClaudeRequestCard.name(of: request)
+        let matches = waiting.filter { named == nil || $0.name == named }.compactMap { entry -> (String, [String: Any])? in
             guard let object = try? JSONSerialization.jsonObject(with: entry.input) as? [String: Any],
                 object["tool_name"] as? String == request.toolName,
                 let input = object["tool_input"] as? [String: Any], isCall(input, of: request)

@@ -23,21 +23,6 @@ struct AgentUsageDashboard: View {
     var usesInlineHeader = false
     var onAddHost: (() -> Void)? = nil
 
-    init(
-        entries: [AgentUsageHostEntry], scopeHostID: Binding<Host.ID?>, metric: Binding<AgentUsageMetric>,
-        showsLimits: Binding<Bool> = .constant(false), limitsRequested: Binding<Bool> = .constant(false),
-        allowsColumns: Bool = false, usesInlineHeader: Bool = false, onAddHost: (() -> Void)? = nil
-    ) {
-        self.entries = entries
-        _scopeHostID = scopeHostID
-        _metric = metric
-        _showsLimits = showsLimits
-        _limitsRequested = limitsRequested
-        self.allowsColumns = allowsColumns
-        self.usesInlineHeader = usesInlineHeader
-        self.onAddHost = onAddHost
-    }
-
     private enum LayoutWidth: Equatable {
         case unmeasured
         case compact
@@ -269,7 +254,7 @@ struct AgentUsageDashboard: View {
     private func subtitleText(for scope: AgentUsageScope) -> String? {
         if scope.isInitialLoading { return String(localized: "Loading Usage…") }
         if scope.isRefreshing { return String(localized: "Refreshing") }
-        let oldest = scope.included.compactMap { AgentUsageLimitsView.date($0.report.generatedAt) }.min()
+        let oldest = scope.included.compactMap { AgentUsageLimitsCopy.date($0.report.generatedAt) }.min()
         return oldest.map { String(localized: "Updated \($0.formatted(date: .omitted, time: .shortened))") }
     }
 
@@ -423,7 +408,7 @@ struct AgentUsageDashboard: View {
                 .fontWeight(.semibold).foregroundStyle(.primary)
                 + Text(" · \(metricName)")
         } else {
-            label = Text("\(metricName) · \(rangeName)")
+            label = Text("\(metricName) · \(range.name)")
         }
         return VStack(alignment: .leading, spacing: 0) {
             label
@@ -451,7 +436,7 @@ struct AgentUsageDashboard: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Clear selected day")
-                        .accessibilityHint("Shows \(rangeName) totals")
+                        .accessibilityHint("Shows \(range.name) totals")
                         .accessibilityIdentifier("usage.hero.resetDay")
                     }
                 }
@@ -509,7 +494,7 @@ struct AgentUsageDashboard: View {
             .accessibilityAddTraits(selectedDay != nil ? .isButton : [])
             .accessibilityHint(
                 selectedDay != nil
-                    ? String(localized: "Double-tap to clear the selected day and show \(rangeName).")
+                    ? String(localized: "Double-tap to clear the selected day and show \(range.name).")
                     : "")
         }
         .padding(.top, 18)
@@ -519,7 +504,7 @@ struct AgentUsageDashboard: View {
     private func loadingHero(_ scope: AgentUsageScope) -> some View {
         let metricName = metric == .cost ? String(localized: "Estimated API cost") : String(localized: "Token Usage")
         return VStack(alignment: .leading, spacing: 0) {
-            Text("\(metricName) · \(rangeName)")
+            Text("\(metricName) · \(range.name)")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -588,8 +573,6 @@ struct AgentUsageDashboard: View {
                 : String(localized: "Estimated API cost \(cost) on these \(hostCount.formatted()) Hosts")
         }
     }
-
-    private var rangeName: String { range.name }
 
     // MARK: Usage Limits
 
@@ -878,7 +861,7 @@ struct AgentUsageDashboard: View {
         let summaries = scope.programs.map { (program: $0, summary: range.summary(in: $0.totals)) }
         let total = summaries.reduce(0) { $0 + metric.value(of: $1.summary) }
         return VStack(alignment: .leading, spacing: 0) {
-            sectionHeader(String(localized: "Programs"), detail: rangeName)
+            sectionHeader(String(localized: "Programs"), detail: range.name)
             VStack(alignment: .leading, spacing: 0) {
                 GeometryReader { proxy in
                     HStack(spacing: 2) {
@@ -909,7 +892,7 @@ struct AgentUsageDashboard: View {
 
     private var loadingProgramsSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            sectionHeader(String(localized: "Programs"), detail: rangeName)
+            sectionHeader(String(localized: "Programs"), detail: range.name)
             VStack(alignment: .leading, spacing: 0) {
                 Capsule()
                     .fill(Color.primary.opacity(0.1))
@@ -1027,7 +1010,7 @@ struct AgentUsageDashboard: View {
                     if metric == .tokens { Text("tokens").font(.title2) }
                 }
             }
-            Text("\(Self.metricPlace(metric, hostCount: scope.included.count)) · \(rangeName)")
+            Text("\(Self.metricPlace(metric, hostCount: scope.included.count)) · \(range.name)")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -1060,7 +1043,7 @@ struct AgentUsageDashboard: View {
                     }
                 }
             }
-            Text("\(Self.metricPlace(metric, hostCount: hostCount)) · \(rangeName)")
+            Text("\(Self.metricPlace(metric, hostCount: hostCount)) · \(range.name)")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -1087,7 +1070,7 @@ struct AgentUsageDashboard: View {
                     .font(.title3.bold())
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
-                Text(range == .today ? String(localized: "Last 7 days") : rangeName)
+                Text(range == .today ? String(localized: "Last 7 days") : range.name)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -1122,7 +1105,7 @@ struct AgentUsageDashboard: View {
         AgentUsageLoadingWideBreakdownSection(
             selection: breakdownSelection,
             activeCount: max(scopedEntries.count - scope.excluded.count, 0),
-            rangeName: rangeName)
+            rangeName: range.name)
     }
 
     private func programRows(_ scope: AgentUsageScope) -> some View {
@@ -1144,7 +1127,7 @@ struct AgentUsageDashboard: View {
                     .font(.title3.bold())
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
-                Text(range == .today ? String(localized: "Last 7 days") : rangeName)
+                Text(range == .today ? String(localized: "Last 7 days") : range.name)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -1200,7 +1183,7 @@ struct AgentUsageDashboard: View {
 
     private var loadingBreakdownSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            sectionHeader(String(localized: "Breakdown"), detail: rangeName)
+            sectionHeader(String(localized: "Breakdown"), detail: range.name)
             AgentUsageBreakdownPicker(selection: breakdownSelection)
                 .padding(.bottom, 10)
             AgentUsageBreakdownPlaceholder(rowCount: 4)

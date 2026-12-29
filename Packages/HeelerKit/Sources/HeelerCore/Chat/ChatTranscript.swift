@@ -300,8 +300,8 @@ package struct ChatToolActivity: Equatable, Codable, Sendable {
         case awaitingApproval
         case succeeded
         case failed
-        /// The user (or a permission rule) declined it.
         case declined
+        case blockedByClaude
         /// The user interrupted it.
         case interrupted
         /// It ended without completing (an expired approval, an aborted turn).
@@ -341,6 +341,7 @@ package struct ChatToolActivity: Equatable, Codable, Sendable {
     package var subagentActivity: ChatSubagentActivity?
     /// The image's absolute path on the transcript Host, never its display title.
     package var imagePath: String?
+    package var directory: String?
     package var kind: Kind
     /// The program's own tool name: `Bash`, `Edit`, `exec_command`.
     package var name: String
@@ -423,7 +424,7 @@ package struct ChatToolActivity: Equatable, Codable, Sendable {
     package var ran: Bool {
         guard cardAnswer != .stopped else { return false }
         switch status {
-        case .declined, .interrupted, .chatInstead: return false
+        case .declined, .blockedByClaude, .interrupted, .chatInstead: return false
         default: return true
         }
     }
@@ -448,7 +449,7 @@ package struct ChatToolActivity: Equatable, Codable, Sendable {
     // deliberately absent: decoding leaves them unset.
     private enum CodingKeys: String, CodingKey {
         case kind, name, title, subtitle, subtitleIsProse, status, note, diff, fileChanges, exitCode, questions, callID, output
-        case subagentActivity, imagePath
+        case subagentActivity, imagePath, directory
     }
 }
 
@@ -542,7 +543,8 @@ package struct ChatFileChanges: Equatable, Codable, Sendable {
             }
             return path
         }
-        return relative(path, to: directory) ?? relative(unaliased(path), to: unaliased(directory)) ?? path
+        return relative(path, to: directory) ?? relative(unaliased(path), to: unaliased(directory))
+            ?? RemoteHostPath.windowsRelativePath(path, to: directory) ?? path
     }
 
     /// The changes as Copy and Select Text take them: each file's line, then
@@ -1152,11 +1154,12 @@ package struct ChatPendingRequest: Equatable, Sendable {
     /// The change a file call would make, for a card whose dialog the
     /// screen cuts short: Antigravity CLI's edit and write calls.
     package var fileChanges: ChatFileChanges?
+    package var isStarted: Bool
 
     package init(
         entryID: ChatEntryID, callID: String?, kind: ChatToolActivity.Kind, toolName: String,
         summary: String, detail: String? = nil, questions: [ChatQuestion] = [],
-        planFilePath: String? = nil, fileChanges: ChatFileChanges? = nil
+        planFilePath: String? = nil, fileChanges: ChatFileChanges? = nil, isStarted: Bool = false
     ) {
         self.entryID = entryID
         self.callID = callID
@@ -1167,6 +1170,7 @@ package struct ChatPendingRequest: Equatable, Sendable {
         self.questions = questions
         self.planFilePath = planFilePath
         self.fileChanges = fileChanges
+        self.isStarted = isStarted
     }
 }
 
@@ -1183,6 +1187,7 @@ package struct ChatRecordedPrompt: Equatable, Sendable {
     /// not say (Claude Code's enqueue). Nil for any other prompt. A send of
     /// one path matches such a prompt when it names one of them.
     package var pastedImagePaths: [String]?
+    package var namedImagePaths: [String]
     /// Whether `text` still holds `[Image #N]` placeholders because the
     /// record has not named their files yet (a Claude Code `enqueue`, or a
     /// `queued_command` absorbed mid-turn without source notes).
@@ -1190,12 +1195,13 @@ package struct ChatRecordedPrompt: Equatable, Sendable {
 
     package init(
         offset: UInt64, text: String, entryID: ChatEntryID? = nil, pastedImagePaths: [String]? = nil,
-        hasUnresolvedImagePlaceholders: Bool = false
+        namedImagePaths: [String] = [], hasUnresolvedImagePlaceholders: Bool = false
     ) {
         self.offset = offset
         self.text = text
         self.entryID = entryID
         self.pastedImagePaths = pastedImagePaths
+        self.namedImagePaths = namedImagePaths
         self.hasUnresolvedImagePlaceholders = hasUnresolvedImagePlaceholders
     }
 
@@ -1213,8 +1219,9 @@ package struct ChatRecordedPrompt: Equatable, Sendable {
 
     /// The path a sent text names when it is exactly one path, the way
     /// Codex's TUI reads a paste as an image path (`normalize_pasted_path`):
-    /// a `file://` URL, optionally in one pair of quotes, else a single
-    /// shell word. Paths compare as written; Heeler sends absolute ones.
+    /// a `file://` URL or a Windows drive path, optionally in one pair of
+    /// quotes, else a single shell word. Paths compare as written; Heeler
+    /// sends absolute ones.
     package static func pastedPath(in text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -1226,6 +1233,12 @@ package struct ChatRecordedPrompt: Equatable, Sendable {
         }
         if unquoted.hasPrefix("file://") {
             return URL(string: String(unquoted)).flatMap { $0.isFileURL ? $0.path(percentEncoded: false) : nil }
+        }
+        let path = String(unquoted)
+        if ChatWindowsPath.belowDrive(path) != nil, !path.contains(where: \.isNewline),
+            !path.contains(where: \.isWhitespace) || ChatImagePath.hasImageExtension(path)
+        {
+            return path
         }
         guard let words = shellWords(trimmed), words.count == 1 else { return nil }
         return words[0]
@@ -1343,7 +1356,6 @@ package struct ChatStepList: Equatable, Codable, Sendable {
 
     package var completedCount: Int { steps.count { $0.status == .done } }
     package var failedCount: Int { steps.count { $0.status == .failed } }
-    package var skippedCount: Int { steps.count { $0.status == .skipped } }
     package var inProgressSteps: [ChatStep] { steps.filter { $0.status == .inProgress } }
     package var hasUnfinished: Bool { steps.contains { !$0.status.isFinished } }
     package var allFinished: Bool { !steps.isEmpty && steps.allSatisfy { $0.status.isFinished } }
@@ -1388,6 +1400,7 @@ package struct ChatBackgroundWorkItem: Identifiable, Equatable, Codable, Sendabl
     package enum State: Equatable, Codable, Sendable {
         case running
         case completed
+        case ended
         case failed
         case stopped
     }
@@ -1397,21 +1410,18 @@ package struct ChatBackgroundWorkItem: Identifiable, Equatable, Codable, Sendabl
         package var tokens: Int?
         package var toolUses: Int?
         package var durationMilliseconds: Int?
-        /// A Workflow's agents: how many it ran, finished and failed.
         package var agents: Int?
         package var agentsDone: Int?
-        package var agentsFailed: Int?
 
         package init(
             tokens: Int? = nil, toolUses: Int? = nil, durationMilliseconds: Int? = nil, agents: Int? = nil,
-            agentsDone: Int? = nil, agentsFailed: Int? = nil
+            agentsDone: Int? = nil
         ) {
             self.tokens = tokens
             self.toolUses = toolUses
             self.durationMilliseconds = durationMilliseconds
             self.agents = agents
             self.agentsDone = agentsDone
-            self.agentsFailed = agentsFailed
         }
     }
 
@@ -1498,14 +1508,12 @@ package struct ChatTurn: Equatable, Codable, Sendable {
     package var swarm: ChatTurnSwarm?
 
     package init(
-        firstEntryID: ChatEntryID, startedAt: Date? = nil, endedAt: Date? = nil, ending: Ending? = nil,
-        swarm: ChatTurnSwarm? = nil
+        firstEntryID: ChatEntryID, startedAt: Date? = nil, endedAt: Date? = nil, ending: Ending? = nil
     ) {
         self.firstEntryID = firstEntryID
         self.startedAt = startedAt
         self.endedAt = endedAt
         self.ending = ending
-        self.swarm = swarm
     }
 }
 

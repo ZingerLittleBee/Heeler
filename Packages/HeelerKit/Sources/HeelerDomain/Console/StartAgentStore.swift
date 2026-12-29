@@ -10,9 +10,7 @@ package struct LaunchHostChoice: Identifiable, Equatable, Sendable {
     package let servers: [Host]
 
     package static func grouped(_ hosts: [Host]) -> [Self] {
-        var seen: Set<Host.ID> = []
-        let unique = hosts.filter { seen.insert($0.id).inserted }
-        return HostMachine.grouped(unique).map { machine in
+        return HostMachine.grouped(hosts).map { machine in
             Self(
                 id: machine.id,
                 name: machine.members.compactMap(\.sharedHostName).first ?? machine.name,
@@ -22,16 +20,6 @@ package struct LaunchHostChoice: Identifiable, Equatable, Sendable {
 
     package static func serverLabel(for server: Host) -> String {
         server.serverKey?.label ?? server.serverKind.displayName
-    }
-
-    package init(
-        id: HostMachine.Connection,
-        name: String,
-        servers: [Host]
-    ) {
-        self.id = id
-        self.name = name
-        self.servers = servers
     }
 }
 
@@ -117,6 +105,22 @@ package final class StartAgentStore {
             self.hostID = hostID
             self.workspaceID = workspaceID
             self.cwd = cwd
+        }
+    }
+
+    package struct Place: Equatable, Sendable {
+        package let hostID: Host.ID
+        package let workspaceID: String?
+        package let directory: String
+        package let startsInNewWorktree: Bool
+
+        package init(
+            hostID: Host.ID, workspaceID: String?, directory: String, startsInNewWorktree: Bool
+        ) {
+            self.hostID = hostID
+            self.workspaceID = workspaceID
+            self.directory = directory
+            self.startsInNewWorktree = startsInNewWorktree
         }
     }
 
@@ -248,6 +252,8 @@ package final class StartAgentStore {
     /// Non-nil when the flow was opened from a pull request or an issue.
     package let gitHubLaunch: GitHubLaunch?
 
+    private let place: Place?
+
     /// Whether a change of `selectedHostID` is someone's pick, to remember.
     /// The pick `init` makes is a default: remembered, it would write the
     /// defaults each time a sheet's parent builds the form again, and on
@@ -342,7 +348,7 @@ package final class StartAgentStore {
 
     package func recheckSelectedServerIfUnavailable() async {
         guard !selectedServerAvailability.isReady else { return }
-        await recheckUnavailableServers()
+        await beginRecheckUnavailableServers()?.value
     }
 
     @discardableResult
@@ -366,10 +372,6 @@ package final class StartAgentStore {
                 await dial.value
             }
         }
-    }
-
-    package func recheckUnavailableServers() async {
-        await beginRecheckUnavailableServers()?.value
     }
 
     package func retryServer(_ id: Host.ID) async {
@@ -749,6 +751,7 @@ package final class StartAgentStore {
         recordLaunchPreset: @escaping (String, ConsoleAgent.ID) -> Void = { _, _ in },
         origin: LaunchOrigin? = nil,
         gitHubLaunch: GitHubLaunch? = nil,
+        place: Place? = nil,
         recents: RecentLaunchStore = RecentLaunchStore(),
         offersDesktopAppNames: @escaping (Host.ID) -> Bool = { _ in false },
         offersConnectedWorktrees: @escaping (Host.ID) -> Bool = { _ in false },
@@ -777,6 +780,7 @@ package final class StartAgentStore {
         self.redialServer = redialServer
         self.origin = origin
         self.gitHubLaunch = gitHubLaunch
+        self.place = place
         self.workspacesProvider = workspaces
         self.existingAgentNames = existingAgentNames
         self.discoverAgentKinds = discoverAgentKinds
@@ -796,16 +800,21 @@ package final class StartAgentStore {
         self.selectedHostID =
             origin?.hostID
             ?? gitHubLaunch?.hostID
+            ?? place?.hostID
             ?? recents.preferredHostID(in: hosts)
             ?? (hostChoices.count == 1 ? hostChoices.first?.servers.first?.id : nil)
-        pickedWorkspaceID = gitHubLaunch?.workspaceID
+        pickedWorkspaceID = gitHubLaunch?.workspaceID ?? place?.workspaceID
         directories.connection = selectedHostConnection
         restoreLaunchTarget()
         remembersHostPicks = true
     }
 
     private func restoreLaunchTarget() {
-        if origin == nil, gitHubLaunch == nil, let selectedHostID,
+        if let place, place.hostID == selectedHostID {
+            launchTarget = place.workspaceID == nil ? .newWorkspace : .existingWorkspace
+            newWorkspaceDirectory = place.workspaceID == nil ? place.directory : ""
+            startsInNewWorktree = place.startsInNewWorktree
+        } else if origin == nil, gitHubLaunch == nil, let selectedHostID,
             let source = recents.worktreeSource(for: selectedHostID)
         {
             launchTarget = .newWorkspace
@@ -1097,7 +1106,7 @@ package final class StartAgentStore {
     /// A Template goes through no shell, so it stays open when discovery failed.
     private var hasCompleteAgentChoice: Bool {
         if selectedTemplate != nil { return true }
-        return selectedAgentKind != nil && parsedArguments.isSuccess
+        return selectedAgentKind != nil && argumentErrorMessage == nil
             && agentDiscoveryState == .loaded
     }
 
@@ -1666,7 +1675,6 @@ package final class StartAgentStore {
     /// third-party keyboard. The editor itself disables these substitutions;
     /// this is a defensive parse-boundary fallback, never an edit-time write.
     package nonisolated static func normalizeSmartPunctuation(_ text: String) -> String {
-        guard text.contains(where: Self.isSmartPunctuation) else { return text }
         var result = ""
         result.reserveCapacity(text.count + 2)
         for character in text {
@@ -1684,15 +1692,6 @@ package final class StartAgentStore {
             }
         }
         return result
-    }
-
-    private nonisolated static func isSmartPunctuation(_ character: Character) -> Bool {
-        switch character {
-        case "\u{201C}", "\u{201D}", "\u{2018}", "\u{2019}", "\u{2014}", "\u{2013}":
-            true
-        default:
-            false
-        }
     }
 
     private static func nonEmptyTrimmed(_ value: String) -> String? {
@@ -1842,12 +1841,5 @@ extension StartAgentStore.LaunchOrigin {
             hostID: agent.hostID, workspaceID: agent.agent.workspaceID,
             cwd: console.launchDirectory(
                 ofWorkspace: agent.agent.workspaceID, asked: agent.agent.cwd, on: agent.hostID))
-    }
-}
-
-extension Result {
-    fileprivate var isSuccess: Bool {
-        if case .success = self { return true }
-        return false
     }
 }

@@ -78,8 +78,6 @@ package struct TmuxInventory: Equatable, Sendable {
             chatPick: String = "",
             helperLead: String = "",
             title: String = "",
-            namedProgram: String? = nil,
-            managementName: String? = nil,
             foregroundArguments: [String]? = nil
         ) {
             self.sessionID = sessionID
@@ -105,8 +103,6 @@ package struct TmuxInventory: Equatable, Sendable {
             self.chatPick = chatPick
             self.helperLead = helperLead
             self.title = title
-            self.namedProgram = namedProgram
-            self.managementName = managementName
             self.foregroundArguments = foregroundArguments
         }
 
