@@ -30,6 +30,7 @@ Heeler 会记住你的视图偏好，之后打开的 Agent 会默认进入 Chat�
 - **图片与文件：** 轻点 **+** 可选择 **Add Image**、**Take Photo**（最多连拍 10 张，不存入系统相册）、**Paste Image** 或 **Add File**。Heeler 会把文件上传到 Host 并把路径填入草稿，大小限制见[附件与上传限制](chat-agents.md#附件与上传限制)。
 - **模型与推理强度：** 在 Claude Code、Codex 和 Antigravity CLI 中，轻点顶部标题即可切换 **Model** 或 **Effort**；Pi 和 Oh My Pi 需在 **Settings > Composer Buttons** 开启对应按钮（[详见说明](chat-agents.md#pi-与-oh-my-pi)）。工作期间的更改会在空闲后生效。
 - **工具栏按钮与暂缓发送：** 收起的输入框只显示 **+** 和麦克风，轻点即可展开，也可在 **Settings > Composer Buttons** 调整按钮显示。Chat 暂缓发送某条消息（例如以 `!` 开头）时，可轻点 **Send Anyway** 照常发送，或轻点 **Open in Terminal** 到终端处理。
+- **按键按钮：** 要在输入框旁直接按下 Agent 的按键，前往 **Settings > Composer Buttons**，打开一台 Host，添加 **Key Buttons**：Enter、Ctrl+Enter、Shift+Tab、Esc、方向键，或自己输入的按键，例如 `ctrl+enter` 或 `esc esc`。它们在 **Send** 旁边横向滚动，只在 Agent 的程序里按键，不会改动你的消息。输入框收起时会隐藏，Side Chat 里也没有。
 
 > [!TIP]
 > iPad 连接外接键盘时，按 **Return** 发送，按 **Shift-Return** 换行。

@@ -29,6 +29,7 @@ Type in **Message Agent** and tap **Send**. Chat types the message into the Agen
 - **Images and files:** Tap **+** for **Add Image**, **Take Photo** (up to 10 photos, not saved to your photo library), **Paste Image**, or **Add File**. Heeler uploads the file to the Host and inserts its path into your draft; see [attachment limits](chat-agents.md#attachments-and-upload-limits).
 - **Model and Effort:** Tap the Agent's title to switch **Model** or **Effort** (Claude Code, Codex, and Antigravity CLI), or enable the **Model** and **Effort** buttons in **Settings > Composer Buttons** for Pi and Oh My Pi ([details](chat-agents.md#pi-and-oh-my-pi)). Changes made while working apply once the Agent is idle.
 - **Composer buttons & held messages:** A collapsed field shows only **+** and the microphone; tap it to expand, or reorder and hide buttons in **Settings > Composer Buttons**. When Chat holds a message (such as one starting with `!`), tap **Send Anyway** to submit as typed or **Open in Terminal** to handle it there.
+- **Key buttons:** To press an Agent's keys from the Composer, go to **Settings > Composer Buttons**, open a Host and add **Key Buttons**: Enter, Ctrl+Enter, Shift+Tab, Esc, the arrows, or keys you write yourself such as `ctrl+enter` or `esc esc`. They scroll beside **Send** and press the keys in the Agent's program without touching your message. They are hidden while the message field is collapsed and are not in Side Chat.
 
 > [!TIP]
 > On an iPad with a hardware keyboard, press **Return** to send and **Shift-Return** for a new line.
