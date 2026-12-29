@@ -15,7 +15,7 @@ package enum PiRequest {
         #"""
         d="${HEELER_PI_ANSWERS_DIR:-$HOME/.heeler/pi-answers}"
         [ -d "$d" ] || { echo \#(offMarker); exit 0; }
-        for f in "$d"/*.open; do
+        for f in "$d/"*.open; do
           [ -e "$f" ] || continue
           n=${f#"$d/"}
           n=${n%.open}
@@ -32,7 +32,7 @@ package enum PiRequest {
         let script = #"""
             d="${HEELER_PI_ANSWERS_DIR:-$HOME/.heeler/pi-answers}"
             [ -d "$d" ] || { echo \#(offMarker); exit 0; }
-            for f in "$d"/*.open; do
+            for f in "$d/"*.open; do
               [ -e "$f" ] || continue
               n=${f#"$d/"}
               n=${n%.open}
