@@ -6,6 +6,16 @@ package enum ClaudeRequestCard {
         package let name: String
         package let dialog: BlockedDialog
         package let request: ChatPendingRequest
+        package let isSubagent: Bool
+
+        package init(
+            name: String, dialog: BlockedDialog, request: ChatPendingRequest, isSubagent: Bool = false
+        ) {
+            self.name = name
+            self.dialog = dialog
+            self.request = request
+            self.isSubagent = isSubagent
+        }
     }
 
     package static func first(in waiting: [ClaudeAnswer.Waiting], preferring name: String? = nil) -> Built? {
@@ -21,10 +31,12 @@ package enum ClaudeRequestCard {
     }
 
     package static func built(from waiting: ClaudeAnswer.Waiting) -> Built? {
-        guard let use = ClaudeToolUse(permissionRequest: waiting.input) else { return nil }
+        guard let permission = ClaudePermissionRequest(data: waiting.input) else { return nil }
+        let use = permission.toolUse
         let summary = ClaudeToolSummary(use)
         let request = ChatPendingRequest(
-            entryID: ChatEntryID("\(entryPrefix)\(waiting.name)"), callID: nil, kind: summary.kind, toolName: use.name,
+            entryID: ChatEntryID("\(entryPrefix)\(waiting.name)"), callID: use.id.isEmpty ? nil : use.id,
+            kind: summary.kind, toolName: use.name,
             summary: ClaudeToolSummary.pendingSummary(use), detail: ClaudeToolSummary.pendingDetail(use),
             questions: use.input.questions,
             planFilePath: use.name == "ExitPlanMode" ? use.input.planFilePath : nil)
@@ -35,7 +47,9 @@ package enum ClaudeRequestCard {
             case "ExitPlanMode": use.input.plan.flatMap { $0.isEmpty ? nil : plan() }
             default: nil
             }
-        return dialog.map { Built(name: waiting.name, dialog: $0, request: request) }
+        return dialog.map {
+            Built(name: waiting.name, dialog: $0, request: request, isSubagent: permission.isSubagent)
+        }
     }
 
     private static func question(_ questions: [ChatQuestion]) -> BlockedDialog? {

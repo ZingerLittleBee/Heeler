@@ -21,22 +21,25 @@ struct ClaudeRequestCardStoreTests {
     }
 
     private static func waiting(
-        _ name: String = "10.20", tool: String = "AskUserQuestion", input: [String: Any]? = nil
+        _ name: String = "10.20", tool: String = "AskUserQuestion", input: [String: Any]? = nil,
+        agentID: String? = nil
     ) -> ClaudeAnswer.Waiting {
-        let object: [String: Any] = [
+        var object: [String: Any] = [
             "hook_event_name": "PermissionRequest", "tool_name": tool,
             "tool_input": input ?? ["questions": [question()]],
         ]
+        if let agentID { object["agent_id"] = agentID }
         return ClaudeAnswer.Waiting(name: name, input: (try? JSONSerialization.data(withJSONObject: object)) ?? Data())
     }
 
     private static func store(
         _ host: RequestHost, program: ChatProgram = .claude, screen: ANSIScreen? = nil,
-        clock: ManualClock = ManualClock()
+        clock: ManualClock = ManualClock(), parkedClock: Bool = false
     ) -> BlockedCardStore {
         var io = BlockedScreenIO(
             readScreen: {
                 await host.noteScreenRead()
+                if let dynamic = await host.currentScreen { return dynamic }
                 if let screen { return screen }
                 throw TransportError.cancelled
             },
@@ -44,10 +47,15 @@ struct ClaudeRequestCardStoreTests {
             paste: { _ in })
         io.readClaudeRequests = { try await host.read() }
         io.prepareClaudeAnswer = { choice, request in
+            if await host.preparesFail { throw TransportError.cancelled }
             guard let found = ClaudeAnswer.decision(choice, for: request, among: await host.current) else { return nil }
             return { await host.deliver(found.name, choice) }
         }
-        return BlockedCardStore(program: program, io: io, clock: clock.clock)
+        let cardClock =
+            parkedClock
+            ? BlockedCardClock(now: clock.clock.now, sleep: clock.parkedSleep)
+            : clock.clock
+        return BlockedCardStore(program: program, io: io, clock: cardClock)
     }
 
     @Test(
@@ -421,6 +429,482 @@ struct ClaudeRequestCardStoreTests {
         #expect(await host.delivered.isEmpty)
         #expect(store.content == .card(card))
     }
+
+    @Test("Approving a Bash screen card with keys keeps its lingering request hidden while Working")
+    func keysApprovalSuppressesLingeringBashRequest() async throws {
+        let bashScreen = try ScreenFixture.screen("claude-03-bash-touch-permission")
+        let bashRequest = Self.waiting("10.20", tool: "Bash", input: ["command": "touch heeler-probe.txt"])
+        let host = RequestHost([bashRequest], screen: bashScreen, clearScreenOnKeys: true)
+        let store = Self.store(host)
+        store.update(activity: .blocked)
+        await store.refresh()
+
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected a screen card, got \(store.content)")
+            return
+        }
+        #expect(!card.takesRequest)
+        let alwaysAllow = try #require(card.dialog.options.first { $0.role == .approvePersistent })
+
+        await store.perform(.choose(ordinal: alwaysAllow.ordinal), shownCard: card)
+
+        #expect(await !host.keys.isEmpty)
+        #expect(await host.delivered.isEmpty)
+        #expect(store.content == .none)
+
+        await store.refresh()
+        #expect(store.content == .none)
+
+        store.update(activity: .working)
+        await store.refresh()
+        #expect(store.content == .none)
+
+        let nextRequest = Self.waiting("10.21", tool: "AskUserQuestion")
+        await host.set([bashRequest, nextRequest])
+        await store.refresh()
+
+        guard case .card(let nextCard) = store.content else {
+            Issue.record("Expected next card, got \(store.content)")
+            return
+        }
+        #expect(nextCard.requestName == "10.21")
+    }
+
+    @Test("Approving in the terminal keeps a lingering Bash request hidden")
+    func terminalApprovalSuppressesLingeringBashRequest() async throws {
+        let bashScreen = try ScreenFixture.screen("claude-03-bash-touch-permission")
+        let bashRequest = Self.waiting("10.20", tool: "Bash", input: ["command": "touch heeler-probe.txt"])
+
+        do {
+            let host = RequestHost([bashRequest], screen: bashScreen)
+            let store = Self.store(host)
+            store.update(activity: .blocked)
+            await store.refresh()
+            #expect(store.content != .none)
+
+            await host.setScreen(ANSIScreen(rows: []))
+            await store.refresh()
+            #expect(store.content == .none)
+
+            store.update(activity: .working)
+            await store.refresh()
+            #expect(store.content == .none)
+        }
+
+        do {
+            let host = RequestHost([bashRequest], screen: bashScreen)
+            let store = Self.store(host)
+            store.update(activity: .blocked)
+            await store.refresh()
+            #expect(store.content != .none)
+
+            store.update(activity: .working)
+            await store.refresh()
+            #expect(store.content == .none)
+        }
+
+        do {
+            let host = RequestHost([bashRequest])
+            let clock = ManualClock()
+            let store = Self.store(host, clock: clock, parkedClock: true)
+            defer { store.hide() }
+            store.show()
+            store.update(activity: .blocked)
+            store.update(activity: .working)
+            await store.refresh()
+            #expect(store.content == .none)
+
+            await host.set([Self.waiting("10.21", tool: "Bash", input: ["command": "echo next"])])
+            await store.refresh()
+            guard case .card(let nextCard) = store.content else {
+                Issue.record("Expected next Bash card, got \(store.content)")
+                return
+            }
+            #expect(nextCard.requestName == "10.21")
+        }
+    }
+
+    @Test("A full screen card replaces a slim request card once the Agent is Blocked")
+    func screenCardReplacesHeldRequestCardOnBlocked() async throws {
+        let bashScreen = try ScreenFixture.screen("claude-03-bash-touch-permission")
+        let bashRequest = Self.waiting("10.20", tool: "Bash", input: ["command": "touch heeler-probe.txt"])
+        let host = RequestHost([bashRequest])
+        let store = Self.store(host)
+        store.update(activity: .working)
+        await store.refresh()
+
+        guard case .card(let slim) = store.content else {
+            Issue.record("Expected slim request card, got \(store.content)")
+            return
+        }
+        #expect(slim.takesRequest)
+        #expect(!slim.dialog.options.contains { $0.role == .approvePersistent })
+
+        await host.setScreen(bashScreen)
+        store.update(activity: .blocked)
+        await store.refresh()
+
+        guard case .card(let full) = store.content else {
+            Issue.record("Expected upgraded screen card, got \(store.content)")
+            return
+        }
+        #expect(!full.takesRequest)
+        #expect(full.dialog.options.contains { $0.role == .approvePersistent })
+        let readsBefore = await host.reads
+        await store.refresh()
+        #expect(await host.reads == readsBefore)
+    }
+
+    @Test("An unreadable Blocked screen keeps a held request card")
+    func unreadableBlockedScreenKeepsRequestCard() async {
+        let host = RequestHost([Self.waiting("10.20")], screen: ANSIScreen(rows: []))
+        let store = Self.store(host)
+        store.update(activity: .working)
+        await store.refresh()
+
+        guard case .card(let initial) = store.content else {
+            Issue.record("Expected request card, got \(store.content)")
+            return
+        }
+        #expect(initial.takesRequest)
+
+        store.update(activity: .blocked)
+        await store.refresh()
+
+        guard case .card(let kept) = store.content else {
+            Issue.record("Expected request card to stay, got \(store.content)")
+            return
+        }
+        #expect(kept.takesRequest)
+        #expect(kept.requestName == "10.20")
+    }
+
+    @Test("Entering Blocked wakes a watcher sleeping on the request interval")
+    func enteringBlockedWakesSleepingWatcher() async throws {
+        let bashScreen = try ScreenFixture.screen("claude-03-bash-touch-permission")
+        let host = RequestHost([])
+        let clock = ManualClock()
+        let store = Self.store(host, clock: clock, parkedClock: true)
+        defer { store.hide() }
+
+        store.update(activity: .working)
+        store.show()
+        #expect(await clock.parks(for: .seconds(3)))
+        #expect(await host.screenReads == 0)
+
+        await host.setScreen(bashScreen)
+        store.update(activity: .blocked)
+
+        var budget = PollBudget(.seconds(2))
+        while budget.hasTimeLeft {
+            if case .card(let card) = store.content, !card.takesRequest { break }
+            try? await budget.nextPoll()
+        }
+
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected screen card without waiting out the 3s request sleep, got \(store.content)")
+            return
+        }
+        #expect(!card.takesRequest)
+        #expect(await host.screenReads >= 1)
+    }
+
+    private static func claudeTranscript(lines: [String], activity: ChatAgentActivity = .working) -> ChatTranscript {
+        var reducer = ClaudeTranscriptReducer()
+        var offset: UInt64 = 0
+        var chatLines: [ChatLine] = []
+        for raw in lines {
+            let data = Data(raw.utf8)
+            chatLines.append(ChatLine(offset: offset, length: data.count, data: data))
+            offset += UInt64(data.count + 1)
+        }
+        reducer.append(chatLines)
+        return reducer.transcript(ChatProjectionContext(activity: activity))
+    }
+
+    @Test("A cold-started store suppresses a Bash request whose call has started in the transcript")
+    func startedCallSuppressesRequestOnColdStart() async {
+        let command = "touch waited.txt && sleep 45"
+        let transcript = Self.claudeTranscript(lines: [
+            #"{"parentUuid":null,"isSidechain":false,"type":"user","uuid":"u1","message":{"role":"user","content":"run it"}}"#,
+            #"{"parentUuid":"u1","isSidechain":false,"type":"assistant","uuid":"a1","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"toolu_bash_1","name":"Bash","input":{"command":"touch waited.txt && sleep 45","description":"Create a file and wait"}}]}}"#,
+            #"{"type":"call-started","sessionId":"s1","timestamp":"2026-12-27T14:25:30.881Z","toolUseId":"toolu_bash_1","name":"Bash","input":{"command":"touch waited.txt && sleep 45"}}"#,
+        ])
+        #expect(transcript.diagnostics.unknownRecordTypes.isEmpty)
+        #expect(transcript.pendingRequests.count == 1)
+        #expect(transcript.pendingRequests.first?.isStarted == true)
+
+        let host = RequestHost([Self.waiting("10.20", tool: "Bash", input: ["command": command])])
+        let store = Self.store(host)
+        store.update(activity: .working)
+        store.update(transcript: transcript)
+        await store.refresh()
+
+        #expect(store.content == .none)
+        #expect(!store.replacesComposer)
+    }
+
+    @Test("A late call-started transcript row clears an already displayed request card")
+    func lateStartedCallClearsShownRequestCard() async {
+        let command = "touch waited.txt && sleep 45"
+        let beforeApproval = Self.claudeTranscript(lines: [
+            #"{"parentUuid":null,"isSidechain":false,"type":"user","uuid":"u1","message":{"role":"user","content":"run it"}}"#,
+            #"{"parentUuid":"u1","isSidechain":false,"type":"assistant","uuid":"a1","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"toolu_bash_1","name":"Bash","input":{"command":"touch waited.txt && sleep 45"}}]}}"#,
+        ])
+        let afterApproval = Self.claudeTranscript(lines: [
+            #"{"parentUuid":null,"isSidechain":false,"type":"user","uuid":"u1","message":{"role":"user","content":"run it"}}"#,
+            #"{"parentUuid":"u1","isSidechain":false,"type":"assistant","uuid":"a1","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"toolu_bash_1","name":"Bash","input":{"command":"touch waited.txt && sleep 45"}}]}}"#,
+            #"{"type":"call-started","sessionId":"s1","toolUseId":"toolu_bash_1","name":"Bash","input":{"command":"touch waited.txt && sleep 45"}}"#,
+        ])
+
+        let host = RequestHost([Self.waiting("10.20", tool: "Bash", input: ["command": command])])
+        let store = Self.store(host)
+        store.update(activity: .working)
+        store.update(transcript: beforeApproval)
+        await store.refresh()
+
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected request card before call-started, got \(store.content)")
+            return
+        }
+        #expect(card.takesRequest)
+
+        store.update(transcript: afterApproval)
+        #expect(store.content == .none)
+        #expect(!store.replacesComposer)
+
+        await store.refresh()
+        #expect(store.content == .none)
+    }
+
+    @Test("Resuming after suspend suppresses a request whose call started while disconnected")
+    func startedCallSuppressesRequestAfterSuspendAndResume() async {
+        let command = "touch waited.txt && sleep 45"
+        let startedTranscript = Self.claudeTranscript(lines: [
+            #"{"parentUuid":null,"isSidechain":false,"type":"user","uuid":"u1","message":{"role":"user","content":"run it"}}"#,
+            #"{"parentUuid":"u1","isSidechain":false,"type":"assistant","uuid":"a1","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"toolu_bash_1","name":"Bash","input":{"command":"touch waited.txt && sleep 45"}}]}}"#,
+            #"{"type":"call-started","sessionId":"s1","toolUseId":"toolu_bash_1","name":"Bash","input":{"command":"touch waited.txt && sleep 45"}}"#,
+        ])
+
+        do {
+            let host = RequestHost([])
+            let store = Self.store(host)
+            store.update(activity: .working)
+            store.suspend()
+
+            await host.set([Self.waiting("10.20", tool: "Bash", input: ["command": command])])
+            store.resume()
+            store.update(transcript: startedTranscript)
+            await store.refresh()
+            #expect(store.content == .none)
+        }
+
+        do {
+            let host = RequestHost([])
+            let store = Self.store(host)
+            store.update(activity: .working)
+            store.suspend()
+
+            await host.set([Self.waiting("10.20", tool: "Bash", input: ["command": command])])
+            store.resume()
+            await store.refresh()
+            #expect(store.content != .none)
+
+            store.update(transcript: startedTranscript)
+            #expect(store.content == .none)
+            await store.refresh()
+            #expect(store.content == .none)
+        }
+    }
+
+    @Test("A repeated command in a later turn still shows its request card before call-started")
+    func repeatedCommandInLaterTurnShowsRequestCard() async {
+        let command = "touch waited.txt && sleep 45"
+        let transcript = Self.claudeTranscript(lines: [
+            #"{"parentUuid":null,"isSidechain":false,"type":"user","uuid":"u1","message":{"role":"user","content":"run 1"}}"#,
+            #"{"parentUuid":"u1","isSidechain":false,"type":"assistant","uuid":"a1","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"toolu_bash_1","name":"Bash","input":{"command":"touch waited.txt && sleep 45"}}]}}"#,
+            #"{"type":"call-started","sessionId":"s1","toolUseId":"toolu_bash_1","name":"Bash","input":{"command":"touch waited.txt && sleep 45"}}"#,
+            #"{"parentUuid":"a1","isSidechain":false,"type":"user","uuid":"r1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_bash_1","content":"ok"}]}}"#,
+            #"{"parentUuid":"r1","isSidechain":false,"type":"user","uuid":"u2","message":{"role":"user","content":"run 2"}}"#,
+            #"{"parentUuid":"u2","isSidechain":false,"type":"assistant","uuid":"a2","message":{"id":"m2","role":"assistant","content":[{"type":"tool_use","id":"toolu_bash_2","name":"Bash","input":{"command":"touch waited.txt && sleep 45"}}]}}"#,
+        ])
+
+        let host = RequestHost([Self.waiting("10.21", tool: "Bash", input: ["command": command])])
+        let store = Self.store(host)
+        store.update(activity: .working)
+        store.update(transcript: transcript)
+        await store.refresh()
+
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected card for second turn's unstarted Bash command, got \(store.content)")
+            return
+        }
+        #expect(card.requestName == "10.21")
+    }
+
+    @Test("Parallel identical Bash calls hide only the started one")
+    func parallelIdenticalCommandsKeepUnstartedRequest() async {
+        let command = "echo same"
+        let transcript = Self.claudeTranscript(lines: [
+            #"{"parentUuid":null,"isSidechain":false,"type":"user","uuid":"u1","message":{"role":"user","content":"run two"}}"#,
+            #"{"parentUuid":"u1","isSidechain":false,"type":"assistant","uuid":"a1","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"echo same"}},{"type":"tool_use","id":"toolu_2","name":"Bash","input":{"command":"echo same"}}]}}"#,
+            #"{"type":"call-started","sessionId":"s1","toolUseId":"toolu_1","name":"Bash","input":{"command":"echo same"}}"#,
+        ])
+
+        let host = RequestHost([
+            Self.waiting("10.20", tool: "Bash", input: ["command": command]),
+            Self.waiting("10.21", tool: "Bash", input: ["command": command]),
+        ])
+        let store = Self.store(host)
+        store.update(activity: .working)
+        store.update(transcript: transcript)
+        await store.refresh()
+        await store.refresh()
+
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected unstarted parallel Bash card, got \(store.content)")
+            return
+        }
+        #expect(card.requestName == "10.21")
+    }
+
+    @Test("A stale Blocked-to-Working dismissal does not swallow a later Bash request")
+    func staleDismissalKeepsLaterBashRequest() async {
+        do {
+            let host = RequestHost([])
+            let store = Self.store(host)
+            store.update(activity: .blocked)
+            store.update(activity: .working)
+
+            await host.set([Self.waiting("10.900", tool: "Bash", input: ["command": "git push"])])
+            await store.refresh()
+
+            guard case .card(let card) = store.content else {
+                Issue.record("Expected later Bash card after hidden transition, got \(store.content)")
+                return
+            }
+            #expect(card.requestName == "10.900")
+        }
+
+        do {
+            let host = RequestHost([])
+            let clock = ManualClock()
+            let store = Self.store(host, clock: clock, parkedClock: true)
+            defer { store.hide() }
+            store.show()
+            store.update(activity: .blocked)
+            store.update(activity: .working)
+
+            clock.advance(.seconds(6))
+            await host.set([Self.waiting("10.901", tool: "Bash", input: ["command": "git push"])])
+            await store.refresh()
+
+            guard case .card(let card) = store.content else {
+                Issue.record("Expected later Bash card after dismissal window expired, got \(store.content)")
+                return
+            }
+            #expect(card.requestName == "10.901")
+        }
+    }
+
+    @Test("A subagent Bash request survives when the main conversation runs the same command")
+    func subagentRequestSurvivesSameCommandRunningInMain() async {
+        let command = "sleep 5"
+        let transcript = Self.claudeTranscript(lines: [
+            #"{"parentUuid":null,"isSidechain":false,"type":"user","uuid":"u1","message":{"role":"user","content":"run it"}}"#,
+            #"{"parentUuid":"u1","isSidechain":false,"type":"assistant","uuid":"a1","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"toolu_main","name":"Bash","input":{"command":"sleep 5"}}]}}"#,
+            #"{"type":"call-started","sessionId":"s1","toolUseId":"toolu_main","name":"Bash","input":{"command":"sleep 5"}}"#,
+        ])
+
+        let host = RequestHost([Self.waiting("10.900", tool: "Bash", input: ["command": command], agentID: "sub-1")])
+        let store = Self.store(host)
+        store.update(activity: .working)
+        store.update(transcript: transcript)
+        await store.refresh()
+
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected subagent Bash card, got \(store.content)")
+            return
+        }
+        #expect(card.requestName == "10.900")
+        #expect(card.requestIsSubagent)
+
+        store.update(transcript: transcript)
+        guard case .card(let kept) = store.content else {
+            Issue.record("Expected subagent Bash card to stay after transcript update, got \(store.content)")
+            return
+        }
+        #expect(kept.requestName == "10.900")
+    }
+
+    @Test("A running main command is suppressed instead of a pending subagent request with the same command")
+    func runningMainCommandIsNotOfferedInPlaceOfSubagentRequest() async {
+        let command = "sleep 5"
+        let transcript = Self.claudeTranscript(lines: [
+            #"{"parentUuid":null,"isSidechain":false,"type":"user","uuid":"u1","message":{"role":"user","content":"run it"}}"#,
+            #"{"parentUuid":"u1","isSidechain":false,"type":"assistant","uuid":"a1","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"toolu_main","name":"Bash","input":{"command":"sleep 5"}}]}}"#,
+            #"{"type":"call-started","sessionId":"s1","toolUseId":"toolu_main","name":"Bash","input":{"command":"sleep 5"}}"#,
+        ])
+
+        let host = RequestHost([
+            Self.waiting("10.900", tool: "Bash", input: ["command": command], agentID: "sub-1"),
+            Self.waiting("10.200", tool: "Bash", input: ["command": command]),
+        ])
+        let store = Self.store(host)
+        store.update(activity: .working)
+        store.update(transcript: transcript)
+        await store.refresh()
+
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected subagent Bash card, got \(store.content)")
+            return
+        }
+        #expect(card.requestName == "10.900")
+        #expect(card.requestName != "10.200")
+    }
+
+    @Test("A transport error while preparing a request answer does not claim the prompt closed")
+    func offlineAnswerDoesNotClaimPromptClosed() async {
+        let host = RequestHost([Self.waiting()])
+        let store = Self.store(host)
+        store.update(activity: .working)
+        await store.refresh()
+
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected a card, got \(store.content)")
+            return
+        }
+        await host.failPrepares()
+        await store.perform(.choose(ordinal: 1), shownCard: card)
+
+        #expect(store.closedPromptNotice == nil)
+        #expect(store.notice != nil)
+        #expect(store.notice != BlockedCardStore.closedMessage)
+        #expect(store.progress == .ready)
+        #expect(store.content == .card(card))
+    }
+
+    @Test("A key that closes an unconfirmed screen dialog frees the controls immediately")
+    func keyThatClosesAnUnconfirmedDialogFreesTheControls() async throws {
+        let bashScreen = try ScreenFixture.screen("claude-03-bash-touch-permission")
+        let host = RequestHost([], screen: bashScreen)
+        let store = Self.store(host)
+        store.update(activity: .blocked)
+        await store.refresh()
+
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected a screen card, got \(store.content)")
+            return
+        }
+        await store.perform(.choose(ordinal: 1), shownCard: card)
+        #expect(store.progress == .unconfirmed)
+
+        await host.setClearScreenOnKeys(true)
+        await store.sendKeys(["2"])
+
+        #expect(store.progress == .ready)
+        #expect(store.content != .card(card))
+    }
 }
 
 private actor RequestHost {
@@ -430,31 +914,44 @@ private actor RequestHost {
     }
 
     private var waiting: [ClaudeAnswer.Waiting]
+    private var screen: ANSIScreen?
+    private var clearScreenOnKeys: Bool
     private let keepsDelivered: Bool
     private let outcome: ClaudeAnswer.Outcome
     private let gate: Gate?
     private var failing = false
+    private(set) var preparesFail = false
     private(set) var reads = 0
     private(set) var screenReads = 0
     private(set) var keys: [[String]] = []
     private(set) var delivered: [Delivery] = []
 
     init(
-        _ waiting: [ClaudeAnswer.Waiting], keepsDelivered: Bool = false, outcome: ClaudeAnswer.Outcome = .delivered,
+        _ waiting: [ClaudeAnswer.Waiting], screen: ANSIScreen? = nil, clearScreenOnKeys: Bool = false,
+        keepsDelivered: Bool = false, outcome: ClaudeAnswer.Outcome = .delivered,
         gate: Gate? = nil
     ) {
         self.waiting = waiting
+        self.screen = screen
+        self.clearScreenOnKeys = clearScreenOnKeys
         self.keepsDelivered = keepsDelivered
         self.outcome = outcome
         self.gate = gate
     }
 
     var current: [ClaudeAnswer.Waiting] { waiting }
+    var currentScreen: ANSIScreen? { screen }
 
     func set(_ waiting: [ClaudeAnswer.Waiting]) { self.waiting = waiting }
+    func setScreen(_ screen: ANSIScreen?) { self.screen = screen }
+    func setClearScreenOnKeys(_ value: Bool) { self.clearScreenOnKeys = value }
     func failReads() { failing = true }
+    func failPrepares() { preparesFail = true }
     func noteScreenRead() { screenReads += 1 }
-    func noteKeys(_ keys: [String]) { self.keys.append(keys) }
+    func noteKeys(_ keys: [String]) {
+        self.keys.append(keys)
+        if clearScreenOnKeys { screen = ANSIScreen(rows: []) }
+    }
 
     func read() async throws -> [ClaudeAnswer.Waiting] {
         reads += 1
