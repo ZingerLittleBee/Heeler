@@ -21,6 +21,7 @@ struct ClaudeRequestWatchTests {
         var open: [String] = []
         var hookInstalled = true
         var failing = false
+        var failingPanes: Set<String> = []
         var panes: [String: [Int]] = [:]
         private(set) var listReads = 0
         private(set) var processReads: [String] = []
@@ -28,6 +29,7 @@ struct ClaudeRequestWatchTests {
         func set(open: [String]) { self.open = open }
         func set(hookInstalled: Bool) { self.hookInstalled = hookInstalled }
         func set(failing: Bool) { self.failing = failing }
+        func set(failingPanes: Set<String>) { self.failingPanes = failingPanes }
         func set(panes: [String: [Int]]) { self.panes = panes }
 
         func list() throws -> String {
@@ -37,8 +39,9 @@ struct ClaudeRequestWatchTests {
             return open.map { "HEELER_CLAUDE_OPEN \($0)\n" }.joined()
         }
 
-        func processIDs(_ pane: String) -> [Int] {
+        func processIDs(_ pane: String) throws -> [Int] {
             processReads.append(pane)
+            if failingPanes.contains(pane) { throw TransportError.cancelled }
             return panes[pane] ?? []
         }
     }
@@ -63,7 +66,7 @@ struct ClaudeRequestWatchTests {
                     #expect(id == hostID)
                     return try await remote.list()
                 },
-                processIDs: { _, pane in await remote.processIDs(pane) }),
+                processIDs: { _, pane in try await remote.processIDs(pane) }),
             now: { time.now }, runsLoop: runsLoop)
         let changes = changes
         watch.onChange = { changes.hosts.append($0) }
@@ -334,20 +337,24 @@ struct ClaudeRequestWatchTests {
         watch.pause(hostID: hostID)
         #expect(watch.isOpen(hostID: hostID, paneID: "w1:p2"))
         #expect(watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
-        #expect(!watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p2"))
+        #expect(watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p2"))
 
         track(watch, ["w1:p1", "w1:p2"])
         #expect(watch.isOpen(hostID: hostID, paneID: "w1:p2"))
         #expect(watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+        #expect(watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p2"))
 
         await watch.poll(hostID: hostID)
         #expect(watch.isOpen(hostID: hostID, paneID: "w1:p2"))
+        #expect(watch.isBaselineOpen(hostID: hostID, paneID: "w1:p2"))
         #expect(!watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+        #expect(!watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p2"))
         #expect(settled == [hostID])
 
         await remote.set(open: [])
         await watch.poll(hostID: hostID)
         #expect(!watch.isOpen(hostID: hostID, paneID: "w1:p2"))
+        #expect(!watch.isBaselineOpen(hostID: hostID, paneID: "w1:p2"))
     }
 
     @Test("A Host without the hook settles baseline immediately on poll and after pause")
@@ -368,5 +375,73 @@ struct ClaudeRequestWatchTests {
         watch.pause(hostID: hostID)
         track(watch, ["w1:p1"])
         #expect(!watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+    }
+
+    @Test("A failed or empty process read is not cached and retries on the next poll")
+    func failedProcessReadRetriesImmediately() async {
+        let remote = Remote()
+        await remote.set(panes: ["w1:p1": [100]])
+        await remote.set(open: ["100.9"])
+        await remote.set(failingPanes: ["w1:p1"])
+        let watch = watch(remote)
+        track(watch, ["w1:p1"])
+
+        await watch.poll(hostID: hostID)
+        #expect(!watch.isOpen(hostID: hostID, paneID: "w1:p1"))
+        #expect(watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+
+        await remote.set(failingPanes: [])
+        await watch.poll(hostID: hostID)
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p1"))
+        #expect(watch.isBaselineOpen(hostID: hostID, paneID: "w1:p1"))
+        #expect(!watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+
+        time.advance(.seconds(61))
+        await remote.set(failingPanes: ["w1:p1"])
+        await watch.poll(hostID: hostID)
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p1"))
+
+        await remote.set(failingPanes: [])
+        await remote.set(panes: ["w1:p1": [200]])
+        await remote.set(open: ["200.11"])
+        await watch.poll(hostID: hostID)
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p1"))
+    }
+
+    @Test("Clearing a mark after three failed reads re-enters baseline so recovery does not re-alert")
+    func threeListFailuresRecoverAsBaseline() async {
+        let remote = Remote()
+        await remote.set(panes: ["w1:p1": [100]])
+        let watch = watch(remote)
+        track(watch, ["w1:p1"])
+        await watch.poll(hostID: hostID)
+        #expect(!watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+
+        await remote.set(open: ["100.9"])
+        await watch.poll(hostID: hostID)
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p1"))
+        #expect(!watch.isBaselineOpen(hostID: hostID, paneID: "w1:p1"))
+
+        await remote.set(failing: true)
+        await watch.poll(hostID: hostID)
+        await watch.poll(hostID: hostID)
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p1"))
+
+        await watch.poll(hostID: hostID)
+        #expect(!watch.isOpen(hostID: hostID, paneID: "w1:p1"))
+        #expect(watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+
+        await remote.set(failing: false)
+        await watch.poll(hostID: hostID)
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p1"))
+        #expect(watch.isBaselineOpen(hostID: hostID, paneID: "w1:p1"))
+        #expect(!watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+
+        await remote.set(open: [])
+        await watch.poll(hostID: hostID)
+        await remote.set(open: ["100.15"])
+        await watch.poll(hostID: hostID)
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p1"))
+        #expect(!watch.isBaselineOpen(hostID: hostID, paneID: "w1:p1"))
     }
 }

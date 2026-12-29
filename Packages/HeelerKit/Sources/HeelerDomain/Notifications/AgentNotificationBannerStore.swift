@@ -7,6 +7,16 @@ import HeelerCore
 /// One in-app Agent Notification banner ready to display (#77): where a tap
 /// lands and the exact push-renderer copy, so in-app and APNs wording cannot
 /// drift.
+package struct AgentBannerStatus: Equatable, Sendable {
+    package let status: AgentStatus
+    package let suppressesAlert: Bool
+
+    package init(status: AgentStatus, suppressesAlert: Bool = false) {
+        self.status = status
+        self.suppressesAlert = suppressesAlert
+    }
+}
+
 package struct AgentNotificationBanner: Equatable, Sendable {
     package let target: AgentNotificationTarget
     package let alert: AgentNotificationAlert
@@ -57,7 +67,7 @@ package final class AgentNotificationBannerStore {
     @ObservationIgnored private let isSoundEnabled: @MainActor () -> Bool
     @ObservationIgnored private let rexRecipient: @MainActor (ConsoleAgent.ID) -> RexBannerRecipient?
     @ObservationIgnored private let verifyRexRecipient: @MainActor (ConsoleAgent.ID, RexBannerRecipient) async -> Bool
-    @ObservationIgnored private let isAwaitingStatusBaseline: @MainActor (ConsoleAgent.ID) -> Bool
+    @ObservationIgnored private let bannerStatus: @MainActor (ConsoleAgent) -> AgentBannerStatus
 
     /// - Parameters:
     ///   - holdDuration: how long a transition must hold before announcing.
@@ -77,7 +87,7 @@ package final class AgentNotificationBannerStore {
         isSoundEnabled: @escaping @MainActor () -> Bool = { true },
         rexRecipient: @escaping @MainActor (ConsoleAgent.ID) -> RexBannerRecipient? = { _ in nil },
         verifyRexRecipient: @escaping @MainActor (ConsoleAgent.ID, RexBannerRecipient) async -> Bool = { _, _ in false },
-        isAwaitingStatusBaseline: @escaping @MainActor (ConsoleAgent.ID) -> Bool = { _ in false }
+        bannerStatus: @escaping @MainActor (ConsoleAgent) -> AgentBannerStatus = { AgentBannerStatus(status: $0.agent.status) }
     ) {
         self.holdDuration = holdDuration
         self.dismissDelay = dismissDelay
@@ -87,7 +97,7 @@ package final class AgentNotificationBannerStore {
         self.isSoundEnabled = isSoundEnabled
         self.rexRecipient = rexRecipient
         self.verifyRexRecipient = verifyRexRecipient
-        self.isAwaitingStatusBaseline = isAwaitingStatusBaseline
+        self.bannerStatus = bannerStatus
     }
 
     /// The Console feed, same as the router's: diff each pane's status
@@ -113,14 +123,14 @@ package final class AgentNotificationBannerStore {
                 forget(id)
             }
             let previous = statuses[id]
-            let status = agent.agent.status
-            if previous == nil, isAwaitingStatusBaseline(id) {
-                continue
-            }
+            let resolved = bannerStatus(agent)
+            let status = resolved.status
             guard status != previous else { continue }
             statuses[id] = status
             cancelHold(for: id)
-            guard previous != nil, status == .blocked || status == .error || status == .done else {
+            guard previous != nil, !resolved.suppressesAlert,
+                status == .blocked || status == .error || status == .done
+            else {
                 continue
             }
             if agent.backend == .rex, status == .done, triggers(id.hostID)?.done != true { continue }

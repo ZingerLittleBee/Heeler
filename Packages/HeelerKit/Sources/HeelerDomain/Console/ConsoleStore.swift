@@ -42,7 +42,7 @@ package final class ConsoleStore {
 
     package private(set) var agents: [ConsoleAgent] = []
     package private(set) var claudeRequestBaselineRevision: UInt64 = 0
-    @ObservationIgnored private var awaitingClaudeRequestBaselineIDs: Set<ConsoleAgent.ID> = []
+    @ObservationIgnored private var agentBannerStatuses: [ConsoleAgent.ID: AgentBannerStatus] = [:]
     /// Who `agents` lists. A view that only asks whether an Agent is there
     /// reads this, and is left alone by every change to what an Agent is doing.
     package private(set) var listedAgentIDs: Set<ConsoleAgent.ID> = []
@@ -6135,8 +6135,12 @@ package final class ConsoleStore {
         return copy
     }
 
+    package func bannerStatus(for agent: ConsoleAgent) -> AgentBannerStatus {
+        agentBannerStatuses[agent.id] ?? AgentBannerStatus(status: agent.agent.status)
+    }
+
     package func isAwaitingClaudeRequestBaseline(for id: ConsoleAgent.ID) -> Bool {
-        awaitingClaudeRequestBaselineIDs.contains(id)
+        claudeRequests.isAwaitingBaseline(hostID: id.hostID, paneID: id.paneID)
     }
 
     private func applyingOpenRequest(to row: ConsoleAgent) -> ConsoleAgent {
@@ -6187,10 +6191,12 @@ package final class ConsoleStore {
         let span = PerfTrace.begin("console.rebuild.order")
         defer { PerfTrace.end(span) }
         trackClaudeRequests()
-        let rawUnsorted = hostStates.values.map(\.projection).flatMap { $0.agentsByPane.values }
-            .map { applyingOpenRequest(to: applyingBackgroundWork(to: applyingClientTitles(to: $0))) }
+        let herdrUnsorted = hostStates.values.map(\.projection).flatMap { $0.agentsByPane.values }
+            .map { applyingBackgroundWork(to: applyingClientTitles(to: $0)) }
+        let rawUnsorted = herdrUnsorted.map { applyingOpenRequest(to: $0) }
         reconcileDeferredCloses(against: rawUnsorted)
         let hiddenDeferred = deferredCloseHiddenIDs
+        let herdrStatusByID = Dictionary(uniqueKeysWithValues: herdrUnsorted.map { ($0.id, $0.agent.status) })
         let unsorted = hiddenDeferred.isEmpty ? rawUnsorted : rawUnsorted.filter { !hiddenDeferred.contains($0.id) }
         let serverOrder = catalogServerOrder()
         let pinRanks = Dictionary(uniqueKeysWithValues: unsorted.compactMap { agent in
@@ -6198,17 +6204,26 @@ package final class ConsoleStore {
                 .map { (agent.id, $0) }
         })
         let nextAgents = unsorted.consoleSorted(serverOrder: serverOrder) { pinRanks[$0.id] }
-        let nextAwaitingBaseline = Set(unsorted.compactMap { row -> ConsoleAgent.ID? in
-            guard row.agent.status != .blocked, row.agent.status != .error,
-                row.agent.kind == ChatProgram.claude.rawValue,
-                claudeRequests.isAwaitingBaseline(hostID: row.hostID, paneID: row.agent.paneID)
-            else { return nil }
-            return row.id
-        })
-        let baselineChanged = awaitingClaudeRequestBaselineIDs != nextAwaitingBaseline
-        if baselineChanged { awaitingClaudeRequestBaselineIDs = nextAwaitingBaseline }
+        let nextBannerStatuses = Dictionary(
+            uniqueKeysWithValues: unsorted.compactMap { row -> (ConsoleAgent.ID, AgentBannerStatus)? in
+                guard let herdrStatus = herdrStatusByID[row.id] else { return nil }
+                if herdrStatus != .blocked, herdrStatus != .error,
+                    row.agent.kind == ChatProgram.claude.rawValue,
+                    claudeRequests.isAwaitingBaseline(hostID: row.hostID, paneID: row.agent.paneID)
+                {
+                    return (row.id, AgentBannerStatus(status: herdrStatus))
+                }
+                if row.agent.status == .blocked, herdrStatus != .blocked,
+                    claudeRequests.isBaselineOpen(hostID: row.hostID, paneID: row.agent.paneID)
+                {
+                    return (row.id, AgentBannerStatus(status: .blocked, suppressesAlert: true))
+                }
+                return nil
+            })
+        let bannerStatusesChanged = agentBannerStatuses != nextBannerStatuses
+        if bannerStatusesChanged { agentBannerStatuses = nextBannerStatuses }
         if agents != nextAgents { agents = nextAgents }
-        if baselineChanged { claudeRequestBaselineRevision &+= 1 }
+        if bannerStatusesChanged { claudeRequestBaselineRevision &+= 1 }
         let listed = Set(unsorted.map(\.id))
         if listedAgentIDs != listed { listedAgentIDs = listed }
         closingAgentIDs.formIntersection(Set(rawUnsorted.map(\.id)))

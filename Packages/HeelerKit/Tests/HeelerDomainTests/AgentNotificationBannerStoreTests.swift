@@ -338,9 +338,9 @@ struct AgentNotificationBannerStoreTests {
         }
     }
 
-    @Test func deferredBaselineDoesNotBannerInitialBlocked() async throws {
+    @Test func suppressedBaselineDoesNotBannerInitialBlockedButRealTransitionsDo() async throws {
         world.triggers[hostID] = NotificationTriggerPreferences()
-        var awaitingBaseline = true
+        var overrideStatus: AgentBannerStatus?
         let store = AgentNotificationBannerStore(
             holdDuration: .milliseconds(20),
             dismissDelay: .seconds(5),
@@ -348,12 +348,18 @@ struct AgentNotificationBannerStoreTests {
             triggers: { self.world.triggers[$0] },
             playSound: { self.world.soundCount += 1 },
             isSoundEnabled: { self.world.isSoundEnabled },
-            isAwaitingStatusBaseline: { _ in awaitingBaseline })
+            bannerStatus: { overrideStatus ?? AgentBannerStatus(status: $0.agent.status) })
 
         store.agentsDidChange([agent("wV:p1", .working)])
-        awaitingBaseline = false
+        overrideStatus = AgentBannerStatus(status: .blocked, suppressesAlert: true)
         store.agentsDidChange([agent("wV:p1", .blocked)])
 
+        try await waitPastHold()
+        #expect(store.banner == nil)
+        #expect(world.soundCount == 0)
+
+        overrideStatus = nil
+        store.agentsDidChange([agent("wV:p1", .blocked)])
         try await waitPastHold()
         #expect(store.banner == nil)
         #expect(world.soundCount == 0)

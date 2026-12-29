@@ -204,8 +204,8 @@ final class HeelerAppModel {
             verifyRexRecipient: { [weak console] id, captured in
                 await console?.verifyRexBannerRecipient(captured, for: id) == true
             },
-            isAwaitingStatusBaseline: { [weak console] in
-                console?.isAwaitingClaudeRequestBaseline(for: $0) == true
+            bannerStatus: { [weak console] agent in
+                console?.bannerStatus(for: agent) ?? AgentBannerStatus(status: agent.agent.status)
             })
         self.bannerStore = bannerStore
         notificationPreferences.onRexBannersChanged = { [weak console, weak bannerStore] id in
