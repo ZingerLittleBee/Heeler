@@ -292,7 +292,7 @@ struct HostListView: View {
                 // A Server turned off from its own page has no page left.
                 path.removeAll { route in
                     switch route {
-                    case .server(let id, _), .rexEndpoint(let id, _): !records.contains(id)
+                    case .server(let id, _), .rexEndpoint(let id, _, _): !records.contains(id)
                     case .host, .settings: false
                     }
                 }
@@ -460,28 +460,51 @@ struct HostListView: View {
             if let host = store.hosts.first(where: { $0.id == id }) {
                 // Keyed by the record's id: onboarding restarts itself for a
                 // Host edited underneath.
-                HostOnboardingView(
-                    host: host,
-                    catalog: store,
-                    usage: usageStore?(id),
-                    openUsage: openUsage.map { open in { open(id) } },
-                    connectionStatus: connectionStatuses[id],
-                    syncIssue: syncIssues[id],
-                    coreEnvironmentNotice: coreEnvironmentNotices[id],
-                    harnessEdits: harnessEdits,
-                    isManualReconnectInFlight: manualReconnectInFlightHostIDs.contains(id),
-                    retryConnection: retryAction(for: id),
-                    opensHostHelper: opensHostHelper,
-                    dependencies: onboardingDependencies)
-                    .id(id)
+                if host.usesSSH {
+                    HostOnboardingView(
+                        host: host,
+                        catalog: store,
+                        usage: usageStore?(id),
+                        openUsage: openUsage.map { open in { open(id) } },
+                        connectionStatus: connectionStatuses[id],
+                        syncIssue: syncIssues[id],
+                        coreEnvironmentNotice: coreEnvironmentNotices[id],
+                        harnessEdits: harnessEdits,
+                        isManualReconnectInFlight: manualReconnectInFlightHostIDs.contains(id),
+                        retryConnection: retryAction(for: id),
+                        opensHostHelper: opensHostHelper,
+                        dependencies: onboardingDependencies)
+                        .id(id)
+                } else {
+                    rexEndpointPage(id, opensHostHelper: opensHostHelper)
+                }
             } else {
                 ContentUnavailableView("Host removed", systemImage: "server.rack")
             }
-        case .rexEndpoint(let id, let isRequested):
-            RexEndpointDetailView(catalog: store, id: id, removal: removal, console: consoleLink)
+        case .rexEndpoint(let id, let isRequested, let opensHostHelper):
+            rexEndpointPage(id, opensHostHelper: opensHostHelper)
                 .modifier(ReturnToOrigin(origin: isRequested ? origin : nil))
         case .settings:
             settings?.page()
+        }
+    }
+
+    @ViewBuilder
+    private func rexEndpointPage(_ id: Host.ID, opensHostHelper: Bool) -> some View {
+        if let host = store.hosts.first(where: { $0.id == id }) {
+            RexEndpointDetailView(
+                host: host,
+                catalog: store,
+                removal: removal,
+                link: consoleLink,
+                console: harnessEdits,
+                usage: usageStore?(id),
+                openUsage: openUsage.map { open in { open(id) } },
+                opensHostHelper: opensHostHelper,
+                dependencies: onboardingDependencies)
+                .id(id)
+        } else {
+            ContentUnavailableView("Host removed", systemImage: "server.rack")
         }
     }
 
@@ -495,7 +518,9 @@ struct HostListView: View {
         _ id: Host.ID?, opensHostHelper: Bool, in store: HostStore, isRequested: Bool = true
     ) -> [HostDetailDestination] {
         guard let id, let record = store.hosts.first(where: { $0.id == id }) else { return [] }
-        guard record.usesSSH else { return [.rexEndpoint(id, isRequested: isRequested)] }
+        guard record.usesSSH else { 
+            return [.rexEndpoint(id, isRequested: isRequested, opensHostHelper: opensHostHelper)]
+        }
         let host = HostDetailDestination.host(id, isRequested: isRequested)
         guard record.serverKind.isConfirmed else { return [host] }
         return [host, .server(id, opensHostHelper: opensHostHelper)]
@@ -742,7 +767,7 @@ enum HostDetailDestination: Hashable {
     /// One Server's page, by its record, over its Host's detail.
     /// `opensHostHelper` opens the Host Helper sheet over it on arrival.
     case server(Host.ID, opensHostHelper: Bool = false)
-    case rexEndpoint(Host.ID, isRequested: Bool = false)
+    case rexEndpoint(Host.ID, isRequested: Bool = false, opensHostHelper: Bool = false)
     /// Settings, where it has no tab of its own (ADR 0065).
     case settings
 

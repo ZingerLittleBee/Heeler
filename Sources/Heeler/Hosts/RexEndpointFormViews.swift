@@ -223,11 +223,6 @@ struct RexEndpointForm: View {
             }
         } header: {
             Text("Host")
-        } footer: {
-            if !isEditing {
-                Text(
-                    "Terminals, typing, Agent status and New Agent work without SSH. Chat, files, worktrees, GitHub, Usage and push notifications need the machine added with its SSH login.")
-            }
         }
     }
 }

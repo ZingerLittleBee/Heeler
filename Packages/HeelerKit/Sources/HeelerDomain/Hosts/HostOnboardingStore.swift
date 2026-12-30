@@ -238,7 +238,7 @@ package final class HostOnboardingStore {
         notRunningTmux = nil
         tmuxStartConfirmation = nil
         tmuxStart = .idle
-        if host.usesHostHelper {
+        if host.serverKind.usesHostHelper {
             let hostHelper = hostHelper ?? makeHostHelper()
             hostHelper.checkStarted()
             self.hostHelper = hostHelper
@@ -559,6 +559,14 @@ package final class HostOnboardingStore {
         default:
             false
         }
+    }
+
+    package func checkHostHelper() async {
+        let helper = hostHelper ?? makeHostHelper()
+        hostHelper = helper
+        guard helper.running == nil else { return }
+        helper.checkStarted()
+        await helper.refresh()
     }
 
     /// The Helper's actions dial for themselves, after the preflight settled the

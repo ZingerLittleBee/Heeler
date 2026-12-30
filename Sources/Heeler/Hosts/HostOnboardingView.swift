@@ -151,7 +151,7 @@ struct HostOnboardingView: View {
             preflightSection
             overlaySignInSection
             if let console = harnessEdits, store.host.serverKind == .rex {
-                rexFeatures(console)
+                RexFeaturesSection(console: console, host: store.host)
             }
             HerdrCoreStartSection(store: store)
             if let coreEnvironmentNotice {
@@ -251,46 +251,6 @@ struct HostOnboardingView: View {
                 offersStart: store.coreStartOffer != nil || store.isWaitingForTmuxServer)
             if action == .runChecks { Task { await store.runChecks() } }
         }
-    }
-
-    @ViewBuilder
-    private func rexFeatures(_ console: ConsoleStore) -> some View {
-        let capabilities = console.capabilities(for: store.host)
-        Section("Available on This Rex Server") {
-            if let kernel = console.hostCoreKernels[store.host.id] {
-                LabeledContent("Host System", value: kernel == HerdrCoreLocator.macOSKernel ? "macOS" : kernel)
-                if let revision = capabilities.rexAPIRevision {
-                    LabeledContent("Negotiated API Revision", value: String(revision))
-                }
-                if capabilities.startsAgents {
-                    Text("New Agent can use a Workspace, a launch preset or a new Git worktree.")
-                }
-                if capabilities.readsProjects {
-                    Text("Open Files and Changes from an Agent. Open Skills from its keyboard.")
-                }
-                let names = ChatProgram.allCases.filter {
-                    capabilities.offersChat(for: $0) && !capabilities.readOnlyChatPrograms.contains($0)
-                }
-                    .compactMap { SupportedAgentKind(rawValue: $0.rawValue)?.displayName }
-                if !names.isEmpty {
-                    LabeledContent("Native Chat", value: names.formatted(.list(type: .and)))
-                }
-                let readOnly = ChatProgram.allCases.filter(capabilities.readOnlyChatPrograms.contains)
-                    .compactMap { SupportedAgentKind(rawValue: $0.rawValue)?.displayName }
-                if !readOnly.isEmpty {
-                    LabeledContent("Read-Only Chat", value: readOnly.formatted(.list(type: .and)))
-                }
-                Text("Use the terminal for other programs and unverified prompts. Manage splits and move blocks in Rex on the Host.")
-                    .foregroundStyle(.secondary)
-                if RexBannerRecipient.isSupported(on: store.host, kernel: kernel) {
-                    Text("To see Agent banners while Heeler is open, use Settings → Notifications.")
-                        .foregroundStyle(.secondary)
-                }
-            } else {
-                Text("Connect to see the actions and Chat programs available on this Host.")
-            }
-        }
-        .accessibilityIdentifier("hosts.rex.features")
     }
 
     private var assignedCertificateProfile: SSHCertificateProfile? {
@@ -417,7 +377,7 @@ struct HostOnboardingView: View {
             Section {
                 herdrEndpointRows
                 if showsPlugin { pluginRow }
-                if let helper = store.hostHelper { hostHelperRow(helper) }
+                if let helper = store.hostHelper { HostHelperRow(helper: helper, isShowingSheet: $isShowingHostHelper) }
             }
         }
     }
@@ -557,32 +517,6 @@ struct HostOnboardingView: View {
         }
     }
 
-    private func hostHelperRow(_ helper: HostHelperStore) -> some View {
-        Button {
-            isShowingHostHelper = true
-        } label: {
-            LabeledContent {
-                HStack(spacing: 6) {
-                    Text(helper.rowValue)
-                    if helper.running != nil {
-                        ProgressView()
-                            .controlSize(.small)
-                    } else if helper.installAction == .update {
-                        HostUpdateMark()
-                    } else if helper.needsAttention {
-                        PluginNoticeIcon(tone: .warning)
-                    }
-                }
-            } label: {
-                // Not the button tint: the row reads like its neighbors.
-                Text("Host Helper")
-                    .foregroundStyle(Color.primary)
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("hosts.detail.hostHelper")
-    }
-
     @ViewBuilder
     private var availableSessionsSection: some View {
         if !store.availableSessions.isEmpty || store.sessionDiscoveryError != nil {
@@ -691,7 +625,7 @@ extension EnvironmentValues {
 
 /// Shows the Host Helper sheet once, when the page was opened for it and its
 /// Helper store exists; the store appears as the first checks start.
-private struct HostHelperOnArrival: ViewModifier {
+struct HostHelperOnArrival: ViewModifier {
     let isReady: Bool
     @Binding var isRequested: Bool
     @Binding var isShowing: Bool
@@ -702,5 +636,80 @@ private struct HostHelperOnArrival: ViewModifier {
             isRequested = false
             isShowing = true
         }
+    }
+}
+
+struct HostHelperRow: View {
+    let helper: HostHelperStore
+    @Binding var isShowingSheet: Bool
+
+    var body: some View {
+        Button {
+            isShowingSheet = true
+        } label: {
+            LabeledContent {
+                HStack(spacing: 6) {
+                    Text(helper.rowValue)
+                    if helper.running != nil {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else if helper.installAction == .update {
+                        HostUpdateMark()
+                    } else if helper.needsAttention {
+                        PluginNoticeIcon(tone: .warning)
+                    }
+                }
+            } label: {
+                // Not the button tint: the row reads like its neighbors.
+                Text("Host Helper")
+                    .foregroundStyle(Color.primary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("hosts.detail.hostHelper")
+    }
+}
+
+struct RexFeaturesSection: View {
+    let console: ConsoleStore
+    let host: Host
+
+    var body: some View {
+        let capabilities = console.capabilities(for: host)
+        return Section("Available on This Rex Server") {
+            if let kernel = console.hostCoreKernels[host.id] {
+                LabeledContent("Host System", value: kernel == HerdrCoreLocator.macOSKernel ? "macOS" : kernel)
+                if let revision = capabilities.rexAPIRevision {
+                    LabeledContent("Negotiated API Revision", value: String(revision))
+                }
+                if capabilities.startsAgents {
+                    Text("New Agent can use a Workspace, a launch preset or a new Git worktree.")
+                }
+                if capabilities.readsProjects {
+                    Text("Open Files and Changes from an Agent. Open Skills from its keyboard.")
+                }
+                let names = ChatProgram.allCases.filter {
+                    capabilities.offersChat(for: $0) && !capabilities.readOnlyChatPrograms.contains($0)
+                }
+                    .compactMap { SupportedAgentKind(rawValue: $0.rawValue)?.displayName }
+                if !names.isEmpty {
+                    LabeledContent("Native Chat", value: names.formatted(.list(type: .and)))
+                }
+                let readOnly = ChatProgram.allCases.filter(capabilities.readOnlyChatPrograms.contains)
+                    .compactMap { SupportedAgentKind(rawValue: $0.rawValue)?.displayName }
+                if !readOnly.isEmpty {
+                    LabeledContent("Read-Only Chat", value: readOnly.formatted(.list(type: .and)))
+                }
+                Text("Use the terminal for other programs and unverified prompts. Manage splits and move blocks in Rex on the Host.")
+                    .foregroundStyle(.secondary)
+                if RexBannerRecipient.isSupported(on: host, kernel: kernel) {
+                    Text("To see Agent banners while Heeler is open, use Settings → Notifications.")
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                Text("Connect to see the actions and Chat programs available on this Host.")
+            }
+        }
+        .accessibilityIdentifier("hosts.rex.features")
     }
 }
