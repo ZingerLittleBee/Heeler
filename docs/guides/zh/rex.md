@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/rex.md at e8bc5c3bd -->
+<!-- Translated from docs/guides/rex.md at 1f5c18dd5 -->
 # 连接 Rex
 
 通过 SSH（或[通过 Tailscale，无需 SSH](#通过-tailscale-连接无需-ssh)）将 Heeler 连接到 macOS、Linux 或 Windows 上正在运行的 [Rex](https://www.superlogical.com/rex/docs/linux/installation) 终端会话服务端（支持 API revision 12–24）。
@@ -35,7 +35,7 @@
 
 ## 通过 Tailscale 连接，无需 SSH
 
-Heeler 0.1.32+ 可以用 Tailscale 地址添加 Rex 服务端，不需要 SSH 登录。可以使用其中的工作区、标签页和窗格、终端、输入和 Agent 状态。Chat、新建 Agent、文件、上传、端口预览、工作树、GitHub、用量、实时活动和后台通知仍需通过 SSH 添加这台机器；Host 页面会在 **需要 SSH** 下列出它们。
+Heeler 0.1.32+ 可以用 Tailscale 地址添加 Rex 服务端，不需要 SSH 登录。可以使用其中的工作区、标签页和窗格、终端、输入、Agent 状态和新建 Agent。Chat、恢复对话、文件、上传、端口预览、工作树、GitHub、用量、实时活动和后台通知仍需通过 SSH 添加这台机器；Host 页面会在 **需要 SSH** 下列出它们。
 
 1. 在 tailnet 上提供 Rex 服务，登录的 Tailscale 账户要与 iPhone 或 iPad 上使用的相同：
    - **Mac 应用：** 开启 **Settings > Server > Tailscale > Serve over Tailscale**。
@@ -48,6 +48,8 @@ Heeler 0.1.32+ 可以用 Tailscale 地址添加 Rex 服务端，不需要 SSH �
 4. 输入完整的 Tailscale 名称，例如 `rex.<tailnet>.ts.net`；如果监听的是其他端口，请输入监听地址的 URL。然后轻点 **连接**。
 
 Rex 通过 Tailscale 确认你的身份，因此不要用 `--allow-anonymous` 启动它。如果地址未加密，且不是通过 Tailscale 连接，Heeler 会拒绝连接。
+
+查找 Host 上的 Agent 时，Heeler 会在一个隐藏的 Rex 终端（标签为 `heeler-lookup`）里运行一段简短的查找命令，随后立即关闭。你自己的 shell 能运行的 Agent 都能找到。
 
 ## 无法连接时
 
