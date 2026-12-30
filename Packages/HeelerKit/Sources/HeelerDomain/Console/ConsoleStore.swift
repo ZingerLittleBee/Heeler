@@ -5881,7 +5881,9 @@ package final class ConsoleStore {
     }
 
     package func accountVariable(for kind: SupportedAgentKind, on hostID: Host.ID) async throws -> String? {
-        if hostStates[hostID]?.projection is RexConsoleProjection, isNativeWindows(hostID) {
+        if hostStates[hostID]?.projection is RexConsoleProjection,
+            isNativeWindows(hostID) || !capabilities(for: hostID).usesSSH
+        {
             return kind.configDirectoryVariable
         }
         let store = hostAccountsStore(for: hostID)

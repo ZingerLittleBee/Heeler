@@ -105,7 +105,7 @@ private enum Limit: CaseIterable {
 
     var title: String {
         switch self {
-        case .chat: String(localized: "Chat and New Agent")
+        case .chat: String(localized: "Chat and Resume")
         case .files: String(localized: "Files, uploads and Port Preview")
         case .worktrees: String(localized: "Worktrees and GitHub")
         case .usage: String(localized: "Usage and Live Activities")

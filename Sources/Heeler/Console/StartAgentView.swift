@@ -926,7 +926,6 @@ struct StartWorkspacePicker: View {
     let makeBrowser: () -> RemoteDirectoryBrowser?
     var home: String? = nil
     var tintsValue = false
-    var browsesDirectories = true
     var directory: (ConsoleWorkspace) -> String? = { $0.launchDirectory }
 
     @State private var isPresented = false
@@ -1001,11 +1000,9 @@ struct StartWorkspacePicker: View {
                     .navigationTitle("Workspace")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
-                        if browsesDirectories {
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Button("New Workspace", systemImage: "folder.badge.plus", action: browse)
-                                    .accessibilityIdentifier("new-workspace")
-                            }
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("New Workspace", systemImage: "folder.badge.plus", action: browse)
+                                .accessibilityIdentifier("new-workspace")
                         }
                     }
                     .navigationDestination(isPresented: $isBrowsing) {
@@ -1052,10 +1049,6 @@ struct StartWorkspacePicker: View {
             if let unsavedDirectory {
                 Section {
                     directoryOption(unsavedDirectory)
-                }
-            } else if !browsesDirectories {
-                Section("New Workspace") {
-                    option(Text("Home"), detail: nil, isSelected: selection == .home, action: onSelectNewWorkspace)
                 }
             } else if isNewWorkspaceSelected && newDirectory == nil {
                 Section {

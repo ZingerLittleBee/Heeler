@@ -964,6 +964,77 @@ package actor RexHostSession {
         return created
     }
 
+    func askTerminal(
+        _ address: RexPaneAddress, _ method: String, arguments: [String: JSONValue]
+    ) async throws -> JSONValue? {
+        guard let control = readyConnection?.control else {
+            throw TransportError.sshUnreachable(detail: String(localized: "The Host is not connected."))
+        }
+        do {
+            try await attachSession(address.sessionID, on: control)
+            return try await control.call(method, payload: RexLookup.blockPayload(address, arguments: arguments))
+                .result(JSONValue.self)
+        } catch RexTerminalEnding.finished {
+            return nil
+        } catch is RexTerminalEnding {
+            throw TransportError.channelFailed(detail: String(localized: "Rex did not answer. Try again."))
+        } catch RexControlError.server(let failure) where failure.kind == .notFound {
+            return nil
+        } catch let error as RexControlError {
+            throw TransportError(rexControl: error)
+        }
+    }
+
+    func withLookupBlock<Value: Sendable>(
+        _ program: RexLookup.Program,
+        _ operation: @Sendable (RexControlLink, RexPaneAddress) async throws -> Value
+    ) async throws -> Value {
+        guard let control = readyConnection?.control else {
+            throw TransportError.sshUnreachable(detail: String(localized: "The Host is not connected."))
+        }
+        do {
+            let made = try await Task { try await self.makeLookupBlock(program, on: control) }.value
+            let outcome: Result<Value, any Error>
+            do {
+                outcome = .success(try await operation(control, made.address))
+            } catch {
+                outcome = .failure(error)
+            }
+            await Task { await self.closeLookupBlock(made.address, ownsSession: made.ownsSession, on: control) }.value
+            return try outcome.get()
+        } catch let error as RexControlError {
+            throw TransportError(rexControl: error)
+        }
+    }
+
+    private func makeLookupBlock(
+        _ program: RexLookup.Program, on control: RexControlLink
+    ) async throws -> (address: RexPaneAddress, ownsSession: Bool) {
+        let listed = try await control.call("session.list").result(JSONValue.self)
+        if let sessionID = RexInventoryWire.sessions(listed)?.first?.id {
+            try await attachForSessionMutation(sessionID, on: control)
+            let made = try await control.call(
+                RexLookup.newBlockMethod, payload: RexLookup.newBlockPayload(in: sessionID, program)
+            ).result(JSONValue.self)
+            guard let blockID = made["block_id"]?.stringValue else {
+                throw TransportError.rexAnswerUnreadable(
+                    String(localized: "Rex made the terminal, but its answer did not name it."))
+            }
+            return (RexPaneAddress(sessionID: sessionID, blockID: blockID), false)
+        }
+        let made = try await control.call(
+            RexNewTerminal.newSessionMethod, payload: RexLookup.newSessionPayload(program)
+        ).result(JSONValue.self)
+        let address = try RexNewTerminal.newSession(from: made).address
+        try await attachForSessionMutation(address.sessionID, on: control)
+        return (address, true)
+    }
+
+    private func closeLookupBlock(_ address: RexPaneAddress, ownsSession: Bool, on control: RexControlLink) async {
+        _ = try? await control.call(RexLookup.closeBlockMethod, payload: RexLookup.blockPayload(address))
+        if ownsSession { await destroyEmptySession(address.sessionID, on: control) }
+    }
+
     package func setWindowLabel(
         sessionID: String, windowID: String, label: String, keepingTo server: RexServerStatus? = nil
     ) async throws {

@@ -782,8 +782,6 @@ package enum RemoteShellPath {
 /// Windows drive and UNC paths travel as literal values; POSIX paths retain
 /// the existing conservative login-shell quoting policy.
 package enum RemoteHostPath {
-    package static let home = "~"
-
     package static func isAbsolute(_ path: String) -> Bool {
         if windowsRoot(of: path) != nil { return isSafeWindowsPath(path) }
         return RemoteShellPath.isQuotableAbsolute(path)

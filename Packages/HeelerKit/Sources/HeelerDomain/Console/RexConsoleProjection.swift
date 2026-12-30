@@ -432,7 +432,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         commandSchemaTask?.cancel()
         acceptsAgentCommand = false
         forgetAgentDetection()
-        commandSchemaTask = Task { [weak self, session] in
+        commandSchemaTask = Task { [weak self, session, usesSSH = host.usesSSH] in
             if deferInitialRead {
                 do {
                     try await Task.sleep(for: .milliseconds(500))
@@ -444,7 +444,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             let capabilities = try? await session.withConnection { connection in
                 guard connection.server == expected else { throw TransportError.rexServerGone }
                 let revision = connection.control.apiRevision
-                guard connection.transport.projects != nil,
+                guard !usesSSH || connection.transport.projects != nil,
                     let reply = try? await connection.control.call("block_creator.list").result(JSONValue.self)
                 else { return (revision, false) }
                 return (revision, RexNewTerminal.acceptsAgentCommand(reply))
@@ -1231,7 +1231,15 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     }
 
     private var supportsAgentLaunch: Bool {
-        supportsProjectOperations || (host.usesSSH && kernel == HerdrCoreLocator.windowsKernel)
+        kernel == HerdrCoreLocator.macOSKernel || kernel == HerdrCoreLocator.linuxKernel || isWindows
+    }
+
+    private var isWindows: Bool { kernel == HerdrCoreLocator.windowsKernel }
+
+    private var anyTerminal: RexPaneAddress? {
+        inventory?.sessions.lazy.compactMap { session in
+            session.terminals.first.map { RexPaneAddress(sessionID: session.id, blockID: $0.blockID) }
+        }.first
     }
 
     private func projectConnection() async throws -> (RexServerStatus, any RexHostProjects) {
@@ -1279,8 +1287,17 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         // new link reached the same server: what it told was dropped with the
         // link, and is for the ask made on the new one to tell again.
         let revision = agentDetectionRevision
-        let (server, projects) = try await agentDiscoveryConnection()
-        let found = try await projects.discoverRexAgents()
+        let server: RexServerStatus
+        let found: HerdrCoreLaunch.InstalledAgents
+        if host.usesSSH {
+            let (discoveryServer, projects) = try await agentDiscoveryConnection()
+            server = discoveryServer
+            found = try await projects.discoverRexAgents()
+        } else {
+            guard supportsAgentLaunch, let live = self.server, !isAwaitingSnapshot else { throw Self.unavailable }
+            server = live
+            found = try await session.discoverAgents(onWindows: isWindows)
+        }
         guard self.server == server, agentDetectionRevision == revision else {
             throw TransportError.rexServerGone
         }
@@ -1355,21 +1372,27 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     ) async throws -> Agent {
         await ensureCommandSchema(on: server)
         guard acceptsAgentCommand, self.server == server else { throw Self.unavailable }
-        let isWindows = kernel == HerdrCoreLocator.windowsKernel
         let checkPath = isWindows ? RemoteFilePath.windowsForSFTP(cwd) : cwd
         guard RemoteFilePath.isAcceptable(checkPath) else { throw TransportError.invalidDirectoryPath(path: cwd) }
-        let launchRequest = try await session.withConnection { [kernel] connection in
-            guard connection.server == server else { throw TransportError.rexServerGone }
-            let directory = try await connection.transport.reads.fileStatus(atPath: checkPath)
-            guard directory?.kind == .directory else {
-                throw TransportError.rexRejected(code: "directory_missing", message: ChangesReadError.directoryMissing.message)
+        let directoryMissing = TransportError.rexRejected(
+            code: "directory_missing", message: ChangesReadError.directoryMissing.message)
+        var launchRequest = request
+        if host.usesSSH {
+            launchRequest = try await session.withConnection { [kernel] connection in
+                guard connection.server == server else { throw TransportError.rexServerGone }
+                let directory = try await connection.transport.reads.fileStatus(atPath: checkPath)
+                guard directory?.kind == .directory else { throw directoryMissing }
+                var launch = request
+                if DroidChatHook.offersLaunchSettings(kind: request.kind, arguments: request.arguments, kernel: kernel),
+                    let settings = try? await connection.transport.extensionPlacing.prepareDroidChatHook(.launch) {
+                    launch.arguments = ["--settings", settings] + launch.arguments
+                }
+                return launch
             }
-            var launch = request
-            if DroidChatHook.offersLaunchSettings(kind: request.kind, arguments: request.arguments, kernel: kernel),
-                let settings = try? await connection.transport.extensionPlacing.prepareDroidChatHook(.launch) {
-                launch.arguments = ["--settings", settings] + launch.arguments
+        } else {
+            guard try await session.hasDirectory(at: cwd, beside: anyTerminal, onWindows: isWindows) else {
+                throw directoryMissing
             }
-            return launch
         }
         let program = try RexNewTerminal.Program(
             request: launchRequest, cwd: cwd, openCodeVersion: openCodeVersion, onWindows: isWindows)
@@ -2290,15 +2313,23 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     package var knownHomeDirectory: String? { inventory?.sessions.lazy.compactMap(\.home).first }
 
     package func remoteHomeDirectory() async throws -> String {
-        guard host.usesSSH else { return knownHomeDirectory ?? RemoteHostPath.home }
+        guard host.usesSSH else {
+            return try await session.homeDirectory(beside: anyTerminal, onWindows: isWindows)
+        }
         return try await session.withConnection { $0.transport.browsing }.remoteHomeDirectory()
     }
 
     package func listRemoteDirectories(at path: String) async throws -> RemoteDirectoryListing {
-        try await session.withConnection { $0.transport.browsing }.listDirectories(at: path)
+        guard host.usesSSH else {
+            return try await session.listDirectories(at: path, beside: anyTerminal, onWindows: isWindows)
+        }
+        return try await session.withConnection { $0.transport.browsing }.listDirectories(at: path)
     }
 
     package func makeRemoteDirectory(at path: String) async throws {
+        guard host.usesSSH else {
+            return try await session.makeDirectories(at: path, beside: anyTerminal, onWindows: isWindows)
+        }
         try await session.withConnection { $0.transport.browsing }
             .makeDirectories(at: RemoteFilePath.windowsForSFTP(path))
     }

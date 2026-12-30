@@ -17806,6 +17806,16 @@
         }
       }
     },
+    "Chat and Resume" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对话和恢复对话"
+          }
+        }
+      }
+    },
     "Chat Instead" : {
       "localizations" : {
         "ja" : {
@@ -17824,16 +17834,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "改用對話"
-          }
-        }
-      }
-    },
-    "Chat and New Agent" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "对话和新建 Agent"
           }
         }
       }
@@ -39993,16 +39993,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Heeler 仅通过 Rex 连接此主机。使用 SSH 登录信息添加这台机器后，即可使用上述功能。"
-          }
-        }
-      }
-    },
-    "Heeler reaches this Host through Rex only. Start the Agent in a new Terminal, or add the Host over SSH." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Heeler 仅通过 Rex 连接此主机。请在新终端中启动 Agent，或通过 SSH 添加此主机。"
           }
         }
       }
@@ -70574,6 +70564,16 @@
         }
       }
     },
+    "Rex's folder listing could not be read." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取 Rex 返回的文件夹列表。"
+          }
+        }
+      }
+    },
     "Rex's session list could not be read." : {
       "localizations" : {
         "zh-Hans" : {
@@ -81962,12 +81962,12 @@
         }
       }
     },
-    "Terminals, typing and Agent status work without SSH. Chat, files, starting Agents, GitHub, Usage and push notifications need the machine added with its SSH login." : {
+    "Terminals, typing, Agent status and New Agent work without SSH. Chat, files, worktrees, GitHub, Usage and push notifications need the machine added with its SSH login." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "终端、输入和 Agent 状态无需 SSH 即可使用。对话、文件、启动 Agent、GitHub、用量和推送通知需要使用 SSH 登录信息添加这台机器。"
+            "value" : "终端、输入、Agent 状态和新建 Agent 无需 SSH 即可使用。对话、文件、工作树、GitHub、用量和推送通知需要使用 SSH 登录信息添加这台机器。"
           }
         }
       }
@@ -86471,6 +86471,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "主機上的帳號無權列出此資料夾。"
+          }
+        }
+      }
+    },
+    "The Host's account is not allowed to open this folder" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机上的账户无权打开此文件夹"
           }
         }
       }
@@ -100711,16 +100721,6 @@
         }
       }
     },
-    "Usage needs a Host added with its SSH login." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "用量需要通过 SSH 登录添加的主机。"
-          }
-        }
-      }
-    },
     "Usage Settings" : {
       "localizations" : {
         "ja" : {
@@ -100935,6 +100935,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "用量功能已在「設定」中關閉。"
+          }
+        }
+      }
+    },
+    "Usage needs a Host added with its SSH login." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用量需要通过 SSH 登录添加的主机。"
           }
         }
       }

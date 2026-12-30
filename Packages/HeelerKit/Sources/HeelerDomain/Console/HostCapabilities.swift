@@ -266,7 +266,7 @@ extension HostCapabilities {
             let canCloseTab = (rexAPIRevision ?? 0) >= RexControlProtocol.undoableCloseMinimumRevision
             let canMovePanes = (rexAPIRevision ?? 0) >= RexControlProtocol.transferWindowMinimumRevision
             self.init(
-                startsAgents: readsHost && rexAcceptsCommand, startsTerminals: true, renameAgent: hasKnownKernel, renamesWorkspaces: hasKnownKernel,
+                startsAgents: hasKnownKernel && rexAcceptsCommand, startsTerminals: true, renameAgent: hasKnownKernel, renamesWorkspaces: hasKnownKernel,
                 worktrees: posix, uploads: readsHost, composerSend: true, chat: readsHost,
                 tabNames: hasKnownKernel, closeTab: canCloseTab, syncLayoutFromPlugin: false, takeOver: false,
                 composerStop: true, chatPrograms: rexChatPrograms, hostScripts: false,
@@ -282,9 +282,7 @@ extension HostCapabilities {
             self.rexAPIRevision = rexAPIRevision
             rexProjects = posix
             if !startsAgents {
-                if !usesSSH {
-                    rexAgentLaunchUnavailable = String(localized: "Heeler reaches this Host through Rex only. Start the Agent in a new Terminal, or add the Host over SSH.")
-                } else if hasKnownKernel && rexAPIRevision != nil {
+                if hasKnownKernel && rexAPIRevision != nil {
                     rexAgentLaunchUnavailable = String(localized: "This Rex server has not confirmed support for launching commands. You can start the Agent in Terminal.")
                 } else {
                     rexAgentLaunchUnavailable = String(localized: "Connect to the Rex server so Heeler can check whether it can start Agents.")
