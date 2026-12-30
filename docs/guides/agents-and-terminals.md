@@ -36,6 +36,7 @@ Choose **By Group** from the grouping button (Heeler 0.1.31+) to see one Workspa
 - Tap an icon to open its Workspace, or pull the page past its top or bottom to reach the next one. **All** lists every Agent.
 - Swipe right on the rail, or on empty space in the page, to show the names. Swipe left to hide them.
 - Drag one icon onto another to make a group, or tap **New Group**. Tap a group to fold it, and touch and hold it to edit or delete it.
+- A helper Workspace joins its lead's group by itself when whatever started it names the lead, on [Herdr TUI](herdr-tui.md#group-helper-workspaces-under-a-lead), [Tmux](tmux.md), or [Rex](rex.md). A group you made always wins, and a group made this way can't be edited.
 - Tap **+** beside a checkout to start a **New Agent** or **New Terminal** there. The main checkout also offers **New Worktree…**.
 - Heeler looks for each repository's own icon. Touch and hold an icon, then tap **Choose Icon…** to pick another image.
 - On iPhone, the tab bar folds into the button at the bottom of the rail. Tap it to switch tabs.

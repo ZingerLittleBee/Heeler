@@ -206,6 +206,7 @@ package struct TerminalWorkspaceCustomGroup: Identifiable, Equatable {
     package let hostIDs: [Host.ID]
     package let workspaces: [TerminalWorkspaceGroup]
     package let isCollapsed: Bool
+    package let isAutomatic: Bool
 
     package var terminalCount: Int { workspaces.reduce(0) { $0 + $1.terminals.count } }
     package var runningCount: Int { workspaces.reduce(0) { $0 + $1.runningCount } }
@@ -221,10 +222,12 @@ package struct TerminalWorkspaceCustomGroup: Identifiable, Equatable {
         name: String,
         hostIDs: [Host.ID],
         workspaces: [TerminalWorkspaceGroup],
-        isCollapsed: Bool
+        isCollapsed: Bool,
+        isAutomatic: Bool
     ) {
         self.id = id
         self.name = name
+        self.isAutomatic = isAutomatic
         self.hostIDs = hostIDs
         self.workspaces = workspaces
         self.isCollapsed = isCollapsed
@@ -387,7 +390,6 @@ package struct TerminalListProjection {
         -> (groups: [TerminalWorkspaceCustomGroup], ungrouped: [TerminalWorkspaceGroup])
     {
         var ungrouped = workspaces(filteredHostIDs: filteredHostIDs, searchQuery: searchQuery)
-        guard !workspaceGroups.isEmpty else { return ([], ungrouped) }
         var groups: [TerminalWorkspaceCustomGroup] = []
         for machine in visibleGroups(filteredHostIDs) {
             let hostIDs = machine.servers.map(\.id)
@@ -405,17 +407,46 @@ package struct TerminalListProjection {
         of cards: [TerminalWorkspaceGroup], on hostIDs: [Host.ID], searchQuery: String
     ) -> (groups: [TerminalWorkspaceCustomGroup], ungrouped: [TerminalWorkspaceGroup]) {
         let isSearching = !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let parts = ConsoleWorkspaceGroup.partition(
-            cards, hostIDs: hostIDs, groups: workspaceGroups, memberIDs: \.groupMemberIDs)
-        let groups = parts.grouped.map { item in
+        let leads = declaredLeads(on: hostIDs)
+        let repositoryNames = Dictionary(
+            hostIDs.map { hostID in
+                (
+                    hostID,
+                    (workspacesByHost[hostID] ?? []).reduce(into: [String: String]()) { names, workspace in
+                        if let name = workspace.checkout?.repoName, !name.isEmpty { names[workspace.id] = name }
+                    }
+                )
+            }, uniquingKeysWith: { first, _ in first })
+        let parts = ConsoleWorkspaceLeadGrouping.partition(
+            cards, hostIDs: hostIDs, groups: workspaceGroups, memberIDs: \.groupMemberIDs,
+            leadIDs: { card in
+                Set([card.workspaceID] + card.repoMemberWorkspaceIDs).compactMap { id in
+                    leads[card.hostID]?[id].map { ConsoleWorkspaceSection.ID(hostID: card.hostID, workspaceID: $0) }
+                }
+            },
+            title: { card in repositoryNames[card.hostID]?[card.workspaceID] ?? card.title })
+        let groups = parts.grouped.map { part in
             TerminalWorkspaceCustomGroup(
-                id: item.group.id,
-                name: item.group.name,
+                id: part.id,
+                name: part.name,
                 hostIDs: hostIDs,
-                workspaces: item.items,
-                isCollapsed: !isSearching && collapsedWorkspaceGroups.contains(item.group.id))
+                workspaces: part.items,
+                isCollapsed: !isSearching && collapsedWorkspaceGroups.contains(part.id),
+                isAutomatic: part.isAutomatic)
         }
         return (groups, parts.ungrouped)
+    }
+
+    private func declaredLeads(on hostIDs: [Host.ID]) -> [Host.ID: [String: String]] {
+        Dictionary(
+            hostIDs.map { hostID in
+                (
+                    hostID,
+                    (workspacesByHost[hostID] ?? []).reduce(into: [:]) { leads, workspace in
+                        if let lead = workspace.leadID { leads[workspace.id] = lead }
+                    }
+                )
+            }, uniquingKeysWith: { first, _ in first })
     }
 
     package func shells(filteredHostIDs: Set<Host.ID> = [], searchQuery: String = "")
@@ -774,6 +805,7 @@ package final class TerminalListPresentationStore {
     package private(set) var collapsedWorkspaces: Set<TerminalWorkspaceGroup.ID>
     package private(set) var collapsedHosts: Set<Host.ID>
     package private(set) var collapsedWorkspaceGroups: Set<ConsoleWorkspaceGroup.ID>
+    package private(set) var collapsedAutomaticWorkspaceGroups: Set<ConsoleWorkspaceGroup.ID> = []
     // UserDefaults is documented thread-safe; Sendable modulo that promise.
     @ObservationIgnored private nonisolated(unsafe) let defaults: UserDefaults
 
@@ -820,7 +852,11 @@ package final class TerminalListPresentationStore {
             forKey: Self.collapsedHostsDefaultsKey)
     }
 
-    package func toggleCollapsedWorkspaceGroup(_ id: ConsoleWorkspaceGroup.ID) {
+    package func toggleCollapsedWorkspaceGroup(_ id: ConsoleWorkspaceGroup.ID, isAutomatic: Bool) {
+        if isAutomatic {
+            if collapsedAutomaticWorkspaceGroups.remove(id) == nil { collapsedAutomaticWorkspaceGroups.insert(id) }
+            return
+        }
         if collapsedWorkspaceGroups.remove(id) == nil { collapsedWorkspaceGroups.insert(id) }
         defaults.set(
             collapsedWorkspaceGroups.map(\.uuidString).sorted(),
@@ -835,7 +871,8 @@ package final class TerminalListPresentationStore {
         TerminalListProjection(
             hosts: hosts, console: console,
             collapsedWorkspaces: collapsedWorkspaces, collapsedHosts: collapsedHosts,
-            workspaceGroups: workspaceGroups, collapsedWorkspaceGroups: collapsedWorkspaceGroups)
+            workspaceGroups: workspaceGroups,
+            collapsedWorkspaceGroups: collapsedWorkspaceGroups.union(collapsedAutomaticWorkspaceGroups))
     }
 
     /// Host UUID first: it never contains the separator, so everything after
