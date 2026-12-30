@@ -144,7 +144,7 @@ package enum ClaudeAnswer {
         """
         d="${HEELER_CLAUDE_ANSWERS_DIR:-$HOME/\(folder)}"
         [ -r "$d/hook.sh" ] || { echo HEELER_CLAUDE_OFF; exit 0; }
-        for f in "$d"/*.*.open; do
+        for f in "$d/"*.*.open; do
           [ -e "$f" ] || continue
           n=${f#"$d/"}
           n=${n%.open}
