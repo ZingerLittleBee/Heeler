@@ -196,23 +196,23 @@ sudo ss -ltnp | grep ':2222'
 
 ### 阶段 3：切换 Heeler
 
-在 Heeler 中打开该 Host 并轻点 **Edit**，点进 **Routes** 下的路由（或新增一条路由），仅修改 Jump Host 相关字段：
+在 Heeler 中打开该 Host 并轻点 **编辑**，点进 **线路** 下的路由（或新增一条路由），仅修改 Jump Host 相关字段：
 
 | 字段 | 值 |
 |---|---|
-| Jump Host address（在 Route 中） | `NEW_VPS_PUBLIC_IP` |
-| Jump Host port（在 Route 中） | `NEW_VPS_SSH_PORT` |
-| Jump Host user（在 Route 中） | 新的受限 Jump 账户 |
+| 跳板机地址（在线路中） | `NEW_VPS_PUBLIC_IP` |
+| 跳板机端口（在线路中） | `NEW_VPS_SSH_PORT` |
+| 跳板机用户名（在线路中） | 新的受限 Jump 账户 |
 
 路由目标与 Host 用户保持不变：
 
 | 字段 | 值 |
 |---|---|
-| Address（在 Route 中） | `127.0.0.1` |
-| Port（在 Route 中） | `2222` |
-| User | `MAC_USER` |
+| 地址（在线路中） | `127.0.0.1` |
+| 端口（在线路中） | `2222` |
+| 用户 | `MAC_USER` |
 
-保存路由（如新增路由则轻点 **Save**）并在 **Edit Host** 页面轻点 **Save**。出现提示时核对并确认新 VPS 的指纹，打开该 Server 的页面完成 **Preflight** 预检，确认 Agent 或终端正常加载，并在 **New Terminal** 中运行 `pwd` 验证。
+保存路由（如新增路由则轻点 **保存**）并在 **编辑主机** 页面轻点 **保存**。出现提示时核对并确认新 VPS 的指纹，打开该 Server 的页面完成 **连接前检查**，确认 Agent 或终端正常加载，并用 **新建终端** 打开一个终端，运行 `pwd` 验证。
 
 ### 阶段 4：下线旧 VPS
 
@@ -268,7 +268,7 @@ sudo ss -ltnp | grep ':2222'
 - [ ] VPS 上 `ss` 输出为 `127.0.0.1:2222`，绝非 `0.0.0.0:2222`。
 - [ ] Mac 到 VPS 的隧道由 `launchd` 托管，且杀掉隧道进程后能自动生成新 PID 并恢复连接。
 - [ ] Heeler 分别校验了 VPS 与 Mac 的主机密钥，且 Device Key 在两跳上均已完成授权。
-- [ ] Heeler 预检通过、Agent 或终端正常加载，且可通过 Jump Host 打开 **New Terminal**。
+- [ ] Heeler 预检通过、Agent 或终端正常加载，且可通过 Jump Host **新建终端**。
 
 </details>
 

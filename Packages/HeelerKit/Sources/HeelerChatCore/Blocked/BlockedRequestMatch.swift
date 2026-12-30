@@ -9,7 +9,7 @@ import HeelerCore
 /// call order.
 package enum BlockedRequestMatch {
     package static func request(for dialog: BlockedDialog, in requests: [ChatPendingRequest]) -> ChatPendingRequest? {
-        let candidates = requests.filter { matches($0, dialog) }
+        let candidates = exactOrScripted(requests.filter { matches($0, dialog) }, dialog, in: requests)
         if dialog.program.pinsComposerToSession, candidates.count != 1 { return nil }
         guard var request = candidates.first else { return nil }
         if request.toolName == droidScript, let asked = dialog.subject.command ?? dialog.subject.filePath {
@@ -19,13 +19,27 @@ package enum BlockedRequestMatch {
     }
 
     package static let droidScript = "Script"
+    package static let grokScript = "execute"
+
+    private static func exactOrScripted(
+        _ exact: [ChatPendingRequest], _ dialog: BlockedDialog, in requests: [ChatPendingRequest]
+    ) -> [ChatPendingRequest] {
+        guard exact.isEmpty, dialog.kind == .grokPermission,
+            let asked = dialog.subject.command ?? dialog.subject.filePath
+        else { return exact }
+        return requests.filter { $0.toolName == grokScript }.map { script in
+            var request = script
+            request.summary = asked
+            return request
+        }
+    }
 
     /// Every request the dialog could be asking about, oldest first: those
     /// it matches, and on a Grok Build subagent's card, which names neither
     /// a command nor a file, the spawns its title names. A start of one of
     /// these shows a Grok Build answer took (`BlockedCardStore`).
     package static func requests(answering dialog: BlockedDialog, in requests: [ChatPendingRequest]) -> [ChatPendingRequest] {
-        requests.filter { matches($0, dialog) || asksToStart($0, dialog) }
+        exactOrScripted(requests.filter { matches($0, dialog) || asksToStart($0, dialog) }, dialog, in: requests)
     }
 
     private static func matches(_ request: ChatPendingRequest, _ dialog: BlockedDialog) -> Bool {
@@ -164,10 +178,13 @@ package enum BlockedRequestMatch {
         guard request.kind == .agent, dialog.asksInTitle, dialog.subject.command == nil,
             dialog.subject.filePath == nil
         else { return false }
-        let asked = words("Allow " + request.summary)
+        let asked = ["Allow \(request.summary)"]
+            + ["Start", "Resume", "Run"].map { "\($0) subagent \"\(request.summary)\"" }
         let title = words(dialog.title)
-        guard title.hasSuffix("…") else { return asked == title }
-        return asked.hasPrefix(words(String(title.dropLast())))
+        let shown = title.hasSuffix("…\"") ? String(title.dropLast()) : title
+        guard shown.hasSuffix("…") else { return asked.contains { words($0) == title } }
+        let start = words(String(shown.dropLast()))
+        return asked.contains { words($0).hasPrefix(start) }
     }
 
     /// `text` with each run of whitespace as one space, trimmed.

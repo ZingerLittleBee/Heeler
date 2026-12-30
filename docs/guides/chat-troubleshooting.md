@@ -42,8 +42,8 @@ On [Herdr Core](herdr-core.md#chat), [Tmux](tmux.md#chat), and [Rex](rex.md#chat
 
 | Program or situation | Why Chat can't tell and what to do |
 | --- | --- |
-| **Codex** | A fresh `--no-daemon` Codex binds on the first message. If multiple threads stay open after `/new`, exit Codex, run `codex resume --no-daemon`, and pick the conversation. Without `--no-daemon`, see [Codex Started Without --no-daemon](#codex-started-without---no-daemon). |
-| **Claude Code** | Registers its session once it reaches its prompt. Finish signing in or answer startup/trust prompts in the terminal. |
+| **Codex** | A fresh `--no-daemon` Codex binds on the first message. If multiple threads stay open after `/new`, exit Codex, run `codex --no-daemon resume`, and pick the conversation. Without `--no-daemon`, see [Codex Started Without --no-daemon](#codex-started-without---no-daemon). |
+| **Claude Code** | Registers its session once it reaches its prompt. Finish signing in or answer startup/trust prompts in the terminal. When several terminals each show a background session, such as one opened with `claude attach`, tap **Choose a Conversation**. |
 | **Grok Build** | After `/new`, Grok Build lists both conversations for the same process. Restart Grok Build or use **Choose a Conversation**. |
 | **Pi and Oh My Pi** | Require Heeler's extension (`heeler-session.js`) via [Host Helper](host-helper.md) or **Add Heeler's Extension…**, then restart the Agent with extensions enabled (without it, Oh My Pi binds after its first message). See [Pi and Oh My Pi](chat-agents.md#pi-and-oh-my-pi). |
 | **Antigravity CLI** | Creates its conversation on the first message (you can send it from Chat). A conversation already open in another terminal is not locked by a second `agy`, so close the other terminal first. |
@@ -82,7 +82,7 @@ Heeler does not recognize this prompt (for example, a Pi prompt outside folder t
 - **Chat says the terminal shows another conversation:** Happens after `/resume` or `/fork` in Grok Build, or after switching sessions in OpenCode. Return to the original conversation in the terminal and send again, or tap **Send Anyway** to send to the conversation currently on screen.
 - **Chat shows an earlier Codex conversation:** Chat learns about a Codex conversation when you send it a prompt. After `/new` or `/resume` in the terminal, send a prompt there so Chat follows. After `/fork` or switching back to an earlier conversation, exit Codex, run `codex --no-daemon resume`, pick the conversation, and send a prompt.
 - **A question card's options are greyed out (Claude Code):** Claude Code is asking a question while its input box still holds unsent text. Tap **Open in Terminal**, send or clear that text, then answer on the card (**Stop** still works).
-- **Reading OpenCode's conversations needs `sqlite3` or `python3` on the Host:** Install `sqlite3` or Python 3 on the Host, then tap **Check Again**. If Chat cannot list OpenCode 1.x conversations, install Heeler's plugin with **Let Chat Follow OpenCode…** or upgrade OpenCode to 2.x.
+- **Reading OpenCode's conversations needs `sqlite3` or `python3` on the Host** (or **Grok Build 2.0's**)**:** Install `sqlite3` or Python 3 on the Host, then tap **Check Again**. If Chat cannot list OpenCode 1.x conversations, install Heeler's plugin with **Let Chat Follow OpenCode…** or upgrade OpenCode to 2.x.
 
 </details>
 

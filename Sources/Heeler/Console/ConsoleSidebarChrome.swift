@@ -444,6 +444,15 @@ extension View {
             safeAreaInset(edge: .bottom) { content().background(.bar) }
         }
     }
+
+    @ViewBuilder
+    func bottomBar(isShown: Bool, @ViewBuilder _ content: () -> some View) -> some View {
+        if isShown {
+            bottomBar(content)
+        } else {
+            self
+        }
+    }
 }
 
 struct ListRowVerticalInsets: ViewModifier {

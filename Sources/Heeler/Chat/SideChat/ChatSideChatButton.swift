@@ -88,7 +88,7 @@ struct ChatSideChatSpinner: View {
             Circle()
                 .trim(from: 0.08, to: 0.78)
                 .stroke(
-                    Color(uiColor: AgentStatusPalette.yellowInk),
+                    Color(uiColor: AgentStatusPalette.yellowMark),
                     style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
                 )
                 .rotationEffect(.degrees(-30))
@@ -99,7 +99,7 @@ struct ChatSideChatSpinner: View {
                 .overlay {
                     SpinningArcLayerView(
                         lineWidth: lineWidth,
-                        strokeColor: AgentStatusPalette.yellowInk,
+                        strokeColor: AgentStatusPalette.yellowMark,
                         startAngle: 0.08 * 2 * .pi,
                         trimFraction: 0.70,
                         period: 1.1,

@@ -29,7 +29,7 @@ const REX_SESSION_FOLDER = "heeler-session";
 /** A folder nothing tidied for long is still looked through only this far. */
 const REX_SWEEP_LIMIT = 256;
 /** Programs known to report done, so their idle ends no turn (tmux-heeler-status-v1.json). */
-export const DONE_REPORTERS = new Set(["claude-code", "codex", "pi", "omp", "grok-build", "droid", "antigravity"]);
+export const DONE_REPORTERS = new Set(["claude-code", "codex", "pi", "omp", "grok", "grok-build", "droid", "antigravity"]);
 
 /** The start time in a Linux `/proc/<pid>/stat`, in clock ticks since boot. */
 export function startTimeFromStat(stat) {

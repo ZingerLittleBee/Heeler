@@ -1154,11 +1154,12 @@ package struct ChatPendingRequest: Equatable, Sendable {
     /// The change a file call would make, for a card whose dialog the
     /// screen cuts short: Antigravity CLI's edit and write calls.
     package var fileChanges: ChatFileChanges?
+    package var isStarted: Bool
 
     package init(
         entryID: ChatEntryID, callID: String?, kind: ChatToolActivity.Kind, toolName: String,
         summary: String, detail: String? = nil, questions: [ChatQuestion] = [],
-        planFilePath: String? = nil, fileChanges: ChatFileChanges? = nil
+        planFilePath: String? = nil, fileChanges: ChatFileChanges? = nil, isStarted: Bool = false
     ) {
         self.entryID = entryID
         self.callID = callID
@@ -1169,6 +1170,7 @@ package struct ChatPendingRequest: Equatable, Sendable {
         self.questions = questions
         self.planFilePath = planFilePath
         self.fileChanges = fileChanges
+        self.isStarted = isStarted
     }
 }
 
@@ -1185,6 +1187,7 @@ package struct ChatRecordedPrompt: Equatable, Sendable {
     /// not say (Claude Code's enqueue). Nil for any other prompt. A send of
     /// one path matches such a prompt when it names one of them.
     package var pastedImagePaths: [String]?
+    package var namedImagePaths: [String]
     /// Whether `text` still holds `[Image #N]` placeholders because the
     /// record has not named their files yet (a Claude Code `enqueue`, or a
     /// `queued_command` absorbed mid-turn without source notes).
@@ -1192,12 +1195,13 @@ package struct ChatRecordedPrompt: Equatable, Sendable {
 
     package init(
         offset: UInt64, text: String, entryID: ChatEntryID? = nil, pastedImagePaths: [String]? = nil,
-        hasUnresolvedImagePlaceholders: Bool = false
+        namedImagePaths: [String] = [], hasUnresolvedImagePlaceholders: Bool = false
     ) {
         self.offset = offset
         self.text = text
         self.entryID = entryID
         self.pastedImagePaths = pastedImagePaths
+        self.namedImagePaths = namedImagePaths
         self.hasUnresolvedImagePlaceholders = hasUnresolvedImagePlaceholders
     }
 
