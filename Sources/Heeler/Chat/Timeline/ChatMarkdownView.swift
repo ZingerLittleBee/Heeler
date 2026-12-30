@@ -96,10 +96,44 @@ struct ChatMarkdownView: View {
     /// The content as a text block draws it in `font`: `styled`, with a
     /// photo symbol before each path that opens an image, so the link reads
     /// as a picture rather than as code or a web page.
+    private struct RenderedText {
+        let text: Text
+        let linkedSpoken: AttributedString?
+    }
+
     static func text(
         _ content: AttributedString, in font: Font, opensImages: Bool, shownCharacters: Int? = nil,
         mathSize: CGFloat? = nil
     ) -> Text {
+        renderedText(
+            content, in: font, opensImages: opensImages, shownCharacters: shownCharacters, mathSize: mathSize
+        ).text
+    }
+
+    @ViewBuilder
+    fileprivate static func textView(
+        _ content: AttributedString, in font: Font, opensImages: Bool, shownCharacters: Int? = nil,
+        mathSize: CGFloat? = nil
+    ) -> some View {
+        let rendered = renderedText(
+            content, in: font, opensImages: opensImages, shownCharacters: shownCharacters, mathSize: mathSize)
+        if let linkedSpoken = rendered.linkedSpoken {
+            rendered.text
+                .font(font)
+                .accessibilityRepresentation {
+                    Text(linkedSpoken)
+                        .font(font)
+                }
+        } else {
+            rendered.text
+                .font(font)
+        }
+    }
+
+    private static func renderedText(
+        _ content: AttributedString, in font: Font, opensImages: Bool, shownCharacters: Int? = nil,
+        mathSize: CGFloat? = nil
+    ) -> RenderedText {
         let span = PerfTrace.begin("chat.markdown.text")
         defer { PerfTrace.end(span) }
         let styled = clearing(ChatMarkdown.styled(content, in: font, opensImages: opensImages), after: shownCharacters)
@@ -107,9 +141,10 @@ struct ChatMarkdownView: View {
             (opensImages && run[ChatImageLink.PathAttribute.self] != nil)
                 || (mathSize != nil && run[ChatMathAttribute.self] != nil)
         }
-        guard hasPieces else { return Text(styled) }
+        guard hasPieces else { return RenderedText(text: Text(styled), linkedSpoken: nil) }
         var pieces: [Text] = []
         var chunk = AttributedString()
+        var spokenAttributed = AttributedString()
         var previousPath: String?
         var renderedMath = false
         var hasLinks = false
@@ -124,6 +159,7 @@ struct ChatMarkdownView: View {
                 pieces.append(formula)
                 renderedMath = true
                 spoken += mark.formula.latex
+                spokenAttributed.append(AttributedString(mark.formula.latex))
                 previousPath = nil
                 continue
             }
@@ -131,17 +167,22 @@ struct ChatMarkdownView: View {
             if let path, path != previousPath {
                 if !chunk.characters.isEmpty { pieces.append(Text(chunk)) }
                 chunk = AttributedString()
-                // A no-break space keeps the symbol on its path's line.
                 let symbol = ChatImageLink.mediaKind(for: path) == .video ? "film" : "photo"
                 pieces.append(Text("\(Image(systemName: symbol))\u{00A0}").foregroundStyle(.tint))
             }
             previousPath = path
             spoken += String(styled[run.range].characters)
+            spokenAttributed.append(styled[run.range])
             chunk.append(styled[run.range])
         }
         if !chunk.characters.isEmpty { pieces.append(Text(chunk)) }
         let combined = pieces.reduce(Text(verbatim: "")) { Text("\($0)\($1)") }
-        return renderedMath && !hasLinks ? combined.accessibilityLabel(Text(verbatim: spoken)) : combined
+        if renderedMath && hasLinks {
+            return RenderedText(text: combined, linkedSpoken: spokenAttributed)
+        }
+        return RenderedText(
+            text: renderedMath ? combined.accessibilityLabel(Text(verbatim: spoken)) : combined,
+            linkedSpoken: nil)
     }
 }
 
@@ -448,11 +489,10 @@ private struct ChatMarkdownBlockView: View {
         if opensImages || block.hasMath {
             let baseContent = fileOpener != nil && block.hasFileLinks
                 ? ChatFileLink.enabling(in: block.content, enabled: true) : block.content
-            ChatMarkdownView.text(
+            ChatMarkdownView.textView(
                 baseContent, in: font, opensImages: opensImages, shownCharacters: shownCharacters,
                 mathSize: block.hasMath ? mathSize : nil
             )
-            .font(font)
         } else if usesBody {
             let styled = fileOpener != nil && block.hasFileLinks
                 ? block.styledContentWithFileLinks : block.styledContent
@@ -515,7 +555,6 @@ struct ChatMarkdownTableView: View {
                         MainActorContent {
                             let alignment = alignment(for: table.columns[column])
                             cellText(row: row, column: column)
-                                .font(row == 0 ? .subheadline.weight(.semibold) : .subheadline)
                                 .multilineTextAlignment(textAlignment(for: table.columns[column]))
                                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
                                 .padding(8)
@@ -534,18 +573,22 @@ struct ChatMarkdownTableView: View {
         }
     }
 
-    private func cellText(row: Int, column: Int) -> Text {
+    @ViewBuilder
+    private func cellText(row: Int, column: Int) -> some View {
+        let font: Font = row == 0 ? .subheadline.weight(.semibold) : .subheadline
         let opensImages = imageOpener != nil && table.hasImageLinks
         if opensImages || table.hasMath {
             let cell = fileOpener != nil && table.hasFileLinks
                 ? ChatFileLink.enabling(in: table.rows[row][column], enabled: true)
                 : table.rows[row][column]
-            return ChatMarkdownView.text(
-                cell, in: .subheadline, opensImages: opensImages,
+            ChatMarkdownView.textView(
+                cell, in: font, opensImages: opensImages,
                 mathSize: table.hasMath ? ChatMathRenderer.pointSize(.subheadline, at: typeSize) : nil)
+        } else {
+            let rows = fileOpener != nil && table.hasFileLinks ? table.styledRowsWithFileLinks : table.styledRows
+            Text(rows[row][column])
+                .font(font)
         }
-        let rows = fileOpener != nil && table.hasFileLinks ? table.styledRowsWithFileLinks : table.styledRows
-        return Text(rows[row][column])
     }
 
     private func alignment(for column: ChatMarkdownBlock.Table.Alignment) -> Alignment {

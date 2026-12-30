@@ -378,10 +378,17 @@ private struct MathSourceScanner {
             let ownLinesDisplay = standsAlone
                 && bytes[body.lowerBound..<min(openLine.upperBound, body.upperBound)].allSatisfy(Byte.isSpace)
                 && prefix(of: line(containing: close), readsMarkers: false).content == close
-            if (inListItem || (standsAlone && !ownLinesDisplay))
-                && spansListItem(body, allowsLeadingMinus: ownLinesDisplay && !inListItem)
-            {
-                return nil
+            if inListItem || (standsAlone && !ownLinesDisplay) {
+                let minimumIndent: Int?
+                if ownLinesDisplay {
+                    let bareOpen = prefix(of: openLine, readsMarkers: false)
+                    minimumIndent = bareOpen.indent + (open - bareOpen.content)
+                } else {
+                    minimumIndent = nil
+                }
+                if spansListItem(body, minimumOperatorIndent: minimumIndent) {
+                    return nil
+                }
             }
         }
         guard standsAlone || readsAsInline(delimiter, open: open, body: body, end: end) else { return nil }
@@ -404,7 +411,7 @@ private struct MathSourceScanner {
             return delimiter.isDisplay ? hasMathMark(content) : true
         }
         guard let first = content.first, let last = content.last, !Byte.isSpace(first), !Byte.isSpace(last),
-            !content.contains(UInt8(ascii: "\"")), hasBalancedParentheses(content)
+            !content.contains(UInt8(ascii: "\"")), hasBalancedBrackets(content)
         else { return false }
         let previous = content.dropLast().last
         if last == UInt8(ascii: "/")
@@ -426,12 +433,12 @@ private struct MathSourceScanner {
         return spaced || (!Byte.isDigit(first) && content.contains { "-*/(),|".utf8.contains($0) })
     }
 
-    private func hasBalancedParentheses(_ content: ArraySlice<UInt8>) -> Bool {
+    private func hasBalancedBrackets(_ content: ArraySlice<UInt8>) -> Bool {
         var depth = 0
         for byte in content {
-            if byte == UInt8(ascii: "(") {
+            if byte == UInt8(ascii: "(") || byte == UInt8(ascii: "[") {
                 depth += 1
-            } else if byte == UInt8(ascii: ")") {
+            } else if byte == UInt8(ascii: ")") || byte == UInt8(ascii: "]") {
                 depth -= 1
                 if depth < 0 { return false }
             }
@@ -488,8 +495,9 @@ private struct MathSourceScanner {
         let openPrefix = prefix(of: openLine, readsMarkers: true)
         let afterOpen = open + delimiter.open.count
         let aloneOnLine = openPrefix.content == open && bytes[afterOpen..<openLine.upperBound].allSatisfy(Byte.isSpace)
-        let limit = nextListItemStart(
-            after: openLine.upperBound, in: range, allowsLeadingMinus: aloneOnLine && !openPrefix.hasMarker)
+        let bareOpen = prefix(of: openLine, readsMarkers: false)
+        let minimumIndent: Int? = aloneOnLine && !openPrefix.hasMarker ? bareOpen.indent : nil
+        let limit = nextListItemStart(after: openLine.upperBound, in: range, minimumOperatorIndent: minimumIndent)
         let body = bytes[afterOpen..<limit]
         guard !body.contains(Byte.backtick) else { return nil }
         guard aloneOnLine || hasBackslashCommand(body) else { return nil }
@@ -513,40 +521,46 @@ private struct MathSourceScanner {
         return false
     }
 
-    private func spansListItem(_ body: Range<Int>, allowsLeadingMinus: Bool) -> Bool {
+    private func spansListItem(_ body: Range<Int>, minimumOperatorIndent: Int?) -> Bool {
         var cursor = body.lowerBound
         while let newline = bytes[cursor..<body.upperBound].firstIndex(of: Byte.newline) {
             let lineStart = newline + 1
             let lineEnd = bytes[lineStart..<body.upperBound].firstIndex(of: Byte.newline) ?? body.upperBound
             if prefix(of: lineStart..<lineEnd, readsMarkers: true).hasMarker {
-                if !(allowsLeadingMinus && isLeadingMinus(lineStart..<lineEnd)) {
-                    return true
+                if let minimumOperatorIndent, isLeadingOperator(lineStart..<lineEnd, minimumIndent: minimumOperatorIndent) {
+                    cursor = lineEnd
+                    continue
                 }
+                return true
             }
             cursor = lineEnd
         }
         return false
     }
 
-    private func nextListItemStart(after openLineEnd: Int, in range: Range<Int>, allowsLeadingMinus: Bool) -> Int {
+    private func nextListItemStart(after openLineEnd: Int, in range: Range<Int>, minimumOperatorIndent: Int?) -> Int {
         var cursor = openLineEnd
         while cursor < range.upperBound {
             let lineStart = bytes[cursor] == Byte.newline ? cursor + 1 : cursor
             guard lineStart < range.upperBound else { break }
             let lineEnd = bytes[lineStart..<range.upperBound].firstIndex(of: Byte.newline) ?? range.upperBound
             if prefix(of: lineStart..<lineEnd, readsMarkers: true).hasMarker {
-                if !(allowsLeadingMinus && isLeadingMinus(lineStart..<lineEnd)) {
-                    return lineStart
+                if let minimumOperatorIndent, isLeadingOperator(lineStart..<lineEnd, minimumIndent: minimumOperatorIndent) {
+                    cursor = lineEnd
+                    continue
                 }
+                return lineStart
             }
             cursor = lineEnd
         }
         return range.upperBound
     }
 
-    private func isLeadingMinus(_ line: Range<Int>) -> Bool {
+    private func isLeadingOperator(_ line: Range<Int>, minimumIndent: Int) -> Bool {
         let bare = prefix(of: line, readsMarkers: false)
-        guard bare.content < line.upperBound, bytes[bare.content] == UInt8(ascii: "-") else { return false }
+        guard bare.indent >= minimumIndent, bare.content < line.upperBound else { return false }
+        let mark = bytes[bare.content]
+        guard mark == UInt8(ascii: "-") || mark == UInt8(ascii: "+") else { return false }
         let after = bare.content + 1
         return after < line.upperBound && (bytes[after] == Byte.space || bytes[after] == Byte.tab)
     }

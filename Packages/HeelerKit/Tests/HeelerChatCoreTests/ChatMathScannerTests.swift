@@ -56,10 +56,20 @@ struct ChatMathScannerTests {
         "Inline formulas keep their contents",
         arguments: [
             "a + b", "x, y", "n - 1", "f(x)", "2 - x", "3", "\\alpha", "a_1 < b_2", "\\$5 + x", "\\frac{1}{2}",
-            "x^+", "0^-", "A^*",
+            "x^+", "0^-", "A^*", "[0, n)", "[lo, hi)", "(0, 1]", "x \\in [0, 1)", "\\left[0, 1\\right)",
         ])
     func inlineContents(_ source: String) {
         #expect(latex("So $\(source)$ holds.", .inline) == [source])
+    }
+
+    @Test("Adjacent half-open intervals keep surrounding text intact")
+    func halfOpenIntervalsInProse() {
+        let markdown = "把数组分成$[0,m)$和$[m,n)$两段。"
+        let scan = ChatMathScanner.scan(markdown)
+        #expect(scan.formulas.map(\.kind) == [.inline, .inline])
+        #expect(scan.formulas.map(\.latex) == ["[0,m)", "[m,n)"])
+        #expect(ChatMathScanner.restoring(scan.text, formulas: scan.formulas) == markdown)
+        #expect(scan.text.contains("和"))
     }
 
     @Test("Backslashes, underscores and rows survive")
@@ -103,6 +113,8 @@ struct ChatMathScannerTests {
             "Replace $.ajax/$.get with fetch.",
             "The $-sign and the €/$ pair.",
             "- $$ is the current PID\n- stop it with kill $$",
+            "- First item\n  $$\n- Second item\n  $$\n\nAfter.",
+            "- $$\n- Next item\n$$\n\nAfter.",
             "Thanks @dependabot\\[bot] for [the fix](https://example.com/a_b) in **v2**",
             "- \\[WIP] first step\n- **second** uses a_b\n- third",
             "a \\\\(b\\\\)",
@@ -151,9 +163,15 @@ struct ChatMathScannerTests {
         #expect(ChatMathScanner.restoring(scan.text, formulas: scan.formulas) == "So\n\n\(formula)")
     }
 
-    @Test("Display math keeps leading minus lines while inline brackets require math marks")
+    @Test("Display math keeps leading minus and plus lines inside lists while inline brackets require math marks")
     func displayMinusAndInlineBrackets() {
         #expect(latex("$$\na\n- b\n$$", .display) == ["a\n- b"])
+        #expect(
+            latex("- Update rule:\n  $$\n  w_{t+1} = w_t\n  - \\eta \\nabla L\n  $$\n- Next item", .display)
+                == ["w_{t+1} = w_t\n  - \\eta \\nabla L"])
+        #expect(
+            latex("- Update rule:\n  $$\n  w_{t+1} = w_t\n  + \\eta \\nabla L\n  $$\n- Next item", .display)
+                == ["w_{t+1} = w_t\n  + \\eta \\nabla L"])
         #expect(latex("See \\[x^2 + 1\\] here.", .inline) == ["x^2 + 1"])
         let scan = ChatMathScanner.scan("- \\[ \\frac{a\n- **second**")
         #expect(scan.formulas == [ChatMathFormula(kind: .unrendered, latex: "", source: "\\[ \\frac{a")])

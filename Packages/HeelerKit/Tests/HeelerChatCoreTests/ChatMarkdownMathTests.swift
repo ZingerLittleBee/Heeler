@@ -101,4 +101,29 @@ struct ChatMarkdownMathTests {
         #expect(blocks.allSatisfy { if case .listItem = $0.kind { true } else { false } })
         #expect(blocks.map(\.text) == ["• $$ is the current PID", "• stop it with kill $$"])
     }
+
+    @Test("Compact list items keep multi-line display math with leading operators")
+    func compactListDisplayMathWithLeadingOperator() {
+        let minusBlocks = ChatMarkdown.blocks(
+            from: "- Update rule:\n  $$\n  w_{t+1} = w_t\n  - \\eta \\nabla L\n  $$\n- Next item")
+        #expect(
+            minusBlocks.map(\.kind) == [
+                .listItem(marker: "•"),
+                .math(latex: "w_{t+1} = w_t\n  - \\eta \\nabla L"),
+                .listItem(marker: "•"),
+            ])
+        #expect(minusBlocks.map(\.listDepth) == [1, 1, 1])
+        #expect(minusBlocks[0].text == "• Update rule:")
+        #expect(minusBlocks[2].text == "• Next item")
+
+        let plusBlocks = ChatMarkdown.blocks(
+            from: "- Update rule:\n  $$\n  w_{t+1} = w_t\n  + \\eta \\nabla L\n  $$\n- Next item")
+        #expect(
+            plusBlocks.map(\.kind) == [
+                .listItem(marker: "•"),
+                .math(latex: "w_{t+1} = w_t\n  + \\eta \\nabla L"),
+                .listItem(marker: "•"),
+            ])
+        #expect(plusBlocks[2].text == "• Next item")
+    }
 }
