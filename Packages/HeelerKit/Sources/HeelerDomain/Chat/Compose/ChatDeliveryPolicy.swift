@@ -179,7 +179,7 @@ extension ComposerDeliveryPolicy {
 extension ComposerDeliveryPolicy {
     package func sideQuestion(program: ChatProgram, io: BlockedScreenIO) -> ComposerDeliveryPolicy {
         var policy = self
-        policy.validate = { ChatSideQuestionRules.validate($0) }
+        policy.validate = { ChatSideQuestionRules.validate($0, program: program) }
         policy.outgoingText = { ChatSideQuestionRules.outgoingText($0) }
         policy.opensPicker = nil
         policy.submitChat = nil

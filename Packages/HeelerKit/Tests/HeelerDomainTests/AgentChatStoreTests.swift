@@ -2781,6 +2781,7 @@ struct AgentChatStoreTests {
     private actor Pane {
         var screen: ANSIScreen
         private(set) var reads = 0
+        private(set) var keys: [[String]] = []
 
         init(_ screen: ANSIScreen) {
             self.screen = screen
@@ -2795,9 +2796,13 @@ struct AgentChatStoreTests {
             self.screen = screen
         }
 
+        func press(_ keys: [String]) {
+            self.keys.append(keys)
+        }
+
         nonisolated var io: BlockedScreenIO {
             BlockedScreenIO(
-                readScreen: { await self.read() }, sendKeys: { _ in }, paste: { _ in })
+                readScreen: { await self.read() }, sendKeys: { await self.press($0) }, paste: { _ in })
         }
     }
 
@@ -3755,6 +3760,62 @@ struct AgentChatStoreTests {
         await store.step()
         #expect(store.conversation.phase == .following(path: grokPath))
         return (files, store, clock)
+    }
+
+    private static let grokSideHistory =
+        "/home/dev/.grok/sessions/%2Fhome%2Fdev%2Fproj/\(grokSession)/btw_history.jsonl"
+
+    private static func grokSideRecord(_ question: String, _ answer: String) -> String {
+        let record: [String: Any] = [
+            "btwSessionId": "btw-1", "parentSessionId": grokSession, "question": question, "answer": answer,
+            "success": true,
+        ]
+        let data = try! JSONSerialization.data(withJSONObject: record, options: [.sortedKeys])
+        return String(decoding: data, as: UTF8.self) + "\n"
+    }
+
+    @Test func aGrokSideQuestionAskedInChatIsAnsweredFromItsHistoryAndItsCardClosed() async throws {
+        let pane = Pane(try ScreenFixture.screen("grok-46-btw-answering"))
+        let (files, store, clock) = try await Self.grokStore(through: 4, status: .idle, screen: pane.io)
+        defer { store.end() }
+        #expect(store.supportsSideChat)
+
+        let id = store.beginSideQuestion("write two short  sentences about rivers")
+        store.sideQuestionDidSend(id, messageID: UUID())
+        for _ in 0..<4 {
+            clock.now = clock.now.addingTimeInterval(3)
+            await store.step()
+        }
+        #expect(store.sideChat.entry(id)?.state == .answering)
+
+        await pane.show(try ScreenFixture.screen("grok-47-btw-answered"))
+        await files.write(
+            Self.grokSideRecord("write two short sentences about rivers", "Rivers flow."), at: Self.grokSideHistory)
+        clock.now = clock.now.addingTimeInterval(3)
+        await store.step()
+        try await Self.waitUntil { store.sideChat.entry(id)?.answer == "Rivers flow." }
+        try await Self.waitUntil { await pane.keys == [["esc"]] }
+        #expect(store.sideChat.unreadCount == 1)
+    }
+
+    @Test func aGrokSideQuestionMissingFromTheScreenIsUnconfirmedUntilItsRecordComes() async throws {
+        let pane = Pane(try ScreenFixture.screen("grok-01-idle-empty"))
+        let (files, store, clock) = try await Self.grokStore(through: 4, status: .idle, screen: pane.io)
+        defer { store.end() }
+
+        let id = store.beginSideQuestion("Why?")
+        store.sideQuestionDidSend(id, messageID: UUID())
+        for _ in 0..<4 {
+            clock.now = clock.now.addingTimeInterval(3)
+            await store.step()
+        }
+        #expect(store.sideChat.entry(id)?.state == .unconfirmed)
+        #expect(await pane.keys.isEmpty)
+
+        await files.write(Self.grokSideRecord("Why?", "Late."), at: Self.grokSideHistory)
+        clock.now = clock.now.addingTimeInterval(11)
+        await store.step()
+        try await Self.waitUntil { store.sideChat.entry(id)?.answer == "Late." }
     }
 
     /// Grok Build writes a prompt sent while it works only once the turn

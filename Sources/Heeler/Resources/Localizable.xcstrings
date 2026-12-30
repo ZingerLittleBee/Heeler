@@ -8542,6 +8542,28 @@
         }
       }
     },
+    "A side question is showing in the Agent's terminal, so Stop pressed nothing. Stop it in Side Chat, or close it in the terminal first." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent のターミナルにサイド質問が表示されているため、停止は何も押しませんでした。サイドチャットで停止するか、先にターミナルで閉じてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 的终端正显示附带问题，所以停止没有按下任何键。请在附带问答中停止它，或先在终端里关闭它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 的終端機正顯示附帶問題，所以停止沒有按下任何鍵。請在附帶問答中停止它，或先在終端機裡關閉它。"
+          }
+        }
+      }
+    },
     "A socket file is left at %@: a core stopped or crashed, or the SSH server refuses socket forwarding" : {
       "localizations" : {
         "ja" : {
@@ -36347,6 +36369,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Grok Build 在此工作階段中不會再詢問此資料夾內的編輯。"
+          }
+        }
+      }
+    },
+    "Grok Build would read /goal or /btw inside a side question as a command. Rephrase the question." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build はサイド質問内の /goal や /btw をコマンドとして読みます。質問を言い換えてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 会把附带问题里的 /goal 或 /btw 当作命令。请换个说法。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 會把附帶問題裡的 /goal 或 /btw 當作指令。請換個說法。"
           }
         }
       }
