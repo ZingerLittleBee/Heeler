@@ -90,15 +90,17 @@ package final class RexEndpointSetup {
                     overlayNetworkID: overlayNetworkID))
             return editing.id
         }
-        let host = Host(name: name, icon: icon, rexEndpoint: endpoint, overlayNetworkID: overlayNetworkID)
-        let connection = HostMachine.Connection(host)
-        guard let existing = catalog.machines.first(where: { $0.id == connection })?.representative else {
+        let sameEndpoint = catalog.hosts.filter { $0.rexEndpoint == endpoint }
+        let existing = sameEndpoint.first { $0.primaryRoute.overlayNetworkID == overlayNetworkID }
+            ?? (endpoint.hasFullName ? sameEndpoint.first : nil)
+        guard let existing else {
+            let host = Host(name: name, icon: icon, rexEndpoint: endpoint, overlayNetworkID: overlayNetworkID)
             try catalog.add(host)
             return host.id
         }
         try catalog.update(
             Host(
-                id: existing.id, name: name.isEmpty ? existing.name : name, icon: existing.icon,
+                id: existing.id, name: existing.name, icon: existing.icon,
                 rexEndpoint: endpoint, overlayNetworkID: overlayNetworkID))
         return existing.id
     }

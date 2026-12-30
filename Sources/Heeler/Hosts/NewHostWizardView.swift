@@ -15,7 +15,7 @@ struct NewHostWizardView: View {
 
     private let dependencies: HostOnboardingDependencies
     @State private var wizard: NewHostWizard
-    @State private var path: [Page] = []
+    @State private var path: [HostRoutePage] = []
     @State private var isFindingLocalMachine = false
     @State private var setupGuideBackend: HostSetupBackend?
     @State private var didCopyCommand = false
@@ -27,11 +27,6 @@ struct NewHostWizardView: View {
     @FocusState private var isPasswordFocused: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(OverlayNetworkStore.self) private var overlayNetworks: OverlayNetworkStore?
-
-    private enum Page: Hashable {
-        case route(HostRouteDraft.ID)
-        case rexEndpoint
-    }
 
     private enum ConnectField: Hashable {
         case address
@@ -94,15 +89,10 @@ struct NewHostWizardView: View {
                 .onChange(of: path) { _, newPath in
                     if !newPath.isEmpty { dismissKeyboard() }
                 }
-                .navigationDestination(for: Page.self) { page in
-                    switch page {
-                    case .route(let routeID):
+                .navigationDestination(for: HostRoutePage.self) { page in
+                    if case .route(let routeID) = page {
                         HostRouteFormView(
                             draft: Bindable(wizard).draft, routeID: routeID, otherHosts: catalog.hosts)
-                    case .rexEndpoint:
-                        NewRexEndpointView(catalog: catalog, dependencies: dependencies) { added in
-                            close(pointingAt: added)
-                        }
                     }
                 }
         }
@@ -342,14 +332,10 @@ struct NewHostWizardView: View {
                 }
                 .accessibilityIdentifier("hosts.wizard.user")
             if let routeID = wizard.draft.routes.first?.id {
-                NavigationLink(value: Page.route(routeID)) {
+                NavigationLink(value: HostRoutePage.route(routeID)) {
                     Text("More Options")
                 }
             }
-            NavigationLink(value: Page.rexEndpoint) {
-                Text("Use Rex over Tailscale Instead")
-            }
-            .accessibilityIdentifier("hosts.wizard.rexEndpoint")
         } header: {
             Text("Address")
         } footer: {
@@ -615,7 +601,7 @@ struct NewHostWizardView: View {
     // MARK: Actions
 
     private var actionBar: some View {
-        VStack(spacing: 6) {
+        HostActionBar {
             switch wizard.step {
             case .connect:
                 if wizard.failure != nil, !wizard.isConnecting {
@@ -659,14 +645,6 @@ struct NewHostWizardView: View {
                 }
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 12)
-        .padding(.bottom, 8)
-        .frame(maxWidth: .infinity)
-        .background(.regularMaterial)
-        .overlay(alignment: .top) {
-            Divider()
-        }
     }
 
     private var finishTitle: String {
@@ -685,20 +663,11 @@ struct NewHostWizardView: View {
     }
 
     private func primary(
-        _ title: String, isBusy: Bool = false, isEnabled: Bool = true, action: @escaping () -> Void
+        _ title: String, isBusy: Bool = false, isEnabled: Bool = true, action: @escaping @MainActor () -> Void
     ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                if isBusy { ProgressView() }
-                Text(title)
-            }
-            .frame(maxWidth: .infinity)
-        }
-        .modifier(GlassButtonStyleModifier(prominence: .primary))
-        .buttonBorderShape(.capsule)
-        .controlSize(.large)
-        .disabled(!isEnabled)
-        .accessibilityIdentifier("hosts.wizard.primary")
+        HostActionBarButton(title: title, isBusy: isBusy, action: action)
+            .disabled(!isEnabled)
+            .accessibilityIdentifier("hosts.wizard.primary")
     }
 
     private func secondary(_ title: String, isEnabled: Bool = true, action: @escaping () -> Void) -> some View {

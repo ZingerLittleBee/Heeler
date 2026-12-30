@@ -34,9 +34,21 @@ package struct RexEndpoint: Hashable, Sendable {
         scheme == .https ? authority : "http://\(authority)"
     }
 
+    package var hasFullName: Bool {
+        !host.contains(":") && host.contains(".") && host.contains(where: \.isLetter)
+    }
+
     package var machineLabel: String {
         guard !host.contains(":"), host.contains(where: \.isLetter) else { return host }
         return host.split(separator: ".").first.map(String.init) ?? host
+    }
+
+    package static func scanned(_ text: String, tailnetDomains: [String]) -> RexEndpoint? {
+        let isLink = text.lowercased().hasPrefix("https://")
+        guard isLink || !text.contains("://"), let endpoint = candidates(for: text).first else { return nil }
+        let isOnTailnet = TailnetAddress.matches(endpoint.host)
+            || tailnetDomains.contains { endpoint.host.hasSuffix(".\($0.lowercased())") }
+        return isOnTailnet ? endpoint : nil
     }
 
     package static func candidates(for text: String) -> [RexEndpoint] {

@@ -50,6 +50,7 @@ package final class PairingScanStore {
     /// verified reconnect succeeded. The view hands it to Add Host's last
     /// step; nothing is saved here.
     package private(set) var pairedMachine: PairedMachine?
+    package private(set) var rexEndpoint: RexEndpoint?
 
     @ObservationIgnored private let catalog: HostStore
     @ObservationIgnored private let connector: any PairingConnector
@@ -83,11 +84,20 @@ package final class PairingScanStore {
         self.now = now
     }
 
-    package func submit(scannedCode: String) {
-        guard pairingCode == nil else { return }
+    package func submit(scannedCode: String, tailnetDomains: [String] = []) {
+        guard pairingCode == nil, rexEndpoint == nil else { return }
         // Paste (and a trailing newline from pbcopy/manual selection) is the
         // same parse path as a scan; trim so the two cannot disagree.
         let scanned = scannedCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let endpoint = RexEndpoint.scanned(scanned, tailnetDomains: tailnetDomains) {
+            rexEndpoint = endpoint
+            scanFailureMessage = nil
+            return
+        }
+        if scanned.lowercased().hasPrefix("rex://") {
+            scanFailureMessage = String(localized: "This is a link for Rex's own relay, which Heeler cannot use yet. Run rex server tailscale pair on the computer and scan that code.")
+            return
+        }
         do {
             let code = try PairingCode.decode(scanned)
             pairingCode = code
@@ -220,6 +230,7 @@ package final class PairingScanStore {
         failure = nil
         pairedHost = nil
         pairedMachine = nil
+        rexEndpoint = nil
     }
 
     // MARK: Failure copy
@@ -309,7 +320,7 @@ package final class PairingScanStore {
     private static func message(for error: PairingCodeError) -> String {
         switch error {
         case .badPrefix:
-            String(localized: "That QR code is not a Pairing Code.")
+            String(localized: "That QR code is not from Heeler or Rex.")
         case .unsupportedVersion(let found):
             String(localized: "This Pairing Code uses version \(found), which this app does not understand. Update Heeler, then scan it again.")
         case .badEncoding, .badPayload:

@@ -5,6 +5,7 @@ import SwiftUI
 @Observable
 final class OverlaySignIn {
     private(set) var isStarting = false
+    private(set) var isShowingPage = false
     @ObservationIgnored private let browser = ASWebAuthSessionProvider()
     @ObservationIgnored private var task: Task<Void, Never>?
 
@@ -45,6 +46,8 @@ final class OverlaySignIn {
         _ url: URL, for id: OverlayNetwork.ID, in store: OverlayNetworkStore
     ) async {
         let browser = browser
+        isShowingPage = true
+        defer { isShowingPage = false }
         await withTaskGroup(of: Void.self) { group in
             group.addTask {
                 _ = try? await browser.authenticate(
