@@ -15,6 +15,7 @@
 		047906B70B546BC3D88022A4 /* HostRoutesSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 029DD6F155E7032450746C1F /* HostRoutesSection.swift */; };
 		049685286E242BA7E266DCC1 /* RealSSHFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31E2D97AE84E5C95955B579B /* RealSSHFixture.swift */; };
 		04A1AB55679831E97F6944DC /* WorkspaceTerminalDrawer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41234EB3A4D26FF87A07F9D3 /* WorkspaceTerminalDrawer.swift */; };
+		059E0185053B795264EDA0D4 /* OverlaySignIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33FB1F67DA5FCC72090E8008 /* OverlaySignIn.swift */; };
 		0636F9DC884DDE9BE2023694 /* ChatSwarmWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 511CCAC3432399E48CE8DAB7 /* ChatSwarmWatch.swift */; };
 		0684953E6989C23C50043552 /* RexProjectLiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D27FF34C2BE302EC636CFED6 /* RexProjectLiveTests.swift */; };
 		070C3935BD5C41C1EAEA2B0C /* DroidChatLiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BBCAD0556F138AE6CC7236D /* DroidChatLiveTests.swift */; };
@@ -684,6 +685,7 @@
 		31EF2244FB7D39DA6BF6CFBC /* RexControlWebSocketLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RexControlWebSocketLiveTests.swift; sourceTree = "<group>"; };
 		328D39CB90BF4BB4277E1C34 /* ConsoleAgentsTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsoleAgentsTabView.swift; sourceTree = "<group>"; };
 		33EF900D8EF7982B54965402 /* HostFormView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostFormView.swift; sourceTree = "<group>"; };
+		33FB1F67DA5FCC72090E8008 /* OverlaySignIn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlaySignIn.swift; sourceTree = "<group>"; };
 		34A8F6B2DC9F94C1206EF027 /* WhatsNewSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewSheet.swift; sourceTree = "<group>"; };
 		350E9BC30923D39BA3180FF6 /* AgentSceneDirectory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentSceneDirectory.swift; sourceTree = "<group>"; };
 		35155F9653CB76E2B732B2F2 /* ChatImageOpenSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatImageOpenSheet.swift; sourceTree = "<group>"; };
@@ -2160,6 +2162,7 @@
 				853C6AFB195E11F668EE49CC /* OverlayNetworkRuntime.swift */,
 				4AD8BFCE96D2B7336EA8CB3B /* OverlayNetworkStore.swift */,
 				9072CF6A4226AE1E6EA83835 /* OverlayRoute+HeelerOverlay.swift */,
+				33FB1F67DA5FCC72090E8008 /* OverlaySignIn.swift */,
 			);
 			path = Overlay;
 			sourceTree = "<group>";
@@ -2750,6 +2753,7 @@
 				D03045542B2150B4C56673D4 /* OverlayPeerChoice.swift in Sources */,
 				3E261657BF96E5BB1B75D823 /* OverlayPeerPickerView.swift in Sources */,
 				A4F989021F89B2489D92593D /* OverlayRoute+HeelerOverlay.swift in Sources */,
+				059E0185053B795264EDA0D4 /* OverlaySignIn.swift in Sources */,
 				430EDF8111CC397CA9BD2008 /* PairingScanView.swift in Sources */,
 				D08663BD250210835FE7ED49 /* PhotosPickerImageSelection.swift in Sources */,
 				64D91ACB50E384E17AE3D32D /* PinnedPasteControl.swift in Sources */,

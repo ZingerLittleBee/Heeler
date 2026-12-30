@@ -6,6 +6,7 @@ struct RexEndpointForm: View {
     @Bindable var setup: RexEndpointSetup
     let otherHosts: [Host]
     let isEditing: Bool
+    let onSubmit: @MainActor () -> Void
 
     @State private var isChoosingMachine = false
     @State private var isAddingNetwork = false
@@ -93,7 +94,7 @@ struct RexEndpointForm: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
-                    if let suggestion = presentation.recoverySuggestion {
+                    if failure.overlayLoginURL == nil, let suggestion = presentation.recoverySuggestion {
                         Text(suggestion)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
@@ -102,8 +103,8 @@ struct RexEndpointForm: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("hosts.rexEndpoint.failure")
-            if let loginURL = failure.overlayLoginURL {
-                Link("Open Sign-In Link", destination: loginURL)
+            if failure.overlayLoginURL != nil, let networkID = setup.overlayNetworkID {
+                OverlaySignInButton(networkIDs: [networkID], onFinished: onSubmit)
             }
         }
     }
@@ -248,7 +249,7 @@ struct NewRexEndpointView: View {
     }
 
     var body: some View {
-        RexEndpointForm(setup: setup, otherHosts: catalog.hosts, isEditing: false)
+        RexEndpointForm(setup: setup, otherHosts: catalog.hosts, isEditing: false, onSubmit: connect)
             .navigationTitle("Rex over Tailscale")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -292,7 +293,8 @@ struct RexEndpointEditView: View {
     var body: some View {
         NavigationStack {
             RexEndpointForm(
-                setup: setup, otherHosts: store.hosts.filter { $0.id != editing.id }, isEditing: true)
+                setup: setup, otherHosts: store.hosts.filter { $0.id != editing.id }, isEditing: true,
+                onSubmit: save)
                 .navigationTitle("Edit Host")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

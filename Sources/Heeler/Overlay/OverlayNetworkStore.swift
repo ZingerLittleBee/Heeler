@@ -412,6 +412,28 @@ final class OverlayNetworkStore {
         return url
     }
 
+    func networkAwaitingSignIn(among ids: [OverlayNetwork.ID]) async -> OverlayNetwork.ID? {
+        let candidates = ids.filter { network(id: $0)?.kind == .tailscale }
+        guard candidates.count > 1 else { return candidates.first }
+        for id in candidates {
+            await refreshStatus(id)
+            if let network = network(id: id), needsSignIn(network) { return id }
+        }
+        return candidates.first
+    }
+
+    func followSignIn(_ id: OverlayNetwork.ID, openedAt url: URL? = nil) async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(1))
+            await refreshStatus(id)
+            switch statuses[id] {
+            case .needsLogin(let current) where url == nil || current == url: continue
+            case .starting, .stopped, nil: continue
+            case .needsLogin, .waiting, .online, .failed: return
+            }
+        }
+    }
+
     /// Called after app suspension has finished and the app is active again.
     /// Resume only an explicit browser sign-in, once, without opening a URL.
     func resumePendingSignIns() async {

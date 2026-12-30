@@ -149,6 +149,7 @@ struct HostOnboardingView: View {
             integrationSection
 
             preflightSection
+            overlaySignInSection
             if let console = harnessEdits, store.host.serverKind == .rex {
                 rexFeatures(console)
             }
@@ -173,8 +174,6 @@ struct HostOnboardingView: View {
             }
 
             availableSessionsSection
-
-            overlaySignInSection
         }
         .readableColumnPage()
         .refreshable {
@@ -506,16 +505,14 @@ struct HostOnboardingView: View {
         }
     }
 
-    /// The overlay sign-in link, while a check is waiting on it.
+    /// The overlay sign-in, while a check is waiting on it.
     @ViewBuilder
     private var overlaySignInSection: some View {
-        if let loginURL = store.overlayLoginURL {
+        if store.overlayLoginURL != nil {
             Section {
-                Link(destination: loginURL) {
-                    Label("Open Sign-In Link", systemImage: "person.badge.key")
+                OverlaySignInButton(networkIDs: store.host.routes.compactMap(\.overlayNetworkID)) {
+                    Task { await store.runChecks() }
                 }
-            } footer: {
-                Text("Sign in to the overlay network in the browser, then run the checks again.")
             }
         }
     }

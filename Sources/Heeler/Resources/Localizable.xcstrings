@@ -58549,28 +58549,6 @@
         }
       }
     },
-    "Open Sign-In Link" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "サインインリンクを開く"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打开登录链接"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "開啟登入連結"
-          }
-        }
-      }
-    },
     "Open Terminal" : {
       "localizations" : {
         "ja" : {
@@ -61724,24 +61702,24 @@
         }
       }
     },
-    "Overlay network “%@” needs sign-in. Open the sign-in link, then run the checks again." : {
+    "Overlay network “%@” needs sign-in. Tap Sign In, and the checks run again by themselves." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "オーバーレイネットワーク「%@」はサインインが必要です。サインインリンクを開き、再確認を実行してください。"
+            "value" : "オーバーレイネットワーク「%@」はサインインが必要です。「サインイン」をタップすると、サインイン後に自動で再確認されます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "叠加网络“%@”需要登录。请打开登录链接完成登录，然后重新运行检查。"
+            "value" : "叠加网络“%@”需要登录。请轻点“登录”，登录后会自动重新检查。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "覆蓋網路「%@」需要登入。請開啟登入連結，然後重新執行檢查。"
+            "value" : "覆蓋網路「%@」需要登入。請點一下「登入」，登入後會自動重新檢查。"
           }
         }
       }
@@ -76812,28 +76790,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請登入，將這部裝置加入 tailnet。"
-          }
-        }
-      }
-    },
-    "Sign in to the overlay network in the browser, then run the checks again." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ブラウザーでオーバーレイネットワークにサインインし、再確認を実行してください。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请在浏览器中登录叠加网络，然后重新运行检查。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請在瀏覽器中登入覆蓋網路，然後重新執行檢查。"
           }
         }
       }

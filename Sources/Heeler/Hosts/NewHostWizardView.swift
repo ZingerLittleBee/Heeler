@@ -301,8 +301,9 @@ struct NewHostWizardView: View {
                         .accessibilityIdentifier("hosts.wizard.failure.switchToPassword")
                     }
                 }
-                if let loginURL = failure.overlayLoginURL {
-                    Link("Open Sign-In Link", destination: loginURL)
+                if failure.overlayLoginURL != nil {
+                    OverlaySignInButton(
+                        networkIDs: wizard.draft.routes.compactMap(\.overlayNetworkID), onFinished: connect)
                 }
             }
         }

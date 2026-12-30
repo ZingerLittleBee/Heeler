@@ -27,13 +27,9 @@ struct OverlayNetworkDetailView: View {
     @State private var authKeyError: String?
     @State private var hostRequest: HostFormRequest?
     @State private var pendingOnboardingHostID: Host.ID?
-    /// The Sign In in progress: owned here rather than by `.task(id:)`,
-    /// which a navigation push can start twice for one request.
-    @State private var signInTask: Task<Void, Never>?
-    @State private var signInToken: UUID?
+    @State private var browserSignIn = OverlaySignIn()
     @State private var query = ""
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Injected app-wide by `ContentView`; absent in previews, where
     /// machines offer no Add Host….
@@ -76,7 +72,7 @@ struct OverlayNetworkDetailView: View {
             }
         }
         // Leaving the screen abandons a sign-in it started.
-        .onDisappear { cancelSignIn() }
+        .onDisappear { browserSignIn.cancelStart() }
         .sheet(item: $hostRequest, onDismiss: {
             // Hosts opens on the new Host once the wizard's sheet is gone, so
             // one presentation never starts under another (#359, #426).
@@ -104,7 +100,7 @@ struct OverlayNetworkDetailView: View {
     private func content(_ network: OverlayNetwork) -> some View {
         let status = store.statuses[networkID] ?? .stopped
         let details = store.details[networkID] ?? OverlayNodeDetails()
-        let isStartingSignIn = signInTask != nil
+        let isStartingSignIn = browserSignIn.isStarting
         let headline = OverlayNetworkHeadline(
             network: network, store: store, isStartingSignIn: isStartingSignIn)
         let control = store.control(for: network)
@@ -245,7 +241,7 @@ struct OverlayNetworkDetailView: View {
                             network: network, store: store,
                             onCancel: {
                                 store.cancelConnect(networkID)
-                                cancelSignIn()
+                                browserSignIn.cancelStart()
                             })
                     }
                 }
@@ -298,7 +294,7 @@ struct OverlayNetworkDetailView: View {
             Button(isStartingSignIn ? "Cancel" : "Use an Auth Key Instead") {
                 if isStartingSignIn {
                     store.cancelConnect(networkID)
-                    cancelSignIn()
+                    browserSignIn.cancelStart()
                 } else {
                     isEnteringAuthKey = true
                 }
@@ -670,25 +666,8 @@ struct OverlayNetworkDetailView: View {
 
     // MARK: Actions
 
-    /// Starts the node and opens its login page once it has one. A newer
-    /// Sign In or Cancel supersedes this one, which then opens nothing.
     private func startSignIn() {
-        signInTask?.cancel()
-        let token = UUID()
-        signInToken = token
-        signInTask = Task {
-            let url = await store.signIn(networkID)
-            guard !Task.isCancelled, signInToken == token else { return }
-            signInTask = nil
-            signInToken = nil
-            if let url { openURL(url) }
-        }
-    }
-
-    private func cancelSignIn() {
-        signInTask?.cancel()
-        signInTask = nil
-        signInToken = nil
+        browserSignIn.start(networkID, in: store)
     }
 
     /// Saves the auth key like Edit would, then signs in with it: no
