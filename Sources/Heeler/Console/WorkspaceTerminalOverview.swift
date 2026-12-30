@@ -288,12 +288,28 @@ struct WorkspacePaneCloser {
     }
 }
 
+@MainActor
+struct WorkspacePaneCreator {
+    let console: ConsoleStore
+
+    func neighbor(in group: TerminalTabGroup, selectedPaneID: String) -> ConsoleTerminal? {
+        let candidates = group.terminals.filter(console.offersNewPane)
+        return candidates.first { $0.paneID == selectedPaneID } ?? candidates.first
+    }
+
+    func create(beside neighbor: ConsoleTerminal) async throws -> ConsoleTerminal? {
+        let created = try await console.createPane(beside: neighbor)
+        return await console.waitForTerminal(created, on: neighbor.hostID)
+    }
+}
+
 struct WorkspaceTerminalOverview: View {
     let terminals: [ConsoleTerminal]
     let selectedPaneID: String
     var initialScope: TerminalOverviewScope = .all
     var groupsByTab = false
     var closer: WorkspacePaneCloser? = nil
+    var creator: WorkspacePaneCreator? = nil
     var subtitle = ""
     var previewKey: (ConsoleTerminal) -> String = { $0.paneID }
     let agentStatus: @MainActor (ConsoleTerminal) -> AgentStatus?
@@ -323,9 +339,16 @@ struct WorkspaceTerminalOverview: View {
     @State private var tabSections = TerminalOverviewTabSections()
     @State private var pendingClose: WorkspacePaneCloser.Target?
     @State private var closeFailure: String?
+    @State private var paneCreation: PaneCreation?
+    @State private var createFailure: String?
     @ScaledMetric(relativeTo: .footnote) private var compactColumnWidth: CGFloat = 150
     @ScaledMetric(relativeTo: .footnote) private var regularColumnWidth: CGFloat = 220
     @ScaledMetric(relativeTo: .footnote) private var landscapeColumnWidth: CGFloat = 230
+
+    private struct PaneCreation {
+        let tabID: String
+        let task: Task<Void, Never>
+    }
 
     private struct TabJump: Equatable {
         let tabID: String
@@ -377,6 +400,15 @@ struct WorkspaceTerminalOverview: View {
             } message: {
                 Text(closeFailure ?? "")
             }
+            .alert(
+                "Couldn't Create Pane",
+                isPresented: Binding(get: { createFailure != nil }, set: { if !$0 { createFailure = nil } })
+            ) {
+                Button("OK", role: .cancel) { createFailure = nil }
+            } message: {
+                Text(createFailure ?? "")
+            }
+            .onDisappear { paneCreation?.task.cancel() }
             .background(themeColors.background.ignoresSafeArea())
             .navigationTitle("Overview")
             .navigationBarTitleDisplayMode(.inline)
@@ -467,7 +499,7 @@ struct WorkspaceTerminalOverview: View {
                             ForEach(TerminalTabGroup.groups(of: ordered)) { @Sendable group in
                                 MainActorContent {
                                     VStack(alignment: .leading, spacing: 12) {
-                                        if tabGroups.count > 1 { tabHeader(group) }
+                                        if tabGroups.count > 1 || neighbor(in: group) != nil { tabHeader(group) }
                                         cards(group.terminals, on: page, isLandscape: isLandscape)
                                     }
                                     .onGeometryChange(for: CGFloat.self) {
@@ -597,15 +629,51 @@ struct WorkspaceTerminalOverview: View {
                 .contentShape(.capsule)
         }
         .buttonStyle(.plain)
-        .contextMenu { closeTabButton(group) }
+        .contextMenu { tabMenu(group) }
         .accessibilityLabel(group.title)
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
         .accessibilityIdentifier("overview.tab.\(group.id)")
     }
 
     @ViewBuilder
+    private func tabMenu(_ group: TerminalTabGroup) -> some View {
+        if let neighbor = neighbor(in: group) {
+            Button("Create Pane", systemImage: "rectangle.split.2x1") { createPane(beside: neighbor) }
+            .disabled(paneCreation != nil)
+        }
+        closeTabButton(group)
+    }
+
+    private func neighbor(in group: TerminalTabGroup) -> ConsoleTerminal? {
+        creator?.neighbor(
+            in: tabGroups.first { $0.id == group.id } ?? group, selectedPaneID: selectedPaneID)
+    }
+
+    private func offersClose(_ group: TerminalTabGroup) -> Bool {
+        closer.map { group.terminals.allSatisfy($0.offersClose) } ?? false
+    }
+
+    private func createPane(beside neighbor: ConsoleTerminal) {
+        guard let creator, paneCreation == nil else { return }
+        paneCreation = PaneCreation(tabID: neighbor.tabID, task: Task { @MainActor in
+            defer { paneCreation = nil }
+            do {
+                let created = try await creator.create(beside: neighbor)
+                guard !Task.isCancelled else { return }
+                if let created {
+                    onSelect(created)
+                } else {
+                    createFailure = String(localized: "The terminal was created, but its Workspace hasn't refreshed yet.")
+                }
+            } catch {
+                createFailure = AgentOpenTerminalStore.presentation(for: error).message
+            }
+        })
+    }
+
+    @ViewBuilder
     private func closeTabButton(_ group: TerminalTabGroup) -> some View {
-        if let closer, group.terminals.allSatisfy(closer.offersClose) {
+        if offersClose(group) {
             Button("Close Tab", systemImage: "xmark", role: .destructive) {
                 pendingClose = .tab(tabGroups.first { $0.id == group.id } ?? group)
             }
@@ -645,9 +713,13 @@ struct WorkspaceTerminalOverview: View {
                 .lineLimit(1)
                 .accessibilityAddTraits(isCurrent ? [.isHeader, .isSelected] : .isHeader)
             Spacer(minLength: 8)
-            if let closer, group.terminals.allSatisfy(closer.offersClose) {
+            if paneCreation?.tabID == group.id {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(width: 44, height: 32)
+            } else if neighbor(in: group) != nil || offersClose(group) {
                 Menu {
-                    closeTabButton(group)
+                    tabMenu(group)
                 } label: {
                     Image(systemName: "ellipsis")
                         .frame(width: 44, height: 32)
@@ -924,6 +996,7 @@ struct WorkspaceTerminalOverviewCover: ViewModifier {
                     selectedPaneID: drawer.selectedPaneID,
                     groupsByTab: true,
                     closer: drawer.closer,
+                    creator: drawer.creator,
                     subtitle: Self.subtitle(of: drawer.terminals),
                     agentStatus: drawer.agentStatus,
                     opensOnChat: drawer.opensOnChat,

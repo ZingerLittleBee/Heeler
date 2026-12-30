@@ -1247,6 +1247,23 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         }
     }
 
+    package func offersNewPane(beside paneID: String) -> Bool {
+        desktopTab(at: paneID) != nil
+    }
+
+    private func desktopTab(at paneID: String) -> (space: String, tab: String)? {
+        guard let record = terminalRecord(at: paneID), !record.hasFinished else { return nil }
+        return HerdrCoreOrganization.desktopTab(of: record)
+    }
+
+    package func createPane(beside paneID: String, cwd: String) async throws -> ShellTerminalIdentity {
+        guard let target = desktopTab(at: paneID) else { throw TransportError.herdrCoreTerminalGone }
+        var placement = try await placement(
+            workspaceID: HerdrCoreOrganization.spaceWorkspaceID(target.space), directory: cwd)
+        placement.labels["herdr.tab"] = target.tab
+        return try await startShell(placement: placement)
+    }
+
     /// A core has no Workspace to create: a Terminal labeled with a new space is
     /// one, which a desktop app on this core adopts (ADR 0032). A name goes
     /// through that app afterwards, only if it was offered.

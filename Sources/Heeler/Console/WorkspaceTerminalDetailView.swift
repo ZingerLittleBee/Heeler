@@ -400,7 +400,8 @@ struct WorkspaceTerminalDetailView: View {
             },
             agentStatus: { [console] target in console.agentStatus(of: target) },
             opensOnChat: { target in target.agentID.map(opensOnChat) ?? false },
-            closer: WorkspacePaneCloser(console: console))
+            closer: WorkspacePaneCloser(console: console),
+            creator: WorkspacePaneCreator(console: console))
     }
 
     /// A new tab opens beside this one, in its directory.

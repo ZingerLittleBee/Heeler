@@ -123,6 +123,8 @@ package protocol ConsoleHostProjection: AnyObject, Sendable {
     /// Moves a Pane to another Workspace and answers the id it has there,
     /// which differs from `paneID` on a Host whose ids name the Workspace.
     func movePane(_ paneID: String, to destination: PaneMoveDestination) async throws -> String
+    func offersNewPane(beside paneID: String) -> Bool
+    func createPane(beside paneID: String, cwd: String) async throws -> ShellTerminalIdentity
     var movableWorkspaceIDs: Set<String>? { get }
     func listWorktrees(forWorkspaceID workspaceID: String) async throws -> WorktreeListResponse
     func removeWorktree(_ request: WorktreeRemovalRequest) async throws -> WorktreeRemovalReceipt
@@ -337,6 +339,12 @@ extension ConsoleHostProjection {
 
     package func movePane(_ paneID: String, to destination: PaneMoveDestination) async throws -> String {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Move to Workspace"))
+    }
+
+    package func offersNewPane(beside paneID: String) -> Bool { false }
+
+    package func createPane(beside paneID: String, cwd: String) async throws -> ShellTerminalIdentity {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Create Pane"))
     }
 
     package var movableWorkspaceIDs: Set<String>? { nil }

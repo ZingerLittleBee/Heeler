@@ -3496,6 +3496,18 @@ package final class ConsoleStore {
         return identity
     }
 
+    package func offersNewPane(beside terminal: ConsoleTerminal) -> Bool {
+        capabilities(for: terminal.hostID).startsTerminals
+            && hostStates[terminal.hostID]?.projection.offersNewPane(beside: terminal.paneID) == true
+    }
+
+    package func createPane(beside terminal: ConsoleTerminal) async throws -> ShellTerminalIdentity {
+        let identity = try await projection(for: terminal.hostID)
+            .createPane(beside: terminal.paneID, cwd: terminal.cwd)
+        flushScheduledRebuild()
+        return identity
+    }
+
     package func createShellWorkspace(
         _ workspace: NewWorkspaceSpec, tabLabel: String?, on hostID: Host.ID
     ) async throws -> ShellTerminalIdentity {
