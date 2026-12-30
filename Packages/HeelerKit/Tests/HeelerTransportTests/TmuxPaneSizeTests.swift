@@ -160,6 +160,18 @@ struct TmuxPaneSizeTests {
         let lines = { (rows: [String]) in rows.map { Data($0.utf8) } }
 
         #expect(
+            TmuxPaneSize.desktopClients(
+                from: lines([
+                    "1 @0 80  on attached,focused,control-mode client-1",
+                    "0 @0 100 30 on attached,focused /dev/ttys001",
+                    "0 @0 90 30 on attached,focused,ignore-size /dev/ttys002",
+                    "0 @1 90 30 on attached,focused /dev/ttys003",
+                ])) == [
+                    .init(name: "/dev/ttys001", windowID: "@0", ignoringSize: false),
+                    .init(name: "/dev/ttys002", windowID: "@0", ignoringSize: true),
+                    .init(name: "/dev/ttys003", windowID: "@1", ignoringSize: false),
+                ])
+        #expect(
             TmuxPaneSize.otherClients(
                 from: lines([
                     "1 @0 80  on attached,focused,control-mode client-1",

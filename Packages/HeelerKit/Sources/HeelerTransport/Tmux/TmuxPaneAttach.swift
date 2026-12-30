@@ -711,22 +711,28 @@ package actor TmuxPaneAttach {
     }
 
     private func ignoreOtherClients(from lines: [Data], window: String) async -> TmuxPaneSize.Request? {
+        let previous = ignoredClients
+        let activeNames = Set(TmuxPaneSize.desktopClients(from: lines).map(\.name))
+        ignoredClients.removeAll { !activeNames.contains($0) }
         var failed = false
-        let before = ignoredClients.count
-        for name in TmuxPaneSize.otherClients(from: lines, forWindow: window) where !ignoredClients.contains(name) {
+        for name in TmuxPaneSize.otherClients(from: lines, forWindow: window) {
             do {
                 try await client.post(TmuxPaneSize.ignoreSizeCommand(of: name))
-                ignoredClients.append(name)
+                if !ignoredClients.contains(name) {
+                    ignoredClients.append(name)
+                }
             } catch {
                 failed = true
             }
         }
-        if ignoredClients.count != before, let ready = readyStart {
-            _ = try? await client.post(
-                TmuxControlCommand([
-                    "set-option", "-g", TmuxAttachScript.ignoredClientsOption(session: ready.session),
-                    ignoredClients.joined(separator: " "),
-                ]))
+        if ignoredClients != previous, let ready = readyStart {
+            let option = TmuxAttachScript.ignoredClientsOption(session: ready.session)
+            if ignoredClients.isEmpty {
+                _ = try? await client.post(TmuxControlCommand(["set-option", "-gu", option]))
+            } else {
+                _ = try? await client.post(
+                    TmuxControlCommand(["set-option", "-g", option, ignoredClients.joined(separator: " ")]))
+            }
         }
         return failed ? TmuxPaneSize.clientCeiling(from: lines, forWindow: window) : nil
     }

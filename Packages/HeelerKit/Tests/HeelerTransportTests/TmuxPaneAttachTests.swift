@@ -545,6 +545,69 @@ struct TmuxPaneAttachTests {
             await !commands(on: tmux).contains(["refresh-client", "-t", "/dev/ttys021", "-f", "ignore-size"]))
     }
 
+    @Test func aDesktopClientThatReattachesWithTheSameTTYIsIgnoredAgain() async throws {
+        let tmux = await host(height: 20)
+        await tmux.setWindow("@0", width: 50, height: 20)
+        await tmux.setDesktopClients([
+            .init(name: "/dev/ttys020", sessionID: "$0", windowID: "@0", width: 50, height: 21, status: "on")
+        ])
+        let transport = await tmux.transport(socketName: "default", storedPaths: ScriptedTmuxHost.paths())
+        let session = try await transport.attachPane(
+            "%0", request: TerminalAttachRequest(target: .terminal("%0"), surfaceHasHistory: true, cols: 80, rows: 20))
+        defer { Task { await session.end() } }
+
+        let ignoreCommand = ["refresh-client", "-t", "/dev/ttys020", "-f", "ignore-size"]
+        #expect(await commands(on: tmux).filter { $0 == ignoreCommand }.count == 1)
+        #expect(await tmux.windowSize("@0") == (80, 20))
+
+        await tmux.detachDesktopClient(named: "/dev/ttys020")
+        try await waitUntil("option unset after desktop detaches") {
+            await commands(on: tmux).contains { $0.prefix(2) == ["set-option", "-gu"] }
+        }
+
+        await tmux.attachDesktopClient(
+            .init(name: "/dev/ttys020", sessionID: "$0", windowID: "@0", width: 50, height: 21, status: "on"))
+        try await waitUntil("reattached same-tty client ignored again") {
+            await commands(on: tmux).filter { $0 == ignoreCommand }.count == 2
+        }
+        #expect(await tmux.windowSize("@0") == (80, 20))
+
+        await tmux.attachDesktopClient(
+            .init(name: "/dev/ttys020", sessionID: "$0", windowID: "@0", width: 50, height: 21, status: "on"))
+        try await waitUntil("coalesced same-tty reattach ignored again") {
+            await commands(on: tmux).filter { $0 == ignoreCommand }.count == 3
+        }
+        #expect(await tmux.windowSize("@0") == (80, 20))
+    }
+
+    @Test func aDesktopClientThatAlreadyIgnoredSizeIsNeverClearedWhenTheTerminalCloses() async throws {
+        let tmux = await host(height: 20)
+        await tmux.setWindow("@0", width: 50, height: 20)
+        await tmux.setDesktopClients([
+            .init(name: "/dev/ttys030", sessionID: "$0", windowID: "@0", width: 50, height: 21, status: "on"),
+            .init(
+                name: "/dev/ttys031", sessionID: "$0", windowID: "@0", width: 50, height: 21, status: "on",
+                ignoringSize: true),
+        ])
+        let transport = await tmux.transport(socketName: "default", storedPaths: ScriptedTmuxHost.paths())
+        let session = try await transport.attachPane(
+            "%0", request: TerminalAttachRequest(target: .terminal("%0"), surfaceHasHistory: true, cols: 80, rows: 20))
+
+        let ignoreManaged = ["refresh-client", "-t", "/dev/ttys030", "-f", "ignore-size"]
+        let unignoreManaged = ["refresh-client", "-t", "/dev/ttys030", "-f", "!ignore-size"]
+        let ignorePreExisting = ["refresh-client", "-t", "/dev/ttys031", "-f", "ignore-size"]
+        let unignorePreExisting = ["refresh-client", "-t", "/dev/ttys031", "-f", "!ignore-size"]
+        #expect(await commands(on: tmux).filter { $0 == ignoreManaged }.count == 1)
+        #expect(await !commands(on: tmux).contains(ignorePreExisting))
+        #expect(await tmux.windowSize("@0") == (80, 20))
+
+        await session.end()
+        try await waitUntil("managed desktop client regains size on close") {
+            await commands(on: tmux).contains(unignoreManaged)
+        }
+        #expect(await !commands(on: tmux).contains(unignorePreExisting))
+    }
+
     @Test func resizesRideTheInputQueueInOrderAndKeepSplitSequencesTogether() async throws {
         let tmux = await host()
         let session = try await attach(on: tmux)
