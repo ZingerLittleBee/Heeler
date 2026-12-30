@@ -19,6 +19,7 @@ struct AgentRequestWatchTests {
 
     private actor Remote {
         var open: [String] = []
+        var unreadable = false
         var hookInstalled = true
         var failing = false
         var failingPanes: Set<String> = []
@@ -27,6 +28,7 @@ struct AgentRequestWatchTests {
         private(set) var processReads: [String] = []
 
         func set(open: [String]) { self.open = open }
+        func set(unreadable: Bool) { self.unreadable = unreadable }
         func set(hookInstalled: Bool) { self.hookInstalled = hookInstalled }
         func set(failing: Bool) { self.failing = failing }
         func set(failingPanes: Set<String>) { self.failingPanes = failingPanes }
@@ -43,7 +45,9 @@ struct AgentRequestWatchTests {
             listReads += 1
             if failing { throw TransportError.cancelled }
             guard hookInstalled else { return "HEELER_AGY_ABSENT\n" }
-            return open.map { "HEELER_AGY_OPEN \($0)\n" }.joined()
+            var text = open.map { "HEELER_AGY_OPEN \($0)\n" }.joined()
+            if unreadable { text += "HEELER_AGY_UNREAD\n" }
+            return text
         }
 
         func processIDs(_ pane: String) throws -> [Int] {
@@ -478,12 +482,14 @@ struct AgentRequestWatchTests {
         await watch.poll(hostID: hostID)
         #expect(!watch.isOpen(hostID: hostID, paneID: "w1:p1"))
         #expect(watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+        #expect(watch.isClearedByFailure(hostID: hostID, paneID: "w1:p1"))
 
         await remote.set(failing: false)
         await watch.poll(hostID: hostID)
         #expect(watch.isOpen(hostID: hostID, paneID: "w1:p1"))
         #expect(watch.isBaselineOpen(hostID: hostID, paneID: "w1:p1"))
         #expect(!watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+        #expect(!watch.isClearedByFailure(hostID: hostID, paneID: "w1:p1"))
 
         await remote.set(open: [])
         await watch.poll(hostID: hostID)
@@ -491,5 +497,38 @@ struct AgentRequestWatchTests {
         await watch.poll(hostID: hostID)
         #expect(watch.isOpen(hostID: hostID, paneID: "w1:p1"))
         #expect(!watch.isBaselineOpen(hostID: hostID, paneID: "w1:p1"))
+    }
+
+    @Test("A partial unreadable Antigravity list marks listed open panes and only counts failures for unlisted ones")
+    func partialUnreadableListKeepsListedOpenAndFailsMissing() async {
+        let remote = Remote()
+        await remote.set(panes: ["w1:p1": [100], "w1:p2": [200]])
+        let watch = watch(remote, dialect: AgyRequestRead.dialect)
+        track(watch, ["w1:p1", "w1:p2"])
+        await watch.poll(hostID: hostID)
+        #expect(!watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+        #expect(!watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p2"))
+
+        await remote.set(open: ["200"])
+        await watch.poll(hostID: hostID)
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p2"))
+        #expect(!watch.isOpen(hostID: hostID, paneID: "w1:p1"))
+
+        await remote.set(open: ["100"])
+        await remote.set(unreadable: true)
+        await watch.poll(hostID: hostID)
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p1"))
+        #expect(!watch.isBaselineOpen(hostID: hostID, paneID: "w1:p1"))
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p2"))
+
+        await watch.poll(hostID: hostID)
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p1"))
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p2"))
+
+        await watch.poll(hostID: hostID)
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p1"))
+        #expect(!watch.isOpen(hostID: hostID, paneID: "w1:p2"))
+        #expect(watch.isClearedByFailure(hostID: hostID, paneID: "w1:p2"))
+        #expect(!watch.isClearedByFailure(hostID: hostID, paneID: "w1:p1"))
     }
 }

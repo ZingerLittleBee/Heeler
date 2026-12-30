@@ -41,7 +41,7 @@ struct AgyRequestCardStoreTests {
             paste: { _ in },
             recordAnswer: { kind in await host.record(kind) })
         if reads { io.readRequests = { try await host.read() } }
-        io.answerAgy = { request, conversation in try await host.deliver(request, conversation) }
+        io.answerAgy = { request, conversation, target in await host.deliver(request, conversation, target) }
         let store = BlockedCardStore(program: .agy, io: io, clock: ManualClock().clock)
         store.agyConversation = { conversation }
         return store
@@ -139,7 +139,13 @@ struct AgyRequestCardStoreTests {
 
         await store.perform(.choose(ordinal: 1), shownCard: card)
 
-        #expect(await host.delivered == [.init(request: .command("npm test", allow: true), conversation: "root")])
+        #expect(
+            await host.delivered
+                == [
+                    .init(
+                        request: .command("npm test", allow: true), conversation: "root",
+                        target: AgyAnswer.Target(cascade: "root", trajectory: "traj", step: 3, mark: "m"))
+                ])
         #expect(await host.keys.isEmpty)
         #expect(await host.screenReads == screenReads)
         #expect(await host.recorded == [.answer])
@@ -169,7 +175,13 @@ struct AgyRequestCardStoreTests {
 
             await store.perform(action, shownCard: card)
 
-            #expect(await host.delivered == [.init(request: .command("npm test", allow: false), conversation: "root")])
+            #expect(
+                await host.delivered
+                    == [
+                        .init(
+                            request: .command("npm test", allow: false), conversation: "root",
+                            target: AgyAnswer.Target(cascade: "root", trajectory: "traj", step: 3, mark: "m"))
+                    ])
             #expect(await host.keys.isEmpty)
             #expect(await host.recorded == [.decline])
             #expect(store.content == .none)
@@ -191,7 +203,12 @@ struct AgyRequestCardStoreTests {
         await store.perform(.choose(ordinal: 2), shownCard: card)
         #expect(
             await single.delivered
-                == [.init(request: .questions([AgyAnswer.Question(text: "Which fruit?", selected: [1])]), conversation: "root")])
+                == [
+                    .init(
+                        request: .questions([AgyAnswer.Question(text: "Which fruit?", selected: [1])]),
+                        conversation: "root",
+                        target: AgyAnswer.Target(cascade: "root", trajectory: "traj", step: 3, mark: "m"))
+                ])
         #expect(await single.keys.isEmpty)
         #expect(store.content == .none)
 
@@ -215,7 +232,8 @@ struct AgyRequestCardStoreTests {
                         request: .questions([
                             AgyAnswer.Question(text: "Which fruit?", selected: [0]),
                             AgyAnswer.Question(text: "Which size?", selected: [1]),
-                        ]), conversation: "root")
+                        ]), conversation: "root",
+                        target: AgyAnswer.Target(cascade: "root", trajectory: "traj", step: 3, mark: "m"))
                 ])
         #expect(await several.keys.isEmpty)
         #expect(form.content == .none)
@@ -298,12 +316,39 @@ struct AgyRequestCardStoreTests {
         await store.refresh()
         #expect(store.content == .none)
     }
+
+    @Test("A command or file request with hidden characters shows escaped text and delivers raw text with its target")
+    func hiddenCharactersShowEscapedAndDeliverRaw() async {
+        let rawCommand = "echo \u{202E}safe\u{200B}"
+        let host = RequestHost([Self.open(step: 5, target: rawCommand)])
+        let store = Self.store(host)
+        store.update(activity: .working)
+        await store.refresh()
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected a card, got \(store.content)")
+            return
+        }
+        #expect(card.dialog.subject.command == "echo \\u{202E}safe\\u{200B}")
+        #expect(card.dialog.body == ["echo \\u{202E}safe\\u{200B}"])
+        #expect(card.request?.summary == "echo \\u{202E}safe\\u{200B}")
+
+        await store.perform(.choose(ordinal: 1), shownCard: card)
+
+        #expect(
+            await host.delivered
+                == [
+                    .init(
+                        request: .command(rawCommand, allow: true), conversation: "root",
+                        target: AgyAnswer.Target(cascade: "root", trajectory: "traj", step: 5, mark: "m"))
+                ])
+    }
 }
 
 private actor RequestHost {
     struct Delivery: Equatable {
         var request: AgyAnswer.Request
         var conversation: String?
+        var target: AgyAnswer.Target?
     }
 
     private var waiting: [AgentRequest.Open]
@@ -335,8 +380,10 @@ private actor RequestHost {
         return waiting
     }
 
-    func deliver(_ request: AgyAnswer.Request, _ conversation: String?) -> AgyAnswer.Outcome {
-        delivered.append(Delivery(request: request, conversation: conversation))
+    func deliver(
+        _ request: AgyAnswer.Request, _ conversation: String?, _ target: AgyAnswer.Target?
+    ) -> AgyAnswer.Outcome {
+        delivered.append(Delivery(request: request, conversation: conversation, target: target))
         if outcome == .delivered, !keepsDelivered { waiting = [] }
         return outcome
     }

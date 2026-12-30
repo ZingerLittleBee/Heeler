@@ -180,6 +180,41 @@ struct AgyRequestCardTests {
         #expect(AgyRequestRead.waiting(stdout: "HEELER_AGY_REQUEST root.3.x\n").isEmpty)
     }
 
+    @Test func aCommandAndFileCardEscapeHiddenCharactersWhileSendingRawTarget() throws {
+        let rawCommand = "echo \u{202E}txt.exe\u{200B}"
+        let expectedCommand = AgyMemberApproval.shown(rawCommand)
+        let commandCard = try #require(AgyRequestCard.built(from: Self.open(target: rawCommand)))
+        #expect(expectedCommand == "echo \\u{202E}txt.exe\\u{200B}")
+        #expect(commandCard.dialog.body == [expectedCommand])
+        #expect(commandCard.dialog.subject.command == expectedCommand)
+        #expect(commandCard.request.summary == expectedCommand)
+        #expect(BlockedRequestMatch.agyRequest(on: commandCard.dialog, call: commandCard.request) == expectedCommand)
+        #expect(AgyAnswer.request(.choose(ordinal: 1), on: commandCard.dialog) == .command(rawCommand, allow: true))
+        #expect(
+            commandCard.agyTarget == AgyAnswer.Target(cascade: "root", trajectory: "traj", step: 3, mark: "m"))
+
+        let rawPath = "/work/\u{202E}notes\u{200B}.sh"
+        let expectedPath = AgyMemberApproval.shown(rawPath)
+        let fileOpen = Self.open(
+            step: 4, action: "write_file", target: rawPath, tool: "edit_file",
+            arguments: [
+                "TargetFile": rawPath,
+                "Target": "echo ok",
+                "Replacement": "echo \u{202E}evil\u{200B}",
+                "StartLine": 1,
+            ], exists: true)
+        let fileCard = try #require(AgyRequestCard.built(from: fileOpen))
+        #expect(fileCard.dialog.subject.filePath == expectedPath)
+        #expect(fileCard.request.summary == expectedPath)
+        #expect(BlockedRequestMatch.agyRequest(on: fileCard.dialog, call: fileCard.request) == expectedPath)
+        #expect(fileCard.dialog.body.first == expectedPath)
+        let changeRows = BlockedRequestMatch.agyChanges(on: fileCard.dialog, call: fileCard.request)
+        #expect(changeRows.contains { $0.contains("\\u{202E}evil\\u{200B}") })
+        #expect(changeRows.allSatisfy { !$0.contains("\u{202E}") && !$0.contains("\u{200B}") })
+        #expect(AgyAnswer.request(.choose(ordinal: 1), on: fileCard.dialog) == .file(rawPath, allow: true))
+        #expect(fileCard.agyTarget == AgyAnswer.Target(cascade: "root", trajectory: "traj", step: 4, mark: "m"))
+    }
+
     @Test func theMemberReaderStillBuildsItsScriptFromTheSharedParts() {
         let script = String(
             decoding: AgyMemberApproval.readScript(processIDs: [1], cascades: ["a"], watching: []), as: UTF8.self)

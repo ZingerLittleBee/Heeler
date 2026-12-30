@@ -125,15 +125,23 @@ struct AgyRequestBlockedOrderTests {
         #expect(store.agents.map(\.agent.status) == [.working, .working, .idle])
     }
 
-    @Test("A read that stopped short marks no Agent Blocked")
-    func anUnreadableListMarksNothing() async throws {
+    @Test("A partial unreadable list still marks listed open Agents and leaves unlisted ones unchanged")
+    func partialUnreadableListMarksListedOpenAndKeepsOthers() async throws {
         let output = Output()
-        await output.set("HEELER_AGY_OPEN 100\nHEELER_AGY_UNREAD\n")
-        let (store, _, transport) = await rig([info("w1:p1", .working)], pids: ["w1:p1": 100], output: output)
+        await output.set("HEELER_AGY_UNREAD\n")
+        let (store, _, transport) = await rig(
+            [info("w1:p1", .idle), info("w1:p2", .working)],
+            pids: ["w1:p1": 100, "w1:p2": 200], output: output)
         defer { store.setHosts([]) }
         try await waitUntil("the Host was read") { await transport.memberScripts.count > 1 }
+        #expect(store.agents.first { $0.agent.paneID == "w1:p1" }?.agent.status == .idle)
+        #expect(store.agents.first { $0.agent.paneID == "w1:p2" }?.agent.status == .working)
 
-        #expect(store.agents.first?.agent.status == .working)
+        await output.set("HEELER_AGY_OPEN 100\nHEELER_AGY_UNREAD\n")
+        try await waitUntil("the listed open Agent sorts first as Blocked despite another unreadable server") {
+            store.agents.first?.agent.paneID == "w1:p1" && store.agents.first?.agent.status == .blocked
+        }
+        #expect(store.agents.first { $0.agent.paneID == "w1:p2" }?.agent.status == .working)
     }
 
     @Test("A Host whose agy writes no server file is read and left as herdr reports it")
@@ -448,7 +456,7 @@ struct AgyRequestBlockedOrderTests {
         #expect(sounds.count == 1)
         banners.dismiss()
 
-        await output.set("HEELER_AGY_OPEN 100\nHEELER_AGY_UNREAD\n")
+        await output.set("HEELER_AGY_UNREAD\n")
         try await waitUntil("three unreadable reads clear the Blocked mark") {
             store.agents.first?.agent.status == .idle
         }
@@ -493,6 +501,90 @@ struct AgyRequestBlockedOrderTests {
         await output.set("HEELER_CLAUDE_OPEN 100.9\nHEELER_AGY_OPEN 200\n")
         try await waitUntil("new Antigravity request alerts once") { banners.banner != nil }
         #expect(banners.banner?.target == AgentNotificationTarget(hostID: host.id, paneID: "w1:p2"))
+        #expect(sounds.count == 1)
+    }
+
+    @Test("Losing reads while an Antigravity request is open does not announce Done when herdr reports Done")
+    func losingReadsWhileRequestIsOpenDoesNotAnnounceDone() async throws {
+        let output = Output()
+        let (store, host, _) = await rig(
+            [info("w1:p1", .done)], pids: ["w1:p1": 100], output: output)
+        defer { store.setHosts([]) }
+        let sounds = Counter()
+        let banners = AgentNotificationBannerStore(
+            holdDuration: .milliseconds(20), dismissDelay: .seconds(30),
+            presentedAgent: { nil }, triggers: { _ in NotificationTriggerPreferences() },
+            playSound: { sounds.count += 1 },
+            bannerStatus: { store.bannerStatus(for: $0) })
+        let feeder = feedBanners(from: store, into: banners)
+        defer { feeder.cancel() }
+
+        try await waitUntil("initial baseline settles as Done") {
+            store.agents.count == 1
+                && store.agents.first?.agent.status == .done
+                && !store.isAwaitingRequestBaseline(for: store.agents[0].id)
+        }
+        try await Task.sleep(for: .milliseconds(40))
+
+        await output.set("HEELER_AGY_OPEN 100\n")
+        try await waitUntil("the Blocked alert shows") { banners.banner != nil }
+        #expect(banners.banner?.target == AgentNotificationTarget(hostID: host.id, paneID: "w1:p1"))
+        #expect(sounds.count == 1)
+        banners.dismiss()
+
+        await output.setFailing(true)
+        try await waitUntil("three failed reads drop back to Done") {
+            store.agents.first?.agent.status == .done
+        }
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(banners.banner == nil)
+        #expect(sounds.count == 1)
+
+        await output.setFailing(false)
+        try await waitUntil("recovery restores Blocked without repeating alert") {
+            store.agents.first?.agent.status == .blocked
+        }
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(banners.banner == nil)
+        #expect(sounds.count == 1)
+
+        await output.set("HEELER_AGY_UNREAD\n")
+        try await waitUntil("three unreadable reads drop back to Done without announcing Done") {
+            store.agents.first?.agent.status == .done
+        }
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(banners.banner == nil)
+        #expect(sounds.count == 1)
+    }
+
+    @Test("One unreadable Antigravity server does not hide or suppress another Antigravity Agent's open request")
+    func oneUnreadableAgyDoesNotHideAnotherAgysOpenRequest() async throws {
+        let output = Output()
+        let (store, host, _) = await rig(
+            [info("w1:p1", .idle), info("w1:p2", .idle)],
+            pids: ["w1:p1": 100, "w1:p2": 200], output: output)
+        defer { store.setHosts([]) }
+        let sounds = Counter()
+        let banners = AgentNotificationBannerStore(
+            holdDuration: .milliseconds(20), dismissDelay: .seconds(30),
+            presentedAgent: { nil }, triggers: { _ in NotificationTriggerPreferences() },
+            playSound: { sounds.count += 1 },
+            bannerStatus: { store.bannerStatus(for: $0) })
+        let feeder = feedBanners(from: store, into: banners)
+        defer { feeder.cancel() }
+
+        try await waitUntil("initial baseline settles") {
+            store.agents.count == 2
+                && store.agents.allSatisfy { !store.isAwaitingRequestBaseline(for: $0.id) }
+        }
+        try await Task.sleep(for: .milliseconds(40))
+
+        await output.set("HEELER_AGY_OPEN 100\nHEELER_AGY_UNREAD\n")
+        try await waitUntil("the readable Agent marks Blocked and alerts") {
+            store.agents.first?.agent.paneID == "w1:p1"
+                && store.agents.first?.agent.status == .blocked
+                && banners.banner?.target == AgentNotificationTarget(hostID: host.id, paneID: "w1:p1")
+        }
         #expect(sounds.count == 1)
     }
 }

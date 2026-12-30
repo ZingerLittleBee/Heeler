@@ -17,14 +17,17 @@ package enum AgentRequest {
         package let dialog: BlockedDialog
         package let request: ChatPendingRequest
         package let isSubagent: Bool
+        package let agyTarget: AgyAnswer.Target?
 
         package init(
-            name: String, dialog: BlockedDialog, request: ChatPendingRequest, isSubagent: Bool = false
+            name: String, dialog: BlockedDialog, request: ChatPendingRequest, isSubagent: Bool = false,
+            agyTarget: AgyAnswer.Target? = nil
         ) {
             self.name = name
             self.dialog = dialog
             self.request = request
             self.isSubagent = isSubagent
+            self.agyTarget = agyTarget
         }
     }
 

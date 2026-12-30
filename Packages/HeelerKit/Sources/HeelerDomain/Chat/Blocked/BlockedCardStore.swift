@@ -1059,9 +1059,13 @@ package final class BlockedCardStore {
                 return true
             }
         }
+        if shown.takesRequest, shown.agyTarget == nil {
+            progress = .ready
+            return false
+        }
         let outcome: AgyAnswer.Outcome
         do {
-            outcome = try await deliver(request, agyConversation?())
+            outcome = try await deliver(request, agyConversation?(), shown.agyTarget)
         } catch TransportError.hostFeatureUnavailable {
             progress = .ready
             return false
@@ -1818,6 +1822,7 @@ package final class BlockedCardStore {
         var card = BlockedCard(dialog: built.dialog, request: built.request)
         card.requestName = built.name
         card.requestIsSubagent = built.isSubagent
+        card.agyTarget = built.agyTarget
         content = .card(card)
         recoverUnsentAnswers(excluding: built.dialog.fingerprint.value)
     }

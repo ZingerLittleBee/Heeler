@@ -36,8 +36,10 @@ package final class AgentRequestWatch {
         var processIDs: [String: (ids: Set<Int>, at: ContinuousClock.Instant)] = [:]
         var foreign: Set<Int> = []
         var offUntil: ContinuousClock.Instant?
-        var failures = 0
-        var awaitingBaseline = false
+        var failures: [String: Int] = [:]
+        var awaitingBaseline: Set<String> = []
+        var clearedByFailure: Set<String> = []
+        var isPaused = false
         var task: Task<Void, Never>?
     }
 
@@ -74,8 +76,13 @@ package final class AgentRequestWatch {
     }
 
     package func isAwaitingBaseline(hostID: Host.ID, paneID: String) -> Bool {
-        guard let state = hosts[hostID], state.awaitingBaseline else { return false }
-        return state.candidates.contains(paneID)
+        guard let state = hosts[hostID] else { return false }
+        return state.candidates.contains(paneID) && state.awaitingBaseline.contains(paneID)
+    }
+
+    package func isClearedByFailure(hostID: Host.ID, paneID: String) -> Bool {
+        guard let state = hosts[hostID] else { return false }
+        return state.candidates.contains(paneID) && state.clearedByFailure.contains(paneID)
     }
 
     package func interval(hostID: Host.ID) -> Duration {
@@ -91,21 +98,30 @@ package final class AgentRequestWatch {
         let activeCandidates = candidates.intersection(known)
         if let existing = hosts[hostID] {
             state = existing
+            if state.isPaused {
+                state.isPaused = false
+                state.awaitingBaseline = activeCandidates
+            }
         } else {
             generations += 1
-            state = HostState(generation: generations, awaitingBaseline: !activeCandidates.isEmpty)
+            state = HostState(generation: generations, awaitingBaseline: activeCandidates)
         }
         state.known = known
         state.candidates = activeCandidates
         state.blocked.formIntersection(known)
         state.baselineBlocked.formIntersection(state.blocked)
-        state.processIDs = state.processIDs.filter { state.candidates.contains($0.key) }
+        state.awaitingBaseline.formIntersection(activeCandidates)
+        state.clearedByFailure.formIntersection(activeCandidates)
+        state.failures = state.failures.filter { activeCandidates.contains($0.key) }
+        state.processIDs = state.processIDs.filter { activeCandidates.contains($0.key) }
         if state.candidates.isEmpty {
             state.task?.cancel()
             state.task = nil
-            state.awaitingBaseline = false
+            state.awaitingBaseline = []
+            state.clearedByFailure = []
         } else if let offUntil = state.offUntil, now() < offUntil {
-            state.awaitingBaseline = false
+            state.awaitingBaseline = []
+            state.clearedByFailure = []
         }
         hosts[hostID] = state
         if !state.candidates.isEmpty { start(hostID) }
@@ -116,16 +132,19 @@ package final class AgentRequestWatch {
         let wasRunning = state.task != nil
         state.task?.cancel()
         state.task = nil
-        if wasRunning || !state.awaitingBaseline || state.failures != 0 || !state.processIDs.isEmpty
+        if wasRunning || !state.isPaused || state.awaitingBaseline != state.candidates
+            || !state.failures.isEmpty || !state.clearedByFailure.isEmpty || !state.processIDs.isEmpty
             || !state.foreign.isEmpty || state.baselineBlocked != state.blocked
         {
             generations += 1
             state.generation = generations
-            state.failures = 0
+            state.failures = [:]
+            state.clearedByFailure = []
             state.processIDs = [:]
             state.foreign = []
             state.baselineBlocked = state.blocked
-            state.awaitingBaseline = true
+            state.awaitingBaseline = state.candidates
+            state.isPaused = true
             hosts[hostID] = state
         }
     }
@@ -154,24 +173,33 @@ package final class AgentRequestWatch {
             return
         }
         guard hosts[hostID]?.generation == generation else { return }
-        hosts[hostID]?.failures = 0
-        if dialect.isOff(stdout) {
+        let unreadable = dialect.isUnreadable(stdout)
+        if !unreadable, dialect.isOff(stdout) {
+            hosts[hostID]?.failures = [:]
             hosts[hostID]?.offUntil = now() + timing.hookRetry
-            finishPoll(hostID, blocked: [])
+            finishPoll(hostID, blocked: [], settled: hosts[hostID]?.candidates ?? [])
             return
         }
         hosts[hostID]?.offUntil = nil
         let open = dialect.openProcessIDs(stdout)
-        guard !open.isEmpty else {
-            finishPoll(hostID, blocked: [])
+        let matched: Set<String>
+        let unresolved: Bool
+        if open.isEmpty {
+            matched = []
+            unresolved = false
+        } else {
+            (matched, unresolved) = await panes(hostID, generation: generation, open: open)
+        }
+        guard let state = hosts[hostID], state.generation == generation else { return }
+        if !unreadable {
+            hosts[hostID]?.failures = [:]
+            finishPoll(
+                hostID,
+                blocked: state.blocked.subtracting(state.candidates).union(matched),
+                settled: unresolved ? matched : state.candidates)
             return
         }
-        let (matched, unresolved) = await panes(hostID, generation: generation, open: open)
-        guard let state = hosts[hostID], state.generation == generation else { return }
-        finishPoll(
-            hostID,
-            blocked: state.blocked.subtracting(state.candidates).union(matched),
-            settleBaseline: !unresolved)
+        applyPartialPoll(hostID, matched: matched)
     }
 
     private func start(_ hostID: Host.ID) {
@@ -191,39 +219,96 @@ package final class AgentRequestWatch {
         return interval(hostID: hostID)
     }
 
-    private func finishPoll(_ hostID: Host.ID, blocked: Set<String>, settleBaseline: Bool = true) {
+    private func finishPoll(_ hostID: Host.ID, blocked: Set<String>, settled: Set<String>) {
         guard let state = hosts[hostID] else { return }
         let blockedChanged = state.blocked != blocked
         let nextBaselineBlocked =
-            state.awaitingBaseline ? blocked : state.baselineBlocked.intersection(blocked)
+            state.baselineBlocked.intersection(blocked).union(blocked.intersection(state.awaitingBaseline))
+        let nextAwaitingBaseline = state.awaitingBaseline.subtracting(settled)
+        let nextClearedByFailure = state.clearedByFailure.subtracting(settled)
         let baselineChanged = state.baselineBlocked != nextBaselineBlocked
-        let baselineSettled = settleBaseline && state.awaitingBaseline
+        let baselineSettled = state.awaitingBaseline != nextAwaitingBaseline
+        let clearedChanged = state.clearedByFailure != nextClearedByFailure
         hosts[hostID]?.blocked = blocked
         hosts[hostID]?.baselineBlocked = nextBaselineBlocked
-        if settleBaseline {
-            hosts[hostID]?.awaitingBaseline = false
-        }
+        hosts[hostID]?.awaitingBaseline = nextAwaitingBaseline
+        hosts[hostID]?.clearedByFailure = nextClearedByFailure
         if blockedChanged {
             onChange?(hostID)
-        } else if baselineSettled || baselineChanged {
+        } else if baselineSettled || baselineChanged || clearedChanged {
+            onBaselineSettled?(hostID)
+        }
+    }
+
+    private func applyPartialPoll(_ hostID: Host.ID, matched: Set<String>) {
+        guard var state = hosts[hostID] else { return }
+        let previous = state
+        var nextBlocked = state.blocked.subtracting(state.candidates)
+        var nextBaselineBlocked = state.baselineBlocked
+        for pane in matched {
+            state.failures[pane] = nil
+            state.clearedByFailure.remove(pane)
+            if state.awaitingBaseline.contains(pane) {
+                nextBaselineBlocked.insert(pane)
+                state.awaitingBaseline.remove(pane)
+            }
+            nextBlocked.insert(pane)
+        }
+        for pane in state.candidates.subtracting(matched) {
+            let count = (state.failures[pane] ?? 0) + 1
+            state.failures[pane] = count
+            if state.blocked.contains(pane) {
+                if count >= timing.failuresBeforeClearing {
+                    nextBaselineBlocked.remove(pane)
+                    state.awaitingBaseline.insert(pane)
+                    state.clearedByFailure.insert(pane)
+                } else {
+                    nextBlocked.insert(pane)
+                }
+            }
+        }
+        nextBaselineBlocked.formIntersection(nextBlocked)
+        state.blocked = nextBlocked
+        state.baselineBlocked = nextBaselineBlocked
+        hosts[hostID] = state
+        if previous.blocked != state.blocked {
+            onChange?(hostID)
+        } else if previous.awaitingBaseline != state.awaitingBaseline
+            || previous.baselineBlocked != state.baselineBlocked
+            || previous.clearedByFailure != state.clearedByFailure
+        {
             onBaselineSettled?(hostID)
         }
     }
 
     private func settleBaseline(_ hostID: Host.ID) {
-        guard hosts[hostID]?.awaitingBaseline == true else { return }
-        hosts[hostID]?.awaitingBaseline = false
+        guard let state = hosts[hostID], !state.awaitingBaseline.isEmpty || !state.clearedByFailure.isEmpty else {
+            return
+        }
+        hosts[hostID]?.awaitingBaseline = []
+        hosts[hostID]?.clearedByFailure = []
         onBaselineSettled?(hostID)
     }
 
     private func noteFailure(_ hostID: Host.ID, generation: Int) {
-        guard let state = hosts[hostID], state.generation == generation else { return }
-        hosts[hostID]?.failures += 1
-        guard let failures = hosts[hostID]?.failures, failures >= timing.failuresBeforeClearing else { return }
-        if !state.blocked.isEmpty {
-            hosts[hostID]?.blocked = []
-            hosts[hostID]?.baselineBlocked = []
-            hosts[hostID]?.awaitingBaseline = true
+        guard var state = hosts[hostID], state.generation == generation else { return }
+        let previous = state
+        var nextBlocked = state.blocked
+        var nextBaselineBlocked = state.baselineBlocked
+        for pane in state.candidates {
+            let count = (state.failures[pane] ?? 0) + 1
+            state.failures[pane] = count
+            if count >= timing.failuresBeforeClearing, nextBlocked.contains(pane) {
+                nextBlocked.remove(pane)
+                nextBaselineBlocked.remove(pane)
+                state.awaitingBaseline.insert(pane)
+                state.clearedByFailure.insert(pane)
+            }
+        }
+        state.blocked = nextBlocked
+        state.baselineBlocked = nextBaselineBlocked
+        hosts[hostID] = state
+        if previous.blocked != state.blocked {
             onChange?(hostID)
         }
     }

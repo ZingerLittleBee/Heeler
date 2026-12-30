@@ -265,6 +265,7 @@ package struct DialogSubject: Sendable, Hashable {
     /// Claude Edit/Write: the file as the dialog names it. Codex patch: the
     /// first `Destination:`.
     package var filePath: String?
+    package var rawTarget: String?
     /// Claude Edit/Create: the diff or file lines between the dashed rules.
     package var changeLines: [String] = []
     /// Codex patch: every `Destination:`.

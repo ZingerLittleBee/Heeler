@@ -25,7 +25,7 @@ package struct BlockedScreenIO: Sendable {
     package var typeWhileShowing: (@Sendable (Typing, @escaping @Sendable (ANSIScreen) async -> Bool) async throws -> Void)? = nil
     package var recordAnswer: (@Sendable (BlockedAnswerKind) async -> Void)? = nil
     package var answerPiQuestion: (@Sendable (_ callID: String, _ payload: Data) async throws -> PiQuestionAnswer.Outcome)? = nil
-    package var answerAgy: (@Sendable (AgyAnswer.Request, _ conversation: String?) async throws -> AgyAnswer.Outcome)? = nil
+    package var answerAgy: (@Sendable (AgyAnswer.Request, _ conversation: String?, _ target: AgyAnswer.Target?) async throws -> AgyAnswer.Outcome)? = nil
     package var prepareClaudeAnswer: (@Sendable (ClaudeAnswer.Choice, ChatPendingRequest) async throws -> ClaudeAnswer.Delivery?)? = nil
     package var readRequests: (@Sendable () async throws -> [AgentRequest.Open])? = nil
     package var answerCodex: (@Sendable (CodexAnswer.Choice) async throws -> CodexAnswer.Outcome)? = nil
@@ -92,6 +92,7 @@ package struct BlockedCard: Equatable, Sendable {
     package var takesData = false
     package var requestName: String? = nil
     package var requestIsSubagent = false
+    package var agyTarget: AgyAnswer.Target? = nil
     package var takesRequest: Bool { requestName != nil }
 
     package init(

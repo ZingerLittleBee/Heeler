@@ -914,11 +914,9 @@ package final class ConsoleStore {
                 list: { [weak self] hostID in
                     guard let self else { throw TransportError.cancelled }
                     let projection = try await self.projection(for: hostID)
-                    let output = try await projection.withHostServices {
+                    return try await projection.withHostServices {
                         try await $0.runAgyMemberScript(dialect.listOpenScript, isAnswer: false)
                     }
-                    if dialect.isUnreadable(output) { throw TransportError.cancelled }
-                    return output
                 },
                 processIDs: { [weak self] hostID, paneID in
                     guard let self else { throw TransportError.cancelled }
@@ -2445,14 +2443,14 @@ package final class ConsoleStore {
         }
         if program == .agy, !(hostProjection is RexConsoleProjection) {
             let projection = hostProjection
-            source.screen.answerAgy = { [weak self] request, conversation in
+            source.screen.answerAgy = { [weak self] request, conversation, target in
                 guard let self else { throw TransportError.cancelled }
                 if await self.hostPlatforms[hostID] == .nativeWindows { return .absent }
                 let info = try? await self.projection(for: hostID).processInfo(paneID: paneID)
                 let pids = info?.foregroundProcesses?.map(\.pid) ?? []
                 guard !pids.isEmpty else { return .absent }
                 let script = AgyAnswer.deliveryScript(
-                    processIDs: pids, request: request, conversation: conversation)
+                    processIDs: pids, request: request, conversation: conversation, target: target)
                 let output: String
                 do {
                     output = try await projection.withHostServices { try await $0.runPiQuestionAnswer(script) }
@@ -6221,6 +6219,11 @@ package final class ConsoleStore {
                     let program = ChatProgram(rawValue: row.agent.kind),
                     let watch = requestWatches[program]
                 else { return nil }
+                if herdrStatus != .blocked, herdrStatus != .error,
+                    watch.isClearedByFailure(hostID: row.hostID, paneID: row.agent.paneID)
+                {
+                    return (row.id, AgentBannerStatus(status: herdrStatus, suppressesAlert: true))
+                }
                 if herdrStatus != .blocked, herdrStatus != .error,
                     watch.isAwaitingBaseline(hostID: row.hostID, paneID: row.agent.paneID)
                 {

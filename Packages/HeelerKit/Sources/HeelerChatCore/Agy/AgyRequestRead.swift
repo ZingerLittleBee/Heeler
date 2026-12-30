@@ -68,6 +68,7 @@ package enum AgyRequestRead {
         package let tool: String
         package let action: String
         package let target: String
+        package let mark: String
         package let isCut: Bool
         package let exists: Bool?
         package let arguments: JSONValue?

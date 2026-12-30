@@ -4,19 +4,23 @@ import HeelerExtensionCore
 
 package enum AgyRequestCard {
     package static func built(from open: AgentRequest.Open) -> AgentRequest.Built? {
-        guard let line = AgyRequestRead.line(of: open), !line.isCut else { return nil }
+        guard let line = AgyRequestRead.line(of: open), !line.isCut, !line.mark.isEmpty else { return nil }
         let id = ChatEntryID("\(AgentRequest.entryPrefix)\(open.name)")
+        let agyTarget = AgyAnswer.Target(
+            cascade: line.cascade, trajectory: line.trajectory, step: line.step, mark: line.mark)
         switch (line.kind, line.action) {
         case ("permission", "command") where !line.target.isEmpty:
+            let shown = AgyMemberApproval.shown(line.target)
             let dialog = permission(
-                .agyCommand, title: "Run this command?", body: [line.target], command: line.target, path: nil)
+                .agyCommand, title: "Run this command?", body: [shown], command: shown, path: nil,
+                rawTarget: line.target)
             let request = ChatPendingRequest(
-                entryID: id, callID: nil, kind: .command, toolName: tool(line, "run_command"), summary: line.target)
-            return AgentRequest.Built(name: open.name, dialog: dialog, request: request)
+                entryID: id, callID: nil, kind: .command, toolName: tool(line, "run_command"), summary: shown)
+            return AgentRequest.Built(name: open.name, dialog: dialog, request: request, agyTarget: agyTarget)
         case ("permission", "write_file") where !line.target.isEmpty:
-            return file(line, id: id, name: open.name)
+            return file(line, id: id, name: open.name, agyTarget: agyTarget)
         case ("question", _):
-            return question(line, id: id, name: open.name)
+            return question(line, id: id, name: open.name, agyTarget: agyTarget)
         default:
             return nil
         }
@@ -26,25 +30,30 @@ package enum AgyRequestCard {
         line.tool.isEmpty ? fallback : line.tool
     }
 
-    private static func file(_ line: AgyRequestRead.Line, id: ChatEntryID, name: String) -> AgentRequest.Built? {
+    private static func file(
+        _ line: AgyRequestRead.Line, id: ChatEntryID, name: String, agyTarget: AgyAnswer.Target
+    ) -> AgentRequest.Built? {
         let call = AgyToolCall(
             entryID: ChatEntryID("agy-request"), call: AgyStep.Call(name: line.tool, args: line.arguments))
         guard !line.argumentsAreCut, let changes = call.fileChanges(isDone: false) else { return nil }
         let rows = BlockedRequestMatch.agyChangeRows(changes)
         guard !rows.isEmpty else { return nil }
+        let shownPath = AgyMemberApproval.shown(line.target)
+        let shownRows = rows.map(AgyMemberApproval.shown)
         let edits = AgyToolCall.editTools.contains(line.tool) || line.exists == true
         let kind: BlockedDialogKind = edits ? .agyFileEdit : .agyFileCreate
         let dialog = permission(
             kind, title: edits ? "Accept this file edit?" : "Allow creation of this file?",
-            body: [line.target] + rows, command: nil, path: line.target)
+            body: [shownPath] + shownRows, command: nil, path: shownPath, rawTarget: line.target)
         let request = ChatPendingRequest(
             entryID: id, callID: nil, kind: edits ? .fileEdit : .fileWrite, toolName: tool(line, "write_file"),
-            summary: line.target, fileChanges: changes)
-        return AgentRequest.Built(name: name, dialog: dialog, request: request)
+            summary: shownPath, fileChanges: changes)
+        return AgentRequest.Built(name: name, dialog: dialog, request: request, agyTarget: agyTarget)
     }
 
     private static func permission(
-        _ kind: BlockedDialogKind, title: String, body: [String], command: String?, path: String?
+        _ kind: BlockedDialogKind, title: String, body: [String], command: String?, path: String?,
+        rawTarget: String?
     ) -> BlockedDialog {
         let options = [
             DialogOption(ordinal: 1, number: 1, label: "Yes", role: .approve, isFocused: true),
@@ -54,10 +63,13 @@ package enum AgyRequestCard {
         var subject = DialogSubject()
         subject.command = command
         subject.filePath = path
+        subject.rawTarget = rawTarget
         return make(kind, title: title, body: body, progress: nil, options: options, subject: subject)
     }
 
-    private static func question(_ line: AgyRequestRead.Line, id: ChatEntryID, name: String) -> AgentRequest.Built? {
+    private static func question(
+        _ line: AgyRequestRead.Line, id: ChatEntryID, name: String, agyTarget: AgyAnswer.Target
+    ) -> AgentRequest.Built? {
         guard let asked = line.questions, let first = asked.first, !first.question.isEmpty,
             asked.allSatisfy({ !$0.question.isEmpty && !$0.options.isEmpty })
         else { return nil }
@@ -96,7 +108,7 @@ package enum AgyRequestCard {
         let request = ChatPendingRequest(
             entryID: id, callID: nil, kind: .question, toolName: tool(line, "ask_question"),
             summary: first.question, questions: questions)
-        return AgentRequest.Built(name: name, dialog: dialog, request: request)
+        return AgentRequest.Built(name: name, dialog: dialog, request: request, agyTarget: agyTarget)
     }
 
     private static func make(
