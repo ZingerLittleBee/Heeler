@@ -1,5 +1,5 @@
-Third-party Go modules linked into CTailscale (libtailscale d1dc45d039edb7759ecbee6ba2aea0c4bca884b8,
-tailscale.com v1.104.1, tailcat v0.7.0, go1.27.1). Each
+Third-party Go modules linked into CTailscale (libtailscale 6e39932dde8ba75d13a79281cb0792d78e74e79f,
+tailscale.com v1.106.7, tailcat v0.8.0, go1.27.5). Each
 module's licence files follow verbatim.
 
 ================================================================================
@@ -33,6 +33,24 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
 THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================
+github.com/coder/websocket v1.8.15 — LICENSE.txt
+================================================================================
+
+Copyright (c) 2025 Coder
+
+Permission to use, copy, modify, and distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ================================================================================
 github.com/fxamacker/cbor/v2 v2.9.3 — LICENSE
@@ -582,7 +600,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-github.com/klauspost/compress v1.20.0 — LICENSE
+github.com/klauspost/compress v1.20.2 — LICENSE
 ================================================================================
 
 Copyright (c) 2012 The Go Authors. All rights reserved.
@@ -1097,7 +1115,7 @@ github.com/pires/go-proxyproto v0.15.0 — LICENSE
    limitations under the License.
 
 ================================================================================
-github.com/tailscale/tailcat v0.7.0 — LICENSE
+github.com/tailscale/tailcat v0.8.0 — LICENSE
 ================================================================================
 
 BSD 3-Clause License
@@ -1130,7 +1148,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-github.com/tailscale/wireguard-go v0.0.0-20260928213032-417aef361226 — LICENSE
+github.com/tailscale/wireguard-go v0.0.0-20261204003109-5d2f71d36889 — LICENSE
 ================================================================================
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of
@@ -1418,7 +1436,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-golang.org/x/crypto v0.57.0 — LICENSE
+golang.org/x/crypto v0.59.0 — LICENSE
 ================================================================================
 
 Copyright 2009 The Go Authors.
@@ -1450,7 +1468,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-golang.org/x/crypto v0.57.0 — PATENTS
+golang.org/x/crypto v0.59.0 — PATENTS
 ================================================================================
 
 Additional IP Rights Grant (Patents)
@@ -1536,7 +1554,7 @@ rights granted to you under this License for this implementation of Go
 shall terminate as of the date such litigation is filed.
 
 ================================================================================
-golang.org/x/net v0.59.0 — LICENSE
+golang.org/x/net v0.62.0 — LICENSE
 ================================================================================
 
 Copyright 2009 The Go Authors.
@@ -1568,7 +1586,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-golang.org/x/net v0.59.0 — PATENTS
+golang.org/x/net v0.62.0 — PATENTS
 ================================================================================
 
 Additional IP Rights Grant (Patents)
@@ -1595,7 +1613,7 @@ rights granted to you under this License for this implementation of Go
 shall terminate as of the date such litigation is filed.
 
 ================================================================================
-golang.org/x/sync v0.23.0 — LICENSE
+golang.org/x/sync v0.25.0 — LICENSE
 ================================================================================
 
 Copyright 2009 The Go Authors.
@@ -1627,7 +1645,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-golang.org/x/sync v0.23.0 — PATENTS
+golang.org/x/sync v0.25.0 — PATENTS
 ================================================================================
 
 Additional IP Rights Grant (Patents)
@@ -1654,7 +1672,7 @@ rights granted to you under this License for this implementation of Go
 shall terminate as of the date such litigation is filed.
 
 ================================================================================
-golang.org/x/sys v0.48.0 — LICENSE
+golang.org/x/sys v0.50.0 — LICENSE
 ================================================================================
 
 Copyright 2009 The Go Authors.
@@ -1686,7 +1704,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-golang.org/x/sys v0.48.0 — PATENTS
+golang.org/x/sys v0.50.0 — PATENTS
 ================================================================================
 
 Additional IP Rights Grant (Patents)
@@ -1713,7 +1731,7 @@ rights granted to you under this License for this implementation of Go
 shall terminate as of the date such litigation is filed.
 
 ================================================================================
-golang.org/x/term v0.46.0 — LICENSE
+golang.org/x/term v0.48.0 — LICENSE
 ================================================================================
 
 Copyright 2009 The Go Authors.
@@ -1745,7 +1763,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-golang.org/x/term v0.46.0 — PATENTS
+golang.org/x/term v0.48.0 — PATENTS
 ================================================================================
 
 Additional IP Rights Grant (Patents)
@@ -1772,7 +1790,7 @@ rights granted to you under this License for this implementation of Go
 shall terminate as of the date such litigation is filed.
 
 ================================================================================
-golang.org/x/text v0.42.0 — LICENSE
+golang.org/x/text v0.44.0 — LICENSE
 ================================================================================
 
 Copyright 2009 The Go Authors.
@@ -1804,7 +1822,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-golang.org/x/text v0.42.0 — PATENTS
+golang.org/x/text v0.44.0 — PATENTS
 ================================================================================
 
 Additional IP Rights Grant (Patents)
@@ -1890,7 +1908,7 @@ rights granted to you under this License for this implementation of Go
 shall terminate as of the date such litigation is filed.
 
 ================================================================================
-gvisor.dev/gvisor v0.0.0-20260915211658-a6f909f08a72 — LICENSE
+gvisor.dev/gvisor v0.0.0-20261117040555-0303b2605d5e — LICENSE
 ================================================================================
 
 

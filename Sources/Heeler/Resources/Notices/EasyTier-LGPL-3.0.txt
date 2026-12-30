@@ -1,4 +1,4 @@
-EasyTier 2.7.0 (commit 728ba94b5029240add6204eed591f22e4e039e6b) is linked into CEasyTier,
+EasyTier 2.7.2 (commit 2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c) is linked into CEasyTier,
 statically, together with heeler-easytier, Heeler's LGPL-3.0-or-later wrapper
 that exposes it to the app. EasyTier is licensed under the GNU Lesser General
 Public License version 3; the full text follows, and then the GNU General
@@ -11,17 +11,17 @@ Package.resolved records for the heeler-overlay-natives package), and the
 CEasyTier.xcframework.zip attached to that release is the build you received.
 The tree at that tag, with its git submodules, holds everything needed to
 rebuild CEasyTier from source:
-- EasyTier: https://github.com/EasyTier/EasyTier at commit 728ba94b5029240add6204eed591f22e4e039e6b
+- EasyTier: https://github.com/EasyTier/EasyTier at commit 2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c
   (git submodule upstream/EasyTier, pinned in sources.lock), with Heeler's
   modifications applied as patches:
   - patches/easytier/0001-outbound-only-packet-proxy.patch
-    (SHA-256 462f50093b32092c411c0584280dffccdc71cc528a55fddbbb0b46dd5d15c425)
+    (SHA-256 884a9a4caab52335cde37b0f3113ae3ae174c07532fc10de50400210f9e0820e)
   - patches/easytier/0002-web-client-backend.patch
-    (SHA-256 efbb6003277fb3a835ed12537be8e719b3c41f97a638cf5dfdfdfbbbd87ed45b)
+    (SHA-256 27e7159e2eaefb4578fa848dab9fefe444572fc37e3cec844cf89c24790a7b38)
   - patches/easytier/0003-websocket-verify-server-certificates.patch
-    (SHA-256 7d2d9822a1c411644cec3f393c7f07d17e43325217187ee6caad0ae7feb84fa5)
+    (SHA-256 7b80f0d64e64f1e81160f122eecb6cf2d48da7c9f1354e12fb2690910dcd1b98)
   - patches/easytier/0004-minimal-outbound-features.patch
-    (SHA-256 359e53d1405da2ecef2986efca2e66fca26e3564517c821b4f30cba748c243b8)
+    (SHA-256 f78ea4a7146060668fe9fc3a11984108cb3bbe212f90559b324f2b1afb46cbf4)
 - heeler-easytier, its Cargo.lock, and the build scripts:
   native/easytier, scripts/build.sh, and scripts/lib/easytier.sh.
 
