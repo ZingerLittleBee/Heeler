@@ -427,6 +427,11 @@ private struct MathSourceScanner {
             let after = bytes[end]
             if Byte.isDigit(after) || Byte.isLetter(after) || "$_({".utf8.contains(after) { return false }
         }
+        if Byte.isDigit(first), !hasMathMark(content),
+            content.contains(where: { (0xE3...0xE9).contains($0) || $0 == 0xEF })
+        {
+            return false
+        }
         guard content.contains(where: Byte.isSpace) else { return true }
         if hasMathMark(content) { return true }
         let spaced = [" - ", " * "].contains { content.contains(Array($0.utf8)) }

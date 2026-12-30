@@ -72,6 +72,19 @@ struct ChatMathScannerTests {
         #expect(scan.text.contains("和"))
     }
 
+    @Test("Chinese price followed by inline math keeps the price literal")
+    func chinesePriceBeforeMath() {
+        let alpha = ChatMathScanner.scan("单价$5，于是$\\alpha$很小。")
+        #expect(alpha.formulas.map(\.kind) == [.inline])
+        #expect(alpha.formulas.map(\.latex) == ["\\alpha"])
+        #expect(alpha.text.contains("单价$5，于是"))
+
+        let interval = ChatMathScanner.scan("单价$5，范围$[0, 1)$。")
+        #expect(interval.formulas.map(\.kind) == [.inline])
+        #expect(interval.formulas.map(\.latex) == ["[0, 1)"])
+        #expect(interval.text.contains("单价$5，范围"))
+    }
+
     @Test("Backslashes, underscores and rows survive")
     func backslashes() {
         let body = "\\begin{aligned}\na_1 &= b_1 \\\\[2pt]\nc_1 &= d_1\n\\end{aligned}"

@@ -96,11 +96,6 @@ struct ChatMarkdownView: View {
     /// The content as a text block draws it in `font`: `styled`, with a
     /// photo symbol before each path that opens an image, so the link reads
     /// as a picture rather than as code or a web page.
-    private struct RenderedText {
-        let text: Text
-        let linkedSpoken: AttributedString?
-    }
-
     static func text(
         _ content: AttributedString, in font: Font, opensImages: Bool, shownCharacters: Int? = nil,
         mathSize: CGFloat? = nil
@@ -108,6 +103,11 @@ struct ChatMarkdownView: View {
         renderedText(
             content, in: font, opensImages: opensImages, shownCharacters: shownCharacters, mathSize: mathSize
         ).text
+    }
+
+    private struct RenderedText {
+        let text: Text
+        let linkedSpoken: AttributedString?
     }
 
     @ViewBuilder

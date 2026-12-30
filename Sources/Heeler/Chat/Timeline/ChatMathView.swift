@@ -48,8 +48,26 @@ enum ChatMathRenderer {
 
     static func inlineAttachment(_ latex: String, font: UIFont, color: UIColor) -> NSAttributedString? {
         guard let drawing = inlineDrawing(latex, size: font.pointSize) else { return nil }
-        let attachment = NSTextAttachment(image: drawing.image.withTintColor(color, renderingMode: .alwaysOriginal))
-        attachment.bounds = CGRect(origin: CGPoint(x: 0, y: -drawing.baseline), size: drawing.image.size)
+        let tinted = drawing.image.withTintColor(color, renderingMode: .alwaysOriginal)
+        let extraAscent = tinted.size.height > font.ascender ? drawing.baseline : 0
+        let leading = max(font.leading, font.lineHeight - (font.ascender - font.descender), 0)
+        let extraDescent = max(-font.descender, 0) + leading
+        let image: UIImage
+        if extraAscent > 0 || extraDescent > 0 {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = tinted.scale
+            format.opaque = false
+            let canvas = CGSize(
+                width: tinted.size.width, height: tinted.size.height + extraAscent + extraDescent)
+            image = UIGraphicsImageRenderer(size: canvas, format: format).image { _ in
+                tinted.draw(at: CGPoint(x: 0, y: extraAscent))
+            }
+        } else {
+            image = tinted
+        }
+        let attachment = NSTextAttachment(image: image)
+        attachment.bounds = CGRect(
+            origin: CGPoint(x: 0, y: -(drawing.baseline + extraDescent)), size: image.size)
         let piece = NSMutableAttributedString(attachment: attachment)
         piece.addAttribute(.font, value: font, range: NSRange(location: 0, length: piece.length))
         return piece
@@ -57,11 +75,20 @@ enum ChatMathRenderer {
 
     static func displayImage(_ latex: String, size: CGFloat, color: UIColor, fitting width: CGFloat) -> UIImage? {
         guard var drawing = drawing(latex, size: size, isDisplay: true) else { return nil }
+        let originalHeight = drawing.image.size.height
         if drawing.image.size.width > width {
             let fitted = max((size * width / drawing.image.size.width * 0.98).rounded(.down), 1)
             drawing = self.drawing(latex, size: fitted, isDisplay: true) ?? drawing
         }
-        return drawing.image.withTintColor(color, renderingMode: .alwaysOriginal)
+        let tinted = drawing.image.withTintColor(color, renderingMode: .alwaysOriginal)
+        guard tinted.size.height < originalHeight else { return tinted }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = tinted.scale
+        format.opaque = false
+        let canvas = CGSize(width: tinted.size.width, height: originalHeight)
+        return UIGraphicsImageRenderer(size: canvas, format: format).image { _ in
+            tinted.draw(at: CGPoint(x: 0, y: (originalHeight - tinted.size.height) / 2))
+        }
     }
 
     static func pointSize(_ style: UIFont.TextStyle, at typeSize: DynamicTypeSize) -> CGFloat {
@@ -72,7 +99,7 @@ enum ChatMathRenderer {
     private static func draw(_ latex: String, size: CGFloat, isDisplay: Bool) -> Drawing? {
         let longest = latex.components(separatedBy: "\\\\").map(\.utf8.count).max() ?? 0
         guard size > 0, CGFloat(longest) * size <= widestRow else { return nil }
-        let margin = (size / 4).rounded(.up)
+        let margin: CGFloat = isDisplay ? (size / 4).rounded(.up) : 1
         var math = MathImage(
             latex: latex, fontSize: size, textColor: .black, labelMode: isDisplay ? .display : .text,
             textAlignment: .left)
