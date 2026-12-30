@@ -34,7 +34,7 @@ Start Rex before connecting. On macOS and Linux, keep OpenSSH Unix socket forwar
 
 ## Connect over Tailscale without SSH
 
-Heeler 0.1.32+ can add a Rex server by its Tailscale address, with no SSH login. You get its Workspaces, Tabs, and Panes, terminals, typing, and Agent status. Chat, New Agent, files, uploads, Port Preview, worktrees, GitHub, Usage, Live Activity, and background notifications still need the machine added over SSH; the Host's page lists them under **Needs SSH**.
+Heeler 0.1.32+ can add a Rex server by its Tailscale address, with no SSH login. You get its Workspaces, Tabs, and Panes, terminals, typing, Agent status, and New Agent. Chat, Resume, files, uploads, Port Preview, worktrees, GitHub, Usage, Live Activity, and background notifications still need the machine added over SSH; the Host's page lists them under **Needs SSH**.
 
 1. Serve Rex on your tailnet, signed in to the same Tailscale account you use on your iPhone or iPad:
    - **Mac app:** turn on **Settings > Server > Tailscale > Serve over Tailscale**.
@@ -47,6 +47,8 @@ Heeler 0.1.32+ can add a Rex server by its Tailscale address, with no SSH login.
 4. Enter the full Tailscale name, such as `rex.<tailnet>.ts.net`, or the listener's URL when it uses another port, and tap **Connect**.
 
 Rex checks who you are through Tailscale, so do not start it with `--allow-anonymous`. Heeler refuses an unencrypted address it does not reach through Tailscale.
+
+To find the Agents on the Host, Heeler runs a short lookup in a hidden Rex terminal labeled `heeler-lookup` and closes it right away. An Agent is found when your own shell on the Host can run it.
 
 ## When it does not connect
 
