@@ -155,7 +155,7 @@ private struct BlockedDialogCard: View {
             // Below the scrolling part, so a field stays in view over the
             // keyboard it raises.
             textEntry
-                .disabled(!isReady || dialog.answersHeld)
+                .disabled(ownAnswerField == nil && (!isReady || dialog.answersHeld))
             // Above Stop, under any field: what Stop does.
             if [.ompQuestion, .ompQuestionReview].contains(dialog.kind) {
                 Text("Stop cancels the question and ends Oh My Pi's turn.")
@@ -163,7 +163,8 @@ private struct BlockedDialogCard: View {
                     .foregroundStyle(.secondary)
             }
             BlockedCardFooter(
-                notice: store.notice, stopTitle: stopTitle, isReady: isReady, canStop: store.canStop,
+                notice: store.notice, stopTitle: ownAnswerField == nil ? stopTitle : nil, isReady: isReady,
+                canStop: store.canStop,
                 stop: { perform(.dismiss) },
                 asideTitle: chat?.label,
                 canAside: isReady && !dialog.answersHeld,
@@ -438,12 +439,20 @@ private struct BlockedDialogCard: View {
         return dialog.options.first { $0.role == .otherText && $0.input != nil }
     }
 
+    private var ownAnswerField: DialogOption? {
+        guard [.claudeQuestion, .agyQuestion, .devinQuestion, .droidQuestion, .droidSpecFeedback].contains(dialog.kind),
+            !(dialog.kind == .claudeQuestion && dialog.subject.showsPreviews),
+            writeInWithSelection == nil, !dialog.isMultiSelect
+        else { return nil }
+        return dialog.options.first { $0.role == .otherText && $0.input != nil }
+    }
+
     /// Sends the checked answers, with `text` written in where given.
     private func selectionButton(writing text: String?) -> some View {
         BlockedPrimaryButton(title: selectionTitle) {
             perform(.submitSelection(selection, text: text))
         }
-        .disabled((selection.isEmpty && text == nil) || dialog.answersHeld)
+        .disabled((selection.isEmpty && text == nil) || dialog.answersHeld || store.answerVoice.voice.blocksSend)
     }
 
     /// The question this page asks as the call spells it out, where the
@@ -887,22 +896,24 @@ private struct BlockedDialogCard: View {
         case .claudeQuestion, .agyQuestion, .devinQuestion, .droidQuestion, .droidSpecFeedback:
             if writeInWithSelection != nil {
                 VStack(alignment: .leading, spacing: 10) {
-                    BlockedTextField(
-                        placeholder: String(localized: "Type your own answer"), text: $text, isFocused: $isTextFocused)
+                    BlockedAnswerEntry(
+                        placeholder: String(localized: "Type your own answer"), text: $text,
+                        isFocused: $isTextFocused, answerVoice: store.answerVoice,
+                        isHeld: !isReady || dialog.answersHeld)
                     selectionButton(writing: hasText ? text : nil)
                 }
-            } else if !dialog.isMultiSelect,
-                let field = dialog.options.first(where: { $0.role == .otherText && $0.input != nil })
-            {
-                HStack(spacing: 8) {
-                    BlockedTextField(
-                        placeholder: [.agyQuestion, .devinQuestion].contains(dialog.kind)
-                            ? String(localized: "Type your own answer") : field.label,
-                        text: $text, isFocused: $isTextFocused)
-                    Button("Send") { perform(.respond(ordinal: field.ordinal, text: text)) }
-                        .buttonStyle(BlockedButtonStyle())
-                        .disabled(!hasText)
-                }
+            } else if let field = ownAnswerField {
+                BlockedAnswerEntry(
+                    placeholder: [.agyQuestion, .devinQuestion].contains(dialog.kind)
+                        ? String(localized: "Type your own answer") : field.label,
+                    text: $text, isFocused: $isTextFocused, answerVoice: store.answerVoice,
+                    isHeld: !isReady || dialog.answersHeld,
+                    stop: stopTitle.map { title in
+                        .init(title: title, isEnabled: store.canStop) { perform(.dismiss) }
+                    },
+                    send: .init(title: String(localized: "Send")) {
+                        perform(.respond(ordinal: field.ordinal, text: text))
+                    })
             }
         case .ompQuestion:
             // An opened note brings its saved text to edit, in focus.
@@ -1754,6 +1765,7 @@ struct BlockedTextField: View {
     var isFocused: FocusState<Bool>.Binding
     var isMultiline = false
     var keyboardType: UIKeyboardType = .default
+    var isVisuallyHidden = false
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
@@ -1761,34 +1773,37 @@ struct BlockedTextField: View {
             Image(systemName: "pencil")
                 .foregroundStyle(.secondary)
                 .padding(.top, isMultiline ? 4 : 0)
+                .opacity(isVisuallyHidden ? 0 : 1)
                 .accessibilityHidden(true)
             Group {
                 if isMultiline {
-                    TextField(placeholder, text: $text, axis: .vertical)
+                    TextField(isVisuallyHidden ? "" : placeholder, text: $text, axis: .vertical)
                         .lineLimit(3...6)
                 } else {
-                    TextField(placeholder, text: $text)
+                    TextField(isVisuallyHidden ? "" : placeholder, text: $text)
                         .submitLabel(.done)
                 }
             }
             .focused(isFocused)
             .keyboardType(keyboardType)
+            .foregroundStyle(isVisuallyHidden ? .clear : .primary)
+            .tint(isVisuallyHidden ? .clear : nil)
         }
         .padding(.horizontal, BlockedCardStyle.rowInset)
         .padding(.vertical, isMultiline ? 10 : 0)
         .frame(minHeight: 46)
-        // A card short of room squeezes the row, and the lines it holds
-        // would spill out over the card.
         .fixedSize(horizontal: false, vertical: isMultiline)
-        .background(ThemeVeil.control, in: BlockedCardStyle.shape)
+        .background(isVisuallyHidden ? .clear : ThemeVeil.control, in: BlockedCardStyle.shape)
         .overlay {
-            if isFocused.wrappedValue {
+            if isFocused.wrappedValue, !isVisuallyHidden {
                 BlockedCardStyle.shape.strokeBorder(Color.accentColor, lineWidth: 1.5)
             }
         }
-        // The whole row takes the tap, not only the text's line.
         .contentShape(BlockedCardStyle.shape)
-        .onTapGesture { isFocused.wrappedValue = true }
+        .onTapGesture {
+            if !isVisuallyHidden { isFocused.wrappedValue = true }
+        }
+        .accessibilityHidden(isVisuallyHidden)
         .opacity(isEnabled ? 1 : 0.45)
     }
 }

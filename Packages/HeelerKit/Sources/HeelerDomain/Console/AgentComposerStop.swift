@@ -19,10 +19,11 @@ package enum AgentComposerPrimaryControl: Equatable {
         status: AgentStatus,
         draft: String,
         hasAttachments: Bool = false,
+        isStreamingVoice: Bool = false,
         canStop: Bool,
         alsoWhileBlocked: Bool = false
     ) {
-        let isBlank = !hasAttachments && !draft.contains(where: { !$0.isWhitespace })
+        let isBlank = !hasAttachments && !isStreamingVoice && !draft.contains(where: { !$0.isWhitespace })
         let offered = status == .working || (alsoWhileBlocked && status == .blocked)
         self = canStop && offered && isBlank ? .stop : .send
     }

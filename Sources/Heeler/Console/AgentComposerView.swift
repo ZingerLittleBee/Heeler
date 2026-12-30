@@ -758,7 +758,7 @@ struct AgentComposerView: View {
                         lineLimit: isCollapsed ? 1 : isSingleRow ? 3 : 5,
                         mentions: store.isCommandMode ? [] : store.mentions,
                         isMonospaced: store.isCommandMode,
-                        isVisuallyHidden: showsLiveVoiceRecorder || coversEditorRow,
+                        isVisuallyHidden: showsLiveVoiceRecorder || coversEditorRow || showsWordsInInput,
                         draftLabel: draftLabel,
                         keyboardHandoffID: keyboardHandoffID,
                         isKeyboardHandoffCurrent: isKeyboardHandoffCurrent,
@@ -768,7 +768,10 @@ struct AgentComposerView: View {
                         onHardwareEscape: hardwareEscape,
                         onComposingChange: { store.setEditorComposing($0) },
                         onPasteImage: (actions.canBegin && !store.isCommandMode) ? actions.pasteImage : nil)
-                    if store.draft.isEmpty {
+                    if showsWordsInInput {
+                        liveWordsInInput
+                    }
+                    if store.draft.isEmpty, !showsWordsInInput {
                         let _ = dynamicTypeSize
                         Text(verbatim: placeholder)
                             .font(
@@ -1032,7 +1035,7 @@ struct AgentComposerView: View {
                 }
             }
             primaryButton
-                .modifier(ComposerVoiceCover(isCovered: isVoiceBarShown))
+                .modifier(ComposerVoiceCover(isCovered: isVoiceBarShown && !sendsWords))
         }
     }
 
@@ -1222,7 +1225,34 @@ struct AgentComposerView: View {
     /// the controls before the mic, and Send or Stop hides in its place so
     /// a tap meant for the mic cannot send or interrupt.
     private var isVoiceBarShown: Bool {
-        voiceInput != nil && store.voice.isBusy && !store.voice.showsRecorder
+        voiceInput != nil && store.voice.isBusy && !showsLiveVoiceRecorder
+    }
+
+    private var streamsWords: Bool {
+        guard voiceInput != nil, store.voice.streams else { return false }
+        switch store.voice.phase {
+        case .starting, .recording, .transcribing: return true
+        case .idle, .downloadingModel, .failed: return false
+        }
+    }
+
+    private var showsWordsInInput: Bool {
+        streamsWords && !(floatsOverConversation && verticalSizeClass == .compact)
+    }
+
+    private var liveWordsInInput: some View {
+        ComposerLiveVoiceText(
+            draft: store.draft, selection: store.draftSelection, heard: store.voice.heard,
+            placeholder: String(localized: "Start speaking"), showsCaret: store.voice.isRecording)
+    }
+
+    private var canSendWords: Bool {
+        store.voice.isRecording && !store.hasPendingAttachments
+            && (!store.voice.heard.text.isEmpty || !store.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+
+    private var sendsWords: Bool {
+        showsWordsInInput && offersSend && primaryControl == .send
     }
 
     private var voiceBar: some View {
@@ -1293,12 +1323,17 @@ struct AgentComposerView: View {
             switch primaryControl {
             case .send:
                 AgentComposerSendButton(
-                    isEnabled: store.canSend && sendingTo == nil,
-                    isLoading: store.isConnectionRecovering,
+                    isEnabled: (showsWordsInInput ? canSendWords : store.canSend) && sendingTo == nil,
+                    isLoading: store.isConnectionRecovering
+                        || (showsWordsInInput && store.voice.phase == .transcribing && store.voice.sendsWhenSettled),
                     isCommandMode: store.isCommandMode,
                     accessibilityHint: store.sendAccessibilityHint
                 ) {
-                    sendDraft()
+                    if showsWordsInInput, let voiceInput {
+                        store.sendVoice(using: voiceInput, policy: activeSendPolicy)
+                    } else {
+                        sendDraft()
+                    }
                 }
             case .stop:
                 AgentComposerStopButton(
@@ -1320,6 +1355,7 @@ struct AgentComposerView: View {
         AgentComposerPrimaryControl(
             status: status, draft: store.draft,
             hasAttachments: !store.imageAttachments.isEmpty || store.hasPendingAttachments,
+            isStreamingVoice: showsWordsInInput,
             canStop: store.acceptsDelivery && interrupt != nil && !store.stop.isHeldAfterSend
                 && !store.isWorkingInBackgroundOnly,
             alsoWhileBlocked: store.offersStopWhileBlocked)
@@ -1355,7 +1391,7 @@ struct AgentComposerView: View {
             isInputFocused: isInputFocused,
             keyboardPresentation: keyboardPresentation,
             inheritsKeyboard: inheritsPendingKeyboard,
-            hasInputReplacement: inputReplacement != nil || liveVoiceRecorder != nil,
+            hasInputReplacement: inputReplacement != nil || liveVoiceRecorder != nil || showsWordsInInput,
             keyboardIsLeaving: keyboardIsLeaving)
     }
 
@@ -1366,7 +1402,7 @@ struct AgentComposerView: View {
     /// Streaming Voice Input in the input's place, from the first tap until
     /// its text lands in the draft (ADR 0043).
     private var liveVoiceRecorder: AnyView? {
-        guard let voiceInput, store.voice.showsRecorder else { return nil }
+        guard let voiceInput, store.voice.showsRecorder, !showsWordsInInput else { return nil }
         return AnyView(
             ComposerLiveVoiceRecorder(
                 voice: store.voice,

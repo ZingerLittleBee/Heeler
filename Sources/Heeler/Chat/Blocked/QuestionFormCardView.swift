@@ -59,7 +59,7 @@ struct QuestionFormCard: View {
                         BlockedOptionPreview(text: preview)
                     }
                 }
-                .disabled(!isReady)
+                .disabled(!isReady || store.answerVoice.voice.blocksSend)
             }
             // A page starts at its top.
             .id(page)
@@ -81,6 +81,7 @@ struct QuestionFormCard: View {
         .onChange(of: draft) { _, draft in
             store.keepFormDraft(draft, on: card)
         }
+        .onChange(of: page) { store.answerVoice.voice.cancel() }
     }
 
     private var prompt: some View {
@@ -149,11 +150,12 @@ struct QuestionFormCard: View {
     private var controls: some View {
         VStack(alignment: .leading, spacing: 10) {
             if form.allowsFreeText(for: question) {
-                BlockedTextField(
+                BlockedAnswerEntry(
                     placeholder: textFieldPlaceholder,
                     text: Binding(get: { draft.text }, set: { if $0 != draft.text { draft.type($0) } }),
-                    isFocused: $isTextFocused,
-                    keyboardType: question.isNumeric ? .numbersAndPunctuation : .default)
+                    isFocused: $isTextFocused, answerVoice: store.answerVoice,
+                    keyboardType: question.isNumeric ? .numbersAndPunctuation : .default,
+                    offersVoice: !question.isNumeric)
                     .opacity(
                         question.isMultiSelect || draft.usesText(at: page)
                             || draft.text.trimmingCharacters(in: .whitespaces).isEmpty ? 1 : 0.5)
@@ -180,12 +182,15 @@ struct QuestionFormCard: View {
                         Label("Back", systemImage: "chevron.backward")
                     }
                     .buttonStyle(BlockedButtonStyle())
+                    .disabled(store.answerVoice.voice.blocksSend)
                 }
                 BlockedPrimaryButton(
                     title: draft.isLastPage ? String(localized: "Submit Answers") : String(localized: "Next"),
                     action: advance
                 )
-                .disabled(draft.isLastPage ? draft.answers == nil : draft.answer(at: page) == nil)
+                .disabled(
+                    store.answerVoice.voice.blocksSend
+                        || (draft.isLastPage ? draft.answers == nil : draft.answer(at: page) == nil))
             }
         }
     }

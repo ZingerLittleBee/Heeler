@@ -35,6 +35,18 @@ struct AgentComposerPrimaryControlTests {
                 == .send)
     }
 
+    @Test func streamingVoiceKeepsSendWhileWorkingOnBlankDraft() {
+        #expect(
+            AgentComposerPrimaryControl(
+                status: .working, draft: "", isStreamingVoice: true, canStop: true)
+                == .send)
+        #expect(
+            AgentComposerPrimaryControl(
+                status: .blocked, draft: "", isStreamingVoice: true, canStop: true,
+                alsoWhileBlocked: true)
+                == .send)
+    }
+
     @Test func onlyWorkingOffersStop() {
         // Esc on a Blocked dialog answers it; on Claude's folder trust
         // dialog it exits Claude Code.

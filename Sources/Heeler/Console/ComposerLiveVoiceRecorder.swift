@@ -11,6 +11,7 @@ struct ComposerLiveVoiceRecorder: View {
     let voice: ComposerVoiceInput
     let draft: String
     let selection: NSRange
+    var offersSend = true
     var blocksSend = false
     var textTrailingInset: CGFloat = 0
     let stop: () -> Void
@@ -79,7 +80,9 @@ struct ComposerLiveVoiceRecorder: View {
             .frame(height: 36)
             .background(Color(uiColor: .systemBackground).opacity(0.55), in: Capsule())
             stopButton
-            sendButton
+            if offersSend {
+                sendButton
+            }
         }
     }
 
@@ -192,7 +195,7 @@ struct ComposerLiveVoiceRecorder: View {
     }
 }
 
-private struct ComposerLiveVoiceText: View {
+struct ComposerLiveVoiceText: View {
     let draft: String
     let selection: NSRange
     let heard: VoiceHeard
@@ -202,6 +205,14 @@ private struct ComposerLiveVoiceText: View {
     @State private var peakHeight: CGFloat = 0
     @State private var contentHeight: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    init(draft: String, selection: NSRange, heard: VoiceHeard, placeholder: String?, showsCaret: Bool) {
+        self.draft = draft
+        self.selection = selection
+        self.heard = heard
+        self.placeholder = placeholder
+        self.showsCaret = showsCaret
+    }
 
     private static let maximumLines: CGFloat = 3
 
@@ -271,10 +282,9 @@ private struct ComposerRecordingDot: View {
         Circle()
             .fill(Color(uiColor: .systemRed))
             .frame(width: 8, height: 8)
-            .opacity(reduceMotion ? 1 : (isDim ? 0.25 : 1))
-            .animation(
-                reduceMotion ? nil : .easeInOut(duration: 0.6).repeatForever(autoreverses: true),
-                value: isDim)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.6).repeatForever(autoreverses: true)) {
+                $0.opacity(reduceMotion ? 1 : (isDim ? 0.25 : 1))
+            }
             .onAppear {
                 if !reduceMotion { isDim = true }
             }
