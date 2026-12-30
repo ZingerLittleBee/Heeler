@@ -185,6 +185,7 @@ actor OverlayNetworkRuntime {
     /// Networks whose current node has come up (a start or dial succeeded)
     /// and may carry streams; cleared when a new node is built.
     private var cameUp: Set<UUID> = []
+    private var awaitingSignIn: Set<UUID> = []
 
     init(
         secrets: any SecretStore = KeychainSecretStore(service: OverlaySecretAccount.service),
@@ -298,6 +299,7 @@ actor OverlayNetworkRuntime {
     /// in 0.01 to 0.17 s, but after 200 s away its first dial takes 4.6 to
     /// 4.9 s. A new node comes up and dials in 1.0 to 1.4 s.
     static let defaultHibernationLimit: Duration = .seconds(120)
+    private static let signInHibernationLimit: Duration = .seconds(600)
 
     /// Retires a node that stayed hibernated longer than `hibernationLimit`,
     /// and says whether it did. The stop is started and not waited for: the
@@ -309,8 +311,9 @@ actor OverlayNetworkRuntime {
     /// stopping node is applied then.
     @discardableResult
     private func retireIfHibernatedTooLong(_ networkID: UUID) -> Bool {
+        let limit = awaitingSignIn.contains(networkID) ? Self.signInHibernationLimit : hibernationLimit
         guard hibernated.contains(networkID), let since = hibernatedAt[networkID],
-            ContinuousClock.now - since > hibernationLimit, let entry = nodes[networkID]
+            ContinuousClock.now - since > limit, let entry = nodes[networkID]
         else { return false }
         PerfTrace.event("overlay.wake.skipped", "reason=expired")
         cameUp.remove(networkID)
@@ -368,6 +371,7 @@ actor OverlayNetworkRuntime {
                 throw TransportError.cancelled
             }
             endUse(use, of: networkID, cameUp: false)
+            keepForSignIn(networkID, entry, after: error)
             let waiting = await waitingDetail(of: entry)
             // A refused peer, or one waiting on its network, means the node
             // itself came up.
@@ -432,6 +436,7 @@ actor OverlayNetworkRuntime {
                 throw TransportError.cancelled
             }
             endUse(use, of: networkID, cameUp: false)
+            keepForSignIn(networkID, entry, after: error)
             let waiting = await waitingDetail(of: entry)
             recordStartOutcome(of: entry, booted: waiting != nil)
             if let waiting { throw waitingFailure(waiting, published: entry.published) }
@@ -454,8 +459,20 @@ actor OverlayNetworkRuntime {
     private func endUse(_ use: UUID, of networkID: UUID, cameUp: Bool) -> Bool {
         guard users[networkID]?.remove(use) != nil else { return false }
         if users[networkID]?.isEmpty == true { users[networkID] = nil }
-        if cameUp, nodes[networkID] != nil { self.cameUp.insert(networkID) }
+        if cameUp, nodes[networkID] != nil {
+            self.cameUp.insert(networkID)
+            awaitingSignIn.remove(networkID)
+        }
         return true
+    }
+
+    private func keepForSignIn(_ networkID: UUID, _ entry: Entry, after error: any Error) {
+        guard case OverlayError.loginRequired = error, nodes[networkID]?.node === entry.node else { return }
+        awaitingSignIn.insert(networkID)
+    }
+
+    private func survivesInterruption(_ networkID: UUID, _ entry: Entry) -> Bool {
+        entry.node.supportsSuspendWake && (cameUp.contains(networkID) || awaitingSignIn.contains(networkID))
     }
 
     /// A start or dial whose caller was cancelled, as soon as it is (not
@@ -563,6 +580,7 @@ actor OverlayNetworkRuntime {
         guard nodes[networkID]?.node === entry.node,
             catalog.withLock({ $0.networks[networkID]?.revision }) == entry.published.revision
         else { return .stopped }
+        if status.isOnline, awaitingSignIn.remove(networkID) != nil { cameUp.insert(networkID) }
         return status
     }
 
@@ -632,6 +650,7 @@ actor OverlayNetworkRuntime {
             throw error
         }
         signedOut.insert(networkID)
+        awaitingSignIn.remove(networkID)
         hibernated.remove(networkID)
         hibernatedAt[networkID] = nil
         networkChangedWhileHibernated.remove(networkID)
@@ -697,7 +716,7 @@ actor OverlayNetworkRuntime {
         var retiring: [(UUID, Entry)] = []
         var hibernating: [(UUID, Entry)] = []
         for (id, entry) in nodes {
-            if entry.node.supportsSuspendWake, cameUp.contains(id) {
+            if survivesInterruption(id, entry) {
                 hibernating.append((id, entry))
             } else {
                 retiring.append((id, entry))
@@ -793,6 +812,7 @@ actor OverlayNetworkRuntime {
             endUse(use, of: networkID, cameUp: true)
         } catch {
             endUse(use, of: networkID, cameUp: false)
+            keepForSignIn(networkID, entry, after: error)
         }
     }
 
@@ -819,7 +839,7 @@ actor OverlayNetworkRuntime {
         for (id, entry) in nodes {
             if hibernated.contains(id) {
                 networkChangedWhileHibernated.insert(id)
-            } else if entry.node.supportsSuspendWake, cameUp.contains(id) {
+            } else if survivesInterruption(id, entry) {
                 rebinding.append((id, entry))
             } else {
                 retiring.append((id, entry))
@@ -1042,6 +1062,7 @@ actor OverlayNetworkRuntime {
     /// `stop()`, against the catalog as it is by then.
     private func beginRetirement(_ networkID: UUID, _ entry: Entry) -> Task<Void, Never> {
         nodes[networkID] = nil
+        awaitingSignIn.remove(networkID)
         hibernated.remove(networkID)
         hibernatedAt[networkID] = nil
         networkChangedWhileHibernated.remove(networkID)

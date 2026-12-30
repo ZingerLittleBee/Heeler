@@ -27,6 +27,7 @@ actor TailscaleNode: OverlayNode {
     private(set) var startWaiters = 0
     /// Whether the current server has been online, so it may carry streams.
     private var cameOnline = false
+    private var awaitsLogin = false
     private var isSuspended = false
     /// When the current server first came online.
     private var onlineSince: ContinuousClock.Instant?
@@ -142,9 +143,11 @@ actor TailscaleNode: OverlayNode {
             cachedStatus = status
             needsRouteRefresh = false
             cameOnline = true
+            awaitsLogin = false
             if onlineSince == nil { onlineSince = .now }
             return status
         case .needsLogin(let url):
+            awaitsLogin = true
             throw OverlayError.loginRequired(url)
         case .failed(let message):
             throw OverlayError.startFailed(message)
@@ -258,7 +261,7 @@ actor TailscaleNode: OverlayNode {
     }
 
     func suspend() async {
-        guard let handle, cameOnline else {
+        guard let handle, cameOnline || awaitsLogin else {
             await stop()
             return
         }
@@ -279,7 +282,7 @@ actor TailscaleNode: OverlayNode {
     }
 
     func wake(defaultInterface: String?, networkChanged: Bool) async -> Bool {
-        guard let handle, cameOnline else { return false }
+        guard let handle, cameOnline || awaitsLogin else { return false }
         if !isSuspended, !networkChanged {
             return true
         }
@@ -326,6 +329,7 @@ actor TailscaleNode: OverlayNode {
         lifecycleEpoch &+= 1
         lastStatus = .stopped
         cameOnline = false
+        awaitsLogin = false
         isSuspended = false
         onlineSince = nil
         cachedStatus = nil
