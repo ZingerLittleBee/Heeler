@@ -3380,7 +3380,7 @@
 			repositoryURL = "https://github.com/Lakr233/libghostty-spm.git";
 			requirement = {
 				kind = revision;
-				revision = 3404c8a2e6403d0a5e730eb08abdaa1c865a83e9;
+				revision = 02251de7ba9568b299058ab799e61adb4e068682;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
