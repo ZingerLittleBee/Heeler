@@ -485,11 +485,6 @@ struct ConsoleView: View {
                     openNotificationTarget(target, requiresKnownAgent: requiresKnownAgent)
                 }
             }
-            .overlay(alignment: .bottom) {
-                if currentTab == .agents, detailShowsSidebarToggle(for: .agents) {
-                    AgentCloseUndoOverlay(console: console)
-                }
-            }
             .background {
                 ZStack {
                     if !usesSidebarNavigation {
