@@ -175,7 +175,7 @@ struct NotificationSettingsView: View {
     }
 
     private var hostsSummary: String {
-        let machines = HostMachine.grouped(notificationPreferences.listedHosts)
+        let machines = HostMachine.grouped(notificationPreferences.hosts)
         let on = machines.filter { machine in machine.members.contains { choices.isIncluded($0.id) } }.count
         return String(
             localized: "Notification Hosts summary",
@@ -291,7 +291,7 @@ struct NotificationHostRows {
         var machines: [Machine] = []
         var setup: [Setup] = []
         let rexBannerIDs = Set(preferences.rexBannerHosts.map(\.id))
-        for machine in HostMachine.grouped(preferences.listedHosts) {
+        for machine in HostMachine.grouped(preferences.hosts) {
             let servers = machine.servers
             let isOn = machine.members.contains { choices.isIncluded($0.id) }
             let wanted = isOn ? servers.filter { choices.isIncluded($0.id) } : []
@@ -306,12 +306,12 @@ struct NotificationHostRows {
                     issues.append(
                         Setup(
                             hostID: server.id, title: title, message: note,
-                            opensHostHelper: server.usesHostHelper))
+                            opensHostHelper: server.serverKind.usesHostHelper))
                 }
             }
             let delivering = wanted.filter { preferences.isKnownRegistered($0.id) }
             let inAppOnly = wanted.contains {
-                rexBannerIDs.contains($0.id) && (!$0.usesSSH || preferences.setupIssues[$0.id] != nil)
+                rexBannerIDs.contains($0.id) && preferences.setupIssues[$0.id] != nil
             }
             let detail: String =
                 if !isOn {

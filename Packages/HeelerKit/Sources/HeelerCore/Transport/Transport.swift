@@ -1470,8 +1470,9 @@ package indirect enum TransportError: Error, Sendable, Equatable {
                 && failures.contains { $0.error.isRetryable }
         case .rexEndpointFailed(let reason):
             switch reason {
-            case .unreachable: true
-            case .certificateRefused, .notOverTailscale, .accountRefused, .notRex: false
+            case .unreachable, .sshServerFailed: true
+            case .certificateRefused, .notOverTailscale, .accountRefused, .notRex, .sshServerMissing, .noSession,
+                .windowsNeedsSSH: false
             }
         // A peer that is asleep, a slow node, or a device awaiting approval
         // can recover on its own; a missing network, a sign-in, a malformed

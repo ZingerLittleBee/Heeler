@@ -127,7 +127,7 @@ final class HeelerAppModel {
         let refreshHelperMachine: @MainActor @Sendable (HostMachine.ID, HostHelperReading?) -> Void = {
             [weak hostStore, weak console, weak notificationPreferences] machine, reading in
             let affectedIDs = (hostStore?.hosts ?? [])
-                .filter { HostMachine.Connection($0) == machine && $0.usesHostHelper }
+                .filter { HostMachine.Connection($0) == machine && $0.serverKind.usesHostHelper }
                 .map(\.id)
             Task {
                 if let reading {
@@ -629,7 +629,7 @@ final class HeelerAppModel {
         choices.noteCatalog(hosts)
         for host in hosts where host.serverKind.isConfirmed {
             let wanted = choices.wants(host.id)
-            let liveActivity = wanted && choices.liveActivity && host.usesSSH
+            let liveActivity = wanted && choices.liveActivity
             if liveActivities.isEnabled(for: host.id) != liveActivity {
                 liveActivities.setEnabled(liveActivity, for: host.id)
             }

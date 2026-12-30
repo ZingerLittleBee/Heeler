@@ -80,7 +80,6 @@ package final class NotificationPreferencesStore {
 
     package private(set) var hosts: [Host] = []
     package private(set) var rexBannerHosts: [Host] = []
-    package var listedHosts: [Host] { hosts + rexBannerHosts.filter { !$0.usesSSH } }
     private static let legacyRexBannersKey = "notifications.rexForegroundBanners"
     @ObservationIgnored package var onRexBannersChanged: (@MainActor (Host.ID) -> Void)?
     package let choices: NotificationChoices?
@@ -149,7 +148,7 @@ package final class NotificationPreferencesStore {
     /// has one of a kind without a plugin or a Host Helper.
     package func setHosts(_ catalogHosts: [Host], rexKernels: [Host.ID: String] = [:]) {
         updateRexBannerHosts(catalogHosts, kernels: rexKernels)
-        let hosts = catalogHosts.filter(\.hasHostIntegrations)
+        let hosts = catalogHosts.filter(\.serverKind.hasHostIntegrations)
         let unchanged = Set(
             hosts.filter { incoming in
                 self.hosts.contains { Self.isSameNotificationHost($0, incoming) }
@@ -602,7 +601,7 @@ package final class NotificationPreferencesStore {
     /// Each core or tmux Host's gate, for whoever follows them changing.
     package var coreLiveActivityGates: [Host.ID: LiveActivityGate] {
         var gates: [Host.ID: LiveActivityGate] = [:]
-        for host in hosts where host.usesHostHelper {
+        for host in hosts where host.serverKind.usesHostHelper {
             gates[host.id] = liveActivityGate(forCoreHost: host.id)
         }
         return gates
@@ -639,7 +638,7 @@ package final class NotificationPreferencesStore {
         core: String, marks: [String: HerdrCoreTurnState.Mark], for hostID: Host.ID
     ) {
         guard hosts.contains(where: {
-            $0.id == hostID && $0.usesHostHelper
+            $0.id == hostID && $0.serverKind.usesHostHelper
         }) else { return }
         pendingSeenMarks[hostID] = PendingSeenMarks(core: core, marks: marks)
         writeSeenMarks(for: hostID)

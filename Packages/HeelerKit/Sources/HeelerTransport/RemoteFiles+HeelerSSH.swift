@@ -36,19 +36,6 @@ extension SSHSFTPEntrySortOrder {
     }
 }
 
-extension SSHSFTPEntryQuery {
-    package init(_ request: RemoteFileListingRequest) {
-        self.init(
-            kinds: Set(request.kinds.map(SSHSFTPEntryKind.init)),
-            namePrefix: request.namePrefix,
-            nameSuffixes: request.nameSuffixes,
-            nameContains: request.nameContains,
-            maximumEntries: request.maximumEntries,
-            maximumScanned: request.maximumScanned,
-            sortOrder: SSHSFTPEntrySortOrder(request.sortOrder))
-    }
-}
-
 extension RemoteFileStatus {
     package init(_ status: SSHSFTPFileStatus) {
         self.init(

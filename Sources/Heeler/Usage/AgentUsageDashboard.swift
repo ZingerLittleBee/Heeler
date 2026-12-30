@@ -129,19 +129,10 @@ struct AgentUsageDashboard: View {
     }
 
     private var noHostsEmptyState: some View {
-        let needsSSH = usageConsole?.usageNeedsSSH == true
-        return ContentUnavailableView {
-            if needsSSH {
-                Label("No Host Can Report Usage", systemImage: "chart.bar.xaxis")
-            } else {
-                Label("No Hosts", systemImage: "chart.bar.xaxis")
-            }
+        ContentUnavailableView {
+            Label("No Hosts", systemImage: "chart.bar.xaxis")
         } description: {
-            if needsSSH {
-                Text("Usage needs a Host added with its SSH login.")
-            } else {
-                Text("Add a Host to read its Usage.")
-            }
+            Text("Add a Host to read its Usage.")
         } actions: {
             if let onAddHost {
                 EmptyStateActions {

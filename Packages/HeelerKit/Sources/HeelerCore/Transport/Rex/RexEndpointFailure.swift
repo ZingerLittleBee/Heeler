@@ -6,4 +6,8 @@ package enum RexEndpointFailure: Sendable, Equatable {
     case notOverTailscale
     case accountRefused
     case notRex
+    case sshServerMissing
+    case sshServerFailed
+    case noSession
+    case windowsNeedsSSH
 }

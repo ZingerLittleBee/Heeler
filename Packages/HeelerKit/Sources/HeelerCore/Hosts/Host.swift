@@ -660,8 +660,6 @@ package struct Host: Identifiable, Codable, Hashable, Sendable {
 
     package var usesSSH: Bool { rexEndpoint == nil }
 
-    package var hasHostIntegrations: Bool { usesSSH && serverKind.hasHostIntegrations }
-
     package func jumpUsername(on route: HostRoute) -> String {
         guard let jumpHost = route.jumpHost else { return username }
         let trimmed = jumpHost.username.trimmingCharacters(in: .whitespaces)

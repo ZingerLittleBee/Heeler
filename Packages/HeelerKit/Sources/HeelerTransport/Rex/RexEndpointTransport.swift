@@ -7,6 +7,8 @@ package struct RexEndpointSettings: Sendable {
     package let endpoint: RexEndpoint
     package let overlay: OverlayRoute?
     package let routeID: UUID?
+    package var sftpRefusal: HostSFTPRefusal?
+    package var rememberedFacts: RememberedHostFacts?
 
     package init(endpoint: RexEndpoint, overlay: OverlayRoute? = nil, routeID: UUID? = nil) {
         self.endpoint = endpoint
@@ -15,44 +17,40 @@ package struct RexEndpointSettings: Sendable {
     }
 
     package init?(
-        host: HeelerCore.Host, overlays: any OverlayRouteResolver = OverlayRouteDefaults.current()
+        host: HeelerCore.Host,
+        overlayRoute: (UUID) -> OverlayRoute,
+        sftpRefusals: HostSFTPRefusals = .shared,
+        rememberedFacts: RememberedHostFactsRegistry = .shared
     ) {
         guard let endpoint = host.rexEndpoint else { return nil }
         self.init(
             endpoint: endpoint,
-            overlay: host.primaryRoute.overlayNetworkID.map(overlays.route(for:)),
+            overlay: host.primaryRoute.overlayNetworkID.map(overlayRoute),
             routeID: host.primaryRoute.id)
+        sftpRefusal = sftpRefusals.refusal(for: HostMachine.Connection(host))
+        self.rememberedFacts = rememberedFacts.facts(for: host)
     }
 }
 
 package actor RexEndpointTransport: RexTransport {
     private static let openTimeout: Duration = .seconds(15)
 
-    private final class OpenChannel {
-        weak var channel: RexEndpointChannel?
-
-        init(_ channel: RexEndpointChannel) {
-            self.channel = channel
-        }
-    }
-
     package nonisolated let control: RexControlLink
     private let settings: RexEndpointSettings
     private let controlChannel: RexEndpointChannel
-    private nonisolated let hostReads: RexEndpointReads
-    private var dataChannels: [OpenChannel] = []
-    private var isClosed = false
+    package nonisolated let ssh: RexEndpointSSH
+    private nonisolated let host: RexEndpointHost
+    private nonisolated let channels = DataChannels()
 
     private init(settings: RexEndpointSettings, controlChannel: RexEndpointChannel, control: RexControlLink) {
         self.settings = settings
         self.controlChannel = controlChannel
         self.control = control
-        hostReads = RexEndpointReads {
-            try await RexHiddenChannel.open(running: HostReadBatch.script, on: control) {
-                try await RexEndpointChannel.open(
-                    to: settings.endpoint, overlay: settings.overlay, timeout: Self.openTimeout)
-            }
+        let channels = channels
+        ssh = RexEndpointSSH(control: control, settings: settings) {
+            try await channels.open(to: settings, timeout: Self.openTimeout)
         }
+        host = RexEndpointHost(ssh: ssh)
     }
 
     package static func connect(
@@ -70,6 +68,21 @@ package actor RexEndpointTransport: RexTransport {
         }
     }
 
+    package static func connectSSH(settings: RexEndpointSettings) async throws -> HeelerSSHTransport {
+        let endpoint = try await connect(settings: settings)
+        do {
+            let connection = try await endpoint.ssh.connection()
+            Task {
+                await endpoint.ssh.ended()
+                await endpoint.close()
+            }
+            return connection
+        } catch {
+            await endpoint.close()
+            throw error
+        }
+    }
+
     package nonisolated var routeID: UUID? { settings.routeID }
     package nonisolated var socket: RexSocket? { nil }
     package nonisolated var foundSocket: RexSocket? { nil }
@@ -77,7 +90,7 @@ package actor RexEndpointTransport: RexTransport {
 
     package var isConnected: Bool {
         get async {
-            guard !isClosed else { return false }
+            guard await !channels.isClosed else { return false }
             return await control.isOpen
         }
     }
@@ -87,46 +100,31 @@ package actor RexEndpointTransport: RexTransport {
     }
 
     package func openDataChannel() async throws -> any HeelerSSHAPIChannel {
-        guard !isClosed else {
-            throw TransportError.sshUnreachable(detail: String(localized: "The Host is not connected."))
-        }
-        let channel = try await RexEndpointChannel.open(
-            to: settings.endpoint, overlay: settings.overlay, timeout: Self.openTimeout)
-        guard !isClosed else {
-            channel.cancel()
-            throw TransportError.sshUnreachable(detail: String(localized: "The Host is not connected."))
-        }
-        dataChannels.removeAll { $0.channel == nil }
-        dataChannels.append(OpenChannel(channel))
-        return channel
+        try await channels.open(to: settings, timeout: Self.openTimeout)
     }
 
-    package nonisolated var reads: any RexHostReads { hostReads }
-    package nonisolated var staging: any RexHostStaging { RexEndpointHost() }
-    package nonisolated var extensionPlacing: any RexHostExtensionPlacing { RexEndpointHost() }
-    package nonisolated var gitHub: any GitHubHostCLI { RexEndpointHost() }
-    package nonisolated var browsing: any RexHostBrowsing { RexEndpointHost() }
+    package nonisolated var reads: any RexHostReads { host }
+    package nonisolated var amp: (any AmpChatHost)? { host }
+    package nonisolated var staging: any RexHostStaging { host }
+    package nonisolated var extensionPlacing: any RexHostExtensionPlacing { host }
+    package nonisolated var gitHub: any GitHubHostCLI { host }
+    package nonisolated var browsing: any RexHostBrowsing { host }
+    package nonisolated var projects: (any RexHostProjects)? { host }
+    package nonisolated var hostServices: (any HostServices)? { host }
+    package nonisolated var hostHelperHost: (any HostHelperHost)? { host }
 
     package func close() async {
-        isClosed = true
-        await hostReads.close()
+        await ssh.close()
         await control.close()
-        cancelChannels()
+        controlChannel.cancel()
+        await channels.close()
     }
 
     package func abandon() async {
-        isClosed = true
+        await ssh.abandon()
         await control.disconnect()
-        await hostReads.close()
-        cancelChannels()
-    }
-
-    private func cancelChannels() {
         controlChannel.cancel()
-        for open in dataChannels {
-            open.channel?.cancel()
-        }
-        dataChannels = []
+        await channels.close()
     }
 
     private static func openingFailure(_ error: RexControlError) -> TransportError {
@@ -143,22 +141,38 @@ package actor RexEndpointTransport: RexTransport {
     }
 }
 
-private struct RexEndpointHost: RexHostStaging, RexHostExtensionPlacing, GitHubHostCLI, RexHostBrowsing {
-    private var unavailable: TransportError {
-        .hostFeatureUnavailable(feature: String(localized: "Heeler reaches this Host through Rex only, without SSH"))
+private actor DataChannels {
+    private final class Entry {
+        weak var channel: RexEndpointChannel?
+
+        init(_ channel: RexEndpointChannel) {
+            self.channel = channel
+        }
     }
 
-    func stageImage(
-        _: PreparedImage, progress _: @escaping @Sendable (AttachmentStageProgress) async -> Void
-    ) async throws -> StagedImage { throw unavailable }
+    private var entries: [Entry] = []
+    private(set) var isClosed = false
 
-    func stageFile(
-        _: PreparedFile, progress _: @escaping @Sendable (AttachmentStageProgress) async -> Void
-    ) async throws -> StagedFile { throw unavailable }
+    func open(to settings: RexEndpointSettings, timeout: Duration) async throws -> any HeelerSSHAPIChannel {
+        guard !isClosed else { throw Self.notConnected }
+        let channel = try await RexEndpointChannel.open(
+            to: settings.endpoint, overlay: settings.overlay, timeout: timeout)
+        guard !isClosed else {
+            channel.cancel()
+            throw Self.notConnected
+        }
+        entries.removeAll { $0.channel == nil }
+        entries.append(Entry(channel))
+        return channel
+    }
 
-    func placeHeelersExtension(_: Data, inFolder _: String) async throws { throw unavailable }
+    func close() {
+        isClosed = true
+        for entry in entries { entry.channel?.cancel() }
+        entries = []
+    }
 
-    func remoteHomeDirectory() async throws -> String { throw unavailable }
-
-    func listDirectories(at _: String) async throws -> RemoteDirectoryListing { throw unavailable }
+    private static var notConnected: TransportError {
+        .sshUnreachable(detail: String(localized: "The Host is not connected."))
+    }
 }

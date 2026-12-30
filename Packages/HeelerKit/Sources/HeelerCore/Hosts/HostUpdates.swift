@@ -186,10 +186,6 @@ package extension ServerKind {
     }
 }
 
-package extension Host {
-    var usesHostHelper: Bool { usesSSH && serverKind.usesHostHelper }
-}
-
 /// Every Host's Plugin and Helper at one moment, and what the Hosts tab says
 /// of them: the card over the list, the tab's badge, a row's tag and the
 /// Updates page's button.

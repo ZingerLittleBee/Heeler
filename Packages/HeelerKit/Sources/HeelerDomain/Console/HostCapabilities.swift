@@ -84,7 +84,7 @@ package struct HostCapabilities: Equatable, Sendable {
     /// Whether an Agent in this directory offers Files: a path SFTP can
     /// list. A native Windows machine's directories wait for a test there.
     package func offersFiles(directory: String?) -> Bool {
-        guard usesSSH, let directory else { return false }
+        guard readsHostFiles, let directory else { return false }
         if offersWindowsFiles {
             return RemoteFilePath.isAcceptable(RemoteFilePath.windowsForSFTP(directory))
         }
@@ -139,7 +139,7 @@ package struct HostCapabilities: Equatable, Sendable {
     package var startsInWindowsDirectories = false
     package var offersWindowsFiles = false
     package var isNativeWindowsTUI = false
-    package var usesSSH = true
+    package var readsHostFiles = true
 
     /// Whether a Terminal here can start in this directory.
     package func startsIn(_ directory: String) -> Bool {
@@ -259,32 +259,27 @@ extension HostCapabilities {
             let isPOSIX = coreKernel == HerdrCoreLocator.macOSKernel || coreKernel == HerdrCoreLocator.linuxKernel
             let isWindows = coreKernel == HerdrCoreLocator.windowsKernel
             let hasKnownKernel = isPOSIX || isWindows
-            let posix = usesSSH && isPOSIX
-            let readsHost = usesSSH && hasKnownKernel
+            let readsHost = isPOSIX || (isWindows && usesSSH)
             let rexChatPrograms: Set<ChatProgram> =
-                if isPOSIX {
-                    usesSSH ? Self.rexChatPrograms : Self.rexDirectChatPrograms
-                } else {
-                    readsHost ? Self.rexWindowsChatPrograms : []
-                }
+                readsHost ? (isPOSIX ? Self.rexChatPrograms : Self.rexWindowsChatPrograms) : []
             let canCloseTab = (rexAPIRevision ?? 0) >= RexControlProtocol.undoableCloseMinimumRevision
             let canMovePanes = (rexAPIRevision ?? 0) >= RexControlProtocol.transferWindowMinimumRevision
             self.init(
                 startsAgents: hasKnownKernel && rexAcceptsCommand, startsTerminals: true, renameAgent: hasKnownKernel, renamesWorkspaces: hasKnownKernel,
-                worktrees: posix, uploads: readsHost, composerSend: true, chat: !rexChatPrograms.isEmpty,
+                worktrees: isPOSIX, uploads: readsHost, composerSend: true, chat: readsHost,
                 tabNames: hasKnownKernel, closeTab: canCloseTab, syncLayoutFromPlugin: false, takeOver: false,
                 composerStop: true, chatPrograms: rexChatPrograms, hostScripts: false,
-                rowsReadChanges: posix, terminalsShowInOneWindow: true, namesCreatedWorkspaces: true,
+                rowsReadChanges: isPOSIX, terminalsShowInOneWindow: true, namesCreatedWorkspaces: true,
                 copiesPaneID: true, copiesRexBlockIDs: true, movesPanes: canMovePanes,
                 startsInWindowsDirectories: true)
             renamesExistingTabs = hasKnownKernel
-            renamesConversationTitles = posix
+            renamesConversationTitles = isPOSIX
             offersWindowsFiles = usesSSH && isWindows
-            offersAmpPlugin = posix
+            offersAmpPlugin = isPOSIX
             checksAntigravityChat = readsHost
-            self.usesSSH = usesSSH
+            readsHostFiles = usesSSH || !isWindows
             self.rexAPIRevision = rexAPIRevision
-            rexProjects = posix
+            rexProjects = isPOSIX
             if !startsAgents {
                 if hasKnownKernel && rexAPIRevision != nil {
                     rexAgentLaunchUnavailable = String(localized: "This Rex server has not confirmed support for launching commands. You can start the Agent in Terminal.")
@@ -292,7 +287,7 @@ extension HostCapabilities {
                     rexAgentLaunchUnavailable = String(localized: "Connect to the Rex server so Heeler can check whether it can start Agents.")
                 }
             }
-            offersDroidChatHook = posix && rexChatPrograms.contains(.droid)
+            offersDroidChatHook = isPOSIX && rexChatPrograms.contains(.droid)
             return
         }
         guard serverKind != .tmux else {
@@ -391,8 +386,6 @@ extension HostCapabilities {
     /// Grok Build 1.0.92 records both the foreground PID and its platform-specific
     /// process start in the local account registry (rex-chat-parity.md).
     package static let rexChatPrograms: Set<ChatProgram> = [.claude, .codex, .grok, .pi, .omp, .agy, .droid, .devin, .opencode, .amp]
-
-    package static let rexDirectChatPrograms: Set<ChatProgram> = [.claude]
 
     package static let rexWindowsChatPrograms: Set<ChatProgram> = [.claude, .codex, .grok, .pi, .omp, .agy, .droid, .opencode]
 

@@ -592,6 +592,27 @@ package extension TransportError {
                 summary: String(localized: "Rex did not answer at this address"),
                 detail: String(localized: "Another server is listening there"),
                 recoverySuggestion: String(localized: "Check the address and port."))
+        case .sshServerMissing:
+            TransportErrorPresentation(
+                summary: String(localized: "OpenSSH is not installed on the Host"),
+                detail: String(localized: "Heeler reads files through a private sshd that Rex starts for it"),
+                recoverySuggestion: String(localized:
+                    "Install the openssh-server package on the Host. Its service can stay off."))
+        case .sshServerFailed:
+            TransportErrorPresentation(
+                summary: String(localized: "Heeler could not start its sshd on the Host"),
+                detail: nil,
+                recoverySuggestion: String(localized: "Try again. If it keeps failing, add the Host with SSH instead."))
+        case .noSession:
+            TransportErrorPresentation(
+                summary: String(localized: "Rex has no open session on the Host"),
+                detail: nil,
+                recoverySuggestion: String(localized: "Open a terminal on the Host first, then try again."))
+        case .windowsNeedsSSH:
+            TransportErrorPresentation(
+                summary: String(localized: "This needs an SSH login on a Windows Host"),
+                detail: nil,
+                recoverySuggestion: String(localized: "Add the Host with SSH to use Chat, files and the rest."))
         }
     }
 

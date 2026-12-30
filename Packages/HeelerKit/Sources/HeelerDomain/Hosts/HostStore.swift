@@ -733,7 +733,7 @@ package final class HostStore {
     /// The Hosts Usage and Settings' Agents & Accounts show: those of a kind
     /// Heeler has a plugin or a Host Helper for.
     package var integratedHosts: [Host] {
-        hosts.filter(\.hasHostIntegrations)
+        hosts.filter(\.serverKind.hasHostIntegrations)
     }
 
     /// The Hosts Settings › Agent List Fields lays out: every Host whose

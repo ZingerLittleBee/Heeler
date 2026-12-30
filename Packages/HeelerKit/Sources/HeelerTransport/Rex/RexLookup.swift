@@ -9,7 +9,7 @@ package enum RexLookup {
     package static let listDirectoryMethod = "com.superlogical.terminal.list_dir"
     package static let textMethod = "com.superlogical.terminal.format"
     static let answerTimeout: Duration = .seconds(20)
-    static let pollInterval: Duration = .milliseconds(150)
+    static let pollInterval: Duration = .milliseconds(80)
 
     package struct Program: Sendable {
         let command: [String]
@@ -73,6 +73,21 @@ package enum RexLookup {
         ]
         if let arguments { payload["args"] = .object(arguments) }
         return .object(payload)
+    }
+
+    static func text(
+        of address: RexPaneAddress, on control: RexControlLink, through end: String
+    ) async throws -> String {
+        let deadline = ContinuousClock.now + answerTimeout
+        let payload = blockPayload(
+            address, arguments: ["format": .string("text"), "unwrap": .bool(true), "trim": .bool(true)])
+        while ContinuousClock.now < deadline {
+            let text =
+                try await control.call(textMethod, payload: payload).result(JSONValue.self)["content"]?.stringValue ?? ""
+            if text.split(separator: "\n").contains(Substring(end)) { return text }
+            try await Task.sleep(for: pollInterval)
+        }
+        throw TransportError.timedOut
     }
 
     struct Directory: Sendable {
@@ -199,17 +214,7 @@ extension RexHostSession {
 
     private func output(of program: RexLookup.Program, until end: String) async throws -> String {
         try await withLookupBlock(program) { control, address in
-            let deadline = ContinuousClock.now + RexLookup.answerTimeout
-            let payload = RexLookup.blockPayload(
-                address, arguments: ["format": .string("text"), "unwrap": .bool(true), "trim": .bool(true)])
-            while ContinuousClock.now < deadline {
-                let text =
-                    try await control.call(RexLookup.textMethod, payload: payload)
-                    .result(JSONValue.self)["content"]?.stringValue ?? ""
-                if text.split(separator: "\n").contains(Substring(end)) { return text }
-                try await Task.sleep(for: RexLookup.pollInterval)
-            }
-            throw TransportError.timedOut
+            try await RexLookup.text(of: address, on: control, through: end)
         }
     }
 }

@@ -48,7 +48,7 @@ package final class HostSystemMetricsStore {
         in machines: [HostMachine], statuses: [Host.ID: EventsSessionStatus]
     ) -> [HostMachine.ID: Host.ID] {
         machines.reduce(into: [:]) { targets, machine in
-            if let record = machine.servers.first(where: { $0.usesSSH && statuses[$0.id] == .connected }) {
+            if let record = machine.servers.first(where: { statuses[$0.id] == .connected }) {
                 targets[machine.id] = record.id
             }
         }

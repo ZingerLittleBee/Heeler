@@ -432,7 +432,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         commandSchemaTask?.cancel()
         acceptsAgentCommand = false
         forgetAgentDetection()
-        commandSchemaTask = Task { [weak self, session, usesSSH = host.usesSSH] in
+        commandSchemaTask = Task { [weak self, session] in
             if deferInitialRead {
                 do {
                     try await Task.sleep(for: .milliseconds(500))
@@ -444,7 +444,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             let capabilities = try? await session.withConnection { connection in
                 guard connection.server == expected else { throw TransportError.rexServerGone }
                 let revision = connection.control.apiRevision
-                guard !usesSSH || connection.transport.projects != nil,
+                guard connection.transport.projects != nil,
                     let reply = try? await connection.control.call("block_creator.list").result(JSONValue.self)
                 else { return (revision, false) }
                 return (revision, RexNewTerminal.acceptsAgentCommand(reply))
@@ -1227,7 +1227,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     }
 
     private var supportsProjectOperations: Bool {
-        host.usesSSH && (kernel == HerdrCoreLocator.macOSKernel || kernel == HerdrCoreLocator.linuxKernel)
+        kernel == HerdrCoreLocator.macOSKernel || kernel == HerdrCoreLocator.linuxKernel
     }
 
     private var supportsAgentLaunch: Bool {
@@ -1376,23 +1376,23 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         guard RemoteFilePath.isAcceptable(checkPath) else { throw TransportError.invalidDirectoryPath(path: cwd) }
         let directoryMissing = TransportError.rexRejected(
             code: "directory_missing", message: ChangesReadError.directoryMissing.message)
-        var launchRequest = request
-        if host.usesSSH {
-            launchRequest = try await session.withConnection { [kernel] connection in
-                guard connection.server == server else { throw TransportError.rexServerGone }
-                let directory = try await connection.transport.reads.fileStatus(atPath: checkPath)
-                guard directory?.kind == .directory else { throw directoryMissing }
-                var launch = request
-                if DroidChatHook.offersLaunchSettings(kind: request.kind, arguments: request.arguments, kernel: kernel),
-                    let settings = try? await connection.transport.extensionPlacing.prepareDroidChatHook(.launch) {
-                    launch.arguments = ["--settings", settings] + launch.arguments
-                }
-                return launch
-            }
-        } else {
+        if !host.usesSSH {
             guard try await session.hasDirectory(at: cwd, beside: anyTerminal, onWindows: isWindows) else {
                 throw directoryMissing
             }
+        }
+        let launchRequest = try await session.withConnection { [kernel, usesSSH = host.usesSSH] connection in
+            guard connection.server == server else { throw TransportError.rexServerGone }
+            if usesSSH {
+                let directory = try await connection.transport.reads.fileStatus(atPath: checkPath)
+                guard directory?.kind == .directory else { throw directoryMissing }
+            }
+            var launch = request
+            if DroidChatHook.offersLaunchSettings(kind: request.kind, arguments: request.arguments, kernel: kernel),
+                let settings = try? await connection.transport.extensionPlacing.prepareDroidChatHook(.launch) {
+                launch.arguments = ["--settings", settings] + launch.arguments
+            }
+            return launch
         }
         let program = try RexNewTerminal.Program(
             request: launchRequest, cwd: cwd, openCodeVersion: openCodeVersion, onWindows: isWindows)

@@ -713,6 +713,7 @@ package actor HeelerSSHTransport: Transport {
     }
 
     package static func connect(settings: SSHTransportSettings) async throws -> HeelerSSHTransport {
+        if let endpoint = settings.rexEndpoint { return try await RexEndpointTransport.connectSSH(settings: endpoint) }
         guard let lease = settings.routeLease, settings.routes.count > 1 else {
             return try await dial(settings, following: nil, preferredRoute: nil).connection
         }
@@ -1919,7 +1920,14 @@ package actor HeelerSSHTransport: Transport {
 
     package func listFiles(_ request: RemoteFileListingRequest) async throws -> RemoteFileListing? {
         let timeout = requestTimeout
-        let query = SSHSFTPEntryQuery(request)
+        let query = SSHSFTPEntryQuery(
+            kinds: Set(request.kinds.map(SSHSFTPEntryKind.init)),
+            namePrefix: request.namePrefix,
+            nameSuffixes: request.nameSuffixes,
+            nameContains: request.nameContains,
+            maximumEntries: request.maximumEntries,
+            maximumScanned: request.maximumScanned,
+            sortOrder: SSHSFTPEntrySortOrder(request.sortOrder))
         return try await withHostFileClient(
             path: request.directory, batched: { try await $0.list(request.directory, matching: query) }
         ) { client, directory in
