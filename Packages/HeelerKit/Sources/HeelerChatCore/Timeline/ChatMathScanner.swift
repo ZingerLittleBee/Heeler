@@ -408,7 +408,10 @@ private struct MathSourceScanner {
     private func readsAsInline(_ delimiter: Delimiter, open: Int, body: Range<Int>, end: Int) -> Bool {
         let content = bytes[body]
         if delimiter.isBackslashed {
-            return delimiter.isDisplay ? hasMathMark(content) : true
+            guard delimiter.isDisplay else { return true }
+            guard hasMathMark(content) else { return false }
+            return hasBackslashCommand(content)
+                || !content.split { !Byte.isLetter($0) }.contains { $0.count >= 3 }
         }
         guard let first = content.first, let last = content.last, !Byte.isSpace(first), !Byte.isSpace(last),
             !content.contains(UInt8(ascii: "\"")), hasBalancedBrackets(content)
@@ -427,8 +430,8 @@ private struct MathSourceScanner {
             let after = bytes[end]
             if Byte.isDigit(after) || Byte.isLetter(after) || "$_({".utf8.contains(after) { return false }
         }
-        if Byte.isDigit(first), !content.contains(Byte.backslash),
-            content.contains(where: { (0xE3...0xED).contains($0) || $0 == 0xEF })
+        if hasCJKOrFullwidth(content),
+            !hasMathMark(content) || (Byte.isDigit(first) && !content.contains(Byte.backslash))
         {
             return false
         }
@@ -456,6 +459,10 @@ private struct MathSourceScanner {
         return content.split { !Byte.isLetter($0) }.contains { $0.count >= 4 }
     }
 
+    private func hasCJKOrFullwidth(_ content: ArraySlice<UInt8>) -> Bool {
+        content.contains { (0xE3...0xED).contains($0) || $0 == 0xEF }
+    }
+
     private func hasMathMark(_ content: ArraySlice<UInt8>) -> Bool {
         content.contains { "\\^_=+<>{}".utf8.contains($0) }
     }
@@ -477,8 +484,12 @@ private struct MathSourceScanner {
                 switch String(decoding: name, as: UTF8.self) {
                 case "left", "begin": depth += 1
                 case "right", "end": depth = max(depth - 1, 0)
+                case "color", "textcolor", "colorbox":
+                    index = skippingHexColor(in: content, from: index)
                 default: break
                 }
+            case UInt8(ascii: "%"), UInt8(ascii: "#"):
+                return false
             case UInt8(ascii: "{"):
                 depth += 1
             case UInt8(ascii: "}"):
@@ -492,6 +503,26 @@ private struct MathSourceScanner {
             if depth + chain > ChatMathScanner.maximumNesting { return false }
         }
         return true
+    }
+
+    private func skippingHexColor(in content: [UInt8], from start: Int) -> Int {
+        var cursor = start
+        while cursor < content.count, content[cursor] == Byte.space || content[cursor] == Byte.tab { cursor += 1 }
+        guard cursor < content.count, content[cursor] == UInt8(ascii: "{") else { return start }
+        cursor += 1
+        while cursor < content.count, content[cursor] == Byte.space || content[cursor] == Byte.tab { cursor += 1 }
+        guard cursor < content.count, content[cursor] == UInt8(ascii: "#") else { return start }
+        cursor += 1
+        let digitsStart = cursor
+        while cursor < content.count, isHexDigit(content[cursor]) { cursor += 1 }
+        guard cursor > digitsStart else { return start }
+        while cursor < content.count, content[cursor] == Byte.space || content[cursor] == Byte.tab { cursor += 1 }
+        guard cursor < content.count, content[cursor] == UInt8(ascii: "}") else { return start }
+        return cursor + 1
+    }
+
+    private func isHexDigit(_ byte: UInt8) -> Bool {
+        Byte.isDigit(byte) || (UInt8(ascii: "a")...UInt8(ascii: "f")).contains(byte | 0x20)
     }
 
     private func unfinishedEnd(_ delimiter: Delimiter, open: Int, in range: Range<Int>) -> Int? {

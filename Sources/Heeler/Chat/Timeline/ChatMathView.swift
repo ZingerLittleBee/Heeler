@@ -18,7 +18,22 @@ enum ChatMathRenderer {
     }
 
     private static let widestInline: CGFloat = 280
+    private static let tallestInline: CGFloat = 240
+    private static let widestDisplay: CGFloat = 3_000
+    private static let tallestDisplay: CGFloat = 1_500
+    private static let largestArea: CGFloat = 400_000
     private static let widestRow: CGFloat = 14_000
+    private static let lengthUnits: Set<String> = [
+        "pt", "em", "ex", "px", "pc", "in", "cm", "mm", "bp", "dd", "cc", "sp", "mu",
+    ]
+    private static let lengthCommands: Set<String> = [
+        "\\jot", "\\baselineskip", "\\smallskipamount", "\\medskipamount", "\\bigskipamount",
+    ]
+    private static let meter: MTMathUILabel = {
+        let label = MTMathUILabel()
+        label.displayErrorInline = false
+        return label
+    }()
     private static let cache: NSCache<NSString, Entry> = {
         let cache = NSCache<NSString, Entry>()
         cache.countLimit = 256
@@ -99,13 +114,30 @@ enum ChatMathRenderer {
     }
 
     private static func draw(_ latex: String, size: CGFloat, isDisplay: Bool) -> Drawing? {
-        let longest = latex.components(separatedBy: "\\\\").map(\.utf8.count).max() ?? 0
+        let prepared = strippingRowSpacing(latex)
+        let longest = prepared.components(separatedBy: "\\\\").map(\.utf8.count).max() ?? 0
         guard size > 0, CGFloat(longest) * size <= widestRow else { return nil }
         let margin: CGFloat = isDisplay ? (size / 4).rounded(.up) : 1
+        let insets = UIEdgeInsets(top: margin, left: 1, bottom: margin, right: 1)
+        meter.font = MTFontManager.manager.latinModernFont(withSize: size)
+        meter.labelMode = isDisplay ? .display : .text
+        meter.contentInsets = insets
+        meter.latex = prepared
+        guard meter.error == nil else { return nil }
+        let measured = meter.intrinsicContentSize
+        let width = measured.width.rounded(.up)
+        let height = measured.height.rounded(.up)
+        let maxWidth = isDisplay ? widestDisplay : widestInline
+        let maxHeight = isDisplay ? tallestDisplay : tallestInline
+        guard width.isFinite, height.isFinite,
+            width > 2, height > 0,
+            width <= maxWidth, height <= maxHeight,
+            width * height <= largestArea
+        else { return nil }
         var math = MathImage(
-            latex: latex, fontSize: size, textColor: .black, labelMode: isDisplay ? .display : .text,
+            latex: prepared, fontSize: size, textColor: .black, labelMode: isDisplay ? .display : .text,
             textAlignment: .left)
-        math.contentInsets = UIEdgeInsets(top: margin, left: 1, bottom: margin, right: 1)
+        math.contentInsets = insets
         let (error, image, layout) = math.asImage()
         guard error == nil, let image, let layout, layout.ascent + layout.descent > 0, image.size.width > 2 else {
             return nil
@@ -113,6 +145,88 @@ enum ChatMathRenderer {
         let content = max(layout.ascent + layout.descent, size / 2)
         let baseline = margin + (image.size.height - 2 * margin - content) / 2 + layout.descent
         return Drawing(image: image, baseline: baseline)
+    }
+
+    static func strippingRowSpacing(_ latex: String) -> String {
+        guard latex.contains("\\\\") else { return latex }
+        let bytes = Array(latex.utf8)
+        var result: [UInt8] = []
+        result.reserveCapacity(bytes.count)
+        var index = 0
+        while index < bytes.count {
+            if bytes[index] == UInt8(ascii: "\\") {
+                if index + 1 < bytes.count, bytes[index + 1] == UInt8(ascii: "\\") {
+                    result.append(UInt8(ascii: "\\"))
+                    result.append(UInt8(ascii: "\\"))
+                    index += 2
+                    var probe = index
+                    let hasStar = probe < bytes.count && bytes[probe] == UInt8(ascii: "*")
+                    if hasStar { probe += 1 }
+                    while probe < bytes.count, bytes[probe] == UInt8(ascii: " ") || bytes[probe] == UInt8(ascii: "\t") {
+                        probe += 1
+                    }
+                    if probe < bytes.count, bytes[probe] == UInt8(ascii: "["),
+                        let close = bytes[(probe + 1)...].firstIndex(of: UInt8(ascii: "]")),
+                        isTeXLength(bytes[(probe + 1)..<close])
+                    {
+                        index = close + 1
+                    } else if hasStar {
+                        index += 1
+                    }
+                    continue
+                }
+                let next = min(index + 2, bytes.count)
+                result.append(contentsOf: bytes[index..<next])
+                index = next
+                continue
+            }
+            result.append(bytes[index])
+            index += 1
+        }
+        return String(decoding: result, as: UTF8.self)
+    }
+
+    private static func isTeXLength(_ slice: ArraySlice<UInt8>) -> Bool {
+        var cursor = slice.startIndex
+        var end = slice.endIndex
+        while cursor < end, slice[cursor] == UInt8(ascii: " ") || slice[cursor] == UInt8(ascii: "\t") {
+            cursor = slice.index(after: cursor)
+        }
+        while end > cursor {
+            let previous = slice.index(before: end)
+            if slice[previous] == UInt8(ascii: " ") || slice[previous] == UInt8(ascii: "\t") {
+                end = previous
+            } else {
+                break
+            }
+        }
+        guard cursor < end else { return false }
+        if slice[cursor] == UInt8(ascii: "+") || slice[cursor] == UInt8(ascii: "-") {
+            cursor = slice.index(after: cursor)
+            while cursor < end, slice[cursor] == UInt8(ascii: " ") || slice[cursor] == UInt8(ascii: "\t") {
+                cursor = slice.index(after: cursor)
+            }
+            guard cursor < end else { return false }
+        }
+        var hasDigits = false
+        while cursor < end, (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(slice[cursor]) {
+            hasDigits = true
+            cursor = slice.index(after: cursor)
+        }
+        if cursor < end, slice[cursor] == UInt8(ascii: ".") {
+            cursor = slice.index(after: cursor)
+            while cursor < end, (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(slice[cursor]) {
+                hasDigits = true
+                cursor = slice.index(after: cursor)
+            }
+        }
+        while cursor < end, slice[cursor] == UInt8(ascii: " ") || slice[cursor] == UInt8(ascii: "\t") {
+            cursor = slice.index(after: cursor)
+        }
+        guard cursor < end else { return false }
+        let suffix = String(decoding: slice[cursor..<end], as: UTF8.self)
+        if lengthCommands.contains(suffix) { return true }
+        return hasDigits && lengthUnits.contains(suffix.lowercased())
     }
 }
 

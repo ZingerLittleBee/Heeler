@@ -95,6 +95,13 @@ struct ChatMathScannerTests {
         #expect(interval.text.contains("单价$5，范围"))
 
         #expect(latex("共$5\\text{元}$。", .inline) == ["5\\text{元}"])
+        #expect(latex("从$a$到$b$", .inline) == ["a", "b"])
+        #expect(latex("$速度 = 距离 / 时间$", .inline) == ["速度 = 距离 / 时间"])
+
+        let mixed = ChatMathScanner.scan("$O(n)$(平均)，$\\Theta(n^2)$")
+        #expect(mixed.formulas.map(\.kind) == [.inline])
+        #expect(mixed.formulas.map(\.latex) == ["\\Theta(n^2)"])
+        #expect(mixed.text.contains("(平均)，"))
     }
 
     @Test("Backslashes, underscores and rows survive")
@@ -137,6 +144,15 @@ struct ChatMathScannerTests {
             "Pricing is $/1M tokens ($/1K for images).",
             "Replace $.ajax/$.get with fetch.",
             "The $-sign and the €/$ pair.",
+            "表格有三列：价格（$）、成本（$）和利润（%）。",
+            "用$表示美元，用$表示加元。",
+            "变量名必须以$开头，不能以$结尾。",
+            "单位是$/百万 token，不是$/千 token。",
+            "単位は$で、価格は$です。",
+            "Set \\[max_tokens\\] in the config.",
+            "Rename \\[old_name\\] first.",
+            "usage: tool \\[--flag=x\\]",
+            "Set \\[foo\\_bar\\] here.",
             "- $$ is the current PID\n- stop it with kill $$",
             "- First item\n  $$\n- Second item\n  $$\n\nAfter.",
             "- $$\n- Next item\n$$\n\nAfter.",
@@ -198,6 +214,10 @@ struct ChatMathScannerTests {
             latex("- Update rule:\n  $$\n  w_{t+1} = w_t\n  + \\eta \\nabla L\n  $$\n- Next item", .display)
                 == ["w_{t+1} = w_t\n  + \\eta \\nabla L"])
         #expect(latex("See \\[x^2 + 1\\] here.", .inline) == ["x^2 + 1"])
+        #expect(latex("See \\[E = mc^2\\] here.", .inline) == ["E = mc^2"])
+        #expect(latex("See \\[\\frac{a}{b}\\] here.", .inline) == ["\\frac{a}{b}"])
+        #expect(latex("See \\[x_{\\text{max}} = 1\\] here.", .inline) == ["x_{\\text{max}} = 1"])
+        #expect(latex("\\[total_loss = a + b\\]", .display) == ["total_loss = a + b"])
         let scan = ChatMathScanner.scan("- \\[ \\frac{a\n- **second**")
         #expect(scan.formulas == [ChatMathFormula(kind: .unrendered, latex: "", source: "\\[ \\frac{a")])
         #expect(ChatMathScanner.restoring(scan.text, formulas: scan.formulas) == "- \\[ \\frac{a\n- **second**")
@@ -236,16 +256,35 @@ struct ChatMathScannerTests {
     }
 
     @Test(
-        "Formulas too long or too deep to draw safely are kept as source",
+        "Formulas too long, too deep, or with unescaped % or # are kept as source",
         arguments: [
             String(repeating: "x+", count: 3_000),
             String(repeating: "{", count: 50) + String(repeating: "}", count: 50),
             String(repeating: "\\sqrt", count: 50) + " x",
             String(repeating: "\\left(", count: 50) + String(repeating: "\\right)", count: 50),
+            "p = 95%",
+            "5%",
+            "O(#n)",
+            "a \\\\ % comment",
+            "\\color{#ff0000}{95%}",
         ])
     func undrawable(_ body: String) {
         let source = "$$\(body)$$"
         #expect(formulas(source) == [ChatMathFormula(kind: .unrendered, latex: "", source: source)])
+    }
+
+    @Test(
+        "Escaped % and # and hex color arguments remain drawable",
+        arguments: [
+            "p = 95\\%",
+            "5\\%",
+            "O(\\#n)",
+            "\\color{#ff0000}{x}",
+            "\\textcolor{#00aa00}{y}",
+            "\\colorbox{#ffff00}{z}",
+        ])
+    func escapedPercentHashAndHexColors(_ body: String) {
+        #expect(latex("$\(body)$", .inline) == [body])
     }
 
     @Test("Placeholders split and restore text")
