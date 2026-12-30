@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/add-a-host-manually.md at a15070056 -->
+<!-- Translated from docs/guides/add-a-host-manually.md at df919e3be -->
 # 手动添加 Host
 
 通过 SSH 手动将 Heeler 连接到 macOS、Linux 或 Windows 主机。在 macOS 或 Linux 上，你也可以跳过表单直接[扫码配对](pairing.md)；Windows 主机请先按 [Windows 配置](windows-setup.md#1-启用-ssh)开启 OpenSSH。
@@ -19,7 +19,7 @@
    ```
 
    如果 Heeler 显示的是其他密钥类型，请改为查看 `/etc/ssh/` 下对应类型的 `.pub` 文件。
-4. **配置登录方式（推荐使用设备密钥）：** 在 Heeler 中进入 **主机**，轻点 **+**（列表为空时轻点 **手动添加**），保持选中 **设备密钥**，轻点 **拷贝 authorized_keys 行**，然后添加到 Host：
+4. **配置登录方式（推荐使用设备密钥）：** 在 Heeler 中进入 **主机**，轻点 **+**（列表为空时轻点 **手动添加**），再选 **SSH**，保持选中 **设备密钥**，轻点 **拷贝 authorized_keys 行**，然后添加到 Host：
 
    ```sh
    mkdir -p ~/.ssh && chmod 700 ~/.ssh
@@ -31,7 +31,7 @@
 
 ## 1. 连接
 
-1. 在 **主机** 中轻点 **+**（列表为空时轻点 **手动添加**）。
+1. 在 **主机** 中轻点 **+**（列表为空时轻点 **手动添加**），再选 **SSH**。
 2. 输入 Host 的 **地址** 与 SSH **用户**。如需自定义端口、[Jump Host](vps-jump-host-setup.md) 或[叠加网络](overlay-networks.md)，请打开 **更多选项**。
 3. 选择 **设备密钥**、**RSA 密钥** 或 **密码**，然后轻点 **连接**。
 4. 核对 SSH 主机密钥指纹无误后，轻点 **信任并继续**。

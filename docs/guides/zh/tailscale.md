@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/tailscale.md at 412d9c864 -->
+<!-- Translated from docs/guides/tailscale.md at df919e3be -->
 # 通过 Tailscale 连接 Heeler
 
 Heeler 内置 Tailscale 节点，可自行加入你的 tailnet，因此 iPhone 或 iPad 上无需安装 Tailscale 应用，也不会占用 iOS 系统 VPN 通道。
@@ -48,7 +48,7 @@ Heeler 内置 Tailscale 节点，可自行加入你的 tailnet，因此 iPhone �
 
 按以下配置添加 Host（详细说明见[从 Heeler 连接](overlay-networks.md#从-heeler-连接)）：
 
-1. 在网络详情页直接轻点 Mac 旁的 **添加** 自动填入其地址；或者前往 **主机**，轻点 **+**，再轻点 **更多选项**，将 **网络** 设为刚才创建的 Tailscale 网络，然后轻点 **从 Tailnet 中选择…**（保持 **填入** 为 **IP 地址**）并选择你的 Mac。
+1. 在网络详情页直接轻点 Mac 旁的 **添加** 自动填入其地址；或者前往 **主机**，轻点 **+**，选择 **SSH**，再轻点 **更多选项**，将 **网络** 设为刚才创建的 Tailscale 网络，然后轻点 **从 Tailnet 中选择…**（保持 **填入** 为 **IP 地址**）并选择你的 Mac。
 2. 端口保持为 `22`，**跳板机** 留空；若打开过 **更多选项**，请返回。
 3. 在 **用户** 中填入你的 Mac 用户名，选择登录方式，然后轻点 **连接**。
 4. 核对指纹与 Mac 一致再轻点信任，然后保持勾选你想要的 Server 并添加 Host。
