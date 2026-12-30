@@ -22053,6 +22053,29 @@
         }
       }
     },
+    "Command to send to the terminal" : {
+      "comment" : "Accessibility label of the terminal Composer's text field",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ターミナルに送るコマンド"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要发送到终端的命令"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要傳送到終端機的指令"
+          }
+        }
+      }
+    },
     "Commands" : {
       "localizations" : {
         "ja" : {
@@ -35719,6 +35742,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "前往資料夾…"
+          }
+        }
+      }
+    },
+    "Goes back to typing straight into the terminal" : {
+      "comment" : "Accessibility hint of the button that leaves the terminal's Composer",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ターミナルに直接入力する方式に戻します"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回直接在终端中输入"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回直接在終端機中輸入"
           }
         }
       }
@@ -62273,6 +62319,29 @@
         }
       }
     },
+    "Password prompt: use Fill Password" : {
+      "comment" : "Placeholder of the terminal Composer's text field while the terminal asks for a password",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "パスワード入力中: 「パスワードを入力」を使ってください"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在要求密码：请使用“填入密码”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在要求密碼：請使用「填入密碼」"
+          }
+        }
+      }
+    },
     "Paste" : {
       "localizations" : {
         "ja" : {
@@ -73545,6 +73614,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "略過 Chat 的檢查，像終端機那樣送出訊息"
+          }
+        }
+      }
+    },
+    "Sends the message to the chosen Agent" : {
+      "comment" : "Accessibility hint of the terminal Composer's Send button while an Agent is chosen as the recipient",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メッセージを選択したエージェントに送信します"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将消息发送给所选 Agent"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將訊息傳送給所選 Agent"
           }
         }
       }
@@ -92093,6 +92185,52 @@
         }
       }
     },
+    "The terminal did not take the line. Your text is still here." : {
+      "comment" : "Under the terminal Composer's field after the terminal refused the line",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ターミナルが行を受け付けませんでした。入力した内容はそのまま残っています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "终端未接受这一行。你输入的文字仍保留在这里。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "終端機未接受這一行。你輸入的文字仍保留在這裡。"
+          }
+        }
+      }
+    },
+    "The terminal is not connected, so nothing was sent. Your text is still here." : {
+      "comment" : "Under the terminal Composer's field after Send could not reach the terminal",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ターミナルに接続されていないため、何も送信されませんでした。入力した内容はそのまま残っています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "终端未连接，因此未发送任何内容。你输入的文字仍保留在这里。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "終端機未連線，因此未傳送任何內容。你輸入的文字仍保留在這裡。"
+          }
+        }
+      }
+    },
     "The terminal isn't connected, so Esc wasn't sent." : {
       "comment" : "Failure when the Esc key could not be sent because the terminal is disconnected.",
       "localizations" : {
@@ -92198,6 +92336,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法通过 Rex 读取该终端的屏幕内容"
+          }
+        }
+      }
+    },
+    "The text has control characters that a terminal would run as commands. Remove them to send it." : {
+      "comment" : "Under the terminal Composer's field when the text holds control characters",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このテキストには、ターミナルがコマンドとして実行してしまう制御文字が含まれています。削除してから送信してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文本中含有终端会当作命令执行的控制字符。请删除后再发送。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字中含有終端機會當作指令執行的控制字元。請刪除後再傳送。"
           }
         }
       }
@@ -95935,6 +96096,29 @@
         }
       }
     },
+    "This program does not take pasted text, so several lines would run one after another. Put it on one line, or use direct input." : {
+      "comment" : "Under the terminal Composer's field when a several-line message meets a program that does not accept pasted text",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このプログラムは貼り付けテキストを受け付けないため、複数行だと1行ずつ順に実行されてしまいます。1行にまとめるか、直接入力を使ってください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此程序不接受粘贴的文本，多行内容会逐行依次执行。请合并为一行，或使用直接输入。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此程式不接受貼上的文字，多行內容會逐行依次執行。請合併為一行，或使用直接輸入。"
+          }
+        }
+      }
+    },
     "This program has not reported a state yet." : {
       "localizations" : {
         "ja" : {
@@ -98479,6 +98663,29 @@
         }
       }
     },
+    "Type a command…" : {
+      "comment" : "Placeholder of the terminal Composer's text field",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コマンドを入力…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入命令…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "輸入指令…"
+          }
+        }
+      }
+    },
     "Type a question first." : {
       "localizations" : {
         "ja" : {
@@ -98652,6 +98859,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請在終端機中輸入你自己的答案。"
+          }
+        }
+      }
+    },
+    "Types the line into the terminal and presses Return" : {
+      "comment" : "Accessibility hint of the terminal Composer's Send button",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "行をターミナルに入力して Return を押します"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将这一行输入终端并按下回车"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將這一行輸入終端機並按下 Return"
           }
         }
       }
@@ -100928,6 +101158,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "混合語言的語音請選擇「自動」。此服務只接受一種語言，結果取決於其模型。"
+          }
+        }
+      }
+    },
+    "Use Composer" : {
+      "comment" : "Menu item in a terminal's More menu: type in a text field with Send instead of straight into the terminal",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コンポーザーを使う"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用输入框"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用輸入框"
+          }
+        }
+      }
+    },
+    "Use Direct Input" : {
+      "comment" : "Menu item in a terminal's More menu: type straight into the terminal again",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直接入力を使う"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用直接输入"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用直接輸入"
           }
         }
       }

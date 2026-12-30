@@ -31,4 +31,26 @@ struct InputShortcutStripPresentationTests {
         ])
         #expect(presentation.trailingItems == [.key(.enter)])
     }
+
+    @Test func theKeyboardIconsFollowTheKeyboardAndSwapGlyphsWhenKeysShow() {
+        let textKeyboard = TerminalKeyboardStripPresentation(
+            isKeyboardUp: true, isToolsKeyboardPresented: false, offersKeyboardSwitch: true)
+        #expect(textKeyboard.showsKeyboardSwitch)
+        #expect(textKeyboard.keyboardSwitchSymbol == "wrench.and.screwdriver")
+        #expect(textKeyboard.keyboardToggleSymbol == "keyboard.chevron.compact.down")
+
+        let keysKeyboard = TerminalKeyboardStripPresentation(
+            isKeyboardUp: true, isToolsKeyboardPresented: true, offersKeyboardSwitch: true)
+        #expect(keysKeyboard.showsKeyboardSwitch)
+        #expect(keysKeyboard.keyboardSwitchSymbol == "keyboard")
+
+        let keyboardDown = TerminalKeyboardStripPresentation(
+            isKeyboardUp: false, isToolsKeyboardPresented: false, offersKeyboardSwitch: true)
+        #expect(!keyboardDown.showsKeyboardSwitch)
+        #expect(keyboardDown.keyboardToggleSymbol == "keyboard")
+
+        let noSwitch = TerminalKeyboardStripPresentation(
+            isKeyboardUp: true, isToolsKeyboardPresented: false, offersKeyboardSwitch: false)
+        #expect(!noSwitch.showsKeyboardSwitch)
+    }
 }
