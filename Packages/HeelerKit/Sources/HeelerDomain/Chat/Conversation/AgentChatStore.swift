@@ -443,6 +443,7 @@ package final class AgentChatStore {
     @ObservationIgnored private var dismissingSideQuestionOverlays: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var dismissedSideQuestionOverlays: Set<UUID> = []
     @ObservationIgnored private var sideQuestionsHoldActivePace = false
+    @ObservationIgnored private var sideQuestionScreenCheck: SideQuestionScreenCheck?
     package private(set) var artifacts = ChatArtifactSnapshot()
     /// Isolated boolean for `ChatTurnSignals.isBackgroundWorkRunning` so 1-second
     /// Background Work progress updates do not invalidate `AgentChatSurfaceView`.
@@ -1922,9 +1923,7 @@ package final class AgentChatStore {
         switch outcome {
         case .sent:
             sideChat.cancel(id)
-            if ChatSideQuestionRules.dismissesFinishedOverlay(program) {
-                scheduleSideQuestionOverlayDismissal(id: id, question: entry.question, delayFirst: true)
-            }
+            scheduleSideQuestionOverlayDismissal(id: id, question: entry.question)
             Task { [engine] in await engine?.wakeSideQuestions() }
             wake()
         case .notShowing:
@@ -1957,33 +1956,71 @@ package final class AgentChatStore {
         let previous = sideChat
         var next = sideChat
         next.observe(poll.observations, at: now())
-        next.expireUnmatched(at: now())
+        next.expireUnmatched(at: now(), after: ChatSideQuestionRules.unconfirmedAfter(program))
         if next != sideChat { sideChat = next }
-        guard ChatSideQuestionRules.dismissesFinishedOverlay(program) else { return }
         for entry in next.entries where entry.origin == .chat && !dismissedSideQuestionOverlays.contains(entry.id) {
             guard !entry.state.isActive, entry.state != .unconfirmed else { continue }
             let wasPending = previous.entry(entry.id).map { $0.state.isActive || $0.state == .unconfirmed } ?? false
             guard wasPending else { continue }
-            scheduleSideQuestionOverlayDismissal(id: entry.id, question: entry.question, delayFirst: false)
+            scheduleSideQuestionOverlayDismissal(id: entry.id, question: entry.question)
         }
     }
 
-    private func scheduleSideQuestionOverlayDismissal(id: UUID, question: String, delayFirst: Bool) {
+    private struct SideQuestionScreenCheck {
+        var id: UUID
+        var misses = 0
+        var lastLook: Date
+    }
+
+    private static let sideQuestionScreenInterval: TimeInterval = 2
+    private static let sideQuestionScreenMisses = 3
+
+    private func confirmSideQuestionOnScreen() async {
+        guard isHostConnected, ChatSideQuestionRules.confirmsOnScreen(program),
+            let entry = sideChat.awaitingConfirmation
+        else {
+            sideQuestionScreenCheck = nil
+            return
+        }
+        if sideQuestionScreenCheck?.id != entry.id { sideQuestionScreenCheck = nil }
+        let date = now()
+        if let check = sideQuestionScreenCheck,
+            date.timeIntervalSince(check.lastLook) < Self.sideQuestionScreenInterval
+        {
+            return
+        }
+        guard let screen = try? await screenIO.readScreen(), sideChat.awaitingConfirmation?.id == entry.id
+        else { return }
+        var check = sideQuestionScreenCheck ?? SideQuestionScreenCheck(id: entry.id, lastLook: date)
+        check.lastLook = date
+        let isShowing = ChatSideQuestionCard.read(screen, program: program)?.shows(entry.question) == true
+        check.misses = isShowing ? 0 : check.misses + 1
+        if check.misses >= Self.sideQuestionScreenMisses {
+            sideQuestionScreenCheck = nil
+            sideChat.markUnconfirmed(entry.id)
+        } else {
+            sideQuestionScreenCheck = check
+        }
+    }
+
+    private static let sideQuestionDismissalDelays: [Duration] = [
+        .milliseconds(150), .milliseconds(250), .milliseconds(600), .seconds(1), .seconds(2), .seconds(2),
+    ]
+
+    private func scheduleSideQuestionOverlayDismissal(id: UUID, question: String) {
         guard dismissedSideQuestionOverlays.insert(id).inserted else { return }
         let generation = conversationGeneration
         let program = program
         let screenIO = screenIO
         dismissingSideQuestionOverlays[id] = Task { [weak self] in
             defer { self?.dismissingSideQuestionOverlays[id] = nil }
-            if delayFirst {
-                try? await Task.sleep(for: .milliseconds(150))
+            for delay in Self.sideQuestionDismissalDelays {
+                try? await Task.sleep(for: delay)
+                guard !Task.isCancelled, let self, self.conversationGeneration == generation, !self.hasEnded else { return }
+                if await ChatSideQuestionControl.dismiss(question: question, program: program, io: screenIO) == .sent {
+                    return
+                }
             }
-            guard !Task.isCancelled, let self, self.conversationGeneration == generation, !self.hasEnded else { return }
-            let first = await ChatSideQuestionControl.dismiss(question: question, program: program, io: screenIO)
-            guard delayFirst, first == .notShowing else { return }
-            try? await Task.sleep(for: .milliseconds(250))
-            guard !Task.isCancelled, self.conversationGeneration == generation, !self.hasEnded else { return }
-            _ = await ChatSideQuestionControl.dismiss(question: question, program: program, io: screenIO)
         }
     }
 
@@ -2767,6 +2804,7 @@ package final class AgentChatStore {
                 rawAgySideQuestions = poll.agySnapshot
                 sideQuestionsHoldActivePace = poll.holdsActivePace
                 observeSideQuestions(poll)
+                await confirmSideQuestionOnScreen()
             }
         }
         guard !Task.isCancelled, engine === self.engine, !isAwaitingSession else { return }

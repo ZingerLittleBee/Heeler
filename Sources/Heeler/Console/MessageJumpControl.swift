@@ -493,7 +493,7 @@ struct MessageJumpControlView: View {
                 } else {
                     Image(systemName: systemImage)
                         .font(.system(size: 15, weight: .semibold))
-                        .modifier(TerminalEdgeTabGlyph(palette: palette))
+                        .modifier(TerminalFloatingGlyph(palette: palette))
                 }
             }
         }
@@ -581,7 +581,7 @@ struct TerminalEdgeTabBackground: View {
     }
 }
 
-struct TerminalEdgeTabGlyph: ViewModifier {
+struct TerminalFloatingGlyph: ViewModifier {
     let palette: TerminalThemePalette
     @Environment(\.colorScheme) private var colorScheme
 
@@ -630,15 +630,22 @@ struct TerminalFloatingButtonStyle: ButtonStyle {
 /// Shared translucent terminal-theme surface for floating controls.
 struct TerminalFloatingControlBackground: View {
     let palette: TerminalThemePalette
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        Capsule()
-            .fill(palette.background.mix(with: palette.foreground, by: 0.16).opacity(0.82))
-            .overlay {
-                Capsule().strokeBorder(palette.foreground.opacity(0.2), lineWidth: 1)
+        Group {
+            if palette.isLight(in: colorScheme) {
+                Color.clear.headerGlass(in: Capsule())
+            } else {
+                Capsule()
+                    .fill(palette.background.mix(with: palette.foreground, by: 0.16).opacity(0.82))
+                    .overlay {
+                        Capsule().strokeBorder(palette.foreground.opacity(0.2), lineWidth: 1)
+                    }
+                    .shadow(color: .black.opacity(0.3), radius: 12, y: 4)
             }
-            .shadow(color: .black.opacity(0.3), radius: 12, y: 4)
-            .allowsHitTesting(false)
+        }
+        .allowsHitTesting(false)
     }
 }
 

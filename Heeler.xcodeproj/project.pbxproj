@@ -314,6 +314,7 @@
 		94545D0497AD7AC234C37D67 /* AppModelActivityDriverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9F961651EBA7FE1BEE00647 /* AppModelActivityDriverTests.swift */; };
 		94887D41280601B241A0F6A9 /* HerdrCoreTerminalStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14F3C7112845B5852D3860C7 /* HerdrCoreTerminalStoreTests.swift */; };
 		958EEC6029CF59BB53865B4E /* HostSystemMetricsLine.swift in Sources */ = {isa = PBXBuildFile; fileRef = F731123B1E97DFAE2962B907 /* HostSystemMetricsLine.swift */; };
+		966EFECB31D761173E09A7BC /* ShellComposerRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BB69F3F98D0F4249768FDAE /* ShellComposerRow.swift */; };
 		969B76AC090D1C90D25F2F1B /* ComposerCameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C314AD440C3926E0E596FEEF /* ComposerCameraView.swift */; };
 		97238B97FBF22592274A990F /* HerdrCoreVectorFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 555487848EA898AC7DAC5B4A /* HerdrCoreVectorFile.swift */; };
 		9778CE4AC23C952847869A29 /* ConsoleRepositoryIconPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81540D79EED57408AD7BE980 /* ConsoleRepositoryIconPicker.swift */; };
@@ -419,6 +420,7 @@
 		CFCE07E4A7AAE5B43B23E825 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 75B77068EFF6D0609C6D6ED6 /* InfoPlist.xcstrings */; };
 		D0111C9F872CFF202B2ECC84 /* OverlayNetworkRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 853C6AFB195E11F668EE49CC /* OverlayNetworkRuntime.swift */; };
 		D03045542B2150B4C56673D4 /* OverlayPeerChoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 502E98A1C2D32E741092EA92 /* OverlayPeerChoice.swift */; };
+		D055B2579244BA23601DCC34 /* ShellComposerSendTo.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7BB60E8AC8031CC955E632 /* ShellComposerSendTo.swift */; };
 		D08663BD250210835FE7ED49 /* PhotosPickerImageSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A3BD235B5209892137FCAF9 /* PhotosPickerImageSelection.swift */; };
 		D0D36249D4869AD97DC42158 /* InMemoryUserDefaults.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7A8080ACC6A9702D83BC93F /* InMemoryUserDefaults.swift */; };
 		D0FB5DB03D5D3AA5A0BF3FB4 /* PushRegistrationDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADCAD9C0DC0AD89A8595293D /* PushRegistrationDelegate.swift */; };
@@ -872,6 +874,7 @@
 		8B28DB7257C87D4E2811C1A7 /* CopyPaneIDButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopyPaneIDButton.swift; sourceTree = "<group>"; };
 		8B69D738C89E44ED3353EB62 /* ConsoleRepositoryPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsoleRepositoryPage.swift; sourceTree = "<group>"; };
 		8BB54B93940C297518A3440B /* ShellTerminalPasswordFill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellTerminalPasswordFill.swift; sourceTree = "<group>"; };
+		8BB69F3F98D0F4249768FDAE /* ShellComposerRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellComposerRow.swift; sourceTree = "<group>"; };
 		8C5A562F5A01AE08691B8479 /* AttachTerminalStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachTerminalStoreTests.swift; sourceTree = "<group>"; };
 		8CA67CE8DF215FC2892AED81 /* CommitDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommitDetailView.swift; sourceTree = "<group>"; };
 		8D358082C07F8A5AD8D64288 /* GitProbeRecordings+UntrackedDirectory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GitProbeRecordings+UntrackedDirectory.swift"; sourceTree = "<group>"; };
@@ -914,6 +917,7 @@
 		A72BA2DC2049D736ED5F1686 /* GitHubBodyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubBodyView.swift; sourceTree = "<group>"; };
 		A7B0D16DB23D7A4635FFAA87 /* AmpChatLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmpChatLiveTests.swift; sourceTree = "<group>"; };
 		AA104875D677B0AD19A225AF /* DevinChatLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DevinChatLiveTests.swift; sourceTree = "<group>"; };
+		AA7BB60E8AC8031CC955E632 /* ShellComposerSendTo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellComposerSendTo.swift; sourceTree = "<group>"; };
 		AAE86260EA6111621498F139 /* AgentListFieldsSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentListFieldsSettingsView.swift; sourceTree = "<group>"; };
 		ABAA86729672DF75EE941B87 /* HeelerChatCoreTestSupportExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeelerChatCoreTestSupportExport.swift; sourceTree = "<group>"; };
 		ABBA9EB245DAAC0DC46698D3 /* OverlayPeerPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlayPeerPickerView.swift; sourceTree = "<group>"; };
@@ -1671,6 +1675,8 @@
 				C82C6169E59B0000AA3FF5CC /* RenameSheetView.swift */,
 				07A6A8381CE83D1F110DE1EA /* SearchDrawerTuck.swift */,
 				873E2E1D765D8206DBA0BCE1 /* SendToPicker.swift */,
+				8BB69F3F98D0F4249768FDAE /* ShellComposerRow.swift */,
+				AA7BB60E8AC8031CC955E632 /* ShellComposerSendTo.swift */,
 				8BB54B93940C297518A3440B /* ShellTerminalPasswordFill.swift */,
 				819E36D9E9AE398B986ECACC /* ShellTerminalView.swift */,
 				519731DD14295D75D41BFDE5 /* ShellTerminalWorkspaceTools.swift */,
@@ -2768,6 +2774,8 @@
 				BA2FA05555E1D335C75A455D /* SearchDrawerTuck.swift in Sources */,
 				935D16A77C38B8595286DA7E /* SendToPicker.swift in Sources */,
 				D8FA3A3189491AC2A765C6BC /* SettingsView.swift in Sources */,
+				966EFECB31D761173E09A7BC /* ShellComposerRow.swift in Sources */,
+				D055B2579244BA23601DCC34 /* ShellComposerSendTo.swift in Sources */,
 				418F5008370E903A74222B60 /* ShellTerminalPasswordFill.swift in Sources */,
 				0CA75907397EA525E9E7D742 /* ShellTerminalView.swift in Sources */,
 				83AA4760017DE94BFFA989C3 /* ShellTerminalWorkspaceTools.swift in Sources */,
@@ -3380,7 +3388,7 @@
 			repositoryURL = "https://github.com/Lakr233/libghostty-spm.git";
 			requirement = {
 				kind = revision;
-				revision = 3404c8a2e6403d0a5e730eb08abdaa1c865a83e9;
+				revision = 02251de7ba9568b299058ab799e61adb4e068682;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

@@ -38,6 +38,8 @@ package struct GrokSideQuestionFollower: Sendable {
     private var hasCaughtUpOnce = false
     private var isUnreadable = false
 
+    package init() {}
+
     package mutating func wake() {
         if failures == 0 {
             wakeRequested = true

@@ -4439,6 +4439,34 @@ struct ConsoleStoreTests {
         #expect(await transport.agentSendKeysParams.isEmpty)
     }
 
+    @Test func aShellTerminalSendsToEveryAgentOnItsHostAndSignsAsItsOwnPane() async throws {
+        let host = Host.fixture()
+        let transport = ScriptedTransport(
+            snapshot: .fixture(agents: [.fixture(paneID: "w1:p1"), .fixture(paneID: "w1:p2")]))
+        let store = makeStore(transports: [host.id: transport])
+        store.setHosts([host])
+        defer { store.setHosts([]) }
+        await store.resume()
+        try await waitUntil("both Agents should arrive") { store.agents.count == 2 }
+        let shell = ConsoleTerminal(
+            hostID: host.id, hostName: host.displayName, hostUsername: host.username,
+            pane: PaneInfo(
+                agentStatus: .idle, focused: false, paneID: "w1:p9", revision: 1,
+                tabID: "w1:t9", terminalID: "terminal-p9", workspaceID: "w1"),
+            workspaceLabel: nil, tabLabel: nil, workspaceOrder: 0, tabPosition: 1,
+            snapshotOrder: 0, snapshotAgentKind: nil)
+        let sender = SendToSender(terminal: shell)
+        let target = try #require(store.agents.first { $0.agent.paneID == "w1:p2" })
+
+        #expect(Set(store.sendToTargets(for: sender).map(\.id)) == Set(store.agents.map(\.id)))
+        #expect(store.sendToRows(for: sender).count == 2)
+        let delivery = try await store.sendToAgent("hello", from: sender, to: target.id)
+
+        #expect(delivery == .typed, "a shell has no conversation to send as")
+        #expect(await transport.agentPromptParams.map(\.target) == ["w1:p2"])
+        #expect(await transport.agentPromptParams.map(\.text) == [AgentMessage.typedText("hello", from: "w1:p9", to: "w1:p2")])
+    }
+
     @Test func leavingPastTheGracePeriodKeepsTheDetailsAgent() async throws {
         let host = Host.fixture()
         let transport = ScriptedTransport(
