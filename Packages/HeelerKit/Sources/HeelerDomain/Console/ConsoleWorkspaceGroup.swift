@@ -49,32 +49,6 @@ package struct ConsoleWorkspaceGroup: Identifiable, Equatable, Codable, Sendable
         !hostIDs.isDisjoint(with: serverIDs)
     }
 
-    package static func partition<Item>(
-        _ items: [Item],
-        hostIDs: [Host.ID],
-        groups: [ConsoleWorkspaceGroup],
-        memberIDs: (Item) -> [ConsoleWorkspaceSection.ID]
-    ) -> (grouped: [(group: ConsoleWorkspaceGroup, items: [Item])], ungrouped: [Item]) {
-        let hostGroups = groups.filter { $0.belongs(to: hostIDs) }
-        guard !hostGroups.isEmpty else { return ([], items) }
-
-        var buckets: [ConsoleWorkspaceGroup.ID: [Item]] = [:]
-        var ungrouped: [Item] = []
-        for item in items {
-            let keys = memberIDs(item)
-            if let matched = match(memberIDs: keys, in: hostGroups) {
-                buckets[matched.id, default: []].append(item)
-            } else {
-                ungrouped.append(item)
-            }
-        }
-        let grouped = hostGroups.compactMap { group -> (group: ConsoleWorkspaceGroup, items: [Item])? in
-            guard let members = buckets[group.id], !members.isEmpty else { return nil }
-            return (group, members)
-        }
-        return (grouped, ungrouped)
-    }
-
     package static func match(
         memberIDs: [ConsoleWorkspaceSection.ID],
         in hostGroups: [ConsoleWorkspaceGroup]
@@ -88,6 +62,36 @@ package struct ConsoleWorkspaceGroup: Identifiable, Equatable, Codable, Sendable
     }
 }
 
+package struct ConsoleDisplayedGroup: Equatable {
+    package let id: ConsoleWorkspaceGroup.ID
+    package let name: String
+    package let isAutomatic: Bool
+
+    package init(id: ConsoleWorkspaceGroup.ID, name: String, isAutomatic: Bool) {
+        self.id = id
+        self.name = name
+        self.isAutomatic = isAutomatic
+    }
+}
+
+package struct ConsoleWorkspaceGroupChoice: Equatable {
+    package let selected: ConsoleDisplayedGroup?
+    package let offersNoGroup: Bool
+
+    package init(stored: ConsoleWorkspaceGroup?, byLead: ConsoleDisplayedGroup?) {
+        if let stored {
+            selected = ConsoleDisplayedGroup(id: stored.id, name: stored.name, isAutomatic: false)
+            offersNoGroup = true
+        } else if let byLead {
+            selected = byLead.isAutomatic ? nil : byLead
+            offersNoGroup = false
+        } else {
+            selected = nil
+            offersNoGroup = true
+        }
+    }
+}
+
 @MainActor
 @Observable
 package final class ConsoleWorkspaceGroupStore {
@@ -95,7 +99,12 @@ package final class ConsoleWorkspaceGroupStore {
     private static let collapsedGroupsDefaultsKey = "console-list.collapsed-workspace-groups"
 
     package private(set) var groups: [ConsoleWorkspaceGroup]
-    package private(set) var collapsedGroupIDs: Set<ConsoleWorkspaceGroup.ID>
+    package private(set) var storedCollapsedGroupIDs: Set<ConsoleWorkspaceGroup.ID>
+    package private(set) var collapsedAutomaticGroupIDs: Set<ConsoleWorkspaceGroup.ID> = []
+
+    package var collapsedGroupIDs: Set<ConsoleWorkspaceGroup.ID> {
+        storedCollapsedGroupIDs.union(collapsedAutomaticGroupIDs)
+    }
 
     package private(set) var isAwaitingProtectedData = false
 
@@ -109,7 +118,7 @@ package final class ConsoleWorkspaceGroupStore {
         self.defaults = defaults
         self.isProtectedDataAvailable = isProtectedDataAvailable
         groups = Self.savedGroups(in: defaults)
-        collapsedGroupIDs = Self.savedCollapsedGroupIDs(in: defaults)
+        storedCollapsedGroupIDs = Self.savedCollapsedGroupIDs(in: defaults)
         isAwaitingProtectedData =
             defaults.data(forKey: Self.groupsDefaultsKey) == nil && !isProtectedDataAvailable()
     }
@@ -119,7 +128,7 @@ package final class ConsoleWorkspaceGroupStore {
         guard isAwaitingProtectedData, isProtectedDataAvailable() else { return false }
         isAwaitingProtectedData = false
         groups = Self.savedGroups(in: defaults)
-        collapsedGroupIDs = Self.savedCollapsedGroupIDs(in: defaults)
+        storedCollapsedGroupIDs = Self.savedCollapsedGroupIDs(in: defaults)
         return true
     }
 
@@ -203,7 +212,7 @@ package final class ConsoleWorkspaceGroupStore {
 
     package func deleteGroup(_ id: ConsoleWorkspaceGroup.ID) {
         let removedGroup = groups.contains { $0.id == id }
-        let removedCollapse = collapsedGroupIDs.remove(id) != nil
+        let removedCollapse = storedCollapsedGroupIDs.remove(id) != nil
         guard removedGroup || removedCollapse else { return }
         if removedGroup {
             groups.removeAll { $0.id == id }
@@ -282,8 +291,14 @@ package final class ConsoleWorkspaceGroupStore {
     }
 
     package func toggleCollapsed(_ id: ConsoleWorkspaceGroup.ID) {
-        if !collapsedGroupIDs.insert(id).inserted {
-            collapsedGroupIDs.remove(id)
+        guard groups.contains(where: { $0.id == id }) || storedCollapsedGroupIDs.contains(id) else {
+            if !collapsedAutomaticGroupIDs.insert(id).inserted {
+                collapsedAutomaticGroupIDs.remove(id)
+            }
+            return
+        }
+        if !storedCollapsedGroupIDs.insert(id).inserted {
+            storedCollapsedGroupIDs.remove(id)
         }
         persistCollapsedGroups()
     }
@@ -398,11 +413,11 @@ package final class ConsoleWorkspaceGroupStore {
     }
 
     private func persistCollapsedGroups() {
-        if collapsedGroupIDs.isEmpty {
+        if storedCollapsedGroupIDs.isEmpty {
             defaults.removeObject(forKey: Self.collapsedGroupsDefaultsKey)
         } else {
             defaults.set(
-                collapsedGroupIDs.map(\.uuidString).sorted(),
+                storedCollapsedGroupIDs.map(\.uuidString).sorted(),
                 forKey: Self.collapsedGroupsDefaultsKey)
         }
     }

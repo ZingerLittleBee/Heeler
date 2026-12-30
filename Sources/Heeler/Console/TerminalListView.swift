@@ -272,6 +272,7 @@ struct TerminalListView: View {
                     ConsoleWorkspaceGroupAssignmentMenu(
                         hostIDs: serverIDs(containing: workspace.hostID),
                         memberIDs: workspace.groupMemberIDs,
+                        byLead: groupPlacement(of: workspace),
                         store: console.workspaceGroups,
                         onOpen: onOpenWorkspaceGroup)
                 }
@@ -295,6 +296,12 @@ struct TerminalListView: View {
                 .accessibilityIdentifier("terminals.renameWorkspace.\(workspace.workspaceID)")
             }
         }
+    }
+
+    private func groupPlacement(of workspace: TerminalWorkspaceGroup) -> ConsoleDisplayedGroup? {
+        projection.groupedWorkspaces(filteredHostIDs: filteredHostIDs, searchQuery: searchQuery).groups
+            .first { group in group.workspaces.contains { $0.id == workspace.id } }
+            .map { ConsoleDisplayedGroup(id: $0.id, name: $0.name, isAutomatic: $0.isAutomatic) }
     }
 
     private func serverIDs(containing hostID: Host.ID) -> [Host.ID] {
@@ -330,17 +337,20 @@ struct TerminalListView: View {
 
     private func groupHeader(_ group: TerminalWorkspaceCustomGroup) -> some View {
         TerminalWorkspaceGroupHeader(group: group, hostName: group.workspaces.first?.hostName) {
-            toggleWorkspaceGroup(group.id)
+            toggleWorkspaceGroup(group)
         }
     }
 
+    @ViewBuilder
     private func groupMenu(
         _ group: TerminalWorkspaceCustomGroup, among groups: [TerminalWorkspaceCustomGroup]
     ) -> some View {
-        ConsoleWorkspaceGroupMenu(
-            id: group.id, hostIDs: group.hostIDs,
-            shownIDs: groups.filter { $0.hostIDs == group.hostIDs }.map(\.id),
-            store: console.workspaceGroups, onOpen: onOpenWorkspaceGroup)
+        if !group.isAutomatic {
+            ConsoleWorkspaceGroupMenu(
+                id: group.id, hostIDs: group.hostIDs,
+                shownIDs: groups.filter { $0.hostIDs == group.hostIDs && !$0.isAutomatic }.map(\.id),
+                store: console.workspaceGroups, onOpen: onOpenWorkspaceGroup)
+        }
     }
 
     @ViewBuilder
@@ -763,9 +773,11 @@ struct TerminalListView: View {
         }
     }
 
-    private func toggleWorkspaceGroup(_ id: ConsoleWorkspaceGroup.ID) {
+    private func toggleWorkspaceGroup(_ group: TerminalWorkspaceCustomGroup) {
         guard !isSearching else { return }
-        withAnimation(reduceMotion ? nil : .snappy) { presentation.toggleCollapsedWorkspaceGroup(id) }
+        withAnimation(reduceMotion ? nil : .snappy) {
+            presentation.toggleCollapsedWorkspaceGroup(group.id, isAutomatic: group.isAutomatic)
+        }
     }
 
     private func create(in workspace: TerminalWorkspaceGroup, cwd: String) {
@@ -1097,7 +1109,7 @@ private struct TerminalWorkspaceGroupHeader: View {
     var body: some View {
         Button(action: onToggle) {
             HStack(spacing: 8) {
-                Image(systemName: "folder.fill")
+                Image(systemName: group.isAutomatic ? "link" : "folder.fill")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
@@ -1137,7 +1149,10 @@ private struct TerminalWorkspaceGroupHeader: View {
         .hoverEffect(.highlight)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: [group.name, hostName].compactMap { $0 }.joined(separator: ", ")))
-        .accessibilityValue(group.accessibilityValue)
+        .accessibilityValue(
+            [group.accessibilityValue, group.isAutomatic ? String(localized: "Automatic group") : nil]
+                .compactMap { $0 }.joined(separator: ", ")
+        )
         .accessibilityHint(
             group.isCollapsed
                 ? String(localized: "Expands this Workspace Group.")
