@@ -54,6 +54,17 @@ private struct UnconfiguredOverlayRouteResolver: OverlayRouteResolver {
 }
 
 extension TransportError {
+    package var needsOverlaySignIn: Bool {
+        switch self {
+        case .overlayFailed(_, .loginRequired), .overlayFailed(_, .signedOut):
+            true
+        case .noRouteReached(let failures):
+            failures.contains { $0.error.needsOverlaySignIn }
+        default:
+            false
+        }
+    }
+
     package var overlayLoginURL: URL? {
         switch self {
         case .overlayFailed(_, .loginRequired(let url)):

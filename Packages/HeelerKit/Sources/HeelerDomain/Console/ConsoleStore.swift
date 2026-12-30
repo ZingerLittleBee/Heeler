@@ -1394,6 +1394,16 @@ package final class ConsoleStore {
             standingFailure: hostStandingFailures[server.id], kernel: hostCoreKernels[server.id])
     }
 
+    package func retryHosts(signedInTo networkID: UUID) async {
+        for (hostID, status) in hostStatuses {
+            guard case .failed(let failure) = status, failure.needsOverlaySignIn,
+                let host = hostStates[hostID]?.projection.host,
+                host.routes.contains(where: { $0.overlayNetworkID == networkID })
+            else { continue }
+            await retryHost(hostID)
+        }
+    }
+
     /// Retries every Host whose connection failed due to a missing, expired, or corrupt
     /// SSH certificate, or that stopped or had its certificate rejected while using the
     /// changed profile, once its assigned Certificate Profile holds a valid certificate.

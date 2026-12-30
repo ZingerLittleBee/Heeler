@@ -157,6 +157,7 @@ final class OverlayNetworkStore {
     private var knownTailscaleLogins: Set<OverlayNetwork.ID> = []
     private var pendingBrowserSignIns: Set<OverlayNetwork.ID> = []
     @ObservationIgnored private var signInResumeTask: Task<Void, Never>?
+    @ObservationIgnored var onOnline: (@MainActor (OverlayNetwork.ID) -> Void)?
     /// The node ID of the device's ZeroTier identity in the Keychain.
     private(set) var zeroTierIdentityNodeID: String?
 
@@ -639,7 +640,9 @@ final class OverlayNetworkStore {
         let revision = revisions[id]
         let status = await runtime.status(networkID: id)
         guard network(id: id) != nil, revisions[id] == revision else { return }
+        let cameOnline = status.isOnline && statuses[id]?.isOnline != true
         statuses[id] = status
+        defer { if cameOnline { onOnline?(id) } }
         // Browser sign-in or controller approval can finish after Connect
         // returned an error. The live node supersedes that failed attempt.
         if status.isOnline {

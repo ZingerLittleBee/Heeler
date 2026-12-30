@@ -292,6 +292,9 @@ final class HeelerAppModel {
                 Task { await console.retryHostsWithRenewedCertificates(profileID: profileID) }
             }
         )
+        overlayNetworks.onOnline = { [weak console] networkID in
+            Task { await console?.retryHosts(signedInTo: networkID) }
+        }
     }
 
     private func protectedDataDidBecomeAvailable() {
