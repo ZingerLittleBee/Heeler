@@ -268,14 +268,15 @@ package final class TerminalInputController {
         guard isEnabled, let writer, !text.isEmpty,
             TerminalTextSafety.containsOnlySafeScalars(text)
         else { return false }
-        if let paster, TerminalTextSafety.isMultiline(text) {
+        let needsPasteFraming = TerminalTextSafety.requiresBracketedPaste(text)
+        if let paster, needsPasteFraming {
             guard paster.refusal(text) == nil else { return false }
             paste(text, using: paster, bracketed: bracketedPaste, source: .snippet)
             return true
         }
         write(
             TerminalBracketedPaste.encode(
-                text, bracketed: bracketedPaste && TerminalTextSafety.isMultiline(text)),
+                text, bracketed: bracketedPaste && needsPasteFraming),
             using: writer,
             source: .snippet)
         return true

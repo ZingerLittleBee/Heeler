@@ -37,6 +37,12 @@ package enum TerminalTextSafety {
             scalar.value == 0x0A || scalar.value == 0x0D
         }
     }
+
+    package static func requiresBracketedPaste(_ text: String) -> Bool {
+        text.unicodeScalars.contains { scalar in
+            scalar.value == 0x09 || scalar.value == 0x0A || scalar.value == 0x0D
+        }
+    }
 }
 
 /// DECSET 2004 framing. Wrapping text tells the remote application it was

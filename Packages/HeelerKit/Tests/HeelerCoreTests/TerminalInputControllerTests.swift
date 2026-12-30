@@ -214,6 +214,22 @@ struct TerminalInputControllerTests {
         #expect(writes == [Data("first\nsecond".utf8)])
     }
 
+    @Test func singleLineSnippetsWithTabsAreFramedAsAPasteWhenAsked() {
+        var writes: [Data] = []
+        let controller = TerminalInputController()
+        _ = controller.beginSession { writes.append($0) }
+
+        #expect(controller.insertSnippet("printf %s 'a\tb'", bracketedPaste: true))
+        #expect(controller.insertSnippet("printf %s 'a\tb'", bracketedPaste: false))
+
+        #expect(
+            writes == [
+                TerminalBracketedPaste.start + Data("printf %s 'a\tb'".utf8)
+                    + TerminalBracketedPaste.end,
+                Data("printf %s 'a\tb'".utf8),
+            ])
+    }
+
     @Test func aPasswordGoesOutWholeWithoutReturn() {
         var writes: [Data] = []
         let controller = TerminalInputController()
