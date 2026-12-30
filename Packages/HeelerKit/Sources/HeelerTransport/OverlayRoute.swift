@@ -29,6 +29,11 @@ package struct OverlayRoute: Sendable {
 
 package protocol OverlayRouteResolver: Sendable {
     func route(for networkID: UUID) -> OverlayRoute
+    func tailnetIDs() -> [UUID]
+}
+
+extension OverlayRouteResolver {
+    package func tailnetIDs() -> [UUID] { [] }
 }
 
 package enum OverlayRouteDefaults {

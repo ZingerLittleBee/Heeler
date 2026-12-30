@@ -239,6 +239,12 @@ actor OverlayNetworkRuntime {
         }
     }
 
+    nonisolated func tailnetIDs() -> [UUID] {
+        catalog.withLock { catalog in
+            catalog.networks.values.filter { $0.network.kind == .tailscale }.map(\.network.id)
+        }
+    }
+
     func reconcile(after delay: Duration) async {
         try? await Task.sleep(for: delay)
         guard !Task.isCancelled else { return }

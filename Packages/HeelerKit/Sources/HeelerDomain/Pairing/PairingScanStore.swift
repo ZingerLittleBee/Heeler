@@ -173,7 +173,8 @@ package final class PairingScanStore {
             pairedMachine = PairedMachine(
                 username: result.username, addresses: addresses, port: result.port,
                 hostKeyFingerprint: result.hostKeyFingerprint,
-                runsHerdrTUI: code.source == .herdrPlugin)
+                runsHerdrTUI: code.source == .herdrPlugin,
+                overlayNetworkID: result.overlayNetworkID)
             return
         }
 
@@ -190,7 +191,9 @@ package final class PairingScanStore {
             routes: addresses.enumerated().map { index, address in
                 // The first route takes the Host's id, as a Host saved
                 // before routes does.
-                HostRoute(id: index == 0 ? hostID : UUID(), address: address, port: result.port)
+                HostRoute(
+                    id: index == 0 ? hostID : UUID(), address: address, port: result.port,
+                    overlayNetworkID: index == 0 ? result.overlayNetworkID : nil)
             })
         do {
             try catalog.add(host)
