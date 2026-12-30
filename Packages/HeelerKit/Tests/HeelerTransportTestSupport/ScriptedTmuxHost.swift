@@ -647,6 +647,24 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
         }
     }
 
+    package func releaseNextHeldControlReply() async -> Bool {
+        guard !heldControlReplies.isEmpty else { return false }
+        let item = heldControlReplies.removeFirst()
+        if let client = controlClients[item.client] {
+            await client.channel.send(item.data)
+        }
+        await notifyLayoutChanges(item.changedWindows, on: item.socket)
+        return true
+    }
+
+    package func heldControlReplyCount() -> Int {
+        heldControlReplies.count
+    }
+
+    package func desktopClientIgnoringSize(named clientName: String, on name: String = "default") -> Bool? {
+        desktopClients[Self.socketPath(name, in: loginDirectory)]?.first { $0.name == clientName }?.ignoringSize
+    }
+
     package func windowSize(_ window: String, on name: String = "default") -> (width: Int, height: Int) {
         currentWindowSize(of: window, on: Self.socketPath(name, in: loginDirectory))
     }
