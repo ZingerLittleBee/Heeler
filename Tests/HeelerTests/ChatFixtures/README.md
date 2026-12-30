@@ -310,6 +310,13 @@ file keeps the capture's number and name behind the `pi-` or `omp-` prefix.
   and a single-line text input whose value is only a pasted image chip drawn in
   bold foreground color (`omp-57`).
   Nothing needed scrubbing.
+- `omp-61` through `omp-67` come from Oh My Pi 18.12.3 on herdr 0.9.5
+  (2026-12-19) in a scratch project under `/private/tmp`, 120×40 unless the
+  name ends in `-62` (62×30): a `/btw` card waiting for its answer
+  (`omp-61`, `omp-66`) and showing it (`omp-62`, `omp-67`), a long question
+  cut with an ellipsis in the card's title while it runs (`omp-63`), the same
+  card after Esc cancelled it (`omp-64`), and the BTW history overlay `f`
+  opens from a finished card (`omp-65`). Nothing needed scrubbing.
 
 Scrubbing replaced the account name as above and the shell prompt's
 `user@host` with `developer@probe-host-placeholder-01`, both with
@@ -378,10 +385,13 @@ prompts in Chinese, and its replies stay as captured.
 | `grok-43-resumed-from-welcome-120` | At 120×40, the session a `/resume` typed on the Welcome screen put on screen, its newest message one Chat sent there, while herdr reported the empty session the typed command started first |
 | `grok-44-permission-second-subagent-120` | At 120×40, the second of two spawn cards for parallel subagents with one description, `Allow Sleep 90 then done?`, read 2.6 s after `2` approved the first, while its subagent ran and herdr stayed Blocked: only the status row's timers differ from the first card |
 | `grok-45-compaction-cancelled-62` | The phone's 62×41 grid after Chat's Stop cancelled a `/compact` (2026-10-22): `Compaction cancelled.` under the `Compacting conversation…` row, with only blank rows and the scrollbar's thumb between it and the box. Grok writes no record for it |
+| `grok-46-btw-answering`, `grok-47-btw-answered` | Grok Build 1.0.112 at 118×39 (2026-12-19): a `/btw` card answering above the composer, its title ending in `[Esc]`, and the same card answered, its title ending in `[Copy] [Esc]`, with earlier side questions in the scrollback |
+| `grok-48-btw-answering-working-62`, `grok-49-btw-answered-62` | The phone's 62-column grid, 29 rows (2026-12-19): a long side question cut with an ellipsis in the card's title while the main turn works, then answered |
 
 Captures not marked `cap-grok-b` come from `cap-grok-a`, except `grok-28` to
 `grok-45`, which come from later Agents (2026-10-20 and 22) in the scratch project
-`/tmp/hcl/proj-grok`, with nothing to scrub. They are kept as read, except
+`/tmp/hcl/proj-grok`, with nothing to scrub. `grok-46` to `grok-49` come from a Grok Build
+1.0.112 Agent in a scratch project under `/private/tmp`, with nothing to scrub. They are kept as read, except
 `grok-36-permission-command-40`, which is derived, not captured: that read
 took the pane's ANSI a moment before Grok drew the card and its text just
 after, so the fixture keeps every character and column of the text read and

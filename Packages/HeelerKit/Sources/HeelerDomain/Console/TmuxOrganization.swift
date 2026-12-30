@@ -43,18 +43,27 @@ package enum TmuxOrganization {
             paneCounts[pane.windowID, default: 0] += 1
         }
 
+        var declaredLeads: [String: Set<String>] = [:]
+        for pane in shown {
+            let lead = pane.helperLead.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !lead.isEmpty { declaredLeads[pane.sessionID, default: []].insert(lead) }
+        }
+
         var workspaces: [WorkspaceInfo] = []
         var tabs: [TabInfo] = []
         for (position, sessionID) in workspaceOrder.enumerated() {
             let windows = tabOrder[sessionID] ?? []
             let marked = markedWorktree(ofSession: sessionID, in: shown)
             let checkout = marked.flatMap { checkouts[$0] }
+            let lead = declaredLeads[sessionID].flatMap { $0.count == 1 ? $0.first : nil }
             workspaces.append(
                 WorkspaceInfo(
                     activeTabID: windows.first ?? "", agentStatus: .unknown, focused: false,
                     label: workspaceNames[sessionID] ?? "", number: position + 1,
                     paneCount: windows.reduce(0) { $0 + (paneCounts[$1] ?? 0) }, tabCount: windows.count,
-                    workspaceID: sessionID, worktree: checkout.flatMap(Self.workspaceInfo)))
+                    workspaceID: sessionID,
+                    tokens: lead.map { [ConsoleWorkspace.leadTokenName: $0] },
+                    worktree: checkout.flatMap(Self.workspaceInfo)))
             for windowID in windows {
                 guard let window = tabOf[windowID] else { continue }
                 tabs.append(

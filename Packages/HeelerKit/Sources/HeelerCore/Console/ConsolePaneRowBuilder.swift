@@ -131,8 +131,14 @@ package struct ConsolePaneRowBuilder {
                 ConsoleWorkspace(
                     id: workspace.workspaceID, label: workspace.label, order: order,
                     checkout: workspace.worktree.map(RepositoryCheckout.init),
-                    launchDirectory: launchDirectory(workspace.workspaceID))
+                    launchDirectory: launchDirectory(workspace.workspaceID),
+                    leadID: Self.declaredLead(in: workspace.tokens))
             }
             .sorted { $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending }
+    }
+
+    private static func declaredLead(in tokens: [String: String]?) -> String? {
+        let lead = tokens?[ConsoleWorkspace.leadTokenName]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return lead?.isEmpty == false ? lead : nil
     }
 }

@@ -114,7 +114,9 @@ package enum ScreenFixture {
         "omp-52-html-form-note-wrapped-62", "omp-53-html-form-intro-submit-62",
         "omp-54-html-form-text-empty-19-5-62", "omp-55-html-form-folded-question-wrapped-40",
         "omp-56-html-form-folded-question-wrapped-catppuccin-40",
-        "omp-57-html-form-text-image-chip-19-5-62",
+        "omp-57-html-form-text-image-chip-19-5-62", "omp-61-btw-running", "omp-62-btw-complete",
+        "omp-63-btw-running-long", "omp-64-btw-cancelled", "omp-65-btw-history", "omp-66-btw-running-62",
+        "omp-67-btw-complete-62",
     ]
 
     package static let grok = [
@@ -130,7 +132,8 @@ package enum ScreenFixture {
         "grok-35-permission-subagent-62", "grok-36-permission-command-40", "grok-37-permission-command-62",
         "grok-38-fork-question-62", "grok-39-fork-question-40", "grok-40-agent-view-other-62",
         "grok-41-agent-view-this-62", "grok-42-agent-view-dispatched-62", "grok-43-resumed-from-welcome-120",
-        "grok-44-permission-second-subagent-120", "grok-45-compaction-cancelled-62",
+        "grok-44-permission-second-subagent-120", "grok-45-compaction-cancelled-62", "grok-46-btw-answering",
+        "grok-47-btw-answered", "grok-48-btw-answering-working-62", "grok-49-btw-answered-62",
     ]
 
     package static let opencode = [
