@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/rex.md at 0059a4302 -->
+<!-- Translated from docs/guides/rex.md at d5cf30e7e -->
 # 连接 Rex
 
 通过 SSH 将 Heeler 连接到 macOS、Linux 或 Windows 上正在运行的 [Rex](https://www.superlogical.com/rex/docs/linux/installation) 终端会话服务端（支持 API revision 12–24）。
@@ -47,6 +47,7 @@
 ## Rex 专属特性
 
 - **布局与 API 版本（12–24）：** 每个 Rex 会话对应 Workspace、窗口对应 Tab（游离终端共用 **已分离** Tab）、终端对应 Pane。作为终端直接命令或用 `exec` 启动的 Agent 会留在 **终端** 中。**关闭** 需 API rev 20+，**移到工作区** 需 API rev 22+（仅限未分离的单窗格 Tab）。**拷贝窗格 ID** 复制 `block:<uuid>`，可用于 `rex send -b`、`rex capture -b` 和 `rex focus`（跨会话运行时加 `-s <session>`）。**重命名工作区 / Agent / 标签页** 更新 Rex 标签，macOS/Linux 上 Agent **更多** 菜单中的 **重命名** 则设置对话标题。**移除工作树**（macOS/Linux）在检出目录仍有 Rex 终端打开时会拒绝移除。
+- **辅助会话：** Rex 不会记录是哪个会话启动了另一个。给辅助会话的某个窗口或终端加上标签 `heeler-lead=<lead session id>`（负责人的 id，即会话 id，取自 `rex session ls --json`），例如 `rex new 'helper' --window 'heeler-lead=<lead session id>'`，Heeler 就会在 **按分组** 中把辅助会话放进负责人的分组。Heeler 不会在显示的名称里带上这个标记，也只读取它。重命名该窗口或终端会移除标记；标签指向不同负责人时，该会话保持原位。辅助会话放在哪里的规则见[让辅助 Workspace 跟随负责人分组](herdr-tui.md#让辅助-workspace-跟随负责人分组)。
 - **适配屏幕与按其他设备尺寸显示：** Rex 终端只有一个尺寸，所有查看者共用。打开终端时会适配你的屏幕，离开或退到后台时交还尺寸（Chat 从不调整尺寸）。如果其他设备接管了尺寸，Heeler 会按对方尺寸原样显示并弹出 **已按其他设备尺寸调整**：轻点 **适配屏幕** 取回适配，或点 **×** 暂时关闭（离开再回来会重新适配）。在 iPad 上同一时间仅一个窗口显示 Rex Agent 终端（**在此处接管** 可切换过去）。
 - **慢速连接与重启：** 如果 Rex 仍在重绘但健康检查超过 15 秒无应答，Agent 标题显示 **连接缓慢…** 并暂停输入而不立即重连；完全静默约 5 秒（网络切换后 3 秒）会自动重连。Rex 重启并恢复会话时，置顶项和 Chat 会保留。
 

@@ -181,7 +181,7 @@ struct ConsoleWorkspaceGroupPanel: View {
             isNaming = !browser.isEmpty
         case .edit(let id):
             name = editedGroup?.name ?? ""
-            picked = Set(browser.machines.flatMap(\.folders).first { $0.id == id }?.entries.map(\.id) ?? [])
+            picked = Set(browser.machines.flatMap(\.folders).first { $0.id == id }?.storedEntries.map(\.id) ?? [])
         }
     }
 
@@ -199,7 +199,7 @@ struct ConsoleWorkspaceGroupPanel: View {
         let chosen = machine.entries.filter { picked.contains($0.id) }
         if let editedGroup {
             store.renameGroup(editedGroup.id, to: name)
-            let current = machine.folders.first { $0.id == editedGroup.id }?.entries ?? []
+            let current = machine.folders.first { $0.id == editedGroup.id }?.storedEntries ?? []
             for entry in current where !picked.contains(entry.id) {
                 store.remove(entry.memberIDs, fromGroupsOn: machine.hostIDs)
             }
@@ -253,6 +253,7 @@ struct ConsoleWorkspaceGroupMenu: View {
 struct ConsoleWorkspaceGroupAssignmentMenu: View {
     let hostIDs: [Host.ID]
     let memberIDs: [ConsoleWorkspaceSection.ID]
+    let byLead: ConsoleDisplayedGroup?
     let store: ConsoleWorkspaceGroupStore
     let onOpen: (ConsoleWorkspaceGroupRequest) -> Void
 
@@ -260,7 +261,9 @@ struct ConsoleWorkspaceGroupAssignmentMenu: View {
 
     var body: some View {
         let groups = store.groups(for: hostIDs)
-        let current = store.group(containing: memberIDs, on: hostIDs)
+        let choice = ConsoleWorkspaceGroupChoice(
+            stored: store.group(containing: memberIDs, on: hostIDs), byLead: byLead)
+        let current = choice.selected
         if groups.isEmpty {
             newGroupButton
         } else {
@@ -272,7 +275,9 @@ struct ConsoleWorkspaceGroupAssignmentMenu: View {
                     ForEach(groups) { @Sendable group in
                         Text(verbatim: group.name).tag(Optional(group.id))
                     }
-                    Text("No Group").tag(ConsoleWorkspaceGroup.ID?.none)
+                    if choice.offersNoGroup {
+                        Text("No Group").tag(ConsoleWorkspaceGroup.ID?.none)
+                    }
                 }
                 .pickerStyle(.inline)
                 .labelsHidden()
