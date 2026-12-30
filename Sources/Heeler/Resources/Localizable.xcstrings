@@ -17806,16 +17806,6 @@
         }
       }
     },
-    "Chat and Resume" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "对话和恢复对话"
-          }
-        }
-      }
-    },
     "Chat Instead" : {
       "localizations" : {
         "ja" : {
@@ -17834,6 +17824,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "改用對話"
+          }
+        }
+      }
+    },
+    "Chat and Resume" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对话和恢复对话"
           }
         }
       }
