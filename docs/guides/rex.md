@@ -34,7 +34,7 @@ Start Rex before connecting. On macOS and Linux, keep OpenSSH Unix socket forwar
 
 ## Connect over Tailscale without SSH
 
-Heeler 0.1.32+ can add a Rex server by its Tailscale address, with no SSH login. You get its Workspaces, Tabs, and Panes, terminals, typing, Agent status, and New Agent. Chat, Resume, files, uploads, Port Preview, worktrees, GitHub, Usage, Live Activity, and background notifications still need the machine added over SSH; the Host's page lists them under **Needs SSH**.
+Heeler 0.1.32+ can add a Rex server by its Tailscale address, with no SSH login: no Device Key, no password, and no Remote Login or SSH service to turn on. On macOS and Linux everything works as it does over SSH. On Windows you get terminals, typing, Agent status, and New Agent; for the rest, [add the PC over SSH](windows-setup.md).
 
 1. Serve Rex on your tailnet, signed in to the same Tailscale account you use on your iPhone or iPad:
    - **Mac app:** turn on **Settings > Server > Tailscale > Serve over Tailscale**.
@@ -42,13 +42,17 @@ Heeler 0.1.32+ can add a Rex server by its Tailscale address, with no SSH login.
    - **Tailscale already on the machine:** use [Tailscale Serve or a tailnet address](https://www.superlogical.com/rex/docs/linux/remote-access).
 
    The first two add Rex to the tailnet as its own device, named `rex` unless you choose another name. They need MagicDNS and HTTPS certificates turned on for the tailnet.
-2. In Heeler, open **Hosts**, tap **+**, then **Use Rex over Tailscale Instead**.
-3. Under **Network**, keep **Direct** if the Tailscale app is connected on this device. Otherwise choose a [Tailscale network in Heeler](tailscale.md#3-join-the-same-tailnet-from-heeler) and pick the machine from **Choose from Tailnet…**.
-4. Enter the full Tailscale name, such as `rex.<tailnet>.ts.net`, or the listener's URL when it uses another port, and tap **Connect**.
+2. On Linux, also install the `openssh-server` package; its service can stay off. macOS already has what Heeler needs.
+3. In Heeler, open **Hosts** and either:
+   - **Scan:** tap the scan button and point the camera at the code from `rex server tailscale pair` (Mac app: **Settings > Server > Pair from Another Device**).
+   - **Choose from the list:** tap **+**, then **Rex by Tailscale**, sign in to Tailscale, and tap your Rex. If you renamed its device, look under **Other Devices**.
+   - **With the Tailscale app:** if it is connected on this device, tap **+**, then **Rex by Tailscale**, and enter the full name, such as `rex.<tailnet>.ts.net`. Add the port when Rex listens on another one.
+
+Signing in to Tailscale here works inside Heeler only and turns on no VPN. For Headscale or an auth key, tap **Use Headscale or an Auth Key…** on the same page.
 
 Rex checks who you are through Tailscale, so do not start it with `--allow-anonymous`. Heeler refuses an unencrypted address it does not reach through Tailscale.
 
-To find the Agents on the Host, Heeler runs a short lookup in a hidden Rex terminal labeled `heeler-lookup` and closes it right away. An Agent is found when your own shell on the Host can run it.
+**How Chat, files, and the rest work without SSH:** Rex itself only offers terminals. When a feature needs to read the Host, Heeler asks Rex to start a private `sshd` under your account, in a hidden Rex terminal labeled `heeler-tunnel`. It listens on a socket only your account can open, accepts one connection with a key made for that moment, opens no network port, and ends with the connection. It needs `sshd`, `ssh-keygen`, and `perl` on the Host, and at least one open Rex session, so if Usage or GitHub cannot be read, open a terminal in Rex first.
 
 ## When it does not connect
 
@@ -66,9 +70,10 @@ For a Rex Host added over Tailscale:
 | Host reads | What to do |
 | --- | --- |
 | **Could not reach Rex** | Check that Tailscale is on for this device, and that Rex is running on the Host with a Tailscale listener. If the message adds that Tailscale answered but Rex did not, only Rex is stopped. |
+| **OpenSSH is not installed on the Host** | Terminals work, and Chat, files, and the other features need it. Install the `openssh-server` package, then try again. Its service can stay off. |
 | **Rex did not let this Tailscale account in** | Sign in to Tailscale with the account that owns the Rex device, or let other tailnet members in on the Host (`--tailscale-allow-tailnet-members`, or `--tailnet-allow-identified` for Tailscale on the machine). |
 | **The certificate at this address is not valid for it** | Use the full Tailscale name instead of an IP address, and check that HTTPS certificates are on for the tailnet. |
-| **This connection would not be encrypted** | Turn on Tailscale on this device, or choose a Tailscale network for the Host. |
+| **This connection would not be encrypted** | Turn on Tailscale on this device, or edit the Host and choose **Tailscale in Heeler** under **Through**. |
 
 ## What is unique to Rex
 
@@ -103,7 +108,7 @@ Rex supports all 10 Chat programs on macOS and Linux (8 on Windows: Claude Code,
 
 Rex-specific behavior:
 
-- Chat reads over SSH and types via Rex without resizing the terminal.
+- Chat reads over SSH (or [without an SSH login](#connect-over-tailscale-without-ssh)) and types via Rex without resizing the terminal.
 - **Stop** and **Blocked** cards follow the status reported to Rex: an Agent showing **Unknown** has no **Stop** or card (use its terminal), and **Stop** requires a Heeler-identified conversation (stop a manually chosen conversation in the terminal).
 - SFTP uploads go to the account's temp folder (`AppData\Local\Temp` on Windows, 16 MiB images / 64 MiB files, never auto-deleted) and stop if another Rex server replaced the session.
 

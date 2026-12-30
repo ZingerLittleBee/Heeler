@@ -47,7 +47,7 @@ If you've changed your tailnet's access rules, make sure Heeler can reach the Ma
 
 Add the Host with these values (details in [Connect from Heeler](overlay-networks.md#connect-from-heeler)):
 
-1. On the network's screen, tap **Add** beside the Mac to pre-fill its address; or go to **Hosts**, tap **+**, tap **More Options**, select your Tailscale network under **Network**, tap **Choose from Tailnet…** (with **Fill In** on **IP Address**), and pick the Mac.
+1. On the network's screen, tap **Add** beside the Mac to pre-fill its address; or go to **Hosts**, tap **+**, choose **SSH**, tap **More Options**, select your Tailscale network under **Network**, tap **Choose from Tailnet…** (with **Fill In** on **IP Address**), and pick the Mac.
 2. Keep port `22` and leave **Jump Host** blank, then go back if you opened **More Options**.
 3. Enter your Mac username (`User`) and the sign-in method you picked, and tap **Connect**.
 4. Trust the fingerprint only if it matches the Mac's, then add the Host with the Servers you want checked.
