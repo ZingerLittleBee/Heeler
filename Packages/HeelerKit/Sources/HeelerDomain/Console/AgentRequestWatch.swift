@@ -32,16 +32,19 @@ package final class AgentRequestWatch {
         var known: Set<String> = []
         var candidates: Set<String> = []
         var blocked: Set<String> = []
+        var baselineBlocked: Set<String> = []
         var processIDs: [String: (ids: Set<Int>, at: ContinuousClock.Instant)] = [:]
         var foreign: Set<Int> = []
         var offUntil: ContinuousClock.Instant?
         var failures = 0
+        var awaitingBaseline = false
         var task: Task<Void, Never>?
     }
 
     package let dialect: AgentRequest.Dialect
     package var io: IO
     package var onChange: (@MainActor (Host.ID) -> Void)?
+    package var onBaselineSettled: (@MainActor (Host.ID) -> Void)?
     private let timing: Timing
     private let now: @Sendable () -> ContinuousClock.Instant
     private let runsLoop: Bool
@@ -66,6 +69,15 @@ package final class AgentRequestWatch {
         hosts[hostID]?.blocked.contains(paneID) == true
     }
 
+    package func isBaselineOpen(hostID: Host.ID, paneID: String) -> Bool {
+        hosts[hostID]?.baselineBlocked.contains(paneID) == true
+    }
+
+    package func isAwaitingBaseline(hostID: Host.ID, paneID: String) -> Bool {
+        guard let state = hosts[hostID], state.awaitingBaseline else { return false }
+        return state.candidates.contains(paneID)
+    }
+
     package func interval(hostID: Host.ID) -> Duration {
         hosts[hostID]?.blocked.isEmpty == false ? timing.open : timing.quiet
     }
@@ -76,22 +88,46 @@ package final class AgentRequestWatch {
             return
         }
         var state: HostState
+        let activeCandidates = candidates.intersection(known)
         if let existing = hosts[hostID] {
             state = existing
         } else {
             generations += 1
-            state = HostState(generation: generations)
+            state = HostState(generation: generations, awaitingBaseline: !activeCandidates.isEmpty)
         }
         state.known = known
-        state.candidates = candidates.intersection(known)
+        state.candidates = activeCandidates
         state.blocked.formIntersection(known)
+        state.baselineBlocked.formIntersection(state.blocked)
         state.processIDs = state.processIDs.filter { state.candidates.contains($0.key) }
         if state.candidates.isEmpty {
             state.task?.cancel()
             state.task = nil
+            state.awaitingBaseline = false
+        } else if let offUntil = state.offUntil, now() < offUntil {
+            state.awaitingBaseline = false
         }
         hosts[hostID] = state
         if !state.candidates.isEmpty { start(hostID) }
+    }
+
+    package func pause(hostID: Host.ID) {
+        guard var state = hosts[hostID] else { return }
+        let wasRunning = state.task != nil
+        state.task?.cancel()
+        state.task = nil
+        if wasRunning || !state.awaitingBaseline || state.failures != 0 || !state.processIDs.isEmpty
+            || !state.foreign.isEmpty || state.baselineBlocked != state.blocked
+        {
+            generations += 1
+            state.generation = generations
+            state.failures = 0
+            state.processIDs = [:]
+            state.foreign = []
+            state.baselineBlocked = state.blocked
+            state.awaitingBaseline = true
+            hosts[hostID] = state
+        }
     }
 
     package func retain(hosts hostIDs: Set<Host.ID>) {
@@ -105,7 +141,10 @@ package final class AgentRequestWatch {
 
     package func poll(hostID: Host.ID) async {
         guard let started = hosts[hostID], !started.candidates.isEmpty else { return }
-        if let offUntil = started.offUntil, now() < offUntil { return }
+        if let offUntil = started.offUntil, now() < offUntil {
+            settleBaseline(hostID)
+            return
+        }
         let generation = started.generation
         let stdout: String
         do {
@@ -118,18 +157,21 @@ package final class AgentRequestWatch {
         hosts[hostID]?.failures = 0
         if dialect.isOff(stdout) {
             hosts[hostID]?.offUntil = now() + timing.hookRetry
-            set(hostID, blocked: [])
+            finishPoll(hostID, blocked: [])
             return
         }
         hosts[hostID]?.offUntil = nil
         let open = dialect.openProcessIDs(stdout)
         guard !open.isEmpty else {
-            set(hostID, blocked: [])
+            finishPoll(hostID, blocked: [])
             return
         }
-        let matched = await panes(hostID, generation: generation, open: open)
+        let (matched, unresolved) = await panes(hostID, generation: generation, open: open)
         guard let state = hosts[hostID], state.generation == generation else { return }
-        set(hostID, blocked: state.blocked.subtracting(state.candidates).union(matched))
+        finishPoll(
+            hostID,
+            blocked: state.blocked.subtracting(state.candidates).union(matched),
+            settleBaseline: !unresolved)
     }
 
     private func start(_ hostID: Host.ID) {
@@ -149,51 +191,92 @@ package final class AgentRequestWatch {
         return interval(hostID: hostID)
     }
 
-    private func set(_ hostID: Host.ID, blocked: Set<String>) {
-        guard let state = hosts[hostID], state.blocked != blocked else { return }
+    private func finishPoll(_ hostID: Host.ID, blocked: Set<String>, settleBaseline: Bool = true) {
+        guard let state = hosts[hostID] else { return }
+        let blockedChanged = state.blocked != blocked
+        let nextBaselineBlocked =
+            state.awaitingBaseline ? blocked : state.baselineBlocked.intersection(blocked)
+        let baselineChanged = state.baselineBlocked != nextBaselineBlocked
+        let baselineSettled = settleBaseline && state.awaitingBaseline
         hosts[hostID]?.blocked = blocked
-        onChange?(hostID)
+        hosts[hostID]?.baselineBlocked = nextBaselineBlocked
+        if settleBaseline {
+            hosts[hostID]?.awaitingBaseline = false
+        }
+        if blockedChanged {
+            onChange?(hostID)
+        } else if baselineSettled || baselineChanged {
+            onBaselineSettled?(hostID)
+        }
+    }
+
+    private func settleBaseline(_ hostID: Host.ID) {
+        guard hosts[hostID]?.awaitingBaseline == true else { return }
+        hosts[hostID]?.awaitingBaseline = false
+        onBaselineSettled?(hostID)
     }
 
     private func noteFailure(_ hostID: Host.ID, generation: Int) {
-        guard hosts[hostID]?.generation == generation else { return }
+        guard let state = hosts[hostID], state.generation == generation else { return }
         hosts[hostID]?.failures += 1
-        if let failures = hosts[hostID]?.failures, failures >= timing.failuresBeforeClearing {
-            set(hostID, blocked: [])
+        guard let failures = hosts[hostID]?.failures, failures >= timing.failuresBeforeClearing else { return }
+        if !state.blocked.isEmpty {
+            hosts[hostID]?.blocked = []
+            hosts[hostID]?.baselineBlocked = []
+            hosts[hostID]?.awaitingBaseline = true
+            onChange?(hostID)
         }
     }
 
-    private func panes(_ hostID: Host.ID, generation: Int, open: Set<Int>) async -> Set<String> {
-        guard let state = hosts[hostID] else { return [] }
+    private func panes(_ hostID: Host.ID, generation: Int, open: Set<Int>) async -> (matched: Set<String>, unresolved: Bool) {
+        guard let state = hosts[hostID] else { return ([], false) }
         let stale = state.candidates.filter { pane in
             state.processIDs[pane].map { now() - $0.at >= timing.processIDsMaxAge } ?? true
         }
-        await load(hostID, generation: generation, panes: stale)
+        var incomplete = await load(hostID, generation: generation, panes: stale)
         var result = match(hostID, open: open)
         if let current = hosts[hostID], current.generation == generation,
             !result.unmatched.isSubset(of: current.foreign), stale != current.candidates
         {
-            await load(hostID, generation: generation, panes: current.candidates.subtracting(stale))
+            let restIncomplete = await load(
+                hostID, generation: generation, panes: current.candidates.subtracting(stale))
+            incomplete = incomplete || restIncomplete
             result = match(hostID, open: open)
         }
-        if hosts[hostID]?.generation == generation { hosts[hostID]?.foreign = result.unmatched }
-        return result.matched
+        let unresolved = incomplete && !result.unmatched.isEmpty
+        if hosts[hostID]?.generation == generation {
+            hosts[hostID]?.foreign = unresolved ? [] : result.unmatched
+        }
+        return (result.matched, unresolved)
     }
 
-    private func load(_ hostID: Host.ID, generation: Int, panes: Set<String>) async {
-        guard !panes.isEmpty else { return }
+    private func load(_ hostID: Host.ID, generation: Int, panes: Set<String>) async -> Bool {
+        guard !panes.isEmpty else { return false }
         let io = self.io
-        let loaded = await withTaskGroup(of: (String, Set<Int>).self) { group in
+        let loaded = await withTaskGroup(of: (String, Set<Int>?).self) { group in
             for pane in panes {
-                group.addTask { (pane, Set((try? await io.processIDs(hostID, pane)) ?? [])) }
+                group.addTask {
+                    guard let raw = try? await io.processIDs(hostID, pane), !raw.isEmpty else {
+                        return (pane, nil)
+                    }
+                    return (pane, Set(raw))
+                }
             }
-            var all: [String: Set<Int>] = [:]
+            var all: [String: Set<Int>?] = [:]
             for await (pane, ids) in group { all[pane] = ids }
             return all
         }
-        guard hosts[hostID]?.generation == generation else { return }
+        guard hosts[hostID]?.generation == generation else { return true }
         let at = now()
-        for (pane, ids) in loaded { hosts[hostID]?.processIDs[pane] = (ids, at) }
+        var incomplete = false
+        for (pane, ids) in loaded {
+            if let ids {
+                hosts[hostID]?.processIDs[pane] = (ids, at)
+            } else {
+                incomplete = true
+            }
+        }
+        return incomplete
     }
 
     private func match(_ hostID: Host.ID, open: Set<Int>) -> (matched: Set<String>, unmatched: Set<Int>) {

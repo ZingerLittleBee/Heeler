@@ -41,6 +41,8 @@ package final class ConsoleStore {
     }
 
     package private(set) var agents: [ConsoleAgent] = []
+    package private(set) var requestBaselineRevision: UInt64 = 0
+    @ObservationIgnored private var agentBannerStatuses: [ConsoleAgent.ID: AgentBannerStatus] = [:]
     /// Who `agents` lists. A view that only asks whether an Agent is there
     /// reads this, and is left alone by every change to what an Agent is doing.
     package private(set) var listedAgentIDs: Set<ConsoleAgent.ID> = []
@@ -924,6 +926,9 @@ package final class ConsoleStore {
                     return info.foregroundProcesses?.map(\.pid) ?? []
                 })
             watch.onChange = { [weak self] hostID in
+                self?.scheduleRebuild(hostID: hostID)
+            }
+            watch.onBaselineSettled = { [weak self] hostID in
                 self?.scheduleRebuild(hostID: hostID)
             }
         }
@@ -6139,6 +6144,14 @@ package final class ConsoleStore {
         return copy
     }
 
+    package func bannerStatus(for agent: ConsoleAgent) -> AgentBannerStatus {
+        agentBannerStatuses[agent.id] ?? AgentBannerStatus(status: agent.agent.status)
+    }
+
+    package func isAwaitingRequestBaseline(for id: ConsoleAgent.ID) -> Bool {
+        requestWatches.values.contains { $0.isAwaitingBaseline(hostID: id.hostID, paneID: id.paneID) }
+    }
+
     private func applyingOpenRequest(to row: ConsoleAgent) -> ConsoleAgent {
         guard row.agent.status != .blocked, row.agent.status != .error,
             let program = ChatProgram(rawValue: row.agent.kind),
@@ -6153,22 +6166,22 @@ package final class ConsoleStore {
 
     private func trackRequests() {
         for (program, watch) in requestWatches {
-            var tracked: Set<Host.ID> = []
-            if isActive {
-                for projection in hostStates.values.map(\.projection) {
-                    let hostID = projection.host.id
-                    guard projection is HostConsoleProjection, projection.status == .connected,
-                        !projection.isAwaitingSnapshot, hostPlatforms[hostID] != .nativeWindows
-                    else { continue }
-                    let agents = projection.agentsByPane.values.filter { $0.agent.kind == program.rawValue }
-                    let asking = agents.filter { $0.agent.status != .blocked && $0.agent.status != .error }
-                    watch.track(
-                        hostID: hostID, known: Set(agents.map(\.agent.paneID)),
-                        candidates: Set(asking.map(\.agent.paneID)))
-                    tracked.insert(hostID)
+            var present: Set<Host.ID> = []
+            for projection in hostStates.values.map(\.projection) {
+                let hostID = projection.host.id
+                guard projection is HostConsoleProjection, hostPlatforms[hostID] != .nativeWindows else { continue }
+                present.insert(hostID)
+                guard isActive, projection.status == .connected, !projection.isAwaitingSnapshot else {
+                    watch.pause(hostID: hostID)
+                    continue
                 }
+                let agents = projection.agentsByPane.values.filter { $0.agent.kind == program.rawValue }
+                let asking = agents.filter { $0.agent.status != .blocked && $0.agent.status != .error }
+                watch.track(
+                    hostID: hostID, known: Set(agents.map(\.agent.paneID)),
+                    candidates: Set(asking.map(\.agent.paneID)))
             }
-            watch.retain(hosts: tracked)
+            watch.retain(hosts: present)
         }
     }
 
@@ -6189,10 +6202,12 @@ package final class ConsoleStore {
         let span = PerfTrace.begin("console.rebuild.order")
         defer { PerfTrace.end(span) }
         trackRequests()
-        let rawUnsorted = hostStates.values.map(\.projection).flatMap { $0.agentsByPane.values }
-            .map { applyingOpenRequest(to: applyingBackgroundWork(to: applyingClientTitles(to: $0))) }
+        let herdrUnsorted = hostStates.values.map(\.projection).flatMap { $0.agentsByPane.values }
+            .map { applyingBackgroundWork(to: applyingClientTitles(to: $0)) }
+        let rawUnsorted = herdrUnsorted.map { applyingOpenRequest(to: $0) }
         reconcileDeferredCloses(against: rawUnsorted)
         let hiddenDeferred = deferredCloseHiddenIDs
+        let herdrStatusByID = Dictionary(uniqueKeysWithValues: herdrUnsorted.map { ($0.id, $0.agent.status) })
         let unsorted = hiddenDeferred.isEmpty ? rawUnsorted : rawUnsorted.filter { !hiddenDeferred.contains($0.id) }
         let serverOrder = catalogServerOrder()
         let pinRanks = Dictionary(uniqueKeysWithValues: unsorted.compactMap { agent in
@@ -6200,7 +6215,28 @@ package final class ConsoleStore {
                 .map { (agent.id, $0) }
         })
         let nextAgents = unsorted.consoleSorted(serverOrder: serverOrder) { pinRanks[$0.id] }
+        let nextBannerStatuses = Dictionary(
+            uniqueKeysWithValues: unsorted.compactMap { row -> (ConsoleAgent.ID, AgentBannerStatus)? in
+                guard let herdrStatus = herdrStatusByID[row.id],
+                    let program = ChatProgram(rawValue: row.agent.kind),
+                    let watch = requestWatches[program]
+                else { return nil }
+                if herdrStatus != .blocked, herdrStatus != .error,
+                    watch.isAwaitingBaseline(hostID: row.hostID, paneID: row.agent.paneID)
+                {
+                    return (row.id, AgentBannerStatus(status: herdrStatus))
+                }
+                if row.agent.status == .blocked, herdrStatus != .blocked,
+                    watch.isBaselineOpen(hostID: row.hostID, paneID: row.agent.paneID)
+                {
+                    return (row.id, AgentBannerStatus(status: .blocked, suppressesAlert: true))
+                }
+                return nil
+            })
+        let bannerStatusesChanged = agentBannerStatuses != nextBannerStatuses
+        if bannerStatusesChanged { agentBannerStatuses = nextBannerStatuses }
         if agents != nextAgents { agents = nextAgents }
+        if bannerStatusesChanged { requestBaselineRevision &+= 1 }
         let listed = Set(unsorted.map(\.id))
         if listedAgentIDs != listed { listedAgentIDs = listed }
         closingAgentIDs.formIntersection(Set(rawUnsorted.map(\.id)))

@@ -203,6 +203,9 @@ final class HeelerAppModel {
             rexRecipient: { [weak console] in console?.rexBannerRecipient(for: $0) },
             verifyRexRecipient: { [weak console] id, captured in
                 await console?.verifyRexBannerRecipient(captured, for: id) == true
+            },
+            bannerStatus: { [weak console] agent in
+                console?.bannerStatus(for: agent) ?? AgentBannerStatus(status: agent.agent.status)
             })
         self.bannerStore = bannerStore
         notificationPreferences.onRexBannersChanged = { [weak console, weak bannerStore] id in
@@ -555,6 +558,10 @@ final class HeelerAppModel {
         observe({ console.agents }) { [weak self] agents in
             self?.bannerStore.agentsDidChange(agents)
             self?.liveActivities.agentsDidChange(agents)
+        }
+        observe({ console.requestBaselineRevision }) { [weak self] _ in
+            guard let self else { return }
+            self.bannerStore.agentsDidChange(self.console.agents)
         }
         observe({ console.rowLayouts.hostLayouts }) { [weak self] _ in
             self?.liveActivities.layoutsDidChange()

@@ -52,17 +52,17 @@ package final actor ScriptedTransport: Transport {
         return paneProcesses
     }
 
-    private var memberScriptOutput: (@Sendable () async -> String)?
+    private var memberScriptOutput: (@Sendable () async throws -> String)?
     package private(set) var memberScripts: [Data] = []
 
-    package func scriptMemberScripts(_ output: @escaping @Sendable () async -> String) {
+    package func scriptMemberScripts(_ output: @escaping @Sendable () async throws -> String) {
         memberScriptOutput = output
     }
 
     package func runAgyMemberScript(_ script: Data, isAnswer: Bool) async throws -> String {
         memberScripts.append(script)
         guard let memberScriptOutput else { throw TransportError.hostFeatureUnavailable(feature: "Chat") }
-        return await memberScriptOutput()
+        return try await memberScriptOutput()
     }
 
     package func readProcesses(_ request: HostProcessReader.Request) async throws -> [String: HostProcessReader.Facts] {

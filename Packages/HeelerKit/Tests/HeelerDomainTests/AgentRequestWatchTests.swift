@@ -21,6 +21,7 @@ struct AgentRequestWatchTests {
         var open: [String] = []
         var hookInstalled = true
         var failing = false
+        var failingPanes: Set<String> = []
         var panes: [String: [Int]] = [:]
         private(set) var listReads = 0
         private(set) var processReads: [String] = []
@@ -28,6 +29,7 @@ struct AgentRequestWatchTests {
         func set(open: [String]) { self.open = open }
         func set(hookInstalled: Bool) { self.hookInstalled = hookInstalled }
         func set(failing: Bool) { self.failing = failing }
+        func set(failingPanes: Set<String>) { self.failingPanes = failingPanes }
         func set(panes: [String: [Int]]) { self.panes = panes }
 
         func list() throws -> String {
@@ -37,8 +39,16 @@ struct AgentRequestWatchTests {
             return open.map { "HEELER_CLAUDE_OPEN \($0)\n" }.joined()
         }
 
-        func processIDs(_ pane: String) -> [Int] {
+        func agyList() throws -> String {
+            listReads += 1
+            if failing { throw TransportError.cancelled }
+            guard hookInstalled else { return "HEELER_AGY_ABSENT\n" }
+            return open.map { "HEELER_AGY_OPEN \($0)\n" }.joined()
+        }
+
+        func processIDs(_ pane: String) throws -> [Int] {
             processReads.append(pane)
+            if failingPanes.contains(pane) { throw TransportError.cancelled }
             return panes[pane] ?? []
         }
     }
@@ -52,18 +62,20 @@ struct AgentRequestWatchTests {
     private let changes = Changes()
 
     private func watch(
-        _ remote: Remote, timing: AgentRequestWatch.Timing = .init(), runsLoop: Bool = false
+        _ remote: Remote, dialect: AgentRequest.Dialect = ClaudeAnswer.dialect,
+        timing: AgentRequestWatch.Timing = .init(), runsLoop: Bool = false
     ) -> AgentRequestWatch {
         let hostID = hostID
         let time = time
+        let isAgy = dialect.program == .agy
         let watch = AgentRequestWatch(
-            dialect: ClaudeAnswer.dialect, timing: timing,
+            dialect: dialect, timing: timing,
             io: .init(
                 list: { id in
                     #expect(id == hostID)
-                    return try await remote.list()
+                    return isAgy ? try await remote.agyList() : try await remote.list()
                 },
-                processIDs: { _, pane in await remote.processIDs(pane) }),
+                processIDs: { _, pane in try await remote.processIDs(pane) }),
             now: { time.now }, runsLoop: runsLoop)
         let changes = changes
         watch.onChange = { changes.hosts.append($0) }
@@ -312,5 +324,172 @@ struct AgentRequestWatchTests {
         let script = String(decoding: ClaudeAnswer.listOpenScript, as: UTF8.self)
         #expect(script.contains("kill -0"))
         #expect(!script.contains("cat "))
+    }
+
+    @Test("Pausing keeps known marks until the next poll and waits for a fresh baseline on other panes")
+    func pauseKeepsMarkUntilNextPoll() async {
+        let remote = Remote()
+        await remote.set(panes: ["w1:p1": [100], "w1:p2": [200]])
+        await remote.set(open: ["200.9"])
+        let watch = watch(remote)
+        var settled: [Host.ID] = []
+        watch.onBaselineSettled = { settled.append($0) }
+        track(watch, ["w1:p1", "w1:p2"])
+        #expect(watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+        #expect(watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p2"))
+
+        await watch.poll(hostID: hostID)
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p2"))
+        #expect(!watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+        #expect(!watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p2"))
+
+        watch.pause(hostID: hostID)
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p2"))
+        #expect(watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+        #expect(watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p2"))
+
+        track(watch, ["w1:p1", "w1:p2"])
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p2"))
+        #expect(watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+        #expect(watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p2"))
+
+        await watch.poll(hostID: hostID)
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p2"))
+        #expect(watch.isBaselineOpen(hostID: hostID, paneID: "w1:p2"))
+        #expect(!watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+        #expect(!watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p2"))
+        #expect(settled == [hostID])
+
+        await remote.set(open: [])
+        await watch.poll(hostID: hostID)
+        #expect(!watch.isOpen(hostID: hostID, paneID: "w1:p2"))
+        #expect(!watch.isBaselineOpen(hostID: hostID, paneID: "w1:p2"))
+    }
+
+    @Test("A Host without the hook settles baseline immediately on poll and after pause")
+    func noHookSettlesBaseline() async {
+        let remote = Remote()
+        await remote.set(hookInstalled: false)
+        let watch = watch(remote)
+        var settled: [Host.ID] = []
+        watch.onBaselineSettled = { settled.append($0) }
+        track(watch, ["w1:p1"])
+        #expect(watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+
+        await watch.poll(hostID: hostID)
+        #expect(!watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+        #expect(settled == [hostID])
+        #expect(changes.hosts.isEmpty)
+
+        watch.pause(hostID: hostID)
+        track(watch, ["w1:p1"])
+        #expect(!watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+    }
+
+    @Test("A failed or empty process read is not cached and retries on the next poll")
+    func failedProcessReadRetriesImmediately() async {
+        let remote = Remote()
+        await remote.set(panes: ["w1:p1": [100]])
+        await remote.set(open: ["100.9"])
+        await remote.set(failingPanes: ["w1:p1"])
+        let watch = watch(remote)
+        track(watch, ["w1:p1"])
+
+        await watch.poll(hostID: hostID)
+        #expect(!watch.isOpen(hostID: hostID, paneID: "w1:p1"))
+        #expect(watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+
+        await remote.set(failingPanes: [])
+        await watch.poll(hostID: hostID)
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p1"))
+        #expect(watch.isBaselineOpen(hostID: hostID, paneID: "w1:p1"))
+        #expect(!watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+
+        time.advance(.seconds(61))
+        await remote.set(failingPanes: ["w1:p1"])
+        await watch.poll(hostID: hostID)
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p1"))
+
+        await remote.set(failingPanes: [])
+        await remote.set(panes: ["w1:p1": [200]])
+        await remote.set(open: ["200.11"])
+        await watch.poll(hostID: hostID)
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p1"))
+    }
+
+    @Test("Antigravity watch preserves marks on pause, settles absent folder, and retries failed process reads")
+    func agyWatchBaselinePauseAndProcessRetry() async {
+        let remote = Remote()
+        await remote.set(panes: ["w1:p1": []])
+        await remote.set(open: ["100"])
+        let watch = watch(remote, dialect: AgyRequestRead.dialect)
+        var settled: [Host.ID] = []
+        watch.onBaselineSettled = { settled.append($0) }
+        track(watch, ["w1:p1"])
+
+        await watch.poll(hostID: hostID)
+        #expect(!watch.isOpen(hostID: hostID, paneID: "w1:p1"))
+        #expect(watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+
+        await remote.set(panes: ["w1:p1": [100]])
+        await watch.poll(hostID: hostID)
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p1"))
+        #expect(watch.isBaselineOpen(hostID: hostID, paneID: "w1:p1"))
+        #expect(!watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+
+        watch.pause(hostID: hostID)
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p1"))
+        #expect(watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+
+        track(watch, ["w1:p1"])
+        await watch.poll(hostID: hostID)
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p1"))
+        #expect(watch.isBaselineOpen(hostID: hostID, paneID: "w1:p1"))
+        #expect(!watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+        #expect(settled == [hostID])
+
+        await remote.set(hookInstalled: false)
+        await watch.poll(hostID: hostID)
+        #expect(!watch.isOpen(hostID: hostID, paneID: "w1:p1"))
+        watch.pause(hostID: hostID)
+        track(watch, ["w1:p1"])
+        #expect(!watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+    }
+
+    @Test("Clearing a mark after three failed reads re-enters baseline so recovery does not re-alert")
+    func threeListFailuresRecoverAsBaseline() async {
+        let remote = Remote()
+        await remote.set(panes: ["w1:p1": [100]])
+        let watch = watch(remote)
+        track(watch, ["w1:p1"])
+        await watch.poll(hostID: hostID)
+        #expect(!watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+
+        await remote.set(open: ["100.9"])
+        await watch.poll(hostID: hostID)
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p1"))
+        #expect(!watch.isBaselineOpen(hostID: hostID, paneID: "w1:p1"))
+
+        await remote.set(failing: true)
+        await watch.poll(hostID: hostID)
+        await watch.poll(hostID: hostID)
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p1"))
+
+        await watch.poll(hostID: hostID)
+        #expect(!watch.isOpen(hostID: hostID, paneID: "w1:p1"))
+        #expect(watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+
+        await remote.set(failing: false)
+        await watch.poll(hostID: hostID)
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p1"))
+        #expect(watch.isBaselineOpen(hostID: hostID, paneID: "w1:p1"))
+        #expect(!watch.isAwaitingBaseline(hostID: hostID, paneID: "w1:p1"))
+
+        await remote.set(open: [])
+        await watch.poll(hostID: hostID)
+        await remote.set(open: ["100.15"])
+        await watch.poll(hostID: hostID)
+        #expect(watch.isOpen(hostID: hostID, paneID: "w1:p1"))
+        #expect(!watch.isBaselineOpen(hostID: hostID, paneID: "w1:p1"))
     }
 }
