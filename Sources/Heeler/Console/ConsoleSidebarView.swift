@@ -674,10 +674,10 @@ extension ConsoleView {
                         if toolbarHoldsListFilters(for: tab) { filterChoicesAnchor(for: tab) }
                     }
                     .toolbar(removing: usesSidebarNavigation ? .title : nil)
-                    .bottomBar {
+                    .bottomBar(isShown: presentation.usesRegularColumns) {
                         if usesSidebarNavigation {
                             sidebarFooter(for: tab)
-                        } else if horizontalSizeClass == .regular {
+                        } else {
                             wideSidebarListMenus(for: tab)
                         }
                     }
@@ -822,6 +822,9 @@ extension ConsoleView {
             if showsGroups {
                 MainActorContent { agentsBrowser }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .bottom) {
+                        AgentCloseUndoOverlay(console: console, bottomRoom: listDockRoom)
+                    }
                     .modifier(ConsoleListSearch(
                         text: Bindable(ui).agentSearchText, isPresented: Bindable(ui).isAgentSearchPresented,
                         focus: $focusedSearch, tab: .agents,
@@ -838,6 +841,9 @@ extension ConsoleView {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .overlay(alignment: .bottomTrailing) {
                         MainActorContent { agentHostIssueCornerOverlay }
+                    }
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        AgentCloseUndoOverlay(console: console)
                     }
                     .modifier(ConsoleListSearch(
                         text: Bindable(ui).agentSearchText, isPresented: Bindable(ui).isAgentSearchPresented,

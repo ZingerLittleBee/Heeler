@@ -848,7 +848,8 @@ struct AgentTerminalView: View {
                 ? {
                     let request = console.closeRequest(for: agent)
                     guard request.asksFirst else {
-                        Task { await performClose() }
+                        console.scheduleDeferredClose(agent, title: AgentTerminalDisplayTitle.title(for: agent))
+                        onClosed()
                         return
                     }
                     closeRequest = request
@@ -1857,7 +1858,7 @@ struct AgentTerminalView: View {
             } label: {
                 Image(systemName: "link")
                     .font(.system(size: 15, weight: .semibold))
-                    .opacity(TerminalFloatingButtonStyle.iconOpacity)
+                    .modifier(TerminalFloatingGlyph(palette: themePalette))
             }
             .buttonStyle(TerminalFloatingButtonStyle(highlight: themePalette.foreground))
             .background {
