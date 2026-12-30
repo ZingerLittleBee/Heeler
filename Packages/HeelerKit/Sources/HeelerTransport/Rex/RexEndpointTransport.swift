@@ -39,6 +39,7 @@ package actor RexEndpointTransport: RexTransport {
     package nonisolated let control: RexControlLink
     private let settings: RexEndpointSettings
     private let controlChannel: RexEndpointChannel
+    private nonisolated let hostReads: RexEndpointReads
     private var dataChannels: [OpenChannel] = []
     private var isClosed = false
 
@@ -46,6 +47,12 @@ package actor RexEndpointTransport: RexTransport {
         self.settings = settings
         self.controlChannel = controlChannel
         self.control = control
+        hostReads = RexEndpointReads {
+            try await RexHiddenChannel.open(running: HostReadBatch.script, on: control) {
+                try await RexEndpointChannel.open(
+                    to: settings.endpoint, overlay: settings.overlay, timeout: Self.openTimeout)
+            }
+        }
     }
 
     package static func connect(
@@ -94,7 +101,7 @@ package actor RexEndpointTransport: RexTransport {
         return channel
     }
 
-    package nonisolated var reads: any RexHostReads { RexEndpointHost() }
+    package nonisolated var reads: any RexHostReads { hostReads }
     package nonisolated var staging: any RexHostStaging { RexEndpointHost() }
     package nonisolated var extensionPlacing: any RexHostExtensionPlacing { RexEndpointHost() }
     package nonisolated var gitHub: any GitHubHostCLI { RexEndpointHost() }
@@ -102,6 +109,7 @@ package actor RexEndpointTransport: RexTransport {
 
     package func close() async {
         isClosed = true
+        await hostReads.close()
         await control.close()
         cancelChannels()
     }
@@ -109,6 +117,7 @@ package actor RexEndpointTransport: RexTransport {
     package func abandon() async {
         isClosed = true
         await control.disconnect()
+        await hostReads.close()
         cancelChannels()
     }
 
@@ -134,27 +143,9 @@ package actor RexEndpointTransport: RexTransport {
     }
 }
 
-private struct RexEndpointHost: RexHostReads, RexHostStaging, RexHostExtensionPlacing, GitHubHostCLI, RexHostBrowsing {
+private struct RexEndpointHost: RexHostStaging, RexHostExtensionPlacing, GitHubHostCLI, RexHostBrowsing {
     private var unavailable: TransportError {
         .hostFeatureUnavailable(feature: String(localized: "Heeler reaches this Host through Rex only, without SSH"))
-    }
-
-    func readFileSlice(_: RemoteFileRange) async throws -> RemoteFileSlice { throw unavailable }
-
-    func readHostFileRange(_: RemoteFileRange) async throws -> RemoteFileSlice { throw unavailable }
-
-    func readHostFileHeadAndTailResult(
-        path _: String, headBytes _: Int, tailBytes _: Int, expectedSize _: UInt64?
-    ) async throws -> RemoteFileHeadAndTailResult { throw unavailable }
-
-    func fileStatus(atPath _: String) async throws -> RemoteFileStatus? { throw unavailable }
-
-    func listFiles(_: RemoteFileListingRequest) async throws -> RemoteFileListing? { throw unavailable }
-
-    func hostHomeDirectory() async throws -> String { throw unavailable }
-
-    func readProcesses(_: HostProcessReader.Request) async throws -> [String: HostProcessReader.Facts] {
-        throw unavailable
     }
 
     func stageImage(

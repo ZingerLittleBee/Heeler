@@ -57,7 +57,11 @@ package actor HostReadBatch {
     private var askedAt: ContinuousClock.Instant?
     private var heardAt = ContinuousClock.now
 
-    package init() {}
+    package init(opensAtOnce: Bool = false) {
+        guard opensAtOnce else { return }
+        state = .idle
+        window = 1 << 30
+    }
 
     package func isReady() async -> Bool {
         switch state {

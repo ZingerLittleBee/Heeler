@@ -262,12 +262,16 @@ extension HostCapabilities {
             let posix = usesSSH && isPOSIX
             let readsHost = usesSSH && hasKnownKernel
             let rexChatPrograms: Set<ChatProgram> =
-                readsHost ? (isPOSIX ? Self.rexChatPrograms : Self.rexWindowsChatPrograms) : []
+                if isPOSIX {
+                    usesSSH ? Self.rexChatPrograms : Self.rexDirectChatPrograms
+                } else {
+                    readsHost ? Self.rexWindowsChatPrograms : []
+                }
             let canCloseTab = (rexAPIRevision ?? 0) >= RexControlProtocol.undoableCloseMinimumRevision
             let canMovePanes = (rexAPIRevision ?? 0) >= RexControlProtocol.transferWindowMinimumRevision
             self.init(
                 startsAgents: hasKnownKernel && rexAcceptsCommand, startsTerminals: true, renameAgent: hasKnownKernel, renamesWorkspaces: hasKnownKernel,
-                worktrees: posix, uploads: readsHost, composerSend: true, chat: readsHost,
+                worktrees: posix, uploads: readsHost, composerSend: true, chat: !rexChatPrograms.isEmpty,
                 tabNames: hasKnownKernel, closeTab: canCloseTab, syncLayoutFromPlugin: false, takeOver: false,
                 composerStop: true, chatPrograms: rexChatPrograms, hostScripts: false,
                 rowsReadChanges: posix, terminalsShowInOneWindow: true, namesCreatedWorkspaces: true,
@@ -387,6 +391,8 @@ extension HostCapabilities {
     /// Grok Build 1.0.92 records both the foreground PID and its platform-specific
     /// process start in the local account registry (rex-chat-parity.md).
     package static let rexChatPrograms: Set<ChatProgram> = [.claude, .codex, .grok, .pi, .omp, .agy, .droid, .devin, .opencode, .amp]
+
+    package static let rexDirectChatPrograms: Set<ChatProgram> = [.claude]
 
     package static let rexWindowsChatPrograms: Set<ChatProgram> = [.claude, .codex, .grok, .pi, .omp, .agy, .droid, .opencode]
 

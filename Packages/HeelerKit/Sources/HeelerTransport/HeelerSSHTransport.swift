@@ -1919,14 +1919,7 @@ package actor HeelerSSHTransport: Transport {
 
     package func listFiles(_ request: RemoteFileListingRequest) async throws -> RemoteFileListing? {
         let timeout = requestTimeout
-        let query = SSHSFTPEntryQuery(
-            kinds: Set(request.kinds.map(SSHSFTPEntryKind.init)),
-            namePrefix: request.namePrefix,
-            nameSuffixes: request.nameSuffixes,
-            nameContains: request.nameContains,
-            maximumEntries: request.maximumEntries,
-            maximumScanned: request.maximumScanned,
-            sortOrder: SSHSFTPEntrySortOrder(request.sortOrder))
+        let query = SSHSFTPEntryQuery(request)
         return try await withHostFileClient(
             path: request.directory, batched: { try await $0.list(request.directory, matching: query) }
         ) { client, directory in
