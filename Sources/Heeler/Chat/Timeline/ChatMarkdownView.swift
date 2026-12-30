@@ -112,8 +112,10 @@ struct ChatMarkdownView: View {
         var chunk = AttributedString()
         var previousPath: String?
         var renderedMath = false
+        var hasLinks = false
         var spoken = ""
         for run in styled.runs {
+            if run.link != nil { hasLinks = true }
             if let mathSize, run.link == nil, let mark = run[ChatMathAttribute.self],
                 let formula = ChatMathRenderer.inlineText(mark.formula.latex, size: mathSize)
             {
@@ -139,7 +141,7 @@ struct ChatMarkdownView: View {
         }
         if !chunk.characters.isEmpty { pieces.append(Text(chunk)) }
         let combined = pieces.reduce(Text(verbatim: "")) { Text("\($0)\($1)") }
-        return renderedMath ? combined.accessibilityLabel(Text(verbatim: spoken)) : combined
+        return renderedMath && !hasLinks ? combined.accessibilityLabel(Text(verbatim: spoken)) : combined
     }
 }
 

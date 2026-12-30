@@ -141,6 +141,7 @@ private struct MathSourceScanner {
 
     mutating func run() {
         var paragraph: Range<Int>?
+        var firstListLine: Int?
         var fence: Fence?
         var isInList = false
         var followsBlank = true
@@ -148,8 +149,9 @@ private struct MathSourceScanner {
         var start = 0
 
         func copy(_ line: Range<Int>, into scanner: inout MathSourceScanner) {
-            if let pending = paragraph { scanner.scanParagraph(pending) }
+            if let pending = paragraph { scanner.scanParagraph(pending, firstListLine: firstListLine) }
             paragraph = nil
+            firstListLine = nil
             scanner.output.append(contentsOf: scanner.bytes[line])
         }
 
@@ -195,9 +197,10 @@ private struct MathSourceScanner {
                 fence = opened
                 continue
             }
+            if prefix.hasMarker, firstListLine == nil { firstListLine = start }
             paragraph = (paragraph?.lowerBound ?? start)..<next
         }
-        if let paragraph { scanParagraph(paragraph) }
+        if let paragraph { scanParagraph(paragraph, firstListLine: firstListLine) }
     }
 
     private func prefix(of line: Range<Int>, readsMarkers: Bool) -> Prefix {
@@ -256,7 +259,7 @@ private struct MathSourceScanner {
         bytes[index..<end].prefix { $0 == byte }.count
     }
 
-    private mutating func scanParagraph(_ range: Range<Int>) {
+    private mutating func scanParagraph(_ range: Range<Int>, firstListLine: Int?) {
         let isTable = hasDelimiterRow(range)
         let isLast = bytes[range.upperBound...].allSatisfy(Byte.isSpace)
         var backtickRuns: [Int: [Int]]?
@@ -278,7 +281,8 @@ private struct MathSourceScanner {
                     let close = closingIndex(of: delimiter, from: index + delimiter.open.count, end: range.upperBound)
                     if let close {
                         if let (formula, end) = formula(
-                            delimiter, open: index, close: close, in: range, isTable: isTable)
+                            delimiter, open: index, close: close, in: range, isTable: isTable,
+                            inListItem: firstListLine.map { $0 <= index } ?? false)
                         {
                             append(formula)
                             index = end
@@ -345,7 +349,7 @@ private struct MathSourceScanner {
     }
 
     private func formula(
-        _ delimiter: Delimiter, open: Int, close: Int, in range: Range<Int>, isTable: Bool
+        _ delimiter: Delimiter, open: Int, close: Int, in range: Range<Int>, isTable: Bool, inListItem: Bool
     ) -> (ChatMathFormula, Int)? {
         let body = (open + delimiter.open.count)..<max(close, open + delimiter.open.count)
         guard close < range.upperBound, !body.isEmpty else { return nil }
@@ -369,6 +373,17 @@ private struct MathSourceScanner {
                 end += 1
             }
         }
+        if spansLines {
+            let openLine = line(containing: open)
+            let ownLinesDisplay = standsAlone
+                && bytes[body.lowerBound..<min(openLine.upperBound, body.upperBound)].allSatisfy(Byte.isSpace)
+                && prefix(of: line(containing: close), readsMarkers: false).content == close
+            if (inListItem || (standsAlone && !ownLinesDisplay))
+                && spansListItem(body, allowsLeadingMinus: ownLinesDisplay && !inListItem)
+            {
+                return nil
+            }
+        }
         guard standsAlone || readsAsInline(delimiter, open: open, body: body, end: end) else { return nil }
         if delimiter.isBackslashed, readsAsProse(content) { return nil }
 
@@ -384,11 +399,19 @@ private struct MathSourceScanner {
     }
 
     private func readsAsInline(_ delimiter: Delimiter, open: Int, body: Range<Int>, end: Int) -> Bool {
-        if delimiter.isBackslashed { return true }
         let content = bytes[body]
+        if delimiter.isBackslashed {
+            return delimiter.isDisplay ? hasMathMark(content) : true
+        }
         guard let first = content.first, let last = content.last, !Byte.isSpace(first), !Byte.isSpace(last),
-            !content.contains(UInt8(ascii: "\""))
+            !content.contains(UInt8(ascii: "\"")), hasBalancedParentheses(content)
         else { return false }
+        let previous = content.dropLast().last
+        if last == UInt8(ascii: "/")
+            || ("-+*".utf8.contains(last) && previous != UInt8(ascii: "^") && previous != UInt8(ascii: "_"))
+        {
+            return false
+        }
         if open > 0 {
             let before = bytes[open - 1]
             if Byte.isDigit(before) || Byte.isLetter(before) || "=$@#%_\\".utf8.contains(before) { return false }
@@ -401,6 +424,19 @@ private struct MathSourceScanner {
         if hasMathMark(content) { return true }
         let spaced = [" - ", " * "].contains { content.contains(Array($0.utf8)) }
         return spaced || (!Byte.isDigit(first) && content.contains { "-*/(),|".utf8.contains($0) })
+    }
+
+    private func hasBalancedParentheses(_ content: ArraySlice<UInt8>) -> Bool {
+        var depth = 0
+        for byte in content {
+            if byte == UInt8(ascii: "(") {
+                depth += 1
+            } else if byte == UInt8(ascii: ")") {
+                depth -= 1
+                if depth < 0 { return false }
+            }
+        }
+        return depth == 0
     }
 
     private func readsAsProse(_ content: ArraySlice<UInt8>) -> Bool {
@@ -448,12 +484,71 @@ private struct MathSourceScanner {
 
     private func unfinishedEnd(_ delimiter: Delimiter, open: Int, in range: Range<Int>) -> Int? {
         guard delimiter.open != Delimiter.dollar.open else { return nil }
-        let body = bytes[(open + delimiter.open.count)..<range.upperBound]
+        let openLine = line(containing: open)
+        let openPrefix = prefix(of: openLine, readsMarkers: true)
+        let afterOpen = open + delimiter.open.count
+        let aloneOnLine = openPrefix.content == open && bytes[afterOpen..<openLine.upperBound].allSatisfy(Byte.isSpace)
+        let limit = nextListItemStart(
+            after: openLine.upperBound, in: range, allowsLeadingMinus: aloneOnLine && !openPrefix.hasMarker)
+        let body = bytes[afterOpen..<limit]
         guard !body.contains(Byte.backtick) else { return nil }
-        let breaksLine = body.first.map { $0 == Byte.newline } ?? true
-        guard hasMathMark(body) || (startsLine(open) && breaksLine) else { return nil }
+        guard aloneOnLine || hasBackslashCommand(body) else { return nil }
         let trailing = body.reversed().prefix(while: Byte.isSpace).count
-        return range.upperBound - trailing
+        return limit - trailing
+    }
+
+    private func hasBackslashCommand(_ content: ArraySlice<UInt8>) -> Bool {
+        var index = content.startIndex
+        while index < content.endIndex {
+            if content[index] == Byte.backslash {
+                let next = content.index(after: index)
+                if next < content.endIndex {
+                    if Byte.isLetter(content[next]) { return true }
+                    index = content.index(after: next)
+                    continue
+                }
+            }
+            index = content.index(after: index)
+        }
+        return false
+    }
+
+    private func spansListItem(_ body: Range<Int>, allowsLeadingMinus: Bool) -> Bool {
+        var cursor = body.lowerBound
+        while let newline = bytes[cursor..<body.upperBound].firstIndex(of: Byte.newline) {
+            let lineStart = newline + 1
+            let lineEnd = bytes[lineStart..<body.upperBound].firstIndex(of: Byte.newline) ?? body.upperBound
+            if prefix(of: lineStart..<lineEnd, readsMarkers: true).hasMarker {
+                if !(allowsLeadingMinus && isLeadingMinus(lineStart..<lineEnd)) {
+                    return true
+                }
+            }
+            cursor = lineEnd
+        }
+        return false
+    }
+
+    private func nextListItemStart(after openLineEnd: Int, in range: Range<Int>, allowsLeadingMinus: Bool) -> Int {
+        var cursor = openLineEnd
+        while cursor < range.upperBound {
+            let lineStart = bytes[cursor] == Byte.newline ? cursor + 1 : cursor
+            guard lineStart < range.upperBound else { break }
+            let lineEnd = bytes[lineStart..<range.upperBound].firstIndex(of: Byte.newline) ?? range.upperBound
+            if prefix(of: lineStart..<lineEnd, readsMarkers: true).hasMarker {
+                if !(allowsLeadingMinus && isLeadingMinus(lineStart..<lineEnd)) {
+                    return lineStart
+                }
+            }
+            cursor = lineEnd
+        }
+        return range.upperBound
+    }
+
+    private func isLeadingMinus(_ line: Range<Int>) -> Bool {
+        let bare = prefix(of: line, readsMarkers: false)
+        guard bare.content < line.upperBound, bytes[bare.content] == UInt8(ascii: "-") else { return false }
+        let after = bare.content + 1
+        return after < line.upperBound && (bytes[after] == Byte.space || bytes[after] == Byte.tab)
     }
 
     private func startsLine(_ index: Int) -> Bool {

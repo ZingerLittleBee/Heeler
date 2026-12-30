@@ -78,4 +78,27 @@ struct ChatMarkdownMathTests {
         #expect(blocks.map(\.text) == ["So", "\\[\na_1 \\\\ *b*"])
         #expect(blocks.map(\.hasMath) == [false, false])
     }
+
+    @Test("Unclosed escaped brackets keep links, bold and list items")
+    func unclosedEscapedBrackets() {
+        let paragraph = ChatMarkdown.blocks(
+            from: "Thanks @dependabot\\[bot] for [the fix](https://example.com/a_b) in **v2**")
+        #expect(paragraph.count == 1)
+        let runs = Array(paragraph[0].content.runs)
+        #expect(runs.contains { $0.link?.absoluteString == "https://example.com/a_b" })
+        #expect(runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true })
+
+        let list = ChatMarkdown.blocks(from: "- \\[WIP] first step\n- **second** uses a_b\n- third")
+        #expect(list.count == 3)
+        #expect(list.allSatisfy { if case .listItem = $0.kind { true } else { false } })
+        #expect(list[1].content.runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true })
+    }
+
+    @Test("List items with literal $$ stay separate items")
+    func listItemsWithDoubleDollars() {
+        let blocks = ChatMarkdown.blocks(from: "- $$ is the current PID\n- stop it with kill $$")
+        #expect(blocks.count == 2)
+        #expect(blocks.allSatisfy { if case .listItem = $0.kind { true } else { false } })
+        #expect(blocks.map(\.text) == ["• $$ is the current PID", "• stop it with kill $$"])
+    }
 }

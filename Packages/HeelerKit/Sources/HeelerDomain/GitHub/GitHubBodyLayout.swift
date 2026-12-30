@@ -642,8 +642,25 @@ extension GitHubBody {
         }
 
         private static func lines(of content: AttributedString) -> [AttributedString] {
-            content.characters.split(separator: "\n", omittingEmptySubsequences: false)
-                .map { AttributedString(content[$0.startIndex..<$0.endIndex]) }
+            var result: [AttributedString] = []
+            var current = AttributedString()
+            for run in content.runs {
+                let slice = content[run.range]
+                if run[ChatMathAttribute.self] != nil {
+                    current.append(AttributedString(slice))
+                    continue
+                }
+                let parts = slice.characters.split(separator: "\n", omittingEmptySubsequences: false)
+                for (index, part) in parts.enumerated() {
+                    if index > 0 {
+                        result.append(current)
+                        current = AttributedString()
+                    }
+                    current.append(AttributedString(content[part.startIndex..<part.endIndex]))
+                }
+            }
+            result.append(current)
+            return result
         }
 
         private static func trimmingBlankLines(_ lines: [AttributedString]) -> [AttributedString] {

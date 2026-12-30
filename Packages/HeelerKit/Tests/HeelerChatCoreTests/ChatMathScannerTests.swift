@@ -56,6 +56,7 @@ struct ChatMathScannerTests {
         "Inline formulas keep their contents",
         arguments: [
             "a + b", "x, y", "n - 1", "f(x)", "2 - x", "3", "\\alpha", "a_1 < b_2", "\\$5 + x", "\\frac{1}{2}",
+            "x^+", "0^-", "A^*",
         ])
     func inlineContents(_ source: String) {
         #expect(latex("So $\(source)$ holds.", .inline) == [source])
@@ -93,6 +94,17 @@ struct ChatMathScannerTests {
             "\\$x\\$",
             "$$$ and $$$",
             "\\[optional\\] and \\(optional\\)",
+            "See \\[1\\] and \\[2\\].",
+            "- \\[x\\] shipped",
+            "Opened by dependabot\\[bot\\] in v2",
+            "The report has three columns: Price ($), Cost ($) and Margin (%).",
+            "Revenue ($) and profit ($) both grew.",
+            "Pricing is $/1M tokens ($/1K for images).",
+            "Replace $.ajax/$.get with fetch.",
+            "The $-sign and the €/$ pair.",
+            "- $$ is the current PID\n- stop it with kill $$",
+            "Thanks @dependabot\\[bot] for [the fix](https://example.com/a_b) in **v2**",
+            "- \\[WIP] first step\n- **second** uses a_b\n- third",
             "a \\\\(b\\\\)",
             "$ x $",
             "$$$$",
@@ -137,6 +149,15 @@ struct ChatMathScannerTests {
         let scan = ChatMathScanner.scan("So\n\n\(formula)")
         #expect(scan.formulas.map(\.kind) == [.unrendered])
         #expect(ChatMathScanner.restoring(scan.text, formulas: scan.formulas) == "So\n\n\(formula)")
+    }
+
+    @Test("Display math keeps leading minus lines while inline brackets require math marks")
+    func displayMinusAndInlineBrackets() {
+        #expect(latex("$$\na\n- b\n$$", .display) == ["a\n- b"])
+        #expect(latex("See \\[x^2 + 1\\] here.", .inline) == ["x^2 + 1"])
+        let scan = ChatMathScanner.scan("- \\[ \\frac{a\n- **second**")
+        #expect(scan.formulas == [ChatMathFormula(kind: .unrendered, latex: "", source: "\\[ \\frac{a")])
+        #expect(ChatMathScanner.restoring(scan.text, formulas: scan.formulas) == "- \\[ \\frac{a\n- **second**")
     }
 
     @Test("Every prefix of a streamed message restores to itself")
