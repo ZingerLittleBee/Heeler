@@ -45,7 +45,7 @@ extension ConsoleView {
                     .hoverEffect(.highlight)
             }
         case .noSearchResults:
-            if agentSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if listSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 ContentUnavailableView {
                     Label("No Matching Agents", systemImage: "line.3.horizontal.decrease.circle")
                 } actions: {
@@ -55,7 +55,7 @@ extension ConsoleView {
                 }
             } else if !listPresentation.statusFilter.isEmpty {
                 ContentUnavailableView {
-                    Label("No Results for \u{201C}\(agentSearchText)\u{201D}", systemImage: "magnifyingglass")
+                    Label("No Results for \u{201C}\(listSearchText)\u{201D}", systemImage: "magnifyingglass")
                 } description: {
                     Text("The status filter is on.")
                 } actions: {
@@ -64,7 +64,7 @@ extension ConsoleView {
                         .accessibilityIdentifier("agents.status-filter.clear-search")
                 }
             } else {
-                ContentUnavailableView.search(text: agentSearchText)
+                ContentUnavailableView.search(text: listSearchText)
             }
         case .rows:
             if mode != .grouped && filtered.isEmpty && !visibleIssues.isEmpty {
@@ -79,12 +79,12 @@ extension ConsoleView {
             } else {
                 List(selection: selectedItem) {
                     switch mode {
-                    case .flat: flatAgentListRows(filtered: filtered)
+                    case .flat, .byGroup: flatAgentListRows(filtered: filtered)
                     case .grouped: groupedAgentListRows(sections: groupedSections)
                     case .byWorkspace: workspaceAgentListRows
                     }
                 }
-                .modifier(ConsoleAgentListStyle(showsCards: mode == .byWorkspace))
+                .modifier(ConsoleAgentListStyle(showsCards: mode == .byWorkspace, isBesideRail: mode == .byGroup))
                 .modifier(ConsoleSidebarListTint())
                 .modifier(
                     ConsoleAgentListScrollFreeze(
@@ -123,7 +123,7 @@ extension ConsoleView {
                 scrollActivity: ui.agentListScrollActivity
             )
             .padding(.trailing, 13)
-            .padding(.bottom, 9)
+            .padding(.bottom, 9 + listDockRoom)
             .animation(
                 reduceMotion || ui.agentListScrollActivity.isScrolling ? nil : .snappy(duration: 0.24),
                 value: issues.isEmpty)
@@ -148,7 +148,8 @@ extension ConsoleView {
 
     func makeAgentRowKeys(
         for agents: [ConsoleAgent], pass: Int,
-        qualifiers: [ConsoleAgent.ID: String], saved: [ConsoleAgent.ID: HostReadiness]
+        qualifiers: [ConsoleAgent.ID: String], saved: [ConsoleAgent.ID: HostReadiness],
+        hiding: (ConsoleAgent) -> Set<AgentRowToken> = { _ in [] }
     ) -> [ConsoleAgentRowKey] {
         let selection = selectedItem.wrappedValue
         let shownAgentID = notificationRouter.path.last
@@ -178,7 +179,7 @@ extension ConsoleView {
                 capabilities.renamesConversationTitles
                 && ChatProgram(rawValue: agent.agent.kind).map(AgentTitleNaming.supportsRename) == true
             let savedEntry = saved[agent.id]
-            let presentation = passTracker.presentation(for: agent, layout: layout, hiding: [])
+            let presentation = passTracker.presentation(for: agent, layout: layout, hiding: hiding(agent))
             let display = makeAgentRowDisplay(
                 agent, presentation: presentation, capabilities: capabilities, isSaved: savedEntry != nil)
             return ConsoleAgentRowKey(
@@ -564,7 +565,7 @@ extension ConsoleView {
     }
 
     func toggleWorkspaceSection(_ id: ConsoleWorkspaceSection.ID) {
-        guard agentSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard listSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         guard !reduceMotion else {
             listPresentation.toggleWorkspace(id)
             return
@@ -668,7 +669,8 @@ extension ConsoleView {
             renamesExistingTabs: key.display.renamesExistingTabs,
             copyablePaneID: key.display.copyablePaneID,
             closeActionTitle: key.display.closeActionTitle,
-            background: ConsoleRowSelectionBackground(isSelected: key.isSelected)
+            background: ConsoleRowSelectionBackground(
+                isSelected: key.isSelected, margin: showsGroups ? ConsoleRepositoryMetrics.selectionMargin : 8)
         ) {
             AgentCardView(
                 agent: key.agent,
@@ -677,6 +679,7 @@ extension ConsoleView {
                 changes: console.rowChanges.store(for: key.agent),
                 qualifier: key.qualifier,
                 saved: key.saved,
+                stacksTrailing: showsNarrowPage,
                 precomputedPresentation: key.display.presentation)
         } preview: {
             AgentCardView(
@@ -685,10 +688,11 @@ extension ConsoleView {
                 isPinned: key.isPinned,
                 qualifier: key.qualifier,
                 saved: key.saved,
+                stacksTrailing: showsNarrowPage,
                 precomputedPresentation: key.display.presentation)
         }
         .listRowSeparator(.hidden)
-        .modifier(ListRowVerticalInsets(4))
+        .modifier(ConsoleAgentRowInsets(isBesideRail: showsGroups))
     }
 
     func currentAgent(_ fallback: ConsoleAgent) -> ConsoleAgent {
@@ -704,7 +708,7 @@ extension ConsoleView {
         background: Background,
         @ViewBuilder label: () -> RowContent, @ViewBuilder preview: @escaping () -> Preview
     ) -> some View {
-        NavigationLink(value: ConsoleSelection.agent(agent.id)) {
+        listLink(.agent(agent.id)) {
             label()
                 .modifier(ConsoleRowSelectionContent())
         }
@@ -739,7 +743,7 @@ extension ConsoleView {
                 isEnabled: offers.opensInNewWindow))
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button {
-                togglePinAfterSwipe(currentAgent(agent))
+                togglePinAfterSwipe(hostID: agent.hostID, paneID: agent.agent.paneID)
             } label: {
                 Label(
                     PinMenuCopy.agent(isPinned: isPinned),
@@ -764,11 +768,26 @@ extension ConsoleView {
         }
     }
 
-    func togglePinAfterSwipe(_ agent: ConsoleAgent) {
+    @ViewBuilder
+    func listLink<Label: View>(
+        _ selection: ConsoleSelection, @ViewBuilder label: () -> Label
+    ) -> some View {
+        if !showsGroups {
+            NavigationLink(value: selection) { label() }
+        } else if usesFullScreenPush {
+            Button { pickFromList(selection) } label: { label() }
+                .buttonStyle(.plain)
+        } else {
+            NavigationLink(value: selection) { label() }
+                .navigationLinkIndicatorVisibility(.hidden)
+        }
+    }
+
+    func togglePinAfterSwipe(hostID: Host.ID, paneID: String) {
         Task {
             try? await Task.sleep(for: .milliseconds(1000))
             withAnimation(reduceMotion ? nil : .snappy) {
-                console.togglePin(hostID: agent.hostID, paneID: agent.agent.paneID)
+                console.togglePin(hostID: hostID, paneID: paneID)
             }
         }
     }
@@ -811,7 +830,7 @@ extension ConsoleView {
             visibleIssueCount: visibleIssueCount,
             presentationMode: mode,
             projectedSectionCount: projectedSectionCount,
-            searchQuery: agentSearchText,
+            searchQuery: listSearchText,
             isStatusFiltered: !listPresentation.statusFilter.isEmpty)
     }
 
@@ -820,7 +839,7 @@ extension ConsoleView {
             hosts: hosts.consoleHosts,
             console: console,
             filteredHostIDs: hostFilter,
-            searchQuery: agentSearchText
+            searchQuery: listSearchText
         ).sections
     }
 
@@ -829,7 +848,7 @@ extension ConsoleView {
             hosts: hosts.consoleHosts,
             console: console,
             filteredHostIDs: hostFilter,
-            searchQuery: agentSearchText
+            searchQuery: listSearchText
         ).cards
     }
 
@@ -839,33 +858,42 @@ extension ConsoleView {
             listPresentation.filteredAgentSlice(
                 in: console,
                 filteredHostIDs: hostFilter,
-                searchQuery: agentSearchText
+                searchQuery: listSearchText
             ).filteredIDs
         case .grouped:
             listPresentation.sectionsWithVisibleIDs(
                 hosts: hosts.consoleHosts,
                 console: console,
                 filteredHostIDs: hostFilter,
-                searchQuery: agentSearchText
+                searchQuery: listSearchText
             ).visibleAgentIDs
         case .byWorkspace:
             listPresentation.workspaceCardsWithVisibleIDs(
                 hosts: hosts.consoleHosts,
                 console: console,
                 filteredHostIDs: hostFilter,
-                searchQuery: agentSearchText
+                searchQuery: listSearchText
             ).visibleAgentIDs
+        case .byGroup: visibleAgentIDsBesideRail
         }
     }
 
     var presentationModeBinding: Binding<ConsoleListPresentationMode> {
         Binding(
             get: { listPresentation.mode },
-            set: { listPresentation.select($0) })
+            set: { mode in
+                if mode == .byGroup, listPresentation.mode != .byGroup {
+                    listPresentation.selectWorkspace(nil)
+                    ui.railExpansion.setOpen(false, animated: false)
+                }
+                listPresentation.select(mode)
+            })
     }
 
+    var listSearchText: String { showsGroups ? "" : agentSearchText }
+
     func toggleHostSection(_ hostIDs: [Host.ID]) {
-        guard agentSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        guard listSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return
         }
         if reduceMotion {
@@ -881,7 +909,7 @@ extension ConsoleView {
         listPresentation.filteredAgentSlice(
             in: console,
             filteredHostIDs: hostFilter,
-            searchQuery: agentSearchText
+            searchQuery: listSearchText
         ).hostFiltered
     }
 
@@ -889,7 +917,7 @@ extension ConsoleView {
         listPresentation.filteredAgentSlice(
             in: console,
             filteredHostIDs: hostFilter,
-            searchQuery: agentSearchText
+            searchQuery: listSearchText
         ).searched
     }
 
@@ -897,7 +925,7 @@ extension ConsoleView {
         listPresentation.filteredAgentSlice(
             in: console,
             filteredHostIDs: hostFilter,
-            searchQuery: agentSearchText
+            searchQuery: listSearchText
         ).filtered
     }
 
@@ -919,7 +947,7 @@ extension ConsoleView {
     }
 
     var visibleHostIssues: [ConsoleHostStatusPresentation] {
-        guard agentSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        guard listSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return []
         }
         return Self.filteredHostIssues(hosts: hosts, console: console, hostFilter: hostFilter)
@@ -979,7 +1007,7 @@ extension ConsoleView {
         ScrollView {
             Group {
                 switch mode {
-                case .flat:
+                case .flat, .byGroup:
                     let keys = makeAgentRowKeys(
                         for: filtered, pass: rowBuilderPass,
                         qualifiers: agentTitleQualifiers, saved: console.savedChatEntries)
@@ -1055,7 +1083,7 @@ extension ConsoleView {
             .padding(.top, 8)
             .padding(.bottom, 24)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(mode == .byGroup ? ConsoleRepositoryColors.pane : Color(uiColor: .systemGroupedBackground))
         .modifier(
             ConsoleAgentListScrollFreeze(
                 presentation: listPresentation,
@@ -1083,7 +1111,8 @@ extension ConsoleView {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 12)
-                .background(ListCard.fill, in: cardShape)
+                .background(
+                    showsGroups ? ConsoleWorkspaceCardMetrics.fill(inSidebar: false) : ListCard.fill, in: cardShape)
         }
         .buttonStyle(.plain)
         .contentShape(.hoverEffect, cardShape)

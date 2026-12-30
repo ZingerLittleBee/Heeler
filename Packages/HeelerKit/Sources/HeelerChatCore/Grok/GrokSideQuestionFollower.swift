@@ -21,12 +21,13 @@ package struct GrokSideQuestionFollower: Sendable {
     }
 
     private static let questionCap = ChatSideQuestionRules.recordedQuestionCap
-    private static let replyCap = 32000
+    static let replyCap = 32000
 
     private let limits = Limits()
     private var trackedPath: String?
     private var trackedSessionID: String?
     private var follower: WorkflowJournalFollower?
+    private var forks = GrokStoreSideQuestions()
     private var observations: [ChatSideQuestionObservation] = []
     private var seenIDs: Set<String> = []
     private var failures = 0
@@ -36,6 +37,8 @@ package struct GrokSideQuestionFollower: Sendable {
     private var wakeRequested = false
     private var hasCaughtUpOnce = false
     private var isUnreadable = false
+
+    package init() {}
 
     package mutating func wake() {
         if failures == 0 {
@@ -48,6 +51,7 @@ package struct GrokSideQuestionFollower: Sendable {
         trackedPath = nil
         trackedSessionID = nil
         follower = nil
+        forks = GrokStoreSideQuestions()
         observations = []
         seenIDs = []
         failures = 0
@@ -62,11 +66,16 @@ package struct GrokSideQuestionFollower: Sendable {
     package mutating func poll(
         transcriptPath: String,
         sessionID: String,
+        parentPrompts: Set<String> = [],
         files: ChatHostFiles,
         expectingActivity: Bool = false,
         at date: Date
     ) async -> ChatSideQuestionPoll {
-        let historyPath = GrokTranscriptLocator.btwHistoryPath(forTranscript: transcriptPath)
+        let readsStore = GrokStoreLocator.isStore(transcriptPath)
+        let historyPath =
+            readsStore
+            ? GrokStoreLocator.sessions(ofStore: transcriptPath)
+            : GrokTranscriptLocator.btwHistoryPath(forTranscript: transcriptPath)
         let normalizedSessionID = sessionID.lowercased()
         if trackedPath != historyPath || trackedSessionID != normalizedSessionID {
             reset()
@@ -93,6 +102,16 @@ package struct GrokSideQuestionFollower: Sendable {
 
         var current = follower ?? WorkflowJournalFollower(path: historyPath, limits: limits.journalFollower)
         do {
+            if readsStore {
+                try await forks.look(
+                    in: historyPath, parent: normalizedSessionID, parentPrompts: parentPrompts, files: files)
+                observations = forks.observations
+                failures = 0
+                backoffUntil = nil
+                hasCaughtUpOnce = true
+                lastLookDate = date
+                return snapshot(isLive: true)
+            }
             let change = try await current.poll(files, budget: limits.callBudget)
             follower = current
             failures = 0
@@ -194,7 +213,7 @@ package struct GrokSideQuestionFollower: Sendable {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    private static func capped(_ text: String, maxLength: Int) -> String {
+    static func capped(_ text: String, maxLength: Int) -> String {
         guard text.count > maxLength else { return text }
         return String(text.prefix(maxLength - 1)) + "…"
     }

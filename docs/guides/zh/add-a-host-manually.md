@@ -43,9 +43,9 @@
 <details>
 <summary>登录时遇到双因素验证或 Duo 提示</summary>
 
-如果 Host 在密钥或密码之后还要求第二步验证（例如 Duo 推送或一次性验证码），Heeler 会在 **Sign In** 面板中显示提问：输入回答并轻点 **Continue**。
+如果 Host 在密钥或密码之后还要求第二步验证（例如 Duo 推送或一次性验证码），Heeler 会在 **登录** 面板中显示提问：输入回答并轻点 **继续**。
 
-如果回答在输入时不被隐藏（例如输入 `1` 选择 Duo 推送），可打开 **Remember Answer** 让 Heeler 下次自动提交；随时可在 Host 页面轻点 **Forget Sign-In Answer** 清除。
+如果回答在输入时不被隐藏（例如输入 `1` 选择 Duo 推送），可打开 **记住回答** 让 Heeler 下次自动提交；随时可在 Host 页面轻点 **移除登录回答** 清除。
 
 </details>
 
@@ -56,11 +56,11 @@ Heeler 会在不启动任何服务的情况下检测一次，列出机器上找�
 <a href="../images/hosts/add-host-servers.png"><img src="../images/hosts/add-host-servers.png" width="300" alt="New Host 面板的 Servers 步骤，列出已勾选的 Herdr TUI、Herdr Core 和 Tmux，以及未运行的 Rex，可选的 Name 字段以及 Add Host with 3 Servers 按钮"></a>
 
 1. 保持勾选需要的 Server。同一台机器上的多个后端都归属于这一个 Host。
-2. 按需为 Host 命名，然后轻点添加按钮。如果某个后端尚未启动，也可先添加 Host，启动后端后打开该 Host，轻点 **Scan Again** 并开启开关。
+2. 按需为 Host 命名，然后轻点添加按钮。如果某个后端尚未启动，也可先添加 Host，启动后端后打开该 Host，轻点 **重新扫描** 并开启开关。
 
-Host 页面上每个 Server 都有独立开关。轻点已开启的 Server 可查看检查项和 **Plugin & Helper**；连接地址在 **Routes** 下管理（参见[通过多条路由访问 Host](host-routes.md)）。
+Host 页面上每个 Server 都有独立开关。轻点已开启的 Server 可查看检查项和 **插件与 Helper**；连接地址在 **线路** 下管理（参见[通过多条路由访问 Host](host-routes.md)）。
 
-如需在启动前预先添加具名会话（**Herdr TUI** `--session`、**Herdr Core** `HC_SESSION` 或 **Tmux** `-L <name>`），请打开该 Host，轻点 **Add by Name…**，选择类型并输入名称后轻点 **Turn On**。（Rex 每台 Host 只有一个 Server，不会出现在 **Add by Name…** 中。）
+如需在启动前预先添加具名会话（**Herdr TUI** `--session`、**Herdr Core** `HC_SESSION` 或 **Tmux** `-L <name>`），请打开该 Host，轻点 **按名称添加…**，选择类型并输入名称后轻点 **开启**。（Rex 每台 Host 只有一个 Server，不会出现在 **按名称添加…** 中。）
 
 | Host 页面 | Add by Name |
 | --- | --- |

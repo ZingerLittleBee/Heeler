@@ -82,8 +82,8 @@ package enum OpenCodePluginEdit {
         return first
     }
 
-    /// `$XDG_CONFIG_HOME/opencode`, by default `~/.config/opencode`, on Linux and on
-    /// a Mac. Nil when the Agent's `XDG_CONFIG_HOME` names no absolute path.
+    /// `$XDG_CONFIG_HOME/opencode`, by default `~/.config/opencode`, on Linux, a Mac
+    /// and native Windows. Nil when the Agent's `XDG_CONFIG_HOME` names no absolute path.
     package static func configDirectory(xdgConfigHome: String?, home: String) -> String? {
         if let xdgConfigHome, !xdgConfigHome.isEmpty {
             guard xdgConfigHome.hasPrefix("/") else { return nil }

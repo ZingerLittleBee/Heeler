@@ -22,7 +22,7 @@ sudo ausearch -m AVC -ts recent | sudo audit2allow -M heeler_sshd_streamlocal
 sudo semodule -i heeler_sshd_streamlocal.pp
 ```
 
-完成后在 Heeler 中轻点 **Run Checks Again**。该模块不会禁用 SELinux 或放宽文件权限，且在重启与后端更新后持续生效。
+完成后在 Heeler 中轻点 **重新检查**。该模块不会禁用 SELinux 或放宽文件权限，且在重启与后端更新后持续生效。
 
 ## 验证与撤销
 

@@ -5,17 +5,18 @@ import { setPriority } from "node:os";
 import { readUsageRuntime } from "./runtime-record.js";
 import { cacheDirectory, readJSON, writeJSON, releaseWorker, activeLock, activeLimitsLock, recordFailure, clearFailures, RETENTION } from "./cache.js";
 import { forEachTranscriptEntry } from "./claude-scanner.js";
-import { loadCheckpointMeta, loadCheckpointLog, loadSelectiveCheckpointLog, hydrateBucketsFromSnapshot, truncateCheckpointLog, startLog, openLog, saveCheckpoint, matchFiles, fileStatesEqual, removeAbandonedTemporaries } from "./checkpoint.js";
+import { loadCheckpointMeta, loadCheckpointLog, loadSelectiveCheckpointLog, hydrateBucketsFromSnapshot, wholeExpiredDays, truncateCheckpointLog, startLog, openLog, saveCheckpoint, matchFiles, fileStatesEqual, removeAbandonedTemporaries } from "./checkpoint.js";
 import { changeBucket } from "./buckets.js";
 import { priceContribution, pricingVersion } from "./pricing.js";
 import { codexLineFilter, codexTokenCountFilter, forEachCodexLine, readCodexFirstLine, ArchiveUnavailableError } from "./codex-files.js";
 import { consumeCodexLine, finishCodexRead, codexTotalSignature } from "./codex-scanner.js";
 import { codexRolloutLimits } from "./codex-limits.js";
-import { agyDirectories } from "./agy-scanner.js";
+import { agyDirectories, agyDirectoryChanged } from "./agy-scanner.js";
 import { adapterFor } from "./adapters.js";
 import { programAccounts, readAccountFiles } from "./accounts.js";
 import { homeCandidates } from "./account-suggestions.js";
 import { ACCOUNT_PROGRAMS, TOKEN_USAGE_PROGRAMS, USAGE_PROGRAMS } from "./programs.js";
+import { checksumming } from "./read-checksum.js";
 import { scanFilesInPool } from "./scan-worker.js";
 import { bucketDirectories, directoryRepositories } from "./repositories.js";
 import {
@@ -33,8 +34,6 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const POOL_BYTE_THRESHOLD = 2 * 1024 * 1024;
 const POOL_FILE_THRESHOLD = 4;
 const SELECTIVE_LOG_MIN_BYTES = 512 * 1024;
-const SELECTIVE_MAX_FILES = 16;
-const SELECTIVE_MAX_CONTRIBS = 64;
 
 class LockLostError extends Error {}
 class CacheWriteError extends Error {}
@@ -112,6 +111,7 @@ export async function runUsageWorker() {
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     cacheWrite(() => removeAbandonedTemporaries(directory));
     const previousSnapshot = readJSON(join(directory, "buckets.json"));
+    if (Array.isArray(previousSnapshot?.buckets)) previousSnapshot.buckets = previousSnapshot.buckets.filter(bucket => bucket.timestamp + 900_000 > cutoff);
     const maintainHeartbeat = () => { if (Date.now() - lock.heartbeat >= 1000) heartbeat(); };
     const meta = loadCheckpointMeta(directory, previousSnapshot);
     const accountDir = values.accounts ?? values.config;
@@ -219,7 +219,18 @@ export async function runUsageWorker() {
       return state === undefined || state.account === file.account || !unlisted(file.path, state);
     });
     files.sort((a, b) => b.mtimeMs - a.mtimeMs || a.path.localeCompare(b.path));
-    const match = matchFiles(files, previousFiles, now, unlisted);
+    const agyDirectoriesByAccount = new Map();
+    const agyDirectoriesFor = accountId => {
+      const key = accountId ?? "default";
+      if (!agyDirectoriesByAccount.has(key)) {
+        const entry = agyAccounts.find(({ id }) => id === key);
+        agyDirectoriesByAccount.set(key, entry ? agyDirectories(entry.roots, runtime.env) : new Map());
+      }
+      return agyDirectoriesByAccount.get(key);
+    };
+    const sameDirectory = (file, state) => file.program !== "agy"
+      || !agyDirectoryChanged(state.carry, file.conversationId, agyDirectoriesFor(file.account));
+    const match = matchFiles(files, previousFiles, now, unlisted, sameDirectory);
     const needsRebuild = !meta || match.rebuild || previousSnapshot?.limitsVersion !== 1;
     const unfinishedFiles = [];
     let unfinishedBytes = 0;
@@ -235,7 +246,7 @@ export async function runUsageWorker() {
     const hasUnfinishedFiles = unfinishedFiles.length > 0;
     const needsBreakdownsMigration = previousSnapshot?.breakdownsVersion !== 1;
     const hasExpiredLogs = meta?.earliestLogAt === undefined
-      || (meta.earliestLogAt !== null && meta.earliestLogAt < cutoff);
+      || (meta.earliestLogAt !== null && meta.earliestLogAt < wholeExpiredDays(cutoff));
     const canAvoidFullLog = !needsRebuild && !hasLeavingFiles && !previousCountedLeft
       && !needsBreakdownsMigration && !hasExpiredLogs && !previousSnapshot?.rebuilding
       && Array.isArray(previousSnapshot?.buckets);
@@ -271,15 +282,6 @@ export async function runUsageWorker() {
       return codexFallback;
     };
 
-    const agyDirectoriesByAccount = new Map();
-    const agyDirectoriesFor = accountId => {
-      const key = accountId ?? "default";
-      if (!agyDirectoriesByAccount.has(key)) {
-        const entry = agyAccounts.find(({ id }) => id === key);
-        agyDirectoriesByAccount.set(key, entry ? agyDirectories(entry.roots, runtime.env) : new Map());
-      }
-      return agyDirectoriesByAccount.get(key);
-    };
     const scanContext = { agyDirectoriesFor };
 
     const agyWorktrees = agyAccounts.flatMap(({ id, roots }) => roots.flatMap(root => {
@@ -353,8 +355,7 @@ export async function runUsageWorker() {
       return;
     }
 
-    if (canAvoidFullLog && hasUnfinishedFiles && meta.keyBytes >= SELECTIVE_LOG_MIN_BYTES
-        && unfinishedFiles.length <= SELECTIVE_MAX_FILES && unfinishedBytes < POOL_BYTE_THRESHOLD) {
+    if (canAvoidFullLog && hasUnfinishedFiles && meta.keyBytes >= SELECTIVE_LOG_MIN_BYTES && unfinishedBytes < POOL_BYTE_THRESHOLD) {
       const stagedStates = structuredClone(match.states);
       const stagedContributions = [];
       let pendingPrefix = false;
@@ -384,7 +385,7 @@ export async function runUsageWorker() {
             if (!state.finished) {
               await forEachCodexLine(file, runtime, {
                 start: state.offset,
-                onChunk: maintainHeartbeat,
+                onChunk: checksumming(state, maintainHeartbeat),
                 shouldParse: codexLineFilter(state),
                 onSkipped: offset => { state.offset = offset; },
                 onLine: (line, offset) => {
@@ -413,7 +414,7 @@ export async function runUsageWorker() {
             if (!state.finished) {
               await forEachTranscriptEntry(file.path, {
                 start: state.offset,
-                onChunk: maintainHeartbeat,
+                onChunk: checksumming(state, maintainHeartbeat),
                 shouldParse: adapter.lineFilter(state),
                 onSkipped: offset => { state.offset = offset; },
                 onLine: (line, offset) => {
@@ -431,7 +432,6 @@ export async function runUsageWorker() {
             state.unreadable = true;
           }
         }
-        if (stagedContributions.length > SELECTIVE_MAX_CONTRIBS) { canUseSelective = false; break; }
       }
       if (canUseSelective) {
         const targetKeys = [];
@@ -443,7 +443,7 @@ export async function runUsageWorker() {
         }
         const selective = stagedContributions.length === 0
           ? { keys: new Map(), groups: new Map(), buckets: hydrateBucketsFromSnapshot(previousSnapshot), generation: meta.generation, earliestLogAt: meta.earliestLogAt }
-          : loadSelectiveCheckpointLog(directory, meta, previousSnapshot, targetKeys, targetGroups, maintainHeartbeat);
+          : loadSelectiveCheckpointLog(directory, meta, previousSnapshot, targetKeys, targetGroups, maintainHeartbeat, cutoff);
         if (selective !== null) {
           if (stagedContributions.length === 0) cacheWrite(() => truncateCheckpointLog(directory, meta.keyBytes, meta.logSize));
           const log = stagedContributions.length > 0 ? cacheWrite(() => openLog(directory, meta.generation)) : null;
@@ -718,7 +718,7 @@ export async function runUsageWorker() {
         if (!state.finished) {
           await forEachCodexLine(file, runtime, {
             start: state.offset,
-            onChunk: maintainHeartbeat,
+            onChunk: checksumming(state, maintainHeartbeat),
             shouldParse: codexLineFilter(state),
             onSkipped: offset => { state.offset = offset; },
             onLine: async (line, offset) => {
@@ -810,7 +810,7 @@ export async function runUsageWorker() {
           if (!state.finished) {
             await forEachTranscriptEntry(file.path, {
               start: state.offset,
-              onChunk: maintainHeartbeat,
+              onChunk: checksumming(state, maintainHeartbeat),
               shouldParse: adapter.lineFilter(state),
               onSkipped: offset => { state.offset = offset; },
               onLine: (line, offset) => {

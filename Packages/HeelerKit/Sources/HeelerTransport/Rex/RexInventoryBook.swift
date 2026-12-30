@@ -121,6 +121,7 @@ package struct RexInventoryBook {
     private var sessions: [String: SessionRecord] = [:]
     private var destroyed: Set<String> = []
     private var details: [RexPaneAddress: DetailRecord] = [:]
+    private var builtSessions: [String: RexInventory.Session] = [:]
     private var prioritizedAddresses: Set<RexPaneAddress> = []
     private var prioritizedSessions: Set<String> = []
     /// What the last link knew of each terminal, shown until this one reads
@@ -173,6 +174,7 @@ package struct RexInventoryBook {
     /// details are read again, since events may have gone missing before it.
     package mutating func listed(_ entries: [RexInventoryWire.SessionEntry], seq: UInt64) {
         listedSeq = seq
+        builtSessions = [:]
         let named = Set(entries.map(\.id))
         for id in order where !named.contains(id) { forget(id) }
         order = []
@@ -244,6 +246,7 @@ package struct RexInventoryBook {
 
     private mutating func applySessionEvent(_ body: RexEventBody, to sessionID: String, seq: UInt64) {
         guard !destroyed.contains(sessionID) else { return }
+        if case .blockEvent = body {} else { builtSessions[sessionID] = nil }
         if sessions[sessionID] == nil {
             // An event of a session the list did not name yet: read it whole.
             sessions[sessionID] = SessionRecord(label: "")
@@ -316,10 +319,27 @@ package struct RexInventoryBook {
         var record = details[address] ?? DetailRecord(details: carried[address] ?? RexTerminalDetails())
         change(&record)
         details[address] = record
+        replaceBuiltTerminal(at: address)
+    }
+
+    private mutating func replaceBuiltTerminal(at address: RexPaneAddress) {
+        guard var session = builtSessions.removeValue(forKey: address.sessionID) else { return }
+        let shown = shownDetails(at: address)
+        for window in session.windows.indices {
+            for terminal in session.windows[window].terminals.indices
+            where session.windows[window].terminals[terminal].blockID == address.blockID {
+                session.windows[window].terminals[terminal].details = shown
+            }
+        }
+        for terminal in session.detached.indices where session.detached[terminal].blockID == address.blockID {
+            session.detached[terminal].details = shown
+        }
+        builtSessions[address.sessionID] = session
     }
 
     private mutating func forget(_ sessionID: String) {
         sessions[sessionID] = nil
+        builtSessions[sessionID] = nil
         order.removeAll { $0 == sessionID }
         details = details.filter { $0.key.sessionID != sessionID }
     }
@@ -349,6 +369,7 @@ package struct RexInventoryBook {
             inFlight += 1
         }
         guard inFlight < limit else { return reads }
+        for id in order where builtSessions[id] == nil { builtSessions[id] = shownSession(id) }
         let addresses = shownAddresses()
         let orderedAddresses = prioritizedAddresses.isEmpty
             ? addresses
@@ -380,6 +401,7 @@ package struct RexInventoryBook {
     ) -> Bool {
         readEnded()
         guard var record = sessions[sessionID] else { return false }
+        builtSessions[sessionID] = nil
         record.reading = false
         if let newView = view.value, view.seq >= record.viewSeq,
             newView.revision >= record.view?.revision ?? Int.min
@@ -452,6 +474,7 @@ package struct RexInventoryBook {
             record.statusSeq = status.seq
         }
         details[address] = record
+        replaceBuiltTerminal(at: address)
     }
 
     /// One read handed out came back. Answers to reads never handed out, as
@@ -474,13 +497,12 @@ package struct RexInventoryBook {
 
     /// No terminal's details wait for a read or its answer.
     package var isDetailSettled: Bool {
-        let shown = Set(shownAddresses())
-        return !details.values.contains(where: \.reading)
-            && shown.allSatisfy { address in details[address].map { !$0.wanted } ?? false }
+        !details.values.contains(where: \.reading)
+            && shownAddresses().allSatisfy { address in details[address].map { !$0.wanted } ?? false }
     }
 
     package var inventory: RexInventory {
-        RexInventory(sessions: order.compactMap { id in sessions[id].flatMap { session(id, $0) } })
+        RexInventory(sessions: order.compactMap(shownSession))
     }
 
     /// Whether nothing has said what holds the terminal at `address`: no
@@ -491,11 +513,21 @@ package struct RexInventoryBook {
         return record.details.program == nil && (record.wanted || record.reading)
     }
 
+    private func shownDetails(at address: RexPaneAddress) -> RexTerminalDetails {
+        var shown = details[address]?.details ?? carried[address] ?? RexTerminalDetails()
+        shown.awaitsForeground = awaitsForeground(at: address)
+        return shown
+    }
+
     private func shownAddresses() -> [RexPaneAddress] {
         order.flatMap { id -> [RexPaneAddress] in
-            guard let record = sessions[id], let session = session(id, record) else { return [] }
+            guard let session = shownSession(id) else { return [] }
             return session.terminals.map { RexPaneAddress(sessionID: id, blockID: $0.blockID) }
         }
+    }
+
+    private func shownSession(_ id: String) -> RexInventory.Session? {
+        builtSessions[id] ?? sessions[id].flatMap { session(id, $0) }
     }
 
     /// A session as its last answers and later events show it; nil until
@@ -504,12 +536,10 @@ package struct RexInventoryBook {
         guard record.view != nil || record.listing != nil else { return nil }
         func terminal(_ facts: RexInventoryWire.BlockFacts) -> RexInventory.Terminal? {
             guard facts.isTerminal, !record.closedBlocks.contains(facts.id) else { return nil }
-            let address = RexPaneAddress(sessionID: id, blockID: facts.id)
-            var shown = details[address]?.details ?? carried[address] ?? RexTerminalDetails()
-            shown.awaitsForeground = awaitsForeground(at: address)
             return RexInventory.Terminal(
                 blockID: facts.id, label: facts.customLabel,
-                owner: record.owners[facts.id].map(\.owner) ?? facts.owner, details: shown)
+                owner: record.owners[facts.id].map(\.owner) ?? facts.owner,
+                details: shownDetails(at: RexPaneAddress(sessionID: id, blockID: facts.id)))
         }
         let windows = (record.view?.windows ?? []).map { window in
             RexInventory.Window(id: window.id, label: window.customLabel, focusedBlockID: window.focusedBlockID,

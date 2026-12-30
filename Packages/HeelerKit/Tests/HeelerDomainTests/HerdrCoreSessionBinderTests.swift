@@ -140,7 +140,8 @@ struct HerdrCoreSessionBinderTests {
         #expect(try await rig.binder.check(try Self.record()) == .unavailable(.cannotTellSession(.claude)))
 
         #expect(await rig.reads == [Self.registryPath()])
-        #expect(await rig.files.listings.isEmpty)
+        #expect(
+            await rig.files.listings.map(\.directory) == ["\(Self.home)/.claude/daemon/attach-journal"])
     }
 
     @Test(arguments: ["not json", #"{"pid":4242}"#, #"{"pid":4242,"sessionId":"../x","procStart":"987654321"}"#])

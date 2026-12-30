@@ -70,7 +70,7 @@ When **Send** or **Stop** cannot finish cleanly, the Composer keeps your draft a
 
 **Known limits:**
 
-- **Starting `/new`:** After `/new` in Codex, use the terminal until you exit and run `codex resume --no-daemon`. In Pi without Host Helper, `/new` is noticed only after a Chat message fails to appear in the old conversation.
+- **Starting `/new`:** After `/new` in Codex, use the terminal until you exit and run `codex --no-daemon resume`. In Pi without Host Helper, `/new` is noticed only after a Chat message fails to appear in the old conversation.
 - **Federated Terminals:** Omitted; add the other machine as its own Host.
 - **Wrapper scripts:** Scripts that spawn an Agent as a child stay in **Terminals**; use `exec` (for example `exec claude "$@"`) so it appears in **Agents**.
 - **Running as `root` on Linux:** Basic terminals and linger work, but OSC 7577 resume is disabled (`herdr-core` requires an unelevated user).
@@ -87,11 +87,11 @@ Everyday terminals and Chat work without it. On macOS and Linux, install the sha
 Follow [Windows setup](windows-setup.md) for OpenSSH, Device Key, and the full Windows capability matrix. Herdr Core specifics on Windows:
 
 - **Start and path:** Heeler looks for `%LOCALAPPDATA%\Programs\herdr-core\herdr-core.exe` and connects when its named pipe exists. Start the desktop app or run the Server page's command in a non-administrator PowerShell window. **New Agent** runs through Windows PowerShell and reads its profile (not PowerShell 7's).
-- **Uploads and limits:** Composer **Add Image / Add File** uploads through `terminal.put` into `%LOCALAPPDATA%\herdr-core\<session>\files\<terminal>\` with an **8 MiB** cap for both images and files. **Chat** supports 4 programs (Claude Code, Grok Build, Pi, Oh My Pi). **Rename Workspace**, **Worktrees**, **Changes**, **Skills**, **Choose a Conversation**, automatic config edits, and **Host Helper** are unavailable on Windows.
+- **Uploads and limits:** Composer **Add Image / Add File** uploads through `terminal.put` into `%LOCALAPPDATA%\herdr-core\<session>\files\<terminal>\` with an **8 MiB** cap for both images and files. **Chat** supports 8 programs (Claude Code, Grok Build, Pi, and Oh My Pi, plus Codex, Antigravity CLI, OpenCode, and Droid in Heeler 0.1.31+). **Rename Workspace**, **Worktrees**, **Changes**, **Skills**, **Choose a Conversation**, automatic config edits (except **Let Chat Follow OpenCode…**), and **Host Helper** are unavailable on Windows.
 
 ## Chat
 
-Herdr Core needs no integration installed on the Host and supports all 10 Chat programs on macOS and Linux (4 on native Windows): see [Chat](chat.md) and [Chat agents](chat-agents.md) for the full matrix and per-agent setup.
+Herdr Core needs no integration installed on the Host and supports all 10 Chat programs on macOS and Linux (8 on native Windows): see [Chat](chat.md) and [Chat agents](chat-agents.md) for the full matrix and per-agent setup.
 
 - **Background reading & fallback:** On macOS and Linux, Heeler reads identified conversations in the background (except OpenCode, Amp, and Devin CLI, which read while open) and offers **Choose a Conversation** when Chat cannot prove the session.
 - **Pi and Oh My Pi:** Install [Host Helper](host-helper.md) on macOS/Linux, or use **Add Heeler's Extension…** in Chat on Windows to write `heeler-session.js` and restart the Agent (see [Pi and Oh My Pi](chat-agents.md#pi-and-oh-my-pi)).

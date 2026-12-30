@@ -42,7 +42,7 @@ package enum HeelerPluginCompatibility {
     /// shared `plugin/test-vectors/plugin-version-v1.json` pins both sides,
     /// so a plugin release must update this constant too. A Host with a newer
     /// plugin (the plugin branch moved ahead of this build) counts as current.
-    package static let bundled = PluginVersion(0, 16, 0)
+    package static let bundled = PluginVersion(0, 16, 1)
 }
 
 /// An app feature that only works with a recent enough Heeler plugin.
@@ -331,8 +331,8 @@ package struct HeelerPluginPresentation: Equatable {
     /// protocol check asks that session's server.
     package static func installCommand(session: String, endpoint: HerdrEndpoint?) -> String {
         guard let endpoint else {
-            // As the Setup Guide shows it: the repository's `/` reads alike
-            // in every shell, though `render` would quote it.
+            // The repository's `/` reads alike in every shell, though
+            // `render` would quote it.
             return ([HerdrCommandLine.render(session: session, arguments: [])]
                 + HostSetupGuide.pluginInstallArguments).joined(separator: " ")
         }

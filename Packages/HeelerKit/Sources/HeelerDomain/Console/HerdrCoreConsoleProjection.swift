@@ -1,8 +1,10 @@
 import Foundation
+import Observation
 import HeelerExtensionCore
 import HeelerCore
 import HeelerChatCore
 import HeelerTransport
+import Observation
 
 enum HerdrCoreFreshTerminalContext {
     @TaskLocal static var record: HerdrCoreTerminalRecord?
@@ -22,6 +24,12 @@ package enum HerdrCoreProgramChange: Equatable, Sendable {
     case sample(HerdrCoreForeground?)
     /// The program lost, finished or removed, or replaced by a new shell.
     case ended
+}
+
+@MainActor
+@Observable
+private final class HerdrCoreWorkspacePaths {
+    var byID: [String: String] = [:]
 }
 
 /// A herdr-core Host's share of the Console (ADR 0032). It folds the Host
@@ -81,7 +89,9 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
 
     private let memory: HerdrCoreHostMemory
     private let pins: PinnedAgentsStore
-    private let workspacePins: PinnedWorkspacesStore?
+    private let rowLayouts: AgentRowLayoutStore?
+    private var drawsRawTitles = false
+    private let onWorkspaceIDsReset: @MainActor () -> Void
     private let onLatencyChange: (@MainActor @Sendable () -> Void)?
     private let onChange: @MainActor @Sendable () -> Void
     private var records: [HerdrCoreTerminalRecord] = []
@@ -115,6 +125,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     /// A directory's Checkout. Its root is itself when it is in no checkout.
     private var checkouts: [String: HostCheckout] = [:]
     private var workspacesByID: [String: WorkspaceInfo] = [:]
+    private let desktopWorkspacePaths = HerdrCoreWorkspacePaths()
     /// What a removal in progress on each Worktree began with: the Agents it
     /// ends. It stays after a failure, when its Workspace may have no Terminal
     /// left to be found by, so that trying again still can.
@@ -166,7 +177,8 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         session: HerdrCoreHostSession,
         memory: HerdrCoreHostMemory,
         pins: PinnedAgentsStore,
-        workspacePins: PinnedWorkspacesStore? = nil,
+        rowLayouts: AgentRowLayoutStore? = nil,
+        onWorkspaceIDsReset: @escaping @MainActor () -> Void = {},
         gitGate: GitExecGate,
         herdrAppRename: Bool,
         chatTypingClock: BlockedCardClock = .live,
@@ -181,7 +193,8 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         self.memory = memory
         kernel = memory.kernel(for: host.id)
         self.pins = pins
-        self.workspacePins = workspacePins
+        self.rowLayouts = rowLayouts
+        self.onWorkspaceIDsReset = onWorkspaceIDsReset
         self.gitGate = gitGate
         self.herdrAppRename = herdrAppRename
         self.chatTypingClock = chatTypingClock
@@ -195,6 +208,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     // MARK: Lifecycle
 
     package func start(isActive: Bool) {
+        followRowLayout()
         consumeTask = Task { [weak self, session] in
             for await update in session.updates {
                 guard !Task.isCancelled, let self else { return }
@@ -363,7 +377,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         case .snapshot(let snapshot, let coreID):
             if let known = memory.coreID(for: host.id), known != coreID {
                 pins.removePins(hostID: host.id)
-                workspacePins?.removeWorkspaceIDPins(hostID: host.id)
+                onWorkspaceIDsReset()
                 lastKnownAgentsByPane = [:]
                 shownAgents = []
                 droppedPicks = [:]
@@ -404,6 +418,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         listedAgentPIDs = [:]
         workspaces = []
         workspacesByID = [:]
+        if !desktopWorkspacePaths.byID.isEmpty { desktopWorkspacePaths.byID = [:] }
         documentRead?.cancel()
         documentRead = nil
         readsDocumentAgain = false
@@ -657,7 +672,9 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         terminal.pane = row.pane
         terminal.foregroundCommand = TerminalForegroundCommand.text(of: record)
         if terminalsByPane[address] != terminal { terminalsByPane[address] = terminal }
-        let explanation = row.agent.flatMap { _ in HerdrCoreStatusExplanation(record: record) }
+        let explanation = row.agent.flatMap { _ in
+            HerdrCoreStatusExplanation(record: record, isOnWindowsCore: kernel == HerdrCoreLocator.windowsKernel)
+        }
         if statusExplanations[address] != explanation { statusExplanations[address] = explanation }
         return true
     }
@@ -689,7 +706,8 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         var changed = false
         if let current = agentsByPane[terminal] {
             var row = current
-            let agentStripped = stripped.flatMap { $0.isEmpty ? nil : $0 }
+            let agentTitle = Agent.programTitle(terminalTitle)
+            let agentStripped = agentTitle.map(TerminalTitleGlyphs.strip).flatMap { $0.isEmpty ? nil : $0 }
                 ?? AgentNotificationIdentity.kindLabel(row.agent.kind)
             let titlePane = PaneInfo(
                 agentStatus: row.agent.status,
@@ -700,13 +718,14 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
                 terminalID: row.agent.terminalID,
                 workspaceID: row.agent.workspaceID,
                 agent: row.agent.kind,
-                terminalTitle: terminalTitle,
+                terminalTitle: agentTitle,
                 terminalTitleStripped: agentStripped,
                 title: row.agent.paneTitle)
             row.agent.adoptTitles(of: titlePane)
-            if row.agent.terminalTitle != current.agent.terminalTitle || !row.showsSamePaneValues(as: current) {
+            let showsNewValues = !row.showsSamePaneValues(as: current)
+            if row.agent.terminalTitle != current.agent.terminalTitle || showsNewValues {
                 agentsByPane[terminal] = row
-                changed = true
+                changed = showsNewValues || drawsRawTitles
             }
         }
         if var row = terminalsByPane[terminal] {
@@ -734,10 +753,24 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
                     title: pane.title,
                     tokens: pane.tokens)
                 terminalsByPane[terminal] = row
-                changed = true
+                if stripped != pane.terminalTitleStripped { changed = true }
             }
         }
         return changed
+    }
+
+    private func followRowLayout() {
+        guard !hasEnded else { return }
+        let drewRawTitles = drawsRawTitles
+        drawsRawTitles = withObservationTracking {
+            guard let rowLayouts else { return false }
+            let layout = rowLayouts.resolvedLayout(
+                for: host.id, pluginSnapshot: nil, followsPlugin: false)
+            return (layout.rows + layout.effectiveTrailing).joined().contains { $0.token == .terminalTitle }
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.followRowLayout() }
+        }
+        if drawsRawTitles, !drewRawTitles, !isAwaitingSnapshot { publish() }
     }
 
     // MARK: Done per device
@@ -829,13 +862,18 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         terminalsByPane = rows
         noteDepartedAgents(listed: agents)
         agentsByPane = agents
+        let isOnWindowsCore = kernel == HerdrCoreLocator.windowsKernel
         statusExplanations = Dictionary(
             uniqueKeysWithValues: records.lazy.filter { rows[$0.address]?.isAgent == true }
                 .compactMap { record in
-                    HerdrCoreStatusExplanation(record: record).map { (record.address, $0) }
+                    HerdrCoreStatusExplanation(record: record, isOnWindowsCore: isOnWindowsCore)
+                        .map { (record.address, $0) }
                 })
         workspaces = builder.workspaceRows()
         workspacesByID = builder.workspaceByID
+        if desktopWorkspacePaths.byID != organization.desktopWorkspaceDirectories {
+            desktopWorkspacePaths.byID = organization.desktopWorkspaceDirectories
+        }
         askForCheckouts(organization.checkoutDirectories)
     }
 
@@ -1078,11 +1116,40 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     /// release, and a list in another release's file does nothing, and looks as if
     /// it did.
     package func openCodeVersion(running program: String, path: String?, directory: String) async throws -> String? {
-        let transport = try await session.withTransport { $0 }
         let nonce = HostProcessReader.makeNonce()
-        let result = try await transport.runAgentDiscovery(
-            .posixScript(
-                HerdrCoreShellLaunch.versionScript(program: program, path: path, directory: directory, nonce: nonce)))
+        return try await openCodeVersion(
+            from: .posixScript(
+                HerdrCoreShellLaunch.versionScript(program: program, path: path, directory: directory, nonce: nonce)),
+            nonce: nonce)
+    }
+
+    package func windowsOpenCodeEditContext(
+        paneID: String
+    ) async throws -> (version: String?, home: String, xdgConfigHome: String?) {
+        let record = try await readTerminalRecord(at: paneID)
+        let binder = chatBinder(paneID: paneID, program: .opencode, core: inventoryCore)
+        let ask = HerdrCoreSessionBinder.ProcessAsk(
+            values: [HerdrCoreSessionBinder.homeVariable, HerdrCoreSessionBinder.xdgConfigHomeVariable])
+        guard let tree = try await binder.readTerminalProcesses(of: record, ask: ask),
+            let key = binder.agentProcess(in: tree), let processID = Int(key), let facts = tree.facts[key],
+            case .value(let home)? = facts.variables[HerdrCoreSessionBinder.homeVariable]
+        else { throw HarnessConfigEditError.agentEnvironmentUnavailable }
+        let xdgConfigHome: String?
+        switch facts.variables[HerdrCoreSessionBinder.xdgConfigHomeVariable] {
+        case .value(let value): xdgConfigHome = value
+        case .unset: xdgConfigHome = nil
+        case .unavailable, nil: throw HarnessConfigEditError.agentEnvironmentUnavailable
+        }
+        let nonce = HostProcessReader.makeNonce()
+        let version = try await openCodeVersion(
+            from: .windowsCommand(HerdrCoreShellLaunch.windowsVersionCommand(processID: processID, nonce: nonce)),
+            nonce: nonce)
+        return (version: version, home: home, xdgConfigHome: xdgConfigHome)
+    }
+
+    private func openCodeVersion(from discovery: HerdrCoreAgentDiscovery, nonce: String) async throws -> String? {
+        let transport = try await session.withTransport { $0 }
+        let result = try await transport.runAgentDiscovery(discovery)
         guard let found = try? HerdrCoreShellLaunch.parseDiscovery(stdout: result.stdout, nonce: nonce) else {
             throw TransportError.malformedResponse(String(localized: "The Host's shell did not finish reading OpenCode's version."))
         }
@@ -1257,6 +1324,10 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             apply(.created(record))
         }
         return record
+    }
+
+    package func desktopWorkspacePath(_ workspaceID: String) -> String? {
+        desktopWorkspacePaths.byID[workspaceID]
     }
 
     /// The directory a launch from an Agent would land in, for the form to show.
@@ -1705,7 +1776,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         let sessionLabel = record.labels[HerdrCoreSessionHint.sessionLabel] ?? ""
         let pickLabel = record.labels[HerdrCoreSessionHint.pickLabel] ?? ""
         titleRenameTokens[paneID] = "core:\(core):\(pid):\(coreAgent.kind):\(sessionLabel):\(pickLabel)"
-        let terminalTitle = record.title.isEmpty ? nil : record.title
+        let terminalTitle = Agent.programTitle(record.title.isEmpty ? nil : record.title)
         let stripped = terminalTitle.map(TerminalTitleGlyphs.strip).flatMap { $0.isEmpty ? nil : $0 }
         let workspaceID =
             agentsByPane[paneID]?.agent.workspaceID
@@ -2134,10 +2205,15 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     package func sessionFileReader() -> SessionFileReader {
         let session = session
         return { range in
+            let path = RemoteFilePath.windowsForSFTP(range.path)
+            if path == range.path {
+                return try await session.withTransport { $0.hostServices }.readFileSlice(range)
+            }
             let normalized = RemoteFileRange(
-                path: RemoteFilePath.windowsForSFTP(range.path),
+                path: path,
                 offset: range.offset,
                 maxBytes: range.maxBytes,
+                bytesInFlight: range.bytesInFlight,
                 skipFileSize: range.skipFileSize)
             return try await session.withTransport { $0.hostServices }.readFileSlice(normalized)
         }
@@ -2224,7 +2300,8 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         let binder = chatBinder(paneID: paneID, program: .claude, core: core)
         let ask = HerdrCoreSessionBinder.ProcessAsk(
             namesOf: [ChatTranscriptOffVariable.childSession.rawValue],
-            arguments: ClaudePermissionMode.argumentWords, preservesArgumentOrder: true)
+            arguments: ClaudePermissionMode.argumentWords + binder.processAsk.arguments,
+            preservesArgumentOrder: true)
         guard let tree = try await binder.readTerminalProcesses(of: record, ask: ask),
             let pid = binder.agentProcess(in: tree), let facts = tree.facts[pid], inventoryCore == core
         else { return nil }
@@ -2452,6 +2529,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
                     path: RemoteFilePath.windowsForSFTP(range.path),
                     offset: range.offset,
                     maxBytes: range.maxBytes,
+                    bytesInFlight: range.bytesInFlight,
                     skipFileSize: range.skipFileSize)
                 return try await session.withTransport { $0.hostServices }.readHostFileRange(normalized)
             },
@@ -2462,6 +2540,9 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             queryDevin: { query in try await session.withTransport { $0.hostServices }.queryDevin(query) },
             queryOpenCode: { query in
                 try await session.withTransport { $0.hostServices }.queryOpenCode(query)
+            },
+            queryGrokStore: { query in
+                try await session.withTransport { $0.hostServices }.queryGrokStore(query)
             },
             // A core Host's Accounts are in the Host Helper's Account file (ADR 0033).
             accountDirectories: { kind in

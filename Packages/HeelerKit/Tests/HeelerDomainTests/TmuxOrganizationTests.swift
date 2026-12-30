@@ -173,4 +173,41 @@ struct TmuxOrganizationTests {
         #expect(TmuxOrganization.directory(ofSession: "$11", in: inventory) == nil)
         #expect(TmuxOrganization.directory(ofSession: "$0", in: inventory) == nil)
     }
+
+    private func pane(
+        session: Int, window: Int, pane: Int, lead: String
+    ) -> TmuxInventory.Pane {
+        var made = TmuxInventory.Pane.make(
+            session: session, sessionName: "s\(session)", window: window, windowIndex: window, pane: pane)
+        made.helperLead = lead
+        return made
+    }
+
+    @Test func aSessionOptionNamesItsLeadAsAWorkspaceToken() {
+        let snapshot = build([
+            pane(session: 0, window: 0, pane: 0, lead: ""),
+            pane(session: 1, window: 1, pane: 1, lead: "$0"),
+            pane(session: 1, window: 2, pane: 2, lead: " $0\n"),
+            pane(session: 2, window: 3, pane: 3, lead: "  "),
+        ])
+        let leads = Dictionary(
+            uniqueKeysWithValues: snapshot.workspaces.map {
+                ($0.workspaceID, $0.tokens?[ConsoleWorkspace.leadTokenName])
+            })
+        #expect(leads["$0"] == .some(nil))
+        #expect(leads["$1"] == .some("$0"))
+        #expect(leads["$2"] == .some(nil))
+    }
+
+    @Test func aSessionWhosePanesNameDifferentLeadsNamesNone() {
+        let snapshot = build([
+            pane(session: 0, window: 0, pane: 0, lead: ""),
+            pane(session: 1, window: 1, pane: 1, lead: "$0"),
+            pane(session: 2, window: 2, pane: 2, lead: "$0"),
+            pane(session: 2, window: 3, pane: 3, lead: "$1"),
+        ])
+        let byID = Dictionary(uniqueKeysWithValues: snapshot.workspaces.map { ($0.workspaceID, $0) })
+        #expect(byID["$1"]?.tokens?[ConsoleWorkspace.leadTokenName] == "$0")
+        #expect(byID["$2"]?.tokens?[ConsoleWorkspace.leadTokenName] == nil)
+    }
 }

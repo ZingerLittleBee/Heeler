@@ -884,7 +884,7 @@ struct HerdrCoreChatTypingTests {
 
         let viewer = try await fixture.viewer()
         #expect(await fixture.written(on: viewer) == [Self.esc])
-        #expect(await fixture.reads.isEmpty)
+        #expect(await fixture.reads.isEmpty == (program != .omp))
         fixture.finish()
     }
 

@@ -55,6 +55,8 @@ package struct OmpSideQuestionFollower: Sendable {
     private var lastListDate: Date?
     private var lastPollDate: Date?
 
+    package init() {}
+
     package mutating func wake() {
         if failures == 0 {
             lastListDate = nil
@@ -102,12 +104,12 @@ package struct OmpSideQuestionFollower: Sendable {
         lastPollDate = date
 
         if let nextRetryDate, date < nextRetryDate {
-            return snapshot(isLive: true)
+            return snapshot(isLive: true, at: date)
         }
         let hasRunning = entries.values.contains { $0.record.hasRunningTurn }
         let interval = (expectingActivity || hasRunning) ? limits.activeInterval : limits.idleInterval
         if failures == 0, clockAdvanced, let lastListDate, date.timeIntervalSince(lastListDate) < interval {
-            return snapshot(isLive: true)
+            return snapshot(isLive: true, at: date)
         }
 
         do {
@@ -171,7 +173,7 @@ package struct OmpSideQuestionFollower: Sendable {
                     slice = try await files.read(
                         RemoteFileRange(path: filePath, offset: 0, maxBytes: limits.maxFileBytes + 1))
                 } catch {
-                    if HostFilesFailure.isCancellation(error) { return snapshot(isLive: true) }
+                    if HostFilesFailure.isCancellation(error) { return snapshot(isLive: true, at: date) }
                     if case .hostFileUnreadable? = error as? TransportError {
                         entries.removeValue(forKey: file.name)
                         unreadableFiles[file.name] = settled ? fingerprint : nil
@@ -203,16 +205,16 @@ package struct OmpSideQuestionFollower: Sendable {
                     settledStat: (!decoded.hasRunningTurn && settled) ? fingerprint : nil)
             }
         } catch {
-            if HostFilesFailure.isCancellation(error) { return snapshot(isLive: true) }
+            if HostFilesFailure.isCancellation(error) { return snapshot(isLive: true, at: date) }
             Self.backOff(
                 failures: &failures, nextRetryDate: &nextRetryDate,
                 delays: limits.backoff, at: date)
         }
 
-        return snapshot(isLive: true)
+        return snapshot(isLive: true, at: date)
     }
 
-    package func snapshot(isLive: Bool) -> ChatSideQuestionPoll {
+    package func snapshot(isLive: Bool, at date: Date) -> ChatSideQuestionPoll {
         let sorted = entries.values.map(\.record).sorted { lhs, rhs in
             if lhs.createdAt != rhs.createdAt {
                 return lhs.createdAt < rhs.createdAt
@@ -230,7 +232,7 @@ package struct OmpSideQuestionFollower: Sendable {
                         status: record.status,
                         answer: record.answer,
                         error: record.error,
-                        isLive: isLive),
+                        isRunning: isLive && !Self.isStuck(since: record.updatedAt, at: date)),
                     finishedAt: Self.date(fromMilliseconds: record.updatedAt)))
             if let followUps = record.followUps {
                 for (index, followUp) in followUps.enumerated() {
@@ -242,7 +244,7 @@ package struct OmpSideQuestionFollower: Sendable {
                                 status: followUp.status,
                                 answer: followUp.answer,
                                 error: followUp.error,
-                                isLive: isLive),
+                                isRunning: isLive && !Self.isStuck(since: followUp.updatedAt, at: date)),
                             finishedAt: Self.date(fromMilliseconds: followUp.updatedAt)))
                 }
             }
@@ -256,11 +258,11 @@ package struct OmpSideQuestionFollower: Sendable {
         status: String,
         answer: String,
         error: String?,
-        isLive: Bool
+        isRunning: Bool
     ) -> ChatSideQuestionObservation.Phase {
         switch status {
         case "running":
-            return isLive ? .answering : .ended
+            return isRunning ? .answering : .ended
         case "complete":
             let text = answer.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { return .ended }
@@ -276,6 +278,12 @@ package struct OmpSideQuestionFollower: Sendable {
         default:
             return .ended
         }
+    }
+
+    private static func isStuck(since milliseconds: Double, at date: Date) -> Bool {
+        self.date(fromMilliseconds: milliseconds).map {
+            date.timeIntervalSince($0) >= ChatSideQuestionRules.stuckInterval
+        } ?? false
     }
 
     private static func question(_ text: String) -> String? {

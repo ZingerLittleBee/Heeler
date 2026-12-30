@@ -50,6 +50,14 @@ package final class ProcessIdentityCache: AmpLocationCache, Sendable {
         package let serverInstance: String?
     }
 
+    package struct ClaudeAttachment: Hashable, Sendable {
+        package let pid: String
+        package let start: String
+        package let title: String
+        package let recordPath: String
+        package let sessionPID: String
+    }
+
     private struct AmpEntry: Sendable {
         let location: AmpPluginLocation
         let storedAt: ContinuousClock.Instant
@@ -65,6 +73,7 @@ package final class ProcessIdentityCache: AmpLocationCache, Sendable {
         var ampLocations: [AmpKey: AmpEntry] = [:]
         var rolloutHeads: [RolloutKey: CodexRolloutHead] = [:]
         var rolloutOrder: [RolloutKey] = []
+        var claudeAttachment: ClaudeAttachment?
     }
 
     package let serverInstance: String?
@@ -161,6 +170,16 @@ package final class ProcessIdentityCache: AmpLocationCache, Sendable {
         }
     }
 
+    package func lookupClaudeAttachment(pid: String, start: String) -> ClaudeAttachment? {
+        state.withLock { state in
+            state.claudeAttachment.flatMap { $0.pid == pid && $0.start == start ? $0 : nil }
+        }
+    }
+
+    package func storeClaudeAttachment(_ attachment: ClaudeAttachment) {
+        state.withLock { $0.claudeAttachment = attachment }
+    }
+
     package func lookupCodexRolloutHead(forPath path: String) -> CodexRolloutHead? {
         let key = RolloutKey(serverInstance: serverInstance, path: path)
         return state.withLock { state in
@@ -194,6 +213,7 @@ package final class ProcessIdentityCache: AmpLocationCache, Sendable {
             state.ampLocations.removeAll()
             state.rolloutHeads.removeAll()
             state.rolloutOrder.removeAll()
+            state.claudeAttachment = nil
         }
     }
 }

@@ -30,7 +30,7 @@ import Foundation
 // The Windows read pulls in the transport, and HostProcessReaderWindowsTests covers
 // it. This script runs only the POSIX one.
 extension HostProcessReader {
-    static func windowsCommand(_ request: Request, nonce: String) throws -> String { "" }
+    static func windowsScript(_ request: Request, nonce: String) throws -> String { "" }
 }
 
 // The pids as a comma list: the core first, then its holds.

@@ -8,6 +8,7 @@ package enum ConsoleListPresentationMode: String, CaseIterable, Identifiable, Se
     case flat
     case grouped
     case byWorkspace
+    case byGroup
 
     package var id: Self { self }
 
@@ -17,6 +18,7 @@ package enum ConsoleListPresentationMode: String, CaseIterable, Identifiable, Se
         case .flat: String(localized: "All Agents")
         case .grouped: String(localized: "By Host")
         case .byWorkspace: String(localized: "By Workspace")
+        case .byGroup: String(localized: "By Group")
         }
     }
 
@@ -27,6 +29,7 @@ package enum ConsoleListPresentationMode: String, CaseIterable, Identifiable, Se
         case .flat: "list.bullet"
         case .grouped: "list.bullet.indent"
         case .byWorkspace: "rectangle.3.group"
+        case .byGroup: "folder"
         }
     }
 }
@@ -1241,6 +1244,8 @@ package final class ConsoleListPresentationStore {
     }
 
     private static let modeDefaultsKey = "console-list.presentation-mode"
+    private static let selectedWorkspaceDefaultsKey = "console-list.selected-workspace"
+    private static let collapsedPlacesDefaultsKey = "console-list.collapsed-places"
     private static let collapsedHostsDefaultsKey = "console-list.collapsed-hosts"
     private static let collapsedWorkspacesDefaultsKey = "console-list.collapsed-workspaces"
     private static let hostFilterDefaultsKey = "console-list.host-filter"
@@ -1311,6 +1316,8 @@ package final class ConsoleListPresentationStore {
     }
 
     package private(set) var mode: ConsoleListPresentationMode
+    package private(set) var selectedWorkspaceID: ConsoleWorkspaceEntry.ID?
+    package private(set) var collapsedPlaceIDs: Set<ConsoleWorkspacePlace.ID>
     private var collapsedHostIDs: Set<Host.ID>
     private var collapsedWorkspaceIDs: Set<ConsoleWorkspaceSection.ID>
     // UserDefaults is documented thread-safe; Sendable modulo that promise.
@@ -1321,6 +1328,10 @@ package final class ConsoleListPresentationStore {
         mode =
             defaults.string(forKey: Self.modeDefaultsKey)
             .flatMap(ConsoleListPresentationMode.init(rawValue:)) ?? .flat
+        selectedWorkspaceID = defaults.data(forKey: Self.selectedWorkspaceDefaultsKey)
+            .flatMap { try? JSONDecoder().decode(ConsoleWorkspaceEntry.ID.self, from: $0) }
+        collapsedPlaceIDs = defaults.data(forKey: Self.collapsedPlacesDefaultsKey)
+            .flatMap { try? JSONDecoder().decode(Set<ConsoleWorkspacePlace.ID>.self, from: $0) } ?? []
         collapsedHostIDs = Set(
             (defaults.stringArray(forKey: Self.collapsedHostsDefaultsKey) ?? [])
                 .compactMap(UUID.init(uuidString:)))
@@ -1340,6 +1351,30 @@ package final class ConsoleListPresentationStore {
         resetScrollTracking()
         self.mode = mode
         defaults.set(mode.rawValue, forKey: Self.modeDefaultsKey)
+    }
+
+    package func selectWorkspace(_ id: ConsoleWorkspaceEntry.ID?) {
+        guard id != selectedWorkspaceID else { return }
+        resetScrollTracking()
+        selectedWorkspaceID = id
+        defaults.set(id.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.selectedWorkspaceDefaultsKey)
+    }
+
+    package func isPlaceCollapsed(_ id: ConsoleWorkspacePlace.ID) -> Bool {
+        collapsedPlaceIDs.contains(id)
+    }
+
+    package func setPlace(_ id: ConsoleWorkspacePlace.ID, collapsed: Bool) {
+        guard collapsedPlaceIDs.contains(id) != collapsed else { return }
+        if collapsed {
+            collapsedPlaceIDs.insert(id)
+        } else {
+            collapsedPlaceIDs.remove(id)
+        }
+        let sorted = collapsedPlaceIDs.sorted {
+            ($0.hostID.uuidString, $0.workspaceID) < ($1.hostID.uuidString, $1.workspaceID)
+        }
+        defaults.set(try? JSONEncoder().encode(sorted), forKey: Self.collapsedPlacesDefaultsKey)
     }
 
     /// Whether the Host whose Servers have the records `hostIDs` is folded:

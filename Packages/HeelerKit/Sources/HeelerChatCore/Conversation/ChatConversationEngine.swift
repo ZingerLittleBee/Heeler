@@ -123,8 +123,21 @@ package extension ChatProgram {
 }
 
 /// Why a program's session store cannot give Chat the conversation herdr
-/// reports (ADR 0025). Only OpenCode keeps one.
+/// reports (ADR 0025).
 package enum ChatSessionStoreProblem: Equatable, Sendable {
+    package init(_ problem: OpenCodeStoreProblem) {
+        self =
+            switch problem {
+            case .noStore(let path): .noStore(path: path)
+            case .noDeclaredStore(let path): .noDeclaredStore(path: path)
+            case .noReader: .noReader
+            case .readerTooOld(let version): .readerTooOld(version)
+            case .storeClosed: .storeClosed
+            case .olderOpenCode: .olderOpenCode
+            case .layout(let missing): .unsupportedLayout(missing.joined(separator: ", "))
+            }
+    }
+
     /// No database where Chat reads it, the path shown with `~` for home.
     case noStore(path: String)
     case noDeclaredStore(path: String)
@@ -215,6 +228,7 @@ package struct ChatConversationSnapshot: Equatable, Sendable {
     }
 
     package var phase: Phase = .locating
+    package var isReadByQuery = false
     package var transcript = ChatTranscript()
     /// Every entry shown comes from the device: the Host has not confirmed
     /// them on this visit, or the file has since gone.
@@ -238,6 +252,7 @@ package struct ChatConversationSnapshot: Equatable, Sendable {
     /// before what was read.
     package var readsFromStart = false
     package var windowStart: UInt64?
+    package var continuation: String?
     /// Bumped when offsets read before may now locate other records: the
     /// file was rewritten, replaced or moved, or is shorter than the saved
     /// document read it to.
@@ -273,12 +288,9 @@ package struct ChatTranscriptAdapter: Sendable {
     /// What a sent prompt and a recorded one are compared on: the text as
     /// the program records it, which drops what Heeler adds when it sends.
     package var echoKey: @Sendable (String) -> String = { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-    /// What the program records for a send it moves pasted image paths
-    /// around in, each placeholder back as its path; nil when it moves none.
-    package var pastedImageEcho: @Sendable (String) -> String? = { _ in nil }
     /// The image files a send gives up as `[Image #N]` placeholders, in
-    /// placeholder order; empty when the send gives up none.
-    package var pastedImagePaths: @Sendable (String) -> [String] = { _ in [] }
+    /// placeholder order, and the text left; nil when it gives up none.
+    package var pastedImages: @Sendable (String) -> ClaudeImagePaste.Paste? = { _ in nil }
     /// Names the conversation from the file's first bytes, for a program
     /// that rewrites them; nil compares the bytes.
     package var identity: TranscriptFollower.Identity?
@@ -317,8 +329,7 @@ package struct ChatTranscriptAdapter: Sendable {
         joinsCachedHistory: Bool = true,
         makeReducer: @escaping @Sendable (ChatReducerSeed) -> any ChatTranscriptReducer,
         echoKey: @escaping @Sendable (String) -> String = { $0.trimmingCharacters(in: .whitespacesAndNewlines) },
-        pastedImageEcho: @escaping @Sendable (String) -> String? = { _ in nil },
-        pastedImagePaths: @escaping @Sendable (String) -> [String] = { _ in [] },
+        pastedImages: @escaping @Sendable (String) -> ClaudeImagePaste.Paste? = { _ in nil },
         identity: TranscriptFollower.Identity? = nil,
         echoesByEntry: Bool = false,
         makeRecordSource: (@Sendable (_ sessionID: String, _ transcriptRoot: String?) -> (any ChatTranscriptSource)?)? = nil,
@@ -334,8 +345,7 @@ package struct ChatTranscriptAdapter: Sendable {
         self.joinsCachedHistory = joinsCachedHistory
         self.makeReducer = makeReducer
         self.echoKey = echoKey
-        self.pastedImageEcho = pastedImageEcho
-        self.pastedImagePaths = pastedImagePaths
+        self.pastedImages = pastedImages
         self.identity = identity
         self.echoesByEntry = echoesByEntry
         self.makeRecordSource = makeRecordSource
@@ -522,11 +532,13 @@ package actor ChatConversationEngine {
     /// A transcript was followed: one missing now has gone, not yet to come.
     private var hasFollowed = false
     private var hasAttemptedLocate = false
+    private var nextGrokStoreLook: Date?
     /// What herdr reported the Agent doing when a search of every Claude
     /// project directory last looked for the new conversation's file. It
     /// comes with a prompt, under a directory the Agent reports, so until
     /// the Agent does something else, looking there is enough.
     private var newConversationActivity: ChatAgentActivity?
+    private var continuationSearchActivity: ChatAgentActivity?
     /// The last open's word that a delivered message went unrecorded.
     /// Claude Code writes a message as it takes it, so a session that lost
     /// one saves nothing, and is not a new conversation still to start.
@@ -727,6 +739,8 @@ package actor ChatConversationEngine {
                 } else {
                     stop(.unidentifiedSession(reference.program))
                 }
+            } else if let store = try await grokStore() {
+                try await follow(store)
             } else if let preloaded = try await fastLocateCachedFile() {
                 try await follow(
                     preloaded.path, preloadedStatus: preloaded.status, preloadedHead: preloaded.head,
@@ -752,6 +766,7 @@ package actor ChatConversationEngine {
         }
         noteReadProgress()
         projectIfNeeded()
+        await locateContinuation(searchesEveryProject: false)
         return snapshot
     }
 
@@ -777,6 +792,7 @@ package actor ChatConversationEngine {
                 switch try await source.poll(files) {
                 case .unchanged:
                     self.source = source
+                    if let store = try await grokStoreReplacingTranscript() { try await follow(store) }
                 case .appended(let lines):
                     if isCacheBacked {
                         try await hydrateFromCache()
@@ -803,7 +819,30 @@ package actor ChatConversationEngine {
         }
         noteReadProgress()
         projectIfNeeded()
+        await locateContinuation(searchesEveryProject: continuationSearchActivity != context.activity)
         return snapshot
+    }
+
+    private func locateContinuation(searchesEveryProject: Bool) async {
+        guard reference.program == .claude, case .following = snapshot.phase,
+            let linked = snapshot.transcript.links.continuedInSessionID
+                .flatMap(reference.program.sessionNaming.sessionID),
+            linked != reference.sessionID
+        else {
+            update { $0.continuation = nil }
+            return
+        }
+        guard snapshot.continuation != linked,
+            let found = try? await ClaudeTranscriptLocator(files: files).locate(
+                sessionID: linked, directories: claudeDirectories, searchesEveryProject: searchesEveryProject,
+                configRoot: transcriptRoot)
+        else { return }
+        if searchesEveryProject { continuationSearchActivity = context.activity }
+        guard case .success = found else {
+            update { $0.continuation = nil }
+            return
+        }
+        update { $0.continuation = linked }
     }
 
     private func noteReadProgress() {
@@ -909,8 +948,27 @@ package actor ChatConversationEngine {
         if let lines = try await source.open(files) {
             try await start(source, lines: lines)
         } else {
-            stop(.notFound(searchedAll: true))
+            stop(isUnstartedGrok ? .awaitingFirstMessage(.grok) : .notFound(searchedAll: true))
         }
+    }
+
+    private static let grokStoreLookInterval: TimeInterval = 10
+
+    private var isUnstartedGrok: Bool {
+        reference.program == .grok && !hasFollowed && cached == nil && !lostAMessage
+    }
+
+    private func grokStore() async throws -> GrokStoreRecordSource? {
+        guard reference.program == .grok, files.queryGrokStore != nil else { return nil }
+        nextGrokStoreLook = now().addingTimeInterval(Self.grokStoreLookInterval)
+        return try await GrokStoreLocator(files: files).locate(
+            sessionID: reference.sessionID, configRoot: transcriptRoot
+        ).map { GrokStoreRecordSource(session: reference.sessionID, path: $0) }
+    }
+
+    private func grokStoreReplacingTranscript() async throws -> GrokStoreRecordSource? {
+        guard source is TranscriptFollower, nextGrokStoreLook.map({ now() >= $0 }) ?? true else { return nil }
+        return try await grokStore()
     }
 
     /// Reads one page of history above the oldest line read. A request goes
@@ -1815,6 +1873,7 @@ package actor ChatConversationEngine {
             let result = await follower.poll(
                 transcriptPath: path,
                 sessionID: reference.sessionID,
+                parentPrompts: (source as? GrokStoreRecordSource)?.promptHashes ?? [],
                 files: files,
                 expectingActivity: expectingActivity,
                 at: date)
@@ -1830,7 +1889,7 @@ package actor ChatConversationEngine {
                 !snapshot.isFromCache,
                 snapshot.readFailure == nil
             else {
-                return ompSideQuestions.snapshot(isLive: false)
+                return ompSideQuestions.snapshot(isLive: false, at: date)
             }
             var follower = ompSideQuestions
             let wakes = sideQuestionWakes
@@ -1844,7 +1903,7 @@ package actor ChatConversationEngine {
                 ompSideQuestions = follower
                 return result
             }
-            return ompSideQuestions.snapshot(isLive: false)
+            return ompSideQuestions.snapshot(isLive: false, at: date)
         case .claude, .codex, .pi, .opencode, .droid, .devin, .amp:
             return ChatSideQuestionPoll()
         }
@@ -2425,14 +2484,18 @@ package actor ChatConversationEngine {
             return .found(try await DroidTranscriptLocator(files: files).locate(
                 sessionID: reference.sessionID, directories: directories, reportedFolder: transcriptRoot))
         case .grok:
+            let isNew = isUnstartedGrok && snapshot.phase == .unavailable(.awaitingFirstMessage(.grok))
+            let searchesEveryGroup = !isNew || context.activity != newConversationActivity
             switch try await GrokTranscriptLocator(files: files).locate(
-                sessionID: reference.sessionID, directories: directories, configRoot: transcriptRoot)
+                sessionID: reference.sessionID, directories: directories, configRoot: transcriptRoot,
+                searchesEveryGroup: searchesEveryGroup)
             {
             case .success(let path): return .found(path)
-            case .failure(.notFound(searchedAll: false)) where mayStillBeToStart:
-                // Its row and folder come as it starts, and `updates.jsonl` with
-                // the first message.
-                return .unavailable(.awaitingFirstMessage(reference.program))
+            case .failure(.notFound(let searchedAll))
+            where !searchesEveryGroup || (mayStillBeToStart && !searchedAll)
+                || (isUnstartedGrok && GrokStoreLocator.namesUnifiedSession(reference.sessionID)):
+                newConversationActivity = context.activity
+                return .unavailable(.awaitingFirstMessage(.grok))
             case .failure(.notFound(let searchedAll)):
                 return .unavailable(.notFound(searchedAll: searchedAll))
             case .failure(.mismatched): return .unavailable(.mismatched)
@@ -2540,7 +2603,7 @@ package actor ChatConversationEngine {
 
     private func fastLocateCachedFile() async throws -> FastLocatedFile? {
         guard reference.program != .codex, !adapter.readsByQuery,
-            let cached, !cached.transcriptPath.isEmpty
+            let cached, !cached.transcriptPath.isEmpty, !GrokStoreLocator.isStore(cached.transcriptPath)
         else { return nil }
         let path = cached.transcriptPath
         if let transcriptRoot, !Self.pathIsUnderRoot(path, root: transcriptRoot) {
@@ -2765,6 +2828,7 @@ package actor ChatConversationEngine {
         update(mayChangeEntries: true) {
             $0.transcript = restored
             $0.phase = .following(path: path)
+            $0.isReadByQuery = false
             $0.readFailure = nil
             $0.isFromCache = false
             $0.olderAwaitsUser = cached.olderAwaitsUser ?? false
@@ -2829,6 +2893,7 @@ package actor ChatConversationEngine {
         needsProjection = true
         update {
             $0.phase = .following(path: source.path)
+            $0.isReadByQuery = !(source is TranscriptFollower)
             $0.readFailure = nil
             $0.isFromCache = false
             // A fresh tail loads earlier messages by itself again.

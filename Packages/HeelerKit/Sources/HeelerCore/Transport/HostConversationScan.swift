@@ -137,6 +137,8 @@ package enum HostConversationScan {
         let cutoff = request.cutoff ?? 0
         let ampLimit = max(1, request.ampLimit ?? request.transcriptLimit)
         var calls: [String] = []
+        var ampCalls: [String] = []
+        var scans: [String] = []
         for program in Program.allCases {
             guard let roots = request.roots[program] else { continue }
             let cursor = request.cursors[program]
@@ -146,18 +148,23 @@ package enum HostConversationScan {
                 let target =
                     switch program {
                     case .claude: RemoteFilePath.join(root, "projects")
-                    case .codex, .agy: root
-                    case .pi, .omp, .grok, .droid: RemoteFilePath.join(root, "sessions")
+                    case .codex, .agy, .grok: root
+                    case .pi, .omp, .droid: RemoteFilePath.join(root, "sessions")
                     case .amp: root
                     }
-                calls.append("printf 'P \(program.rawValue) \(index)\\n'")
+                let begin = "printf 'P \(program.rawValue) \(index)\\n'"
+                let end = "printf 'E \(program.rawValue) \(index)\\n'"
                 if program == .amp {
-                    calls.append("scan_amp \(quoted(target))")
+                    ampCalls += [begin, "scan_amp \(quoted(target))", end]
                 } else {
-                    calls.append("scan_\(program.rawValue) \(quoted(target)) \(quoted(beforeModified)) \(quoted(beforeKey))")
+                    let arguments = "\(quoted(target)) \(quoted(beforeModified)) \(quoted(beforeKey))"
+                    calls += [begin, "scan_\(program.rawValue) \(arguments)", end]
+                    scans.append("\(program.rawValue) \(index) \(arguments)")
                 }
-                calls.append("printf 'E \(program.rawValue) \(index)\\n'")
             }
+        }
+        if !calls.isEmpty {
+            calls = ["perl -C0 -e \"$PL\" \(scans.joined(separator: " ")) || {"] + calls + ["}"]
         }
         let body = #"""
             LC_ALL=C
@@ -180,7 +187,7 @@ package enum HostConversationScan {
             SH='\#(shrinkFunction)'
             CLF='\#(claudeFilterProgram)'
             PIF='\#(piFilterProgram)'
-            GRF='\#(grokFilterProgram)'
+            GRN='\#(grokNewestProgram)'
             DRF='\#(droidFilterProgram)'
             CN='\#(codexNewestProgram)'
             CA=$SH'\#(claudeProgram)'
@@ -189,6 +196,7 @@ package enum HostConversationScan {
             AM='\#(agyNewestProgram)'
             AG='\#(agyHeadProgram)'
             PH=$SH'{ print "L " shrink($0) }'
+            PL='\#(perlProgram(request, days: days, cutoff: cutoff))'
             XP="\#(HerdrHostPath.extraPATH)"
             u() {
                 if [ -e "$1" ] && { [ ! -r "$1" ] || [ ! -x "$1" ]; }; then printf 'U\n'; fi
@@ -305,16 +313,26 @@ package enum HostConversationScan {
                 scan_pi "$1" "$2" "$3"
             }
             scan_grok() {
-                u "$1"
-                find -L "$1/" -mindepth 3 -maxdepth 3 -type f -name summary.json -size +0 -mtime -\#(days) -exec stat -L $SF "$FM" {} + | awk -v co=$CF -v bm="$2" -v bk="$3" -v maxz=\#(request.grokSummaryBytes) "$GRF" | sort -k1,1rn -k2,2r | {
+                u "$1/sessions"
+                u "$1/agent-host/sessions"
+                {
+                    find -L "$1/sessions/" -mindepth 3 -maxdepth 3 -type f -name summary.json -size +0 -mtime -\#(days) -exec stat -L $SF "$FM" {} +
+                    find -L "$1/agent-host/sessions/" -mindepth 2 -maxdepth 2 -type f -name meta.json -size +0 -mtime -\#(days) -exec stat -L $SF "$FM" {} +
+                } | awk -v co=$CF -v bm="$2" -v bk="$3" -v maxz=\#(request.grokSummaryBytes) "$GRN" | sort -k1,1rn -k2,2r | {
                     n=0
                     while read -r m k z p; do
+                        d=${p%/*}
+                        case $p in
+                            */meta.json)
+                                [ -e "$d/grok-last-active-at" ] || continue
+                                [ -e "$d/grok-side-question" ] && continue
+                                ;;
+                        esac
                         if [ "$n" -ge \#(request.headBudget) ]; then
                             printf 'T\n'
                             break
                         fi
                         n=$((n + 1))
-                        d=${p%/*}
                         printf 'F %s %s\n' "$m" "${d##*/}"
                         tr '\n' ' ' < "$p" | awk -v lim=\#(longStringBytes) "$PH"
                     done
@@ -361,12 +379,12 @@ package enum HostConversationScan {
             }
             {
             printf '%s\n' '\#(beginMarker(request.nonce))'
-            \#(calls.joined(separator: "\n"))
+            \#((calls + ampCalls).joined(separator: "\n"))
             printf '%s\n' '\#(endMarker(request.nonce))'
             } | head -c \#(outputCap)
 
             """#
-        return Data(body.utf8)
+        return Data(body.replacingOccurrences(of: "\n +", with: "\n", options: .regularExpression).utf8)
     }
 
     package static func parse(stdout: Data, request: Request) throws -> Listing {
@@ -478,6 +496,273 @@ package enum HostConversationScan {
 
     private static func quoted(_ text: String) -> String {
         "'" + text.replacingOccurrences(of: "'", with: #"'\''"#) + "'"
+    }
+
+    private static func perlProgram(_ request: Request, days: Int, cutoff: UInt32) -> String {
+        #"""
+        use strict;
+        my $now = time;
+        my $cutsAtNUL = $^O =~ /bsd|darwin/;
+        my $uuid = qr/.{8}-.{4}-.{4}-.{4}-.{12}/s;
+        my %titles = (
+            customTitle => qr/"type": *"custom-title"/, aiTitle => qr/"type": *"ai-title"/,
+            summary => qr/"type": *"summary"/, relocated => qr/"type": *"relocated"/,
+        );
+        my ($beforeModified, $beforeKey, @listed);
+        my $out = "";
+
+        sub files {
+            my ($folder, $depth, $name, $kind, @above) = @_;
+            opendir my $handle, $folder or return ();
+            my @found;
+            for my $entry (readdir $handle) {
+                my $path = "$folder/$entry";
+                if ($depth > 1) {
+                    next if $entry eq "." || $entry eq "..";
+                    my ($device, $inode) = stat $path or next;
+                    next if !-d _ || grep { $_ eq "$device $inode" } @above;
+                    push @found, files($path, $depth - 1, $name, $kind, @above, "$device $inode");
+                } elsif ($entry =~ $name) {
+                    next if $kind eq "unlinked" && -l $path;
+                    my ($size, $modified) = (stat $path)[7, 9] or next;
+                    next if !-f _ || $kind eq "filled" && !$size || $now - $modified >= \#(days) * 86400;
+                    push @found, index($path, "\n") < 0
+                        ? [$modified, $size, $path]
+                        : map { /^([0-9]+) +([0-9]+) (.*)/ ? [$1 + 0, $2 + 0, $3] : () } split /\n/, "$modified $size $path";
+                }
+            }
+            return @found;
+        }
+        sub scan {
+            my ($folder, @rest) = @_;
+            $out .= "U\n" if -e $folder && !(-r _ && -x _);
+            my ($device, $inode) = stat $folder or return ();
+            return files($folder, @rest, "$device $inode");
+        }
+        sub list {
+            my ($limit, $keyed, $describe, @rows) = @_;
+            my %at;
+            @listed = ();
+            push @{$at{$_->[0]}}, $_ for grep { $_->[0] >= \#(cutoff) && ($beforeModified eq "" || $_->[0] <= $beforeModified) } @rows;
+            for my $time (sort { $b <=> $a } keys %at) {
+                for my $row (
+                    sort { $b->[0] cmp $a->[0] || $a->[1] cmp $b->[1] }
+                    map { my $line = "@$_"; $line =~ s/[ \t]+$//; [$line =~ /^[0-9]+([ \t]+[^ \t]+)/, $line, scalar @$_] }
+                    grep { $beforeModified eq "" || $time < $beforeModified || $_->[1] lt $beforeKey }
+                    map { $keyed->($_) }
+                    @{$at{$time}}
+                ) {
+                    my ($modified, $key, @rest) = split /[ \t]+/, $row->[1], $row->[2];
+                    my $text = $describe->(@rest);
+                    next if !defined $text;
+                    if (@listed >= $limit) { $out .= "T\n"; return }
+                    push @listed, $key;
+                    $out .= "F $modified $text";
+                }
+            }
+        }
+        sub base {
+            return substr $_[0], 1 + rindex $_[0], "/";
+        }
+        sub parent {
+            my ($path) = @_;
+            $path =~ s/\/[^\/]*$//;
+            return base($path);
+        }
+        sub session {
+            my ($modified, $size, $path) = @{$_[0]};
+            my $name = base($path);
+            return length $name > 6 ? [$modified, lc substr($name, 0, -6), $size, $path] : ();
+        }
+        sub part {
+            my ($path, $bytes, $fromEnd) = @_;
+            open my $file, "<:raw", $path or return "";
+            seek $file, -$bytes, 2 or seek $file, 0, 0 if $fromEnd;
+            my $data;
+            read $file, $data, $bytes;
+            return $data;
+        }
+        sub lines {
+            my @lines = split /\n/, $_[0], -1;
+            if ($cutsAtNUL) { s/\0.*//s for @lines }
+            return @lines;
+        }
+        sub shrink {
+            my ($line) = @_;
+            my ($short, $from) = ("", 0);
+            while ((my $open = index $line, "\"", $from) >= 0) {
+                my ($close, $slash) = ($open);
+                do {
+                    $slash = $close = index $line, "\"", $close + 1;
+                    return $short . substr $line, $from if $close < 0;
+                    $slash-- while $slash - 1 > $open && substr($line, $slash - 1, 1) eq "\\";
+                } while ($close - $slash) % 2;
+                $short .= substr $line, $from, $open - $from;
+                $short .= $close - $open > \#(longStringBytes + 1) ? "\"\"" : substr $line, $open, $close - $open + 1;
+                $from = $close + 1;
+            }
+            return $short . substr $line, $from;
+        }
+        sub claude {
+            my ($size, $path) = @_;
+            my @lines = lines(part($path, \#(request.claudeHeadBytes)));
+            pop @lines;
+            if ($size > \#(request.claudeHeadBytes)) {
+                my $rest = $size - \#(request.claudeHeadBytes);
+                $rest = \#(request.claudeTailBytes) if $rest > \#(request.claudeTailBytes);
+                my @end = lines(part($path, $rest, 1));
+                shift @end;
+                pop @end;
+                push @lines, @end;
+            }
+            my $text = base($path) . "\n";
+            my ($directories, $recorded, %last) = (0);
+            for (@lines) {
+                if (length $_ <= \#(metadataLineBytes)) {
+                    my $line = $_;
+                    my ($title) = grep { $line =~ $titles{$_} } qw(customTitle aiTitle summary relocated);
+                    if ($title) {
+                        $last{$title} = $line if !/"$title": *""/;
+                        next;
+                    }
+                }
+                next if $recorded && $directories >= \#(claudeDirectoryLines) || !/"parentUuid": */;
+                if (/"cwd": *"[^"]/ && /"type": *"(?:user|assistant)"/) {
+                    next if $directories++ >= \#(claudeDirectoryLines);
+                } elsif ($recorded) {
+                    next;
+                }
+                $recorded = 1;
+                $text .= "L " . shrink($_) . "\n";
+            }
+            return join "", $text, map { exists $last{$_} ? "L $last{$_}\n" : () } qw(summary customTitle aiTitle relocated);
+        }
+        sub codex {
+            my ($size, $path) = @_;
+            my @lines = lines(part($path, \#(request.codexHeadBytes)));
+            return base($path) . "\n" . (@lines > 1 ? "L " . shrink($lines[0]) . "\n" : "");
+        }
+        sub agy {
+            my ($root, $name) = @_;
+            my $text = "$name\n";
+            my $transcript = "$root/brain/$name/.system_generated/logs/transcript_full.jsonl";
+            if (-s $transcript) {
+                $text .= "S\n";
+                for (lines(part($transcript, \#(request.agyHeadBytes)))) {
+                    next if $_ eq "";
+                    last if !/"type"[ \t]*:[ \t]*"SYSTEM_MESSAGE"/
+                        && index($_, "The following is a <SYSTEM_MESSAGE>") < 0
+                        && index($_, "The following is a \\u003cSYSTEM_MESSAGE\\u003e") < 0;
+                    $text .= "L " . substr($_, 0, \#(agyLineBytes)) . "\n";
+                }
+            }
+            my $annotation = "$root/annotations/$name.pbtxt";
+            return $text if !-f $annotation;
+            my $data = part($annotation, \#(request.annotationBytes + 1));
+            return $text . (length $data > \#(request.annotationBytes) ? "B\n" : "A " . unpack("H*", $data) . "\n");
+        }
+        sub pi {
+            my ($size, $path) = @_;
+            my $data = part($path, \#(request.piHeadBytes));
+            my @lines = lines($data);
+            pop @lines if $data =~ /\n\z/;
+            splice @lines, 2 if @lines > 2;
+            return join "", base($path), "\n", map { "L " . shrink($_) . "\n" } @lines;
+        }
+        sub grok {
+            my ($size, $path) = @_;
+            if (base($path) eq "meta.json") {
+                my $folder = substr $path, 0, -10;
+                return undef if !-e "$folder/grok-last-active-at" || -e "$folder/grok-side-question";
+            }
+            my $data = part($path, -s $path);
+            my $text = parent($path) . "\n";
+            return $text if $data eq "";
+            $data =~ tr/\n/ /;
+            return $text . "L " . shrink(lines($data)) . "\n";
+        }
+        sub droid {
+            my ($size, $path) = @_;
+            open my $file, "<:raw", $path or return undef;
+            my $line = my $first = <$file>;
+            $line = <$file> while defined $line && index($line, "\"role\":\"user\",\"content\":[{") < 0;
+            return undef if !defined $line;
+            chomp $first;
+            return base($path) . "\nD " . parent($path) . "\nL " . shrink(lines(substr $first, 0, \#(request.droidHeadBytes))) . "\n";
+        }
+        my %scans = (
+            claude => sub {
+                list(\#(request.transcriptLimit), \&session, \&claude, scan($_[0], 2, qr/^$uuid\.jsonl\z/, "filled"));
+            },
+            codex => sub {
+                my ($root) = @_;
+                my %newest;
+                for (scan("$root/sessions", 4, qr/^rollout-.*\.jsonl\z/s, "")) {
+                    my ($modified, $size, $path) = @$_;
+                    my $key = lc base($path);
+                    $key =~ s/^rollout-.{19}-//;
+                    $key =~ s/\.jsonl$//;
+                    $key =~ s/_.*//;
+                    my $known = $newest{$key};
+                    $newest{$key} = [$modified, $key, $size, $path]
+                        if $key ne "" && (!$known || $modified > $known->[0] || $modified == $known->[0] && $path gt $known->[3]);
+                }
+                list(\#(request.headBudget), sub { $_[0] }, \&codex, values %newest);
+                my $index = "$root/session_index.jsonl";
+                return if !@listed || !-f $index;
+                my $size = -s _;
+                my @lines = lines(part($index, \#(request.codexIndexTailBytes), 1));
+                shift @lines if $size > \#(request.codexIndexTailBytes);
+                pop @lines;
+                my $threads = join "|", map { quotemeta } @listed;
+                $out .= join "", map { "N $_\n" } grep { length $_ <= \#(indexLineBytes) && /"(?:$threads)"/ } @lines;
+            },
+            agy => sub {
+                my ($root) = @_;
+                my %newest;
+                for (scan("$root/conversations", 1, qr/^$uuid\.db(?:-wal)?\z/, "unlinked")) {
+                    my ($modified, $size, $path) = @$_;
+                    my $name = base($path);
+                    $name =~ s/\..*//;
+                    my $key = lc $name;
+                    $newest{$key} = [$modified, $key, $name] if $key ne "" && (!$newest{$key} || $modified > $newest{$key}[0]);
+                }
+                list(\#(request.headBudget), sub { $_[0] }, sub { agy($root, @_) }, values %newest);
+            },
+            pi => sub {
+                list(\#(request.transcriptLimit), sub {
+                    my ($modified, $size, $path) = @{$_[0]};
+                    return length base($path) > 41 ? [$modified, lc substr($path, -42, 36), $size, $path] : ();
+                }, \&pi, scan($_[0], 2, qr/$uuid\.jsonl\z/, "filled"));
+            },
+            grok => sub {
+                my ($root) = @_;
+                my %newest;
+                my @summaries = scan("$root/sessions", 3, qr/^summary\.json\z/, "filled");
+                for (@summaries, scan("$root/agent-host/sessions", 2, qr/^meta\.json\z/, "filled")) {
+                    my ($modified, $size, $path) = @$_;
+                    my $key = lc parent($path);
+                    next if $size > \#(request.grokSummaryBytes) || $key eq "";
+                    $newest{$key} = [$modified, $key, $size, $path]
+                        if !$newest{$key} || base($path) eq "meta.json" || $modified > $newest{$key}[0];
+                }
+                list(\#(request.headBudget), sub { $_[0] }, \&grok, values %newest);
+            },
+            droid => sub {
+                list(\#(request.headBudget), sub { parent($_[0][2]) =~ /^-/ ? session($_[0]) : () }, \&droid, scan($_[0], 2, qr/^$uuid\.jsonl\z/, "filled"));
+            },
+        );
+        $scans{omp} = $scans{pi};
+        while (@ARGV) {
+            my ($program, $index, $root);
+            ($program, $index, $root, $beforeModified, $beforeKey) = splice @ARGV, 0, 5;
+            $out .= "P $program $index\n";
+            $scans{$program}->($root);
+            $out .= "E $program $index\n";
+        }
+        binmode STDOUT;
+        print $out;
+        """#
     }
 
     private static let shrinkFunction = #"""
@@ -599,12 +884,11 @@ package enum HostConversationScan {
         }
         """#
 
-    private static let grokFilterProgram = #"""
+    private static let grokNewestProgram = #"""
         $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ {
             m = $1 + 0
             z = $2 + 0
             if (z > maxz) next
-            if (co > 0 && m < co) next
             p = $0
             sub(/^[0-9]+ +[0-9]+ /, "", p)
             d = p
@@ -612,8 +896,21 @@ package enum HostConversationScan {
             sub(/^.*\//, "", d)
             if (d == "") next
             k = tolower(d)
-            if (bm != "" && (m > bm + 0 || (m == bm + 0 && k >= bk))) next
-            print m, k, z, p
+            s = p ~ /\/meta\.json$/
+            if (!(k in tm) || s > ts[k] || (s == ts[k] && m > tm[k])) {
+                tm[k] = m
+                ts[k] = s
+                tz[k] = z
+                tp[k] = p
+            }
+        }
+        END {
+            for (k in tm) {
+                m = tm[k]
+                if (co > 0 && m < co) continue
+                if (bm != "" && (m > bm + 0 || (m == bm + 0 && k >= bk))) continue
+                print m, k, tz[k], tp[k]
+            }
         }
         """#
 
