@@ -127,6 +127,7 @@ struct AgentChatStoreTests {
             heldStatus: HeldStatus? = nil,
             heldList: HeldStatus? = nil,
             unreadable: Set<String> = [],
+            movedTranscriptRoot: (@MainActor @Sendable (ConversationReference) -> String?)? = nil,
             onRunningBackgroundWorkChanged: (@MainActor @Sendable (Bool) -> Void)? = nil
         ) {
             let agent = AgentChatStoreTests.agent(session: session, program: program)
@@ -149,15 +150,16 @@ struct AgentChatStoreTests {
                     read: files.read, home: files.home, queryOpenCode: files.queryOpenCode,
                     accountDirectories: files.accountDirectories)
             }
+            var source = AgentChatSource(
+                hostID: AgentChatStoreTests.host, socketLocation: .defaultSession,
+                files: hostFiles, agentInfo: { try await server.read() }, cache: cache,
+                adapter: adapter ?? NumberedChatReducer.adapter(limits: limits, wantsFirstLine: program == .codex),
+                cachedSession: cachedSession, processInfo: processInfo, screen: screen,
+                onRunningBackgroundWorkChanged: onRunningBackgroundWorkChanged)
+            source.movedTranscriptRoot = movedTranscriptRoot
             store = AgentChatStore(
                 agentID: ConsoleAgent.ID(hostID: AgentChatStoreTests.host, paneID: agent.paneID),
-                agent: agent, program: program,
-                source: AgentChatSource(
-                    hostID: AgentChatStoreTests.host, socketLocation: .defaultSession,
-                    files: hostFiles, agentInfo: { try await server.read() }, cache: cache,
-                    adapter: adapter ?? NumberedChatReducer.adapter(limits: limits, wantsFirstLine: program == .codex),
-                    cachedSession: cachedSession, processInfo: processInfo, screen: screen,
-                    onRunningBackgroundWorkChanged: onRunningBackgroundWorkChanged),
+                agent: agent, program: program, source: source,
                 timing: timing, now: { clock.now })
         }
 
@@ -869,6 +871,73 @@ struct AgentChatStoreTests {
         #expect(!reason.explanation.lowercased().contains("install"))
         #expect(reason.offersRetry)
         #expect(!reason.isAwaitingFirstMessage)
+    }
+
+    private static let secondRoot = "/home/dev/.claude-second"
+
+    private final class LiveRoot: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored: String?
+        var value: String? {
+            get { lock.withLock { stored } }
+            set { lock.withLock { stored = newValue } }
+        }
+    }
+
+    @Test func aChatAlreadyFollowingItsTranscriptIsLeftAloneWhenTheLiveFolderBecomesKnown() async throws {
+        let live = LiveRoot()
+        let fixture = Fixture(session: Self.first, movedTranscriptRoot: { _ in live.value })
+        defer { fixture.store.end() }
+        await fixture.files.write(NumberedChatReducer.lines(0..<3), at: Self.path(Self.first))
+        await fixture.store.step()
+        #expect(fixture.store.conversation.phase == .following(path: Self.path(Self.first)))
+        let generation = fixture.store.conversationGeneration
+        let shown = Self.ids(fixture.store)
+        let reads = await fixture.server.reads
+
+        live.value = Self.secondRoot
+        fixture.store.retry()
+        await fixture.store.step()
+        fixture.advance(5)
+        await fixture.store.step()
+
+        #expect(await fixture.server.reads > reads)
+        #expect(fixture.store.conversationGeneration == generation)
+        #expect(fixture.store.conversation.phase == .following(path: Self.path(Self.first)))
+        #expect(Self.ids(fixture.store) == shown)
+    }
+
+    @Test func aChatNotYetFollowingRebuildsOnceWhenTheLiveFolderBecomesKnown() async throws {
+        let live = LiveRoot()
+        let fixture = Fixture(session: Self.first, movedTranscriptRoot: { _ in live.value })
+        defer { fixture.store.end() }
+        await fixture.store.step()
+        #expect(fixture.store.conversation.phase != .unavailable(.awaitingFirstMessage(.claude)))
+        let generation = fixture.store.conversationGeneration
+
+        live.value = Self.secondRoot
+        fixture.advance(5)
+        await fixture.store.step()
+        let rebuilt = fixture.store.conversationGeneration
+        #expect(rebuilt == generation + 1)
+        fixture.advance(5)
+        await fixture.store.step()
+
+        #expect(fixture.store.conversationGeneration == rebuilt)
+    }
+
+    @Test func aChatBuiltUnderTheLiveFolderIsNotRebuiltWhenTheRecordIsReadAgain() async throws {
+        let fixture = Fixture(session: Self.first, movedTranscriptRoot: { _ in Self.secondRoot })
+        defer { fixture.store.end() }
+        await fixture.store.step()
+        let generation = fixture.store.conversationGeneration
+        let reads = await fixture.server.reads
+
+        fixture.advance(5)
+        await fixture.store.step()
+
+        #expect(await fixture.server.reads > reads)
+        #expect(fixture.store.conversationGeneration == generation)
     }
 
     /// Antigravity CLI reports its conversation only after the first message, so
@@ -2204,9 +2273,9 @@ struct AgentChatStoreTests {
         #expect(fixture.store.sendStatuses[third] == .awaiting)
     }
 
-    @Test func anImagePathOnALineOfItsOwnIsRecordedRunIntoTheTextBelowIt() async throws {
+    @Test func anImagePathOnALineOfItsOwnMatchesTheRecordThatNamesItsFile() async throws {
         var adapter = NumberedChatReducer.adapter()
-        adapter.pastedImageEcho = { ClaudeImagePaste.recordedText($0) }
+        adapter.pastedImages = { ClaudeImagePaste.parse($0) }
         let fixture = Fixture(session: Self.first, adapter: adapter)
         await fixture.files.write(NumberedChatReducer.lines(0..<1), at: Self.path(Self.first))
         await fixture.store.step()
@@ -2216,10 +2285,11 @@ struct AgentChatStoreTests {
         fixture.store.updateSends(sends.map { Self.sent($0.id, $0.text, delivered: false) })
         fixture.store.updateSends(sends)
 
-        // Claude Code 2.1.319 records `[Image #1]what changed here`; its
+        // Claude Code 2.1.358 records `[Image #1] what changed here`; its
         // projection puts the path back, as these texts stand for. A path
         // with text after it on its line stays text, recorded as sent.
-        await fixture.files.append(NumberedChatReducer.prompt("/tmp/d.pngwhat changed here"), to: Self.path(Self.first))
+        await fixture.files.append(
+            NumberedChatReducer.prompt("/tmp/d.png what changed here", images: ["/tmp/d.png"]), to: Self.path(Self.first))
         await fixture.files.append(NumberedChatReducer.prompt("/tmp/e.pngwhat else"), to: Self.path(Self.first))
         await fixture.store.step()
 
@@ -2325,7 +2395,7 @@ struct AgentChatStoreTests {
         await fixture.files.append(
             #"""
             {"type":"queue-operation","operation":"enqueue","content":"[Image #1] [Image #2]","sessionId":"\#(Self.first)"}
-            {"type":"queue-operation","operation":"enqueue","content":"[Image #3]看看这个报错","sessionId":"\#(Self.first)"}
+            {"type":"queue-operation","operation":"enqueue","content":"[Image #3] 看看这个报错","sessionId":"\#(Self.first)"}
             """# + "\n",
             to: Self.path(Self.first))
         await fixture.store.step()
@@ -2344,7 +2414,7 @@ struct AgentChatStoreTests {
                         text: "[Image #1] [Image #2]", imageCount: 2, imagePaths: [first, second], delivery: .queued)),
                 .user(
                     ChatUserMessage(
-                        text: "[Image #3]看看这个报错", imageCount: 1, imagePaths: [third], delivery: .queued)),
+                        text: "[Image #3] 看看这个报错", imageCount: 1, imagePaths: [third], delivery: .queued)),
             ])
     }
 
@@ -2711,6 +2781,7 @@ struct AgentChatStoreTests {
     private actor Pane {
         var screen: ANSIScreen
         private(set) var reads = 0
+        private(set) var keys: [[String]] = []
 
         init(_ screen: ANSIScreen) {
             self.screen = screen
@@ -2725,9 +2796,13 @@ struct AgentChatStoreTests {
             self.screen = screen
         }
 
+        func press(_ keys: [String]) {
+            self.keys.append(keys)
+        }
+
         nonisolated var io: BlockedScreenIO {
             BlockedScreenIO(
-                readScreen: { await self.read() }, sendKeys: { _ in }, paste: { _ in })
+                readScreen: { await self.read() }, sendKeys: { await self.press($0) }, paste: { _ in })
         }
     }
 
@@ -3685,6 +3760,62 @@ struct AgentChatStoreTests {
         await store.step()
         #expect(store.conversation.phase == .following(path: grokPath))
         return (files, store, clock)
+    }
+
+    private static let grokSideHistory =
+        "/home/dev/.grok/sessions/%2Fhome%2Fdev%2Fproj/\(grokSession)/btw_history.jsonl"
+
+    private static func grokSideRecord(_ question: String, _ answer: String) -> String {
+        let record: [String: Any] = [
+            "btwSessionId": "btw-1", "parentSessionId": grokSession, "question": question, "answer": answer,
+            "success": true,
+        ]
+        let data = try! JSONSerialization.data(withJSONObject: record, options: [.sortedKeys])
+        return String(decoding: data, as: UTF8.self) + "\n"
+    }
+
+    @Test func aGrokSideQuestionAskedInChatIsAnsweredFromItsHistoryAndItsCardClosed() async throws {
+        let pane = Pane(try ScreenFixture.screen("grok-46-btw-answering"))
+        let (files, store, clock) = try await Self.grokStore(through: 4, status: .idle, screen: pane.io)
+        defer { store.end() }
+        #expect(store.supportsSideChat)
+
+        let id = store.beginSideQuestion("write two short  sentences about rivers")
+        store.sideQuestionDidSend(id, messageID: UUID())
+        for _ in 0..<4 {
+            clock.now = clock.now.addingTimeInterval(3)
+            await store.step()
+        }
+        #expect(store.sideChat.entry(id)?.state == .answering)
+
+        await pane.show(try ScreenFixture.screen("grok-47-btw-answered"))
+        await files.write(
+            Self.grokSideRecord("write two short sentences about rivers", "Rivers flow."), at: Self.grokSideHistory)
+        clock.now = clock.now.addingTimeInterval(3)
+        await store.step()
+        try await Self.waitUntil { store.sideChat.entry(id)?.answer == "Rivers flow." }
+        try await Self.waitUntil { await pane.keys == [["esc"]] }
+        #expect(store.sideChat.unreadCount == 1)
+    }
+
+    @Test func aGrokSideQuestionMissingFromTheScreenIsUnconfirmedUntilItsRecordComes() async throws {
+        let pane = Pane(try ScreenFixture.screen("grok-01-idle-empty"))
+        let (files, store, clock) = try await Self.grokStore(through: 4, status: .idle, screen: pane.io)
+        defer { store.end() }
+
+        let id = store.beginSideQuestion("Why?")
+        store.sideQuestionDidSend(id, messageID: UUID())
+        for _ in 0..<4 {
+            clock.now = clock.now.addingTimeInterval(3)
+            await store.step()
+        }
+        #expect(store.sideChat.entry(id)?.state == .unconfirmed)
+        #expect(await pane.keys.isEmpty)
+
+        await files.write(Self.grokSideRecord("Why?", "Late."), at: Self.grokSideHistory)
+        clock.now = clock.now.addingTimeInterval(11)
+        await store.step()
+        try await Self.waitUntil { store.sideChat.entry(id)?.answer == "Late." }
     }
 
     /// Grok Build writes a prompt sent while it works only once the turn

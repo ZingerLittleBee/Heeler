@@ -144,6 +144,7 @@ package enum ClaudeTranscriptProjection {
                     ChatRecordedPrompt(
                         offset: record.byteOffset, text: text, entryID: entryByRecord[record.uuid],
                         pastedImagePaths: ChatRecordedPrompt.isImagePlaceholder(raw) ? sources : nil,
+                        namedImagePaths: sources,
                         hasUnresolvedImagePlaceholders: unresolvedPlaceholders),
                     ClaudeTranscriptReducer.echoKey(raw),
                     !sources.isEmpty
@@ -511,6 +512,7 @@ private struct Builder {
     let chain: ClaudeChain
     /// Every indexed record, selected or not.
     let indexed: [String: ClaudeRecord]
+    let startedToolUseIDs: Set<String>
     let role: ClaudeTranscriptReducer.Role
     let activity: ChatAgentActivity
     let transcriptPath: String?
@@ -583,6 +585,7 @@ private struct Builder {
     ) {
         self.chain = chain
         indexed = index.records
+        startedToolUseIDs = index.startedToolUseIDs
         self.imageSources = imageSources
         self.role = role
         self.activity = activity
@@ -1151,7 +1154,8 @@ private struct Builder {
                 entryID: ChatEntryID(entryID), callID: callID, kind: summary.kind, toolName: use.name,
                 summary: ClaudeToolSummary.pendingSummary(use), detail: ClaudeToolSummary.pendingDetail(use),
                 questions: use.input.questions,
-                planFilePath: use.name == "ExitPlanMode" ? use.input.planFilePath : nil))
+                planFilePath: use.name == "ExitPlanMode" ? use.input.planFilePath : nil,
+                isStarted: callID.map { startedToolUseIDs.contains($0) } ?? false))
     }
 
     private func toolRow(

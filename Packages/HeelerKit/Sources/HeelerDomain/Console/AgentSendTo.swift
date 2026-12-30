@@ -109,9 +109,41 @@ package enum SendToError: LocalizedError, Equatable {
     }
 }
 
+package struct SendToSender: Sendable {
+    package let id: ConsoleAgent.ID
+    package let hostName: String
+    package let workspaceID: String
+    package let title: String
+    package let agent: ConsoleAgent?
+
+    package var hostID: Host.ID { id.hostID }
+    package var paneID: String { id.paneID }
+
+    package init(agent: ConsoleAgent) {
+        id = agent.id
+        hostName = agent.hostName
+        workspaceID = agent.agent.workspaceID
+        title = AgentTerminalDisplayTitle.title(for: agent)
+        self.agent = agent
+    }
+
+    package init(terminal: ConsoleTerminal) {
+        id = ConsoleAgent.ID(hostID: terminal.hostID, paneID: terminal.paneID)
+        hostName = terminal.hostName
+        workspaceID = terminal.workspaceID
+        title = terminal.displayTitle
+        agent = nil
+    }
+}
+
 extension ConsoleStore {
     package func sendToTargets(for sender: ConsoleAgent) -> [SendToTarget] {
-        let agents = Self.groupedByWorkspace(handOffTargets(for: sender), startingWith: sender)
+        sendToTargets(for: SendToSender(agent: sender))
+    }
+
+    package func sendToTargets(for sender: SendToSender) -> [SendToTarget] {
+        let candidates = liveSiblings(hostID: sender.hostID, excluding: sender.id)
+        let agents = Self.groupedByWorkspace(candidates, startingWith: sender.workspaceID)
         let addresses = agents.map(paneAddress)
         let names = agents.map { AgentTerminalDisplayTitle.title(for: $0).replacingOccurrences(of: "\n", with: " ") }
         return agents.indices.map { index in
@@ -133,6 +165,10 @@ extension ConsoleStore {
     }
 
     package func sendToRows(for sender: ConsoleAgent) -> [SendToRow] {
+        sendToRows(for: SendToSender(agent: sender))
+    }
+
+    package func sendToRows(for sender: SendToSender) -> [SendToRow] {
         let live = Dictionary(agents.map { ($0.id, $0.agent) }, uniquingKeysWith: { first, _ in first })
         let rows = sendToTargets(for: sender).compactMap { target -> SendToRow? in
             guard let agent = live[target.id] else { return nil }
@@ -143,14 +179,18 @@ extension ConsoleStore {
         return rows.filter { $0.refusal == nil } + rows.filter { $0.refusal != nil }
     }
 
+    package func liveSiblings(hostID: Host.ID, excluding id: ConsoleAgent.ID) -> [ConsoleAgent] {
+        agents.filter { $0.hostID == hostID && $0.id != id && !isSavedChat($0.id) }
+    }
+
     package func paneAddress(of agent: ConsoleAgent) -> String {
         capabilities(for: agent.hostID).copyablePaneID(agent.agent.paneID) ?? agent.agent.paneID
     }
 
     private static func groupedByWorkspace(
-        _ agents: [ConsoleAgent], startingWith sender: ConsoleAgent
+        _ agents: [ConsoleAgent], startingWith senderWorkspaceID: String
     ) -> [ConsoleAgent] {
-        var order = [sender.agent.workspaceID]
+        var order = [senderWorkspaceID]
         for agent in agents where !order.contains(agent.agent.workspaceID) { order.append(agent.agent.workspaceID) }
         return order.flatMap { workspace in agents.filter { $0.agent.workspaceID == workspace } }
     }
@@ -170,15 +210,23 @@ extension ConsoleStore {
         return existingChatStore(for: agent.id)?.followedConversation?.sessionID
     }
 
+    package func paneAddress(of sender: SendToSender) -> String {
+        capabilities(for: sender.hostID).copyablePaneID(sender.paneID) ?? sender.paneID
+    }
+
     package func sendToAgent(_ text: String, from sender: ConsoleAgent, to targetID: ConsoleAgent.ID) async throws -> SendToDelivery {
+        try await sendToAgent(text, from: SendToSender(agent: sender), to: targetID)
+    }
+
+    package func sendToAgent(_ text: String, from sender: SendToSender, to targetID: ConsoleAgent.ID) async throws -> SendToDelivery {
         guard let target = agents.first(where: { $0.id == targetID }) else { throw SendToError.targetGone }
         let hostID = sender.hostID
         if let targetSession = claudeSessionID(of: target) {
-            let senderSession = claudeSessionID(of: sender)
+            let senderSession = sender.agent.flatMap { claudeSessionID(of: $0) }
             let mode = senderSession == nil
                 ? nil
                 : existingChatStore(for: sender.id)?.conversation.transcript.permissionMode
-            let senderName = AgentTerminalDisplayTitle.title(for: sender)
+            let senderName = sender.title
             let messageID = UUID()
             let line = AgentMessage.nativeLine(
                 body: text, senderAddress: AgentMessage.senderAddressPlaceholder, senderName: senderName,

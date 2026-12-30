@@ -108,7 +108,7 @@ struct ConsoleRepositoryRing: View {
         if let status {
             let shape = RoundedRectangle(cornerRadius: side * 0.306, style: .continuous)
             let width = side * 0.048
-            let color = Color(uiColor: status.inkUIColor)
+            let color = Color(uiColor: status.markUIColor)
             Group {
                 if status == .working {
                     shape.inset(by: width / 2)
@@ -166,6 +166,7 @@ struct ConsoleRailLayout: Equatable {
     struct Block: Identifiable, Equatable {
         let id: ConsoleWorkspaceGroup.ID
         let hostIDs: [Host.ID]
+        let isAutomatic: Bool
         let spot: Spot
         let height: CGFloat
         let closedTrim: CGFloat
@@ -219,7 +220,8 @@ struct ConsoleRailLayout: Equatable {
                 let endsSelected = shown.last.map { $0.id == selected } ?? false
                 blocks.append(
                     Block(
-                        id: folder.id, hostIDs: machine.hostIDs, spot: Spot(closed: top, rise: rise),
+                        id: folder.id, hostIDs: machine.hostIDs, isAutomatic: folder.isAutomatic,
+                        spot: Spot(closed: top, rise: rise),
                         height: y - top, closedTrim: endsSelected ? ConsoleRailTab.inset + 3 : 0))
                 y += 6
             }
@@ -825,7 +827,8 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
         .buttonStyle(ConsoleRailCellStyle())
         .hoverEffect(.highlight)
         .contentShape(
-            .contextMenuPreview, ConsoleRailLift(isOpen: expansion.isOpen, isSelected: isSelected))
+            .contextMenuPreview,
+            ConsoleRailLift(isOpen: expansion.isOpen, isSelected: isSelected, isPinned: entry.isPinned))
         .contextMenu {
             entryMenu(entry)
         }
@@ -863,7 +866,7 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
                 isSelected: false, isCollapsed: folder.isCollapsed, status: status,
                 surface: ConsoleRailSurface(isInBlock: true), expansion: expansion
             ) {
-                ConsoleRailFolderIcon(entries: folder.entries, console: console)
+                ConsoleRailFolderIcon(entries: folder.entries, isAutomatic: folder.isAutomatic, console: console)
             }
         }
         .buttonStyle(ConsoleRailCellStyle())
@@ -876,13 +879,14 @@ struct ConsoleRepositoryRail<EntryMenu: View, FolderMenu: View>: View {
         .accessibilityValue(
             [
                 folder.isCollapsed ? String(localized: "Collapsed") : String(localized: "Expanded"),
+                folder.isAutomatic ? String(localized: "Automatic group") : nil,
                 status?.displayTitle,
             ].compactMap { $0 }.joined(separator: ", "))
         .accessibilityHint(
             folder.isCollapsed
                 ? String(localized: "Expands this Workspace Group.")
                 : String(localized: "Collapses this Workspace Group."))
-        .accessibilityIdentifier("console.workspace-group.\(folder.name)")
+        .accessibilityIdentifier("console.workspace-group.\(folder.id.uuidString)")
     }
 
     private func reveal(_ y: CGFloat, below cover: CGFloat) {
@@ -931,6 +935,7 @@ private enum ConsoleRailIconSpot {
     static let side: CGFloat = 54
     static let openScale: CGFloat = 0.88
     static let openY: CGFloat = 5
+    static let pin = CGRect(x: -1, y: -1, width: 18, height: 18)
 
     static func closedScale(isSelected: Bool) -> CGFloat { isSelected ? openScale : 0.82 }
     static func closedY(isSelected: Bool) -> CGFloat { isSelected ? openY : -1 }
@@ -939,6 +944,7 @@ private enum ConsoleRailIconSpot {
 private struct ConsoleRailLift: Shape {
     let isOpen: Bool
     let isSelected: Bool
+    var isPinned = false
 
     func path(in rect: CGRect) -> Path {
         guard !isOpen else {
@@ -949,13 +955,19 @@ private struct ConsoleRailLift: Shape {
                         bottom: ConsoleRailTab.inset, right: ConsoleRailTab.openInset)),
                 cornerRadius: 18, style: .continuous)
         }
-        let side = ConsoleRailIconSpot.side * ConsoleRailIconSpot.closedScale(isSelected: isSelected)
+        let scale = ConsoleRailIconSpot.closedScale(isSelected: isSelected)
+        let side = ConsoleRailIconSpot.side * scale
         let center = CGPoint(
             x: ConsoleRailLayout.width / 2,
             y: ConsoleRailIconSpot.closedY(isSelected: isSelected) + ConsoleRailIconSpot.side / 2)
-        return Path(
+        let icon = Path(
             roundedRect: CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side),
             cornerRadius: side * 0.306, style: .continuous)
+        guard isPinned else { return icon }
+        let pin = ConsoleRailIconSpot.pin.applying(
+            CGAffineTransform(translationX: center.x - side / 2, y: center.y - side / 2)
+                .scaledBy(x: scale, y: scale))
+        return icon.union(Path(ellipseIn: pin))
     }
 }
 
@@ -984,6 +996,12 @@ private struct ConsoleRailCellLabel<Icon: View>: View {
                 ConsoleRepositoryRing(status: status, side: ConsoleRailIconSpot.side)
             }
             .frame(width: ConsoleRailIconSpot.side, height: ConsoleRailIconSpot.side)
+            .overlay(alignment: .topLeading) {
+                if isPinned {
+                    ConsoleRailPinMark(surface: surface)
+                        .opacity(1 - expansion.ramp(0, 0.3))
+                }
+            }
             .scaleEffect(
                 expansion.between(
                     ConsoleRailIconSpot.closedScale(isSelected: isSelected), ConsoleRailIconSpot.openScale))
@@ -1045,6 +1063,20 @@ private struct ConsoleRailCellLabel<Icon: View>: View {
     }
 }
 
+private struct ConsoleRailPinMark: View {
+    let surface: ConsoleRailSurface?
+
+    var body: some View {
+        Image(systemName: "pin.fill")
+            .font(.system(size: 10, weight: .medium))
+            .foregroundStyle(.secondary)
+            .frame(width: ConsoleRailIconSpot.pin.width, height: ConsoleRailIconSpot.pin.height)
+            .background { surface?.clipShape(Circle()) }
+            .offset(x: ConsoleRailIconSpot.pin.minX, y: ConsoleRailIconSpot.pin.minY)
+            .accessibilityHidden(true)
+    }
+}
+
 struct ConsoleRailAllIcon: View {
     let side: CGFloat
 
@@ -1060,6 +1092,7 @@ struct ConsoleRailAllIcon: View {
 
 private struct ConsoleRailFolderIcon: View {
     let entries: [ConsoleWorkspaceEntry]
+    let isAutomatic: Bool
     let console: ConsoleStore
 
     var body: some View {
@@ -1076,6 +1109,17 @@ private struct ConsoleRailFolderIcon: View {
         .frame(width: 35, height: 35, alignment: .topLeading)
         .frame(width: 44, height: 44)
         .background(ConsoleRepositoryColors.tile, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(alignment: .bottomTrailing) {
+            if isAutomatic {
+                Image(systemName: "link")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .padding(3)
+                    .background(.thinMaterial, in: Circle())
+                    .offset(x: 3, y: 3)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 }
 
@@ -1172,9 +1216,11 @@ enum ConsoleRailDrop: Equatable {
         layout: ConsoleRailLayout, isOpen: Bool, browser: ConsoleWorkspaceBrowser
     ) -> Self {
         guard let entry = browser.entry(dragged) else { return .nothing }
-        let current = browser.folder(of: entry.id)?.id
+        let current = browser.storedFolder(of: entry.id)?.id
         if let block = layout.block(at: y, isOpen: isOpen) {
-            guard block.hostIDs == entry.machineHostIDs, block.id != current else { return .nothing }
+            guard block.hostIDs == entry.machineHostIDs, !block.isAutomatic, block.id != current else {
+                return .nothing
+            }
             return .group(block.id)
         }
         switch layout.cell(at: y, isOpen: isOpen)?.item {

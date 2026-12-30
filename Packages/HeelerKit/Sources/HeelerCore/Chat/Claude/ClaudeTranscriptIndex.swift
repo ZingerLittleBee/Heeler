@@ -22,6 +22,7 @@ package struct ClaudeTranscriptIndex: Sendable {
     /// Queue operations by byte offset.
     package private(set) var queueOperations: [UInt64: QueueOperation] = [:]
     package private(set) var frameLinksByURL: [String: FrameLink] = [:]
+    package private(set) var startedToolUseIDs: Set<String> = []
     package private(set) var unknownRecordTypes: Set<String> = []
 
     private var customTitle = Latest<String>()
@@ -169,6 +170,8 @@ package struct ClaudeTranscriptIndex: Sendable {
                 offset: offset, url: url, title: title, path: path, timestamp: timestamp)
         case .frameLinkCount(let count, _):
             frameLinkCount.offer(count, at: offset)
+        case .callStarted(let toolUseID):
+            startedToolUseIDs.insert(toolUseID)
         case .other(let type):
             if !ClaudeMetadata.knownTypes.contains(type) {
                 unknownRecordTypes.insert(type)

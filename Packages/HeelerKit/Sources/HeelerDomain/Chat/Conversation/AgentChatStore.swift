@@ -443,6 +443,7 @@ package final class AgentChatStore {
     @ObservationIgnored private var dismissingSideQuestionOverlays: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var dismissedSideQuestionOverlays: Set<UUID> = []
     @ObservationIgnored private var sideQuestionsHoldActivePace = false
+    @ObservationIgnored private var sideQuestionScreenCheck: SideQuestionScreenCheck?
     package private(set) var artifacts = ChatArtifactSnapshot()
     /// Isolated boolean for `ChatTurnSignals.isBackgroundWorkRunning` so 1-second
     /// Background Work progress updates do not invalidate `AgentChatSurfaceView`.
@@ -849,6 +850,7 @@ package final class AgentChatStore {
     /// and the directory it filed this conversation under, if it said.
     @ObservationIgnored private var evidenceRoot: String?
     @ObservationIgnored private var evidenceDirectory: String?
+    @ObservationIgnored private var engineTranscriptRoot: String?
     /// Retry asks the start-screen watch for a look at the screen.
     @ObservationIgnored private var screenCheckRequested = false
     /// Counts calls to `retry()`, so a turn ends `isRetrying` only when
@@ -1921,9 +1923,7 @@ package final class AgentChatStore {
         switch outcome {
         case .sent:
             sideChat.cancel(id)
-            if ChatSideQuestionRules.dismissesFinishedOverlay(program) {
-                scheduleSideQuestionOverlayDismissal(id: id, question: entry.question, delayFirst: true)
-            }
+            scheduleSideQuestionOverlayDismissal(id: id, question: entry.question)
             Task { [engine] in await engine?.wakeSideQuestions() }
             wake()
         case .notShowing:
@@ -1956,33 +1956,71 @@ package final class AgentChatStore {
         let previous = sideChat
         var next = sideChat
         next.observe(poll.observations, at: now())
-        next.expireUnmatched(at: now())
+        next.expireUnmatched(at: now(), after: ChatSideQuestionRules.unconfirmedAfter(program))
         if next != sideChat { sideChat = next }
-        guard ChatSideQuestionRules.dismissesFinishedOverlay(program) else { return }
         for entry in next.entries where entry.origin == .chat && !dismissedSideQuestionOverlays.contains(entry.id) {
             guard !entry.state.isActive, entry.state != .unconfirmed else { continue }
             let wasPending = previous.entry(entry.id).map { $0.state.isActive || $0.state == .unconfirmed } ?? false
             guard wasPending else { continue }
-            scheduleSideQuestionOverlayDismissal(id: entry.id, question: entry.question, delayFirst: false)
+            scheduleSideQuestionOverlayDismissal(id: entry.id, question: entry.question)
         }
     }
 
-    private func scheduleSideQuestionOverlayDismissal(id: UUID, question: String, delayFirst: Bool) {
+    private struct SideQuestionScreenCheck {
+        var id: UUID
+        var misses = 0
+        var lastLook: Date
+    }
+
+    private static let sideQuestionScreenInterval: TimeInterval = 2
+    private static let sideQuestionScreenMisses = 3
+
+    private func confirmSideQuestionOnScreen() async {
+        guard isHostConnected, ChatSideQuestionRules.confirmsOnScreen(program),
+            let entry = sideChat.awaitingConfirmation
+        else {
+            sideQuestionScreenCheck = nil
+            return
+        }
+        if sideQuestionScreenCheck?.id != entry.id { sideQuestionScreenCheck = nil }
+        let date = now()
+        if let check = sideQuestionScreenCheck,
+            date.timeIntervalSince(check.lastLook) < Self.sideQuestionScreenInterval
+        {
+            return
+        }
+        guard let screen = try? await screenIO.readScreen(), sideChat.awaitingConfirmation?.id == entry.id
+        else { return }
+        var check = sideQuestionScreenCheck ?? SideQuestionScreenCheck(id: entry.id, lastLook: date)
+        check.lastLook = date
+        let isShowing = ChatSideQuestionCard.read(screen, program: program)?.shows(entry.question) == true
+        check.misses = isShowing ? 0 : check.misses + 1
+        if check.misses >= Self.sideQuestionScreenMisses {
+            sideQuestionScreenCheck = nil
+            sideChat.markUnconfirmed(entry.id)
+        } else {
+            sideQuestionScreenCheck = check
+        }
+    }
+
+    private static let sideQuestionDismissalDelays: [Duration] = [
+        .milliseconds(150), .milliseconds(250), .milliseconds(600), .seconds(1), .seconds(2), .seconds(2),
+    ]
+
+    private func scheduleSideQuestionOverlayDismissal(id: UUID, question: String) {
         guard dismissedSideQuestionOverlays.insert(id).inserted else { return }
         let generation = conversationGeneration
         let program = program
         let screenIO = screenIO
         dismissingSideQuestionOverlays[id] = Task { [weak self] in
             defer { self?.dismissingSideQuestionOverlays[id] = nil }
-            if delayFirst {
-                try? await Task.sleep(for: .milliseconds(150))
+            for delay in Self.sideQuestionDismissalDelays {
+                try? await Task.sleep(for: delay)
+                guard !Task.isCancelled, let self, self.conversationGeneration == generation, !self.hasEnded else { return }
+                if await ChatSideQuestionControl.dismiss(question: question, program: program, io: screenIO) == .sent {
+                    return
+                }
             }
-            guard !Task.isCancelled, let self, self.conversationGeneration == generation, !self.hasEnded else { return }
-            let first = await ChatSideQuestionControl.dismiss(question: question, program: program, io: screenIO)
-            guard delayFirst, first == .notShowing else { return }
-            try? await Task.sleep(for: .milliseconds(250))
-            guard !Task.isCancelled, self.conversationGeneration == generation, !self.hasEnded else { return }
-            _ = await ChatSideQuestionControl.dismiss(question: question, program: program, io: screenIO)
         }
     }
 
@@ -2766,6 +2804,7 @@ package final class AgentChatStore {
                 rawAgySideQuestions = poll.agySnapshot
                 sideQuestionsHoldActivePace = poll.holdsActivePace
                 observeSideQuestions(poll)
+                await confirmSideQuestionOnScreen()
             }
         }
         guard !Task.isCancelled, engine === self.engine, !isAwaitingSession else { return }
@@ -3262,6 +3301,15 @@ package final class AgentChatStore {
             needsCodexHoldCheck = true
         }
         adopt(resolveReported(fresh.agentSession), replacingAgent: identityChanged)
+        followUnderLiveRoot()
+    }
+
+    private func followUnderLiveRoot() {
+        guard source.sessionEvidence == nil, let followed,
+            let root = source.movedTranscriptRoot?(followed), root != engineTranscriptRoot
+        else { return }
+        if case .following = conversation.phase { return }
+        followReference(force: true)
     }
 
     private nonisolated static func evidence(
@@ -4095,6 +4143,9 @@ package final class AgentChatStore {
         var agyLimits = AgyBackgroundWorkFollower.Limits()
         agyLimits.subagentIdleSettle = timing.agySubagentIdleSettle
         let resolvedSeed = seed ?? activeSessionSeed(for: reference)
+        let root = source.sessionEvidence == nil
+            ? source.movedTranscriptRoot?(reference) ?? resolvedSeed?.transcriptRoot : evidenceRoot
+        engineTranscriptRoot = root
         return ChatConversationEngine(
             reference: reference,
             cacheKey: ChatCacheKey(
@@ -4102,8 +4153,7 @@ package final class AgentChatStore {
                 coreScope: transcriptCacheScope),
             files: source.files, cache: source.cache, adapter: source.adapter,
             agyBackgroundWorkLimits: agyLimits,
-            transcriptRoot: source.sessionEvidence == nil
-                ? source.movedTranscriptRoot?(reference) ?? resolvedSeed?.transcriptRoot : evidenceRoot,
+            transcriptRoot: root,
             sessionMayPrecedeItsStore: source.sessionEvidence != nil || resolvedSeed?.isNewLaunch == true,
             startsAwaitingFirstMessage: startsAwaitingFirstMessage, now: now)
     }
@@ -5328,7 +5378,7 @@ package final class AgentChatStore {
         let transcript = conversation.transcript
         typealias RecordedPromptCandidate = (
             candidate: Candidate, key: String, text: String,
-            rawText: String, imagePaths: [String]?,
+            rawText: String, imagePaths: [String]?, namedImagePaths: [String],
             hasUnresolvedImagePlaceholders: Bool
         )
         var cachedRecorded: [RecordedPromptCandidate]?
@@ -5339,6 +5389,7 @@ package final class AgentChatStore {
                     (
                         candidate: $0, key: source.adapter.echoKey(prompt.text), text: String(Self.squeezed(prompt.text)),
                         rawText: prompt.text, imagePaths: prompt.pastedImagePaths,
+                        namedImagePaths: prompt.namedImagePaths,
                         hasUnresolvedImagePlaceholders: prompt.hasUnresolvedImagePlaceholders
                     )
                 }
@@ -5437,22 +5488,26 @@ package final class AgentChatStore {
                     matchedImagePaths = [path]
                 }
             }
-            // The program may move image paths on lines of their own ahead
-            // of the text and drop the line breaks after them
-            // (`[Image #1]what…`), so the restored record differs from the
-            // send; while queued or absorbed mid-turn without source notes,
-            // the record still holds `[Image #N]` placeholders.
-            if match == nil, let text = source.adapter.pastedImageEcho(send.text) {
-                let key = source.adapter.echoKey(text)
-                let paths = source.adapter.pastedImagePaths(send.text)
-                match = recorded.first { prompt in
+            if match == nil, let paste = source.adapter.pastedImages(send.text) {
+                let paths = paste.imagePaths
+                func wording(_ text: String) -> String { Self.wording(of: text, besides: paths) }
+                let sent = wording(source.adapter.echoKey(paste.text))
+                let holding = recorded.filter { prompt in
                     guard isOpen(prompt.candidate) else { return false }
-                    if prompt.key == key { return true }
-                    guard prompt.hasUnresolvedImagePlaceholders, !paths.isEmpty else { return false }
-                    let substituted = ChatRecordedPrompt.replacingImagePlaceholders(
-                        in: prompt.rawText, with: paths)
-                    return substituted != prompt.rawText && source.adapter.echoKey(substituted) == key
-                }?.candidate
+                    if !prompt.namedImagePaths.isEmpty { return prompt.namedImagePaths == paths }
+                    return prompt.hasUnresolvedImagePlaceholders
+                        && prompt.rawText.matches(of: #/\[Image #[0-9]+\]/#).count == paths.count
+                }
+                func isAnotherSends(_ prompt: RecordedPromptCandidate) -> Bool {
+                    let recordedWording = wording(prompt.key)
+                    return sends.contains { other in
+                        guard other.id != send.id, let otherPaste = source.adapter.pastedImages(other.text) else { return false }
+                        return otherPaste.imagePaths == paths
+                            && wording(source.adapter.echoKey(otherPaste.text)) == recordedWording
+                    }
+                }
+                match = (holding.first { wording($0.key) == sent }
+                    ?? holding.first { !$0.namedImagePaths.isEmpty && !isAnotherSends($0) })?.candidate
                 if match != nil {
                     matchedImagePaths = paths
                 }
@@ -5933,6 +5988,12 @@ package final class AgentChatStore {
                 let text = String(squeezed(send.text))
                 return !text.isEmpty && target.contains(text)
             }.map(\.id))
+    }
+
+    private static func wording(of text: String, besides imagePaths: [String]) -> String {
+        var wording = text.replacing(#/\[Image #[0-9]+\]/#, with: "")
+        for path in imagePaths { wording = wording.replacing(path, with: "") }
+        return String(squeezed(wording))
     }
 
     /// `text` without its whitespace, which the editor's wrapping changes.
