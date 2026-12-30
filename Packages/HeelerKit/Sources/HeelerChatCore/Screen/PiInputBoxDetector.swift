@@ -111,7 +111,9 @@ package enum PiInputBoxDetector {
         guard isOMPStatusBand(band) else { return nil }
         let header = band.trimmedText
         guard ompIdleBand(header) || ompSpinnerBand(header) else { return nil }
-        if prompt > 1, rows[prompt - 2].trimmedText.hasSuffix("╯") {
+        if prompt > 1, rows[prompt - 2].trimmedText.hasSuffix("╯"),
+            OmpSideQuestionCard.card(endingAt: prompt - 2, in: rows.map(\.trimmedText)) == nil
+        {
             return .overlay(rows[prompt - 2].trimmedText)
         }
         var lines: [String] = []

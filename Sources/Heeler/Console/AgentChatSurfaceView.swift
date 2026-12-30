@@ -769,7 +769,7 @@ struct AgentChatSurfaceView: View {
             chat.sideChat.activeEntry == nil, sideChatHeldReason == nil, draft.isDraftReady
         else { return }
         let question = draft.composedDraft
-        if let refusal = ChatSideQuestionRules.validate(question) {
+        if let refusal = ChatSideQuestionRules.validate(question, program: program) {
             presentationModel.sideChatNotice = refusal.message
             return
         }

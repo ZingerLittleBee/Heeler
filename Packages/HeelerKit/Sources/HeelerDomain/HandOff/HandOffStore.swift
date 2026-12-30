@@ -234,7 +234,7 @@ extension ConsoleStore {
     /// Where a Hand Off from `agent` can go: the other live Agents its Server
     /// lists, where the directory and the Transcript the record names are.
     package func handOffTargets(for agent: ConsoleAgent) -> [ConsoleAgent] {
-        agents.filter { $0.hostID == agent.hostID && $0.id != agent.id && !isSavedChat($0.id) }
+        liveSiblings(hostID: agent.hostID, excluding: agent.id)
     }
 
     /// The Agent's conversation as Chat reads it, with as much of what lies
