@@ -789,6 +789,9 @@ struct ChatSelectableTextBuilder {
     private func inline(
         _ content: AttributedString, font: UIFont, color: UIColor, opensImages: Bool
     ) -> NSAttributedString {
+        let hasLinks = content.runs.contains { run in
+            run.link != nil || (opensImages && run[ChatImageLink.PathAttribute.self] != nil)
+        }
         let result = NSMutableAttributedString()
         var previousPath: String?
         for run in content.runs {
@@ -798,7 +801,8 @@ struct ChatSelectableTextBuilder {
             if intent.contains(.emphasized) { runFont = Self.italic(runFont) }
             if intent.contains(.code) { runFont = Self.monospaced(runFont) }
             if run.link == nil, let mark = run[ChatMathAttribute.self],
-                let formula = ChatMathRenderer.inlineAttachment(mark.formula.latex, font: runFont, color: color)
+                let formula = ChatMathRenderer.inlineAttachment(
+                    mark.formula.latex, font: runFont, color: color, hasLinks: hasLinks)
             {
                 let piece = NSMutableAttributedString(attributedString: formula)
                 piece.addAttribute(

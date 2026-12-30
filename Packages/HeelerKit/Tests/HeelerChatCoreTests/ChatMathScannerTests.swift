@@ -72,17 +72,29 @@ struct ChatMathScannerTests {
         #expect(scan.text.contains("和"))
     }
 
-    @Test("Chinese price followed by inline math keeps the price literal")
+    @Test("Chinese and Korean prices followed by inline math keep the price literal")
     func chinesePriceBeforeMath() {
         let alpha = ChatMathScanner.scan("单价$5，于是$\\alpha$很小。")
         #expect(alpha.formulas.map(\.kind) == [.inline])
         #expect(alpha.formulas.map(\.latex) == ["\\alpha"])
         #expect(alpha.text.contains("单价$5，于是"))
 
+        let withEquals = ChatMathScanner.scan("单价$5，数量n=3，于是$\\alpha$很小。")
+        #expect(withEquals.formulas.map(\.kind) == [.inline])
+        #expect(withEquals.formulas.map(\.latex) == ["\\alpha"])
+        #expect(withEquals.text.contains("单价$5，数量n=3，于是"))
+
+        let korean = ChatMathScanner.scan("가격은$5이고$\\alpha$")
+        #expect(korean.formulas.map(\.kind) == [.inline])
+        #expect(korean.formulas.map(\.latex) == ["\\alpha"])
+        #expect(korean.text.contains("가격은$5이고"))
+
         let interval = ChatMathScanner.scan("单价$5，范围$[0, 1)$。")
         #expect(interval.formulas.map(\.kind) == [.inline])
         #expect(interval.formulas.map(\.latex) == ["[0, 1)"])
         #expect(interval.text.contains("单价$5，范围"))
+
+        #expect(latex("共$5\\text{元}$。", .inline) == ["5\\text{元}"])
     }
 
     @Test("Backslashes, underscores and rows survive")

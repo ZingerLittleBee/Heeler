@@ -46,12 +46,14 @@ enum ChatMathRenderer {
             .accessibilityLabel(Text(verbatim: latex))
     }
 
-    static func inlineAttachment(_ latex: String, font: UIFont, color: UIColor) -> NSAttributedString? {
+    static func inlineAttachment(
+        _ latex: String, font: UIFont, color: UIColor, hasLinks: Bool = false
+    ) -> NSAttributedString? {
         guard let drawing = inlineDrawing(latex, size: font.pointSize) else { return nil }
         let tinted = drawing.image.withTintColor(color, renderingMode: .alwaysOriginal)
         let extraAscent = tinted.size.height > font.ascender ? drawing.baseline : 0
         let leading = max(font.leading, font.lineHeight - (font.ascender - font.descender), 0)
-        let extraDescent = max(-font.descender, 0) + leading
+        let extraDescent = (hasLinks ? 0 : max(-font.descender, 0)) + leading
         let image: UIImage
         if extraAscent > 0 || extraDescent > 0 {
             let format = UIGraphicsImageRendererFormat()
