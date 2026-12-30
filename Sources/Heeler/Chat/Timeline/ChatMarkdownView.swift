@@ -111,6 +111,8 @@ struct ChatMarkdownView: View {
         var pieces: [Text] = []
         var chunk = AttributedString()
         var previousPath: String?
+        var renderedMath = false
+        var spoken = ""
         for run in styled.runs {
             if let mathSize, run.link == nil, let mark = run[ChatMathAttribute.self],
                 let formula = ChatMathRenderer.inlineText(mark.formula.latex, size: mathSize)
@@ -118,6 +120,8 @@ struct ChatMarkdownView: View {
                 if !chunk.characters.isEmpty { pieces.append(Text(chunk)) }
                 chunk = AttributedString()
                 pieces.append(formula)
+                renderedMath = true
+                spoken += mark.formula.latex
                 previousPath = nil
                 continue
             }
@@ -130,10 +134,12 @@ struct ChatMarkdownView: View {
                 pieces.append(Text("\(Image(systemName: symbol))\u{00A0}").foregroundStyle(.tint))
             }
             previousPath = path
+            spoken += String(styled[run.range].characters)
             chunk.append(styled[run.range])
         }
         if !chunk.characters.isEmpty { pieces.append(Text(chunk)) }
-        return pieces.reduce(Text(verbatim: "")) { Text("\($0)\($1)") }
+        let combined = pieces.reduce(Text(verbatim: "")) { Text("\($0)\($1)") }
+        return renderedMath ? combined.accessibilityLabel(Text(verbatim: spoken)) : combined
     }
 }
 
