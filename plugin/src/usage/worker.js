@@ -18,6 +18,7 @@ import { homeCandidates } from "./account-suggestions.js";
 import { ACCOUNT_PROGRAMS, TOKEN_USAGE_PROGRAMS, USAGE_PROGRAMS } from "./programs.js";
 import { checksumming } from "./read-checksum.js";
 import { scanFilesInPool } from "./scan-worker.js";
+import { vercelLimitsEnabled } from "./vercel-limits.js";
 import { bucketDirectories, directoryRepositories } from "./repositories.js";
 import {
   buildLimitsSnapshot,
@@ -270,6 +271,7 @@ export async function runUsageWorker() {
           codexFallback,
           prefs: readLimitsPrefs(directory),
           now: Date.now(),
+          vercelLimits: vercelLimitsEnabled(accountDir),
           refreshingProviders: [],
           limitsRefreshing: false,
         });

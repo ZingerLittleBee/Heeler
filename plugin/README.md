@@ -861,6 +861,16 @@ it off hides Codex plan windows across Usage and widgets, skips spawning
 `codex app-server` on updated Helpers and plugins, and keeps Codex Token Usage
 counted.
 
+**Vercel Token Pass limits** are off by default and turned on per Host with a
+file. Install Vercel's [fx](https://fx.sh) CLI, sign in with `fx login vercel`,
+then write `{"enabled": true}` to `vercel-limits.json` in the plugin's config
+directory or, for Host Helper, in the directory it is installed in
+(`~/.local/share/heeler/host-helper` on Linux). Heeler runs `fx usage --json` with the `fx` on
+the recorded `PATH` at most once a minute, except on a forced refresh, and
+shows the monthly window and, when the plan has one, the 5-hour window.
+Without the file, `fx` never runs. There is no card when `fx` is missing, is
+not signed in or has no Token Pass. Token Usage is not counted.
+
 **Claude Code Accounts** (plugin 0.8.0) keep subscriptions apart when one
 Host runs several, each from its own config directory (for example an Agent
 started with `CLAUDE_CONFIG_DIR=~/.claude-2`). The Default Account is the
