@@ -24,6 +24,10 @@ package enum AgentNotificationRenderer {
     /// Mirrors the relay's generic wrap copy; deliberately unalarming.
     package static let fallback = AgentNotificationAlert(title: "Heeler", body: String(localized: "Agent update"))
 
+    package static let approval = AgentNotificationAlert(
+        title: String(localized: "Approval Needed"),
+        body: String(localized: "Open Heeler to read the request and answer."))
+
     package static func alert(
         userInfo: [AnyHashable: Any], keys: [NotificationKeyRecord],
         detailed: (UUID) -> Bool = { _ in false }
@@ -43,6 +47,7 @@ package enum AgentNotificationRenderer {
     ) -> (alert: AgentNotificationAlert, category: AgentNotificationCategory?) {
         guard let (record, payload) = NotificationEnvelope.open(userInfo: userInfo, keys: keys)
         else { return (fallback, nil) }
+        if payload.isApproval { return (approval, nil) }
         let category = AgentNotificationCategory(status: payload.status)
         if detailed(record.hostID) {
             return (detailedAlert(payload: payload), category)

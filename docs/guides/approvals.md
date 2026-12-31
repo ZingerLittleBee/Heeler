@@ -21,7 +21,18 @@ If you change the Face ID or Touch ID enrollment of your device, the pairing sto
 - Swiping the card away leaves the request unanswered. The tool keeps waiting until the request expires.
 - **Request Over** means that it was answered elsewhere or the tool stopped waiting.
 
-Heeler only looks for requests while it is open and connected to the Host. If a page such as a file or a form is open on top, the card waits until you close it. Heeler doesn't send a notification for a request by itself.
+If a page such as a file or a form is open on top, the card waits until you close it.
+
+## Get notified
+
+On a **Herdr TUI** Host with the current Heeler plugin, a tool can have the plugin tell Heeler about a request:
+
+- **Heeler is open:** the card appears by itself.
+- **Heeler is closed or the device is locked:** you get an **Approval Needed** notification if [notifications](notifications.md) are on for the Host. Tap it, and the card appears once Heeler has connected. A device whose Heeler is too old to show approvals gets no notification.
+
+The notification never says what is asked, and can't approve anything.
+
+On other Hosts, or if the tool doesn't tell the plugin, Heeler looks every few seconds while it is open and connected, and doesn't notify you.
 
 ## For tool authors
 
@@ -73,3 +84,15 @@ Heeler writes `ID.answer`:
 - **Denied:** `{"no": true}`. It isn't authenticated, so another program of the same user can deny a request, but not approve it.
 
 The tool must check that `for` matches the body it wrote and that `secret` is right. It must take the answer within 4 seconds, and delete its files when it stops waiting.
+
+### Tell Heeler at once
+
+After writing a request, and again after deleting it, run:
+
+```
+herdr plugin action invoke approval --plugin heeler
+```
+
+The call carries nothing. The plugin reads the folder itself, and sends one notification for each request it hasn't announced yet, at most 20 in 10 minutes. If it is told of a request's end, the card closes when the request was answered elsewhere.
+
+The first call makes the plugin put an empty file named `signals` in the folder. While it is there, Heeler waits for the plugin instead of looking every few seconds. If the command fails, delete that file, so that Heeler keeps looking by itself.

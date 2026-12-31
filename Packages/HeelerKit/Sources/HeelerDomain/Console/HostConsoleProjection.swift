@@ -95,6 +95,8 @@ package final class HostConsoleProjection: ConsoleHostProjection {
     private static let eventResyncDebounce: Duration = .milliseconds(200)
     private let snapshotRetryDelay: Duration
     private let onLatencyChange: (@MainActor @Sendable () -> Void)?
+    private let onApprovalSignal: (@MainActor @Sendable () -> Void)?
+    private var approvalLabels: [String: String] = [:]
     private let onChange: @MainActor @Sendable () -> Void
     private var appliedLayoutEpoch: UInt64?
     private var forceNextSidebarLayoutRead = false
@@ -132,12 +134,14 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         session: EventsSession,
         snapshotRetryDelay: Duration,
         onLatencyChange: (@MainActor @Sendable () -> Void)? = nil,
+        onApprovalSignal: (@MainActor @Sendable () -> Void)? = nil,
         onChange: @escaping @MainActor @Sendable () -> Void
     ) {
         self.host = host
         self.session = session
         self.snapshotRetryDelay = snapshotRetryDelay
         self.onLatencyChange = onLatencyChange
+        self.onApprovalSignal = onApprovalSignal
         self.onChange = onChange
     }
 
@@ -1336,6 +1340,7 @@ package final class HostConsoleProjection: ConsoleHostProjection {
                 publish()
             }
         case .event(let event):
+            noteApprovalSignal(event)
             if event.kind == PaneEventKind.agentStatusChanged.kind {
                 if applyStatusChange(event.data) != nil {
                     // Status deltas keep badges responsive; the authoritative
@@ -1348,6 +1353,19 @@ package final class HostConsoleProjection: ConsoleHostProjection {
             } else if Self.resyncEventKinds.contains(event.kind) {
                 scheduleDebouncedEventResync()
             }
+        }
+    }
+
+    private func noteApprovalSignal(_ event: HerdrEvent) {
+        if event.kind == .eventsDropped {
+            onApprovalSignal?()
+        } else if event.kind == GlobalEventKind.workspaceMetadataUpdated.kind,
+            let workspace = event.data["workspace"], let id = workspace["workspace_id"]?.stringValue
+        {
+            let label = workspace["tokens"]?["heeler_approval"]?.stringValue
+            guard approvalLabels[id] != label else { return }
+            approvalLabels[id] = label
+            onApprovalSignal?()
         }
     }
 

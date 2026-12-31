@@ -4919,6 +4919,7 @@ package final class ConsoleStore {
                         session: makeSession(host, HostConsoleProjection.subscriptions(paneIDs: [])),
                         snapshotRetryDelay: snapshotRetryDelay,
                         onLatencyChange: onLatencyChange,
+                        onApprovalSignal: { [weak self] in self?.signalApprovals(from: host.id) },
                         onChange: onChange)
                 }
             }
@@ -5873,12 +5874,14 @@ package final class ConsoleStore {
         if let store = approvalStores[hostID] { return store }
         let store = ApprovalStore(
             hostID: hostID,
-            hostIDs: { [weak self] in
-                guard let self, let host = self.hostStates[hostID]?.projection.host else { return [hostID] }
-                let connection = HostMachine.Connection(host)
-                return Set(self.hostStates.filter { HostMachine.Connection($0.value.projection.host) == connection }.keys)
-            },
+            hostIDs: { [weak self] in self?.hostsOnMachine(of: hostID) ?? [hostID] },
             store: approvalPairings,
+            receivesSignals: { [weak self] in
+                guard let self else { return false }
+                return self.hostsOnMachine(of: hostID).contains {
+                    self.hostStatuses[$0] == .connected && self.hostStates[$0]?.projection is HostConsoleProjection
+                }
+            },
             pairingsChanged: { [weak self] in self?.approvalStores.values.forEach { $0.reload() } },
             run: { [weak self] script, isAnswer in
                 guard let self else { throw TransportError.cancelled }
@@ -5886,6 +5889,16 @@ package final class ConsoleStore {
             })
         approvalStores[hostID] = store
         return store
+    }
+
+    private func hostsOnMachine(of hostID: Host.ID) -> Set<Host.ID> {
+        guard let host = hostStates[hostID]?.projection.host else { return [hostID] }
+        let connection = HostMachine.Connection(host)
+        return Set(hostStates.filter { HostMachine.Connection($0.value.projection.host) == connection }.keys)
+    }
+
+    private func signalApprovals(from hostID: Host.ID) {
+        for id in hostsOnMachine(of: hostID) { approvalStores[id]?.signal() }
     }
 
     private func runApprovalScript(_ script: Data, isAnswer: Bool, on hostID: Host.ID) async throws -> String {

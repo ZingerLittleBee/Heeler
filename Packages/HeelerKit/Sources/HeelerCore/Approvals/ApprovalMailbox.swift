@@ -4,6 +4,7 @@ package enum ApprovalMailbox {
     package static let folder = ".heeler/approvals"
     package static let mostRequests = 8
     private static let longestWaitInMinutes = 11
+    private static let signalsMarker = "HEELER_APPROVAL_SIGNALS"
     private static let entryMarker = "HEELER_APPROVAL"
     private static let doneMarker = "HEELER_APPROVAL_DONE"
     private static let goneMarker = "HEELER_APPROVAL_GONE"
@@ -33,6 +34,7 @@ package enum ApprovalMailbox {
             """
             d="$HOME/\(folder)"
             [ -d "$d" ] && [ ! -L "$d" ] || exit 0
+            [ -f "$d/signals" ] && [ ! -L "$d/signals" ] && echo \(signalsMarker)
             c=0
             ls -t "$d" | while IFS= read -r n; do
               case $n in *.\(kind.rawValue)) n=${n%.\(kind.rawValue)} ;; *) continue ;; esac
@@ -50,6 +52,10 @@ package enum ApprovalMailbox {
             done
 
             """.utf8)
+    }
+
+    package static func signals(stdout: String) -> Bool {
+        stdout.split(separator: "\n").contains(Substring(signalsMarker))
     }
 
     package static func entries(stdout: String) -> [Entry] {

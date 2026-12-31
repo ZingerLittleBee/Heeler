@@ -123,6 +123,7 @@ export function encryptNotificationEnvelope(payload, key, { nonce } = {}) {
     ...(payload.title ? { title: payload.title } : {}),
     ...(payload.tab ? { tab: payload.tab } : {}),
     ...(payload.directory ? { directory: payload.directory } : {}),
+    ...(payload.approval ? { approval: true } : {}),
   });
   return sealEnvelope(plaintext, key, AAD, { nonce });
 }

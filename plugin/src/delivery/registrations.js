@@ -78,7 +78,7 @@ export function readAlertDevices(dir, flag, session) {
     if (entry.notify?.[flag] !== true) continue;
     const key = decodedKey(entry);
     if (key === null) continue;
-    devices.push({ token: entry.token, env: entry.env, key });
+    devices.push({ token: entry.token, env: entry.env, key, ...(entry.approvals === true ? { approvals: true } : {}) });
   }
   return devices;
 }

@@ -49,19 +49,17 @@ final class AgentNotificationCenterDelegate: NSObject, UNUserNotificationCenterD
         let action = AgentNotificationResponse(
             actionIdentifier: response.actionIdentifier,
             userText: (response as? UNTextInputNotificationResponse)?.userText)
-        let target: AgentNotificationTarget? =
-            action.opensAgent
-            ? AgentNotificationRouting.target(
-                userInfo: response.notification.request.content.userInfo,
-                keys: (try? NotificationKeyStore.appShared.allRecords()) ?? [])
-            : nil
+        let userInfo = response.notification.request.content.userInfo
+        let keys = (try? NotificationKeyStore.appShared.allRecords()) ?? []
+        let opensAgent = action.opensAgent && !AgentNotificationRouting.isApproval(userInfo: userInfo, keys: keys)
+        let target = opensAgent ? AgentNotificationRouting.target(userInfo: userInfo, keys: keys) : nil
         let keepReplyDraft = keepReplyDraft
         let complete = UncheckedSendable(completionHandler)
         Task { @MainActor [directory] in
             if let draft = action.replyDraft, let target {
                 keepReplyDraft?(draft, target.agentID)
             }
-            if action.opensAgent { directory.open(target) }
+            if opensAgent { directory.open(target) }
             complete.value()
         }
     }

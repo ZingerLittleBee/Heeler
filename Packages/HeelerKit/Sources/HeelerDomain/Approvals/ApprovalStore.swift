@@ -35,6 +35,16 @@ package final class ApprovalStore {
         case pairAgain
     }
 
+    package struct Timing: Sendable {
+        package var spacing: Duration
+        package var withoutSignals: Duration
+
+        package init(spacing: Duration = .milliseconds(500), withoutSignals: Duration = .seconds(5)) {
+            self.spacing = spacing
+            self.withoutSignals = withoutSignals
+        }
+    }
+
     package typealias Run = @Sendable (_ script: Data, _ isAnswer: Bool) async throws -> String
 
     package private(set) var pending: [Pending] = []
@@ -53,11 +63,16 @@ package final class ApprovalStore {
     @ObservationIgnored private let pairingsChanged: @MainActor () -> Void
     @ObservationIgnored private let run: Run
     @ObservationIgnored private var answered: Set<String> = []
+    @ObservationIgnored private let timing: Timing
+    @ObservationIgnored private let receivesSignals: @MainActor () -> Bool
+    @ObservationIgnored private var hostSignals = false
+    @ObservationIgnored private var watchers: [UUID: AsyncStream<Void>.Continuation] = [:]
 
     package init(
         hostID: UUID, hostIDs: (@MainActor () -> Set<UUID>)? = nil, store: ApprovalPairingStore = .init(),
         keys: any ApprovalKeyProvider = EnclaveApprovalKeyProvider(),
-        now: @escaping @Sendable () -> Date = { Date() }, pairingsChanged: @escaping @MainActor () -> Void = {},
+        now: @escaping @Sendable () -> Date = { Date() }, timing: Timing = .init(),
+        receivesSignals: @escaping @MainActor () -> Bool = { false }, pairingsChanged: @escaping @MainActor () -> Void = {},
         run: @escaping Run
     ) {
         self.hostID = hostID
@@ -65,6 +80,8 @@ package final class ApprovalStore {
         self.store = store
         self.keys = keys
         self.now = now
+        self.timing = timing
+        self.receivesSignals = receivesSignals
         self.pairingsChanged = pairingsChanged
         self.run = run
         reload()
@@ -79,12 +96,43 @@ package final class ApprovalStore {
 
     package var pairingNotice: Notice? { noticeRequest == nil ? notice : nil }
 
-    package func refresh() async {
+    package func signal() {
+        for watcher in watchers.values { watcher.yield() }
+    }
+
+    package func watch() async {
+        let id = UUID()
+        let (signals, watcher) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        watchers[id] = watcher
+        defer { watchers[id] = nil }
+        reload()
+        while !Task.isCancelled, !pairings.isEmpty {
+            let isCurrent = await refresh()
+            let timer = nextLook(after: isCurrent).map { delay in
+                Task {
+                    try? await Task.sleep(for: delay)
+                    if !Task.isCancelled { watcher.yield() }
+                }
+            }
+            defer { timer?.cancel() }
+            try? await Task.sleep(for: timing.spacing)
+            for await _ in signals { break }
+        }
+    }
+
+    private func nextLook(after isCurrent: Bool) -> Duration? {
+        guard isCurrent, hostSignals, receivesSignals() else { return timing.withoutSignals }
+        return pending.map(\.request.expiresAt).min().map { .seconds(max(0, $0.timeIntervalSince(now())) + 1) }
+    }
+
+    @discardableResult
+    package func refresh() async -> Bool {
         guard !pairings.isEmpty else {
             if !pending.isEmpty { pending = [] }
-            return
+            return true
         }
-        guard let output = try? await run(ApprovalMailbox.listScript(), false) else { return }
+        guard let output = try? await run(ApprovalMailbox.listScript(), false) else { return false }
+        hostSignals = ApprovalMailbox.signals(stdout: output)
         var found = ApprovalMailbox.entries(stdout: output).compactMap { entry -> Pending? in
             guard !answered.contains(entry.id) else { return nil }
             for pairing in pairings {
@@ -100,6 +148,7 @@ package final class ApprovalStore {
         }
         found.sort { ($0.request.expiresAt, $0.id) < ($1.request.expiresAt, $1.id) }
         if found != pending { pending = found }
+        return true
     }
 
     package func approve(_ item: Pending, reason: String) async {

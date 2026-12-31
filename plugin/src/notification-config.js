@@ -13,6 +13,7 @@ export const LEGACY_DEFAULT_RELAY_URLS = new Set([
 const DEFAULT_DEBOUNCE_MS = 5000;
 const DEFAULT_ACTIVITY_DEBOUNCE_MS = 1500;
 const DEFAULT_RETRY_DELAY_MS = 1000;
+const DEFAULT_APPROVAL_WAIT_MS = 0;
 
 function normalizeRelayURL(value) {
   if (typeof value !== "string") return null;
@@ -40,6 +41,7 @@ export function readNotificationConfig(configDir) {
     relayUrl: normalizeRelayURL(parsed.relay_url) ?? DEFAULT_RELAY_URL,
     debounceMs: positiveInt(parsed.debounce_ms, DEFAULT_DEBOUNCE_MS),
     activityDebounceMs: positiveInt(parsed.activity_debounce_ms, DEFAULT_ACTIVITY_DEBOUNCE_MS),
+    approvalWaitMs: positiveInt(parsed.approval_wait_ms, DEFAULT_APPROVAL_WAIT_MS),
     retryDelayMs: positiveInt(parsed.retry_delay_ms, DEFAULT_RETRY_DELAY_MS),
     // Off unless set: no push while the user touched this machine this recently.
     quietWhileActiveSeconds: positiveInt(parsed.quiet_while_active_seconds, 0),

@@ -46,6 +46,15 @@ struct ApprovalMailboxTests {
         }
     }
 
+    @Test func aHostThatSignalsSaysSo() throws {
+        try withHome { home, folder in
+            #expect(!ApprovalMailbox.signals(stdout: try run(ApprovalMailbox.listScript(), home: home)))
+            try Data().write(to: folder.appendingPathComponent("signals"))
+            let output = try run(ApprovalMailbox.listScript(), home: home)
+            #expect(ApprovalMailbox.signals(stdout: output) && ApprovalMailbox.entries(stdout: output).isEmpty)
+        }
+    }
+
     @Test func noFolderMeansNoRequests() throws {
         let home = FileManager.default.temporaryDirectory.appendingPathComponent("none-\(UUID())")
         #expect(ApprovalMailbox.entries(stdout: try run(ApprovalMailbox.listScript(), home: home)).isEmpty)

@@ -36,6 +36,7 @@ package struct NotificationVectorFile: Decodable, Sendable {
         package let title: String?
         package let tab: String?
         package let directory: String?
+        package let approval: Bool?
     }
 
     package struct Invalid: Decodable, Sendable, CustomStringConvertible {

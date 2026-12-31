@@ -1893,6 +1893,33 @@ struct ConsoleStoreTests {
         store.setHosts([])
     }
 
+    @Test func onlyAChangedApprovalLabelSignals() async throws {
+        let transport = ScriptedTransport(snapshot: .fixture(agents: []))
+        let session = EventsSession(
+            subscriptions: HostConsoleProjection.subscriptions(paneIDs: []), connect: { transport })
+        var signals = 0
+        let projection = HostConsoleProjection(
+            host: Host.fixture(), session: session, snapshotRetryDelay: .milliseconds(20),
+            onApprovalSignal: { signals += 1 }, onChange: {})
+        projection.start(isActive: true)
+        defer { projection.end() }
+        await projection.resume()
+        try await waitUntil("the Host should connect") { projection.status == .connected }
+        func label(_ workspace: String, _ tokens: [String: JSONValue]) async {
+            let data = JSONValue.object(["workspace": .object(["workspace_id": .string(workspace), "tokens": .object(tokens)])])
+            await transport.emit(HerdrEvent(kind: GlobalEventKind.workspaceMetadataUpdated.kind, data: data))
+        }
+        await label("w1", ["other": .string("x")])
+        await label("w1", ["heeler_approval": .string("a")])
+        await label("w1", ["heeler_approval": .string("a"), "other": .string("y")])
+        await label("w1", ["heeler_approval": .string("b")])
+        await label("w2", [:])
+        await label("w1", [:])
+        try await waitUntil("each change should signal") { signals >= 3 }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(signals == 3)
+    }
+
     @Test func staleSnapshotCannotRestoreAgentsAfterTheHostDisconnects() async throws {
         let host = Host.fixture()
         let transport = ScriptedTransport(

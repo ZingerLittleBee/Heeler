@@ -154,12 +154,14 @@ struct ApprovalSheetPresenter: ViewModifier {
         content
             .task(id: [isActive, store.pairings.isEmpty]) {
                 guard isActive else { return }
-                store.reload()
-                while !Task.isCancelled, !store.pairings.isEmpty {
+                await store.watch()
+            }
+            .task(id: isHeldUp) {
+                while isHeldUp, !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(1))
+                    guard !Task.isCancelled else { return }
                     if let shown, shown.id != appeared { self.shown = nil }
-                    await store.refresh()
                     follow()
-                    try? await Task.sleep(for: .seconds(2))
                 }
             }
             .onChange(of: store.pending) { follow() }
@@ -176,6 +178,8 @@ struct ApprovalSheetPresenter: ViewModifier {
                     }
             }
     }
+
+    private var isHeldUp: Bool { isActive && next != nil && (shown == nil || shown?.id != appeared) }
 
     private var next: ApprovalStore.Pending? { store.pending.first { !putAside.contains($0.id) } }
 

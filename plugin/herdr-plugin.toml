@@ -34,6 +34,13 @@ contexts = ["global"]
 platforms = ["macos"]
 command = ["node", "src/usage-agy-action.js"]
 
+[[actions]]
+id = "approval"
+title = "Tell Heeler About an Approval"
+description = "Used by tools: Heeler looks for a request to approve"
+contexts = ["global"]
+command = ["node", "src/approval-action.js"]
+
 [[panes]]
 id = "pair"
 title = "Pair device"

@@ -31,13 +31,17 @@ private final class TestTool: Sendable {
     let extra = Mutex<[String]>([])
     let outcome = Mutex("HEELER_APPROVAL_DONE\n")
     let opening = Mutex(Data(repeating: 2, count: 32))
+    let looks = Mutex(0)
+    let signals = Mutex(false)
 
     func run(_ script: Data) throws -> String {
         guard isReachable.withLock({ $0 }) else { throw CancellationError() }
         let text = String(decoding: script, as: UTF8.self)
         for kind in ["request", "pair"] where script == ApprovalMailbox.listScript(.init(rawValue: kind)!) {
-            guard let file = files.withLock({ $0[kind] }) else { return "" }
-            return (["HEELER_APPROVAL \(id) \(file.base64EncodedString())"] + extra.withLock { $0 }).joined(separator: "\n")
+            if kind == "request" { looks.withLock { $0 += 1 } }
+            let mark = signals.withLock { $0 } ? "HEELER_APPROVAL_SIGNALS\n" : ""
+            guard let file = files.withLock({ $0[kind] }) else { return mark }
+            return mark + (["HEELER_APPROVAL \(id) \(file.base64EncodedString())"] + extra.withLock { $0 }).joined(separator: "\n")
         }
         sent.withLock { $0.append(text) }
         if files.withLock({ $0["pair"] != nil }) { try offer(until: 1_800_000_300, opened: true) }
@@ -191,6 +195,95 @@ struct ApprovalStoreTests {
         step.yield()
         await answer.value
         #expect(store.pending.isEmpty && store.delivered == [item.id])
+    }
+
+    private func watched(
+        connected: Bool = true, withoutSignals: Duration = .milliseconds(40), now: @escaping @Sendable () -> Date = { Date() }
+    ) -> ApprovalStore {
+        ApprovalStore(
+            hostID: hostID, store: saved, keys: TestKeys(), now: now,
+            timing: .init(spacing: .milliseconds(10), withoutSignals: withoutSignals), receivesSignals: { connected },
+            run: { [tool] script, _ in try tool.run(script) })
+    }
+
+    private func until(_ condition: @MainActor () -> Bool) async throws {
+        for _ in 0..<500 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(condition())
+    }
+
+    @Test func aHostThatSignalsIsReadOnlyWhenItDoes() async throws {
+        let phone = try await pair()
+        tool.signals.withLock { $0 = true }
+        let store = watched()
+        let watching = Task { await store.watch() }
+        try await until { tool.looks.withLock { $0 } == 1 }
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(tool.looks.withLock { $0 } == 1)
+        try tool.ask(phone: phone, until: Int64(Date().timeIntervalSince1970) + 600)
+        store.signal()
+        try await until { store.pending.count == 1 }
+        #expect(tool.looks.withLock { $0 } == 2)
+        tool.files.withLock { $0 = [:] }
+        store.signal()
+        try await until { store.pending.isEmpty }
+        watching.cancel()
+        await watching.value
+    }
+
+    @Test(arguments: [(true, false), (false, true)])
+    func withoutSignalsTheAppKeepsLooking(connected: Bool, marked: Bool) async throws {
+        let phone = try await pair()
+        tool.signals.withLock { $0 = marked }
+        let store = watched(connected: connected)
+        let watching = Task { await store.watch() }
+        try await until { tool.looks.withLock { $0 } >= 3 }
+        try tool.ask(phone: phone, until: Int64(Date().timeIntervalSince1970) + 600)
+        try await until { store.pending.count == 1 }
+        watching.cancel()
+        await watching.value
+    }
+
+    @Test func aFailedLookIsRepeatedEvenIfTheHostSignals() async throws {
+        let phone = try await pair()
+        tool.signals.withLock { $0 = true }
+        let store = watched()
+        await store.refresh()
+        try tool.ask(phone: phone, until: Int64(Date().timeIntervalSince1970) + 600)
+        tool.isReachable.withLock { $0 = false }
+        let watching = Task { await store.watch() }
+        try await Task.sleep(for: .milliseconds(100))
+        tool.isReachable.withLock { $0 = true }
+        try await until { store.pending.count == 1 }
+        watching.cancel()
+        await watching.value
+    }
+
+    @Test func aRequestLeavesTheListWhenItExpiresWithoutASignal() async throws {
+        let phone = try await pair()
+        tool.signals.withLock { $0 = true }
+        try tool.ask(phone: phone, until: Int64(Date().timeIntervalSince1970) + 2)
+        let store = watched(withoutSignals: .seconds(60))
+        let watching = Task { await store.watch() }
+        try await until { store.pending.count == 1 }
+        try await until { store.pending.isEmpty }
+        #expect(tool.looks.withLock { $0 } == 2)
+        watching.cancel()
+        await watching.value
+    }
+
+    @Test func manySignalsAndTwoWindowsCostFewLooks() async throws {
+        _ = try await pair()
+        tool.signals.withLock { $0 = true }
+        let store = watched()
+        let windows = [Task { await store.watch() }, Task { await store.watch() }]
+        try await until { tool.looks.withLock { $0 } == 2 }
+        try await Task.sleep(for: .milliseconds(100))
+        for _ in 0..<200 { store.signal() }
+        try await Task.sleep(for: .milliseconds(300))
+        let looks = tool.looks.withLock { $0 }
+        #expect(looks > 2 && looks <= 6)
+        for window in windows { window.cancel() }
+        for window in windows { await window.value }
     }
 
     @Test func eachPairingHasANewKey() async throws {

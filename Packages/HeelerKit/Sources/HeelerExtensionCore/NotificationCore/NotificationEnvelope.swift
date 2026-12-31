@@ -25,6 +25,7 @@ package struct NotificationPayload: Sendable, Equatable {
     /// The Agent's launch directory, home shortened to `~` by the Host.
     /// Read by opt-in Detailed alerts (#428). Nil when absent.
     package let directory: String?
+    package var isApproval = false
 }
 
 /// The notification envelope v1: the encrypted payload carried from the
@@ -131,7 +132,8 @@ package enum NotificationEnvelope {
             paneID: pane, agentKind: kind, status: AgentStatus(rawValue: status),
             timestamp: Date(timeIntervalSince1970: TimeInterval(timestamp)),
             project: nonEmpty(wire.project), title: nonEmpty(wire.title),
-            tab: nonEmpty(wire.tab), directory: nonEmpty(wire.directory))
+            tab: nonEmpty(wire.tab), directory: nonEmpty(wire.directory),
+            isApproval: wire.approval == true)
     }
 
     private static func nonEmpty(_ text: String?) -> String? {
@@ -151,6 +153,7 @@ package enum NotificationEnvelope {
         var title: String?
         var tab: String?
         var directory: String?
+        var approval: Bool?
     }
 }
 

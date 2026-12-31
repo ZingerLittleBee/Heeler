@@ -36,6 +36,10 @@ package enum AgentNotificationRouting {
         return AgentNotificationTarget(hostID: record.hostID, paneID: payload.paneID)
     }
 
+    package static func isApproval(userInfo: [AnyHashable: Any], keys: [NotificationKeyRecord]) -> Bool {
+        NotificationEnvelope.open(userInfo: userInfo, keys: keys)?.payload.isApproval == true
+    }
+
     /// The presentation-time rule (spec #68, user story 8), applied by the
     /// in-app banner store when a held transition fires (#77): suppress the
     /// banner only when the user is already viewing that exact Agent; any
