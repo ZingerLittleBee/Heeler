@@ -7729,6 +7729,12 @@ extension ConsoleStore: NotificationTransportProvider {
         if let live = await liveRexHelperLink(host) {
             return live
         }
+        if host.rexEndpoint != nil, let projection {
+            await wait(atMost: .seconds(30)) { projection.status == nil || isConnecting(host.id) }
+            try Task.checkCancellation()
+            if let live = await liveRexHelperLink(host) { return live }
+            if isConnecting(host.id) { throw TransportError.timedOut }
+        }
         if let usageSession = UsageConnectionSession.current,
             let existing = await usageSession.rexLink(for: host.id)
         {
@@ -7953,18 +7959,22 @@ extension ConsoleStore: NotificationTransportProvider {
         on hostIDs: [Host.ID], endpoints: Set<SecondFactorEndpoint>
     ) async -> Bool {
         guard await KeyboardInteractivePrompts.shared.waitForSignIns(to: endpoints) else { return false }
-        let deadline = ContinuousClock.now.advanced(by: .seconds(15))
-        while ContinuousClock.now < deadline, !Task.isCancelled,
-            hostIDs.contains(where: { id in
-                switch hostStatuses[id] {
-                case .connecting, .reconnecting: true
-                default: false
-                }
-            })
-        {
+        await wait(atMost: .seconds(15)) { hostIDs.contains(where: isConnecting) }
+        return true
+    }
+
+    private func wait(atMost limit: Duration, while condition: () -> Bool) async {
+        let deadline = ContinuousClock.now.advanced(by: limit)
+        while ContinuousClock.now < deadline, !Task.isCancelled, condition() {
             try? await Task.sleep(for: .milliseconds(200))
         }
-        return true
+    }
+
+    private func isConnecting(_ hostID: Host.ID) -> Bool {
+        switch hostStatuses[hostID] {
+        case .connecting, .reconnecting: true
+        default: false
+        }
     }
 
     private func liveHostHelperConnectionNow(
