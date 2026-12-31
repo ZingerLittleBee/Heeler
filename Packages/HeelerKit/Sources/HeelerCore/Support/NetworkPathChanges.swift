@@ -6,7 +6,7 @@ import Synchronization
 /// cellular link coming or going, another network on the same interface.
 package enum NetworkPathChanges {
     /// What tells one network path from the next.
-    package struct Signature: Equatable, Sendable {
+    package struct Signature: Hashable, Sendable {
         package let isSatisfied: Bool
         package let interfaces: [String]
         package let gateways: [String]
@@ -44,6 +44,28 @@ package enum NetworkPathChanges {
     package static func isChange(from previous: Signature?, to next: Signature) -> Bool {
         guard let previous else { return false }
         return previous != next
+    }
+
+    package static func freshSignature(timeout: Duration = .milliseconds(500)) async -> Signature? {
+        let monitor = NWPathMonitor()
+        let queue = DispatchQueue(label: "dev.bybee.heeler.network-path.fresh")
+        let signature: Signature? = await withCheckedContinuation { continuation in
+            let answered = Mutex(false)
+            let answer: @Sendable (Signature?) -> Void = { value in
+                let first = answered.withLock { done in
+                    defer { done = true }
+                    return !done
+                }
+                if first { continuation.resume(returning: value) }
+            }
+            monitor.pathUpdateHandler = { path in answer(Signature(path)) }
+            monitor.start(queue: queue)
+            queue.asyncAfter(deadline: .now() + .milliseconds(Int(timeout / .milliseconds(1)))) {
+                answer(nil)
+            }
+        }
+        monitor.cancel()
+        return signature
     }
 
     package static func stream() -> AsyncStream<Signature> {

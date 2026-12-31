@@ -250,6 +250,10 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         await session.pauseHealthChecks()
     }
 
+    package func releaseParkedConnection() async {
+        await session.releaseParkedConnection()
+    }
+
     package func retry() async {
         beginNewActivation()
         await session.retry()

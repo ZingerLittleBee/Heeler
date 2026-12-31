@@ -29,6 +29,11 @@ package struct OverlayRoute: Sendable {
 
 package protocol OverlayRouteResolver: Sendable {
     func route(for networkID: UUID) -> OverlayRoute
+    func connectionEpoch(for networkID: UUID) async -> UInt64
+}
+
+package extension OverlayRouteResolver {
+    func connectionEpoch(for networkID: UUID) async -> UInt64 { 0 }
 }
 
 package enum OverlayRouteDefaults {
