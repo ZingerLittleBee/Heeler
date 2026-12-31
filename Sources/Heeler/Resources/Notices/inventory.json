@@ -27,15 +27,15 @@
     {
       "id": "EasyTier",
       "displayName": "EasyTier",
-      "version": "728ba94b5029240add6204eed591f22e4e039e6b",
-      "source": "https://github.com/ZingerLittleBee/heeler-overlay-natives (CEasyTier; EasyTier 2.7.0, commit 728ba94b5029240add6204eed591f22e4e039e6b, with Heeler's patches (outbound-only packet proxy, config-server backend, verified wss:// certificates, minimal outbound features), linked statically through heeler-easytier; corresponding source and installation information in the notice)",
+      "version": "2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c",
+      "source": "https://github.com/ZingerLittleBee/heeler-overlay-natives (CEasyTier; EasyTier 2.7.2, commit 2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c, with Heeler's patches (outbound-only packet proxy, config-server backend, verified wss:// certificates, minimal outbound features), linked statically through heeler-easytier; corresponding source and installation information in the notice)",
       "spdx": "LGPL-3.0-only",
       "notice": "EasyTier-LGPL-3.0.txt"
     },
     {
       "id": "EasyTier-Rust-crates",
       "displayName": "EasyTier Rust dependencies",
-      "version": "2.7.0",
+      "version": "2.7.2",
       "source": "Rust crates linked into CEasyTier, including the Rust 1.95.0 standard library; list and licences in EasyTier-Rust-crates.txt from https://github.com/ZingerLittleBee/heeler-overlay-natives",
       "spdx": "0BSD AND Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND ISC AND MIT AND MPL-2.0 AND Unicode-3.0 AND Zlib",
       "notice": "EasyTier-Rust-crates.txt"
@@ -43,15 +43,15 @@
     {
       "id": "Ghostty",
       "displayName": "Ghostty",
-      "version": "1e9e14af5df14211892f5fc15fd21a49c7d94868",
-      "source": "https://github.com/ghostty-org/ghostty (libghostty binary via libghostty-spm 2.2.2026103001)",
+      "version": "5123a918e0fcac363bbeeb8fbb906a72eaa7a6d8",
+      "source": "https://github.com/ghostty-org/ghostty (libghostty binary via libghostty-spm 2.2.2026122402)",
       "spdx": "MIT",
       "notice": "Ghostty-MIT.txt"
     },
     {
       "id": "GhosttyTheme",
       "displayName": "GhosttyTheme (iTerm2-Color-Schemes)",
-      "version": "2.2.2026103001",
+      "version": "2.2.2026122402",
       "source": "https://github.com/lakr233/libghostty-spm (product GhosttyTheme; color schemes © Mark Badolato)",
       "spdx": "MIT",
       "notice": "GhosttyTheme-MIT.txt"
@@ -59,7 +59,7 @@
     {
       "id": "Go",
       "displayName": "Go standard library and runtime",
-      "version": "go1.27.1",
+      "version": "go1.27.5",
       "source": "https://go.dev (linked into CTailscale, https://github.com/ZingerLittleBee/heeler-overlay-natives)",
       "spdx": "BSD-3-Clause",
       "notice": "Go-BSD-3-Clause.txt"
@@ -115,7 +115,7 @@
     {
       "id": "DisplayLink",
       "displayName": "DisplayLink",
-      "version": "3.0.1",
+      "version": "3.0.2",
       "source": "https://github.com/Lakr233/DisplayLink.git",
       "spdx": "MIT",
       "notice": "DisplayLink-MIT.txt"
@@ -131,7 +131,7 @@
     {
       "id": "Tailscale",
       "displayName": "Tailscale",
-      "version": "v1.104.1",
+      "version": "v1.106.7",
       "source": "https://github.com/tailscale/tailscale (Go module tailscale.com, linked into CTailscale)",
       "spdx": "BSD-3-Clause",
       "notice": "Tailscale-BSD-3-Clause.txt"
@@ -139,7 +139,7 @@
     {
       "id": "Tailscale-Go-modules",
       "displayName": "Tailscale Go dependencies",
-      "version": "v1.104.1",
+      "version": "v1.106.7",
       "source": "Go modules linked into CTailscale; list and licences in Tailscale-Go-modules.txt from https://github.com/ZingerLittleBee/heeler-overlay-natives",
       "spdx": "Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND MIT",
       "notice": "Tailscale-Go-modules.txt"
@@ -171,7 +171,7 @@
     {
       "id": "libghostty-spm",
       "displayName": "libghostty-spm",
-      "version": "2.2.2026103001",
+      "version": "2.2.2026122402",
       "source": "https://github.com/lakr233/libghostty-spm.git",
       "spdx": "MIT",
       "notice": "libghostty-spm-MIT.txt"
@@ -211,8 +211,8 @@
     {
       "id": "libtailscale",
       "displayName": "libtailscale",
-      "version": "d1dc45d039edb7759ecbee6ba2aea0c4bca884b8",
-      "source": "https://github.com/ZingerLittleBee/heeler-overlay-natives (CTailscale; commit d1dc45d039edb7759ecbee6ba2aea0c4bca884b8)",
+      "version": "6e39932dde8ba75d13a79281cb0792d78e74e79f",
+      "source": "https://github.com/ZingerLittleBee/heeler-overlay-natives (CTailscale; commit 6e39932dde8ba75d13a79281cb0792d78e74e79f)",
       "spdx": "BSD-3-Clause",
       "notice": "libtailscale-BSD-3-Clause.txt"
     },

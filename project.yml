@@ -42,12 +42,12 @@ packages:
   # release of heeler-overlay-natives, pinned in its own Package.swift.
   HeelerOverlay:
     path: Packages/HeelerOverlay
-  # Pin the reviewed 2.2.2026103001 source commit. Its prebuilt libghostty is
-  # Ghostty 1e9e14af5df1, asset revision 3, with SwiftPM checksum
-  # 0bf7e5e13f8e42ffca040a6cef7e985fc30bcaa81ff513bd2a93eb097398c6d8.
+  # Pin the reviewed 2.2.2026122402 source commit. Its prebuilt libghostty is
+  # Ghostty 5123a918e0fc with SwiftPM checksum
+  # 912230b02123410c73223bfbc200bcd6e25f2de3aeb7a234d23dfa02c6df7ae1.
   GhosttyTerminal:
     url: https://github.com/Lakr233/libghostty-spm.git
-    revision: "3404c8a2e6403d0a5e730eb08abdaa1c865a83e9"
+    revision: "02251de7ba9568b299058ab799e61adb4e068682"
 
 targets:
   Heeler:
