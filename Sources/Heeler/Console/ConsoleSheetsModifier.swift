@@ -89,7 +89,6 @@ struct ConsoleDeferredAuxiliaryHost: View {
     let currentTab: () -> ConsoleTab
     let shownListTab: () -> ConsoleTab
     let isPresentingOverConsole: @MainActor () -> Bool
-    let onPickFromList: (ConsoleSelection?) -> Void
     let onRouterPathChanged: ([ConsoleAgent.ID], [ConsoleAgent.ID]) -> Void
     let onRepeatLandings: () -> Void
     let onUsesSidebarChanged: (Bool) -> Void
@@ -122,7 +121,6 @@ struct ConsoleDeferredAuxiliaryHost: View {
                 currentTab: currentTab,
                 shownListTab: shownListTab(),
                 isPresentingOverConsole: isPresentingOverConsole,
-                onPickFromList: onPickFromList,
                 onRouterPathChanged: onRouterPathChanged,
                 onRepeatLandings: onRepeatLandings,
                 onUsesSidebarChanged: onUsesSidebarChanged,
@@ -165,7 +163,6 @@ struct ConsoleAuxiliaryHosts: View {
     let currentTab: () -> ConsoleTab
     let shownListTab: ConsoleTab
     let isPresentingOverConsole: @MainActor () -> Bool
-    let onPickFromList: (ConsoleSelection?) -> Void
     let onRouterPathChanged: ([ConsoleAgent.ID], [ConsoleAgent.ID]) -> Void
     let onRepeatLandings: () -> Void
     let onUsesSidebarChanged: (Bool) -> Void
@@ -203,7 +200,6 @@ struct ConsoleAuxiliaryHosts: View {
                 ui: ui,
                 usesSidebarNavigation: usesSidebarNavigation,
                 currentTab: currentTab,
-                onPickFromList: onPickFromList,
                 onRouterPathChanged: onRouterPathChanged,
                 onRepeatLandings: onRepeatLandings,
                 onUsesSidebarChanged: onUsesSidebarChanged,
@@ -702,7 +698,6 @@ private struct ConsoleNavigationObservers: View {
     let ui: ConsoleViewState
     let usesSidebarNavigation: Bool
     let currentTab: () -> ConsoleTab
-    let onPickFromList: (ConsoleSelection?) -> Void
     let onRouterPathChanged: ([ConsoleAgent.ID], [ConsoleAgent.ID]) -> Void
     let onRepeatLandings: () -> Void
     let onUsesSidebarChanged: (Bool) -> Void
@@ -725,11 +720,6 @@ private struct ConsoleNavigationObservers: View {
     var body: some View {
         ZStack {
             Color.clear
-                .onChange(of: ui.listPick, initial: true) {
-                    guard let pick = ui.listPick else { return }
-                    onPickFromList(pick.selection)
-                    if ui.listPick == pick { ui.listPick = nil }
-                }
                 .onChange(of: deps.notificationRouter.path, initial: true) { old, path in
                     onRouterPathChanged(old == path ? [] : old, path)
                 }
@@ -944,7 +934,7 @@ extension ConsoleViewState {
     ) -> Bool {
         isConsoleSheetUp || tabRename != nil || gitHubWriteRequest != nil
             || pendingTabClose != nil || pendingSavedChatRemoval != nil || tabCloseError != nil
-            || !console.outcomeNotices.isEmpty || listPick != nil || !router.path.isEmpty
+            || !console.outcomeNotices.isEmpty || !router.path.isEmpty
             || router.repeatLandings > 0
     }
 }

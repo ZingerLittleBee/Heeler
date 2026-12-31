@@ -87,7 +87,6 @@ final class ConsoleViewState {
     var pendingTabClose: ConsoleAgent? = nil
     var pendingSavedChatRemoval: ConsoleAgent? = nil
     var splitVisibilities: [ConsoleTab: ConsoleSplitVisibilityState] = [:]
-    var listPick: ConsoleListPick? = nil
     var hasVisitedTerminals = false
     var didMountAuxiliaryHosts = false
     var visitedTabs: Set<ConsoleTab> = []
@@ -142,6 +141,7 @@ struct ConsoleView: View {
     let bannerStore: AgentNotificationBannerStore
 
     @State var ui: ConsoleViewState
+    @State private var listPick: ConsoleListPick?
     @State private var whatsNewActions = WhatsNewConsoleActions()
     @SceneStorage("console.list-tab") var sceneListTab = ""
     @AppStorage("console.last-list-tab") var lastListTab: ConsoleTab = .agents
@@ -474,6 +474,11 @@ struct ConsoleView: View {
                         })
                 }
             }
+            .onChange(of: listPick) {
+                guard let pick = listPick else { return }
+                pickFromList(pick.selection)
+                if listPick == pick { listPick = nil }
+            }
             .onChange(of: pickedDetail) { _, _ in ui.tabDock.detailDidChange() }
             .onChange(of: usesTabDock) { _, usesDock in ui.tabDock.takeOver(usesDock, animated: !reduceMotion) }
             .modifier(ConsoleStatusBarHost(scheme: { terminalStatusBarColorScheme }))
@@ -497,7 +502,6 @@ struct ConsoleView: View {
                         currentTab: { currentTab },
                         shownListTab: { shownListTab },
                         isPresentingOverConsole: { isPresentingOverConsole },
-                        onPickFromList: { pickFromList($0) },
                         onRouterPathChanged: { old, path in handleRouterPathChanged(old: old, path: path) },
                         onRepeatLandings: { bringAgentForward(parking: parkedSelection) },
                         onUsesSidebarChanged: { handleUsesSidebarChanged($0) },
@@ -1124,17 +1128,17 @@ struct ConsoleView: View {
     var selectedItem: Binding<ConsoleSelection?> {
         Binding(
             get: {
-                if let listPick = ui.listPick { return listPick.selection }
+                if let listPick { return listPick.selection }
                 return listSelection(showing: detailOnStage)
             },
             set: {
                 compactPop.leaving = nil
-                ui.listPick = ConsoleListPick(selection: $0)
+                listPick = ConsoleListPick(selection: $0)
             })
     }
 
     private var pickedDetail: ConsoleSelection? {
-        if let listPick = ui.listPick { return listPick.selection }
+        if let listPick { return listPick.selection }
         return detailOnStage
     }
 
