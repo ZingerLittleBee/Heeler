@@ -24,12 +24,28 @@ export TEST_FLAGS TEST_SELECTOR TEST_XCTESTRUN TOOL_TESTS
 export VERSION BUILD TAG DRY_RUN YES SKIP_CI_CHECK BUILDER
 export ADHOC_DIR ADHOC_URL ADHOC_UDID ADHOC_IPA ADHOC_PUBLISH_URL
 BUILD_FLAGS ?=
+JOBS ?= 8
+FILTER ?=
 IOS_WATCH_DEBOUNCE ?= 1s
 LOCAL_CACHE ?= $(HOME)/Library/Caches/HeelerBuild
 LOCAL_CACHE_LIMIT ?= 20G
 HEELER_BUILD_SLOT_DIR ?= $(LOCAL_CACHE)/build-slots
 export HEELER_BUILD_SLOT_DIR
-LOCAL_XCODEBUILD = python3 scripts/build-slot.py xcodebuild
+SWIFT_BATCH_COUNT = $(shell expr 2 '*' "$$(sysctl -n hw.ncpu)")
+SWIFT_TEST_FLAGS = --disable-index-store -debug-info-format none \
+	-Xswiftc -driver-batch-count -Xswiftc $(SWIFT_BATCH_COUNT)
+ifndef CI
+LOCAL_BUILD_SLOT = python3 scripts/build-slot.py
+LOCAL_SWIFT_JOBS = $(JOBS)
+LOCAL_SWIFT_JOB_ARGS = --jobs $(JOBS)
+LOCAL_XCODEBUILD_JOB_ARGS = -IDEBuildOperationMaxNumberOfConcurrentCompileTasks $(JOBS)
+else
+LOCAL_BUILD_SLOT =
+LOCAL_SWIFT_JOBS =
+LOCAL_SWIFT_JOB_ARGS =
+LOCAL_XCODEBUILD_JOB_ARGS =
+endif
+LOCAL_XCODEBUILD = $(strip $(LOCAL_BUILD_SLOT) xcodebuild)
 LOCAL_PREFIX_MAPPINGS = $(CURDIR)/$(PROJECT)=/^xcodeproj $(CURDIR)/Packages=/^packages \
 	$(CURDIR)/.ci/source-packages=/^source-packages $$(GENERATED_MODULEMAP_DIR)=/^modulemaps
 LOCAL_BUILD_ARGS = -clonedSourcePackagesDirPath .ci/source-packages \
@@ -48,7 +64,7 @@ DEVICE ?= $(eval DEVICE := $(shell python3 scripts/find-ios-device.py iPhone))$(
 DEVICE_IPAD ?= $(eval DEVICE_IPAD := $(shell python3 scripts/find-ios-device.py iPad))$(DEVICE_IPAD)
 RUFF ?= $(if $(shell command -v ruff 2>/dev/null),ruff,$(if $(shell command -v uvx 2>/dev/null),uvx ruff,ruff))
 
-.PHONY: help generate source-packages resolve build test test-app test-overlay-unit test-ipad test-ci-app test-ci-package test-ci-macos-unit test-ci-macos-session-weak test-ci-macos-transport test-ci-ios-simulator test-ci-overlay-unit test-tools test-weak-network-proxy verify-core-linux-host check-agent-docs check-test-membership check-invariants check-pr-diff check-lint simulator-ui build-device install install-ipad watch-ios-device sim sim-ipad build-sim sim-id archive upload testflight testflight-retry release-status release-check bump publish plugin pair-cli clean check-device check-device-ipad ssh-artifacts verify-ssh-artifacts testflight-changelog testflight-notes testflight-beta
+.PHONY: help generate source-packages resolve build test test-app test-kit test-overlay-unit test-ipad test-ci-app test-ci-package test-ci-macos-unit test-ci-macos-session-weak test-ci-macos-transport test-ci-ios-simulator test-ci-overlay-unit test-tools test-weak-network-proxy verify-core-linux-host check-agent-docs check-test-membership check-invariants check-pr-diff check-lint simulator-ui build-device install install-ipad watch-ios-device sim sim-ipad build-sim sim-id archive upload testflight testflight-retry release-status release-check bump publish plugin pair-cli clean check-device check-device-ipad ssh-artifacts verify-ssh-artifacts testflight-changelog testflight-notes testflight-beta
 
 # Command-line DERIVED overrides remain supported for either platform.
 test-app test-directory-browser-ui sim build-sim sim-id: DERIVED = $(DERIVED_SIMULATOR)
@@ -89,24 +105,40 @@ CI_APP_BUILD = -project $(PROJECT) -scheme $(SCHEME) -configuration Debug \
 	SWIFT_EMIT_LOC_STRINGS=NO ENABLE_DEBUG_DYLIB=NO ENABLE_PREVIEWS=NO \
 	'OTHER_SWIFT_FLAGS=$$(inherited) -driver-batch-count $(shell expr 2 '*' "$$(sysctl -n hw.ncpu)")'
 
+ifndef CI
+build-ci-app-only: source-packages
+endif
 .PHONY: build-ci-app-only
 build-ci-app-only: ## Compile the committed app and extensions, without the test bundle or a Simulator
+ifndef CI
+	$(LOCAL_XCODEBUILD) build -project $(PROJECT) -scheme $(SCHEME) -configuration Debug \
+		-destination 'generic/platform=iOS Simulator' ARCHS="$$(uname -m)" \
+		-derivedDataPath '$(CURDIR)/.ci/app-derived' \
+		-onlyUsePackageVersionsFromResolvedFile \
+		$(LOCAL_BUILD_ARGS) \
+		GCC_GENERATE_DEBUGGING_SYMBOLS=NO \
+		SWIFT_EMIT_LOC_STRINGS=NO ENABLE_DEBUG_DYLIB=NO ENABLE_PREVIEWS=NO \
+		'OTHER_SWIFT_FLAGS=$$(inherited) -driver-batch-count $(SWIFT_BATCH_COUNT)' \
+		$(LOCAL_XCODEBUILD_JOB_ARGS) $(BUILD_FLAGS)
+else
 	xcodebuild build $(CI_APP_BUILD)
+endif
 
 .PHONY: build-ci-app
 build-ci-app: ## Compile the committed app, extensions and test bundle without running tests or booting a Simulator
 	xcodebuild build-for-testing -enableCodeCoverage NO $(CI_APP_BUILD)
 
 ifeq ($(strip $(TEST_XCTESTRUN)),)
-test-app: generate
+test-app: generate source-packages
 endif
 test-app: ## Run and count selected app tests on a Simulator, optionally from TEST_XCTESTRUN
 ifneq ($(strip $(TEST_XCTESTRUN)),)
 	python3 scripts/run-app-simulator-tests.py -xctestrun "$$TEST_XCTESTRUN" \
 		-destination '$(SIM_DESTINATION)' test-without-building
 else
-	python3 scripts/run-app-simulator-tests.py -project $(PROJECT) -scheme $(SCHEME) \
+	$(LOCAL_BUILD_SLOT) python3 scripts/run-app-simulator-tests.py -project $(PROJECT) -scheme $(SCHEME) \
 		-destination '$(SIM_DESTINATION)' -derivedDataPath $(DERIVED) \
+		$(LOCAL_BUILD_ARGS) $(LOCAL_XCODEBUILD_JOB_ARGS) $(BUILD_FLAGS) \
 		test
 endif
 
@@ -131,8 +163,14 @@ test-ci-app: ## Run the committed-project CI app lane (CI_APP_SHARD, no generate
 test-ci-package:
 	HEELER_CI_LANE=package scripts/run-ci-ios-tests.sh
 
+test-kit: ## Run HeelerKit macOS unit tests (optional FILTER=<regex>, JOBS=8)
+	SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=$${SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH:-16} \
+		$(LOCAL_BUILD_SLOT) swift test --package-path Packages/HeelerKit \
+		$(SWIFT_TEST_FLAGS) $(LOCAL_SWIFT_JOB_ARGS) \
+		--skip '^Heeler(Transport|Domain)E2ETests(/|\.|$$)' $(if $(strip $(FILTER)),--filter '$(FILTER)')
+
 test-ci-macos-unit:
-	HEELER_CI_LANE=macos-unit scripts/run-ci-ios-tests.sh
+	HEELER_CI_LANE=macos-unit $(if $(LOCAL_SWIFT_JOBS),HEELER_CI_SWIFT_JOBS='$(LOCAL_SWIFT_JOBS)') $(if $(strip $(FILTER)),HEELER_CI_TEST_FILTER='$(FILTER)') $(LOCAL_BUILD_SLOT) scripts/run-ci-ios-tests.sh
 
 test-ci-macos-session-weak:
 	HEELER_CI_LANE=macos-session-weak scripts/run-ci-ios-tests.sh
@@ -253,7 +291,7 @@ sim-ipad: ## Build Debug and run it on the iPad simulator (override with SIM_IPA
 build-sim: generate source-packages ## Build Debug for SIM_DESTINATION using .ci/source-packages
 	$(LOCAL_XCODEBUILD) -project $(PROJECT) -scheme $(SCHEME) -configuration Debug \
 		-destination '$(SIM_DESTINATION)' -derivedDataPath $(DERIVED) \
-		$(LOCAL_BUILD_ARGS) $(BUILD_FLAGS) build
+		$(LOCAL_BUILD_ARGS) $(LOCAL_XCODEBUILD_JOB_ARGS) $(BUILD_FLAGS) build
 
 sim-id: build-sim ## Install and launch the app on SIMULATOR_UDID only
 	@test -n "$(SIMULATOR_UDID)" || { echo "SIMULATOR_UDID is required; pass SIMULATOR_UDID=<uuid>"; exit 1; }

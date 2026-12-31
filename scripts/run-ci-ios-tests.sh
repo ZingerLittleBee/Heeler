@@ -360,8 +360,12 @@ run_swift_test() {
     local min_runs=$5
     shift 5
     local started=$SECONDS status=0
+    local -a swift_job_args=()
+    if [[ -n "${HEELER_CI_SWIFT_JOBS:-}" ]]; then
+        swift_job_args=(--jobs "$HEELER_CI_SWIFT_JOBS")
+    fi
     echo "::group::$label"
-    if (cd "$repo_root" && swift test --package-path "$package_path" "${swift_build_options[@]}" "$@") 2>&1 | tee "$log"; then
+    if (cd "$repo_root" && swift test --package-path "$package_path" "${swift_build_options[@]}" ${swift_job_args[@]+"${swift_job_args[@]}"} "$@") 2>&1 | tee "$log"; then
         status=0
     else
         status=$?
@@ -480,9 +484,15 @@ wait_for_tmux_fixture() {
 
 if [[ "$ci_lane" == macos-unit ]]; then
     export SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH="${SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH:-16}"
+    macos_unit_args=(--skip "$macos_e2e_target_regex")
+    macos_unit_min_runs=4
+    if [[ -n "${HEELER_CI_TEST_FILTER:-}" ]]; then
+        macos_unit_args+=(--filter "$HEELER_CI_TEST_FILTER")
+        macos_unit_min_runs=1
+    fi
     run_swift_test "HeelerKit macOS unit tests" "$repo_root/Packages/HeelerKit" \
-        "$fixture_dir/macos-unit.log" 0 4 \
-        --skip "$macos_e2e_target_regex"
+        "$fixture_dir/macos-unit.log" 0 "$macos_unit_min_runs" \
+        "${macos_unit_args[@]}"
     exit 0
 fi
 
