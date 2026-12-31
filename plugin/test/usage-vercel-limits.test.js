@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { VERCEL_PROGRAM, vercelLimitsEnabled, readVercelLimits } from "../src/usage/vercel-limits.js";
@@ -14,7 +14,7 @@ const usage = (fields = {}) => JSON.stringify({
 }) + "\n";
 
 function fixture(t, { present = true, output = "", code = 0 } = {}) {
-  const root = mkdtempSync(join(tmpdir(), "heeler-vercel-limits-"));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "heeler-vercel-limits-")));
   const bin = join(root, "bin");
   const work = join(root, "work");
   const logFile = join(root, "fx-log.json");
