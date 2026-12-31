@@ -15,6 +15,8 @@ import {
   writeJSON,
 } from "./cache.js";
 import { reportFromSnapshot } from "./buckets.js";
+import { expireLimitWindows } from "./codex-limits.js";
+import { VERCEL_PROGRAM, vercelLimitsEnabled } from "./vercel-limits.js";
 import { checkpointCurrent } from "./checkpoint.js";
 import { readUsageRuntime } from "./runtime-record.js";
 import { programAccounts, readAccountFiles } from "./accounts.js";
@@ -129,6 +131,7 @@ export function usageReport({
   const runtime = readUsageRuntime(runtimeDirectory);
   if (!runtime) return { version: 1, runtime: "missing" };
   const directory = cacheDirectory(runtime);
+  const vercelLimits = vercelLimitsEnabled(accountDirectory);
   const now = Date.now();
   const files = readAccountFiles(accountDirectory, ACCOUNT_PROGRAMS);
   const programs = Object.fromEntries(ACCOUNT_PROGRAMS.map(program => [program, programAccounts(runtime, files[program], program)]));
@@ -145,6 +148,7 @@ export function usageReport({
     claudeLimits,
     codexLimits,
     agyLimits,
+    vercelLimits,
     forceRefresh,
     now,
     snapshot,
@@ -165,6 +169,7 @@ export function usageReport({
           codexFallback,
           prefs,
           now,
+          vercelLimits,
           refreshingProviders: providers,
           limitsRefreshing: isRefreshing,
         });
@@ -197,6 +202,7 @@ export function usageReport({
       claudeLimits,
       codexLimits,
       agyLimits,
+      vercelLimits,
       refreshingProviders,
       limitsRefreshing,
     });
@@ -207,6 +213,7 @@ export function usageReport({
         codexFallback,
         prefs,
         now,
+        vercelLimits,
         refreshingProviders: [],
         limitsRefreshing: false,
       });
@@ -271,5 +278,15 @@ export function usageReport({
       agy: { accounts: programs.agy, suggestions: suggestions.agy },
     },
   });
+  const vercelReport = normalizedLimits.vercel?.report;
+  if (vercelLimits && vercelReport !== null && typeof vercelReport === "object" && !Array.isArray(vercelReport)) {
+    report.programs.push({
+      program: VERCEL_PROGRAM,
+      displayName: VERCEL_PROGRAM,
+      capabilities: { tokenUsage: false, accounts: false, usageLimits: true },
+      tokenUsage: { state: "noData" },
+      usageLimits: expireLimitWindows(vercelReport, now),
+    });
+  }
   return refreshing ? { ...report, limitsRefreshing, refreshingProviders } : report;
 }
