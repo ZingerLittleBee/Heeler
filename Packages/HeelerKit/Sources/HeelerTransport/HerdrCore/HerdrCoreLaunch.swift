@@ -194,7 +194,9 @@ package enum HerdrCoreLaunch {
 
     private static func openCodeSession(namedIn arguments: [String]) -> String? {
         let flags = Array(arguments.prefix { $0 != "--" })
-        guard let index = flags.lastIndex(of: "-s"), index + 1 < flags.count else { return nil }
+        guard !flags.contains("--fork"), let index = flags.lastIndex(of: "-s"), index + 1 < flags.count else {
+            return nil
+        }
         return OpenCodeSessionID(flags[index + 1])?.rawValue
     }
 
