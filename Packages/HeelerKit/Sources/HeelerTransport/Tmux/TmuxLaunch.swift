@@ -462,6 +462,9 @@ package enum TmuxLaunch {
         if kind == .antigravity, environment["AGY_CLI_OSC7501"] == nil {
             environment["AGY_CLI_OSC7501"] = "on"
         }
+        if kind == .opencode, let session = start.sessionHint {
+            environment[HerdrCoreLaunch.sessionHintVariable] = session
+        }
         return (
             HerdrCoreShellLaunch.argv(shell: server.shell, program: start.program),
             environment,

@@ -2302,6 +2302,10 @@ package final class AgentChatStore {
         return nil
     }
 
+    package var homeStartsConversation: Bool {
+        program == .opencode && conversation.phase == .unavailable(.awaitingFirstMessage(.opencode))
+    }
+
     /// What a session check reads besides the screen, while herdr reports a
     /// session Chat follows.
     private var sessionCheckInput: ChatSessionCheckInput? {

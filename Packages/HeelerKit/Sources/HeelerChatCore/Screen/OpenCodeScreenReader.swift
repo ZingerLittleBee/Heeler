@@ -27,6 +27,11 @@ package struct OpenCodeScreen: Equatable, Sendable {
     /// `/` or `@` popup over the input box.
     package var overlayTitle: String?
 
+    package var isEmptyHome: Bool {
+        guard route == .home, case .noComposer = state else { return false }
+        return true
+    }
+
     package init(
         route: Route,
         state: InputBoxState,

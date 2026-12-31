@@ -1550,6 +1550,9 @@ package enum RexNewTerminal {
             if kind == .antigravity, env["AGY_CLI_OSC7501"] == nil {
                 env["AGY_CLI_OSC7501"] = "on"
             }
+            if kind == .opencode, let session = start.sessionHint {
+                env[HerdrCoreLaunch.sessionHintVariable] = session
+            }
             if onWindows || RemoteHostPath.isWindowsAbsolute(cwd) {
                 arguments = HerdrCoreShellLaunch.argv(
                     shell: HerdrCoreShellLaunch.windowsShell, program: start.program, cwd: cwd,
