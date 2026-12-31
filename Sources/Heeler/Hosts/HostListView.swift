@@ -35,6 +35,7 @@ struct HostListView: View {
     /// `EventsSessionStatus.reconnecting`.
     private let manualReconnectInFlightHostIDs: Set<Host.ID>
     private let retryConnection: (@MainActor @Sendable (Host.ID) async -> Void)?
+    private let approvals: (@MainActor (Host.ID) -> ApprovalStore?)?
     /// Host detail's Reconnect: every Server of the Host dials again, on one
     /// route (ADR 0058).
     private let reconnectHost: (@MainActor @Sendable (HostMachine) async -> Void)?
@@ -97,6 +98,7 @@ struct HostListView: View {
         harnessEdits: ConsoleStore? = nil,
         manualReconnectInFlightHostIDs: Set<Host.ID> = [],
         retryConnection: (@MainActor @Sendable (Host.ID) async -> Void)? = nil,
+        approvals: (@MainActor (Host.ID) -> ApprovalStore?)? = nil,
         reconnectHost: (@MainActor @Sendable (HostMachine) async -> Void)? = nil,
         stopConnecting: (@MainActor @Sendable (Host.ID) async -> Void)? = nil,
         origin: HostListOrigin? = nil,
@@ -122,6 +124,7 @@ struct HostListView: View {
         self.harnessEdits = harnessEdits
         self.manualReconnectInFlightHostIDs = manualReconnectInFlightHostIDs
         self.retryConnection = retryConnection
+        self.approvals = approvals
         self.reconnectHost = reconnectHost
         self.stopConnecting = stopConnecting
         self.origin = origin
@@ -503,7 +506,8 @@ struct HostListView: View {
             syncIssues: syncIssues,
             manualReconnects: manualReconnectInFlightHostIDs,
             reconnect: reconnectHost,
-            retry: retryConnection)
+            retry: retryConnection,
+            approvals: approvals)
         if let stopConnecting {
             link.stopConnecting = { (machine: HostMachine) async in
                 for server in machine.servers {

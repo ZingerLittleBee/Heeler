@@ -537,6 +537,7 @@ struct ConsoleView: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             }
+            .background { ApprovalCards(console: console, hosts: hosts) }
             .onOpenURL { url in
                 guard let link = UsageWidgetLink.target(from: url) else { return }
                 openUsage(link)

@@ -2432,6 +2432,28 @@
         }
       }
     },
+    "%@ on %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@の%1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@ 上的 %1$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@ 上的 %1$@"
+          }
+        }
+      }
+    },
     "%@ on the Host belongs to a remote, and this pull request comes from a fork, so Heeler left it as it is. Name another branch to start one from the pull request." : {
       "localizations" : {
         "ja" : {
@@ -13602,6 +13624,50 @@
         }
       }
     },
+    "Approval Needed" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "承認が必要です"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要批准"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要核准"
+          }
+        }
+      }
+    },
+    "Approvals" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "承認"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "批准"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "核准"
+          }
+        }
+      }
+    },
     "Approve" : {
       "localizations" : {
         "ja" : {
@@ -13620,6 +13686,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "核准"
+          }
+        }
+      }
+    },
+    "Approve a request from %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@からのリクエストを承認"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "批准来自 %@ 的请求"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "核准來自 %@ 的請求"
           }
         }
       }
@@ -32516,6 +32604,28 @@
         }
       }
     },
+    "Face ID or Touch ID isn't available. Check it in the Settings app." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Face IDまたはTouch IDを利用できません。設定アプリで確認してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "面容 ID 或触控 ID 不可用。请在“设置”App 中检查。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法使用 Face ID 或 Touch ID。請在「設定」App 中檢查。"
+          }
+        }
+      }
+    },
     "Factory hooks are disabled in this account’s settings. Enable hooks and resume Droid in this terminal." : {
       "localizations" : {
         "zh-Hans" : {
@@ -49346,6 +49456,28 @@
         }
       }
     },
+    "Looking for a tool to pair" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ペアリングするツールを探しています"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在查找要配对的工具"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在尋找要配對的工具"
+          }
+        }
+      }
+    },
     "Looking for machines…" : {
       "localizations" : {
         "ja" : {
@@ -50883,6 +51015,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "有多個相符的圖片"
+          }
+        }
+      }
+    },
+    "More than one tool is asking to pair. Start pairing again on the Host." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複数のツールがペアリングを求めています。ホストでペアリングをやり直してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有多个工具请求配对。请在主机上重新开始配对。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有多個工具要求配對。請在主機上重新開始配對。"
           }
         }
       }
@@ -52686,6 +52840,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "下一步並附註"
+          }
+        }
+      }
+    },
+    "Next you compare a number on both screens." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "次に、両方の画面に表示される番号を見比べます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接下来请核对两个屏幕上的数字。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接下來請核對兩個螢幕上的數字。"
           }
         }
       }
@@ -61926,6 +62102,28 @@
         }
       }
     },
+    "Pair with %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@とペアリング"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "与 %@ 配对"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "與 %@ 配對"
+          }
+        }
+      }
+    },
     "Paired Iceberg light and dark themes" : {
       "localizations" : {
         "ja" : {
@@ -61944,6 +62142,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "成對的 Iceberg 淺色與深色主題"
+          }
+        }
+      }
+    },
+    "Paired Tools" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ペアリング済みのツール"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已配对的工具"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已配對的工具"
           }
         }
       }
@@ -62032,6 +62252,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "配對中"
+          }
+        }
+      }
+    },
+    "Pairing Failed" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ペアリングに失敗しました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配对失败"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配對失敗"
           }
         }
       }
@@ -69002,6 +69244,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "切換為行動版網站"
+          }
+        }
+      }
+    },
+    "Request Over" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リクエストは終了しました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请求已结束"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請求已結束"
           }
         }
       }
@@ -78057,6 +78321,28 @@
         }
       }
     },
+    "Start pairing on the Host, for example with agent-keys phone heeler, and keep this page open." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストでペアリングを開始し（例：agent-keys phone heeler）、このページを開いたままにしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在主机上开始配对（例如运行 agent-keys phone heeler），并保持此页面打开。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在主機上開始配對（例如執行 agent-keys phone heeler），並保持此頁面開啟。"
+          }
+        }
+      }
+    },
     "Start speaking" : {
       "localizations" : {
         "ja" : {
@@ -86159,6 +86445,28 @@
         }
       }
     },
+    "The Host shows the same number. If it's different, stop on both sides." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストにも同じ番号が表示されます。異なる場合は、両方で中止してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机会显示相同的数字。如果不同，请在两边都停止。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主機會顯示相同的數字。如果不同，請在兩邊都停止。"
+          }
+        }
+      }
+    },
     "The Host speaks Herdr protocol %lld; this app needs at least %lld. %@" : {
       "localizations" : {
         "en" : {
@@ -87017,6 +87325,28 @@
         }
       }
     },
+    "The Numbers Match" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "番号が一致しています"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "数字一致"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "數字一致"
+          }
+        }
+      }
+    },
     "The OMP editor is not recognized." : {
       "comment" : "Message displayed when the OMP input box cannot be detected.",
       "isCommentAutoGenerated" : true,
@@ -87501,6 +87831,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "回答沒有送達。請再試一次。"
+          }
+        }
+      }
+    },
+    "The answer may not have reached the Host. Try again." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答がホストに届いていない可能性があります。もう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答可能未送达主机。请重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答可能未送達主機。請再試一次。"
           }
         }
       }
@@ -92363,6 +92715,28 @@
         }
       }
     },
+    "The tool on the Host didn't take the answer. Look there whether it's still waiting." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストのツールが回答を受け取りませんでした。まだ待機中かホストで確認してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机上的工具没有接收回答。请在主机上查看它是否仍在等待。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主機上的工具沒有接收回答。請在主機上查看它是否仍在等待。"
+          }
+        }
+      }
+    },
     "The top of Oh My Pi's panel is off screen." : {
       "localizations" : {
         "ja" : {
@@ -93081,6 +93455,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這些欄位只存在於 Heeler。"
+          }
+        }
+      }
+    },
+    "These tools can ask you to approve with Face ID or Touch ID on this device." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これらのツールは、このデバイスのFace IDまたはTouch IDによる承認を求めることができます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这些工具可以请求你在此设备上用面容 ID 或触控 ID 批准。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這些工具可以要求你在此裝置上用 Face ID 或 Touch ID 核准。"
+          }
+        }
+      }
+    },
+    "They Are Different" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "番号が異なります"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "数字不同"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "數字不同"
           }
         }
       }
@@ -94964,6 +95382,28 @@
         }
       }
     },
+    "This device couldn't approve. Try again. If that doesn't help, pair the tool again." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイスで承認できませんでした。もう一度お試しください。解決しない場合は、ツールをペアリングし直してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此设备未能批准。请重试。如果仍然不行，请重新配对该工具。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此裝置未能核准。請再試一次。如果仍然不行，請重新配對該工具。"
+          }
+        }
+      }
+    },
     "This device does not trust the CA's HTTPS certificate. Add its SHA-256 Root CA fingerprint in Advanced settings, or install the root CA profile in iOS Settings." : {
       "localizations" : {
         "ja" : {
@@ -96270,6 +96710,94 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此存放庫會在 Pull Request 合併後刪除其分支。"
+          }
+        }
+      }
+    },
+    "This request has expired." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このリクエストは期限切れです。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此请求已过期。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此請求已到期。"
+          }
+        }
+      }
+    },
+    "This request is already over." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このリクエストはすでに終了しています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此请求已经结束。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此請求已經結束。"
+          }
+        }
+      }
+    },
+    "This request is over. It was answered elsewhere, or the tool has stopped waiting." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このリクエストは終了しました。別の場所で回答されたか、ツールが待機をやめました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此请求已结束。它已在别处得到回答，或工具已停止等待。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此請求已結束。它已在別處獲得回答，或工具已停止等待。"
+          }
+        }
+      }
+    },
+    "This request isn't valid, so it wasn't approved." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このリクエストは無効なため、承認されませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此请求无效，因此未批准。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此請求無效，因此未核准。"
           }
         }
       }
@@ -103056,6 +103584,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在等待 Agent 回報其對話。"
+          }
+        }
+      }
+    },
+    "Waiting for the Host" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストを待っています"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待主机"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待主機"
           }
         }
       }

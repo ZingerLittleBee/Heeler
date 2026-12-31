@@ -18,6 +18,7 @@ struct HostConsoleLink {
     var stopConnecting: (@MainActor @Sendable (HostMachine) async -> Void)?
     /// Dials one Server again, leaving the Host's other Servers alone.
     var retry: (@MainActor @Sendable (Host.ID) async -> Void)?
+    var approvals: (@MainActor (Host.ID) -> ApprovalStore?)?
 
     func lookFollowUp(of machine: HostMachine) -> HostLookFollowUp {
         HostLookFollowUp(servers: machine.servers.map { (id: $0.id, status: statuses[$0.id]) })

@@ -101,6 +101,7 @@ struct ConsoleHostsTabView: View {
             harnessEdits: deps.console,
             manualReconnectInFlightHostIDs: ui.manualReconnectInFlightHostIDs,
             retryConnection: onReconnectHost,
+            approvals: { deps.console.isNativeWindows($0) ? nil : deps.console.approvalStore(for: $0) },
             reconnectHost: onReconnectMachine,
             stopConnecting: { await deps.console.cancelHostConnection($0) },
             origin: origin,

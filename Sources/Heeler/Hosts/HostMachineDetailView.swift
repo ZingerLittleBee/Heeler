@@ -174,6 +174,7 @@ struct HostMachineDetailView: View {
                 }
             }
             accountSection(machine)
+            approvalsSection(machine)
             Section {
                 Button("Remove Host", role: .destructive) {
                     removal.requestRemoval(machine.members.map(\.id), dependencies: removalDependencies)
@@ -814,6 +815,21 @@ struct HostMachineDetailView: View {
             deviceCertificateStatus = .missing
         }
         certificateTick = Date()
+    }
+
+    @ViewBuilder
+    private func approvalsSection(_ machine: HostMachine) -> some View {
+        if let approvals = console.approvals,
+            let server = machine.servers.first(where: { console.statuses[$0.id] == .connected }),
+            let store = approvals(server.id)
+        {
+            Section {
+                NavigationLink("Approvals") {
+                    ApprovalPairingView(store: store)
+                }
+                .accessibilityIdentifier("hosts.host.approvals")
+            }
+        }
     }
 
     @ViewBuilder
