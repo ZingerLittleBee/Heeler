@@ -177,13 +177,15 @@ struct ApprovalSheetPresenter: ViewModifier {
             }
     }
 
+    private var next: ApprovalStore.Pending? { store.pending.first { !putAside.contains($0.id) } }
+
     private func follow() {
         if let shown {
-            if store.delivered.contains(shown.id) { self.shown = nil }
+            let isOver = !store.pending.contains(shown) && next != nil
+            if store.delivered.contains(shown.id) || isOver { self.shown = nil }
             return
         }
-        guard isActive, !ConsoleView.isPresenting(over: sceneWindow),
-            let next = store.pending.first(where: { !putAside.contains($0.id) }) else { return }
+        guard isActive, !ConsoleView.isPresenting(over: sceneWindow), let next else { return }
         shown = next
     }
 }
