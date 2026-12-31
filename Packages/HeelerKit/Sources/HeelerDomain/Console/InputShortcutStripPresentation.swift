@@ -54,6 +54,18 @@ package struct InputShortcutStripPresentation: Equatable, Sendable {
     }
 }
 
+package struct TerminalKeyboardStripPresentation: Equatable, Sendable {
+    package let showsKeyboardSwitch: Bool
+    package let keyboardSwitchSymbol: String
+    package let keyboardToggleSymbol: String
+
+    package init(isKeyboardUp: Bool, isToolsKeyboardPresented: Bool, offersKeyboardSwitch: Bool) {
+        showsKeyboardSwitch = isKeyboardUp && offersKeyboardSwitch
+        keyboardSwitchSymbol = isToolsKeyboardPresented ? "keyboard" : "wrench.and.screwdriver"
+        keyboardToggleSymbol = isKeyboardUp ? "keyboard.chevron.compact.down" : "keyboard"
+    }
+}
+
 /// Named layout constants for the five input chromes. Raw pixel widths stay
 /// here so the views do not embed magic numbers.
 package enum InputChromeLayout {

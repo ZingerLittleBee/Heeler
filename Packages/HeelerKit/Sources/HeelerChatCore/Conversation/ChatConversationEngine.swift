@@ -1889,7 +1889,7 @@ package actor ChatConversationEngine {
                 !snapshot.isFromCache,
                 snapshot.readFailure == nil
             else {
-                return ompSideQuestions.snapshot(isLive: false)
+                return ompSideQuestions.snapshot(isLive: false, at: date)
             }
             var follower = ompSideQuestions
             let wakes = sideQuestionWakes
@@ -1903,7 +1903,7 @@ package actor ChatConversationEngine {
                 ompSideQuestions = follower
                 return result
             }
-            return ompSideQuestions.snapshot(isLive: false)
+            return ompSideQuestions.snapshot(isLive: false, at: date)
         case .claude, .codex, .pi, .opencode, .droid, .devin, .amp:
             return ChatSideQuestionPoll()
         }

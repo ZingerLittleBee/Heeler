@@ -674,10 +674,10 @@ extension ConsoleView {
                         if toolbarHoldsListFilters(for: tab) { filterChoicesAnchor(for: tab) }
                     }
                     .toolbar(removing: usesSidebarNavigation ? .title : nil)
-                    .bottomBar {
+                    .bottomBar(isShown: presentation.usesRegularColumns) {
                         if usesSidebarNavigation {
                             sidebarFooter(for: tab)
-                        } else if horizontalSizeClass == .regular {
+                        } else {
                             wideSidebarListMenus(for: tab)
                         }
                     }

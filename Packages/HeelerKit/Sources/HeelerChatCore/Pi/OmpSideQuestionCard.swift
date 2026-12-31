@@ -5,27 +5,22 @@ package enum OmpSideQuestionCard {
     package static func read(_ screen: ANSIScreen) -> ChatSideQuestionCard? {
         let rows = screen.rows.map(\.trimmedText)
         for bottom in rows.indices.reversed() {
-            let end = rows[bottom]
-            guard end.hasPrefix("╰"), end.hasSuffix("╯"), bottom >= 2 else { continue }
-            var top = bottom - 1
-            var validBody = true
-            while top >= 0 {
-                let line = rows[top]
-                if line.hasPrefix("╭"), line.hasSuffix("╮") {
-                    break
-                }
-                guard line.hasPrefix("│"), line.hasSuffix("│") else {
-                    validBody = false
-                    break
-                }
-                top -= 1
-            }
-            guard validBody, top >= 0, bottom - top >= 2 else { continue }
-            guard let question = parseHeader(rows[top]) else { continue }
-            guard let phase = parseFooter(rows[(top + 1)..<bottom]) else { continue }
-            return ChatSideQuestionCard(question: question, phase: phase)
+            if let card = card(endingAt: bottom, in: rows) { return card }
         }
         return nil
+    }
+
+    package static func card(endingAt bottom: Int, in rows: [String]) -> ChatSideQuestionCard? {
+        guard bottom >= 2, rows[bottom].hasPrefix("╰"), rows[bottom].hasSuffix("╯") else { return nil }
+        var top = bottom - 1
+        while !(rows[top].hasPrefix("╭") && rows[top].hasSuffix("╮")) {
+            guard top > 0, rows[top].hasPrefix("│"), rows[top].hasSuffix("│") else { return nil }
+            top -= 1
+        }
+        guard bottom - top >= 2, let question = parseHeader(rows[top]),
+            let phase = parseFooter(rows[(top + 1)..<bottom])
+        else { return nil }
+        return ChatSideQuestionCard(question: question, phase: phase)
     }
 
     private static func parseHeader(_ line: String) -> String? {

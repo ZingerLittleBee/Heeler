@@ -147,7 +147,6 @@ struct TmuxComposerStopTests {
     @Test(arguments: [
         ("codex", "codex"),
         ("pi", "pi"),
-        ("omp", "omp"),
     ])
     func oneEscapeLeavesTheProgramsOwnStatusWithoutReadingTheScreen(command: String, app: String) async throws {
         let fixture = try await Fixture(command: command, app: app)
@@ -161,6 +160,23 @@ struct TmuxComposerStopTests {
         #expect(outcome == .sent)
         #expect(await fixture.stopCommands(after: mark) == [Self.escape])
         #expect(await fixture.tmux.status(of: "%0") == "state=working:app=\(app):turn=2:blocked=1")
+        #expect(await fixture.tmux.ask(of: "%0") == "kept-by-the-hook")
+        await fixture.finish()
+    }
+
+    @Test func ompPressesEscapeOnceNoSideQuestionShowsAndLeavesItsStatus() async throws {
+        let fixture = try await Fixture(command: "omp", app: "omp")
+        try await fixture.live()
+        let mark = await fixture.tmux.controlCommands.count
+        await fixture.tmux.setAsk("kept-by-the-hook", of: "%0")
+
+        let outcome = await fixture.interrupt()?.perform()
+
+        #expect(outcome == .sent)
+        let commands = await fixture.stopCommands(after: mark)
+        #expect(commands.first?.first == "capture-pane")
+        #expect(Array(commands.dropFirst()) == [Self.escape])
+        #expect(await fixture.tmux.status(of: "%0") == "state=working:app=omp:turn=2:blocked=1")
         #expect(await fixture.tmux.ask(of: "%0") == "kept-by-the-hook")
         await fixture.finish()
     }

@@ -14,6 +14,9 @@ package enum GrokStopGuard {
         // A card replaces the composer, and herdr reports it as Blocked a
         // moment after it shows.
         if context.activity == .blocked || grok.card != nil { return .refuse(asking) }
+        if ChatSideQuestionCard.read(context.screen, program: .grok) != nil {
+            return .refuse(ChatSideQuestionControl.stopRefusal)
+        }
         guard context.activity == .working else { return .refuse(notWorking) }
         // The dashboard's view of an agent passes Ctrl+C to whichever agent
         // it shows, and it stayed until Grok Build restarted (1.0.62, live),

@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/agents-and-terminals.md at ef8b6b0da -->
+<!-- Translated from docs/guides/agents-and-terminals.md at c09eb4b4f -->
 # 浏览 Agents 与 Terminals
 
 Heeler 的 **Agent** 和 **终端** 标签页汇总了所有 Host 上运行的任务。你可以分组、筛选、搜索、置顶重要项，也可以打开 **总览** 一览所有实时画面。
@@ -37,6 +37,7 @@ Heeler 的 **Agent** 和 **终端** 标签页汇总了所有 Host 上运行的�
 - 轻点图标打开对应的 Workspace，也可以把页面拉过顶部或底部，切换到相邻的一个。**全部** 列出全部 Agent。
 - 在边栏或页面空白处向右轻扫可显示名称，向左轻扫收起。
 - 把一个图标拖到另一个上即可建立分组，也可以轻点 **新建分组**。轻点分组可折叠，长按可编辑或删除。
+- 启动辅助 Workspace 的一方指明负责人后，辅助 Workspace 会自动加入负责人的分组，支持 [Herdr TUI](herdr-tui.md#让辅助-workspace-跟随负责人分组)、[Tmux](tmux.md) 和 [Rex](rex.md)。你自己建的分组始终优先，自动形成的分组不能编辑。
 - 轻点检出目录旁的 **+**，在该处 **新建 Agent** 或 **新建终端**；主检出目录还可以 **新建工作树…**。
 - Heeler 会自动查找仓库自带的图标。长按图标并轻点 **选择图标…**，可换成其他图片。
 - 在 iPhone 上，标签栏会收成边栏底部的一个按钮，轻点即可切换标签页。
