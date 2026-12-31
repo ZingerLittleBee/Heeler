@@ -66,6 +66,18 @@ export const USAGE_PROGRAMS = {
     homeListings: () => [],
     looksLikeHome: path => isDirectory(join(path, "sessions")),
   },
+  dsh: {
+    program: "dsh",
+    displayName: "DeepSeek Harness",
+    executable: "dsh",
+    variable: "DSH_HOME",
+    capabilities: { tokenUsage: true, accounts: false, usageLimits: false },
+    rewritable: true,
+    readError: "Could not read the DeepSeek Harness Transcripts.",
+    defaultRoots: runtime => usageRoots(runtime).dsh,
+    homeListings: () => [],
+    looksLikeHome: path => isDirectory(join(path, "sessions")),
+  },
 };
 
 export const TOKEN_USAGE_PROGRAMS = Object.keys(USAGE_PROGRAMS);

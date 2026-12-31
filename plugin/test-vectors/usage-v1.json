@@ -4688,6 +4688,21 @@
       "usageLimits": {
         "state": "disabled"
       }
+    },
+    {
+      "program": "dsh",
+      "displayName": "DeepSeek Harness",
+      "capabilities": {
+        "tokenUsage": true,
+        "accounts": false,
+        "usageLimits": false
+      },
+      "tokenUsage": {
+        "state": "noData"
+      },
+      "usageLimits": {
+        "state": "disabled"
+      }
     }
   ]
 }

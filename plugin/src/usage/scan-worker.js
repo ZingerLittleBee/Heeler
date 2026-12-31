@@ -13,9 +13,13 @@ const SYNC_CHUNK = 2 << 20;
 function noteFirstRecord(state, line) {
   if (Number.isFinite(state.firstAt)) return;
   const raw = typeof line?.timestamp === "string" ? line.timestamp : typeof line?.created_at === "string" ? line.created_at : null;
-  if (!raw) return;
-  const timestamp = Date.parse(raw);
-  if (Number.isFinite(timestamp)) state.firstAt = timestamp;
+  if (raw !== null) {
+    const timestamp = Date.parse(raw);
+    if (Number.isFinite(timestamp)) state.firstAt = timestamp;
+    return;
+  }
+  const numeric = typeof line?.createdAt === "number" ? line.createdAt : typeof line?.time === "number" ? line.time : null;
+  if (Number.isFinite(numeric) && numeric > 0 && numeric <= 8.64e15) state.firstAt = numeric;
 }
 
 function collisionFields({ estimatedCostUSD, unpricedTokens, ...record }) {
@@ -189,27 +193,44 @@ async function scanSingleTask(task, cutoff, runtime, agyDirsByAccount, readBuffe
   const contributions = [];
   try {
     if (!state.finished) {
-      forEachPlainFileLineSync(
-        file.path,
-        state,
-        readBuffer,
-        adapter.lineFilter(state),
-        (line, offset) => {
-          state.offset = offset;
-          noteFirstRecord(state, line);
-          const contribution = adapter.consumeLine(state, line, file, cutoff, scanContext);
-          if (!contribution) return;
-          if (seenKeys.has(contribution.key)) return;
-          seenKeys.add(contribution.key);
-          contributions.push(priceContribution(contribution));
-        },
-        offset => { state.offset = offset; },
-      );
+      const onLine = (line, offset) => {
+        state.offset = offset;
+        noteFirstRecord(state, line);
+        const contribution = adapter.consumeLine(state, line, file, cutoff, scanContext);
+        if (!contribution) return;
+        if (seenKeys.has(contribution.key)) return;
+        seenKeys.add(contribution.key);
+        contributions.push(priceContribution(contribution));
+      };
+      const onSkipped = offset => { state.offset = offset; };
+      if (file.compressed) {
+        await forEachCodexLine(file, runtime, {
+          start: state.offset,
+          shouldParse: adapter.lineFilter(state),
+          onSkipped,
+          onLine,
+        });
+      } else {
+        forEachPlainFileLineSync(
+          file.path,
+          state,
+          readBuffer,
+          adapter.lineFilter(state),
+          onLine,
+          onSkipped,
+        );
+      }
     }
     state.finished = true;
     state.unreadable = false;
-  } catch {
-    state.unreadable = true;
+    if (file.compressed) state.skipped = false;
+  } catch (error) {
+    if (file.compressed) {
+      state.skipped = error instanceof ArchiveUnavailableError;
+      state.unreadable = !state.skipped;
+    } else {
+      state.unreadable = true;
+    }
   }
   return { index, state, contributions };
 }

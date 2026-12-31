@@ -55,7 +55,7 @@ test("startup records only the runtime environment in private atomic files", (t)
   assert.equal(runtime.codex, join(f.bin, "codex"));
   assert.equal(runtime.claude, join(f.bin, "claude"));
   assert.deepEqual(runtime.env, Object.fromEntries(["PATH", "HOME", "USER", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME",
-    "PI_CODING_AGENT_DIR", "PI_CODING_AGENT_SESSION_DIR", "PI_CONFIG_DIR", "OMP_PROFILE",
+    "PI_CODING_AGENT_DIR", "PI_CODING_AGENT_SESSION_DIR", "PI_CONFIG_DIR", "OMP_PROFILE", "DSH_HOME",
     "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy",
     "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR", "CODEX_CA_CERTIFICATE"].map(key => [key, f.env[key] ?? null])));
   assert.equal(runtime.stateDir, f.env.HERDR_PLUGIN_STATE_DIR);
@@ -153,6 +153,8 @@ test("query returns the empty cache without exposing runtime paths", async (t) =
       { program: "omp", displayName: "Oh My Pi", capabilities: { tokenUsage: true, accounts: false, usageLimits: false },
         tokenUsage: { state: "noData" }, usageLimits: { state: "disabled" } },
       { program: "pi", displayName: "Pi", capabilities: { tokenUsage: true, accounts: false, usageLimits: false },
+        tokenUsage: { state: "noData" }, usageLimits: { state: "disabled" } },
+      { program: "dsh", displayName: "DeepSeek Harness", capabilities: { tokenUsage: true, accounts: false, usageLimits: false },
         tokenUsage: { state: "noData" }, usageLimits: { state: "disabled" } },
     ],
   };

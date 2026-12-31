@@ -82,7 +82,7 @@ struct AgentUsageScopeTests {
     @Test func sharedVectorIncludesOmpAndPiWithCapabilitiesAndNoActiveLimitsCards() throws {
         let report = try AgentUsageFixture.antigravityReport()
         let programs = try #require(report.programs)
-        #expect(programs.map(\.program) == ["claude", "codex", "agy", "omp", "pi"])
+        #expect(programs.map(\.program) == ["claude", "codex", "agy", "omp", "pi", "dsh"])
 
         let omp = try #require(programs.first { $0.program == "omp" })
         #expect(omp.displayName == "Oh My Pi")
