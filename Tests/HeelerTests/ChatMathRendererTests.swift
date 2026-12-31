@@ -1,5 +1,6 @@
 import CoreGraphics
 import Testing
+import UIKit
 
 @testable import Heeler
 
@@ -94,5 +95,71 @@ struct ChatMathRendererTests {
         let wide = (1...25).map { "a_{\($0)}" }.joined(separator: " + ")
         let wideDrawing = try #require(ChatMathRenderer.drawing(wide, size: 17, isDisplay: true))
         #expect(wideDrawing.image.size.width > 400)
+    }
+
+    @Test(
+        "Short inline formulas keep visible ink inside their image bounds",
+        arguments: [
+            "\\ldots",
+            "\\dots",
+            ".",
+            "\\_",
+            "\\rule{1cm}{1pt}",
+            "\\rule{1cm}{0.5pt}",
+            "\\cdots",
+            "\\cdot",
+            "=",
+            "-",
+            ",",
+            "x",
+        ])
+    func rendersShortInlineFormulasWithVisiblePixels(_ latex: String) throws {
+        for size in [CGFloat(15), 17, 28, 53] {
+            let drawing = try #require(ChatMathRenderer.inlineDrawing(latex, size: size))
+            #expect(drawing.baseline >= 0)
+            #expect(drawing.baseline <= drawing.image.size.height)
+            #expect(Self.opaquePixelCount(in: drawing.image) > 0)
+        }
+    }
+
+    @Test("Thin 2cm inline rules keep visible ink at standard sizes")
+    func rendersThinInlineRulesWithVisiblePixels() throws {
+        for latex in ["\\rule{2cm}{1pt}", "\\rule{2cm}{0.5pt}"] {
+            for size in [CGFloat(15), 17, 28] {
+                let drawing = try #require(ChatMathRenderer.inlineDrawing(latex, size: size))
+                #expect(drawing.baseline >= 0)
+                #expect(drawing.baseline <= drawing.image.size.height)
+                #expect(Self.opaquePixelCount(in: drawing.image) > 0)
+            }
+        }
+    }
+
+    @Test("Short display formulas keep visible ink inside their image bounds")
+    func rendersShortDisplayFormulasWithVisiblePixels() throws {
+        for latex in ["\\ldots", "\\dots", "\\rule{2cm}{0.5pt}"] {
+            let drawing = try #require(ChatMathRenderer.drawing(latex, size: 17, isDisplay: true))
+            #expect(Self.opaquePixelCount(in: drawing.image) > 0)
+        }
+    }
+
+    private static func opaquePixelCount(in image: UIImage) -> Int {
+        guard let cgImage = image.cgImage else { return 0 }
+        let width = cgImage.width
+        let height = cgImage.height
+        guard width > 0, height > 0 else { return 0 }
+        var bytes = [UInt8](repeating: 0, count: width * height)
+        guard let context = CGContext(
+            data: &bytes,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width,
+            space: CGColorSpaceCreateDeviceGray(),
+            bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue
+        ) else { return 0 }
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return bytes.reduce(into: 0) { count, alpha in
+            if alpha > 0 { count += 1 }
+        }
     }
 }

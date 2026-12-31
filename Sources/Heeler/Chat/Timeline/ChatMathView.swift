@@ -118,15 +118,17 @@ enum ChatMathRenderer {
         let longest = prepared.components(separatedBy: "\\\\").map(\.utf8.count).max() ?? 0
         guard size > 0, CGFloat(longest) * size <= widestRow else { return nil }
         let margin: CGFloat = isDisplay ? (size / 4).rounded(.up) : 1
-        let insets = UIEdgeInsets(top: margin, left: 1, bottom: margin, right: 1)
         meter.font = MTFontManager.manager.latinModernFont(withSize: size)
         meter.labelMode = isDisplay ? .display : .text
-        meter.contentInsets = insets
+        meter.contentInsets = .zero
         meter.latex = prepared
         guard meter.error == nil else { return nil }
-        let measured = meter.intrinsicContentSize
-        let width = measured.width.rounded(.up)
-        let height = measured.height.rounded(.up)
+        let raw = meter.intrinsicContentSize
+        guard raw.width.isFinite, raw.height.isFinite, raw.width > 0, raw.height > 0 else { return nil }
+        let bottomMargin = max(margin, 1 + (size / 2 - raw.height) / 2)
+        let insets = UIEdgeInsets(top: margin, left: 1, bottom: bottomMargin, right: 1)
+        let width = (raw.width + insets.left + insets.right).rounded(.up)
+        let height = (raw.height + insets.top + insets.bottom).rounded(.up)
         let maxWidth = isDisplay ? widestDisplay : widestInline
         let maxHeight = isDisplay ? tallestDisplay : tallestInline
         guard width.isFinite, height.isFinite,
@@ -143,7 +145,7 @@ enum ChatMathRenderer {
             return nil
         }
         let content = max(layout.ascent + layout.descent, size / 2)
-        let baseline = margin + (image.size.height - 2 * margin - content) / 2 + layout.descent
+        let baseline = insets.bottom + (image.size.height - insets.top - insets.bottom - content) / 2 + layout.descent
         return Drawing(image: image, baseline: baseline)
     }
 
