@@ -491,14 +491,14 @@ final class OverlayNetworkStore {
         await runtime.suspend()
     }
 
-    func handleNetworkPathChange(defaultInterface: String? = nil) async {
-        await runtime.handleNetworkPathChange(defaultInterface: defaultInterface)
+    func handleNetworkPathChange() async {
+        await runtime.handleNetworkPathChange()
     }
 
-    func wakeForForeground(defaultInterface: String?) {
+    func wakeForForeground() {
         let runtime = runtime
         Task {
-            await runtime.wakeForForeground(defaultInterface: defaultInterface)
+            await runtime.wakeForForeground()
         }
     }
 

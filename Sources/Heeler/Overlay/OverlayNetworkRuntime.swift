@@ -345,9 +345,7 @@ actor OverlayNetworkRuntime {
         var currentEntry = try await entry(for: networkID, until: deadline, rejectSignedOut: true)
         if hibernated.remove(networkID) != nil {
             let networkChanged = networkChangedWhileHibernated.remove(networkID) != nil
-            let woke = await currentEntry.node.wake(
-                defaultInterface: NetworkPathChanges.currentDefaultInterface,
-                networkChanged: networkChanged)
+            let woke = await currentEntry.node.wake(networkChanged: networkChanged)
             if !woke {
                 if nodes[networkID]?.node === currentEntry.node, users[networkID] == nil, !hibernated.contains(networkID) {
                     await retire(networkID, currentEntry)
@@ -414,9 +412,7 @@ actor OverlayNetworkRuntime {
         var currentEntry = try await entry(for: networkID, until: deadline)
         if hibernated.remove(networkID) != nil {
             let networkChanged = networkChangedWhileHibernated.remove(networkID) != nil
-            let woke = await currentEntry.node.wake(
-                defaultInterface: NetworkPathChanges.currentDefaultInterface,
-                networkChanged: networkChanged)
+            let woke = await currentEntry.node.wake(networkChanged: networkChanged)
             if !woke {
                 if nodes[networkID]?.node === currentEntry.node, users[networkID] == nil, !hibernated.contains(networkID) {
                     await retire(networkID, currentEntry)
@@ -748,7 +744,7 @@ actor OverlayNetworkRuntime {
         }
     }
 
-    func wakeForForeground(defaultInterface: String?) async {
+    func wakeForForeground() async {
         // Before any wake is awaited, so a dial that runs meanwhile finds
         // no node that is about to be retired.
         for id in hibernated { retireIfHibernatedTooLong(id) }
@@ -760,9 +756,7 @@ actor OverlayNetworkRuntime {
             guard !retireIfHibernatedTooLong(id), hibernated.remove(id) != nil else { continue }
             let networkChanged = networkChangedWhileHibernated.remove(id) != nil
             guard let entry = nodes[id] else { continue }
-            let woke = await entry.node.wake(
-                defaultInterface: defaultInterface,
-                networkChanged: networkChanged)
+            let woke = await entry.node.wake(networkChanged: networkChanged)
             wakeResults.append((id, entry, woke))
         }
         for (id, entry, woke) in wakeResults {
@@ -836,10 +830,7 @@ actor OverlayNetworkRuntime {
         return !data.isEmpty
     }
 
-    func handleNetworkPathChange(
-        defaultInterface: String? = nil,
-        waitLimit: Duration = .seconds(2)
-    ) async {
+    func handleNetworkPathChange(waitLimit: Duration = .seconds(2)) async {
         var rebinding: [(UUID, Entry)] = []
         var retiring: [(UUID, Entry)] = []
         for (id, entry) in nodes {
@@ -857,7 +848,7 @@ actor OverlayNetworkRuntime {
         }
         for (id, entry) in rebinding {
             networkChangedWhileHibernated.remove(id)
-            let woke = await entry.node.wake(defaultInterface: defaultInterface, networkChanged: true)
+            let woke = await entry.node.wake(networkChanged: true)
             if !woke, nodes[id]?.node === entry.node, users[id] == nil, !hibernated.contains(id) {
                 cameUp.remove(id)
                 tasks.append((id, beginRetirement(id, entry)))

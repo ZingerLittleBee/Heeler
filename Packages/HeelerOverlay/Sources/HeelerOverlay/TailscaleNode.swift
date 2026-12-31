@@ -89,7 +89,7 @@ actor TailscaleNode: OverlayNode {
     private func startUntilOnline(timeout: Duration) async throws -> TailscaleStatus {
         let deadline = OverlayDeadline(after: timeout)
         if isSuspended {
-            _ = await wake(defaultInterface: nil, networkChanged: false)
+            _ = await wake(networkChanged: false)
         }
         let generation = startGeneration
         let handle = try await ensureHandle()
@@ -176,7 +176,7 @@ actor TailscaleNode: OverlayNode {
         }
         let deadline = OverlayDeadline(after: timeout)
         if isSuspended {
-            _ = await wake(defaultInterface: nil, networkChanged: false)
+            _ = await wake(networkChanged: false)
         }
         let activeHandle: Int32
         if let currentHandle = self.handle, cameOnline, !isSuspended {
@@ -281,7 +281,7 @@ actor TailscaleNode: OverlayNode {
         }
     }
 
-    func wake(defaultInterface: String?, networkChanged: Bool) async -> Bool {
+    func wake(networkChanged: Bool) async -> Bool {
         guard let handle, cameOnline || awaitsLogin else { return false }
         if !isSuspended, !networkChanged {
             return true
@@ -295,7 +295,7 @@ actor TailscaleNode: OverlayNode {
         let native = native
         let task = Task {
             await BlockingCall.run(on: self.statusQueue) {
-                native.wake(handle, defaultInterface: defaultInterface, networkChanged: networkChanged)
+                native.wake(handle, networkChanged: networkChanged)
             }
         }
         wakeTask = task
@@ -499,7 +499,7 @@ protocol TailscaleNative: Sendable {
     /// that directory; no other server may be running on it.
     func logout(_ configuration: TailscaleConfiguration, timeoutMilliseconds: Int32) -> Result<Void, OverlayError>
     func suspend(_ handle: Int32) -> Bool
-    func wake(_ handle: Int32, defaultInterface: String?, networkChanged: Bool) -> Bool
+    func wake(_ handle: Int32, networkChanged: Bool) -> Bool
     func waitReady(_ handle: Int32, timeoutMilliseconds: UInt32) -> TailscaleWaitReadyOutcome?
 }
 
@@ -508,7 +508,7 @@ extension TailscaleNative {
         false
     }
 
-    func wake(_ handle: Int32, defaultInterface: String?, networkChanged: Bool) -> Bool {
+    func wake(_ handle: Int32, networkChanged: Bool) -> Bool {
         false
     }
 
@@ -606,8 +606,8 @@ struct LiveTailscaleNative: TailscaleNative {
         heeler_tailscale_suspend(handle) == 0
     }
 
-    func wake(_ handle: Int32, defaultInterface: String?, networkChanged: Bool) -> Bool {
-        heeler_tailscale_wake(handle, defaultInterface, networkChanged ? 1 : 0) == 0
+    func wake(_ handle: Int32, networkChanged: Bool) -> Bool {
+        heeler_tailscale_wake(handle, nil, networkChanged ? 1 : 0) == 0
     }
 
     func waitReady(_ handle: Int32, timeoutMilliseconds: UInt32) -> TailscaleWaitReadyOutcome? {
