@@ -419,7 +419,8 @@ package struct HerdrCoreSessionBinder: Sendable {
             }
         case .opencode:
             if case .rex = processScope {
-                ProcessAsk(values: [Self.homeVariable, Self.xdgConfigHomeVariable])
+                ProcessAsk(
+                    values: [Self.homeVariable, Self.xdgConfigHomeVariable, HerdrCoreLaunch.sessionHintVariable])
             } else {
                 ProcessAsk()
             }
