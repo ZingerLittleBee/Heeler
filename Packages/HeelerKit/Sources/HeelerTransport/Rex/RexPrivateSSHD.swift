@@ -66,7 +66,7 @@ package struct RexPrivateSSHD: Sendable, Equatable {
           pam=yes
         fi
         "$perl" -e '
-        use Socket; use POSIX ();
+        use Socket qw(:DEFAULT IPPROTO_TCP TCP_NODELAY); use POSIX ();
         my ($dir, @sshd) = @ARGV;
         socket my $door, PF_UNIX, SOCK_STREAM, 0 or exit 1;
         bind $door, sockaddr_un("$dir/door") or exit 1;
@@ -76,18 +76,61 @@ package struct RexPrivateSSHD: Sendable, Equatable {
         open STDIN, "<", "/dev/null"; open STDOUT, ">", "/dev/null"; open STDERR, ">", "/dev/null";
         $SIG{HUP} = "IGNORE";
         my $clean = sub { unlink glob("$dir/*"); rmdir $dir };
+        my $loopback = sub {
+            socket my $gate, PF_INET, SOCK_STREAM, 0 or return;
+            bind $gate, sockaddr_in(0, INADDR_LOOPBACK) or return;
+            listen $gate, 1 or return;
+            socket my $near, PF_INET, SOCK_STREAM, 0 or return;
+            connect $near, getsockname $gate or return;
+            my $peer = accept my $far, $gate or return;
+            my ($from) = sockaddr_in $peer;
+            my ($own) = sockaddr_in getsockname $near;
+            return if $from != $own;
+            setsockopt $_, IPPROTO_TCP, TCP_NODELAY, 1 for $near, $far;
+            return ($near, $far);
+        };
+        my $copy = sub {
+            my ($from, $to) = @_;
+            my $worker = fork // return;
+            return $worker if $worker;
+            while (sysread $from, my $bytes, 65536) {
+                my $sent = 0;
+                while ($sent < length $bytes) {
+                    $sent += syswrite($to, $bytes, length($bytes) - $sent, $sent) || POSIX::_exit(0);
+                }
+            }
+            shutdown $to, 1;
+            POSIX::_exit(0);
+        };
         $SIG{ALRM} = sub { $clean->(); exit };
         alarm 30;
         accept my $caller, $door or do { $clean->(); exit };
         alarm 0;
         close $door; unlink "$dir/door";
+        my ($near, $far);
+        if ($^O eq "darwin") {
+            ($near, $far) = $loopback->() or do { $clean->(); exit };
+        }
         my $child = fork // exit;
         if (!$child) {
             $SIG{HUP} = "DEFAULT";
-            open STDIN, "<&", $caller; open STDOUT, ">&", $caller; close $caller;
+            my $end = $far // $caller;
+            open STDIN, "<&", $end; open STDOUT, ">&", $end;
+            close $_ for grep { defined } $caller, $near, $far;
             exec @sshd; POSIX::_exit(127);
         }
-        close $caller; waitpid $child, 0; $clean->();
+        if ($near) {
+            close $far;
+            my $sending = $copy->($caller, $near);
+            my $answering = $copy->($near, $caller);
+            close $near; close $caller;
+            waitpid $child, 0;
+            waitpid $answering, 0 if $answering;
+            kill "TERM", $sending if $sending;
+        } else {
+            close $caller; waitpid $child, 0;
+        }
+        $clean->();
         ' "$dir" "$sshd" -i -f /dev/null -h "$dir/host" -o "AuthorizedKeysFile=$dir/keys" \
           -o StrictModes=no -o AuthenticationMethods=publickey -o "Subsystem=sftp internal-sftp" \
           -o UsePAM=$pam -o MaxSessions=64 -o ClientAliveInterval=30 -o ClientAliveCountMax=4 || fail
