@@ -906,6 +906,66 @@
       }
     },
     {
+      "name": "Claude Code's versioned binary is claude when its process name is the version",
+      "source": "Claude Code 2.1.353 on macOS, herdr-core 0.1.23, 2026-12-31: started by its versioned path, its process name is the version",
+      "record": {
+        "address": "t1",
+        "state": "live",
+        "pid": 7,
+        "reason": null,
+        "argv": [
+          "/bin/zsh"
+        ],
+        "cwd": "/work/app",
+        "foreground": {
+          "pid": 4242,
+          "name": "2.1.353",
+          "argv": [
+            "/home/u/.local/share/claude/versions/2.1.353"
+          ],
+          "cwd": "/work/app"
+        },
+        "status": {
+          "state": "idle",
+          "app": "claude-code"
+        },
+        "reported": true
+      },
+      "expected": {
+        "kind": "claude",
+        "known": true,
+        "status": "idle"
+      }
+    },
+    {
+      "name": "another program's versioned binary with a known app is no Agent",
+      "source": "ADR 0032",
+      "record": {
+        "address": "t1",
+        "state": "live",
+        "pid": 7,
+        "reason": null,
+        "argv": [
+          "/bin/zsh"
+        ],
+        "cwd": "/work/app",
+        "foreground": {
+          "pid": 4242,
+          "name": "2.1.353",
+          "argv": [
+            "/home/u/.local/share/other/versions/2.1.353"
+          ],
+          "cwd": "/work/app"
+        },
+        "status": {
+          "state": "idle",
+          "app": "claude-code"
+        },
+        "reported": true
+      },
+      "expected": null
+    },
+    {
       "name": "a foreground with no arguments reads by its OS name",
       "source": "herdr-core v0.1.13 crates/herdr-core/src/foreground.rs",
       "record": {
