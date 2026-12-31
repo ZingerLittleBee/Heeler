@@ -1,7 +1,7 @@
 {
-  "pricingVersion": "2026-12-25",
+  "pricingVersion": "2026-12-31",
   "source": "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json",
-  "sourceSHA256": "e6aa6dd439106dd31cc2fe4d4dcec97c0937f0bbf0b4e3774a1798634620ebaa",
+  "sourceSHA256": "6f99520376c828784901b5f54678c9f83b49d70ab1c3ec3b96d5dbc65c057b03",
   "license": "MIT",
   "models": {
     "claude-fable-5": {
@@ -260,6 +260,338 @@
         "output": 0.00001,
         "cacheRead": 1e-7,
         "cacheWrite": 0.0000025
+      }
+    },
+    "deepseek-chat": {
+      "base": {
+        "input": 2.8e-7,
+        "output": 4.2e-7,
+        "cacheRead": 2.8e-8
+      }
+    },
+    "deepseek-flash": {
+      "base": {
+        "input": 3e-7,
+        "output": 0.0000012,
+        "cacheRead": 6e-9,
+        "cacheWrite": 0
+      },
+      "offPeak": {
+        "base": {
+          "input": 1.5e-7,
+          "output": 6e-7,
+          "cacheRead": 3e-9,
+          "cacheWrite": 0
+        },
+        "windows": [
+          {
+            "weekdays": [
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            "hours": [
+              [
+                0,
+                60
+              ],
+              [
+                240,
+                360
+              ],
+              [
+                600,
+                1440
+              ]
+            ]
+          },
+          {
+            "weekdays": [
+              6,
+              7
+            ],
+            "hours": [
+              [
+                0,
+                1440
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    "deepseek-reasoner": {
+      "base": {
+        "input": 2.8e-7,
+        "output": 4.2e-7,
+        "cacheRead": 2.8e-8
+      }
+    },
+    "deepseek-v4-flash": {
+      "base": {
+        "input": 3e-7,
+        "output": 0.0000012,
+        "cacheRead": 6e-9,
+        "cacheWrite": 0
+      },
+      "offPeak": {
+        "base": {
+          "input": 1.5e-7,
+          "output": 6e-7,
+          "cacheRead": 3e-9,
+          "cacheWrite": 0
+        },
+        "windows": [
+          {
+            "weekdays": [
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            "hours": [
+              [
+                0,
+                60
+              ],
+              [
+                240,
+                360
+              ],
+              [
+                600,
+                1440
+              ]
+            ]
+          },
+          {
+            "weekdays": [
+              6,
+              7
+            ],
+            "hours": [
+              [
+                0,
+                1440
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    "deepseek-v4-flash-vision-exp": {
+      "base": {
+        "input": 3e-7,
+        "output": 0.0000012,
+        "cacheRead": 6e-9,
+        "cacheWrite": 0
+      },
+      "offPeak": {
+        "base": {
+          "input": 1.5e-7,
+          "output": 6e-7,
+          "cacheRead": 3e-9,
+          "cacheWrite": 0
+        },
+        "windows": [
+          {
+            "weekdays": [
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            "hours": [
+              [
+                0,
+                60
+              ],
+              [
+                240,
+                360
+              ],
+              [
+                600,
+                1440
+              ]
+            ]
+          },
+          {
+            "weekdays": [
+              6,
+              7
+            ],
+            "hours": [
+              [
+                0,
+                1440
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    "deepseek-v4-pro": {
+      "base": {
+        "input": 0.00000132,
+        "output": 0.00000396,
+        "cacheRead": 4.4e-8,
+        "cacheWrite": 0
+      },
+      "offPeak": {
+        "base": {
+          "input": 6.6e-7,
+          "output": 0.00000198,
+          "cacheRead": 2.2e-8,
+          "cacheWrite": 0
+        },
+        "windows": [
+          {
+            "weekdays": [
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            "hours": [
+              [
+                0,
+                60
+              ],
+              [
+                240,
+                360
+              ],
+              [
+                600,
+                1440
+              ]
+            ]
+          },
+          {
+            "weekdays": [
+              6,
+              7
+            ],
+            "hours": [
+              [
+                0,
+                1440
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    "deepseek-v4.1-flash": {
+      "base": {
+        "input": 3e-7,
+        "output": 0.0000012,
+        "cacheRead": 6e-9,
+        "cacheWrite": 0
+      },
+      "offPeak": {
+        "base": {
+          "input": 1.5e-7,
+          "output": 6e-7,
+          "cacheRead": 3e-9,
+          "cacheWrite": 0
+        },
+        "windows": [
+          {
+            "weekdays": [
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            "hours": [
+              [
+                0,
+                60
+              ],
+              [
+                240,
+                360
+              ],
+              [
+                600,
+                1440
+              ]
+            ]
+          },
+          {
+            "weekdays": [
+              6,
+              7
+            ],
+            "hours": [
+              [
+                0,
+                1440
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    "deepseek-v4.1-flash-1214": {
+      "base": {
+        "input": 3e-7,
+        "output": 0.0000012,
+        "cacheRead": 6e-9,
+        "cacheWrite": 0
+      },
+      "offPeak": {
+        "base": {
+          "input": 1.5e-7,
+          "output": 6e-7,
+          "cacheRead": 3e-9,
+          "cacheWrite": 0
+        },
+        "windows": [
+          {
+            "weekdays": [
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            "hours": [
+              [
+                0,
+                60
+              ],
+              [
+                240,
+                360
+              ],
+              [
+                600,
+                1440
+              ]
+            ]
+          },
+          {
+            "weekdays": [
+              6,
+              7
+            ],
+            "hours": [
+              [
+                0,
+                1440
+              ]
+            ]
+          }
+        ]
       }
     },
     "gemini-2.5-computer-use-preview-10-2025": {

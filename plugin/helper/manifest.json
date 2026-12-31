@@ -223,11 +223,11 @@
     },
     {
       "path": "shared/usage/pricing.js",
-      "sha256": "3281f788d383c613ca1842f7a37c532b690a9b9198585d3071a1341fb3a80759"
+      "sha256": "5482fb77780ca294df0c18b4f0aa8512cdfe163941812d96101e4448b5603a4e"
     },
     {
       "path": "shared/usage/pricing.json",
-      "sha256": "dca45e880d50478e9e7bc4656a75e180739a059b1b0373b12e71fede5b44781c"
+      "sha256": "8a7f213b3da4e3d1aa80a7382a5443cd4e9980e155aa1115c8a55bbfd216c745"
     },
     {
       "path": "shared/usage/process-environment.js",
