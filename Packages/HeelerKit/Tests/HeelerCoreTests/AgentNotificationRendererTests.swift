@@ -59,6 +59,11 @@ struct AgentNotificationRendererTests {
         #expect(AgentNotificationIdentity.kindLabel(kind.rawValue) != kind.rawValue)
     }
 
+    @Test func labelsDeepSeekHarnessAndPassesUnknownKindsThrough() {
+        #expect(AgentNotificationIdentity.kindLabel("dsh-tui") == "DeepSeek Harness")
+        #expect(AgentNotificationIdentity.kindLabel("some-new-agent") == "some-new-agent")
+    }
+
     /// Best-effort fields: whitespace-only is the same as absent, so a Host
     /// that resolved a blank never renders a dangling separator.
     @Test func treatsBlankDisplayFieldsAsAbsent() {
