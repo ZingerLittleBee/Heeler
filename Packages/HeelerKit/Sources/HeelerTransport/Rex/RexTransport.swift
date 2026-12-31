@@ -42,6 +42,8 @@ package protocol RexTransport: Sendable {
     /// of the connection's attach slots until it closes. Throws `TransportError`.
     func openDataChannel() async throws -> any HeelerSSHAPIChannel
 
+    func sessionsListed(_ sessionIDs: [String]) async
+
     /// What Chat reads of the Host on this same SSH connection, and nothing
     /// else of it.
     nonisolated var reads: any RexHostReads { get }
@@ -95,6 +97,8 @@ extension RexTransport {
     package func abandon() async {
         await close()
     }
+
+    package func sessionsListed(_ sessionIDs: [String]) async {}
 }
 
 package struct RexHostHelperConnection: HostHelperConnection {

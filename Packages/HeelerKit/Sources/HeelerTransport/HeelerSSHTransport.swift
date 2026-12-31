@@ -1706,6 +1706,11 @@ package actor HeelerSSHTransport: Transport {
         }
     }
 
+    package func warmSessionFiles() async {
+        guard let acquired = try? await acquireSessionFileClient() else { return }
+        await finishSessionFileRead(id: acquired.id, retiresChannel: false)
+    }
+
     private func waitForSessionFileDrain() async throws {
         try Task.checkCancellation()
         let id = UUID()
@@ -4476,7 +4481,7 @@ package actor HeelerSSHTransport: Transport {
         return home
     }
 
-    package func seedPOSIXHome(_ home: String) {
+    package func seedPOSIXHome(_ home: String) async {
         guard !isWindowsHost, RemoteShellPath.isQuotableAbsolute(home) else { return }
         seededEnvironment = .posix(home: home)
     }

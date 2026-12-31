@@ -435,7 +435,11 @@ package actor RexHostSession {
                 async let statusCall = link.call("server.status")
                 let attachAllTask = Task<Result<RexResponse, any Error>, Never> {
                     do {
-                        return .success(try await RexInventoryFollower.attachAll(on: link))
+                        let listed = try await RexInventoryFollower.attachAll(on: link)
+                        if let sessions = (try? listed.result(JSONValue.self)).flatMap(RexInventoryWire.sessions) {
+                            await transport.sessionsListed(sessions.map(\.id))
+                        }
+                        return .success(listed)
                     } catch {
                         return .failure(error)
                     }

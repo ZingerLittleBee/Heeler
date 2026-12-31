@@ -6,12 +6,21 @@ package struct RexPrivateSSHD: Sendable, Equatable {
     package let username: String
     package let socketPath: String
     package let hostKey: Data
+    package let home: String?
+
+    package static func newFolder() -> String {
+        "/tmp/heeler.\(UUID().uuidString.lowercased())"
+    }
+
+    package static func socketPath(in folder: String) -> String {
+        "\(folder)/door"
+    }
 
     package static func start(
-        authorizing publicKey: String, in sessionID: String, on control: RexControlLink
+        authorizing publicKey: String, folder: String, in sessionID: String, on control: RexControlLink
     ) async throws -> RexPrivateSSHD {
         let marker = "HEELER-\(UUID().uuidString)"
-        let program = RexLookup.Program.posix(script, arguments: [publicKey, marker])
+        let program = RexLookup.Program.posix(script, arguments: [publicKey, marker, folder])
         let made = try await control.call(
             RexLookup.newBlockMethod, payload: RexLookup.newBlockPayload(in: sessionID, program)
         ).result(JSONValue.self)
@@ -31,10 +40,11 @@ package struct RexPrivateSSHD: Sendable, Equatable {
         }
         let lines = try answer.get()
         if lines == ["missing"] { throw TransportError.rexEndpointFailed(.sshServerMissing) }
-        guard lines.count == 3, let hostKey = Data(base64Encoded: lines[2]) else {
+        guard lines.count >= 3, let hostKey = Data(base64Encoded: lines[2]) else {
             throw TransportError.rexEndpointFailed(.sshServerFailed)
         }
-        return RexPrivateSSHD(username: lines[0], socketPath: lines[1], hostKey: hostKey)
+        return RexPrivateSSHD(
+            username: lines[0], socketPath: lines[1], hostKey: hostKey, home: lines.count > 3 ? lines[3] : nil)
     }
 
     private static func lines(
@@ -56,7 +66,8 @@ package struct RexPrivateSSHD: Sendable, Equatable {
         sshd=$(command -v sshd) && keygen=$(command -v ssh-keygen) && perl=$(command -v perl) || say missing
         base=${TMPDIR:-/tmp}
         [ ${#base} -gt 70 ] && base=/tmp
-        dir=$(mktemp -d "$base/heeler.XXXXXXXX") || say failed
+        dir=$3
+        mkdir "$dir" 2>/dev/null || dir=$(mktemp -d "$base/heeler.XXXXXXXX") || say failed
         fail() { rm -rf "$dir"; say failed; }
         printf '%s\n' "$1" > "$dir/keys"
         "$keygen" -q -t ed25519 -N '' -C heeler -f "$dir/host" </dev/null || fail
@@ -134,6 +145,7 @@ package struct RexPrivateSSHD: Sendable, Equatable {
         ' "$dir" "$sshd" -i -f /dev/null -h "$dir/host" -o "AuthorizedKeysFile=$dir/keys" \
           -o StrictModes=no -o AuthenticationMethods=publickey -o "Subsystem=sftp internal-sftp" \
           -o UsePAM=$pam -o MaxSessions=64 -o ClientAliveInterval=30 -o ClientAliveCountMax=4 || fail
-        say "$(id -un)" "$dir/door" "$(cut -d' ' -f2 "$dir/host.pub")"
+        say "$(id -un)" "$dir/door" "$(cut -d' ' -f2 "$dir/host.pub")" \
+          "$("$perl" -e 'print +(getpwuid $<)[7]')"
         """#
 }

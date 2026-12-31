@@ -13,18 +13,32 @@ package enum RexTunnel {
         _ path: String, in sessionID: String, on control: RexControlLink,
         openChannel: @escaping @Sendable () async throws -> any HeelerSSHAPIChannel
     ) async throws -> (stream: OverlayStream, carrying: Task<Void, Never>) {
+        let address = try await makeBlock(dialing: path, in: sessionID, on: control)
+        return try await dial(address, on: control, openChannel: openChannel)
+    }
+
+    package static func makeBlock(
+        dialing path: String, in sessionID: String, on control: RexControlLink
+    ) async throws -> RexPaneAddress {
         let made = try await control.call(RexLookup.newBlockMethod, payload: payload(dialing: path, in: sessionID))
             .result(JSONValue.self)
         guard let blockID = made["block_id"]?.stringValue else {
             throw TransportError.rexAnswerUnreadable(
                 String(localized: "Rex opened a connection on the Host, but its answer did not name it."))
         }
-        let address = RexPaneAddress(sessionID: sessionID, blockID: blockID)
+        return RexPaneAddress(sessionID: sessionID, blockID: blockID)
+    }
+
+    package static func dial(
+        _ address: RexPaneAddress, on control: RexControlLink,
+        openChannel: @escaping @Sendable () async throws -> any HeelerSSHAPIChannel,
+        upgrading: Task<WebSocketLink, any Error>? = nil, ticketing: Task<RexDataTicket, any Error>? = nil
+    ) async throws -> (stream: OverlayStream, carrying: Task<Void, Never>) {
         do {
             let link = try await RexDataLink.open(
-                session: sessionID, block: blockID, source: .tunnelConnection(),
+                session: address.sessionID, block: address.blockID, source: .tunnelConnection(),
                 route: RexDataRoute(control: { control }, openChannel: openChannel),
-                prepared: nil, parallelUpgrade: true)
+                prepared: upgrading, ticketing: ticketing, parallelUpgrade: true)
             guard let ends = SocketPair() else {
                 await link.disconnect()
                 throw TransportError.channelFailed(detail: String(cString: strerror(errno)))
@@ -78,7 +92,7 @@ package enum RexTunnel {
         ])
     }
 
-    private static func close(_ address: RexPaneAddress, on control: RexControlLink) async {
+    package static func close(_ address: RexPaneAddress, on control: RexControlLink) async {
         _ = try? await control.call(
             RexLookup.closeBlockMethod, payload: RexLookup.blockPayload(address), deadline: .seconds(2))
     }

@@ -60,7 +60,9 @@ package actor RexEndpointTransport: RexTransport {
             to: settings.endpoint, overlay: settings.overlay, timeout: openTimeout)
         do {
             let control = try await RexControlLink.open(over: channel, resuming: previous)
-            return RexEndpointTransport(settings: settings, controlChannel: channel, control: control)
+            let transport = RexEndpointTransport(settings: settings, controlChannel: channel, control: control)
+            await transport.ssh.askVersion()
+            return transport
         } catch let error as RexControlError {
             throw openingFailure(error)
         } catch is CancellationError {
@@ -97,6 +99,10 @@ package actor RexEndpointTransport: RexTransport {
 
     package func reconnectControl(resuming _: Bool) async throws -> RexControlLink {
         throw TransportError.sshUnreachable(detail: String(localized: "The Host is not connected."))
+    }
+
+    package func sessionsListed(_ sessionIDs: [String]) async {
+        await ssh.sessionsListed(sessionIDs)
     }
 
     package func openDataChannel() async throws -> any HeelerSSHAPIChannel {

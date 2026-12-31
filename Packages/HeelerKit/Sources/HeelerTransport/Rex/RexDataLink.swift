@@ -222,7 +222,7 @@ package actor RexDataLink {
     /// goes once more on a new channel. A channel the ticket never comes for
     /// is closed.
     package static func prepare(
-        route: RexDataRoute, options: Options = Options(),
+        route: RexDataRoute, source: RexDataSource = .terminal, options: Options = Options(),
         sleep: @escaping Sleep = { try await Task.sleep(for: $0) }
     ) async throws -> WebSocketLink {
         let channel = try await route.openChannel()
@@ -230,7 +230,7 @@ package actor RexDataLink {
             try? await channel.close(timeout: Self.channelCloseTimeout)
             throw CancellationError()
         }
-        return try await upgrade(channel, for: .terminal, options: options, sleep: sleep)
+        return try await upgrade(channel, for: source, options: options, sleep: sleep)
     }
 
     package static func open(
@@ -247,6 +247,7 @@ package actor RexDataLink {
         options: Options = Options(),
         sleep: @escaping Sleep = { try await Task.sleep(for: $0) },
         prepared: Task<WebSocketLink, any Error>?,
+        ticketing: Task<RexDataTicket, any Error>? = nil,
         parallelUpgrade: Bool
     ) async throws -> RexDataLink {
         if let prepared {
@@ -262,8 +263,12 @@ package actor RexDataLink {
             }
             let ticket: RexDataTicket
             do {
-                ticket = try await Self.ticket(
-                    session: session, block: block, source: source, route: route, deadline: options.ticketDeadline)
+                if let ticketing {
+                    ticket = try await ticketing.value
+                } else {
+                    ticket = try await Self.ticket(
+                        session: session, block: block, source: source, route: route, deadline: options.ticketDeadline)
+                }
             } catch {
                 if let webSocket { await webSocket.disconnect() }
                 throw error
@@ -375,8 +380,9 @@ package actor RexDataLink {
         package let ticket: String?
     }
 
-    private static func ticket(
-        session: String, block: String, source: RexDataSource, route: RexDataRoute, deadline: Duration
+    package static func ticket(
+        session: String, block: String, source: RexDataSource, route: RexDataRoute,
+        deadline: Duration = Options().ticketDeadline
     ) async throws -> RexDataTicket {
         let answer: TicketAnswer
         do {

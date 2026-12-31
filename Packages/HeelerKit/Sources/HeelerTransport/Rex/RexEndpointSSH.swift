@@ -6,6 +6,14 @@ import HeelerSSH
 
 package actor RexEndpointSSH {
     private static let retryDelay: Duration = .seconds(10)
+    private static let listingLifetime: Duration = .seconds(10)
+
+    private struct WaitingTunnel {
+        let path: String
+        let making: Task<RexPaneAddress, any Error>
+        let upgrading: Task<WebSocketLink, any Error>
+        let ticketing: Task<RexDataTicket, any Error>
+    }
 
     private let control: RexControlLink
     private let settings: RexEndpointSettings
@@ -13,6 +21,9 @@ package actor RexEndpointSSH {
     private var opened: HeelerSSHTransport?
     private var opening: Task<HeelerSSHTransport, any Error>?
     private var carrying: Task<Void, Never>?
+    private var waitingTunnel: WaitingTunnel?
+    private var asking: Task<JSONValue, any Error>?
+    private var listing: (sessionIDs: [String], at: ContinuousClock.Instant)?
     private var failure: (error: any Error, retryAt: ContinuousClock.Instant)?
     private var isClosed = false
 
@@ -41,6 +52,15 @@ package actor RexEndpointSSH {
         return try await task.value
     }
 
+    package func askVersion() {
+        guard asking == nil else { return }
+        asking = Task { [control] in try await control.call("server.version").result(JSONValue.self) }
+    }
+
+    package func sessionsListed(_ sessionIDs: [String]) {
+        listing = (sessionIDs, .now)
+    }
+
     package func ended() async {
         await carrying?.value
     }
@@ -65,9 +85,12 @@ package actor RexEndpointSSH {
     }
 
     private func reopen() async throws -> HeelerSSHTransport {
-        defer { opening = nil }
+        defer {
+            opening = nil
+            dropWaitingTunnel()
+        }
         do {
-            let connection = try await connect()
+            let connection = try await connectRetryingOnce()
             guard !isClosed else {
                 await connection.abandon()
                 throw Self.notConnected
@@ -93,35 +116,143 @@ package actor RexEndpointSSH {
         await connection.abandon()
     }
 
-    private func connect() async throws -> HeelerSSHTransport {
+    private func connectRetryingOnce() async throws -> HeelerSSHTransport {
+        do {
+            return try await connect(preparingTunnel: true)
+        } catch TransportError.sshUnreachable where !isClosed {
+            dropWaitingTunnel()
+            return try await connect(preparingTunnel: false)
+        }
+    }
+
+    private func connect(preparingTunnel: Bool) async throws -> HeelerSSHTransport {
         let control = control
-        async let version = control.call("server.version").result(JSONValue.self)
-        let listed = try await control.call("session.list").result(JSONValue.self)
-        if let version = try? await version, RexServerPlatform.kernel(reading: version) == HerdrCoreLocator.windowsKernel {
+        askVersion()
+        let sessionIDs = try await sessionIDs()
+        if let version = try? await asking?.value,
+            RexServerPlatform.kernel(reading: version) == HerdrCoreLocator.windowsKernel
+        {
             throw TransportError.rexEndpointFailed(.windowsNeedsSSH)
         }
-        let sessionIDs = RexInventoryWire.sessions(listed)?.map(\.id) ?? []
         guard let sessionID = sessionIDs.first else { throw TransportError.rexEndpointFailed(.noSession) }
-        async let leftovers = RexTunnel.leftovers(in: sessionIDs, on: control)
-        _ = try await control.call("session.attach", payload: JSONValue.object(["session_id": .string(sessionID)]))
+        let leftovers = Task { await RexTunnel.leftovers(in: sessionIDs, on: control) }
+        let attaching = Task {
+            _ = try await control.call("session.attach", payload: JSONValue.object(["session_id": .string(sessionID)]))
+        }
+        let folder = RexPrivateSSHD.newFolder()
+        let making =
+            preparingTunnel
+            ? makeTunnel(to: RexPrivateSSHD.socketPath(in: folder), in: sessionID, attaching: attaching) : nil
+        Task {
+            let own = try? await making?.value
+            await RexTunnel.close(leftovers.value.filter { $0 != own }, on: control)
+        }
         let key = Curve25519.Signing.PrivateKey()
-        let server = try await RexPrivateSSHD.start(
-            authorizing: DeviceKey(privateKey: key).openSSHPublicKey, in: sessionID, on: control)
-        let stale = await leftovers
-        if !stale.isEmpty { Task { await RexTunnel.close(stale, on: control) } }
-        return try await HeelerSSHTransport.connect(settings: await sshSettings(for: server, key: key, in: sessionID))
+        let publicKey = DeviceKey(privateKey: key).openSSHPublicKey
+        let server = try await Self.settled(attaching) {
+            try await RexPrivateSSHD.start(authorizing: publicKey, folder: folder, in: sessionID, on: control)
+        }
+        try await attaching.value
+        let connection = try await HeelerSSHTransport.connect(
+            settings: await sshSettings(for: server, key: key, in: sessionID))
+        if let home = server.home { await connection.seedPOSIXHome(home) }
+        Task { await connection.warmSessionFiles() }
+        return connection
+    }
+
+    private func sessionIDs() async throws -> [String] {
+        let known = listing
+        listing = nil
+        if let known, !known.sessionIDs.isEmpty, known.at + Self.listingLifetime > .now { return known.sessionIDs }
+        let listed = try await control.call("session.list").result(JSONValue.self)
+        return RexInventoryWire.sessions(listed)?.map(\.id) ?? []
+    }
+
+    private static func settled<Value: Sendable>(
+        _ attaching: Task<Void, any Error>, _ work: @Sendable () async throws -> Value
+    ) async throws -> Value {
+        do {
+            return try await work()
+        } catch RexControlError.server(let refusal) where refusal.kind == .conflict {
+            try await attaching.value
+            return try await work()
+        }
+    }
+
+    private func makeTunnel(
+        to path: String, in sessionID: String, attaching: Task<Void, any Error>
+    ) -> Task<RexPaneAddress, any Error> {
+        let control = control
+        let openChannel = openChannel
+        let route = RexDataRoute(control: { control }, openChannel: openChannel)
+        let making = Task {
+            try await Self.settled(attaching) {
+                try await RexTunnel.makeBlock(dialing: path, in: sessionID, on: control)
+            }
+        }
+        let opening = Task { try await openChannel() }
+        waitingTunnel = WaitingTunnel(
+            path: path, making: making,
+            upgrading: Task {
+                do {
+                    _ = try await making.value
+                } catch {
+                    opening.cancel()
+                    Task { try? await opening.value.close(timeout: .seconds(2)) }
+                    throw error
+                }
+                return try await RexDataLink.prepare(
+                    route: RexDataRoute(control: { control }, openChannel: { try await opening.value }),
+                    source: .tunnelConnection())
+            },
+            ticketing: Task {
+                let address = try await making.value
+                try await attaching.value
+                return try await RexDataLink.ticket(
+                    session: sessionID, block: address.blockID, source: .tunnelConnection(), route: route)
+            })
+        return making
+    }
+
+    private func dropWaitingTunnel() {
+        guard let tunnel = waitingTunnel else { return }
+        waitingTunnel = nil
+        tunnel.ticketing.cancel()
+        Task { [control] in
+            if let webSocket = try? await tunnel.upgrading.value { await webSocket.disconnect() }
+            if let address = try? await tunnel.making.value { await RexTunnel.close(address, on: control) }
+        }
     }
 
     private func dial(_ server: RexPrivateSSHD, in sessionID: String) async throws -> OverlayStream {
         do {
-            let tunnel = try await RexTunnel.dial(
+            if let tunnel = try await dialWaitingTunnel(to: server.socketPath) {
+                carrying = tunnel.carrying
+                return tunnel.stream
+            }
+            let dialed = try await RexTunnel.dial(
                 server.socketPath, in: sessionID, on: control, openChannel: openChannel)
-            carrying = tunnel.carrying
-            return tunnel.stream
+            carrying = dialed.carrying
+            return dialed.stream
         } catch let error as RexControlError {
             throw TransportError(rexControl: error)
         } catch is RexDataLinkError {
             throw TransportError.rexEndpointFailed(.sshServerFailed)
+        }
+    }
+
+    private func dialWaitingTunnel(
+        to path: String
+    ) async throws -> (stream: OverlayStream, carrying: Task<Void, Never>)? {
+        guard let tunnel = waitingTunnel, tunnel.path == path, let address = try? await tunnel.making.value
+        else { return nil }
+        waitingTunnel = nil
+        do {
+            return try await RexTunnel.dial(
+                address, on: control, openChannel: openChannel, upgrading: tunnel.upgrading,
+                ticketing: tunnel.ticketing)
+        } catch is RexDataLinkError {
+            return nil
         }
     }
 
