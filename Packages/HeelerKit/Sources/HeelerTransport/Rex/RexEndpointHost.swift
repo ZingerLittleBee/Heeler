@@ -82,6 +82,10 @@ extension RexEndpointHost: RexHostReads, RexHostStaging, RexHostExtensionPlacing
         try await ssh.connection().scanSwarm(request)
     }
 
+    package func scanCommands(_ request: HostCommandScan.Request) async throws -> HostCommandScan.Answer {
+        try await ssh.connection().scanCommands(request)
+    }
+
     package func queryOpenCode(_ query: OpenCodeQuery) async throws -> OpenCodeQueryResponse {
         try await ssh.connection().queryOpenCode(query)
     }

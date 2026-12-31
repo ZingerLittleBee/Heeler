@@ -134,6 +134,7 @@ package protocol RexHostReads: HostFileHeadAndTailReading, OpenCodeReading, Grok
     func scanConversations(_ request: HostConversationScan.Request) async throws -> HostConversationScan.Listing
     func skimTranscript(_ request: HostTranscriptSkim.Request) async throws -> HostTranscriptSkim.Page
     func scanSwarm(_ request: HostSwarmScan.Request) async throws -> HostSwarmScan.Page
+    func scanCommands(_ request: HostCommandScan.Request) async throws -> HostCommandScan.Answer
 }
 
 extension RexHostReads {
@@ -146,6 +147,10 @@ extension RexHostReads {
     }
 
     package func scanSwarm(_ request: HostSwarmScan.Request) async throws -> HostSwarmScan.Page {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+    }
+
+    package func scanCommands(_ request: HostCommandScan.Request) async throws -> HostCommandScan.Answer {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
     }
 }
@@ -600,6 +605,10 @@ private struct RexReadsOnly: RexHostReads {
 
     package func scanSwarm(_ request: HostSwarmScan.Request) async throws -> HostSwarmScan.Page {
         try await connection.scanSwarm(request)
+    }
+
+    package func scanCommands(_ request: HostCommandScan.Request) async throws -> HostCommandScan.Answer {
+        try await connection.scanCommands(request)
     }
 }
 

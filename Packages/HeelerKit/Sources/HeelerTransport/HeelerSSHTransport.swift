@@ -6309,6 +6309,23 @@ extension HeelerSSHTransport: HerdrCoreHostConnection {
         return try HostSwarmScan.parse(stdout: result.stdout, request: request)
     }
 
+    package func scanCommands(_ request: HostCommandScan.Request) async throws -> HostCommandScan.Answer {
+        guard !transcriptSkimUnavailable, try await hostPlatform() == .posix, !transcriptSkimUnavailable else {
+            throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+        }
+        let result = try await runBoundedScript(
+            HostCommandScan.script(request), feature: String(localized: "Chat"),
+            deadline: HostCommandScan.deadline, remoteSeconds: HostCommandScan.remoteSeconds,
+            timeoutMarkerPrefix: "__HEELER_COMMAND_SCAN_TIMEOUT_", timedOut: .hostFileTimedOut,
+            priority: .background, batchSlot: "commands")
+        if result.exitStatus == HostCommandScan.unavailableStatus {
+            transcriptSkimUnavailable = true
+            throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+        }
+        guard result.exitStatus == 0 else { throw HostCommandScan.Failure.unusable }
+        return try HostCommandScan.parse(stdout: result.stdout, request: request)
+    }
+
     package func runHostProcessRead(_ script: Data) async throws -> GitExecResult {
         try await runBoundedScript(
             script, feature: String(localized: "Herdr Core Hosts"), deadline: .seconds(12), remoteSeconds: 8,

@@ -1685,13 +1685,33 @@ package actor ChatConversationEngine {
         return try await (files.claudeTaskRoots ?? ClaudeTaskRoots()).folder(transcriptPath: transcriptPath, files: files)
     }
 
+    private func scanCommands(_ request: HostCommandScan.Request) async throws -> HostCommandScan.Answer? {
+        guard let scan = files.scanCommands else { return nil }
+        do {
+            return try await scan(request)
+        } catch TransportError.hostFeatureUnavailable {
+            return nil
+        } catch HostCommandScan.Failure.unusable {
+            return nil
+        }
+    }
+
     private func openCommandOutputs(in folder: String) async throws -> [String: String] {
         let suffix = ".output"
+        let known = Set(snapshot.transcript.backgroundWork.compactMap(\.taskID))
+        let request = HostCommandScan.Request.outputs(
+            folder: folder, known: known.filter(ClaudeTranscriptLocation.isSafeComponent).sorted(),
+            limit: workflowLimits.commandCandidates, tailLength: ClaudeTaskOutputEnd.tailLength)
+        if case .outputs(let outputs)? = try await scanCommands(request) {
+            return outputs.reduce(into: [:]) { open, output in
+                guard output.size == 0 || ClaudeTaskOutputEnd(tail: output.tail) == .open else { return }
+                open[output.taskID] = RemoteFilePath.join(folder, output.taskID + suffix)
+            }
+        }
         guard
             let listing = try await files.list(
                 RemoteFileListingRequest(directory: folder, kinds: [.regular], namePrefix: "b", nameSuffixes: [suffix]))
         else { return [:] }
-        let known = Set(snapshot.transcript.backgroundWork.compactMap(\.taskID))
         let candidates = listing.entries
             .filter { entry in
                 let taskID = String(entry.name.dropLast(suffix.count))
@@ -1717,6 +1737,12 @@ package actor ChatConversationEngine {
 
     private func continueCommandScan(_ scan: inout ClaudeBackgroundCommandScan, path: String) async throws -> Bool {
         let limits = workflowLimits
+        let request = HostCommandScan.Request.launches(
+            transcript: path, end: scan.end, length: limits.commandSearchBudget - scan.spent, terms: scan.search.terms)
+        if case .launches(let lines, let first)? = try await scanCommands(request) {
+            scan.consume(newestFirst: lines, downTo: first)
+            return true
+        }
         var read = 0
         while !scan.isFinished(budget: limits.commandSearchBudget), read < limits.commandSearchBytesPerCall {
             let chunk = UInt64(limits.commandSearchChunk)
