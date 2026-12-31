@@ -621,7 +621,7 @@ package actor ChatConversationEngine {
     /// Where the Agent's own program keeps Transcripts, from a check of its process
     /// (ADR 0034): Claude Code's config dir, or Pi's or Oh My Pi's sessions folder.
     /// Nil looks in the Host's default place.
-    private let transcriptRoot: String?
+    private var transcriptRoot: String?
     /// Heeler can name an id before the program has written it (ADR 0034).
     private let sessionMayPrecedeItsStore: Bool
     private let startsAwaitingFirstMessage: Bool
@@ -768,6 +768,14 @@ package actor ChatConversationEngine {
         projectIfNeeded()
         await locateContinuation(searchesEveryProject: false)
         return snapshot
+    }
+
+    package func confine(to root: String) -> Bool {
+        guard transcriptRoot == nil || transcriptRoot == root,
+            let path = source?.path ?? cached?.transcriptPath, Self.pathIsUnderRoot(path, root: root)
+        else { return false }
+        transcriptRoot = root
+        return true
     }
 
     /// Reads what the program appended since the last look. Without a
