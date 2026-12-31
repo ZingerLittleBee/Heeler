@@ -150,7 +150,8 @@ package struct AgyStep: Equatable, Sendable {
             }
         }
         return AgyStep(
-            offset: line.offset, length: line.length, isTruncated: line.isTruncated, shortenedKeys: line.shortenedKeys,
+            offset: line.offset, length: line.length, isTruncated: line.isTruncated,
+            shortenedKeys: line.isTextShortened ? line.shortenedKeys : nil,
             stepIndex: integer(value["step_index"]), kind: kind(type), status: status(value["status"]?.stringValue),
             createdAt: value["created_at"]?.stringValue.flatMap(date), model: value["model"]?.stringValue,
             content: value["content"]?.stringValue, thinking: value["thinking"]?.stringValue, calls: calls,

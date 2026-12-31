@@ -10,6 +10,8 @@ import HeelerCore
 package struct SSHPairingConnector: PairingConnector {
     /// TCP establishment and SSH handshake budget per candidate address.
     package var perAddressTimeout: Duration = .seconds(4)
+    package var perTailnetTimeout: Duration = .seconds(20)
+    package var overlays: any OverlayRouteResolver = OverlayRouteDefaults.current()
     /// Deadline for the whole Enrollment forced-command exchange.
     package var enrollTimeout: Duration = .seconds(20)
     /// Comment on the submitted Device Key line.
@@ -39,10 +41,11 @@ package struct SSHPairingConnector: PairingConnector {
             onStep(.verify)
             await Self.close(reached.connection)
             return PairingResult(
-                address: reached.address,
+                address: reached.candidate.address,
                 port: code.port,
                 username: code.username,
-                hostKeyFingerprint: reached.presented)
+                hostKeyFingerprint: reached.presented,
+                overlayNetworkID: reached.candidate.overlayNetworkID)
         }
 
         guard
@@ -71,15 +74,40 @@ package struct SSHPairingConnector: PairingConnector {
 
         try Task.checkCancellation()
         onStep(.verify)
-        return try await verify(code: code, address: reached.address, deviceKey: deviceKey)
+        return try await verify(code: code, candidate: reached.candidate, deviceKey: deviceKey)
     }
 
     // MARK: Reach
 
+    private struct Candidate {
+        let address: String
+        var overlayNetworkID: UUID?
+    }
+
     private struct ReachedHost {
-        package let connection: SSHConnection
-        package let address: String
-        package let presented: HostKeyFingerprint
+        let connection: SSHConnection
+        let candidate: Candidate
+        let presented: HostKeyFingerprint
+    }
+
+    private func candidates(of code: PairingCode) -> [Candidate] {
+        let tailnetIDs = overlays.tailnetIDs()
+        return code.addresses.map { Candidate(address: $0) }
+            + code.addresses.filter(TailnetAddress.matches).flatMap { address in
+                tailnetIDs.map { Candidate(address: address, overlayNetworkID: $0) }
+            }
+    }
+
+    private func connect(to endpoint: SSHEndpoint, over networkID: UUID?) async throws -> SSHConnection {
+        guard let overlay = networkID.map(overlays.route(for:)) else {
+            return try await SSHConnection.connect(to: endpoint, timeout: perAddressTimeout)
+        }
+        return try await SSHConnection.connect(
+            to: endpoint, timeout: perTailnetTimeout, transportLabel: "overlay \(overlay.networkName)"
+        ) { remaining in
+            let dialed = try await overlay.dial(endpoint.host, endpoint.port, remaining)
+            return try SSHExternalStream(descriptor: dialed.descriptor, release: dialed.release)
+        }
     }
 
     /// Tries candidates in order. A different Host Key identifies another
@@ -97,7 +125,8 @@ package struct SSHPairingConnector: PairingConnector {
         var attempts: [String] = []
         var tailscaleAddresses: [String] = []
 
-        for address in code.addresses {
+        for candidate in candidates(of: code) {
+            let address = candidate.address
             try Task.checkCancellation()
             let endpoint: SSHEndpoint
             do {
@@ -109,9 +138,7 @@ package struct SSHPairingConnector: PairingConnector {
 
             let connection: SSHConnection
             do {
-                connection = try await SSHConnection.connect(
-                    to: endpoint,
-                    timeout: perAddressTimeout)
+                connection = try await connect(to: endpoint, over: candidate.overlayNetworkID)
             } catch SSHError.cancelled {
                 throw CancellationError()
             } catch is CancellationError {
@@ -124,7 +151,7 @@ package struct SSHPairingConnector: PairingConnector {
             if refusingTailscaleSSH, identifiesTailscaleSSH(connection.serverIdentification) {
                 await Self.close(connection)
                 attempts.append("\(address): answered by Tailscale SSH")
-                tailscaleAddresses.append(address)
+                if !tailscaleAddresses.contains(address) { tailscaleAddresses.append(address) }
                 continue
             }
 
@@ -143,7 +170,7 @@ package struct SSHPairingConnector: PairingConnector {
                     identity: identity)
                 return ReachedHost(
                     connection: connection,
-                    address: address,
+                    candidate: candidate,
                     presented: presented)
             } catch SSHError.authenticationFailed {
                 await Self.close(connection)
@@ -241,21 +268,19 @@ package struct SSHPairingConnector: PairingConnector {
     /// the Device Key. A PairingResult exists only after this authentication.
     private func verify(
         code: PairingCode,
-        address: String,
+        candidate: Candidate,
         deviceKey: DeviceKey
     ) async throws -> PairingResult {
         let endpoint: SSHEndpoint
         do {
-            endpoint = try Self.endpoint(address: address, port: code.port)
+            endpoint = try Self.endpoint(address: candidate.address, port: code.port)
         } catch {
             throw PairingCeremonyError.verificationFailed(detail: "invalid SSH endpoint")
         }
 
         let connection: SSHConnection
         do {
-            connection = try await SSHConnection.connect(
-                to: endpoint,
-                timeout: perAddressTimeout)
+            connection = try await connect(to: endpoint, over: candidate.overlayNetworkID)
         } catch SSHError.cancelled {
             throw CancellationError()
         } catch is CancellationError {
@@ -278,10 +303,11 @@ package struct SSHPairingConnector: PairingConnector {
                 identity: deviceKey)
             await Self.close(connection)
             return PairingResult(
-                address: address,
+                address: candidate.address,
                 port: code.port,
                 username: code.username,
-                hostKeyFingerprint: presented)
+                hostKeyFingerprint: presented,
+                overlayNetworkID: candidate.overlayNetworkID)
         } catch SSHError.authenticationFailed {
             await Self.close(connection)
             throw PairingCeremonyError.verificationFailed(

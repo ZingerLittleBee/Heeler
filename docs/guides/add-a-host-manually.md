@@ -18,7 +18,7 @@ Run these steps on the Host as the SSH account Heeler will sign in with (for Win
    ```
 
    If Heeler shows another key type, inspect that type's `.pub` file in `/etc/ssh/` instead.
-4. **Set up sign-in (Device Key recommended):** In Heeler, go to **Hosts**, tap **+** (or **Add Manually** when empty), keep **Device Key**, tap **Copy authorized_keys Line**, and install it on the Host:
+4. **Set up sign-in (Device Key recommended):** In Heeler, go to **Hosts**, tap **+** (or **Add Manually** when empty), choose **SSH**, keep **Device Key**, tap **Copy authorized_keys Line**, and install it on the Host:
 
    ```sh
    mkdir -p ~/.ssh && chmod 700 ~/.ssh
@@ -30,7 +30,7 @@ Run these steps on the Host as the SSH account Heeler will sign in with (for Win
 
 ## 1. Connect
 
-1. In **Hosts**, tap **+** (or **Add Manually** when empty).
+1. In **Hosts**, tap **+** (or **Add Manually** when empty), then choose **SSH**.
 2. Enter the Host's **Address** and SSH **User**. Open **More Options** to set a custom port, a [Jump Host](vps-jump-host-setup.md), or an [overlay network](overlay-networks.md).
 3. Pick **Device Key**, **RSA Key**, or **Password**, then tap **Connect**.
 4. Compare the SSH host-key fingerprint with your Host and tap **Trust and Continue**.

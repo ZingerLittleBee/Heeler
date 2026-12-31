@@ -403,7 +403,8 @@ package enum RexInventoryWire {
         package let owner: String?
 
         package var isTerminal: Bool {
-            creatorName == RexInventoryWire.terminalCreator
+            guard label != RexLookup.label else { return false }
+            return creatorName == RexInventoryWire.terminalCreator
                 || (creatorName == nil && flavor?.hasPrefix("\(RexInventoryWire.terminalCreator).") == true)
         }
 
