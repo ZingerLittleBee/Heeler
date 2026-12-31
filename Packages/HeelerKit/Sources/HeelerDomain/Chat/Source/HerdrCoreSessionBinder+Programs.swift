@@ -387,11 +387,20 @@ extension HerdrCoreSessionBinder {
         {
             return .bound(sessionID: session, transcriptRoot: nil, directory: nil)
         }
-        guard let label = record.labels[HerdrCoreLaunch.sessionHintLabel],
-            let session = OpenCodeSessionID(label), let argv = launchArguments(of: process, in: record),
+        guard let session = launchSession(of: process, in: record), let argv = launchArguments(of: process, in: record),
             Self.startsOpenCode(on: session, argv)
         else { return cannotTell }
         return .bound(sessionID: session.rawValue, transcriptRoot: nil, directory: nil)
+    }
+
+    private func launchSession(
+        of process: HostProcessReader.Facts, in record: HerdrCoreTerminalRecord
+    ) -> OpenCodeSessionID? {
+        if let label = record.labels[HerdrCoreLaunch.sessionHintLabel] { return OpenCodeSessionID(label) }
+        guard case .tmux = processScope,
+            case .value(let hint)? = process.variables[HerdrCoreLaunch.sessionHintVariable]
+        else { return nil }
+        return OpenCodeSessionID(hint)
     }
 
     private func launchArguments(

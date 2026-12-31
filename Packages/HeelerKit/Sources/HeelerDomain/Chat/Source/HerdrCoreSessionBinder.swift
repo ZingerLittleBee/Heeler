@@ -418,11 +418,12 @@ package struct HerdrCoreSessionBinder: Sendable {
                 ProcessAsk(values: [Self.homeVariable])
             }
         case .opencode:
-            if case .rex = processScope {
+            switch processScope {
+            case .rex:
                 ProcessAsk(
                     values: [Self.homeVariable, Self.xdgConfigHomeVariable, HerdrCoreLaunch.sessionHintVariable])
-            } else {
-                ProcessAsk()
+            case .tmux: ProcessAsk(values: [HerdrCoreLaunch.sessionHintVariable])
+            case .herdrCore: ProcessAsk()
             }
         case .amp: ProcessAsk()
         case .pi, .omp: piFamilyProcessAsk
