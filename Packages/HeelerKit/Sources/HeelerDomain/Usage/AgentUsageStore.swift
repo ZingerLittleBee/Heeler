@@ -966,6 +966,8 @@ package final class AgentUsageStore {
         case AgentUsageError.unsupportedVersion: .updateRequired
         case TransportError.hostFeatureUnavailable: .unsupportedPlatform
         case TransportError.hostFileTimedOut: .failed(timeoutMessage)
+        case TransportError.rexEndpointFailed(let reason):
+            .failed(TransportError.rexEndpointFailed(reason).presentation.message)
         case AgentUsageError.invalidReport, is DecodingError,
             TransportError.malformedResponse, TransportError.apiRejected:
             .failed(pluginFailureMessage)

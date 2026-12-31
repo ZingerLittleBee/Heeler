@@ -82,7 +82,7 @@ package actor RexEndpointSSH {
             return connection
         } catch {
             let error = (error as? RexControlError).map(TransportError.init(rexControl:)) ?? error
-            failure = (error, .now + Self.retryDelay)
+            failure = error as? TransportError == .rexEndpointFailed(.noSession) ? nil : (error, .now + Self.retryDelay)
             throw error
         }
     }

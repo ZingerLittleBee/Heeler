@@ -2499,29 +2499,6 @@
         }
       }
     },
-    "%@ over SSH" : {
-      "comment" : "VoiceOver latency value; %@ is a spoken duration",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SSH 経由で %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "通过 SSH %@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "透過 SSH 為 %@"
-          }
-        }
-      }
-    },
     "%@ refused the connection. The server may have stopped, or it may be using another port." : {
       "localizations" : {
         "ja" : {
@@ -40827,24 +40804,24 @@
         }
       }
     },
-    "Heeler turns notifications on for every Host you add: it copies this device's push token and a Notification Key to each one over SSH. Turn a Host off in Settings → Notifications → Hosts, and Heeler removes them from it the next time it connects." : {
+    "Heeler turns notifications on for every Host you add: it copies this device's push token and a Notification Key to each one. Turn a Host off in Settings → Notifications → Hosts, and Heeler removes them from it the next time it connects." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Heeler は追加したすべてのホストで通知をオンにします。このデバイスのプッシュトークンと通知鍵を、SSH 経由で各ホストにコピーします。「設定」→「通知」→「ホスト」でホストをオフにすると、次に接続したときに Heeler がそれらをホストから削除します。"
+            "value" : "Heeler は追加したすべてのホストで通知をオンにします。このデバイスのプッシュトークンと通知鍵を、各ホストにコピーします。「設定」→「通知」→「ホスト」でホストをオフにすると、次に接続したときに Heeler がそれらをホストから削除します。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Heeler 会为你添加的每台主机开启通知：通过 SSH 把此设备的推送 Token 和通知密钥复制到每台主机。在“设置”→“通知”→“主机”中关闭某台主机后，Heeler 会在它下次连接时从中删除这些内容。"
+            "value" : "Heeler 会为你添加的每台主机开启通知：把此设备的推送 Token 和通知密钥复制到每台主机。在“设置”→“通知”→“主机”中关闭某台主机后，Heeler 会在它下次连接时从中删除这些内容。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Heeler 會為你加入的每台主機開啟通知：透過 SSH 將此裝置的推播 Token 和通知金鑰複製到每台主機。在「設定」→「通知」→「主機」中關閉某台主機後，Heeler 會在它下次連線時從中刪除這些內容。"
+            "value" : "Heeler 會為你加入的每台主機開啟通知：將此裝置的推播 Token 和通知金鑰複製到每台主機。在「設定」→「通知」→「主機」中關閉某台主機後，Heeler 會在它下次連線時從中刪除這些內容。"
           }
         }
       }
@@ -64650,24 +64627,24 @@
         }
       }
     },
-    "Ports that programs on %@ are listening on. Pages open through the Host's SSH connection." : {
+    "Ports that programs on %@ are listening on. Pages open through Heeler's connection to the Host." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 上のプログラムがリッスンしているポートです。ページはホストの SSH 接続経由で開きます。"
+            "value" : "%@ 上のプログラムがリッスンしているポートです。ページは Heeler とホストの接続経由で開きます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 上的程序正在监听的端口。页面会通过主机的 SSH 连接打开。"
+            "value" : "%@ 上的程序正在监听的端口。页面会通过 Heeler 与主机的连接打开。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 上的程式正在監聽的連接埠。頁面會透過主機的 SSH 連線開啟。"
+            "value" : "%@ 上的程式正在監聽的連接埠。頁面會透過 Heeler 與主機的連線開啟。"
           }
         }
       }
