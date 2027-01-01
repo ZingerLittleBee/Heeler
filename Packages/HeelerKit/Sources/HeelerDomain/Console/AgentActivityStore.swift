@@ -83,7 +83,7 @@ package final class AgentActivityStore {
             statuses[key] = seen
             statusesChanged = true
             let wasOnlyRead = previous == AgentStatus.done.rawValue + suffix && status == .idle
-            if previous != nil, !wasOnlyRead {
+            if previous != nil || since != nil, !wasOnlyRead {
                 stamps[key] = max(stamps[key] ?? .distantPast, min(since ?? at, at))
             }
         }

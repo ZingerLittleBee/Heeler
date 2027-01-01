@@ -64,6 +64,7 @@ struct AgentActivityStoreTests {
             return agent
         }
         store.observeStatuses(of: [agent("p1", .working, since: 100), agent("p2", .working, since: 100)])
+        #expect(store.stamp(for: agent("p1", .working, since: 100).id) == Date(timeIntervalSince1970: 100))
         store.observeStatuses(of: [agent("p1", .done, since: 300), agent("p2", .done, since: 200)])
         #expect(store.stamp(for: agent("p1", .done, since: 300).id) == Date(timeIntervalSince1970: 300))
         #expect(store.stamp(for: agent("p2", .done, since: 200).id) == Date(timeIntervalSince1970: 200))
