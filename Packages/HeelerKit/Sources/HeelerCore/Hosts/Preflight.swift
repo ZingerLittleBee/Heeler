@@ -235,6 +235,9 @@ package struct PreflightReport: Equatable, Sendable {
         case .rexServerNotRunning, .rexForwardingRefused, .rexSocketUnreachable, .rexAccountRefused, .rexRejected:
             check = .serverRunning
             hint = error.presentation.message
+        case .rexEndpointFailed:
+            check = .connection
+            hint = error.presentation.message
         case .rexUnsupportedRevision, .rexAnswerUnreadable:
             check = .protocolCompatible
             hint = error.presentation.message
@@ -393,7 +396,7 @@ package struct PreflightReport: Equatable, Sendable {
         case .invalidDestination(let detail):
             String(localized: "Overlay network “\(network)” cannot reach this address. Change the address in the Host's route, then run the checks again. (\(detail))")
         case .loginRequired:
-            String(localized: "Overlay network “\(network)” needs sign-in. Open the sign-in link, then run the checks again.")
+            String(localized: "Overlay network “\(network)” needs sign-in. Tap Sign In, and the checks run again by themselves.")
         case .signedOut:
             String(localized: "This device is signed out of overlay network “\(network)”. Connect it again in Settings › Overlay Networks, then run the checks again.")
         case .startFailed(let detail):

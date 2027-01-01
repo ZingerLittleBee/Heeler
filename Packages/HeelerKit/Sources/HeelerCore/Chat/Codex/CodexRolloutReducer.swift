@@ -308,7 +308,7 @@ package struct CodexRolloutReducer: ChatTranscriptReducer {
             classification = CodexLineClassifier.classify(line.data, limit: line.data.count)
         }
         var outcome = CodexRecordDecoder.decode(line, as: classification, in: context)
-        if line.shortenedKeys != nil, let record = outcome.record {
+        if line.isTextShortened, let record = outcome.record {
             outcome.record = record.markingShortened
         }
         return CodexStoredLine(

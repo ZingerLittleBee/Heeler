@@ -79,7 +79,7 @@ public protocol OverlayNode: AnyObject, Sendable {
     func diagnostics() async -> OverlayDiagnostics
     var supportsSuspendWake: Bool { get }
     func suspend() async
-    func wake(defaultInterface: String?, networkChanged: Bool) async -> Bool
+    func wake(networkChanged: Bool) async -> Bool
 }
 
 public extension OverlayNode {
@@ -89,7 +89,7 @@ public extension OverlayNode {
         await stop()
     }
 
-    func wake(defaultInterface: String?, networkChanged: Bool) async -> Bool {
+    func wake(networkChanged: Bool) async -> Bool {
         false
     }
 }

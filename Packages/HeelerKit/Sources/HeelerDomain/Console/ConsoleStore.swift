@@ -1401,6 +1401,16 @@ package final class ConsoleStore {
             standingFailure: hostStandingFailures[server.id], kernel: hostCoreKernels[server.id])
     }
 
+    package func retryHosts(signedInTo networkID: UUID) async {
+        for (hostID, status) in hostStatuses {
+            guard case .failed(let failure) = status, failure.needsOverlaySignIn,
+                let host = hostStates[hostID]?.projection.host,
+                host.routes.contains(where: { $0.overlayNetworkID == networkID })
+            else { continue }
+            await retryHost(hostID)
+        }
+    }
+
     /// Retries every Host whose connection failed due to a missing, expired, or corrupt
     /// SSH certificate, or that stopped or had its certificate rejected while using the
     /// changed profile, once its assigned Certificate Profile holds a valid certificate.
@@ -3061,6 +3071,14 @@ package final class ConsoleStore {
             try Task.checkCancellation()
             guard let self else { throw TransportError.cancelled }
             guard let scan = try await liveChatHostFiles(for: hostID).scanSwarm else {
+                throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+            }
+            return try await scan(request)
+        }
+        files.scanCommands = { [weak self] request in
+            try Task.checkCancellation()
+            guard let self else { throw TransportError.cancelled }
+            guard let scan = try await liveChatHostFiles(for: hostID).scanCommands else {
                 throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
             }
             return try await scan(request)
@@ -6219,7 +6237,8 @@ package final class ConsoleStore {
                 coreWindowsChatPrograms: coreWindowsChatPrograms,
                 isLocatingCore: state?.status == .connecting,
                 rexAcceptsCommand: (state?.projection as? RexConsoleProjection)?.acceptsAgentCommand == true,
-                rexAPIRevision: (state?.projection as? RexConsoleProjection)?.apiRevision)
+                rexAPIRevision: (state?.projection as? RexConsoleProjection)?.apiRevision,
+                usesSSH: host.usesSSH)
             next[host.id] = offers
             if offers.rowsReadChanges && state?.capabilities?.rowsReadChanges == false {
                 beganReading.insert(host.id)
@@ -6762,7 +6781,7 @@ package final class ConsoleStore {
 
     package func capabilities(for host: Host) -> HostCapabilities {
         access(keyPath: \.hostCapabilities)
-        return hostStates[host.id]?.capabilities ?? HostCapabilities(serverKind: host.serverKind)
+        return hostStates[host.id]?.capabilities ?? host.capabilities
     }
 
     /// Add Host found a native Windows machine here. A Unix Host says nothing until
@@ -7749,7 +7768,7 @@ extension ConsoleStore: NotificationTransportProvider {
     private struct RexHelperLink: Sendable {
         let helperHost: any HostHelperHost
         let services: any HostServices
-        let socket: RexSocket
+        let socket: RexSocket?
     }
 
     private struct ResolvedRexHelperLink: Sendable {
@@ -7765,6 +7784,12 @@ extension ConsoleStore: NotificationTransportProvider {
         let fallbackSocket = projection?.host.rexSocket ?? host.rexSocket
         if let live = await liveRexHelperLink(host) {
             return live
+        }
+        if host.rexEndpoint != nil, let projection {
+            await wait(atMost: .seconds(30)) { projection.status == nil || isConnecting(host.id) }
+            try Task.checkCancellation()
+            if let live = await liveRexHelperLink(host) { return live }
+            if isConnecting(host.id) { throw TransportError.timedOut }
         }
         if let usageSession = UsageConnectionSession.current,
             let existing = await usageSession.rexLink(for: host.id)
@@ -7990,18 +8015,22 @@ extension ConsoleStore: NotificationTransportProvider {
         on hostIDs: [Host.ID], endpoints: Set<SecondFactorEndpoint>
     ) async -> Bool {
         guard await KeyboardInteractivePrompts.shared.waitForSignIns(to: endpoints) else { return false }
-        let deadline = ContinuousClock.now.advanced(by: .seconds(15))
-        while ContinuousClock.now < deadline, !Task.isCancelled,
-            hostIDs.contains(where: { id in
-                switch hostStatuses[id] {
-                case .connecting, .reconnecting: true
-                default: false
-                }
-            })
-        {
+        await wait(atMost: .seconds(15)) { hostIDs.contains(where: isConnecting) }
+        return true
+    }
+
+    private func wait(atMost limit: Duration, while condition: () -> Bool) async {
+        let deadline = ContinuousClock.now.advanced(by: limit)
+        while ContinuousClock.now < deadline, !Task.isCancelled, condition() {
             try? await Task.sleep(for: .milliseconds(200))
         }
-        return true
+    }
+
+    private func isConnecting(_ hostID: Host.ID) -> Bool {
+        switch hostStatuses[hostID] {
+        case .connecting, .reconnecting: true
+        default: false
+        }
     }
 
     private func liveHostHelperConnectionNow(
@@ -8179,7 +8208,12 @@ extension ConsoleStore {
         overlays: any OverlayRouteResolver = OverlayRouteDefaults.current()
     ) -> @Sendable (Host) -> RexHostSession {
         { host in
-            RexHostSession(storedSocket: host.rexSocket) { socket, previous in
+            if let settings = RexEndpointSettings(host: host, overlayRoute: { overlays.route(for: $0) }) {
+                return RexHostSession(storedSocket: nil) { _, previous in
+                    try await connector.connectRexEndpoint(settings: settings, resuming: previous)
+                }
+            }
+            return RexHostSession(storedSocket: host.rexSocket) { socket, previous in
                 var settings = try consoleSettings(
                     for: host, knownHosts: knownHosts, credentials: credentials, overlays: overlays)
                 settings.rexSocket = socket

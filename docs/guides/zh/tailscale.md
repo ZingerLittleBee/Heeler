@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/tailscale.md at bf43cef5b -->
+<!-- Translated from docs/guides/tailscale.md at df919e3be -->
 # 通过 Tailscale 连接 Heeler
 
 Heeler 内置 Tailscale 节点，可自行加入你的 tailnet，因此 iPhone 或 iPad 上无需安装 Tailscale 应用，也不会占用 iOS 系统 VPN 通道。
@@ -11,7 +11,7 @@ Heeler 内置 Tailscale 节点，可自行加入你的 tailnet，因此 iPhone �
 
 ## 1. 准备 Host
 
-先完成[准备 Host](add-a-host-manually.md#准备-host)（macOS、Linux 或 Windows）。无需开启 Tailscale SSH。
+先完成[准备 Host](add-a-host-manually.md#准备-host)（macOS、Linux 或 Windows）。无需开启 Tailscale SSH。如果想不经过 SSH 使用 Rex 服务端，请先按第 3 步加入 tailnet，再按[通过 Tailscale 连接，无需 SSH](rex.md#通过-tailscale-连接无需-ssh)操作。
 
 ## 2. 在 Host 上安装 Tailscale
 
@@ -35,10 +35,10 @@ Heeler 内置 Tailscale 节点，可自行加入你的 tailnet，因此 iPhone �
 
    <a href="../images/overlay-networks/tailscale-form.png"><img src="../images/overlay-networks/tailscale-form.png" width="300" alt="Tailscale 表单，包含 Name、Device name 和 Advanced 行"></a>
 
-3. 轻点 **继续登录**，使用与 Mac 相同的账号登录。
-4. 返回 Heeler，应用会自动建立连接，网络状态显示为 **已连接**。
+3. 轻点 **继续登录**，使用与 Mac 相同的账号登录。登录页在 Heeler 内打开；如果 iOS 询问是否允许 Heeler 使用该网站登录，请轻点 **继续**。
+4. 登录成功后页面会自动关闭，网络状态显示为 **已连接**。0.1.31 及更早版本会在浏览器中打开登录页，登录后需要手动返回 Heeler。
 
-如果看到 **等待批准**，请轻点 **打开管理控制台** 并批准 Heeler。如果提前退出了浏览器，可轻点 **使用浏览器登录** 重新登录。
+如果看到 **等待批准**，请轻点 **打开管理控制台** 并批准 Heeler。如果提前关闭了登录页，可轻点 **使用浏览器登录** 重新登录。
 
 如果想跳过浏览器登录，可以在 **高级** 下填写 **授权密钥**（Auth Key），或在网络详情页轻点 **改用授权密钥**。如果使用 Headscale，请将其 HTTPS 地址填入 **协调服务器**。
 
@@ -48,7 +48,7 @@ Heeler 内置 Tailscale 节点，可自行加入你的 tailnet，因此 iPhone �
 
 按以下配置添加 Host（详细说明见[从 Heeler 连接](overlay-networks.md#从-heeler-连接)）：
 
-1. 在网络详情页直接轻点 Mac 旁的 **添加** 自动填入其地址；或者前往 **主机**，轻点 **+**，再轻点 **更多选项**，将 **网络** 设为刚才创建的 Tailscale 网络，然后轻点 **从 Tailnet 中选择…**（保持 **填入** 为 **IP 地址**）并选择你的 Mac。
+1. 在网络详情页直接轻点 Mac 旁的 **添加** 自动填入其地址；或者前往 **主机**，轻点 **+**，选择 **SSH**，再轻点 **更多选项**，将 **网络** 设为刚才创建的 Tailscale 网络，然后轻点 **从 Tailnet 中选择…**（保持 **填入** 为 **IP 地址**）并选择你的 Mac。
 2. 端口保持为 `22`，**跳板机** 留空；若打开过 **更多选项**，请返回。
 3. 在 **用户** 中填入你的 Mac 用户名，选择登录方式，然后轻点 **连接**。
 4. 核对指纹与 Mac 一致再轻点信任，然后保持勾选你想要的 Server 并添加 Host。

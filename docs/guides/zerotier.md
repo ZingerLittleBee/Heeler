@@ -58,7 +58,7 @@ If your account uses [Legacy Central](https://my.zerotier.com/), choose **Networ
 
 ## 4. Heeler: add the Mac as a Host
 
-In **Hosts**, tap **+** and follow [Connect from Heeler](overlay-networks.md#connect-from-heeler) with these values:
+In **Hosts**, tap **+**, choose **SSH**, and follow [Connect from Heeler](overlay-networks.md#connect-from-heeler) with these values:
 
 | Field | Value |
 | --- | --- |

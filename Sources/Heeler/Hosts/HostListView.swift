@@ -60,7 +60,7 @@ struct HostListView: View {
     /// Which Hosts hold an older Plugin or Helper; nil in previews and tests.
     @Environment(HostUpdatesStore.self) private var updates: HostUpdatesStore?
     @State private var updatesRequest: HostUpdatesRequest?
-    @State private var isAddingHost = false
+    @State private var addingHost: AddHostMethod?
     @State private var editingHost: Host?
     /// A record of the Host the wizard just added, while its row is lit.
     @State private var newlyAddedHost: Host.ID?
@@ -68,7 +68,8 @@ struct HostListView: View {
     /// animation, so the group would snap shut.
     @State private var collapsedGroups: Set<HostHealthGroup>
     @State private var isScanningToPair = false
-    @State private var manualFallbackRequested = false
+    @State private var requestedAddHost: AddHostMethod?
+    @State private var isScanRequested = false
     @State private var isShowingSetupGuide: Bool
     /// What the Setup Guide asked for; started once its sheet is gone, so
     /// the two sheets never overlap.
@@ -114,7 +115,9 @@ struct HostListView: View {
         self.openUsage = openUsage
         _isShowingSetupGuide = State(initialValue: showsSetupGuide)
         _isScanningToPair = State(initialValue: initialAction == .scanToPair)
-        _isAddingHost = State(initialValue: initialAction == .addManually)
+        if case .add(let method) = initialAction {
+            _addingHost = State(initialValue: method)
+        }
         self.connectionStatuses = connectionStatuses
         self.standingFailures = standingFailures
         self.latencies = latencies
@@ -161,7 +164,7 @@ struct HostListView: View {
                     } actions: {
                         NoHostsEmptyActions(
                             onScanToPair: { isScanningToPair = true },
-                            onAddManually: { isAddingHost = true },
+                            onAddManually: { addingHost = $0 },
                             onSetupGuide: { isShowingSetupGuide = true }
                         )
                     }
@@ -203,8 +206,11 @@ struct HostListView: View {
                         .disabled(store.isCatalogUnavailable)
                     }
                     ToolbarItem(placement: .primaryAction) {
-                        Button("Add Host", systemImage: "plus") { isAddingHost = true }
-                            .disabled(store.isCatalogUnavailable)
+                        Menu("Add Host", systemImage: "plus") {
+                            AddHostMenuItems { addingHost = $0 }
+                        }
+                        .disabled(store.isCatalogUnavailable)
+                        .accessibilityIdentifier("hosts.add")
                     }
                     if settings != nil {
                         if #available(iOS 26.0, *) {
@@ -224,22 +230,33 @@ struct HostListView: View {
             }
             // The wizard leaves a Host that is already reached and trusted, so
             // it comes back here, to the new row, and not to a checklist.
-            .sheet(isPresented: $isAddingHost) {
-                NewHostWizardView(
-                    catalog: store, discoveries: discoveries, dependencies: onboardingDependencies
-                ) { member in
-                    pointOut(member)
+            .sheet(
+                item: $addingHost,
+                onDismiss: {
+                    guard isScanRequested else { return }
+                    isScanRequested = false
+                    isScanningToPair = true
+                }
+            ) { method in
+                switch method {
+                case .ssh:
+                    NewHostWizardView(
+                        catalog: store, discoveries: discoveries, dependencies: onboardingDependencies,
+                        onAdded: pointOut)
+                case .rexByTailscale:
+                    RexByTailscaleView(
+                        catalog: store, dependencies: onboardingDependencies,
+                        onScan: { isScanRequested = true }, onAdded: pointOut)
                 }
             }
             .sheet(
                 isPresented: $isScanningToPair,
                 onDismiss: {
-                    // The scan sheet's "Add Manually" fallback (camera denied
-                    // or unsupported): present the form only once this sheet
-                    // is fully gone, so the two sheets never overlap.
-                    if manualFallbackRequested {
-                        manualFallbackRequested = false
-                        isAddingHost = true
+                    // The scan sheet's "Add Manually": present the form only
+                    // once this sheet is fully gone, so the two never overlap.
+                    if let method = requestedAddHost {
+                        requestedAddHost = nil
+                        addingHost = method
                         return
                     }
                     navigateToPendingOnboardingHostIfNeeded()
@@ -255,8 +272,8 @@ struct HostListView: View {
                     pendingOnboardingHostID = paired.id
                 } onAdded: { member in
                     pointOut(member)
-                } onAddManually: {
-                    manualFallbackRequested = true
+                } onAddManually: { method in
+                    requestedAddHost = method
                 }
             }
             .sheet(
@@ -264,7 +281,7 @@ struct HostListView: View {
                 onDismiss: {
                     switch pendingSetupGuideAction {
                     case .scanToPair: isScanningToPair = true
-                    case .addManually: isAddingHost = true
+                    case .add(let method): addingHost = method
                     case nil: break
                     }
                     pendingSetupGuideAction = nil
@@ -280,7 +297,7 @@ struct HostListView: View {
                 }
             }
             .sheet(item: $editingHost) { host in
-                HostFormView(store: store, editing: host)
+                HostEditView(store: store, editing: host)
             }
             // A caller that keeps this view's identity across requests
             // still lands on the new one.
@@ -294,7 +311,10 @@ struct HostListView: View {
             .onChange(of: store.hosts.map(\.id)) { _, records in
                 // A Server turned off from its own page has no page left.
                 path.removeAll { route in
-                    if case .server(let id, _) = route { !records.contains(id) } else { false }
+                    switch route {
+                    case .server(let id, _), .rexEndpoint(let id, _, _): !records.contains(id)
+                    case .host, .settings: false
+                    }
                 }
                 discoveries.retain(store.machines.map(\.id))
             }
@@ -460,25 +480,51 @@ struct HostListView: View {
             if let host = store.hosts.first(where: { $0.id == id }) {
                 // Keyed by the record's id: onboarding restarts itself for a
                 // Host edited underneath.
-                HostOnboardingView(
-                    host: host,
-                    catalog: store,
-                    usage: usageStore?(id),
-                    openUsage: openUsage.map { open in { open(id) } },
-                    connectionStatus: connectionStatuses[id],
-                    syncIssue: syncIssues[id],
-                    coreEnvironmentNotice: coreEnvironmentNotices[id],
-                    harnessEdits: harnessEdits,
-                    isManualReconnectInFlight: manualReconnectInFlightHostIDs.contains(id),
-                    retryConnection: retryAction(for: id),
-                    opensHostHelper: opensHostHelper,
-                    dependencies: onboardingDependencies)
-                    .id(id)
+                if host.usesSSH {
+                    HostOnboardingView(
+                        host: host,
+                        catalog: store,
+                        usage: usageStore?(id),
+                        openUsage: openUsage.map { open in { open(id) } },
+                        connectionStatus: connectionStatuses[id],
+                        syncIssue: syncIssues[id],
+                        coreEnvironmentNotice: coreEnvironmentNotices[id],
+                        harnessEdits: harnessEdits,
+                        isManualReconnectInFlight: manualReconnectInFlightHostIDs.contains(id),
+                        retryConnection: retryAction(for: id),
+                        opensHostHelper: opensHostHelper,
+                        dependencies: onboardingDependencies)
+                        .id(id)
+                } else {
+                    rexEndpointPage(id, opensHostHelper: opensHostHelper)
+                }
             } else {
                 ContentUnavailableView("Host removed", systemImage: "server.rack")
             }
+        case .rexEndpoint(let id, let isRequested, let opensHostHelper):
+            rexEndpointPage(id, opensHostHelper: opensHostHelper)
+                .modifier(ReturnToOrigin(origin: isRequested ? origin : nil))
         case .settings:
             settings?.page()
+        }
+    }
+
+    @ViewBuilder
+    private func rexEndpointPage(_ id: Host.ID, opensHostHelper: Bool) -> some View {
+        if let host = store.hosts.first(where: { $0.id == id }) {
+            RexEndpointDetailView(
+                host: host,
+                catalog: store,
+                removal: removal,
+                link: consoleLink,
+                console: harnessEdits,
+                usage: usageStore?(id),
+                openUsage: openUsage.map { open in { open(id) } },
+                opensHostHelper: opensHostHelper,
+                dependencies: onboardingDependencies)
+                .id(id)
+        } else {
+            ContentUnavailableView("Host removed", systemImage: "server.rack")
         }
     }
 
@@ -492,6 +538,9 @@ struct HostListView: View {
         _ id: Host.ID?, opensHostHelper: Bool, in store: HostStore, isRequested: Bool = true
     ) -> [HostDetailDestination] {
         guard let id, let record = store.hosts.first(where: { $0.id == id }) else { return [] }
+        guard record.usesSSH else { 
+            return [.rexEndpoint(id, isRequested: isRequested, opensHostHelper: opensHostHelper)]
+        }
         let host = HostDetailDestination.host(id, isRequested: isRequested)
         guard record.serverKind.isConfirmed else { return [host] }
         return [host, .server(id, opensHostHelper: opensHostHelper)]
@@ -570,7 +619,8 @@ struct HostListView: View {
     private func lookForServers() async {
         let scanner = HostServerScanner(dependencies: onboardingDependencies)
         let reached = reachedHosts
-        for machine in store.machines where reached.contains(machine.id) && discoveries.isDue(machine.id) {
+        for machine in store.machines
+        where machine.representative.usesSSH && reached.contains(machine.id) && discoveries.isDue(machine.id) {
             guard !Task.isCancelled else { return }
             discoveries.noteAttempt(at: machine.id)
             if let scan = await scanner.look(at: machine.representative, asksToTrust: false) {
@@ -617,7 +667,7 @@ struct HostListView: View {
         // Every row is a link, so each one gets the chevron, press highlight
         // and pointer hover; a borderless Retry keeps its own target in it,
         // and VoiceOver offers it as one of the row's actions.
-        NavigationLink(value: HostDetailDestination.host(machine.representative.id)) {
+        NavigationLink(value: HostDetailDestination.detail(of: machine)) {
             HStack(alignment: .center, spacing: 12) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     HostStatusGlyph(tone: entry.presentation.tone, icon: machine.icon)
@@ -738,8 +788,14 @@ enum HostDetailDestination: Hashable {
     /// One Server's page, by its record, over its Host's detail.
     /// `opensHostHelper` opens the Host Helper sheet over it on arrival.
     case server(Host.ID, opensHostHelper: Bool = false)
+    case rexEndpoint(Host.ID, isRequested: Bool = false, opensHostHelper: Bool = false)
     /// Settings, where it has no tab of its own (ADR 0065).
     case settings
+
+    static func detail(of machine: HostMachine) -> HostDetailDestination {
+        let record = machine.representative
+        return record.usesSSH ? .host(record.id) : .rexEndpoint(record.id)
+    }
 }
 
 /// Settings as the Hosts list pushes it, when both GitHub and Usage take a

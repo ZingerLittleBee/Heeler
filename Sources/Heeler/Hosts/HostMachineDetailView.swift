@@ -499,10 +499,13 @@ struct HostMachineDetailView: View {
                 .accessibilityIdentifier("hosts.host.lookFailure.toggleDetails")
             }
 
-            if let loginURL = failure.overlayLoginURL {
-                Link(destination: loginURL) {
-                    Label("Open Sign-In Link", systemImage: "person.badge.key")
+            if failure.overlayLoginURL != nil {
+                OverlaySignInButton(
+                    networkIDs: machine.representative.routes.compactMap(\.overlayNetworkID)
+                ) {
+                    Task { await look() }
                 }
+                .buttonStyle(.borderless)
             }
         }
         .padding(.vertical, 2)
