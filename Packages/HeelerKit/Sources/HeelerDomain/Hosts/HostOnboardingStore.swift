@@ -561,6 +561,14 @@ package final class HostOnboardingStore {
         }
     }
 
+    package func checkHostHelper() async {
+        let helper = hostHelper ?? makeHostHelper()
+        hostHelper = helper
+        guard helper.running == nil else { return }
+        helper.checkStarted()
+        await helper.refresh()
+    }
+
     /// The Helper's actions dial for themselves, after the preflight settled the
     /// Host key: a key that still needs trusting is declined.
     private func makeHostHelper() -> HostHelperStore {

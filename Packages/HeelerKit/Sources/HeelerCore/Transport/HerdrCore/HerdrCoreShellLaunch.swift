@@ -80,10 +80,25 @@ package enum HerdrCoreShellLaunch {
         shell: String?, executables: [String], versionOf versioned: String, nonce: String
     ) -> Data {
         let quoted = HerdrCoreLocator.quoted
-        var lines = [
-            "unset __heeler_agent_discovery",
-            "printf '\\n%s\\n' \(quoted(beginMarker(nonce)))",
-        ]
+        let body =
+            "unset __heeler_agent_discovery\n"
+            + discoveryBody(executables: executables, versionOf: versioned, nonce: nonce)
+        let executable = shell.map(quoted) ?? #""${SHELL:-/bin/sh}""#
+        let loginFlags = shell.map(isFish) == true ? "-l -c" : "-lc"
+        let script = """
+            __heeler_agent_discovery=\(quoted(body))
+            export __heeler_agent_discovery
+            \(executable) -lic 'exec /bin/sh -c "$__heeler_agent_discovery"' </dev/null 2>/dev/null \\
+                || \(executable) \(loginFlags) 'exec /bin/sh -c "$__heeler_agent_discovery"' </dev/null 2>/dev/null \\
+                || /bin/sh -c "$__heeler_agent_discovery" </dev/null 2>/dev/null
+
+            """
+        return Data(script.utf8)
+    }
+
+    package static func discoveryBody(executables: [String], versionOf versioned: String, nonce: String) -> String {
+        let quoted = HerdrCoreLocator.quoted
+        var lines = ["printf '\\n%s\\n' \(quoted(beginMarker(nonce)))"]
         func isOnPath(_ program: String) -> String {
             "/bin/sh -c 'command -v \"$1\"' sh \(quoted(program)) >/dev/null 2>&1"
         }
@@ -96,18 +111,7 @@ package enum HerdrCoreShellLaunch {
             "printf '\\n%s\\n' \(quoted(endMarker(nonce)))",
             "exit 0",
         ]
-        let body = lines.joined(separator: "\n")
-        let executable = shell.map(quoted) ?? #""${SHELL:-/bin/sh}""#
-        let loginFlags = shell.map(isFish) == true ? "-l -c" : "-lc"
-        let script = """
-            __heeler_agent_discovery=\(quoted(body))
-            export __heeler_agent_discovery
-            \(executable) -lic 'exec /bin/sh -c "$__heeler_agent_discovery"' </dev/null 2>/dev/null \\
-                || \(executable) \(loginFlags) 'exec /bin/sh -c "$__heeler_agent_discovery"' </dev/null 2>/dev/null \\
-                || /bin/sh -c "$__heeler_agent_discovery" </dev/null 2>/dev/null
-
-            """
-        return Data(script.utf8)
+        return lines.joined(separator: "\n")
     }
 
     /// A script for `/bin/sh` that asks the program an Agent runs for its version,
@@ -204,5 +208,5 @@ package enum HerdrCoreShellLaunch {
     }
 
     private static func beginMarker(_ nonce: String) -> String { "__HEELER_AGENTS_BEGIN_\(nonce)" }
-    private static func endMarker(_ nonce: String) -> String { "__HEELER_AGENTS_END_\(nonce)" }
+    package static func endMarker(_ nonce: String) -> String { "__HEELER_AGENTS_END_\(nonce)" }
 }

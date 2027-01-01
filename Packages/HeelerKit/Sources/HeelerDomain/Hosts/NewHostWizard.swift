@@ -83,6 +83,7 @@ package final class NewHostWizard {
             route.port = String(machine.port)
             return route
         }
+        if !draft.routes.isEmpty { draft.routes[0].overlayNetworkID = machine.overlayNetworkID }
         self.init(catalog: catalog, dependencies: dependencies, prefill: draft)
         pairedFingerprint = machine.hostKeyFingerprint
         runsHerdrTUI = machine.runsHerdrTUI

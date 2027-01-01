@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/overlay-networks.md at bf43cef5b -->
+<!-- Translated from docs/guides/overlay-networks.md at df919e3be -->
 # 通过 Overlay Network 连接 Heeler
 
 当无法直接连接到 Host（例如在蜂窝网络下）时，可以使用 Tailscale、ZeroTier、EasyTier 或 tailcat 建立连接。
@@ -31,7 +31,7 @@ Heeler 会直接加入 Overlay Network，因此手机上无需安装 Tailscale�
 
 当 Host 与 Heeler 已加入同一个 Overlay Network 后，从服务商指南回到这里继续操作。
 
-1. 打开 **主机** 并轻点 **+**。轻点 **更多选项**，将 **网络** 设为你保存的 Overlay Network，填写 **地址** 和 **端口**，然后返回。对于 Tailscale、EasyTier 和 tailcat，也可以直接在 **设置 > 叠加网络** 中打开对应网络，轻点目标主机旁的 **添加** 自动填入网络和地址。
+1. 打开 **主机**，轻点 **+**，再选 **SSH**。轻点 **更多选项**，将 **网络** 设为你保存的 Overlay Network，填写 **地址** 和 **端口**，然后返回。对于 Tailscale、EasyTier 和 tailcat，也可以直接在 **设置 > 叠加网络** 中打开对应网络，轻点目标主机旁的 **添加** 自动填入网络和地址。
 2. 填写 **用户** 和登录方式（详见[手动添加 Host](add-a-host-manually.md)），然后轻点 **连接**。
 3. 仅在显示的指纹与 Host 上的指纹一致时轻点 **信任并继续**。
 4. 保持勾选你想要的 Server，按需为 Host 命名，然后添加它。如果之后无法连接，请打开该 Host，轻点对应的 Server，按其检查项指出的问题排查后轻点 **重新检查**。

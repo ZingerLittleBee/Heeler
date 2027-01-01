@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/zerotier.md at bf43cef5b -->
+<!-- Translated from docs/guides/zerotier.md at df919e3be -->
 # 通过 ZeroTier 连接 Heeler
 
 本指南介绍如何通过私有 ZeroTier 网络连接你的 Host。Host 上运行 ZeroTier One；Heeler 会直接加入该网络，因此手机上无需安装 ZeroTier 应用或配置系统 VPN。
@@ -59,7 +59,7 @@ ZeroTier 会显示多种 ID，你只需要用到其中两个：填入 Heeler 网
 
 ## 4. Heeler：将 Mac 添加为 Host
 
-在 **主机** 中轻点 **+**，按[从 Heeler 连接](overlay-networks.md#从-heeler-连接)的步骤填写以下字段：
+在 **主机** 中轻点 **+**，选择 **SSH**，按[从 Heeler 连接](overlay-networks.md#从-heeler-连接)的步骤填写以下字段：
 
 | 字段 | 值 |
 | --- | --- |

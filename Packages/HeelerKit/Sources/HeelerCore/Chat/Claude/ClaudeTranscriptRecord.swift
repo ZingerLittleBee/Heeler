@@ -590,7 +590,7 @@ package extension ClaudeRecord {
         case .progress, .unknown:
             break
         }
-        isShortened = line.shortenedKeys != nil
+        isShortened = line.isTextShortened
     }
 
     private mutating func markShortened(_ keys: Set<String>) {

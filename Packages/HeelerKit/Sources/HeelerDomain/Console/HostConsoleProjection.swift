@@ -411,6 +411,9 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         files.scanSwarm = { request in
             try await session.withTransport { try await $0.scanSwarm(request) }
         }
+        files.scanCommands = { request in
+            try await session.withTransport { try await $0.scanCommands(request) }
+        }
         files.readHeadAndTail = { path, headBytes, tailBytes, expectedSize in
             try await session.withTransport {
                 try await $0.readHostFileHeadAndTailResult(

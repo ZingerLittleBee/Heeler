@@ -106,7 +106,7 @@ ipconfig
 ssh-keygen -lf "$env:ProgramData\ssh\ssh_host_ed25519_key.pub"
 ```
 
-In Heeler, open **Hosts**, tap **+** (or **Add Manually**), and fill in:
+In Heeler, open **Hosts**, tap **+** (or **Add Manually**), choose **SSH**, and fill in:
 
 | Field | Value |
 | --- | --- |

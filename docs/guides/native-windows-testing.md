@@ -131,7 +131,7 @@ and [Windows bridge lifecycle](https://github.com/herdrdev/herdr/blob/7b116c05bf
 
 ## 3. Test manual password authentication
 
-1. In Heeler, open **Hosts**, tap **+**, and enter the Windows address and SSH
+1. In Heeler, open **Hosts**, tap **+**, choose **SSH**, and enter the Windows address and SSH
    username, with the SSH port under **More Options**.
 2. Select **Password**, enter the account password, and tap **Connect**.
 3. Compare the first-connection SSH host key fingerprint with the key on

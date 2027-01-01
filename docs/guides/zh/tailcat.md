@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/tailcat.md at bf43cef5b -->
+<!-- Translated from docs/guides/tailcat.md at df919e3be -->
 # 通过 tailcat 连接 Heeler
 
 本指南介绍如何通过 [tailcat](https://github.com/tailscale/tailcat) 连接你的 Host：它是一条只通向一台机器的隧道，不需要账号，也没有网络要管理。Host 上运行 `tailcat serve` 并打印一个地址；Heeler 用这个地址连接，因此手机上无需安装其他应用或配置系统 VPN。
@@ -51,7 +51,7 @@ tailcat serve 22
 
 ## 4. Heeler：将 Mac 添加为 Host
 
-在 **设置 > 叠加网络** 中打开这条隧道，轻点服务器旁边的 **添加**；或者在 **主机** 中轻点 **+**，打开 **更多选项**，把 **网络** 设为这条隧道。然后按[从 Heeler 连接](overlay-networks.md#从-heeler-连接)的步骤填写以下字段：
+在 **设置 > 叠加网络** 中打开这条隧道，轻点服务器旁边的 **添加**；或者在 **主机** 中轻点 **+**，选择 **SSH**，打开 **更多选项**，把 **网络** 设为这条隧道。然后按[从 Heeler 连接](overlay-networks.md#从-heeler-连接)的步骤填写以下字段：
 
 | 字段 | 值 |
 | --- | --- |
