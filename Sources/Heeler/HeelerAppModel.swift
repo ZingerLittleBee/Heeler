@@ -292,6 +292,9 @@ final class HeelerAppModel {
                 Task { await console.retryHostsWithRenewedCertificates(profileID: profileID) }
             }
         )
+        overlayNetworks.onOnline = { [weak console] networkID in
+            Task { await console?.retryHosts(signedInTo: networkID) }
+        }
     }
 
     private func protectedDataDidBecomeAvailable() {
@@ -383,13 +386,12 @@ final class HeelerAppModel {
                 }
                 let returningOnline = wasUnsatisfied
                 wasUnsatisfied = false
-                let defaultInterface = signature.defaultInterface
                 settleTask = Task {
                     if !returningOnline {
                         do { try await Task.sleep(for: Self.networkPathSettleDelay) } catch { return }
                     }
                     guard !Task.isCancelled else { return }
-                    await overlayNetworks.handleNetworkPathChange(defaultInterface: defaultInterface)
+                    await overlayNetworks.handleNetworkPathChange()
                     guard !Task.isCancelled else { return }
                     async let revalidation: Void = console.networkPathDidChange(isSatisfied: true)
                     async let upgrade: Void = routeUpgrader.check()
@@ -408,7 +410,7 @@ final class HeelerAppModel {
             NotificationObserverToken(name: UIApplication.willEnterForegroundNotification) { [weak self] _ in
                 guard let self else { return }
                 self.console.prepareForForegroundActivation()
-                self.overlayNetworks.wakeForForeground(defaultInterface: NetworkPathChanges.currentDefaultInterface)
+                self.overlayNetworks.wakeForForeground()
             }
         )
         Task {
@@ -448,7 +450,7 @@ final class HeelerAppModel {
             protectedDataDidBecomeAvailable()
             SSHCertificateProfileStore.shared.refreshForForeground()
             console.prepareForForegroundActivation()
-            overlayNetworks.wakeForForeground(defaultInterface: NetworkPathChanges.currentDefaultInterface)
+            overlayNetworks.wakeForForeground()
             activity.didBecomeActive()
             // Re-probes notification permission on every return, grace
             // period or not: the user may have flipped it in the Settings

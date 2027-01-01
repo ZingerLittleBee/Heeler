@@ -132,8 +132,8 @@ struct TmuxLaunchTests {
             AgentLaunchRequest(kind: "opencode", name: "opencode", workspaceID: "$0", cwd: "/work"),
             on: server(openCodeVersion: "opencode v2.2.2"))
         let normalized = try namedLaunch(named).replacing(Self.openCodeID, with: "SES")
-        #expect(normalized == "\"$t\" -N -S \"$s\" new-window -d -t '$0' -c '/work' -P -F '#{pid}:#{start_time} #{pane_pid} \(Self.paneFormat)' -- '/bin/zsh' -lic 'exec \"$@\"' '/bin/zsh' opencode -s SES")
-        #expect(text(named).matches(of: Self.openCodeID).count == 1)
+        #expect(normalized == "\"$t\" -N -S \"$s\" new-window -d -t '$0' -c '/work' -e 'HEELER_LAUNCH_SESSION=SES' -P -F '#{pid}:#{start_time} #{pane_pid} \(Self.paneFormat)' -- '/bin/zsh' -lic 'exec \"$@\"' '/bin/zsh' opencode -s SES")
+        #expect(Set(text(named).matches(of: Self.openCodeID).map { String($0.output) }).count == 1)
 
         let continued = try TmuxLaunch.agentWindow(
             AgentLaunchRequest(

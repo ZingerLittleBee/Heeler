@@ -22,7 +22,7 @@ extension TransportError {
             .invalidDirectoryPath, .gitTimedOut, .coreMutationOutcomeUnknown, .hostFileTimedOut,
             .hostFileUnreadable, .hostStoreUnreadable, .attachExited:
             true
-        case .sshUnreachable, .jumpHostFailed, .overlayFailed, .noRouteReached,
+        case .sshUnreachable, .jumpHostFailed, .overlayFailed, .rexEndpointFailed, .noRouteReached,
             .tcpForwardingUnavailable, .authenticationFailed, .secondFactorFailed, .secondFactorCancelled, .secondFactorTimedOut,
             .deviceKeyCorrupt,
             .deviceCertificateExpired, .deviceCertificateNotYetValid, .deviceCertificateMissing, .deviceCertificateCorrupt, .rsaKeyCorrupt,

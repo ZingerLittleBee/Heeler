@@ -136,7 +136,7 @@ Common errors shown by `heeler-pair`, the Herdr TUI plugin popup, or Heeler duri
 | **No SSH host key found under /etc/ssh.** | Turn on Remote Login, or run `sudo ssh-keygen -A`, then run again. |
 | **No routable network address found.** | Connect the machine to Wi-Fi, Ethernet, or a VPN, then run again. |
 | Only a private container address like `172.17.x.x` is listed | Pass `--address` and `--port` to `heeler-pair` (or set `pair.json` for the plugin), then run again. |
-| **The Host did not answer at any of its addresses.** | Join the same network or VPN, allow Heeler in iOS **Settings > Privacy & Security > Local Network**, confirm Remote Login is on, and tap **Try Again**. |
+| **The Host did not answer at any of its addresses.** | Join the same network or VPN, allow Heeler in iOS **Settings > Privacy & Security > Local Network**, confirm Remote Login is on, and tap **Try Again**. If the code holds a Tailscale address, you can also tap **Sign In to Tailscale and Try Again** (Heeler 0.1.32+). |
 | **This Pairing Code has expired.**, **The Host rejected this Pairing Code.**, or **The Host has no pairing in progress for this code.** | Codes work once for two minutes and cancel if closed. Press Enter for a new code (or re-run), then tap **Scan Again**. |
 | **Enrollment did not complete, likely a network hiccup.** or **This device was enrolled, but the verifying reconnect did not get through.** | Tap **Try Again**. |
 | **Tailscale SSH answers port 22…** | Pairing needs OpenSSH. Uncheck the Tailscale address and pair over LAN, turn off Tailscale SSH, or pass an alternate OpenSSH port with `--port` (`ssh_port` in `pair.json`; see the [plugin README](../../plugin/README.md#install)). Show a new code and tap **Scan Again**. |

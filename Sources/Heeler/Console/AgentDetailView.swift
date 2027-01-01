@@ -532,7 +532,11 @@ struct AgentDetailView: View {
                         console.hostLatencies[hostID]
                     },
                     certificateProfileID: console.certificateProfileID(for: agent.hostID),
-                    isHostConnected: console.hostStatuses[agent.hostID] == .connected
+                    isHostConnected: console.hostStatuses[agent.hostID] == .connected,
+                    sendTo: { [console, agent, onSwitch] in
+                        AgentComposerSendTo(from: agent, console: console, open: { onSwitch($0) })
+                    },
+                    composerButtons: console.composerButtons.layout(for: agent.hostID)
                 ) {
                     await openTerminal.returnToAgent()
                 }

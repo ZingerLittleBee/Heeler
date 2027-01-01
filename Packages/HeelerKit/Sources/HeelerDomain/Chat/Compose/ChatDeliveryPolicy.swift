@@ -32,6 +32,7 @@ extension ComposerDeliveryPolicy {
         displayedDroidTarget: (@MainActor () -> DroidDialogTarget?)? = nil,
         confirmSession: (@MainActor () async -> String?)? = nil,
         heldSession: (@MainActor () -> String?)? = nil,
+        homeStartsConversation: @escaping @MainActor () -> Bool = { false },
         sendConcern: @escaping @MainActor (_ outgoing: String, _ screen: ANSIScreen) -> String? = { _, _ in nil },
         willReadScreen: @escaping @MainActor () -> Void = {},
         conversation: (@MainActor () -> Int)? = nil,
@@ -98,7 +99,13 @@ extension ComposerDeliveryPolicy {
                     return .inputNotReady(String(localized: "Open this proposal’s empty message field in the terminal."))
                 }
             }
-            switch PreSendGate.check(screen, program: program, activity: activity()) {
+            var decision = PreSendGate.check(screen, program: program, activity: activity())
+            if case .hold = decision, program == .opencode, homeStartsConversation(),
+                OpenCodeScreenReader.read(screen).isEmptyHome
+            {
+                decision = .send
+            }
+            switch decision {
             case .send:
                 return sendConcern(rules.outgoingText(text), screen).map { .unconfirmedInputBox($0) }
             case .holdBlocked:
@@ -179,7 +186,7 @@ extension ComposerDeliveryPolicy {
 extension ComposerDeliveryPolicy {
     package func sideQuestion(program: ChatProgram, io: BlockedScreenIO) -> ComposerDeliveryPolicy {
         var policy = self
-        policy.validate = { ChatSideQuestionRules.validate($0) }
+        policy.validate = { ChatSideQuestionRules.validate($0, program: program) }
         policy.outgoingText = { ChatSideQuestionRules.outgoingText($0) }
         policy.opensPicker = nil
         policy.submitChat = nil

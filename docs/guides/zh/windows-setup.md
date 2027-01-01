@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/windows-setup.md at 0059a4302 -->
+<!-- Translated from docs/guides/windows-setup.md at df919e3be -->
 # Windows 配置
 
 在 Windows 11 上配置 OpenSSH，并将 Heeler 手动连接到原生 [Herdr TUI](herdr-tui.md)、[Herdr Core](herdr-core.md#原生-windows) 或 [Rex](rex.md)。
@@ -107,7 +107,7 @@ ipconfig
 ssh-keygen -lf "$env:ProgramData\ssh\ssh_host_ed25519_key.pub"
 ```
 
-在 Heeler 中进入 **主机**，轻点 **+**（或 **手动添加**），填写以下信息：
+在 Heeler 中进入 **主机**，轻点 **+**（或 **手动添加**），再选 **SSH**，填写以下信息：
 
 | 字段 | 值 |
 | --- | --- |

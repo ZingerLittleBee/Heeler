@@ -18,6 +18,15 @@ struct AgentComposerSendTo {
         from sender: ConsoleAgent, console: ConsoleStore, offersMentions: Bool = true,
         open: @escaping (SendToTarget.ID) -> Void
     ) {
+        self.init(
+            from: SendToSender(agent: sender), console: console, offersMentions: offersMentions, open: open)
+    }
+
+    @MainActor
+    init?(
+        from sender: SendToSender, console: ConsoleStore, offersMentions: Bool = true,
+        open: @escaping (SendToTarget.ID) -> Void
+    ) {
         guard console.capabilities(for: sender.hostID).composerSend else { return nil }
         hostName = sender.hostName
         targets = console.sendToTargets(for: sender)
@@ -485,7 +494,7 @@ struct AgentComposerView: View {
         Color.clear
             .background {
                 if showsSuggestions, floatsOverConversation {
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    RoundedRectangle(cornerRadius: ComposerCardSurface.cornerRadius, style: .continuous)
                         .fill(themeColors.background.opacity(0.86))
                 }
             }
@@ -493,10 +502,10 @@ struct AgentComposerView: View {
     }
 
     private var cardFrame: some View {
-        RoundedRectangle(cornerRadius: 24, style: .continuous)
+        RoundedRectangle(cornerRadius: ComposerCardSurface.cornerRadius, style: .continuous)
             .fill(Color.accentColor.opacity(isDropTargeted ? 0.08 : 0))
             .overlay {
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                RoundedRectangle(cornerRadius: ComposerCardSurface.cornerRadius, style: .continuous)
                     .stroke(composerCardStroke, lineWidth: composerCardStrokeWidth)
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: store.voice.isInRecordingMode)
             }
@@ -1066,25 +1075,16 @@ struct AgentComposerView: View {
     }
 
     private var sendToButton: some View {
-        let isActive = store.agentRecipient != nil
-        return Button(action: openPicker) {
-            Image(systemName: "arrowshape.turn.up.right")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(isActive ? Color.white : secondaryActionTint)
-                .frame(width: 32, height: 32)
-                .background(isActive ? Color.accentColor : secondaryActionTint.opacity(0.14), in: Circle())
-                .frame(width: 44, height: 44)
-                .contentShape(.circle)
-        }
-        .buttonStyle(.plain)
+        ComposerSendToButton(
+            isActive: store.agentRecipient != nil,
+            recipientName: store.agentRecipient?.name,
+            isEnabled: sendTo != nil && !store.isCommandMode,
+            identifier: "composer.sendTo",
+            action: openPicker
+        )
         .popover(isPresented: pickerShown(asPopover: true), arrowEdge: .bottom) {
             picker.onDisappear(perform: pickerDidClose)
         }
-        .opacity(sendTo == nil || store.isCommandMode ? 0.38 : 1)
-        .disabled(sendTo == nil || store.isCommandMode)
-        .accessibilityLabel("Send To")
-        .accessibilityValue(store.agentRecipient.map { Text(verbatim: $0.name) } ?? Text(verbatim: ""))
-        .accessibilityIdentifier("composer.sendTo")
     }
 
     private func showSendToNotice(_ notice: AgentComposerSendToNotice) {
@@ -1554,7 +1554,7 @@ struct AgentComposerView: View {
         if store.voice.isInRecordingMode { return Color(uiColor: .systemRed) }
         if isDropTargeted { return Color.accentColor.opacity(0.72) }
         if store.isCommandMode { return Color.accentColor.opacity(0.65) }
-        return Color.secondary.opacity(0.16)
+        return ComposerCardSurface.restingStroke
     }
 
     private var composerCardStrokeWidth: CGFloat {
@@ -1626,12 +1626,15 @@ private struct ComposerSwitcherSlot: View {
 /// The Composer card's surface: the theme's background a step deeper where
 /// the card sits on it, glass in that background where the conversation
 /// scrolls beneath (`AgentComposerView.floatsOverConversation`).
-private struct ComposerCardSurface: ViewModifier {
+struct ComposerCardSurface: ViewModifier {
+    static let cornerRadius: CGFloat = 24
+    static let restingStroke = Color.secondary.opacity(0.16)
+
     let isGlass: Bool
     @Environment(\.themeColors) private var themeColors
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: ComposerCardSurface.cornerRadius, style: .continuous)
         if isGlass {
             content.themeGlass(in: shape, theme: themeColors)
         } else {
@@ -1749,6 +1752,34 @@ private struct AgentComposerSkillSuggestions: View {
         .buttonStyle(.plain)
         .accessibilityLabel(skill.name)
         .accessibilityHint("Inserts \(skill.command) without sending it")
+    }
+}
+
+struct ComposerSendToButton: View {
+    let isActive: Bool
+    let recipientName: String?
+    let isEnabled: Bool
+    let identifier: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "arrowshape.turn.up.right")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(isActive ? Color.white : ComposerControlStyle.secondaryTint)
+                .frame(width: 32, height: 32)
+                .background(
+                    isActive ? Color.accentColor : ComposerControlStyle.secondaryTint.opacity(0.14),
+                    in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .opacity(isEnabled ? 1 : 0.38)
+        .disabled(!isEnabled)
+        .accessibilityLabel("Send To")
+        .accessibilityValue(recipientName.map { Text(verbatim: $0) } ?? Text(verbatim: ""))
+        .accessibilityIdentifier(identifier)
     }
 }
 
@@ -1942,6 +1973,8 @@ struct AgentComposerTextEditor: UIViewRepresentable {
     let onComposingChange: (Bool) -> Void
     /// Paste Image, for a system paste of a clipboard holding an image and no text.
     var onPasteImage: (() -> Void)? = nil
+    var isCommandLine = false
+    var isEditable = true
 
     func makeCoordinator() -> Coordinator {
         Coordinator(onEdit: onEdit, onComposingChange: onComposingChange, isFocused: $isFocused)
@@ -1961,6 +1994,8 @@ struct AgentComposerTextEditor: UIViewRepresentable {
         textView.draftLabel = draftLabel
         textView.updateMonospaced(isMonospaced)
         textView.updateVisuallyHidden(isVisuallyHidden)
+        textView.updateCommandLine(isCommandLine)
+        textView.isEditable = isEditable
         textView.onKeyboardHandoffSettled = onKeyboardHandoffSettled
         textView.onHardwareReturn = onHardwareReturn
         textView.onHardwareEscape = onHardwareEscape
@@ -1975,6 +2010,7 @@ struct AgentComposerTextEditor: UIViewRepresentable {
         textView.updateMonospaced(isMonospaced)
         textView.updateVisuallyHidden(isVisuallyHidden)
         context.coordinator.isUpdatingUIView = true
+        if textView.isEditable != isEditable { textView.isEditable = isEditable }
         textView.mentions = mentions
         if textView.text != text {
             textView.text = text
@@ -1993,7 +2029,7 @@ struct AgentComposerTextEditor: UIViewRepresentable {
         textView.onHardwareReturn = onHardwareReturn
         textView.onHardwareEscape = onHardwareEscape
         textView.onPasteImage = onPasteImage
-        let shouldFocus = isFocused
+        let shouldFocus = isFocused && isEditable
         let coordinator = context.coordinator
         coordinator.wantsFocus = shouldFocus
         guard shouldFocus != textView.isFirstResponder else { return }
@@ -2005,7 +2041,7 @@ struct AgentComposerTextEditor: UIViewRepresentable {
         DispatchQueue.main.async { [weak textView] in
             guard let textView else { return }
             if shouldFocus {
-                guard !textView.isFirstResponder else { return }
+                guard textView.isEditable, !textView.isFirstResponder else { return }
                 if let keyboardHandoffID {
                     guard textView.window != nil,
                           isKeyboardHandoffCurrent(keyboardHandoffID)
@@ -2055,7 +2091,7 @@ struct AgentComposerTextEditor: UIViewRepresentable {
         // Written only when it changes: SwiftUI asks for this size many
         // times a layout, and the write alone has the text view lay out.
         let scrolls = lineLimit > 1 && measured.height > maximumHeight
-        if width.isFinite, uiView.isScrollEnabled != scrolls {
+        if width.isFinite, width > 0, uiView.isScrollEnabled != scrolls {
             uiView.isScrollEnabled = scrolls
         }
         return CGSize(width: width, height: height)
@@ -2121,6 +2157,7 @@ struct AgentComposerTextEditor: UIViewRepresentable {
         /// A tap into the folded input lands in the one line it shows; the
         /// caret goes back where the draft was left.
         func textViewShouldBeginEditing(_ textView: UITextView) -> Bool {
+            guard textView.isEditable else { return false }
             foldedSelection = textView.textContainer.maximumNumberOfLines == 1
                 ? textView.selectedRange : nil
             return true
@@ -2507,6 +2544,15 @@ final class AgentComposerUITextView: UITextView {
         if changed {
             invalidateIntrinsicContentSize()
         }
+    }
+
+    func updateCommandLine(_ isCommandLine: Bool) {
+        let correction: UITextAutocorrectionType = isCommandLine ? .no : .yes
+        let spelling: UITextSpellCheckingType = isCommandLine ? .no : .yes
+        let capitalization: UITextAutocapitalizationType = isCommandLine ? .none : .sentences
+        if autocorrectionType != correction { autocorrectionType = correction }
+        if spellCheckingType != spelling { spellCheckingType = spelling }
+        if autocapitalizationType != capitalization { autocapitalizationType = capitalization }
     }
 
     /// The draft is local text until Send, so it autocorrects and spell

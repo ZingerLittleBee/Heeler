@@ -26,6 +26,7 @@ package struct TranscriptFollower: Sendable {
         /// The most one poll reads before handing lines on. A poll that
         /// finds more unread opens at the tail instead.
         package var pollBudget = 2 << 20
+        package var skimmedPoll = 64 << 10
         /// The first backward page; it doubles while a line does not fit.
         package var olderPage = 512 << 10
         /// The largest backward page held in memory. Beyond it the start of a
@@ -58,6 +59,7 @@ package struct TranscriptFollower: Sendable {
             tailWindow: Int = 1 << 20,
             readChunk: Int = 256 << 10,
             pollBudget: Int = 2 << 20,
+            skimmedPoll: Int = 64 << 10,
             olderPage: Int = 512 << 10,
             maximumOlderPage: Int = 8 << 20,
             olderSearch: Int = 32 << 20,
@@ -75,6 +77,7 @@ package struct TranscriptFollower: Sendable {
             self.tailWindow = tailWindow
             self.readChunk = readChunk
             self.pollBudget = pollBudget
+            self.skimmedPoll = skimmedPoll
             self.olderPage = olderPage
             self.maximumOlderPage = maximumOlderPage
             self.olderSearch = olderSearch
@@ -382,6 +385,9 @@ package struct TranscriptFollower: Sendable {
                 guard continuesRead, case .reset(let lines, replaced: false) = change else { return change }
                 return .skippedAhead(lines)
             }
+            if let change = try await pollSkimmed(files, size: size, modificationTime: status.modificationTime) {
+                return change
+            }
         }
         let anchorLength = tailAnchor.count
         let anchorStart = readOffset - UInt64(anchorLength)
@@ -440,6 +446,39 @@ package struct TranscriptFollower: Sendable {
         }
         next.modificationTime = status.modificationTime
         self = next
+        return lines.isEmpty ? .unchanged : .appended(lines)
+    }
+
+    private mutating func pollSkimmed(
+        _ files: ChatHostFiles, size: UInt64, modificationTime: UInt32?
+    ) async throws -> Change? {
+        guard skims != false, size - readOffset > UInt64(limits.skimmedPoll), framer.deliveryStart != nil,
+            !tailAnchor.isEmpty, var profile = limits.skim, let skim = files.skimTranscript
+        else { return nil }
+        let start = framer.processedEnd
+        profile.outputLimit = Int(size - start) * 2
+        let request = HostTranscriptSkim.Request(
+            path: path, start: start, end: size, profile: profile, isTail: true, anchorLength: limits.anchorLength,
+            continuation: HostTranscriptSkim.Continuation(anchor: tailAnchor, anchorEnd: readOffset))
+        let page: HostTranscriptSkim.Page
+        do {
+            page = try await skim(request)
+        } catch TransportError.hostFeatureUnavailable {
+            skims = false
+            return nil
+        } catch HostTranscriptSkim.Failure.unusable {
+            return nil
+        }
+        guard case .lines(let window) = page, window.first == start, let anchor = window.anchor, let head else {
+            return nil
+        }
+        let windowStart = windowStart
+        let skimmedFirstLine = skimmedFirstLine
+        adopt(window, size: size, modificationTime: modificationTime, head: head)
+        self.windowStart = windowStart
+        self.skimmedFirstLine = skimmedFirstLine
+        tailAnchor = anchor
+        let lines = window.lines.filter { $0.length > 0 }
         return lines.isEmpty ? .unchanged : .appended(lines)
     }
 

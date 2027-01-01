@@ -443,6 +443,7 @@ package final class AgentChatStore {
     @ObservationIgnored private var dismissingSideQuestionOverlays: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var dismissedSideQuestionOverlays: Set<UUID> = []
     @ObservationIgnored private var sideQuestionsHoldActivePace = false
+    @ObservationIgnored private var sideQuestionScreenCheck: SideQuestionScreenCheck?
     package private(set) var artifacts = ChatArtifactSnapshot()
     /// Isolated boolean for `ChatTurnSignals.isBackgroundWorkRunning` so 1-second
     /// Background Work progress updates do not invalidate `AgentChatSurfaceView`.
@@ -869,6 +870,7 @@ package final class AgentChatStore {
     @ObservationIgnored private var needsAgentRefresh = true
     @ObservationIgnored private var needsDeferredAgentRefresh = false
     @ObservationIgnored private var needsFastInitialOpen = false
+    @ObservationIgnored private var earlyOpen: EarlyOpen?
     @ObservationIgnored private var sessionRecordRevision = 0
     @ObservationIgnored private var lastAgentRefresh: Date?
     @ObservationIgnored private var lastAgentSnapshotAt: Date
@@ -1922,9 +1924,7 @@ package final class AgentChatStore {
         switch outcome {
         case .sent:
             sideChat.cancel(id)
-            if ChatSideQuestionRules.dismissesFinishedOverlay(program) {
-                scheduleSideQuestionOverlayDismissal(id: id, question: entry.question, delayFirst: true)
-            }
+            scheduleSideQuestionOverlayDismissal(id: id, question: entry.question)
             Task { [engine] in await engine?.wakeSideQuestions() }
             wake()
         case .notShowing:
@@ -1957,33 +1957,71 @@ package final class AgentChatStore {
         let previous = sideChat
         var next = sideChat
         next.observe(poll.observations, at: now())
-        next.expireUnmatched(at: now())
+        next.expireUnmatched(at: now(), after: ChatSideQuestionRules.unconfirmedAfter(program))
         if next != sideChat { sideChat = next }
-        guard ChatSideQuestionRules.dismissesFinishedOverlay(program) else { return }
         for entry in next.entries where entry.origin == .chat && !dismissedSideQuestionOverlays.contains(entry.id) {
             guard !entry.state.isActive, entry.state != .unconfirmed else { continue }
             let wasPending = previous.entry(entry.id).map { $0.state.isActive || $0.state == .unconfirmed } ?? false
             guard wasPending else { continue }
-            scheduleSideQuestionOverlayDismissal(id: entry.id, question: entry.question, delayFirst: false)
+            scheduleSideQuestionOverlayDismissal(id: entry.id, question: entry.question)
         }
     }
 
-    private func scheduleSideQuestionOverlayDismissal(id: UUID, question: String, delayFirst: Bool) {
+    private struct SideQuestionScreenCheck {
+        var id: UUID
+        var misses = 0
+        var lastLook: Date
+    }
+
+    private static let sideQuestionScreenInterval: TimeInterval = 2
+    private static let sideQuestionScreenMisses = 3
+
+    private func confirmSideQuestionOnScreen() async {
+        guard isHostConnected, ChatSideQuestionRules.confirmsOnScreen(program),
+            let entry = sideChat.awaitingConfirmation
+        else {
+            sideQuestionScreenCheck = nil
+            return
+        }
+        if sideQuestionScreenCheck?.id != entry.id { sideQuestionScreenCheck = nil }
+        let date = now()
+        if let check = sideQuestionScreenCheck,
+            date.timeIntervalSince(check.lastLook) < Self.sideQuestionScreenInterval
+        {
+            return
+        }
+        guard let screen = try? await screenIO.readScreen(), sideChat.awaitingConfirmation?.id == entry.id
+        else { return }
+        var check = sideQuestionScreenCheck ?? SideQuestionScreenCheck(id: entry.id, lastLook: date)
+        check.lastLook = date
+        let isShowing = ChatSideQuestionCard.read(screen, program: program)?.shows(entry.question) == true
+        check.misses = isShowing ? 0 : check.misses + 1
+        if check.misses >= Self.sideQuestionScreenMisses {
+            sideQuestionScreenCheck = nil
+            sideChat.markUnconfirmed(entry.id)
+        } else {
+            sideQuestionScreenCheck = check
+        }
+    }
+
+    private static let sideQuestionDismissalDelays: [Duration] = [
+        .milliseconds(150), .milliseconds(250), .milliseconds(600), .seconds(1), .seconds(2), .seconds(2),
+    ]
+
+    private func scheduleSideQuestionOverlayDismissal(id: UUID, question: String) {
         guard dismissedSideQuestionOverlays.insert(id).inserted else { return }
         let generation = conversationGeneration
         let program = program
         let screenIO = screenIO
         dismissingSideQuestionOverlays[id] = Task { [weak self] in
             defer { self?.dismissingSideQuestionOverlays[id] = nil }
-            if delayFirst {
-                try? await Task.sleep(for: .milliseconds(150))
+            for delay in Self.sideQuestionDismissalDelays {
+                try? await Task.sleep(for: delay)
+                guard !Task.isCancelled, let self, self.conversationGeneration == generation, !self.hasEnded else { return }
+                if await ChatSideQuestionControl.dismiss(question: question, program: program, io: screenIO) == .sent {
+                    return
+                }
             }
-            guard !Task.isCancelled, let self, self.conversationGeneration == generation, !self.hasEnded else { return }
-            let first = await ChatSideQuestionControl.dismiss(question: question, program: program, io: screenIO)
-            guard delayFirst, first == .notShowing else { return }
-            try? await Task.sleep(for: .milliseconds(250))
-            guard !Task.isCancelled, self.conversationGeneration == generation, !self.hasEnded else { return }
-            _ = await ChatSideQuestionControl.dismiss(question: question, program: program, io: screenIO)
         }
     }
 
@@ -2024,6 +2062,7 @@ package final class AgentChatStore {
         isHostConnected = isConnected
         refreshBackgroundWork()
         guard isConnected else {
+            dropEarlyOpen()
             if isWatchingWhileHidden { stopLoop() }
             stopSwarmLoop()
             return
@@ -2265,6 +2304,10 @@ package final class AgentChatStore {
         return nil
     }
 
+    package var homeStartsConversation: Bool {
+        program == .opencode && conversation.phase == .unavailable(.awaitingFirstMessage(.opencode))
+    }
+
     /// What a session check reads besides the screen, while herdr reports a
     /// session Chat follows.
     private var sessionCheckInput: ChatSessionCheckInput? {
@@ -2345,7 +2388,9 @@ package final class AgentChatStore {
             needsCodexHoldCheck = true
         }
         if sessionChanged || identityChanged || bindingReturned {
-            sessionRecordRevision += 1
+            let savedRecordEnded =
+                checksProcess && !identityChanged && isAwaitingSession && next.agentSession == nil
+            if !savedRecordEnded { sessionRecordRevision += 1 }
             if checksProcess {
                 if identityChanged { adopt(.noSession, replacingAgent: true) }
                 sessionEvidenceMayHaveChanged()
@@ -2411,6 +2456,74 @@ package final class AgentChatStore {
         guard await acquireStepGate() else { return }
         defer { releaseStepGate() }
         await performStep(deferSecondaryAfterInitialOpen: deferSecondaryAfterInitialOpen)
+    }
+
+    private struct EarlyOpen {
+        let engine: ChatConversationEngine
+        let read: Int
+        let startedAt: Date
+        let lostAMessage: Bool
+        let requiresLiveBody: Bool
+        let task: Task<ChatConversationSnapshot, Never>
+    }
+
+    private func openWhileCheckingSession() {
+        guard isVisible, isHostConnected, isAwaitingSession, let engine, earlyOpen?.engine !== engine,
+            source.sessionEvidence != nil, source.files.amp == nil, evidenceReason == nil,
+            needsAgentRefresh || sessionRecheckIsDue, !hasUnresolvedAgySession,
+            conversation.isFromCache, conversation.phase == .locating, openIsDue, olderRequest == nil
+        else { return }
+        dropEarlyOpen()
+        readsBegun += 1
+        let directories = directories
+        let context = projectionContext
+        let lostAMessage = hasLostAMessage
+        let requiresLiveBody = hasUnsettledSends
+        earlyOpen = EarlyOpen(
+            engine: engine, read: readsBegun, startedAt: now(), lostAMessage: lostAMessage,
+            requiresLiveBody: requiresLiveBody,
+            task: Task {
+                await SSHOperationContext.$priority.withValue(.interactive) {
+                    await engine.open(
+                        directories: directories, context: context, lostAMessage: lostAMessage,
+                        requiresLiveBody: requiresLiveBody)
+                }
+            })
+    }
+
+    private func dropEarlyOpen() {
+        earlyOpen?.task.cancel()
+        earlyOpen = nil
+    }
+
+    private func earlyOpenRoot(for evidence: ChatSessionEvidence) async -> String? {
+        guard let earlyOpen, earlyOpen.engine === engine, isAwaitingSession, evidenceRoot == nil, program != .devin,
+            case .bound(let sessionID, let root?, _) = evidence,
+            followed == ConversationReference(program: program, sessionID: sessionID),
+            await earlyOpen.engine.confine(to: root)
+        else { return nil }
+        return root
+    }
+
+    private func takeEarlyOpen(
+        by engine: ChatConversationEngine, context: ChatProjectionContext
+    ) async -> (open: EarlyOpen, snapshot: ChatConversationSnapshot)? {
+        guard let open = earlyOpen else { return nil }
+        earlyOpen = nil
+        guard open.engine === engine, open.lostAMessage == hasLostAMessage,
+            open.requiresLiveBody == hasUnsettledSends
+        else {
+            open.task.cancel()
+            return nil
+        }
+        let opened = await withTaskCancellationHandler {
+            await open.task.value
+        } onCancel: {
+            open.task.cancel()
+        }
+        guard case .following = opened.phase, opened.readFailure == nil else { return nil }
+        if let evidenceRoot, await !engine.confine(to: evidenceRoot) { return nil }
+        return (open, await engine.reproject(context: context))
     }
 
     private func performVerifiedStep() async -> Bool {
@@ -2533,6 +2646,7 @@ package final class AgentChatStore {
             lateEvidenceCheckAt = nil
             if evidenceReason != nil { needsAgentRefresh = true }
         }
+        if !backingOff { openWhileCheckingSession() }
         let canOpenOrPollImmediately: Bool
         if case .following = conversation.phase {
             canOpenOrPollImmediately = true
@@ -2594,9 +2708,9 @@ package final class AgentChatStore {
         }
         let context = projectionContext
         let snapshot: ChatConversationSnapshot
-        let readStart = now()
+        var readStart = now()
         readsBegun += 1
-        let read = readsBegun
+        var read = readsBegun
         var polled = false
         var opened = false
         var didRead = true
@@ -2623,13 +2737,19 @@ package final class AgentChatStore {
             }
             polled = true
         } else if openIsDue {
-            let opensForViewer = runningVisible && conversation.phase == .locating
-            snapshot = await SSHOperationContext.$priority.withValue(
-                opensForViewer ? .interactive : SSHOperationContext.priority
-            ) {
-                await engine.open(
-                    directories: directories, context: context, lostAMessage: hasLostAMessage,
-                    requiresLiveBody: hasUnsettledSends)
+            if let early = await takeEarlyOpen(by: engine, context: context) {
+                snapshot = early.snapshot
+                readStart = early.open.startedAt
+                read = early.open.read
+            } else {
+                let opensForViewer = runningVisible && conversation.phase == .locating
+                snapshot = await SSHOperationContext.$priority.withValue(
+                    opensForViewer ? .interactive : SSHOperationContext.priority
+                ) {
+                    await engine.open(
+                        directories: directories, context: context, lostAMessage: hasLostAMessage,
+                        requiresLiveBody: hasUnsettledSends)
+                }
             }
             if !Task.isCancelled, engine === self.engine { scheduleNextOpen(after: snapshot) }
             opened = true
@@ -2767,6 +2887,7 @@ package final class AgentChatStore {
                 rawAgySideQuestions = poll.agySnapshot
                 sideQuestionsHoldActivePace = poll.holdsActivePace
                 observeSideQuestions(poll)
+                await confirmSideQuestionOnScreen()
             }
         }
         guard !Task.isCancelled, engine === self.engine, !isAwaitingSession else { return }
@@ -3038,6 +3159,7 @@ package final class AgentChatStore {
         codexCatalogTask?.cancel()
         codexCatalogTask = nil
         cancelPostOpenSecondary()
+        dropEarlyOpen()
         isWatchingWhileHidden = false
         guard let loop else { return }
         loop.cancel()
@@ -3204,9 +3326,16 @@ package final class AgentChatStore {
                     try await readEvidence(sessionEvidence)
                 }
                 guard !Task.isCancelled, recordRevision == sessionRecordRevision else { return nil }
+                let earlyRoot = await earlyOpenRoot(for: evidence)
+                guard !Task.isCancelled, recordRevision == sessionRecordRevision else { return nil }
+                if let earlyRoot {
+                    evidenceRoot = earlyRoot
+                    engineTranscriptRoot = earlyRoot
+                }
                 agentRefreshFailure = nil
                 updateReadFailure()
                 adoptEvidence(evidence, droid: target)
+                if isAwaitingSession { dropEarlyOpen() }
                 return nil
             }
             stepReadTheHost = true
@@ -3509,6 +3638,7 @@ package final class AgentChatStore {
         evidenceRoot = transcriptRoot
         refreshCodexModelCatalogIfNeeded()
         if rootsSavedCopy, transcriptCacheScope == savedScope, let followed {
+            dropEarlyOpen()
             cancelPostOpenSecondary()
             postOpenSaveTask = nil
             engine = makeEngine(followed)
@@ -3964,6 +4094,7 @@ package final class AgentChatStore {
         lastReadStartedAt = nil
         readToEndStartedAt = nil
         cancelPostOpenSecondary()
+        dropEarlyOpen()
         postOpenSaveTask = nil
         engine = target.map { makeEngine($0, seed: seed, startsAwaitingFirstMessage: startsAwaitingFirstMessage) }
         restored = startsAwaitingFirstMessage

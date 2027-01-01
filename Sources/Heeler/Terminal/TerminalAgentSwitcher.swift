@@ -1085,7 +1085,7 @@ struct TerminalAgentSwitcherModeControl {
 /// toggle pinned at the trailing edge — outside the scroll view, so the one
 /// control that summons the keyboard back can never scroll out of reach.
 struct TerminalAgentSwitcherRow: View {
-    let switcher: TerminalAgentSwitcher
+    let switcher: TerminalAgentSwitcher?
     let isKeyboardUp: Bool
     let toggleKeyboard: () -> Void
     var isToolsKeyboardPresented = false
@@ -1104,6 +1104,13 @@ struct TerminalAgentSwitcherRow: View {
 
     private var hairline: CGFloat { 1 / max(displayScale, 1) }
 
+    private var keyboardStrip: TerminalKeyboardStripPresentation {
+        TerminalKeyboardStripPresentation(
+            isKeyboardUp: isKeyboardUp,
+            isToolsKeyboardPresented: isToolsKeyboardPresented,
+            offersKeyboardSwitch: switchKeyboard != nil)
+    }
+
     private var rowHeight: CGFloat {
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
         return TerminalAgentSwitcherBar.preferredHeight(for: traits)
@@ -1111,7 +1118,11 @@ struct TerminalAgentSwitcherRow: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            StripRepresentable(switcher: switcher, scroll: scroll)
+            if let switcher {
+                StripRepresentable(switcher: switcher, scroll: scroll)
+            } else {
+                Spacer(minLength: 0)
+            }
             Rectangle()
                 .fill(Color(uiColor: .separator))
                 .frame(width: hairline, height: min(rowHeight - 16, max(20, rowHeight * 0.5)))
@@ -1124,10 +1135,9 @@ struct TerminalAgentSwitcherRow: View {
                     accessibilityHint: modeControl.accessibilityHint,
                     action: modeControl.action)
             }
-            if isKeyboardUp, let switchKeyboard {
+            if keyboardStrip.showsKeyboardSwitch, let switchKeyboard {
                 trailingIconButton(
-                    systemImage: isToolsKeyboardPresented
-                        ? "keyboard" : "wrench.and.screwdriver",
+                    systemImage: keyboardStrip.keyboardSwitchSymbol,
                     pointSize: Self.glyphPointSize,
                     horizontalOffset: 0,
                     accessibilityLabel: isToolsKeyboardPresented
@@ -1135,8 +1145,7 @@ struct TerminalAgentSwitcherRow: View {
                     action: switchKeyboard)
             }
             trailingIconButton(
-                systemImage: isKeyboardUp
-                    ? "keyboard.chevron.compact.down" : "keyboard",
+                systemImage: keyboardStrip.keyboardToggleSymbol,
                 pointSize: Self.glyphPointSize,
                 horizontalOffset: -Self.groupedGlyphOffset,
                 accessibilityLabel: isKeyboardUp ? String(localized: "Dismiss keyboard") : String(localized: "Show keyboard"),

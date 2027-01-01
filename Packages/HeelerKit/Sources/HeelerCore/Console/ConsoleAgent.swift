@@ -51,6 +51,7 @@ package struct ConsoleAgent: Identifiable, Sendable, Equatable {
     package let repositoryCheckout: RepositoryCheckout?
     package var startsTerminalsInWindowsDirectories = false
     package var tabLabelIsAutomatic = false
+    package var savedLeadID: String?
     /// Only the resolved directory from the latest PaneInfo.
     private var paneDirectory: String?
 
@@ -266,6 +267,9 @@ package struct ConsoleWorkspace: Codable, Identifiable, Hashable, Sendable {
     package let order: Int
     package let checkout: RepositoryCheckout?
     package let launchDirectory: String?
+    package let leadID: String?
+
+    package static let leadTokenName = "heeler_lead"
 
     /// The snapshot's checkout path, when the workspace reported git
     /// metadata: the one directory the Workspace itself vouches for.
@@ -273,13 +277,14 @@ package struct ConsoleWorkspace: Codable, Identifiable, Hashable, Sendable {
 
     package init(
         id: String, label: String, order: Int = Int.max, checkout: RepositoryCheckout? = nil,
-        launchDirectory: String? = nil
+        launchDirectory: String? = nil, leadID: String? = nil
     ) {
         self.id = id
         self.label = label
         self.order = order
         self.checkout = checkout
         self.launchDirectory = launchDirectory
+        self.leadID = leadID
     }
 }
 

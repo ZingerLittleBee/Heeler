@@ -54,6 +54,8 @@ package struct PairingCode: Sendable, Equatable {
     /// Bootstrap Key (ADR 0023).
     package var needsConfirmation: Bool { endpoint != nil && bootstrap == nil }
 
+    package var tailnetAddress: String? { addresses.first(where: TailnetAddress.matches) }
+
     /// The single-use Enrollment credential carried inside a Pairing Code.
     /// Lives in memory only; never enters the Keychain (ADR 0007).
     package struct Bootstrap: Sendable, Equatable {

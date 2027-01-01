@@ -387,11 +387,20 @@ extension HerdrCoreSessionBinder {
         {
             return .bound(sessionID: session, transcriptRoot: nil, directory: nil)
         }
-        guard let label = record.labels[HerdrCoreLaunch.sessionHintLabel],
-            let session = OpenCodeSessionID(label), let argv = launchArguments(of: process, in: record),
-            zip(argv, argv.dropFirst()).contains(where: { $0 == "-s" && $1 == label })
+        guard let session = launchSession(of: process, in: record), let argv = launchArguments(of: process, in: record),
+            Self.startsOpenCode(on: session, argv)
         else { return cannotTell }
         return .bound(sessionID: session.rawValue, transcriptRoot: nil, directory: nil)
+    }
+
+    private func launchSession(
+        of process: HostProcessReader.Facts, in record: HerdrCoreTerminalRecord
+    ) -> OpenCodeSessionID? {
+        if let label = record.labels[HerdrCoreLaunch.sessionHintLabel] { return OpenCodeSessionID(label) }
+        guard case .tmux = processScope,
+            case .value(let hint)? = process.variables[HerdrCoreLaunch.sessionHintVariable]
+        else { return nil }
+        return OpenCodeSessionID(hint)
     }
 
     private func launchArguments(
@@ -434,9 +443,35 @@ extension HerdrCoreSessionBinder {
         return nil
     }
 
+    private static func startsOpenCode(on session: OpenCodeSessionID, _ argv: [String]) -> Bool {
+        zip(argv, argv.dropFirst()).contains { $0 == "-s" && $1 == session.rawValue }
+    }
+
     private static let rexOpenCodeSessionLimit = 16 * 1024
 
     private func rexOpenCodeSession(
+        of process: HostProcessReader.Facts, pid: String, start: String
+    ) async throws -> String? {
+        if let session = try await rexOpenCodePluginSession(of: process, pid: pid, start: start) { return session }
+        return try await rexOpenCodeLaunchSession(of: process, pid: pid, start: start)
+    }
+
+    private func rexOpenCodeLaunchSession(
+        of process: HostProcessReader.Facts, pid: String, start: String
+    ) async throws -> String? {
+        guard case .value(let hint)? = process.variables[HerdrCoreLaunch.sessionHintVariable],
+            let session = OpenCodeSessionID(hint)
+        else { return nil }
+        let facts = try await processes(
+            HostProcessReader.Request(
+                pids: [pid], readsStart: true, argumentsAmong: ["-s", session.rawValue], preservesArgumentOrder: true))
+        guard let live = facts[pid], live.start == .value(start), case .value(let argv) = live.argumentVector,
+            Self.startsOpenCode(on: session, argv)
+        else { return nil }
+        return session.rawValue
+    }
+
+    private func rexOpenCodePluginSession(
         of process: HostProcessReader.Facts, pid: String, start: String
     ) async throws -> String? {
         guard case .value(let home)? = process.variables[Self.homeVariable], RemoteFilePath.isAcceptable(home) else {

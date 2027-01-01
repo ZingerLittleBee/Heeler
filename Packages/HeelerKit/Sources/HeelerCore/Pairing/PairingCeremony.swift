@@ -98,12 +98,17 @@ package struct PairingResult: Sendable, Equatable {
     /// pinned one from the Pairing Code but algorithm-aware, ready for the
     /// known-hosts store.
     package let hostKeyFingerprint: HostKeyFingerprint
+    package let overlayNetworkID: UUID?
 
-    package init(address: String, port: Int, username: String, hostKeyFingerprint: HostKeyFingerprint) {
+    package init(
+        address: String, port: Int, username: String, hostKeyFingerprint: HostKeyFingerprint,
+        overlayNetworkID: UUID? = nil
+    ) {
         self.address = address
         self.port = port
         self.username = username
         self.hostKeyFingerprint = hostKeyFingerprint
+        self.overlayNetworkID = overlayNetworkID
     }
 }
 
@@ -121,13 +126,18 @@ package struct PairedMachine: Sendable, Equatable {
     /// The code was shown inside a running Herdr TUI, so the Host has one
     /// whether or not the look finds it.
     package let runsHerdrTUI: Bool
+    package let overlayNetworkID: UUID?
 
-    package init(username: String, addresses: [String], port: Int, hostKeyFingerprint: HostKeyFingerprint, runsHerdrTUI: Bool) {
+    package init(
+        username: String, addresses: [String], port: Int, hostKeyFingerprint: HostKeyFingerprint, runsHerdrTUI: Bool,
+        overlayNetworkID: UUID? = nil
+    ) {
         self.username = username
         self.addresses = addresses
         self.port = port
         self.hostKeyFingerprint = hostKeyFingerprint
         self.runsHerdrTUI = runsHerdrTUI
+        self.overlayNetworkID = overlayNetworkID
     }
 }
 

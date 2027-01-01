@@ -26,6 +26,10 @@ package struct ChatLine: Equatable, Sendable {
     /// True when `data` holds only a prefix of the line.
     package var isTruncated: Bool { shortenedKeys == nil && data.count < length }
 
+    package var isTextShortened: Bool {
+        shortenedKeys.map { $0 != [HostTranscriptSkim.encodedKey] } ?? false
+    }
+
     /// The offset just past the line's newline.
     package var end: UInt64 { offset + UInt64(length) + 1 }
 }
