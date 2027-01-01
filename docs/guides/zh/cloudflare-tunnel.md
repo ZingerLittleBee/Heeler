@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/cloudflare-tunnel.md at bf43cef5b -->
+<!-- Translated from docs/guides/cloudflare-tunnel.md at df919e3be -->
 # 通过 Cloudflare Tunnel 连接 Host
 
 Cloudflare Tunnel 通过一条只由 Host 主动发起的出站连接把你的 Host 接入 Cloudflare，路由器无需开放任何端口。手机上运行的 Cloudflare 客户端 App 再承载 Heeler 的 SSH 会话。
@@ -65,7 +65,7 @@ Cloudflare Tunnel 通过一条只由 Host 主动发起的出站连接把你的 H
 
 按[准备 Host](add-a-host-manually.md#准备-host) 中的说明，在 Mac 上准备好后端、账户与登录方式，然后按以下步骤添加 Host：
 
-1. 打开 **主机** 并轻点 **+**。填写第 2 步的地址。在 **更多选项** 下，**网络** 保持 **直连**，端口保持 `22`，**跳板机** 留空。（**直连** 表示由 Heeler 自己发起连接，是 VPN App 让该地址变得可达。）
+1. 打开 **主机**，轻点 **+**，再选 **SSH**。填写第 2 步的地址。在 **更多选项** 下，**网络** 保持 **直连**，端口保持 `22`，**跳板机** 留空。（**直连** 表示由 Heeler 自己发起连接，是 VPN App 让该地址变得可达。）
 2. 填写 **用户** 和登录方式，然后轻点 **连接**。
 3. 仅在显示的指纹与 Mac 上的一致时轻点 **信任并继续**，然后保持勾选你想要的 Server 并添加 Host。
 4. 如果 iOS 询问 Heeler 是否可以访问本地网络，请允许。Mac 的地址属于私有地址，缺少该权限时路由会失败。

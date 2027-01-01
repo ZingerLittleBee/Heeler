@@ -22,7 +22,7 @@ struct HostTelemetryPresentationTests {
 
         #expect(presentation.title == "26 ms")
         #expect(presentation.accessibilityLabel == "Host API connection latency")
-        #expect(presentation.accessibilityValue == "26 milliseconds over SSH")
+        #expect(presentation.accessibilityValue == "26 milliseconds")
     }
 
     @Test func subMillisecondLatencyNeverRoundsToZero() throws {
@@ -30,7 +30,7 @@ struct HostTelemetryPresentationTests {
             HostTelemetryPresentation(status: .connected, latency: .microseconds(400)))
 
         #expect(presentation.title == "<1 ms")
-        #expect(presentation.accessibilityValue == "Less than 1 millisecond over SSH")
+        #expect(presentation.accessibilityValue == "Less than 1 millisecond")
     }
 
     @Test func oneMillisecondIsTheFirstSpokenSingular() throws {
@@ -38,7 +38,7 @@ struct HostTelemetryPresentationTests {
             HostTelemetryPresentation(status: .connected, latency: .milliseconds(1)))
 
         #expect(presentation.title == "1 ms")
-        #expect(presentation.accessibilityValue == "1 millisecond over SSH")
+        #expect(presentation.accessibilityValue == "1 millisecond")
     }
 
     /// The floor is the value, not the rounding: 1.4 ms is a measured

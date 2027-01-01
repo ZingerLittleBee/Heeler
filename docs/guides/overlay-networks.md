@@ -30,7 +30,7 @@ Before following a provider guide, complete [Prepare the Host](add-a-host-manual
 
 Come here from your provider guide once the Host and Heeler are on the same overlay network.
 
-1. Open **Hosts** and tap **+**. Tap **More Options**, set **Network** to your saved overlay network, fill in **Address** and **Port**, and go back. For Tailscale, EasyTier, and tailcat, you can instead open the network in **Settings > Overlay Networks** and tap **Add** beside the Host to pre-fill the network and address.
+1. Open **Hosts**, tap **+**, and choose **SSH**. Tap **More Options**, set **Network** to your saved overlay network, fill in **Address** and **Port**, and go back. For Tailscale, EasyTier, and tailcat, you can instead open the network in **Settings > Overlay Networks** and tap **Add** beside the Host to pre-fill the network and address.
 2. Fill in **User** and your sign-in method (see [Add a Host Manually](add-a-host-manually.md)), then tap **Connect**.
 3. Tap **Trust and Continue** only if the fingerprint matches the Host's.
 4. Leave the Servers you want checked, name the Host if you like, and add it. If nothing connects afterwards, open the Host, tap the Server, fix what its checks name, and tap **Run Checks Again**.

@@ -152,7 +152,7 @@ struct RexInventoryLiveTests {
 /// link and each data link open on a Unix socket channel of their own.
 actor LocalRexTransport: RexTransport {
     nonisolated let routeID: UUID? = nil
-    nonisolated let socket: RexSocket
+    nonisolated let socket: RexSocket?
     nonisolated let foundSocket: RexSocket? = nil
     nonisolated let foundKernel: String? = nil
     private let path: String

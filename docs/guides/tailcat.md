@@ -50,7 +50,7 @@ The tunnel exists only while this command runs, so leave it in a persistent term
 
 ## 4. Heeler: add the Mac as a Host
 
-Open the tunnel in **Settings > Overlay Networks** and tap **Add** next to its server, or tap **+** in **Hosts**, open **More Options**, and set **Network** to the tunnel. Then follow [Connect from Heeler](overlay-networks.md#connect-from-heeler) with these values:
+Open the tunnel in **Settings > Overlay Networks** and tap **Add** next to its server, or tap **+** in **Hosts**, choose **SSH**, open **More Options**, and set **Network** to the tunnel. Then follow [Connect from Heeler](overlay-networks.md#connect-from-heeler) with these values:
 
 | Field | Value |
 | --- | --- |

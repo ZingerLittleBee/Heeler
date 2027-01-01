@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/vps-jump-host-setup.md at bf43cef5b -->
+<!-- Translated from docs/guides/vps-jump-host-setup.md at df919e3be -->
 # 通过 VPS 配置远程访问
 
 当你的 Host 位于 NAT 之后、Heeler 无法直接连接时，请按本指南配置反向隧道访问。下方命令以 macOS（使用 `launchd`）为例；Linux 主机请用 OpenSSH 和 `systemd` 服务替代步骤 1 与步骤 12。Windows 主机请参见 [Windows 配置](windows-setup.md)。
@@ -84,7 +84,7 @@ ssh-keygen -lf ~/.ssh/VPS_NAME-tunnel.pub
 
 **运行位置：iOS**
 
-在 Heeler 中打开 **主机** 并轻点 **+**，在 **认证** 下保持选中 **设备密钥**，轻点 **拷贝 authorized_keys 行** 复制公钥行。格式形如：
+在 Heeler 中打开 **主机**，轻点 **+**，再选 **SSH**，在 **认证** 下保持选中 **设备密钥**，轻点 **拷贝 authorized_keys 行** 复制公钥行。格式形如：
 
 ```text
 ssh-ed25519 AAAA... heeler
@@ -437,7 +437,7 @@ state = running
 
 **运行位置：iOS**
 
-在 **主机** 中轻点 **+**，轻点 **更多选项** 填写隧道与 Jump Host 字段，返回后填写第一步的其余内容：
+在 **主机** 中轻点 **+**，选择 **SSH**，轻点 **更多选项** 填写隧道与 Jump Host 字段，返回后填写第一步的其余内容：
 
 | 字段 | 值 |
 |---|---|

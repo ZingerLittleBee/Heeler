@@ -183,6 +183,7 @@ package actor RexDataLink {
 
     private let webSocket: WebSocketLink
     private let token: RexDataResumeToken
+    private let source: RexDataSource
     private let options: Options
     private let sleep: Sleep
     /// Stream bytes returned by `receive`, on this connection and every
@@ -193,10 +194,11 @@ package actor RexDataLink {
     private var resumeSpent = false
 
     private init(
-        webSocket: WebSocketLink, welcome: RexDataWelcome, receivedByteCount: UInt64,
+        webSocket: WebSocketLink, welcome: RexDataWelcome, receivedByteCount: UInt64, source: RexDataSource,
         options: Options, sleep: @escaping Sleep
     ) {
         self.webSocket = webSocket
+        self.source = source
         nonce = welcome.nonce
         token = welcome.resumeToken
         self.receivedByteCount = receivedByteCount
@@ -220,7 +222,7 @@ package actor RexDataLink {
     /// goes once more on a new channel. A channel the ticket never comes for
     /// is closed.
     package static func prepare(
-        route: RexDataRoute, options: Options = Options(),
+        route: RexDataRoute, source: RexDataSource = .terminal, options: Options = Options(),
         sleep: @escaping Sleep = { try await Task.sleep(for: $0) }
     ) async throws -> WebSocketLink {
         let channel = try await route.openChannel()
@@ -228,7 +230,7 @@ package actor RexDataLink {
             try? await channel.close(timeout: Self.channelCloseTimeout)
             throw CancellationError()
         }
-        return try await upgrade(channel, options: options, sleep: sleep)
+        return try await upgrade(channel, for: source, options: options, sleep: sleep)
     }
 
     package static func open(
@@ -241,9 +243,11 @@ package actor RexDataLink {
     }
 
     package static func open(
-        session: String, block: String, route: RexDataRoute, options: Options = Options(),
+        session: String, block: String, source: RexDataSource = .terminal, route: RexDataRoute,
+        options: Options = Options(),
         sleep: @escaping Sleep = { try await Task.sleep(for: $0) },
         prepared: Task<WebSocketLink, any Error>?,
+        ticketing: Task<RexDataTicket, any Error>? = nil,
         parallelUpgrade: Bool
     ) async throws -> RexDataLink {
         if let prepared {
@@ -259,8 +263,12 @@ package actor RexDataLink {
             }
             let ticket: RexDataTicket
             do {
-                ticket = try await Self.ticket(
-                    session: session, block: block, route: route, deadline: options.ticketDeadline)
+                if let ticketing {
+                    ticket = try await ticketing.value
+                } else {
+                    ticket = try await Self.ticket(
+                        session: session, block: block, source: source, route: route, deadline: options.ticketDeadline)
+                }
             } catch {
                 if let webSocket { await webSocket.disconnect() }
                 throw error
@@ -272,27 +280,29 @@ package actor RexDataLink {
                         RexDataHandshake.hello(ticket), on: webSocket, options: options, sleep: sleep)
                     return RexDataLink(
                         webSocket: webSocket, welcome: welcome, receivedByteCount: 0,
-                        options: options, sleep: sleep)
+                        source: source, options: options, sleep: sleep)
                 } catch RexDataLinkError.ended(.linkLost) {
-                    liveSocket = try await upgrade(try await route.openChannel(), options: options, sleep: sleep)
+                    liveSocket = try await upgrade(
+                        try await route.openChannel(), for: source, options: options, sleep: sleep)
                 }
             } else {
-                liveSocket = try await upgrade(try await route.openChannel(), options: options, sleep: sleep)
+                liveSocket = try await upgrade(
+                    try await route.openChannel(), for: source, options: options, sleep: sleep)
             }
             let welcome = try await exchange(
                 RexDataHandshake.hello(ticket), on: liveSocket, options: options, sleep: sleep)
             return RexDataLink(
-                webSocket: liveSocket, welcome: welcome, receivedByteCount: 0, options: options,
-                sleep: sleep)
+                webSocket: liveSocket, welcome: welcome, receivedByteCount: 0, source: source,
+                options: options, sleep: sleep)
         }
         let channel = try await route.openChannel()
         if parallelUpgrade {
             let ticketTask = Task {
                 try await Self.ticket(
-                    session: session, block: block, route: route, deadline: options.ticketDeadline)
+                    session: session, block: block, source: source, route: route, deadline: options.ticketDeadline)
             }
             let upgradeTask = Task {
-                try await Self.upgrade(channel, options: options, sleep: sleep)
+                try await Self.upgrade(channel, for: source, options: options, sleep: sleep)
             }
             let ticket: RexDataTicket
             do {
@@ -319,32 +329,34 @@ package actor RexDataLink {
                     upgradeTask.cancel()
                 }
             } catch RexDataLinkError.ended(.linkLost) {
-                webSocket = try await upgrade(try await route.openChannel(), options: options, sleep: sleep)
+                webSocket = try await upgrade(
+                    try await route.openChannel(), for: source, options: options, sleep: sleep)
             }
             let welcome = try await exchange(
                 RexDataHandshake.hello(ticket), on: webSocket, options: options, sleep: sleep)
             return RexDataLink(
-                webSocket: webSocket, welcome: welcome, receivedByteCount: 0, options: options,
-                sleep: sleep)
+                webSocket: webSocket, welcome: welcome, receivedByteCount: 0, source: source,
+                options: options, sleep: sleep)
         }
         let ticket: RexDataTicket
         do {
             ticket = try await Self.ticket(
-                session: session, block: block, route: route, deadline: options.ticketDeadline)
+                session: session, block: block, source: source, route: route, deadline: options.ticketDeadline)
         } catch {
             try? await channel.close(timeout: Self.channelCloseTimeout)
             throw error
         }
         let webSocket: WebSocketLink
         do {
-            webSocket = try await upgrade(channel, options: options, sleep: sleep)
+            webSocket = try await upgrade(channel, for: source, options: options, sleep: sleep)
         } catch RexDataLinkError.ended(.linkLost) {
-            webSocket = try await upgrade(try await route.openChannel(), options: options, sleep: sleep)
+            webSocket = try await upgrade(
+                try await route.openChannel(), for: source, options: options, sleep: sleep)
         }
         let welcome = try await exchange(RexDataHandshake.hello(ticket), on: webSocket, options: options, sleep: sleep)
         return RexDataLink(
-            webSocket: webSocket, welcome: welcome, receivedByteCount: 0, options: options,
-            sleep: sleep)
+            webSocket: webSocket, welcome: welcome, receivedByteCount: 0, source: source,
+            options: options, sleep: sleep)
     }
 
     /// How long closing a channel that never carried a WebSocket may take.
@@ -353,8 +365,8 @@ package actor RexDataLink {
     private struct TicketRequest: Encodable, Sendable {
         package let sessionID: String
         package let blockID: String
-        package let dataRefID = RexDataProtocol.terminalDataSource
-        package let subprotocol = RexDataProtocol.terminalSubprotocol
+        package let dataRefID: String
+        package let subprotocol: String
 
         package enum CodingKeys: String, CodingKey {
             case sessionID = "session_id"
@@ -368,14 +380,18 @@ package actor RexDataLink {
         package let ticket: String?
     }
 
-    private static func ticket(session: String, block: String, route: RexDataRoute, deadline: Duration)
-        async throws -> RexDataTicket
-    {
+    package static func ticket(
+        session: String, block: String, source: RexDataSource, route: RexDataRoute,
+        deadline: Duration = Options().ticketDeadline
+    ) async throws -> RexDataTicket {
         let answer: TicketAnswer
         do {
             let control = try await route.control()
             let response = try await control.call(
-                "data.connect", payload: TicketRequest(sessionID: session, blockID: block), deadline: deadline)
+                "data.connect",
+                payload: TicketRequest(
+                    sessionID: session, blockID: block, dataRefID: source.id, subprotocol: source.subprotocol),
+                deadline: deadline)
             answer = try response.result(TicketAnswer.self)
         } catch let error as RexControlError {
             if case .unreadableResult = error { throw RexDataLinkError.ticketUnreadable }
@@ -387,14 +403,14 @@ package actor RexDataLink {
         return ticket
     }
 
-    /// Upgrades `channel` for the terminal subprotocol. The WebSocket owns
+    /// Upgrades `channel` for `source`'s subprotocol. The WebSocket owns
     /// the channel from here, and closes it when the upgrade fails.
-    private static func upgrade(_ channel: any HeelerSSHAPIChannel, options: Options, sleep: @escaping Sleep)
-        async throws -> WebSocketLink
-    {
+    private static func upgrade(
+        _ channel: any HeelerSSHAPIChannel, for source: RexDataSource, options: Options, sleep: @escaping Sleep
+    ) async throws -> WebSocketLink {
         do {
             return try await WebSocketLink.connect(
-                over: channel, path: RexDataProtocol.path, subprotocol: RexDataProtocol.terminalSubprotocol,
+                over: channel, path: RexDataProtocol.path, subprotocol: source.subprotocol,
                 options: options.webSocket, sleep: sleep)
         } catch let error as WebSocketError {
             switch error {
@@ -486,6 +502,14 @@ package actor RexDataLink {
         }
     }
 
+    package func send(_ bytes: Data) async throws {
+        do {
+            try await webSocket.send(binary: bytes)
+        } catch let error as WebSocketError {
+            throw RexDataLinkError.ended(ended(RexDataEnding(error)))
+        }
+    }
+
     /// The first ending recorded wins: one this side chose stands over what
     /// the WebSocket reports for it.
     private func ended(_ reason: RexDataEnding) -> RexDataEnding {
@@ -512,7 +536,8 @@ package actor RexDataLink {
         resumeSpent = true
         let webSocket: WebSocketLink
         do {
-            webSocket = try await Self.upgrade(try await route.openChannel(), options: options, sleep: sleep)
+            webSocket = try await Self.upgrade(
+                try await route.openChannel(), for: source, options: options, sleep: sleep)
         } catch {
             // The RESUME never went out, so the stream still waits for one.
             resumeSpent = false
@@ -526,7 +551,7 @@ package actor RexDataLink {
         }
         return RexDataLink(
             webSocket: webSocket, welcome: welcome, receivedByteCount: receivedByteCount,
-            options: options, sleep: sleep)
+            source: source, options: options, sleep: sleep)
     }
 
     // MARK: Ending

@@ -4,9 +4,6 @@ import HeelerCore
 import HeelerDomain
 
 /// Local Agent Detail destination for one ordinary herdr shell terminal.
-/// Ghostty owns direct keyboard input, output, scrollback and resize. There is
-/// intentionally no Composer, Agent switcher, staging, notification, or Agent
-/// operation on this surface.
 ///
 /// The keyboard follows the user across the screen change: a terminal opened
 /// with the keyboard up comes up typing-ready, one opened with it down stays
@@ -69,6 +66,8 @@ struct ShellTerminalView: View {
     var certificateProfileID: String? = nil
     /// Whether the Host's SSH connection is currently connected.
     var isHostConnected: Bool = true
+    var sendTo: (@MainActor () -> AgentComposerSendTo?)? = nil
+    var composerButtons = ComposerButtonLayout.standard
     let onBack: @MainActor () async -> Void
 
     /// An Agent's screen this one leaves for: one its shell started.
@@ -118,6 +117,9 @@ struct ShellTerminalView: View {
     /// not Agent detail's input mode: hiding it here must not move every
     /// Agent back to the Composer. Off by default.
     @AppStorage(Self.shortcutRowDefaultsKey) private var isShortcutRowEnabled = false
+    @AppStorage(ShellInputMode.defaultsKey) private var inputMode: ShellInputMode = .raw
+    @State private var isComposerFocused = false
+    @State private var composerNotice: String?
     @State private var isShowingTerminalOverview = false
     @State private var terminalOverviewKeyboard: TerminalKeyboardMode?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -175,7 +177,9 @@ struct ShellTerminalView: View {
         // is dropped and Ghostty keeps rendering under the keyboard:
         // `WindowReader` reports the window from a sibling, whose order
         // against the surface's own `didMoveToWindow` is not guaranteed.
+        let composes = inputMode == .composer
         screen.claimsKeyboard = { [keyboardInset, keyboardControl, keyboardHandoff, sceneWindow] in
+            guard !composes else { return false }
             let claims: Bool
             if let previous = keyboardControl.terminal {
                 claims = previous.wantsKeyboard
@@ -203,7 +207,7 @@ struct ShellTerminalView: View {
         Self.keyboardPresentation(
             mode: keyboardMode,
             insetHeight: keyboardInset.height,
-            keyboardIsUp: keyboardControl.isKeyboardUp)
+            keyboardIsUp: keyboardControl.isKeyboardUp || isComposerFocused)
     }
 
     /// Switching back to Text re-presents the system keyboard in place, and
@@ -306,6 +310,24 @@ struct ShellTerminalView: View {
         .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: showsShortcutRow)
     }
 
+    private func moreMenu(isCircular: Bool = false) -> ShellTerminalMoreMenu {
+        ShellTerminalMoreMenu(
+            title: title,
+            backTitle: backTitle,
+            isReturning: isReturning,
+            isClosingTerminal: isClosingTerminal,
+            onBack: { Task { await goBack() } },
+            canEnterPassword: store.canInsertPassword,
+            onEnterPassword: openPasswordSheet,
+            inputMode: inputMode,
+            onToggleInputMode: { setInputMode(inputMode.other) },
+            isCircular: isCircular,
+            copyablePaneID: copyablePaneID,
+            isConfirmingClose: $isConfirmingClose,
+            onCloseTerminal: onCloseTerminal == nil
+                ? nil : { closeTerminal() })
+    }
+
     private var inputRow: ShellTerminalInputRow {
         ShellTerminalInputRow(
             mode: Binding(
@@ -315,18 +337,47 @@ struct ShellTerminalView: View {
             isKeyboardUp: isKeyboardShown,
             toggleKeyboard: toggleKeyboard,
             isShortcutRowEnabled: $isShortcutRowEnabled,
-            more: ShellTerminalMoreMenu(
-                title: title,
-                backTitle: backTitle,
-                isReturning: isReturning,
-                isClosingTerminal: isClosingTerminal,
-                onBack: { Task { await goBack() } },
-                canEnterPassword: store.canInsertPassword,
-                onEnterPassword: openPasswordSheet,
-                copyablePaneID: copyablePaneID,
-                isConfirmingClose: $isConfirmingClose,
-                onCloseTerminal: onCloseTerminal == nil
-                    ? nil : { closeTerminal() }))
+            more: moreMenu())
+    }
+
+    @ViewBuilder
+    private var inputChrome: some View {
+        if inputMode == .composer {
+            composerRow
+        } else {
+            inputRow
+        }
+    }
+
+    private var composerPresentation: ShellComposerPresentation {
+        ShellComposerPresentation(
+            passwordPromptIsOffered: passwordPrompts.offered != nil,
+            takesInput: store.takesInput,
+            draft: store.composerDraft.text,
+            returnIsPending: passwordPrompts.showsEnteredNotice,
+            hasRecipient: store.composerDraft.recipient != nil,
+            voiceBlocksSend: store.composerDraft.voice.blocksSend)
+    }
+
+    private var composerRow: ShellComposerRow {
+        ShellComposerRow(
+            draft: store.composerDraft,
+            presentation: composerPresentation,
+            isFocused: $isComposerFocused,
+            keyboardPresentation: keyboardPresentation,
+            isKeysShown: keyboardMode == .controls,
+            isKeyboardUp: isKeyboardShown,
+            notice: composerNotice,
+            more: moreMenu(isCircular: true),
+            buttonLayout: composerButtons,
+            sendTo: sendTo,
+            keyboardInset: keyboardInset,
+            toggleKeys: {
+                setKeyboardMode(keyboardMode == .controls ? .text : .controls)
+            },
+            toggleKeyboard: toggleKeyboard,
+            useDirectInput: { setInputMode(.raw) },
+            send: sendComposerDraft)
     }
 
     var body: some View {
@@ -379,7 +430,7 @@ struct ShellTerminalView: View {
             // Always present, keyboard up or down: with no title bar, its
             // More menu is the only visible way back or to Close Terminal.
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                inputRow
+                inputChrome
                     .overlay(alignment: .top) { shortcutRowSlot }
                     // Reserved outside the slot's animation, so the terminal
                     // resizes in one step, as it does for the keyboard.
@@ -548,12 +599,27 @@ struct ShellTerminalView: View {
                 else { return }
                 setKeyboardMode(.text)
             }
+            .onChange(of: isComposerFocused) { _, isUp in
+                guard isUp, keyboardMode == .controls,
+                      TerminalKeyboardMode.controlsReleaseFirstResponder
+                else { return }
+                setKeyboardMode(.text)
+            }
+            .onChange(of: store.composerDraft.text) { _, _ in
+                composerNotice = nil
+            }
             .onAppear {
                 detailCrossfade?.contentDidAppear()
                 // A keyboard inherited from the previous screen is already
                 // up: lay the input row out above it from the first frame.
                 if let window = sceneWindow?.window {
                     keyboardInset.inheritPresentedKeyboard(in: window)
+                }
+                if inputMode == .composer, composerPresentation.acceptsTyping,
+                    keyboardHandoff?.consumeShellTerminal() == true
+                {
+                    Self.prepareKeyboardMode(.text, inset: keyboardInset)
+                    isComposerFocused = true
                 }
                 if managesLifecycle { store.rejoin() }
             }
@@ -564,6 +630,7 @@ struct ShellTerminalView: View {
                 // could only re-present the keyboard once it had dropped.
                 if keyboardHandoff?.isArmed != true {
                     keyboardControl.dismissKeyboard()
+                    isComposerFocused = false
                 }
                 if managesLifecycle { store.leave() }
             }
@@ -767,7 +834,16 @@ struct ShellTerminalView: View {
         if keyboardMode == .controls {
             keyboardInset.skipKeyboardRideLeavingToolsDock()
         }
-        Self.prepareKeyboardMode(mode, inset: keyboardInset)
+        let expectsSystemKeyboard =
+            mode == .text && restoresSystemKeyboard
+            && (inputMode != .composer || composerPresentation.acceptsTyping)
+        if mode == .controls {
+            Self.prepareKeyboardMode(.controls, inset: keyboardInset)
+        } else if expectsSystemKeyboard {
+            Self.prepareKeyboardMode(.text, inset: keyboardInset)
+        } else {
+            keyboardInset.resumeHeightCapture()
+        }
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
@@ -779,8 +855,12 @@ struct ShellTerminalView: View {
         switch mode {
         case .controls:
             keyboardControl.dismissKeyboard()
+            if inputMode == .composer { isComposerFocused = false }
         case .text:
-            if restoresSystemKeyboard, !keyboardControl.isFirstResponder {
+            guard restoresSystemKeyboard else { return }
+            if inputMode == .composer {
+                isComposerFocused = composerPresentation.acceptsTyping
+            } else if !keyboardControl.isFirstResponder {
                 keyboardControl.requestKeyboard()
             }
         }
@@ -797,6 +877,8 @@ struct ShellTerminalView: View {
     private func toggleKeyboard() {
         if isKeyboardUpForHandoff {
             hideKeyboard()
+        } else if inputMode == .composer {
+            isComposerFocused = composerPresentation.acceptsTyping
         } else {
             keyboardControl.requestKeyboard()
         }
@@ -815,6 +897,7 @@ struct ShellTerminalView: View {
             keyboardControl.setKeyboardMode(.text)
         }
         keyboardControl.dismissKeyboard()
+        isComposerFocused = false
     }
 
     /// An Agent's screen takes this one over: one this shell started,
@@ -866,7 +949,7 @@ struct ShellTerminalView: View {
 
     /// The Keys dock counts as up: on iPad it stands without a responder.
     private var isKeyboardUpForHandoff: Bool {
-        keyboardControl.isKeyboardUp || keyboardMode == .controls
+        keyboardControl.isKeyboardUp || isComposerFocused || keyboardMode == .controls
     }
 
     private func armAgentKeyboardHandoffIfKeyboardIsUp(for id: ConsoleAgent.ID) {
@@ -961,7 +1044,43 @@ struct ShellTerminalView: View {
         defer { passwordReturnsKeyboard = false }
         guard passwordReturnsKeyboard, !keyboardControl.isFirstResponder else { return }
         if keyboardMode == .controls, TerminalKeyboardMode.controlsReleaseFirstResponder { return }
-        keyboardControl.requestKeyboard()
+        if inputMode == .composer {
+            isComposerFocused = composerPresentation.acceptsTyping
+        } else {
+            keyboardControl.requestKeyboard()
+        }
+    }
+
+    private func setInputMode(_ mode: ShellInputMode) {
+        guard mode != inputMode else { return }
+        composerNotice = nil
+        inputMode = mode
+        let takesKeyboard = keyboardMode == .text || !TerminalKeyboardMode.controlsReleaseFirstResponder
+        switch mode {
+        case .composer:
+            isComposerFocused = takesKeyboard && composerPresentation.acceptsTyping
+            if !isComposerFocused { keyboardControl.dismissKeyboard() }
+        case .raw:
+            isComposerFocused = false
+            if keyboardMode == .text { keyboardControl.requestKeyboard() }
+        }
+    }
+
+    private func sendComposerDraft() {
+        composerNotice = nil
+        guard composerPresentation.canSend else { return }
+        if passwordPrompts.showsEnteredNotice || !composerPresentation.hasDraft {
+            keyboardControl.sendTerminalKey(.enter)
+            passwordPrompts.didSendInput(Data([0x0D]))
+            return
+        }
+        keyboardControl.noteReliableInputBegan()
+        switch store.sendComposerDraft() {
+        case .sent:
+            passwordPrompts.didSendInput(Data([0x0D]))
+        case .refused(let refusal):
+            composerNotice = refusal.message
+        }
     }
 
     private var connectionRecoveryTitle: String? {
@@ -1092,6 +1211,9 @@ struct ShellTerminalMoreMenu: View {
     var canEnterPassword = false
     /// Opens the password sheet. Nil hides the entry (previews, tests).
     var onEnterPassword: (() -> Void)? = nil
+    var inputMode: ShellInputMode = .raw
+    var onToggleInputMode: (() -> Void)? = nil
+    var isCircular = false
     /// The Pane's id for Copy Pane ID. Nil hides the entry.
     var copyablePaneID: String? = nil
     /// The confirmation hangs off this button, so on iOS 26, where it is a
@@ -1113,6 +1235,18 @@ struct ShellTerminalMoreMenu: View {
                     .disabled(!canEnterPassword)
                 }
             }
+            if let onToggleInputMode {
+                Section {
+                    Button(action: onToggleInputMode) {
+                        switch inputMode {
+                        case .raw:
+                            Label("Use Composer", systemImage: "square.and.pencil")
+                        case .composer:
+                            Label("Use Direct Input", systemImage: "terminal")
+                        }
+                    }
+                }
+            }
             Section(title) {
                 Button(action: onBack) {
                     Label(backTitle, systemImage: "chevron.left")
@@ -1129,13 +1263,23 @@ struct ShellTerminalMoreMenu: View {
                 }
             }
         } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: ShellTerminalInputRow.glyphPointSize))
-                .foregroundStyle(Color(uiColor: .label))
-                .frame(
-                    width: InputChromeLayout.shellAccessoryButtonWidth,
-                    height: InputChromeLayout.shortcutRowHeight)
-                .contentShape(.rect)
+            if isCircular {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(ComposerControlStyle.secondaryTint)
+                    .frame(width: 32, height: 32)
+                    .background(ComposerControlStyle.secondaryTint.opacity(0.14), in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(.circle)
+            } else {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: ShellTerminalInputRow.glyphPointSize))
+                    .foregroundStyle(Color(uiColor: .label))
+                    .frame(
+                        width: InputChromeLayout.shellAccessoryButtonWidth,
+                        height: InputChromeLayout.shortcutRowHeight)
+                    .contentShape(.rect)
+            }
         }
         .accessibilityLabel("More")
         .accessibilityHint("Opens terminal actions")
