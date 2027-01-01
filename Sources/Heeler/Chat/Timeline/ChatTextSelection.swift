@@ -12,6 +12,8 @@ final class ChatTextSelection: NSObject {
     private var hasSelected = false
     var messageMenuItems: @MainActor () -> [UIMenuElement] = { [] }
     var ended: @MainActor () -> Void = {}
+    var endsOnOutsideTap = false
+    private var outsideTap: UITapGestureRecognizer?
 
     init(rowID: ChatRowID, pressPoint: CGPoint) {
         self.rowID = rowID
@@ -38,11 +40,10 @@ final class ChatTextSelection: NSObject {
         guard pressPoint != nil, textView === self.textView, textView.window != nil, textView.bounds.width > 0
         else { return }
         Task { @MainActor [weak self, weak textView] in
-            guard let self, let textView, textView === self.textView, let point = self.pressPoint,
-                let cell = Self.cell(containing: textView)
-            else { return }
+            guard let self, let textView, textView === self.textView, let point = self.pressPoint else { return }
+            let space: UIView = Self.cell(containing: textView) ?? textView
             self.pressPoint = nil
-            self.select(at: textView.convert(point, from: cell), in: textView)
+            self.select(at: textView.convert(point, from: space), in: textView)
         }
     }
 
@@ -56,6 +57,8 @@ final class ChatTextSelection: NSObject {
         messageMenuItems = { [] }
         pressPoint = nil
         hasSelected = false
+        if let outsideTap { outsideTap.view?.removeGestureRecognizer(outsideTap) }
+        outsideTap = nil
         if let menuInteraction { menuInteraction.view?.removeInteraction(menuInteraction) }
         menuInteraction = nil
         if let textView {
@@ -95,8 +98,23 @@ final class ChatTextSelection: NSObject {
         _ = textView.becomeFirstResponder()
         textView.selectedTextRange = range
         hasSelected = true
+        if endsOnOutsideTap { watchOutsideTaps(from: textView) }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         menuInteraction?.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: point))
+    }
+
+    private func watchOutsideTaps(from textView: UITextView) {
+        guard outsideTap == nil, let root = textView.window?.rootViewController?.view else { return }
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tappedOutside))
+        tap.cancelsTouchesInView = false
+        tap.delegate = self
+        root.addGestureRecognizer(tap)
+        outsideTap = tap
+    }
+
+    @objc private func tappedOutside(_ tap: UITapGestureRecognizer) {
+        guard let textView, !textView.bounds.contains(tap.location(in: textView)) else { return }
+        ended()
     }
 
     private func menu(_ suggested: [UIMenuElement]) -> UIMenu {
@@ -104,6 +122,15 @@ final class ChatTextSelection: NSObject {
         guard !extras.isEmpty else { return UIMenu(children: suggested) }
         let message: UIMenuElement = UIMenu(options: .displayInline, children: extras)
         return UIMenu(children: Array(suggested.prefix(1)) + [message] + Array(suggested.dropFirst()))
+    }
+}
+
+extension ChatTextSelection: UIGestureRecognizerDelegate {
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        true
     }
 }
 
@@ -142,6 +169,7 @@ struct ChatSelectableText: UIViewRepresentable {
     enum Source: Equatable {
         case markdown([ChatMarkdownBlock], isMuted: Bool)
         case message(AttributedString, command: String?)
+        case question(AttributedString)
     }
 
     let source: Source
@@ -178,6 +206,7 @@ struct ChatSelectableText: UIViewRepresentable {
             switch source {
             case .markdown(let blocks, let isMuted): builder.markdown(blocks, isMuted: isMuted)
             case .message(let marked, let command): builder.message(marked, command: command)
+            case .question(let marked): builder.question(marked)
             }
         view.show(content, key: key)
         host.setNeedsLayout()
@@ -585,6 +614,12 @@ struct ChatSelectableTextBuilder {
             }
             return Output(text: text, topInset: top, bottomInset: bottom)
         }
+    }
+
+    func question(_ marked: AttributedString) -> Output {
+        let text = inline(
+            marked, font: typography.font(.body, weight: .semibold), color: .label, opensImages: opensImages)
+        return Output(text: text, topInset: 0, bottomInset: 0)
     }
 
     func message(_ marked: AttributedString, command: String?) -> Output {

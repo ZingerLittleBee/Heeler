@@ -90,9 +90,7 @@ struct QuestionFormCard: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
             }
-            BlockedPathText(question.text)
-                .font(.body.weight(.semibold))
-                .fixedSize(horizontal: false, vertical: true)
+            BlockedQuestionText(question.text)
             if let rangeHint = PiQuestionAnswer.rangeHint(for: question) {
                 Text(verbatim: rangeHint)
                     .font(.footnote)

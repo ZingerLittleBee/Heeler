@@ -281,9 +281,7 @@ private struct BlockedDialogCard: View {
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                 }
-                BlockedPathText(card.questionText)
-                    .font(.body.weight(.semibold))
-                    .fixedSize(horizontal: false, vertical: true)
+                BlockedQuestionText(card.questionText)
                 if case .text(_, _, _, let rangeHint?, _) = subject.ompFieldKind {
                     Text(verbatim: rangeHint)
                         .font(.footnote)
@@ -1835,6 +1833,72 @@ struct BlockedPathText: View {
             }
         }
         return ChatFileLink.enabling(in: result, enabled: offersFiles)
+    }
+}
+
+struct BlockedQuestionText: View {
+    let text: String
+    @State private var selection: ChatTextSelection?
+    @Environment(\.chatImageOpener) private var imageOpener
+    @Environment(\.chatFileOpener) private var fileOpener
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        Group {
+            if let selection {
+                ChatSelectableText(
+                    source: .question(
+                        BlockedPathText.linked(
+                            text, offersImages: imageOpener != nil, offersFiles: fileOpener != nil)),
+                    selection: selection
+                )
+                .chatMessageLinks(opener: imageOpener)
+            } else {
+                BlockedPathText(text)
+                    .font(.body.weight(.semibold))
+                    .gesture(BlockedQuestionPress(began: select))
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityAction(named: Text("Copy Message")) { UIPasteboard.general.string = text }
+        .onChange(of: text) { end() }
+        .onDisappear(perform: end)
+    }
+
+    private func select(at point: CGPoint) {
+        let next = ChatTextSelection(rowID: .pending(UUID()), pressPoint: point)
+        let copied = text
+        next.messageMenuItems = {
+            [
+                UIAction(title: String(localized: "Copy Message"), image: UIImage(systemName: "doc.on.doc")) { _ in
+                    UIPasteboard.general.string = copied
+                }
+            ]
+        }
+        next.endsOnOutsideTap = true
+        next.ended = { Task { @MainActor in end() } }
+        selection = next
+    }
+
+    private func end() {
+        selection?.finish()
+        selection = nil
+    }
+}
+
+private struct BlockedQuestionPress: UIGestureRecognizerRepresentable {
+    let began: (CGPoint) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        UILongPressGestureRecognizer()
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        guard recognizer.state == .began else { return }
+        began(context.converter.localLocation)
     }
 }
 
