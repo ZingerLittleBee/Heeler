@@ -2911,8 +2911,9 @@ actor SessionDriver {
         try await withDiagnosticPhase("SFTP list directories") {
             guard Self.isValidSFTPPath(path) else { throw SSHError.channelFailed }
             let deadline = ContinuousClock.now.advanced(by: timeout)
-            return try await withSFTPUse(id: id, deadline: deadline) {
-                var rawEntries: [(name: String, isDirectory: Bool)] = []
+            let rawEntries = try await withSFTPUse(id: id, deadline: deadline) {
+                var entries: [(name: String, isDirectory: Bool, isSymbolicLink: Bool)] = []
+                var directoryCount = 0
                 let refusal = try await readSFTPDirectory(
                     sftpID: id,
                     exchange: SFTPDirectoryExchange(
@@ -2921,15 +2922,44 @@ actor SessionDriver {
                     timeout: timeout
                 ) { step in
                     switch step {
-                    case .restart: rawEntries = []
-                    case .undecodableBatch: throw SSHError.sftpFailure(status: 0)
-                    case .entry(let entry, let isDirectory): rawEntries.append((entry.name, isDirectory))
+                    case .restart:
+                        entries = []
+                        directoryCount = 0
+                    case .undecodableBatch:
+                        throw SSHError.sftpFailure(status: 0)
+                    case .entry(let entry, let isDirectory, let isSymbolicLink):
+                        guard entry.name != ".", entry.name != "..", isDirectory || isSymbolicLink else {
+                            return true
+                        }
+                        entries.append((entry.name, isDirectory, isSymbolicLink))
+                        if isDirectory {
+                            directoryCount += 1
+                            if directoryCount > SSHSFTPDirectoryListing.maximumEntries {
+                                return false
+                            }
+                        }
                     }
                     return true
                 }
                 if let refusal { throw SSHError.sftpFailure(status: refusal) }
-                return SSHSFTPDirectoryListing(rawEntries: rawEntries)
+                return entries
             }
+            return try await SSHSFTPDirectoryListing.resolving(
+                rawEntries: rawEntries,
+                in: path,
+                resolveLink: { targetPath in
+                    try Task.checkCancellation()
+                    guard Self.isValidSFTPPath(targetPath) else { return false }
+                    do {
+                        return try await self.statSFTPPath(
+                            id: id,
+                            path: targetPath,
+                            followSymlinks: true,
+                            deadline: deadline)?.kind == .directory
+                    } catch SSHError.sftpFailure(_) {
+                        return false
+                    }
+                })
         }
     }
 
@@ -2944,31 +2974,44 @@ actor SessionDriver {
         timeout: Duration
     ) async throws -> SSHSFTPFileStatus? {
         try await withDiagnosticPhase("SFTP file status") {
-            guard Self.isValidSFTPPath(path) else { throw SSHError.channelFailed }
-            await acquireOperation(priority: sftpPriority(for: id))
-            defer { releaseOperation() }
-            var attributes = LIBSSH2_SFTP_ATTRIBUTES()
-            let statType = Int32(followSymlinks ? LIBSSH2_SFTP_STAT : LIBSSH2_SFTP_LSTAT)
-            let result = try await repeatUntilCompleteHoldingSFTP(
+            try await statSFTPPath(
                 id: id,
-                deadline: ContinuousClock.now.advanced(by: timeout)
-            ) { sftp in
-                path.withCString { pathPointer in
-                    libssh2_sftp_stat_ex(
-                        sftp,
-                        pathPointer,
-                        UInt32(path.utf8.count),
-                        statType,
-                        &attributes)
-                }
-            }
-            do {
-                try checkSFTPResult(result, sftpID: id)
-            } catch SSHError.sftpFailure(let status) where Self.isMissingPathStatus(status) {
-                return nil
-            }
-            return Self.fileStatus(of: attributes)
+                path: path,
+                followSymlinks: followSymlinks,
+                deadline: ContinuousClock.now.advanced(by: timeout))
         }
+    }
+
+    private func statSFTPPath(
+        id: UInt64,
+        path: String,
+        followSymlinks: Bool,
+        deadline: ContinuousClock.Instant
+    ) async throws -> SSHSFTPFileStatus? {
+        guard Self.isValidSFTPPath(path) else { throw SSHError.channelFailed }
+        await acquireOperation(priority: sftpPriority(for: id))
+        defer { releaseOperation() }
+        var attributes = LIBSSH2_SFTP_ATTRIBUTES()
+        let statType = Int32(followSymlinks ? LIBSSH2_SFTP_STAT : LIBSSH2_SFTP_LSTAT)
+        let result = try await repeatUntilCompleteHoldingSFTP(
+            id: id,
+            deadline: deadline
+        ) { sftp in
+            path.withCString { pathPointer in
+                libssh2_sftp_stat_ex(
+                    sftp,
+                    pathPointer,
+                    UInt32(path.utf8.count),
+                    statType,
+                    &attributes)
+            }
+        }
+        do {
+            try checkSFTPResult(result, sftpID: id)
+        } catch SSHError.sftpFailure(let status) where Self.isMissingPathStatus(status) {
+            return nil
+        }
+        return Self.fileStatus(of: attributes)
     }
 
     /// Lists the entries of one directory that match `query`, with the
@@ -3012,7 +3055,7 @@ actor SessionDriver {
                         incomplete = true
                         lostBatches += 1
                         return lostBatches < Self.maximumLostReaddirBatches
-                    case .entry(let entry, _):
+                    case .entry(let entry, _, _):
                         scanned += 1
                         if query.matches(entry) {
                             matches.append(entry)

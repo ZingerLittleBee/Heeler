@@ -133,10 +133,12 @@ public struct SSHSFTPAttributes: Sendable, Equatable {
 public struct SSHSFTPDirectoryEntry: Sendable, Equatable, Hashable {
     public let name: String
     public let isDirectory: Bool
+    public let isSymbolicLink: Bool
 
-    public init(name: String, isDirectory: Bool) {
+    public init(name: String, isDirectory: Bool, isSymbolicLink: Bool = false) {
         self.name = name
         self.isDirectory = isDirectory
+        self.isSymbolicLink = isSymbolicLink
     }
 }
 
@@ -147,6 +149,7 @@ public struct SSHSFTPDirectoryListing: Sendable, Equatable {
     /// Hard cap on surfaced entries: one screen of remote browsing, not a
     /// full recursive walk. The readdir loop stops appending past this.
     public static let maximumEntries = 500
+    public static let maximumFollowedLinks = 100
 
     public let entries: [SSHSFTPDirectoryEntry]
     public let truncated: Bool
@@ -175,5 +178,72 @@ public struct SSHSFTPDirectoryListing: Sendable, Equatable {
         }
         self.entries = directories.sorted { $0.name < $1.name }
         self.truncated = truncated
+    }
+
+    static func childPath(in parent: String, name: String) -> String {
+        let usesBackslash = usesBackslashSeparator(parent)
+        let separator: Character = usesBackslash ? "\\" : "/"
+        if let last = parent.last, last == "/" || (usesBackslash && last == "\\") {
+            return parent + name
+        }
+        return parent + String(separator) + name
+    }
+
+    private static func usesBackslashSeparator(_ path: String) -> Bool {
+        if path.hasPrefix("\\\\") { return true }
+        let prefix = Array(path.prefix(3))
+        return prefix.count == 3
+            && prefix[0].isASCII && prefix[0].isLetter
+            && prefix[1] == ":"
+            && prefix[2] == "\\"
+    }
+
+    static func resolving(
+        rawEntries: [(name: String, isDirectory: Bool, isSymbolicLink: Bool)],
+        in parentPath: String,
+        maximumEntries: Int = SSHSFTPDirectoryListing.maximumEntries,
+        maximumFollowedLinks: Int = SSHSFTPDirectoryListing.maximumFollowedLinks,
+        isolation: isolated (any Actor)? = #isolation,
+        resolveLink: (String) async throws -> Bool
+    ) async throws -> SSHSFTPDirectoryListing {
+        var directories: [SSHSFTPDirectoryEntry] = []
+        var symlinks: [String] = []
+        var truncated = false
+        for raw in rawEntries {
+            guard raw.name != ".", raw.name != ".." else { continue }
+            if raw.isDirectory {
+                if directories.count == maximumEntries {
+                    truncated = true
+                    break
+                }
+                directories.append(SSHSFTPDirectoryEntry(name: raw.name, isDirectory: true))
+            } else if raw.isSymbolicLink {
+                symlinks.append(raw.name)
+            }
+        }
+        if !truncated, !symlinks.isEmpty {
+            symlinks.sort()
+            var followed = 0
+            for name in symlinks {
+                try Task.checkCancellation()
+                guard followed < maximumFollowedLinks else {
+                    truncated = true
+                    break
+                }
+                followed += 1
+                guard try await resolveLink(childPath(in: parentPath, name: name)) else {
+                    continue
+                }
+                if directories.count == maximumEntries {
+                    truncated = true
+                    break
+                }
+                directories.append(
+                    SSHSFTPDirectoryEntry(name: name, isDirectory: true, isSymbolicLink: true))
+            }
+        }
+        return SSHSFTPDirectoryListing(
+            entries: directories.sorted { $0.name < $1.name },
+            truncated: truncated)
     }
 }

@@ -94,3 +94,122 @@ func fileStatusReadsTypeBits() {
     #expect(status.size == 42)
     #expect(status.modificationTime == 1_791_279_000)
 }
+
+@Test("resolving directory listings follows symlinks to directories and drops non-directory or broken links")
+func resolvingDirectoryListingsFollowsDirectorySymlinks() async throws {
+    var probed: [String] = []
+    let listing = try await SSHSFTPDirectoryListing.resolving(
+        rawEntries: [
+            (name: ".", isDirectory: true, isSymbolicLink: false),
+            (name: "..", isDirectory: true, isSymbolicLink: false),
+            (name: "sandbox", isDirectory: true, isSymbolicLink: false),
+            (name: "projects", isDirectory: true, isSymbolicLink: false),
+            (name: "notes.txt", isDirectory: false, isSymbolicLink: false),
+            (name: "code", isDirectory: false, isSymbolicLink: true),
+            (name: "linked-docs", isDirectory: false, isSymbolicLink: true),
+            (name: "notes-link", isDirectory: false, isSymbolicLink: true),
+            (name: "broken-link", isDirectory: false, isSymbolicLink: true),
+        ],
+        in: "/home/dev"
+    ) { path in
+        probed.append(path)
+        return path == "/home/dev/code" || path == "/home/dev/linked-docs"
+    }
+    #expect(probed == [
+        "/home/dev/broken-link",
+        "/home/dev/code",
+        "/home/dev/linked-docs",
+        "/home/dev/notes-link",
+    ])
+    #expect(listing.entries == [
+        SSHSFTPDirectoryEntry(name: "code", isDirectory: true, isSymbolicLink: true),
+        SSHSFTPDirectoryEntry(name: "linked-docs", isDirectory: true, isSymbolicLink: true),
+        SSHSFTPDirectoryEntry(name: "projects", isDirectory: true, isSymbolicLink: false),
+        SSHSFTPDirectoryEntry(name: "sandbox", isDirectory: true, isSymbolicLink: false),
+    ])
+    #expect(!listing.truncated)
+}
+
+@Test("resolving directory listings caps followed symlinks and flags truncation only past the cap")
+func resolvingDirectoryListingsCapsFollowedSymlinks() async throws {
+    #expect(SSHSFTPDirectoryListing.maximumFollowedLinks == 100)
+    let exactLinks = (0..<100).map {
+        (name: String(format: "link-%03d", $0), isDirectory: false, isSymbolicLink: true)
+    }
+    var exactProbes = 0
+    let exact = try await SSHSFTPDirectoryListing.resolving(rawEntries: exactLinks, in: "/home/dev") { _ in
+        exactProbes += 1
+        return false
+    }
+    #expect(exactProbes == 100)
+    #expect(exact.entries.isEmpty)
+    #expect(!exact.truncated)
+
+    let overLinks = (0..<101).map {
+        (name: String(format: "link-%03d", $0), isDirectory: false, isSymbolicLink: true)
+    }
+    var overProbes = 0
+    let over = try await SSHSFTPDirectoryListing.resolving(rawEntries: overLinks, in: "/home/dev") { _ in
+        overProbes += 1
+        return false
+    }
+    #expect(overProbes == 100)
+    #expect(over.entries.isEmpty)
+    #expect(over.truncated)
+}
+
+@Test("resolving directory listings respects maximumEntries across directories and symlinks")
+func resolvingDirectoryListingsRespectsMaximumEntries() async throws {
+    let exactDirs = (0..<3).map { (name: "dir-\($0)", isDirectory: true, isSymbolicLink: false) }
+    var probesWhenFull = 0
+    let truncatedByLink = try await SSHSFTPDirectoryListing.resolving(
+        rawEntries: exactDirs + [(name: "a-link", isDirectory: false, isSymbolicLink: true)],
+        in: "/home/dev",
+        maximumEntries: 3
+    ) { _ in
+        probesWhenFull += 1
+        return true
+    }
+    #expect(probesWhenFull == 1)
+    #expect(truncatedByLink.entries.count == 3)
+    #expect(truncatedByLink.truncated)
+
+    let notTruncatedByFileLink = try await SSHSFTPDirectoryListing.resolving(
+        rawEntries: exactDirs + [(name: "a-file-link", isDirectory: false, isSymbolicLink: true)],
+        in: "/home/dev",
+        maximumEntries: 3
+    ) { _ in false }
+    #expect(notTruncatedByFileLink.entries.count == 3)
+    #expect(!notTruncatedByFileLink.truncated)
+
+    var probesWhenAlreadyTruncated = 0
+    let alreadyTruncated = try await SSHSFTPDirectoryListing.resolving(
+        rawEntries: exactDirs + [
+            (name: "dir-3", isDirectory: true, isSymbolicLink: false),
+            (name: "a-link", isDirectory: false, isSymbolicLink: true),
+        ],
+        in: "/home/dev",
+        maximumEntries: 3
+    ) { _ in
+        probesWhenAlreadyTruncated += 1
+        return true
+    }
+    #expect(probesWhenAlreadyTruncated == 0)
+    #expect(alreadyTruncated.entries.count == 3)
+    #expect(alreadyTruncated.truncated)
+}
+
+@Test("childPath joins POSIX, SFTP Windows, native Windows, and UNC paths")
+func directoryListingChildPathJoinsHostPaths() {
+    #expect(SSHSFTPDirectoryListing.childPath(in: "/", name: "code") == "/code")
+    #expect(SSHSFTPDirectoryListing.childPath(in: "/home/dev", name: "code") == "/home/dev/code")
+    #expect(SSHSFTPDirectoryListing.childPath(in: "/home/dev/", name: "code") == "/home/dev/code")
+    #expect(SSHSFTPDirectoryListing.childPath(in: "/tmp/a\\b", name: "code") == "/tmp/a\\b/code")
+    #expect(SSHSFTPDirectoryListing.childPath(in: "/C:/", name: "code") == "/C:/code")
+    #expect(SSHSFTPDirectoryListing.childPath(in: "/C:/Users/dev", name: "code") == "/C:/Users/dev/code")
+    #expect(SSHSFTPDirectoryListing.childPath(in: "C:/Users/dev", name: "code") == "C:/Users/dev/code")
+    #expect(SSHSFTPDirectoryListing.childPath(in: "C:\\", name: "code") == "C:\\code")
+    #expect(SSHSFTPDirectoryListing.childPath(in: "C:\\Users\\dev", name: "code") == "C:\\Users\\dev\\code")
+    #expect(SSHSFTPDirectoryListing.childPath(in: "\\\\server\\share", name: "code") == "\\\\server\\share\\code")
+    #expect(SSHSFTPDirectoryListing.childPath(in: "\\\\server\\share\\", name: "code") == "\\\\server\\share\\code")
+}

@@ -1,4 +1,5 @@
 import Foundation
+import HeelerSSH
 import Testing
 
 @testable import HeelerCore
@@ -44,4 +45,19 @@ func directoryPathsRejectUnsafePaths() {
 func invalidDirectoryPathsAreNotRetryable() {
     #expect(
         TransportError.invalidDirectoryPath(path: "/x").isRetryable == false)
+}
+
+@Test("SFTP directory listing preserves symbolic link flags")
+func sftpDirectoryListingPreservesSymbolicLinkFlags() {
+    let listing = SSHSFTPDirectoryListing(
+        entries: [
+            SSHSFTPDirectoryEntry(name: "code", isDirectory: true, isSymbolicLink: true),
+            SSHSFTPDirectoryEntry(name: "projects", isDirectory: true, isSymbolicLink: false),
+        ],
+        truncated: false)
+    let mapped = HeelerSSHTransport.remoteDirectoryListing(from: listing)
+    #expect(mapped == RemoteDirectoryListing(
+        directories: ["code", "projects"],
+        truncated: false,
+        symbolicLinks: ["code"]))
 }

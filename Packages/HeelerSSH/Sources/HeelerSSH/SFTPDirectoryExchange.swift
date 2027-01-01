@@ -3,7 +3,7 @@ import Foundation
 
 struct SFTPDirectoryExchange {
     enum Step {
-        case entry(SSHSFTPEntry, isDirectory: Bool)
+        case entry(SSHSFTPEntry, isDirectory: Bool, isSymbolicLink: Bool)
         case undecodableBatch
         case restart
     }
@@ -224,7 +224,10 @@ struct SFTPDirectoryExchange {
                 name: String(data: Data(name), encoding: .utf8) ?? String(decoding: name, as: UTF8.self),
                 status: status)
             let isDirectory = status.kind.map { $0 == .directory } ?? (longName.first == UInt8(ascii: "d"))
-            guard try visit(.entry(entry, isDirectory: isDirectory)) else { return false }
+            let isSymbolicLink = status.kind.map { $0 == .symlink } ?? (longName.first == UInt8(ascii: "l"))
+            guard try visit(.entry(entry, isDirectory: isDirectory, isSymbolicLink: isSymbolicLink)) else {
+                return false
+            }
         }
         return count > 0
     }
