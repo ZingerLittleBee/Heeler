@@ -43,7 +43,6 @@ struct EmptyStateButton: View {
     let systemImage: String?
     let prominence: UnavailableCapsuleStyle.Prominence
     let action: () -> Void
-    @ScaledMetric(relativeTo: .callout) private var minimumWidth: CGFloat = 180
 
     init(
         _ title: LocalizedStringKey,
@@ -58,40 +57,47 @@ struct EmptyStateButton: View {
     }
 
     var body: some View {
-        if #available(iOS 26.0, *) {
-            glassButton
-                .hoverEffect(.highlight)
-        } else {
-            Button(action: action) {
-                buttonLabel
-            }
-            .buttonStyle(UnavailableCapsuleStyle(prominence: prominence))
-            .hoverEffect(.highlight)
+        Button(action: action) {
+            EmptyStateButtonLabel(title: title, systemImage: systemImage, prominence: prominence)
         }
+        .modifier(EmptyStateButtonStyle(prominence: prominence))
     }
+}
 
-    @available(iOS 26.0, *)
-    @ViewBuilder
-    private var glassButton: some View {
-        let base = Button(action: action) {
-            buttonLabel
+struct EmptyStateMenu<Items: View>: View {
+    let title: LocalizedStringKey
+    @ViewBuilder let items: Items
+
+    var body: some View {
+        Menu {
+            items
+        } label: {
+            EmptyStateButtonLabel(title: title, systemImage: nil, prominence: .secondary)
+        }
+        .menuStyle(.button)
+        .modifier(EmptyStateButtonStyle(prominence: .secondary))
+    }
+}
+
+private struct EmptyStateButtonLabel: View {
+    let title: LocalizedStringKey
+    let systemImage: String?
+    let prominence: UnavailableCapsuleStyle.Prominence
+    @ScaledMetric(relativeTo: .callout) private var minimumWidth: CGFloat = 180
+
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            label
                 .font(prominence == .primary ? .callout.weight(.semibold) : .callout.weight(.medium))
                 .multilineTextAlignment(.center)
                 .frame(minWidth: minimumWidth, maxWidth: .infinity)
-        }
-        .controlSize(.large)
-        .buttonBorderShape(.capsule)
-
-        switch prominence {
-        case .primary:
-            base.buttonStyle(.glassProminent)
-        case .secondary:
-            base.buttonStyle(.glass)
+        } else {
+            label
         }
     }
 
     @ViewBuilder
-    private var buttonLabel: some View {
+    private var label: some View {
         if let systemImage {
             Label(title, systemImage: systemImage)
         } else {
@@ -100,9 +106,27 @@ struct EmptyStateButton: View {
     }
 }
 
+private struct EmptyStateButtonStyle: ViewModifier {
+    let prominence: UnavailableCapsuleStyle.Prominence
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+                .controlSize(.large)
+                .buttonBorderShape(.capsule)
+                .modifier(GlassButtonStyleModifier(prominence: prominence == .primary ? .primary : .secondary))
+                .hoverEffect(.highlight)
+        } else {
+            content
+                .buttonStyle(UnavailableCapsuleStyle(prominence: prominence))
+                .hoverEffect(.highlight)
+        }
+    }
+}
+
 struct NoHostsEmptyActions: View {
     let onScanToPair: () -> Void
-    let onAddManually: () -> Void
+    let onAddManually: @MainActor (AddHostMethod) -> Void
     let onSetupGuide: () -> Void
     var onTryDemo: (() -> Void)? = nil
 
@@ -115,11 +139,9 @@ struct NoHostsEmptyActions: View {
                     prominence: .primary,
                     action: onScanToPair
                 )
-                EmptyStateButton(
-                    "Add Manually",
-                    prominence: .secondary,
-                    action: onAddManually
-                )
+                EmptyStateMenu(title: "Add Manually") {
+                    AddHostMenuItems(onChoose: onAddManually)
+                }
             }
 
             ViewThatFits(in: .horizontal) {

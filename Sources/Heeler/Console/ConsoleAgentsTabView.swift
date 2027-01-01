@@ -105,7 +105,7 @@ extension ConsoleView {
         } actions: {
             NoHostsEmptyActions(
                 onScanToPair: { presentHosts(action: .scanToPair) },
-                onAddManually: { presentHosts(action: .addManually) },
+                onAddManually: { presentHosts(action: .add($0)) },
                 onSetupGuide: { presentHostSetupGuide() },
                 onTryDemo: { ui.isTryingDemo = true }
             )

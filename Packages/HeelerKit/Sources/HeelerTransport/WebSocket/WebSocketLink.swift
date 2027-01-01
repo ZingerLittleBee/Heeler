@@ -248,7 +248,7 @@ package actor WebSocketLink {
         let nonce = Data((0..<16).map { _ in UInt8.random(in: .min ... .max) })
         let handshake: WebSocketHandshake
         do {
-            handshake = try WebSocketHandshake(path: path, host: "localhost", subprotocol: subprotocol, nonce: nonce)
+            handshake = try WebSocketHandshake(path: path, host: channel.httpHost, subprotocol: subprotocol, nonce: nonce)
         } catch {
             try? await channel.close(timeout: channelCloseTimeout)
             throw error

@@ -118,6 +118,11 @@ function knownKind(name) {
   return SUPPORTED_KINDS.has(name) ? name : null;
 }
 
+function versionedInstallKind(path) {
+  const [program, folder, version] = pathComponents(path).slice(-3).map((part) => part.toLowerCase());
+  return program === "claude" && folder === "versions" && /^[0-9]/.test(version ?? "") ? "claude" : null;
+}
+
 function scriptProgram(path) {
   const components = pathComponents(path).map((part) => part.toLowerCase());
   const last = components.at(-1);
@@ -371,7 +376,7 @@ function read(args, depth = 0) {
   if (INTERPRETERS.has(name)) return readInterpreter(args, name);
   if (name === "npx") return readPackageRunner(args.slice(1), name, depth);
   if (name === "npm" && args.length > 1 && PACKAGE_RUNNER_COMMANDS.has(args[1])) return readPackageRunner(args.slice(2), name, depth);
-  const kind = knownKind(name);
+  const kind = knownKind(name) ?? versionedInstallKind(args[0]);
   return kind === null ? other(name) : known(kind);
 }
 

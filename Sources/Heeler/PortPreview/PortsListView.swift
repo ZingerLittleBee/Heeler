@@ -131,7 +131,7 @@ struct PortsListView: View {
 
     private var explanation: some View {
         Text(
-            "Ports that programs on \(session.hostName) are listening on. Pages open through the Host's SSH connection.")
+            "Ports that programs on \(session.hostName) are listening on. Pages open through Heeler's connection to the Host.")
     }
 
     /// The folder the preview opened from, as its section names it.

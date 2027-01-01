@@ -75,6 +75,30 @@ package enum ConsoleWorkspaceLeadGrouping {
         return (folders, loose.filter { !folded.contains($0) }.map { items[$0] })
     }
 
+    package static func leadRoots(
+        members: [[ConsoleWorkspaceSection.ID]], leads: [[ConsoleWorkspaceSection.ID]],
+        hasCard: (Int) -> Bool
+    ) -> [Int: Int] {
+        let parents = parents(members: members, leads: leads, cluster: Array(members.indices))
+        var roots: [Int: Int] = [:]
+        for start in members.indices where hasCard(start) {
+            var seen: Set<Int> = [start]
+            var current = start
+            var nearest: Int?
+            var closed = true
+            while let next = parents[current] {
+                guard seen.insert(next).inserted else {
+                    closed = false
+                    break
+                }
+                if hasCard(next) { nearest = next }
+                current = next
+            }
+            if closed, let nearest { roots[start] = nearest }
+        }
+        return roots
+    }
+
     package static func automaticID(for member: ConsoleWorkspaceSection.ID?) -> ConsoleWorkspaceGroup.ID {
         let key = member.map { "\($0.hostID.uuidString)/\($0.workspaceID)" } ?? ""
         var bytes = Array(SHA256.hash(data: Data("heeler-auto-group/\(key)".utf8)).prefix(16))
