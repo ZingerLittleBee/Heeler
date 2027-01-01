@@ -1,5 +1,5 @@
 {
-  "version": "0.5.32",
+  "version": "0.5.33",
   "files": [
     {
       "path": "core/agent-rule.js",
@@ -95,7 +95,7 @@
     },
     {
       "path": "rex/websocket.js",
-      "sha256": "ca4b453e8c730e60a7d7394275faaca391fe04b67e6a4d8c333ae649593c7e65"
+      "sha256": "982c40fee195f994cba7140c5168bb925e57e1d49593f48b48b67ee0382cfa62"
     },
     {
       "path": "shared/activity-envelope.js",
@@ -343,7 +343,7 @@
     },
     {
       "path": "version.json",
-      "sha256": "de0d0ec0a439ef317186114b5bdffc6f7c34f98e29b31a4c526f70c09dd42d64"
+      "sha256": "4bcd89720dd646ce7b5547260a66401506a0f9ea34703bb8b019649d92a6e8e5"
     }
   ]
 }
