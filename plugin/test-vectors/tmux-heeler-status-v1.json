@@ -1,36 +1,46 @@
 {
-  "description": "A tmux Pane's Program Status (ADR 0046): the pane option `@heeler-status`, which only Heeler's integrations write (the Pi and Oh My Pi extensions, the Claude Code hook script, the Host Helper's readers, and the app for its own Stop and declines), and what it reads as on one device. A value is OSC 7501's words joined by `:` (`state`, `app`, then `kind` and `msg` when the report has them, `msg` in base64 as OSC 7501 carries it) followed by `turn=<n>` and `blocked=<n>`; a cleared status keeps only the counts. The counts belong to the Pane and never go back: every writer reads the value there and continues them. `values` holds how a value reads: a word it does not know is ignored, a count that is missing or not a whole number reads 0, and `state` is null for no report. `writes` holds what a writer writes, each step's `report` applied to the value the step before it left (`start` for the first; null for an unset option): `turn` advances when a report of `done` or `error` follows `working` or `blocked`, or one of `idle` follows `working` from an `app` not in `doneReporters`, and `blocked` advances on each report of `blocked` that does not follow one; a report from another `app` than the value's ends no turn, and enters blocked afresh. A report of the same words writes the same value again. `reads` holds what the app shows: `kind` is the Pane's Agent under the Agent rule, and an `agent` step changes it (null for no Agent). A `sample` step is one look at the option; a report whose `app` names another known program than the Agent's reads as no report. `status` is the Agent Status (null with no Agent) and `done` whether the Agent is Done on this device: it finished a turn after this device's seen mark, so its count is above the mark's, and reads idle or done. With no mark yet, a count above zero is a finished turn. `open` is this device opening the Agent, which marks where it stands (`mark`, its `turn` and status `word`, the word null for no report), and while it stays open each sample at a higher count moves the mark there; `close` ends that. When an Agent leaves the Pane, or another program's Agent takes it, the turns before then are no longer Done here.",
+  "description": "A tmux Pane's Program Status (ADR 0046): the pane option `@heeler-status`, which only Heeler's integrations write (the Pi and Oh My Pi extensions, the Claude Code hook script, the Host Helper's readers, and the app for its own Stop and declines), and what it reads as on one device. A value is OSC 7501's words joined by `:` (`state`, `app`, then `kind` and `msg` when the report has them, `msg` in base64 as OSC 7501 carries it) followed by `turn=<n>` and `blocked=<n>`, then `at=<epoch ms>`, by the Host's clock; a cleared status keeps only the counts. The counts belong to the Pane and never go back: every writer reads the value there and continues them. `values` holds how a value reads: a word it does not know is ignored, a count that is missing or not a whole number reads 0, and `state` is null for no report. `writes` holds what a writer writes, each step's `report` applied to the value the step before it left (`start` for the first; null for an unset option): `turn` advances when a report of `done` or `error` follows `working` or `blocked`, or one of `idle` follows `working` from an `app` not in `doneReporters`, and `blocked` advances on each report of `blocked` that does not follow one; a report from another `app` than the value's ends no turn, and enters blocked afresh. A report of the same words writes the same value again. `at` is when the status word last changed: a Host writer sets it when the word changes, `idle` and `done` counting as one, or when the report is from another `app`, and otherwise carries over what the value held, adding none where it held none. The app's own write carries `at` over by the same rule and drops it where a Host writer would set a new one. A value without `at` is from an older writer. The `writes` steps leave `at` aside; `times` holds its cases, each step's `now` being the Host writer's clock (the hook script's has whole seconds), `value` what that writer writes and `appValue` what the app writes over the same previous value. `reads` holds what the app shows: `kind` is the Pane's Agent under the Agent rule, and an `agent` step changes it (null for no Agent). A `sample` step is one look at the option; a report whose `app` names another known program than the Agent's reads as no report. `status` is the Agent Status (null with no Agent) and `done` whether the Agent is Done on this device: it finished a turn after this device's seen mark, so its count is above the mark's, and reads idle or done. With no mark yet, a count above zero is a finished turn. `open` is this device opening the Agent, which marks where it stands (`mark`, its `turn` and status `word`, the word null for no report), and while it stays open each sample at a higher count moves the mark there; `close` ends that. When an Agent leaves the Pane, or another program's Agent takes it, the turns before then are no longer Done here.",
   "doneReporters": ["claude-code", "codex", "pi", "omp", "grok", "grok-build", "droid", "antigravity"],
   "values": [
     {
       "name": "a full report with its counts",
       "value": "state=blocked:app=omp:kind=question:msg=UGljayBhIGZpbGU=:turn=4:blocked=2",
-      "state": "blocked", "app": "omp", "kind": "question", "msg": "UGljayBhIGZpbGU=", "turn": 4, "blocked": 2
+      "state": "blocked", "app": "omp", "kind": "question", "msg": "UGljayBhIGZpbGU=", "turn": 4, "blocked": 2, "at": null
     },
     {
       "name": "a cleared status keeps only the counts",
       "value": "turn=3:blocked=1",
-      "state": null, "app": null, "kind": null, "msg": null, "turn": 3, "blocked": 1
+      "state": null, "app": null, "kind": null, "msg": null, "turn": 3, "blocked": 1, "at": null
     },
     {
       "name": "an unset option is no report at count zero",
       "value": "",
-      "state": null, "app": null, "kind": null, "msg": null, "turn": 0, "blocked": 0
+      "state": null, "app": null, "kind": null, "msg": null, "turn": 0, "blocked": 0, "at": null
     },
     {
       "name": "a message keeps its base64 padding",
       "value": "state=error:app=pi:msg=cmF0ZSBsaW1pdA==:turn=1:blocked=0",
-      "state": "error", "app": "pi", "kind": null, "msg": "cmF0ZSBsaW1pdA==", "turn": 1, "blocked": 0
+      "state": "error", "app": "pi", "kind": null, "msg": "cmF0ZSBsaW1pdA==", "turn": 1, "blocked": 0, "at": null
     },
     {
       "name": "counts that are not whole numbers read zero",
       "value": "state=idle:app=pi:turn=x:blocked=-1",
-      "state": "idle", "app": "pi", "kind": null, "msg": null, "turn": 0, "blocked": 0
+      "state": "idle", "app": "pi", "kind": null, "msg": null, "turn": 0, "blocked": 0, "at": null
     },
     {
       "name": "missing counts read zero and unknown words are ignored",
       "value": "state=working:app=claude-code:extra=1:noequals",
-      "state": "working", "app": "claude-code", "kind": null, "msg": null, "turn": 0, "blocked": 0
+      "state": "working", "app": "claude-code", "kind": null, "msg": null, "turn": 0, "blocked": 0, "at": null
+    },
+    {
+      "name": "a report carries when its status word changed",
+      "value": "state=done:app=pi:turn=1:blocked=0:at=1790000000123",
+      "state": "done", "app": "pi", "kind": null, "msg": null, "turn": 1, "blocked": 0, "at": 1790000000123
+    },
+    {
+      "name": "a time that is not a whole number reads as none",
+      "value": "state=done:app=pi:turn=1:blocked=0:at=soon",
+      "state": "done", "app": "pi", "kind": null, "msg": null, "turn": 1, "blocked": 0, "at": null
     }
   ],
   "writes": [
@@ -149,6 +159,63 @@
       "start": "state=working:app=pi:turn=x:blocked=",
       "steps": [
         { "report": { "state": "done", "app": "pi" }, "value": "state=done:app=pi:turn=1:blocked=0" }
+      ]
+    }
+  ],
+  "times": [
+    {
+      "name": "each change of word takes the writer's time, and repeats and done to idle keep it",
+      "source": "ADR 0046: at moves with the status word",
+      "start": null,
+      "steps": [
+        {"report": {"state": "working", "app": "pi"}, "now": 1000000, "value": "state=working:app=pi:turn=0:blocked=0:at=1000000", "appValue": "state=working:app=pi:turn=0:blocked=0"},
+        {"report": {"state": "working", "app": "pi"}, "now": 2000000, "value": "state=working:app=pi:turn=0:blocked=0:at=1000000", "appValue": "state=working:app=pi:turn=0:blocked=0"},
+        {"report": {"state": "done", "app": "pi"}, "now": 3000000, "value": "state=done:app=pi:turn=1:blocked=0:at=3000000", "appValue": "state=done:app=pi:turn=1:blocked=0"},
+        {"report": {"state": "idle", "app": "pi"}, "now": 4000000, "value": "state=idle:app=pi:turn=1:blocked=0:at=3000000", "appValue": "state=idle:app=pi:turn=1:blocked=0"},
+        {"report": {"state": "done", "app": "pi"}, "now": 5000000, "value": "state=done:app=pi:turn=1:blocked=0:at=3000000", "appValue": "state=done:app=pi:turn=1:blocked=0"},
+        {"report": {"state": "working", "app": "pi"}, "now": 6000000, "value": "state=working:app=pi:turn=1:blocked=0:at=6000000", "appValue": "state=working:app=pi:turn=1:blocked=0"}
+      ]
+    },
+    {
+      "name": "blocked takes the time it was entered, and a second question while blocked keeps it",
+      "source": "ADR 0046: blocked advances on entry only",
+      "start": "state=working:app=pi:turn=0:blocked=0:at=1000000",
+      "steps": [
+        {"report": {"state": "blocked", "app": "pi", "kind": "question"}, "now": 2000000, "value": "state=blocked:app=pi:kind=question:turn=0:blocked=1:at=2000000", "appValue": "state=blocked:app=pi:kind=question:turn=0:blocked=1"},
+        {"report": {"state": "blocked", "app": "pi", "kind": "permission"}, "now": 3000000, "value": "state=blocked:app=pi:kind=permission:turn=0:blocked=1:at=2000000", "appValue": "state=blocked:app=pi:kind=permission:turn=0:blocked=1"}
+      ]
+    },
+    {
+      "name": "a repeat over an older writer's value adds no time",
+      "source": "ADR 0046: at is when the word changed, which a repeat does not know",
+      "start": "state=working:app=pi:turn=0:blocked=0",
+      "steps": [
+        {"report": {"state": "working", "app": "pi"}, "now": 2000000, "value": "state=working:app=pi:turn=0:blocked=0", "appValue": "state=working:app=pi:turn=0:blocked=0"}
+      ]
+    },
+    {
+      "name": "another program's report takes its own time",
+      "source": "ADR 0046: the counts belong to the Pane, the time to the report",
+      "start": "state=done:app=claude-code:turn=1:blocked=0:at=1000000",
+      "steps": [
+        {"report": {"state": "idle", "app": "pi"}, "now": 2000000, "value": "state=idle:app=pi:turn=1:blocked=0:at=2000000", "appValue": "state=idle:app=pi:turn=1:blocked=0"}
+      ]
+    },
+    {
+      "name": "the app's write keeps the time of an unchanged word",
+      "source": "ADR 0046: the app never writes its own clock",
+      "start": "state=done:app=pi:turn=1:blocked=0:at=1000000",
+      "steps": [
+        {"report": {"state": "idle", "app": "pi"}, "now": 2000000, "value": "state=idle:app=pi:turn=1:blocked=0:at=1000000", "appValue": "state=idle:app=pi:turn=1:blocked=0:at=1000000"}
+      ]
+    },
+    {
+      "name": "a clear drops the time, and the next report takes a new one",
+      "source": "ADR 0046: SessionEnd clears the status",
+      "start": "state=working:app=pi:turn=0:blocked=0:at=1000000",
+      "steps": [
+        {"report": {"state": "clear", "app": "pi"}, "now": 2000000, "value": "turn=0:blocked=0", "appValue": "turn=0:blocked=0"},
+        {"report": {"state": "idle", "app": "pi"}, "now": 3000000, "value": "state=idle:app=pi:turn=0:blocked=0:at=3000000", "appValue": "state=idle:app=pi:turn=0:blocked=0"}
       ]
     }
   ],

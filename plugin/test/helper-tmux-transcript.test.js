@@ -24,7 +24,7 @@ import { fileURLToPath } from "node:url";
 import { combineTmuxListeners, followTmuxServer } from "../helper/tmux/follower.js";
 import { tmuxTranscriptListener } from "../helper/tmux/transcript-watcher.js";
 import { waitFor } from "./support/fake-core.js";
-import { resolveTestTmux } from "./support/tmux.js";
+import { resolveTestTmux, withoutStatusTime } from "./support/tmux.js";
 
 const HOOK_SCRIPT = fileURLToPath(new URL("../claude-code/hook.sh", import.meta.url));
 const { skip, requireTmux } = resolveTestTmux();
@@ -82,9 +82,11 @@ function startPrivateServer(programArgs) {
       return execFileSync(executable, ["-N", "-S", socket, ...args], { encoding: "utf8" });
     },
     option(pane, name) {
-      return execFileSync(executable, ["-N", "-S", socket, "show-options", "-p", "-q", "-v", "-t", pane, name], {
-        encoding: "utf8",
-      }).replace(/\n$/, "");
+      return withoutStatusTime(
+        execFileSync(executable, ["-N", "-S", socket, "show-options", "-p", "-q", "-v", "-t", pane, name], {
+          encoding: "utf8",
+        }).replace(/\n$/, ""),
+      );
     },
   };
 }
@@ -174,7 +176,7 @@ suite("tmux Claude Code transcript watcher", () => {
       {
         pollIntervalMs: 30,
         listener: combineTmuxListeners(tmuxTranscriptListener(), {
-          panesUpdated: ({ panes }) => downstream.push(panes.map((entry) => ({ paneID: entry.paneID, status: entry.status }))),
+          panesUpdated: ({ panes }) => downstream.push(panes.map((entry) => ({ paneID: entry.paneID, status: withoutStatusTime(entry.status) }))),
         }),
       },
     );
@@ -332,7 +334,7 @@ suite("tmux Claude Code transcript watcher", () => {
         listener: combineTmuxListeners(tmuxTranscriptListener(), {
           panesUpdated: ({ panes }) => {
             polls += 1;
-            if (panes[0]?.status) observedStatuses.push(panes[0].status);
+            if (panes[0]?.status) observedStatuses.push(withoutStatusTime(panes[0].status));
           },
         }),
       },
@@ -639,7 +641,7 @@ suite("tmux Claude Code transcript watcher", () => {
           });
         },
         listener: combineTmuxListeners(tmuxTranscriptListener({ now: () => clockMs }), {
-          panesUpdated: ({ panes }) => downstream.push({ at: clockMs, status: panes[0]?.status }),
+          panesUpdated: ({ panes }) => downstream.push({ at: clockMs, status: withoutStatusTime(panes[0]?.status) }),
         }),
       },
     );

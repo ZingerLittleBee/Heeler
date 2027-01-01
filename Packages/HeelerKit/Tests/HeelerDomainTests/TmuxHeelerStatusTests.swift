@@ -18,6 +18,7 @@ import HeelerDomainTestSupport
         let doneReporters: [String]
         let values: [Value]
         let writes: [Write]
+        let times: [Time]
         let reads: [Read]
     }
 
@@ -30,6 +31,7 @@ import HeelerDomainTestSupport
         let msg: String?
         let turn: Int
         let blocked: Int
+        let at: Int?
     }
 
     struct Report: Decodable {
@@ -43,6 +45,17 @@ import HeelerDomainTestSupport
         struct Step: Decodable {
             let report: Report
             let value: String
+        }
+
+        let name: String
+        let start: String?
+        let steps: [Step]
+    }
+
+    struct Time: Decodable {
+        struct Step: Decodable {
+            let report: Report
+            let appValue: String
         }
 
         let name: String
@@ -89,6 +102,7 @@ import HeelerDomainTestSupport
             #expect(status.message == vector.msg, "\(vector.name)")
             #expect(status.turn == vector.turn, "\(vector.name)")
             #expect(status.blocked == vector.blocked, "\(vector.name)")
+            #expect(status.changedAtMilliseconds == vector.at, "\(vector.name)")
         }
     }
 
@@ -106,6 +120,23 @@ import HeelerDomainTestSupport
                         state: step.report.state, app: step.report.app,
                         kind: step.report.kind, message: step.report.msg))
                 #expect(next == step.value, "\(vector.name): \(step.value)")
+                previous = next
+            }
+        }
+    }
+
+    @Test func theAppsWritesNeverPutItsOwnClockInTheTime() throws {
+        let file = try Self.vectors()
+        #expect(!file.times.isEmpty)
+        for vector in file.times {
+            var previous = vector.start
+            for step in vector.steps {
+                let next = TmuxProgramStatus.continued(
+                    previous,
+                    by: TmuxStatusReport(
+                        state: step.report.state, app: step.report.app,
+                        kind: step.report.kind, message: step.report.msg))
+                #expect(next == step.appValue, "\(vector.name): \(step.appValue)")
                 previous = next
             }
         }

@@ -16,7 +16,7 @@ import { createOsc7501Parser } from "../helper/tmux/osc7501.js";
 import { tmuxPipeReaderListener } from "../helper/tmux/pipe-reader.js";
 import { continueHeelerStatus, readHeelerStatus } from "../helper/tmux/status.js";
 import { waitFor } from "./support/fake-core.js";
-import { resolveTestTmux } from "./support/tmux.js";
+import { resolveTestTmux, withoutStatusTime } from "./support/tmux.js";
 
 const { skip, requireTmux } = resolveTestTmux();
 const PATIENCE_MS = 30_000;
@@ -141,7 +141,7 @@ function startPrivateServer(socketName = "work") {
         { encoding: "utf8" },
       ).replace(/\n$/, "");
       const [pipe = "0", pipeMark = "", pipedProgram = "", status = ""] = out.split("\t");
-      return { hasPipe: pipe !== "0", pipeMark, pipedProgram, status };
+      return { hasPipe: pipe !== "0", pipeMark, pipedProgram, status: withoutStatusTime(status) };
     },
   };
 }
@@ -200,6 +200,7 @@ suite("tmux status vector and OSC 7501 parser", () => {
           msg: item.msg,
           turn: item.turn,
           blocked: item.blocked,
+          at: item.at,
         },
         item.name,
       );
@@ -207,7 +208,15 @@ suite("tmux status vector and OSC 7501 parser", () => {
     for (const scenario of STATUS_VECTOR.writes) {
       let current = scenario.start;
       for (const step of scenario.steps) {
-        current = continueHeelerStatus(current, step.report);
+        current = continueHeelerStatus(current, step.report).replace(/:at=\d+$/, "");
+        assert.equal(current, step.value, scenario.name);
+      }
+    }
+    assert.ok(STATUS_VECTOR.times.length > 0);
+    for (const scenario of STATUS_VECTOR.times) {
+      let current = scenario.start;
+      for (const step of scenario.steps) {
+        current = continueHeelerStatus(current, step.report, step.now);
         assert.equal(current, step.value, scenario.name);
       }
     }

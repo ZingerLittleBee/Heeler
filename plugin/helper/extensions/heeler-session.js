@@ -30,6 +30,7 @@ const REX_SESSION_FOLDER = "heeler-session";
 const REX_SWEEP_LIMIT = 256;
 /** Programs known to report done, so their idle ends no turn (tmux-heeler-status-v1.json). */
 export const DONE_REPORTERS = new Set(["claude-code", "codex", "pi", "omp", "grok", "grok-build", "droid", "antigravity"]);
+const SETTLED_WORDS = new Set(["idle", "done"]);
 
 /** The start time in a Linux `/proc/<pid>/stat`, in clock ticks since boot. */
 export function startTimeFromStat(stat) {
@@ -900,13 +901,14 @@ function isBeforeProgramStatus(version) {
 
 /** A tmux Pane's `@heeler-status`, read as tmux-heeler-status-v1.json says. */
 export function readHeelerStatus(value) {
-  const status = { state: null, app: null, kind: null, msg: null, turn: 0, blocked: 0 };
+  const status = { state: null, app: null, kind: null, msg: null, turn: 0, blocked: 0, at: null };
   for (const word of (value ?? "").split(":")) {
     const equals = word.indexOf("=");
     if (equals < 0) continue;
     const key = word.slice(0, equals);
     const text = word.slice(equals + 1);
     if (key === "turn" || key === "blocked") status[key] = /^\d+$/.test(text) ? Number(text) : 0;
+    else if (key === "at") status.at = /^\d+$/.test(text) ? Number(text) : null;
     else if (key in status) status[key] = text || null;
   }
   return status;
@@ -919,7 +921,7 @@ export function readHeelerStatus(value) {
  * program not known to report done; each entry into blocked is one more
  * question. A report from another program than the last ends nothing of its.
  */
-export function continueHeelerStatus(previous, report) {
+export function continueHeelerStatus(previous, report, now = Date.now()) {
   const last = readHeelerStatus(previous);
   const counts = (turn, blocked) => `turn=${turn}:blocked=${blocked}`;
   if (report.state === "clear") return counts(last.turn, last.blocked);
@@ -929,10 +931,14 @@ export function continueHeelerStatus(previous, report) {
     (((last.state === "working" || last.state === "blocked") && (report.state === "done" || report.state === "error")) ||
       (last.state === "working" && report.state === "idle" && !DONE_REPORTERS.has(report.app)));
   const asks = report.state === "blocked" && !(sameApp && last.state === "blocked");
+  const keeps =
+    sameApp && (last.state === report.state || (SETTLED_WORDS.has(last.state) && SETTLED_WORDS.has(report.state)));
+  const at = keeps ? last.at : now;
   const words = [`state=${report.state}`, `app=${report.app}`];
   if (report.kind) words.push(`kind=${report.kind}`);
   if (report.msg) words.push(`msg=${report.msg}`);
-  return `${words.join(":")}:${counts(last.turn + (endsTurn ? 1 : 0), last.blocked + (asks ? 1 : 0))}`;
+  const stamp = at === null ? "" : `:at=${at}`;
+  return `${words.join(":")}:${counts(last.turn + (endsTurn ? 1 : 0), last.blocked + (asks ? 1 : 0))}${stamp}`;
 }
 
 /**

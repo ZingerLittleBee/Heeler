@@ -37,6 +37,10 @@ function isContinuousIntegration(ciValue) {
   return Boolean(ciValue && ciValue !== "0" && ciValue !== "false");
 }
 
+export function withoutStatusTime(value) {
+  return value?.replace(/:at=\d+$/, "");
+}
+
 export function resolveTestTmux(env = process.env) {
   const configured = env.HEELER_TEST_TMUX?.trim() ?? "";
   const inCI = isContinuousIntegration(env.CI);
