@@ -222,6 +222,11 @@ package actor ScriptedHelperHost: HostHelperHost {
         return files[path]?.contents
     }
 
+    package func readHostHelperFileUnchecked(at path: String) async throws -> Data? {
+        if linkDown { throw Self.droppedLink }
+        return files[path]?.contents
+    }
+
     package func replaceHostHelperFile(_ contents: Data, at path: String, privateDirectory: String?) async throws {
         writes.append((path, privateDirectory))
         journal.append("write \(path)")
