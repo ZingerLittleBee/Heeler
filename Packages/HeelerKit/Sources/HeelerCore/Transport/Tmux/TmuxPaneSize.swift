@@ -42,7 +42,7 @@ package enum TmuxPaneSize {
 
     package static let geometryFormat = "#{window_id} #{window_width} #{window_height} #{pane_width} #{pane_height}"
     package static let clientsFormat =
-        "#{client_control_mode} #{window_id} #{client_width} #{client_height} #{status} #{client_flags}"
+        "#{client_control_mode} #{window_id} #{client_width} #{client_height} #{status} #{client_flags} #{client_name}"
 
     package struct Request: Equatable, Sendable {
         package var columns: Int
@@ -72,7 +72,7 @@ package enum TmuxPaneSize {
             let fields = String(decoding: line, as: UTF8.self)
                 .split(separator: " ", omittingEmptySubsequences: false)
                 .map(String.init)
-            guard fields.count == 6,
+            guard fields.count == 7,
                 fields[0] == "0",
                 fields[1] == window,
                 let width = Int(fields[2]),
@@ -89,6 +89,45 @@ package enum TmuxPaneSize {
         }
         guard let minColumns, let minRows else { return nil }
         return Request(columns: minColumns, rows: minRows)
+    }
+
+    package struct DesktopClient: Equatable, Sendable {
+        package var name: String
+        package var windowID: String
+        package var ignoringSize: Bool
+
+        package init(name: String, windowID: String, ignoringSize: Bool) {
+            self.name = name
+            self.windowID = windowID
+            self.ignoringSize = ignoringSize
+        }
+    }
+
+    package static func desktopClients(from lines: [Data]) -> [DesktopClient] {
+        lines.compactMap { line in
+            let fields = String(decoding: line, as: UTF8.self)
+                .split(separator: " ", omittingEmptySubsequences: false)
+                .map(String.init)
+            guard fields.count == 7, fields[0] == "0", !fields[6].isEmpty else { return nil }
+            let flags = fields[5].split(separator: ",")
+            guard !flags.contains("control-mode") else { return nil }
+            return DesktopClient(
+                name: fields[6], windowID: fields[1], ignoringSize: flags.contains("ignore-size"))
+        }
+    }
+
+    package static func otherClients(from lines: [Data], forWindow window: String) -> [String] {
+        desktopClients(from: lines)
+            .filter { $0.windowID == window && !$0.ignoringSize }
+            .map(\.name)
+    }
+
+    package static func ignoreSizeCommand(of client: String) -> TmuxControlCommand {
+        TmuxControlCommand(["refresh-client", "-t", client, "-f", "ignore-size"])
+    }
+
+    package static func stopIgnoringSizeCommand(of client: String) -> TmuxControlCommand {
+        TmuxControlCommand(["refresh-client", "-t", client, "-f", "!ignore-size"])
     }
 
     private static func statusLineCount(_ status: String) -> Int? {
