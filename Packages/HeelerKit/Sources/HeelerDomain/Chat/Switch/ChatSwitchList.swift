@@ -32,6 +32,10 @@ package struct ChatSwitchList: Equatable, Sendable {
     }
 
     package static func transcriptRoot(ofTranscript path: String, program: ChatProgram) -> String? {
+        if program == .grok, GrokStoreLocator.isStore(path) {
+            let home = GrokStoreLocator.home(ofStore: path)
+            return RemoteFilePath.isAcceptable(home) ? home : nil
+        }
         let marker: (name: String, depth: Int, dropped: Int)
         switch program {
         case .claude: marker = ("projects", 3, 3)
@@ -86,18 +90,6 @@ package struct ChatSwitchList: Equatable, Sendable {
             .first { !$0.isEmpty }
             .map { String($0.prefix(titleLength)) }
     }
-
-    package init(
-        transcriptRoot: String?,
-        directories: [String],
-        conversations: [ChatSessionCandidate],
-        process: ChatSessionCandidates?
-    ) {
-        self.transcriptRoot = transcriptRoot
-        self.directories = directories
-        self.conversations = conversations
-        self.process = process
-    }
 }
 
 package enum ChatSwitchListing: Equatable, Sendable {
@@ -110,14 +102,6 @@ package enum ChatSwitchListing: Equatable, Sendable {
 package struct ChatSwitchHold: Equatable, Sendable {
     package let left: ConversationReference.Resolution
     package let target: ConversationReference
-
-    package init(
-        left: ConversationReference.Resolution,
-        target: ConversationReference
-    ) {
-        self.left = left
-        self.target = target
-    }
 }
 
 package enum ChatSwitchFollow {

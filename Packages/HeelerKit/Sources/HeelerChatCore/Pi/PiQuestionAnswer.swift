@@ -3,6 +3,7 @@ import HeelerCore
 
 package enum PiQuestionAnswer {
     package static let toolName = "ask_user_question"
+    private static let folderUnderHome = ".heeler/pi-answers"
 
     package enum Outcome: Equatable, Sendable {
         case delivered
@@ -212,12 +213,37 @@ package enum PiQuestionAnswer {
         return Data(script.utf8)
     }
 
+    package static func isWaiting(callID: String, over services: any HostServices) async throws -> Bool {
+        let home = try await services.hostHomeDirectory()
+        let marker = RemoteFilePath.join(home, folderUnderHome, "\(stem(for: callID)).open")
+        return try await services.fileStatus(atPath: marker) != nil
+    }
+
+    package static func handOff(
+        callID: String, payload: Data, over services: any HostServices
+    ) async throws -> Outcome {
+        let stem = stem(for: callID)
+        let handedOff = try await services.handOffFile(
+            HostFileHandoff(
+                folderUnderHome: folderUnderHome, marker: "\(stem).open", request: "\(stem).json",
+                result: "\(stem).result.json", contents: payload, patience: .seconds(4)))
+        return switch handedOff {
+        case .absent: .absent
+        case .answered(let result): outcome(result: result)
+        case .pending: .unknown
+        }
+    }
+
     package static func outcome(stdout: String) -> Outcome {
         let lines = stdout.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
         if lines.contains("HEELER_PI_ABSENT") { return .absent }
-        guard let marker = lines.firstIndex(of: "HEELER_PI_RESULT"), lines.indices.contains(marker + 1),
-            let object = try? JSONSerialization.jsonObject(with: Data(lines[marker + 1].utf8)) as? [String: Any]
+        guard let marker = lines.firstIndex(of: "HEELER_PI_RESULT"), lines.indices.contains(marker + 1)
         else { return .unknown }
+        return outcome(result: Data(lines[marker + 1].utf8))
+    }
+
+    private static func outcome(result: Data) -> Outcome {
+        guard let object = try? JSONSerialization.jsonObject(with: result) as? [String: Any] else { return .unknown }
         if object["ok"] as? Bool == true { return .delivered }
         let code = object["code"] as? String ?? "refused"
         return code == "not_found" ? .absent : .refused(code: code, reason: object["reason"] as? String)

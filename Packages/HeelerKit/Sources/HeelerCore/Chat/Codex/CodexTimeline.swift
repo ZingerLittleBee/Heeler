@@ -153,7 +153,6 @@ package enum CodexTimelineProjector {
         package var turns: [CodexTurnSummary] = []
         package var chatTurns: [ChatTurn] = []
         package var precedingTurnEnd: ChatTurnEnd?
-        package var echoCandidates: [CodexEchoCandidate] = []
         package var artifacts: [ChatArtifact] = []
 
         package init(
@@ -163,7 +162,6 @@ package enum CodexTimelineProjector {
             turns: [CodexTurnSummary] = [],
             chatTurns: [ChatTurn] = [],
             precedingTurnEnd: ChatTurnEnd? = nil,
-            echoCandidates: [CodexEchoCandidate] = [],
             artifacts: [ChatArtifact] = []
         ) {
             self.entries = entries
@@ -172,7 +170,6 @@ package enum CodexTimelineProjector {
             self.turns = turns
             self.chatTurns = chatTurns
             self.precedingTurnEnd = precedingTurnEnd
-            self.echoCandidates = echoCandidates
             self.artifacts = artifacts
         }
     }
@@ -261,6 +258,7 @@ package enum CodexTimelineProjector {
         context: ChatProjectionContext, liveRolloutID: String, turnDate: Date?, output: inout Output
     ) -> ChatEntry {
         let isLive = entry.rolloutID == liveRolloutID
+        let sourceOffset = isLive ? entry.sourceOffset : 0
         let content: ChatEntry.Content
         switch entry.content {
         case .item(.user(let user)):
@@ -286,10 +284,6 @@ package enum CodexTimelineProjector {
                             offset: entry.sourceOffset, text: text, entryID: entry.id,
                             pastedImagePaths: ChatRecordedPrompt.isImagePlaceholder(user.text)
                                 ? user.localImagePaths : nil))
-                    output.echoCandidates.append(
-                        CodexEchoCandidate(
-                            rolloutID: entry.rolloutID, offset: entry.sourceOffset, entryID: entry.id,
-                            kind: .prompt(text: user.text, localImagePaths: user.localImagePaths)))
                 }
             }
         case .item(.agent(let agent)):
@@ -333,16 +327,11 @@ package enum CodexTimelineProjector {
                         kind: .plan,
                         target: .transcriptEntry(entryID: entry.id, markdown: text),
                         source: .transcript,
-                        sourceOffset: entry.sourceOffset,
+                        sourceOffset: sourceOffset,
                         updatedAt: turnDate))
             }
         case .item(.compaction):
             content = .divider(ChatDivider(kind: .compaction))
-            if isLive {
-                output.echoCandidates.append(
-                    CodexEchoCandidate(
-                        rolloutID: entry.rolloutID, offset: entry.sourceOffset, entryID: entry.id, kind: .compaction))
-            }
         case .item(.hook(let text)):
             content = .notice(ChatNotice(kind: .hook, title: String(localized: "Hook"), detail: text.isEmpty ? nil : text))
         case .item(.review(let title, let detail)):
@@ -356,12 +345,12 @@ package enum CodexTimelineProjector {
             content = .tool(
                 ChatToolActivity(
                     kind: snapshot.kind, name: snapshot.name, title: snapshot.title, subtitle: snapshot.subtitle,
-                    status: status, note: snapshot.note, diff: snapshot.diff, exitCode: snapshot.exitCode,
+                    status: status, diff: snapshot.diff, exitCode: snapshot.exitCode,
                     callID: snapshot.callID, preview: snapshot.preview, output: reference,
                     subagentActivity: snapshot.subagentActivity, imagePath: snapshot.imagePath))
             if snapshot.name == "image_generation",
                 status != .failed,
-                let imagePath = snapshot.imagePath,
+                let imagePath = snapshot.imagePath.map(RemoteFilePath.windowsForSFTP),
                 RemoteFilePath.isAcceptable(imagePath)
             {
                 let fileName = RemoteHostPath.lastComponent(of: imagePath)
@@ -374,7 +363,7 @@ package enum CodexTimelineProjector {
                         kind: .image,
                         target: .hostFile(path: imagePath, size: nil, modifiedAt: nil),
                         source: .transcript,
-                        sourceOffset: entry.sourceOffset,
+                        sourceOffset: sourceOffset,
                         updatedAt: turnDate,
                         displayPath: snapshot.subtitle ?? imagePath))
             }
@@ -417,7 +406,7 @@ package enum CodexTimelineProjector {
         case .divider(let divider):
             content = .divider(divider)
         }
-        return ChatEntry(id: entry.id, sourceOffset: entry.sourceOffset, content: content)
+        return ChatEntry(id: entry.id, sourceOffset: sourceOffset, content: content)
     }
 
     /// Answers from async-question replies. Current clients name each

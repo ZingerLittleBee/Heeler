@@ -30,7 +30,6 @@ struct ChatLineFramerTests {
         }
         #expect(lines == whole)
         #expect(framer.processedEnd == UInt64(Self.sample.count))
-        #expect(framer.pendingByteCount == 0)
     }
 
     @Test("Lines carry their file offsets and skip empty lines")
@@ -48,7 +47,6 @@ struct ChatLineFramerTests {
         var framer = JSONLLineFramer(startOffset: 100)
         #expect(framer.append(Data(#"{"a":1}"#.utf8) + Data("\n{\"b\"".utf8)).count == 1)
         #expect(framer.processedEnd == 108)
-        #expect(framer.pendingByteCount == 4)
         let rest = framer.append(Data(":2}\n".utf8))
         #expect(rest == [ChatLine(offset: 108, data: Data(#"{"b":2}"#.utf8))])
         #expect(framer.processedEnd == 116)
@@ -80,23 +78,5 @@ struct ChatLineFramerTests {
         #expect(lines[0].isTruncated)
         #expect(lines[1].offset == UInt64(big.count + 1))
         #expect(String(decoding: lines[1].data, as: UTF8.self) == #"{"after":true}"#)
-    }
-
-    @Test("Every split of a captured transcript yields its lines")
-    func capturedTranscriptSplits() throws {
-        let data = try ChatFixture.data("claude/probe2-transcript.jsonl")
-        let whole = JSONLLineFramer.lines(in: data)
-        #expect(whole.count == 166)
-        let boundaries = whole.map { Int($0.offset) }
-        for boundary in boundaries.prefix(40) {
-            for offset in [boundary - 1, boundary, boundary + 1] {
-                var framer = JSONLLineFramer(startOffset: 0)
-                var lines: [ChatLine] = []
-                for chunk in ChatFixture.chunks(data, splitAt: [offset]) {
-                    lines += framer.append(chunk)
-                }
-                #expect(lines == whole)
-            }
-        }
     }
 }

@@ -349,9 +349,4 @@ package struct OMPDialogPlanner {
         let next = headers.indices.contains(index + 1) ? headers[index + 1] : OMPDialogParser.reviewTitle
         return [.expect(.page(next))]
     }
-
-    package init(dialog: BlockedDialog, toolUseID: String? = nil) {
-        self.dialog = dialog
-        self.toolUseID = toolUseID
-    }
 }

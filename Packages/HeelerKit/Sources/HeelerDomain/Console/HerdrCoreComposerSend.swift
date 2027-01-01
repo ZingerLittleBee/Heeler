@@ -53,16 +53,6 @@ package struct HerdrCoreAgentHolder {
         guard let foreground = record.foreground, foreground.pid != nil else { return .failure(.notSampledYet) }
         return .success(HerdrCoreAgentHolder(record: record, agent: agent, foreground: foreground))
     }
-
-    package init(
-        record: HerdrCoreTerminalRecord,
-        agent: HerdrCoreAgent,
-        foreground: HerdrCoreForeground
-    ) {
-        self.record = record
-        self.agent = agent
-        self.foreground = foreground
-    }
 }
 
 /// The Attach the user is viewing, as a Send types into it.
@@ -274,8 +264,12 @@ package final class HerdrCoreComposerSend: CheckedComposerSend {
                 }
                 if let refusal { return .refused(refusal) }
             }
-            guard clock.now() - submitCheckStart < Self.submitWindow else {
-                return .refused(.notSubmitted(Self.windowPassed))
+            let checking = clock.now() - submitCheckStart
+            if checking >= Self.submitWindow {
+                guard verifying != nil, isOnWindows(), checking < RexComposerSend.windowsSessionCheckWindow else {
+                    return .refused(.notSubmitted(Self.windowPassed))
+                }
+                if let halt = await changeDuringSessionCheck(from: held, in: projection) { return halt }
             }
             return await submit(submitKey, text: text, on: seat)
         case .changed(let foreground):
@@ -333,6 +327,25 @@ package final class HerdrCoreComposerSend: CheckedComposerSend {
             }
             return now.agent.status == .blocked ? .refused(.agentBlocked) : nil
         }
+    }
+
+    private func changeDuringSessionCheck(
+        from held: HerdrCoreAgentHolder, in projection: HerdrCoreConsoleProjection
+    ) async -> Outcome? {
+        let start = clock.now()
+        let record: HerdrCoreTerminalRecord
+        do {
+            record = try await read(in: projection)
+        } catch {
+            return Self.saysProgramEnded(error) ? .refused(.notSubmitted(Self.programEnded)) : .outcomeUnknown
+        }
+        guard !record.hasFinished, !record.isRestarting,
+            Self.holdsTheSameProgram(record.foreground, as: held)
+        else { return .refused(.notSubmitted(Self.programEnded)) }
+        guard HerdrCoreAgentRule.agent(in: record)?.status != .blocked else {
+            return .refused(.notSubmitted(Self.becameBlocked))
+        }
+        return clock.now() - start < Self.submitWindow ? nil : .refused(.notSubmitted(Self.windowPassed))
     }
 
     /// Waits, bounded, for an Attach whose first paint is in, so that its modes are

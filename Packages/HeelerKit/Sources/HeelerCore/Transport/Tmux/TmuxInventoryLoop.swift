@@ -25,12 +25,6 @@ package enum TmuxInventoryLoop {
         package var kernel: String?
         package var shell: String?
         package var versionLine: String?
-
-        package init(kernel: String? = nil, shell: String? = nil, versionLine: String? = nil) {
-            self.kernel = kernel
-            self.shell = shell
-            self.versionLine = versionLine
-        }
     }
 
     package enum Event: Equatable, Sendable {
@@ -41,9 +35,6 @@ package enum TmuxInventoryLoop {
         case gone
     }
 
-    package static let heartbeatTicks = 5
-    package static let titleTicks = 10
-    package static let quietNameCheckTicks = 3
     package static let silenceLimit = Duration.seconds(30)
     package static let argumentBytes = 4096
 
@@ -59,7 +50,7 @@ package enum TmuxInventoryLoop {
     private static let textFields = [
         "session_name", "window_name", "pane_current_command", "pane_current_path",
         "@heeler-status", "@heeler-session", "@heeler-pipe", "@heeler-attach", "@heeler-worktree",
-        "@heeler-chat", "@heeler-agent-name",
+        "@heeler-chat", "@heeler-agent-name", "@heeler-lead",
     ]
     private static let titleField = "#{?#{==:#{pane_title},#{host}},,#{q:pane_title}}"
     fileprivate static var fixedFieldCount: Int { fixedFields.count }
@@ -605,10 +596,6 @@ package enum TmuxInventoryLoop {
             pendingArguments = [:]
             return inventory
         }
-
-        private static func bytes(hex: Data.SubSequence) -> Data? {
-            TmuxInventoryLoop.bytes(hex: hex)
-        }
     }
 
     fileprivate static func parseArguments(
@@ -723,7 +710,7 @@ package enum TmuxInventoryLoop {
                 paneIndex: paneIndex, processID: processID, command: fields[2], path: fields[3],
                 width: width, height: height, isDead: isDead, hasPipe: hasPipe,
                 status: fields[4], agentSession: fields[5], pipeMark: fields[6], attachMark: fields[7],
-                worktree: fields[8], chatPick: fields[9], title: fields[11])
+                worktree: fields[8], chatPick: fields[9], helperLead: fields[11], title: fields[12])
         }
 
         static func positiveNumber(_ field: Data.SubSequence) -> Int? {
@@ -760,12 +747,6 @@ package enum TmuxPaneForeground: Equatable, Sendable {
         /// The leader of the Pane's foreground process group (`tpgid`), nil
         /// when the Host could not name a live leader.
         package var foregroundPID: Int?
-
-        package init(instance: TmuxServerInstance, pane: TmuxInventory.Pane, foregroundPID: Int? = nil) {
-            self.instance = instance
-            self.pane = pane
-            self.foregroundPID = foregroundPID
-        }
     }
 
     case serverNotRunning

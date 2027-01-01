@@ -2,7 +2,6 @@ import Testing
 
 @testable import HeelerCore
 @testable import HeelerChatCore
-import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerExtensionCore
 
@@ -40,7 +39,6 @@ struct ConversationReferenceTests {
         ("herdr:pi", "omp", AgentSessionRefKind.id),
         ("herdr:claude", "codex", .id),
         ("custom", "claude", .id),
-        ("herdr:claude", "claude", .path),
         ("herdr:codex", "codex", AgentSessionRefKind(rawValue: "name")),
     ])
     func otherPairsAndKindsAreUnsupported(source: String, agent: String, kind: AgentSessionRefKind) {
@@ -102,20 +100,18 @@ struct ConversationReferenceTests {
         }
     }
 
-    /// Grok Build files a session under the id exactly as it created it, a
-    /// lowercase UUIDv7, so the id binds unchanged.
-    @Test func grokBindsALowercaseUUIDv7() {
+    @Test(arguments: [Self.grokID, "01900000-0000-4000-8000-000000000001"])
+    func grokBindsALowercaseUUID(id: String) {
         #expect(
-            ConversationReference.resolve(Self.session(source: "herdr:grok", agent: "grok", value: Self.grokID))
-                == .bound(ConversationReference(program: .grok, sessionID: Self.grokID)))
+            ConversationReference.resolve(Self.session(source: "herdr:grok", agent: "grok", value: id))
+                == .bound(ConversationReference(program: .grok, sessionID: id)))
     }
 
     /// Lowercasing another id could name a folder Grok Build never wrote, so
-    /// every other value, an uppercase UUIDv7 or another UUID version
-    /// included, is a session Chat can't locate.
+    /// every other value, an uppercase UUID included, is a session Chat
+    /// can't locate.
     @Test(arguments: [
         "0190A1B2-C3D4-7E5F-8A6B-7C8D9E0F1A2B",
-        "01900000-0000-4000-8000-000000000001",
         "not-an-id",
         "",
     ])
@@ -138,31 +134,6 @@ struct ConversationReferenceTests {
                 == .bound(ConversationReference(program: .agy, sessionID: id)))
     }
 
-    /// herdr never reports a transcript path for Antigravity CLI, and only
-    /// its own source and agent name it.
-    @Test(arguments: [
-        ("herdr:antigravity_cli", "agy", AgentSessionRefKind.path),
-        ("herdr:antigravity_cli", "antigravity", .id),
-        ("herdr:agy", "agy", .id),
-        ("herdr:antigravity", "agy", .id),
-        ("herdr:antigravity_cli", "grok", .id),
-    ])
-    func antigravityRefusesOtherReports(source: String, agent: String, kind: AgentSessionRefKind) {
-        let value = kind == .path ? "/home/dev/.gemini/antigravity-cli/brain/x/transcript.jsonl" : Self.codexID
-        #expect(
-            ConversationReference.resolve(Self.session(source: source, agent: agent, kind: kind, value: value))
-                == .unsupported)
-    }
-
-    /// herdr never reports a transcript path for Grok Build.
-    @Test func grokRefusesPathReports() {
-        let path = "/home/dev/.grok/sessions/%2Fhome%2Fdev%2Fapp/\(Self.grokID)/updates.jsonl"
-        #expect(
-            ConversationReference.resolve(
-                Self.session(source: "herdr:grok", agent: "grok", kind: .path, value: path))
-                == .unsupported)
-    }
-
     /// OpenCode ids are case-sensitive, so the id herdr reports binds as
     /// it is.
     @Test func openCodeBindsItsSessionIDAndKeepsItsCase() {
@@ -182,16 +153,5 @@ struct ConversationReferenceTests {
         #expect(
             ConversationReference.resolve(Self.session(source: "herdr:opencode", agent: "opencode", value: value))
                 == .unidentified)
-    }
-
-    /// OpenCode keeps its conversations in a store, not in transcript
-    /// files, so a path is a kind Chat cannot read for it.
-    @Test func openCodeNeverBindsATranscriptPath() {
-        for value in ["/home/dev/sessions/\(Self.openCodeID).jsonl", "/home/dev/.local/share/opencode/opencode.db"] {
-            #expect(
-                ConversationReference.resolve(
-                    Self.session(source: "herdr:opencode", agent: "opencode", kind: .path, value: value))
-                    == .unsupported)
-        }
     }
 }

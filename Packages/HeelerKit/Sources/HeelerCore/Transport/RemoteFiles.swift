@@ -132,3 +132,29 @@ package enum RemoteFilePath {
         return path
     }
 }
+
+package struct HostFileHandoff: Sendable, Equatable {
+    package enum Outcome: Sendable, Equatable {
+        case absent
+        case answered(Data)
+        case pending
+    }
+
+    package let folderUnderHome: String
+    package let marker: String
+    package let request: String
+    package let result: String
+    package let contents: Data
+    package let patience: Duration
+
+    package init(
+        folderUnderHome: String, marker: String, request: String, result: String, contents: Data, patience: Duration
+    ) {
+        self.folderUnderHome = folderUnderHome
+        self.marker = marker
+        self.request = request
+        self.result = result
+        self.contents = contents
+        self.patience = patience
+    }
+}

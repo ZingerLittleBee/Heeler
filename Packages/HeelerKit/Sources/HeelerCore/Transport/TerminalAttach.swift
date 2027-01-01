@@ -693,11 +693,6 @@ package final class TerminalAttachInputQueue: Sendable {
     /// Cancelling the caller changes nothing: the bytes stay queued.
     package func sendAcknowledged(_ keystrokes: Data) async throws {
         try await withCheckedThrowingContinuation { (continuation: Acknowledgement) in
-            let isOpen = state.withLock { !$0.isFinished && !$0.hasStoppedPumping }
-            guard isOpen else {
-                continuation.resume(throwing: TerminalAttachInputError.sessionEnded)
-                return
-            }
             enqueueReliable(
                 ReliableItem(payload: .input(.keystrokes(keystrokes)), acknowledgement: continuation),
                 discardingPendingScroll: true)
@@ -709,11 +704,6 @@ package final class TerminalAttachInputQueue: Sendable {
     /// queue ended before `action` finished.
     package func performAcknowledged(_ action: @escaping @Sendable () async throws -> Void) async throws {
         try await withCheckedThrowingContinuation { (continuation: Acknowledgement) in
-            let isOpen = state.withLock { !$0.isFinished && !$0.hasStoppedPumping }
-            guard isOpen else {
-                continuation.resume(throwing: TerminalAttachInputError.sessionEnded)
-                return
-            }
             enqueueReliable(
                 ReliableItem(payload: .action(action), acknowledgement: continuation),
                 discardingPendingScroll: true)

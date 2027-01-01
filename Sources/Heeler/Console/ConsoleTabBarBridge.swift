@@ -32,7 +32,6 @@ import UIKit
 struct ConsoleTabBarBridge: UIViewRepresentable {
     /// The scheme the floating bar renders in; nil follows the app.
     let chromeScheme: ColorScheme?
-    /// Whether the bar should be hidden.
     let hidesBar: Bool
     /// Shared by the bridges of every tab of one Console.
     let request: Request

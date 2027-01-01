@@ -6,8 +6,6 @@ import HeelerChatCore
 /// Reads Antigravity CLI (`agy`) conversation titles from `<configRoot>/annotations/<id>.pbtxt`
 /// (`ConversationAnnotations.title`) without modifying any Host files or `settings.json`.
 package enum AgyAnnotationTitle {
-    package static let maximumAnnotationBytes = AgyAnnotation.maximumAnnotationBytes
-
     package enum ReadOutcome: Equatable, Sendable {
         case titled(root: String, rootID: String, title: String)
         case untitled(root: String, rootID: String)
@@ -34,16 +32,6 @@ package enum AgyAnnotationTitle {
         RemoteFilePath.join(root, "annotations", "\(id).pbtxt")
     }
 
-    package static func sanitize(_ raw: String) -> String? {
-        AgyAnnotation.sanitize(raw)
-    }
-
-    /// Parses top-level `title` from Antigravity CLI's Go `prototext` (`ConversationAnnotations`).
-    /// Fails closed (returns `nil`) when truncated or syntactically malformed.
-    package static func parse(_ data: Data) -> String? {
-        AgyAnnotation.parseTitle(data)
-    }
-
     package static func readAnnotation(
         in root: String, rootID: String, files: ChatHostFiles
     ) async throws -> ReadOutcome {
@@ -52,17 +40,17 @@ package enum AgyAnnotationTitle {
             return .unresolved
         }
         let slice = try await files.read(
-            RemoteFileRange(path: path, offset: 0, maxBytes: maximumAnnotationBytes + 1))
+            RemoteFileRange(path: path, offset: 0, maxBytes: AgyAnnotation.maximumAnnotationBytes + 1))
         guard let length = slice.length else {
             return .untitled(root: root, rootID: rootID)
         }
-        if length > UInt64(maximumAnnotationBytes) {
+        if length > UInt64(AgyAnnotation.maximumAnnotationBytes) {
             return .untitled(root: root, rootID: rootID)
         }
         guard UInt64(slice.data.count) == length else {
             throw TransportError.channelFailed(detail: "incomplete annotation read")
         }
-        return parse(slice.data).map { .titled(root: root, rootID: rootID, title: $0) }
+        return AgyAnnotation.parseTitle(slice.data).map { .titled(root: root, rootID: rootID, title: $0) }
             ?? .untitled(root: root, rootID: rootID)
     }
 
@@ -457,7 +445,7 @@ package final class AgyAnnotationTitleStore {
             let hostID = projection.host.id
             guard offersAgyChat(hostID), isActive,
                 projection.status == .connected, !projection.isAwaitingSnapshot,
-                hostPlatforms[hostID] == .posix
+                hostPlatforms[hostID] != nil
             else {
                 tasks[hostID]?.task.cancel()
                 tasks[hostID] = nil

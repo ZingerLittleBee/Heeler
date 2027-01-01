@@ -37,11 +37,9 @@ struct AgySwarmRecord: Sendable {
         var needsReading: Bool { !isRead || digest.needsWholeRead }
         var nextCursor: Cursor? { digest.needsWholeRead ? nil : cursor }
 
-        mutating func apply(
-            _ steps: [AgySwarmDigestStep], reach: Reach, cursor: Cursor, startsMidway: Bool = false
-        ) {
+        mutating func apply(_ steps: [AgySwarmDigestStep], reach: Reach, cursor: Cursor) {
             if reach == .whole {
-                digest.replace(with: steps, startsMidway: startsMidway)
+                digest.replace(with: steps)
             } else {
                 digest.append(steps)
             }

@@ -4,13 +4,11 @@ import HeelerExtensionCore
 import HeelerCore
 import HeelerChatCore
 
-/// The Console Agent-list presentations. Flat remains the default so
-/// introducing grouped-list support does not change the existing surface
-/// until the UI explicitly selects it.
 package enum ConsoleListPresentationMode: String, CaseIterable, Identifiable, Sendable {
     case flat
     case grouped
     case byWorkspace
+    case byGroup
 
     package var id: Self { self }
 
@@ -20,6 +18,7 @@ package enum ConsoleListPresentationMode: String, CaseIterable, Identifiable, Se
         case .flat: String(localized: "All Agents")
         case .grouped: String(localized: "By Host")
         case .byWorkspace: String(localized: "By Workspace")
+        case .byGroup: String(localized: "By Group")
         }
     }
 
@@ -30,6 +29,7 @@ package enum ConsoleListPresentationMode: String, CaseIterable, Identifiable, Se
         case .flat: "list.bullet"
         case .grouped: "list.bullet.indent"
         case .byWorkspace: "rectangle.3.group"
+        case .byGroup: "folder"
         }
     }
 }
@@ -142,22 +142,6 @@ package struct ConsoleWorkspaceCard: Identifiable, Equatable, Sendable {
         package let isLast: Bool
         /// Right under a card's or checkout's header.
         package let followsHeader: Bool
-
-        package init(
-            id: ID,
-            row: Row,
-            rule: Rule,
-            isFirst: Bool,
-            isLast: Bool,
-            followsHeader: Bool
-        ) {
-            self.id = id
-            self.row = row
-            self.rule = rule
-            self.isFirst = isFirst
-            self.isLast = isLast
-            self.followsHeader = followsHeader
-        }
     }
 
     package let primary: ConsoleWorkspaceSection
@@ -307,14 +291,6 @@ package struct ConsoleWorkspaceCard: Identifiable, Equatable, Sendable {
         }
         return hidden
     }
-
-    package init(
-        primary: ConsoleWorkspaceSection,
-        nested: [ConsoleWorkspaceSection]
-    ) {
-        self.primary = primary
-        self.nested = nested
-    }
 }
 
 /// How a repository's card titles a checkout: the main checkout by its
@@ -403,9 +379,6 @@ package struct ConsoleHostSection: Identifiable, Equatable {
 
     package var hostIDs: [Host.ID] { servers.map(\.hostID) }
     package var id: Host.ID { hostID }
-    /// The Servers' conditions, in their order. Under a header that names
-    /// only the Host, a row of a Host with several Servers says which.
-    package var issues: [ConsoleHostStatusPresentation] { servers.compactMap(\.issue) }
 
     package init(
         hostID: Host.ID,
@@ -593,18 +566,6 @@ package final class ConsoleListPresentationStore {
         package let searched: [ConsoleAgent]
         package let filtered: [ConsoleAgent]
         package let filteredIDs: [ConsoleAgent.ID]
-
-        package init(
-            hostFiltered: [ConsoleAgent],
-            searched: [ConsoleAgent],
-            filtered: [ConsoleAgent],
-            filteredIDs: [ConsoleAgent.ID]
-        ) {
-            self.hostFiltered = hostFiltered
-            self.searched = searched
-            self.filtered = filtered
-            self.filteredIDs = filteredIDs
-        }
     }
 
     private struct FilteredAgentSliceKey: Equatable {
@@ -713,13 +674,8 @@ package final class ConsoleListPresentationStore {
         if position.isAtTopEdge, !isScrollActive {
             hasUserScrolledSinceTop = false
         }
-        let next: Bool
-        if isScrolledFromTop, !isScrollActive, !position.isAtTopEdge {
-            next = true
-        } else {
-            next = resolvedScrolledFromTop(for: position)
-        }
-        setScrolledFromTop(next)
+        if isScrolledFromTop, !isScrollActive, !position.isAtTopEdge { return }
+        setScrolledFromTop(resolvedScrolledFromTop(for: position))
     }
 
     package func updateScrollOffsetFromTop(_ offset: CGFloat, maxOffset: CGFloat = .infinity) {
@@ -1009,10 +965,6 @@ package final class ConsoleListPresentationStore {
         return qualifiers
     }
 
-    private static func repositoryWorkspaceID(_ repoKey: String) -> String {
-        PinnedWorkspacesStore.repositoryKey(repoKey)
-    }
-
     private static func layoutRendersStatus(_ layout: AgentRowLayout) -> Bool {
         let allRows = layout.rows + layout.rowsByAgent.values.flatMap { $0 } + (layout.trailing ?? [])
         return allRows.contains { row in
@@ -1023,6 +975,50 @@ package final class ConsoleListPresentationStore {
                 }
             }
         }
+    }
+
+    private struct WorkspaceTree {
+        var groupID: ConsoleWorkspaceSection.ID?
+        var sections: [ConsoleWorkspaceSection]
+    }
+
+    private static func leadGroups(
+        of trees: [[ConsoleWorkspaceSection]], hostID: Host.ID, known: [String],
+        lead: (String) -> String?, hostOrder: (String) -> Int
+    ) -> [(index: Int, group: Int?)] {
+        func id(_ workspaceID: String) -> ConsoleWorkspaceSection.ID {
+            ConsoleWorkspaceSection.ID(hostID: hostID, workspaceID: workspaceID)
+        }
+        let alone = trees.indices.map { (index: $0, group: Int?.none) }
+        let held = Set(trees.flatMap { $0.map(\.id.workspaceID) })
+        var seen = held
+        let cardless = known.filter { seen.insert($0).inserted }
+        var members = trees.map { $0.map(\.id) }
+        var leads = trees.map { tree in tree.compactMap { lead($0.id.workspaceID).map(id) } }
+        members += cardless.map { [id($0)] }
+        leads += cardless.map { workspaceID in lead(workspaceID).map { [id($0)] } ?? [] }
+        guard leads.contains(where: { !$0.isEmpty }) else { return alone }
+        let roots = ConsoleWorkspaceLeadGrouping.leadRoots(
+            members: members, leads: leads, hasCard: { $0 < trees.count })
+        guard !roots.isEmpty else { return alone }
+        var helpers: [Int: [Int]] = [:]
+        for (index, root) in roots.sorted(by: { $0.key < $1.key }) { helpers[root, default: []].append(index) }
+        var arranged: [(index: Int, group: Int?)] = []
+        var placed: Set<Int> = []
+        for index in trees.indices {
+            let root = roots[index] ?? index
+            guard placed.insert(root).inserted else { continue }
+            guard let group = helpers[root] else {
+                arranged.append((root, nil))
+                continue
+            }
+            arranged.append((root, root))
+            let ordered = group.map { member in
+                (member, trees[member].map { hostOrder($0.id.workspaceID) }.min() ?? Int.max)
+            }
+            arranged += ordered.sorted { ($0.1, $0.0) < ($1.1, $1.0) }.map { ($0.0, root) }
+        }
+        return arranged
     }
 
     package func workspaceSections(
@@ -1056,9 +1052,9 @@ package final class ConsoleListPresentationStore {
             nextFrozenWorkspaceRank = lastDisplayedWorkspaceIDs.count
         }
 
-        let groupTrees = groups.flatMap { group -> [[ConsoleWorkspaceSection]] in
+        let groupTrees = groups.flatMap { group -> [WorkspaceTree] in
             let serverTrees = group.servers.enumerated().flatMap { serverOffset, host
-                -> [(rank: Int, serverOffset: Int, treeOffset: Int, sections: [ConsoleWorkspaceSection])] in
+                -> [(rank: Int, serverOffset: Int, treeOffset: Int, tree: WorkspaceTree)] in
                 let hostAgents = agentsByHost[host.id] ?? []
                 let buckets = Dictionary(grouping: hostAgents, by: \.agent.workspaceID)
                 var order: [String] = []
@@ -1110,7 +1106,7 @@ package final class ConsoleListPresentationStore {
                     guard let info = checkoutByWorkspace[workspaceID], info.isLinkedWorktree,
                         mainCheckoutByRepo[info.repoKey] == nil
                     else { continue }
-                    let standIn = Self.repositoryWorkspaceID(info.repoKey)
+                    let standIn = PinnedWorkspacesStore.repositoryKey(info.repoKey)
                     mainCheckoutByRepo[info.repoKey] = standIn
                     repositoryNames[standIn] = info.repoName
                     checkoutByWorkspace[standIn] = RepositoryCheckout(
@@ -1186,6 +1182,17 @@ package final class ConsoleListPresentationStore {
                     tree.append(contentsOf: children)
                     trees.append(tree)
                 }
+                let savedLeads = everyAgent.reduce(into: [String: String]()) { leads, agent in
+                    if let lead = agent.savedLeadID, leads[agent.agent.workspaceID] == nil {
+                        leads[agent.agent.workspaceID] = lead
+                    }
+                }
+                let leadGroups = Self.leadGroups(
+                    of: trees, hostID: host.id, known: openSorted.map(\.id) + allOrder,
+                    lead: { openByID[$0] != nil ? openByID[$0]?.leadID : savedLeads[$0] },
+                    hostOrder: { openByID[$0]?.order ?? Int.max })
+                let untouchedTrees = trees
+                trees = leadGroups.map { untouchedTrees[$0.index] }
                 for index in trees.indices {
                     if let primary = trees[index].first,
                         let checkout = primary.checkout,
@@ -1198,49 +1205,74 @@ package final class ConsoleListPresentationStore {
                         trees[index][0].usesRepositoryPinKey = true
                     }
                 }
+                func rank(of tree: [ConsoleWorkspaceSection]) -> Int {
+                    tree.lazy.flatMap(\.agents).compactMap { agentPositions[$0.id] }.min() ?? Int.max
+                }
+                var groupRank: [Int: Int] = [:]
+                for member in leadGroups {
+                    guard let group = member.group else { continue }
+                    groupRank[group] = min(groupRank[group] ?? Int.max, rank(of: untouchedTrees[member.index]))
+                }
                 return trees.enumerated().map { treeOffset, tree in
-                    let rank = tree.lazy.flatMap(\.agents).compactMap { agentPositions[$0.id] }.min() ?? Int.max
-                    return (rank, serverOffset, treeOffset, tree)
+                    let group = leadGroups[treeOffset].group
+                    return (
+                        group.flatMap { groupRank[$0] } ?? rank(of: tree), serverOffset, treeOffset,
+                        WorkspaceTree(groupID: group.flatMap { untouchedTrees[$0].first?.id }, sections: tree))
                 }
             }
             if group.servers.count <= 1 {
-                return serverTrees.map(\.sections)
+                return serverTrees.map(\.tree)
             }
             return serverTrees
                 .sorted { ($0.rank, $0.serverOffset, $0.treeOffset) < ($1.rank, $1.serverOffset, $1.treeOffset) }
-                .map(\.sections)
+                .map(\.tree)
         }
 
         let canonicalTrees: [[ConsoleWorkspaceSection]]
         if offlineSavedAgentIDs.isEmpty && workspacePins == nil {
-            canonicalTrees = groupTrees
+            canonicalTrees = groupTrees.map(\.sections)
         } else {
-            canonicalTrees = groupTrees.enumerated()
-                .map { offset, tree -> (offset: Int, tree: [ConsoleWorkspaceSection], isOffline: Bool, rank: Int?) in
-                    let treeAgents = tree.flatMap(\.agents)
-                    let isOffline = !offlineSavedAgentIDs.isEmpty
-                        && !treeAgents.isEmpty
-                        && treeAgents.allSatisfy { offlineSavedAgentIDs.contains($0.id) }
-                    var updatedTree = tree
-                    let rank: Int? = if let workspacePins, let primary = updatedTree.first {
-                        workspacePins.pinRank(
-                            hostID: primary.id.hostID,
-                            workspaceKeys: ConsoleWorkspaceCard.pinKeys(
-                                primary: primary, nested: updatedTree.dropFirst()))
-                    } else {
-                        nil
-                    }
-                    if rank != nil, !updatedTree.isEmpty {
-                        updatedTree[0].isPinned = true
-                    }
-                    return (offset, updatedTree, isOffline, rank)
+            let evaluated = groupTrees.enumerated().map { offset, item in
+                let treeAgents = item.sections.flatMap(\.agents)
+                let isOffline = !offlineSavedAgentIDs.isEmpty
+                    && !treeAgents.isEmpty
+                    && treeAgents.allSatisfy { offlineSavedAgentIDs.contains($0.id) }
+                var updatedTree = item.sections
+                let rank: Int? = if let workspacePins, let primary = updatedTree.first {
+                    workspacePins.pinRank(
+                        hostID: primary.id.hostID,
+                        workspaceKeys: ConsoleWorkspaceCard.pinKeys(
+                            primary: primary, nested: updatedTree.dropFirst()))
+                } else {
+                    nil
                 }
+                if rank != nil, !updatedTree.isEmpty {
+                    updatedTree[0].isPinned = true
+                }
+                return (
+                    offset: offset, groupID: item.groupID, tree: updatedTree, isOffline: isOffline, rank: rank)
+            }
+            var groupPinRank: [ConsoleWorkspaceSection.ID: Int] = [:]
+            var groupIsOffline: [ConsoleWorkspaceSection.ID: Bool] = [:]
+            var groupOffset: [ConsoleWorkspaceSection.ID: Int] = [:]
+            for item in evaluated {
+                guard let key = item.groupID else { continue }
+                if let rank = item.rank { groupPinRank[key] = min(groupPinRank[key] ?? Int.max, rank) }
+                groupIsOffline[key] = (groupIsOffline[key] ?? true) && item.isOffline
+                groupOffset[key] = min(groupOffset[key] ?? Int.max, item.offset)
+            }
+            canonicalTrees = evaluated
                 .sorted { lhs, rhs in
-                    let lhsPinned = lhs.rank != nil
-                    let rhsPinned = rhs.rank != nil
-                    if lhsPinned != rhsPinned { return lhsPinned }
-                    if lhs.isOffline != rhs.isOffline { return !lhs.isOffline }
-                    if let l = lhs.rank, let r = rhs.rank, l != r { return l < r }
+                    let lhsRank = lhs.groupID.flatMap { groupPinRank[$0] } ?? lhs.rank
+                    let rhsRank = rhs.groupID.flatMap { groupPinRank[$0] } ?? rhs.rank
+                    if (lhsRank != nil) != (rhsRank != nil) { return lhsRank != nil }
+                    let lhsOffline = lhs.groupID.flatMap { groupIsOffline[$0] } ?? lhs.isOffline
+                    let rhsOffline = rhs.groupID.flatMap { groupIsOffline[$0] } ?? rhs.isOffline
+                    if lhsOffline != rhsOffline { return !lhsOffline }
+                    if let l = lhsRank, let r = rhsRank, l != r { return l < r }
+                    let lhsFirst = lhs.groupID.flatMap { groupOffset[$0] } ?? lhs.offset
+                    let rhsFirst = rhs.groupID.flatMap { groupOffset[$0] } ?? rhs.offset
+                    if lhsFirst != rhsFirst { return lhsFirst < rhsFirst }
                     return lhs.offset < rhs.offset
                 }
                 .map(\.tree)
@@ -1292,6 +1324,8 @@ package final class ConsoleListPresentationStore {
     }
 
     private static let modeDefaultsKey = "console-list.presentation-mode"
+    private static let selectedWorkspaceDefaultsKey = "console-list.selected-workspace"
+    private static let collapsedPlacesDefaultsKey = "console-list.collapsed-places"
     private static let collapsedHostsDefaultsKey = "console-list.collapsed-hosts"
     private static let collapsedWorkspacesDefaultsKey = "console-list.collapsed-workspaces"
     private static let hostFilterDefaultsKey = "console-list.host-filter"
@@ -1307,11 +1341,6 @@ package final class ConsoleListPresentationStore {
         clearFrozenRanks()
         hostFilter = hostIDs
         persistHostFilter()
-    }
-
-    /// Selects `host` with every Server it has on, or drops it.
-    package func toggleHostFilter(_ host: HostMachine) {
-        setHostFilter(host.toggled(in: hostFilter))
     }
 
     package func clearHostFilter() {
@@ -1367,6 +1396,8 @@ package final class ConsoleListPresentationStore {
     }
 
     package private(set) var mode: ConsoleListPresentationMode
+    package private(set) var selectedWorkspaceID: ConsoleWorkspaceEntry.ID?
+    package private(set) var collapsedPlaceIDs: Set<ConsoleWorkspacePlace.ID>
     private var collapsedHostIDs: Set<Host.ID>
     private var collapsedWorkspaceIDs: Set<ConsoleWorkspaceSection.ID>
     // UserDefaults is documented thread-safe; Sendable modulo that promise.
@@ -1377,6 +1408,10 @@ package final class ConsoleListPresentationStore {
         mode =
             defaults.string(forKey: Self.modeDefaultsKey)
             .flatMap(ConsoleListPresentationMode.init(rawValue:)) ?? .flat
+        selectedWorkspaceID = defaults.data(forKey: Self.selectedWorkspaceDefaultsKey)
+            .flatMap { try? JSONDecoder().decode(ConsoleWorkspaceEntry.ID.self, from: $0) }
+        collapsedPlaceIDs = defaults.data(forKey: Self.collapsedPlacesDefaultsKey)
+            .flatMap { try? JSONDecoder().decode(Set<ConsoleWorkspacePlace.ID>.self, from: $0) } ?? []
         collapsedHostIDs = Set(
             (defaults.stringArray(forKey: Self.collapsedHostsDefaultsKey) ?? [])
                 .compactMap(UUID.init(uuidString:)))
@@ -1398,25 +1433,36 @@ package final class ConsoleListPresentationStore {
         defaults.set(mode.rawValue, forKey: Self.modeDefaultsKey)
     }
 
+    package func selectWorkspace(_ id: ConsoleWorkspaceEntry.ID?) {
+        guard id != selectedWorkspaceID else { return }
+        resetScrollTracking()
+        selectedWorkspaceID = id
+        defaults.set(id.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.selectedWorkspaceDefaultsKey)
+    }
+
+    package func isPlaceCollapsed(_ id: ConsoleWorkspacePlace.ID) -> Bool {
+        collapsedPlaceIDs.contains(id)
+    }
+
+    package func setPlace(_ id: ConsoleWorkspacePlace.ID, collapsed: Bool) {
+        guard collapsedPlaceIDs.contains(id) != collapsed else { return }
+        if collapsed {
+            collapsedPlaceIDs.insert(id)
+        } else {
+            collapsedPlaceIDs.remove(id)
+        }
+        let sorted = collapsedPlaceIDs.sorted {
+            ($0.hostID.uuidString, $0.workspaceID) < ($1.hostID.uuidString, $1.workspaceID)
+        }
+        defaults.set(try? JSONEncoder().encode(sorted), forKey: Self.collapsedPlacesDefaultsKey)
+    }
+
     /// Whether the Host whose Servers have the records `hostIDs` is folded:
     /// any of them is, as the Host filter reads a Host (ADR 0047). A Host
     /// folded while the list showed a section for each Server stays folded
     /// if any of them was.
     package func isCollapsed(_ hostIDs: [Host.ID]) -> Bool {
         hostIDs.contains(where: collapsedHostIDs.contains)
-    }
-
-    /// Folds one record's section, as a build that listed a section for
-    /// each Server saved it.
-    package func setCollapsed(_ collapsed: Bool, for hostID: Host.ID) {
-        let changed: Bool
-        if collapsed {
-            changed = collapsedHostIDs.insert(hostID).inserted
-        } else {
-            changed = collapsedHostIDs.remove(hostID) != nil
-        }
-        guard changed else { return }
-        persistCollapsedHostIDs()
     }
 
     /// Unfolds the Host of `hostIDs` by dropping every one of them, or folds
@@ -1584,10 +1630,8 @@ package final class ConsoleListPresentationStore {
         hosts: [Host],
         agents: [ConsoleAgent],
         hostStatuses: [Host.ID: EventsSessionStatus] = [:],
-        hostStandingFailures: [Host.ID: TransportError] = [:],
         hostsAwaitingSnapshot: Set<Host.ID> = [],
-        hostSyncErrors: [Host.ID: String] = [:],
-        statusPresentations: [Host.ID: ConsoleHostStatusPresentation]? = nil,
+        statusPresentations: [Host.ID: ConsoleHostStatusPresentation] = [:],
         filteredHostIDs: Set<Host.ID> = [],
         searchQuery: String = ""
     ) -> [ConsoleHostSection] {
@@ -1603,20 +1647,9 @@ package final class ConsoleListPresentationStore {
             guard let first = group.servers.first else { return nil }
             let servers = group.servers.map { host in
                 let isAwaitingSnapshot = hostsAwaitingSnapshot.contains(host.id)
-                let issue: ConsoleHostStatusPresentation? =
-                    if let statusPresentations {
-                        statusPresentations[host.id]
-                    } else {
-                        ConsoleHostStatusPresentation(
-                            host: host,
-                            status: hostStatuses[host.id],
-                            standingFailure: hostStandingFailures[host.id],
-                            isAwaitingSnapshot: isAwaitingSnapshot,
-                            syncError: hostSyncErrors[host.id])
-                    }
                 return ConsoleHostServerState(
                     hostID: host.id, connectionStatus: hostStatuses[host.id],
-                    isAwaitingSnapshot: isAwaitingSnapshot, issue: issue)
+                    isAwaitingSnapshot: isAwaitingSnapshot, issue: statusPresentations[host.id])
             }
             let hostAgents: [ConsoleAgent]
             if group.servers.count == 1 {

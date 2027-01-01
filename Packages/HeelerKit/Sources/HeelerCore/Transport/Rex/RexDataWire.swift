@@ -10,10 +10,6 @@ import Foundation
 /// an unsigned little-endian integer.
 package enum RexDataProtocol {
     package static let path = "/api/data"
-    /// The subprotocol of a terminal's stream.
-    package static let terminalSubprotocol = "rex.data.terminal.v1"
-    /// The data source a terminal block offers its output under.
-    package static let terminalDataSource = "terminal"
     /// The size of a ticket and of a resume token.
     package static let credentialByteCount = 16
 
@@ -23,6 +19,17 @@ package enum RexDataProtocol {
     package static let rejectType: UInt8 = 0x82
     package static let welcomeByteCount = 32
     package static let rejectByteCount = 2
+}
+
+package struct RexDataSource: Sendable, Equatable {
+    package let id: String
+    package let subprotocol: String
+
+    package static let terminal = RexDataSource(id: "terminal", subprotocol: "rex.data.terminal.v1")
+
+    package static func tunnelConnection() -> RexDataSource {
+        RexDataSource(id: "conn:\(UUID().uuidString.lowercased())", subprotocol: "rex.data.bytes.v1")
+    }
 }
 
 /// The single-use ticket `data.connect` hands out for one HELLO. It is a
@@ -121,19 +128,6 @@ package enum RexDataRefusal: Sendable, Equatable {
         case 6: self = .serverFailed
         case 7: self = .wrongSubprotocol
         default: self = .other(reason)
-        }
-    }
-
-    package var reason: UInt8 {
-        switch self {
-        case .unknownCredential: 1
-        case .alreadyConnected: 2
-        case .streamUnavailable: 3
-        case .limitReached: 4
-        case .malformedHandshake: 5
-        case .serverFailed: 6
-        case .wrongSubprotocol: 7
-        case .other(let reason): reason
         }
     }
 }

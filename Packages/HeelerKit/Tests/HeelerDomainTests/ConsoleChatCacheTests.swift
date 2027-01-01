@@ -291,12 +291,12 @@ struct ConsoleChatCacheTests {
         #expect(cachedCards == liveCards)
         #expect(cachedCards.first?.headline == "Audit sidebar snapshot")
         #expect(
-            cachedCards.first?.additionalRows == [
+            cachedCards.first?.rows.dropFirst().map { $0.map(\.text).joined() } == [
                 "feat/sidebar · ◐ Audit sidebar snapshot · Review pane",
             ])
         #expect(cachedCards.last?.headline == "Cache row layout fields")
         #expect(
-            cachedCards.last?.additionalRows == [
+            cachedCards.last?.rows.dropFirst().map { $0.map(\.text).joined() } == [
                 "feat/cache-fields · ◑ Cache row layout fields · Main pane",
             ])
 
@@ -487,18 +487,6 @@ struct ConsoleChatCacheTests {
         reopened.observe([Self.agent(host: host, session: Self.sessionA)], on: host)
         await reopened.settled()
         #expect(reopened.agents(on: host).first?.agent.agentSession?.value == Self.sessionA)
-    }
-
-    @Test func completedEmptySnapshotWinsOverColdRestore() async {
-        let host = Host(address: "host", username: "reader")
-        let cache = VolatileChatTranscriptCache()
-        await cache.saveAgentDirectory([ChatCachedAgent(Self.agent(host: host, session: Self.sessionA))], for: host)
-        let directory = ConsoleChatCache(cache: cache)
-        directory.setHosts([host])
-        directory.observe([], on: host)
-        await directory.settled()
-        #expect(directory.agents(on: host).isEmpty)
-        #expect(await cache.loadAgentDirectory(for: host).agents.isEmpty)
     }
 
     /// Trusting a replaced host key leaves the Host record as it was, so
@@ -856,40 +844,6 @@ struct ConsoleChatCacheTests {
         Issue.record("Timed out waiting for the directory read", sourceLocation: sourceLocation)
     }
 
-    /// Suspends only the initial directory load. Documents and persistence
-    /// use the real in-memory cache implementation.
-    private actor DirectoryGateCache: ChatTranscriptCache {
-        private let backing = VolatileChatTranscriptCache()
-        private var gate: CheckedContinuation<Void, Never>?
-        private var released = false
-        var isWaiting: Bool { gate != nil }
-
-        func release() {
-            released = true
-            gate?.resume()
-            gate = nil
-        }
-
-        func loadAgentDirectory(for host: Host) async -> ChatAgentDirectory.Contents {
-            let saved = await backing.loadAgentDirectory(for: host)
-            if !released { await withCheckedContinuation { gate = $0 } }
-            return saved
-        }
-
-        func saveAgentDirectory(_ contents: ChatAgentDirectory.Contents, for host: Host) async {
-            await backing.saveAgentDirectory(contents, for: host)
-        }
-
-        func load(_ key: ChatCacheKey) async -> ChatCacheLoadResult { await backing.load(key) }
-        func save(_ document: ChatCacheDocument) async { await backing.save(document) }
-        func remove(_ key: ChatCacheKey) async { await backing.remove(key) }
-        func retainHosts(_ hostIDs: Set<UUID>) async { await backing.retainHosts(hostIDs) }
-        func removeHost(_ hostID: UUID) async { await backing.removeHost(hostID) }
-        func removeAll() async { await backing.removeAll() }
-        func diskUsage() async -> Int64 { await backing.diskUsage() }
-        func prune() async { await backing.prune() }
-    }
-
     private actor CountingDirectoryCache: ChatTranscriptCache {
         private let backing = VolatileChatTranscriptCache()
         private(set) var saveCount = 0
@@ -910,7 +864,6 @@ struct ConsoleChatCacheTests {
         func removeHost(_ hostID: UUID) async { await backing.removeHost(hostID) }
         func removeAll() async { await backing.removeAll() }
         func diskUsage() async -> Int64 { await backing.diskUsage() }
-        func prune() async { await backing.prune() }
     }
 
     @Test func unreadableOrColdEmptyCatalogLeavesChatFilesIntact() async throws {

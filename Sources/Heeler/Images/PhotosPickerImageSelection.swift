@@ -237,8 +237,7 @@ struct ClipboardVideoSelection: FileSelection {
             typeIdentifier: String,
             preferredType: UTType,
             suggestedName: String?,
-            fallback: PasteboardFallback?)
-        case data(Data, preferredType: UTType, suggestedName: String?)
+            fallback: PasteboardFallback)
         /// The clipboard advertised a video whose bytes did not arrive, as when
         /// Allow Paste is declined.
         case unreadable
@@ -293,26 +292,6 @@ struct ClipboardVideoSelection: FileSelection {
             inboxRoot: inboxRoot)
     }
 
-    @MainActor
-    static func fromItemProvider(
-        _ provider: NSItemProvider,
-        preferredType: UTType,
-        maximumByteCount: Int64 = Int64(FilePreparer.maximumByteCount),
-        inboxRoot: URL = FilePreparer.defaultDirectory
-    ) -> ClipboardVideoSelection {
-        let loadType = Self.bestTypeIdentifier(on: provider, fallback: preferredType)
-        let resolvedType = UTType(loadType) ?? preferredType
-        return ClipboardVideoSelection(
-            content: .provider(
-                ItemProviderBox(provider),
-                typeIdentifier: loadType,
-                preferredType: resolvedType,
-                suggestedName: provider.suggestedName,
-                fallback: nil),
-            maximumByteCount: maximumByteCount,
-            inboxRoot: inboxRoot)
-    }
-
     private static func bestTypeIdentifier(on provider: NSItemProvider, fallback: UTType) -> String {
         if let registered = ClipboardAttachment.preferredVideoType(in: provider.registeredTypeIdentifiers) {
             return registered.identifier
@@ -331,14 +310,6 @@ struct ClipboardVideoSelection: FileSelection {
         switch content {
         case .unreadable:
             throw FilePreparationError.clipboardUnreadable
-        case let .data(data, preferredType, suggestedName):
-            return try FileInbox.writeToInbox(
-                data,
-                suggestedName: suggestedName,
-                fallbackType: preferredType,
-                defaultStem: "video",
-                maximumByteCount: maximumByteCount,
-                inboxRoot: inboxRoot)
         case let .provider(box, typeIdentifier, preferredType, suggestedName, fallback):
             return try await Self.loadFromProvider(
                 box,
@@ -356,7 +327,7 @@ struct ClipboardVideoSelection: FileSelection {
         typeIdentifier: String,
         preferredType: UTType,
         suggestedName: String?,
-        fallback: PasteboardFallback?,
+        fallback: PasteboardFallback,
         maximumByteCount: Int64,
         inboxRoot: URL
     ) async throws -> MaterializedFile {
@@ -389,10 +360,9 @@ struct ClipboardVideoSelection: FileSelection {
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
-                guard let fallback,
-                    let data = await Self.readPasteboardData(
-                        fallback: fallback,
-                        typeIdentifiers: [typeIdentifier, preferredType.identifier])
+                guard let data = await Self.readPasteboardData(
+                    fallback: fallback,
+                    typeIdentifiers: [typeIdentifier, preferredType.identifier])
                 else {
                     throw FilePreparationError.clipboardUnreadable
                 }

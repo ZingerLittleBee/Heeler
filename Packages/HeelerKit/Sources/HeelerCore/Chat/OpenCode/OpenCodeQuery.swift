@@ -38,6 +38,10 @@ package struct OpenCodeQuery: Equatable, Sendable {
     package var readsClosedStore = false
     package var database: String?
 
+    package var listsOtherStores: Bool {
+        if case .tail = kind { database == nil } else { false }
+    }
+
     package init(
         session: OpenCodeSessionID? = nil, kind: Kind, tables: Tables = .v2, readsClosedStore: Bool = false,
         database: String? = nil
@@ -104,7 +108,6 @@ package enum OpenCodeQueryResponse: Equatable, Sendable {
 /// Everything one query printed between its markers, as lines for the
 /// reducer (`{"k":"session",…}`, `{"k":"inbox",…}` and `{"k":"row",…}`).
 package struct OpenCodeRecords: Equatable, Sendable {
-    package var sqliteVersion: String?
     package var eventSeq: Int64?
     package var sessionLine: Data?
     package var inboxLine: Data?
@@ -123,8 +126,7 @@ package struct OpenCodeRecords: Equatable, Sendable {
     /// On a `recentSessions` read, newest first.
     package var recentSessions: [OpenCodeRecentSession] = []
 
-    package init(sqliteVersion: String? = nil, eventSeq: Int64? = nil, sessionLine: Data? = nil, inboxLine: Data? = nil, rows: [OpenCodeRowLine], firstSeq: Int64? = nil, windowCount: Int? = nil, overflow: Bool, ignoredLines: Int, recentSessions: [OpenCodeRecentSession] = []) {
-        self.sqliteVersion = sqliteVersion
+    package init(eventSeq: Int64? = nil, sessionLine: Data? = nil, inboxLine: Data? = nil, rows: [OpenCodeRowLine], firstSeq: Int64? = nil, windowCount: Int? = nil, overflow: Bool, ignoredLines: Int, recentSessions: [OpenCodeRecentSession] = []) {
         self.eventSeq = eventSeq
         self.sessionLine = sessionLine
         self.inboxLine = inboxLine
@@ -144,13 +146,6 @@ package struct OpenCodeRecentSession: Decodable, Equatable, Sendable {
     /// Milliseconds since the epoch.
     package let updated: Int64
     package var directory: String?
-
-    package init(id: String, title: String?, updated: Int64, directory: String? = nil) {
-        self.id = id
-        self.title = title
-        self.updated = updated
-        self.directory = directory
-    }
 }
 
 package struct OpenCodeRowLine: Equatable, Sendable {
@@ -194,8 +189,9 @@ package enum OpenCodeStoreProblem: Equatable, Sendable {
 /// The same bounded, read-only session query on any SSH backend that serves OpenCode history.
 package protocol OpenCodeReading: Sendable {
     /// Reads one OpenCode session from OpenCode's own database on the Host
-    /// (ADR 0025): one read-only script over one exec, one query at a time
-    /// per connection. A query past its deadline throws `.hostFileTimedOut`
+    /// (ADR 0025): one read-only script over one exec, or on native Windows
+    /// one exec kept open between queries, and one query at a time per
+    /// connection. A query past its deadline throws `.hostFileTimedOut`
     /// and never redials the Host; a reader failure that is no store problem
     /// Chat can name throws `.hostStoreUnreadable`.
     func queryOpenCode(_ query: OpenCodeQuery) async throws -> OpenCodeQueryResponse

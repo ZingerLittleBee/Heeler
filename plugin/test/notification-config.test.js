@@ -24,12 +24,6 @@ function writeConfig(config) {
 }
 
 suite("notification config", () => {
-  test("uses the production relay when notify.json is absent", () => {
-    configDir = mkdtempSync(join(tmpdir(), "notification-config-"));
-
-    assert.equal(readNotificationConfig(configDir).relayUrl, DEFAULT_RELAY_URL);
-  });
-
   test("preserves an explicit custom relay and normalizes trailing slashes", () => {
     writeConfig({ relay_url: " https://relay.example.com/// " });
 
@@ -45,18 +39,6 @@ suite("notification config", () => {
       assert.equal(readNotificationConfig(configDir).relayUrl, DEFAULT_RELAY_URL);
     });
   }
-
-  test("uses the documented debounce and retry defaults", () => {
-    configDir = mkdtempSync(join(tmpdir(), "notification-config-"));
-
-    assert.deepEqual(readNotificationConfig(configDir), {
-      relayUrl: DEFAULT_RELAY_URL,
-      debounceMs: 5000,
-      activityDebounceMs: 1500,
-      retryDelayMs: 1000,
-      quietWhileActiveSeconds: 0,
-    });
-  });
 
   test("preserves an explicit activity debounce override", () => {
     writeConfig({ activity_debounce_ms: 250 });

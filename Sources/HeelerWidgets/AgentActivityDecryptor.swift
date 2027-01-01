@@ -291,12 +291,6 @@ struct AgentActivityIslandCompact: Equatable, Sendable {
 }
 
 extension AgentActivityIslandCompact.Item {
-    var status: String {
-        switch self {
-        case .symbol(let status), .count(let status, _), .pair(let status, _): status
-        }
-    }
-
     var numberOnly: Self {
         switch self {
         case .pair(let status, let count): .count(status, count)
@@ -346,9 +340,7 @@ struct AgentActivityIslandExpanded: Equatable, Sendable {
 /// first unlock, unknown kid, decrypt or payload error).
 enum AgentActivityDecryptor {
     static func presentation(
-        for state: AgentActivityAttributes.ContentState,
-        store: NotificationKeyStore = NotificationKeyStore(),
-        mirror: NotificationKeyMirror = NotificationKeyMirror()
+        for state: AgentActivityAttributes.ContentState
     ) -> AgentActivityPresentation {
         guard let envelope = state.envelope,
             let data = try? JSONEncoder().encode(envelope),
@@ -362,10 +354,10 @@ enum AgentActivityDecryptor {
         // context (errSecNotAvailable); the app-group mirror is maintained
         // for exactly that gap, so a kid missing from whichever Keychain
         // records did load falls through to it as well.
-        let records = (try? store.allRecords()) ?? []
+        let records = (try? NotificationKeyStore().allRecords()) ?? []
         guard
             let record = records.first(where: { $0.keyID == kid })
-                ?? mirror.read().first(where: { $0.keyID == kid })
+                ?? NotificationKeyMirror().read().first(where: { $0.keyID == kid })
         else {
             breadcrumb("kid \(kid) not among \(records.map(\.keyID)) nor mirrored")
             return .countsOnly(counts: state.counts)

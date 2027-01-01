@@ -3,31 +3,13 @@ import HeelerCore
 
 package struct OmpSideQuestionFollower: Sendable {
     package struct Limits: Sendable, Equatable {
-        package var maximumEntries: Int
-        package var maxFileBytes: Int
-        package var callBudget: Int
-        package var readsPerCall: Int
-        package var activeInterval: TimeInterval
-        package var idleInterval: TimeInterval
-        package var backoff: [TimeInterval]
-
-        package init(
-            maximumEntries: Int = 200,
-            maxFileBytes: Int = 512 << 10,
-            callBudget: Int = 256 << 10,
-            readsPerCall: Int = 16,
-            activeInterval: TimeInterval = 2,
-            idleInterval: TimeInterval = 10,
-            backoff: [TimeInterval] = [2, 4, 8, 16, 30]
-        ) {
-            self.maximumEntries = maximumEntries
-            self.maxFileBytes = maxFileBytes
-            self.callBudget = callBudget
-            self.readsPerCall = readsPerCall
-            self.activeInterval = activeInterval
-            self.idleInterval = idleInterval
-            self.backoff = backoff
-        }
+        package var maximumEntries = 200
+        package var maxFileBytes = 512 << 10
+        package var callBudget = 256 << 10
+        package var readsPerCall = 16
+        package var activeInterval: TimeInterval = 2
+        package var idleInterval: TimeInterval = 10
+        package var backoff: [TimeInterval] = [2, 4, 8, 16, 30]
     }
 
     private struct StatFingerprint: Equatable, Sendable {
@@ -40,13 +22,11 @@ package struct OmpSideQuestionFollower: Sendable {
             var question: String
             var answer: String
             var status: String
-            var createdAt: Double
             var updatedAt: Double
             var error: String?
         }
 
         var id: String
-        var leafId: String?
         var question: String
         var answer: String
         var status: String
@@ -66,7 +46,7 @@ package struct OmpSideQuestionFollower: Sendable {
         var settledStat: StatFingerprint?
     }
 
-    private var limits: Limits
+    private let limits = Limits()
     private var trackedTranscriptPath: String?
     private var entries: [String: CachedEntry] = [:]
     private var unreadableFiles: [String: StatFingerprint] = [:]
@@ -75,9 +55,7 @@ package struct OmpSideQuestionFollower: Sendable {
     private var lastListDate: Date?
     private var lastPollDate: Date?
 
-    package init(limits: Limits = Limits()) {
-        self.limits = limits
-    }
+    package init() {}
 
     package mutating func wake() {
         if failures == 0 {
@@ -110,8 +88,7 @@ package struct OmpSideQuestionFollower: Sendable {
         transcriptPath: String,
         files: ChatHostFiles,
         expectingActivity: Bool = false,
-        at date: Date,
-        isCancellation: (any Error) -> Bool
+        at date: Date
     ) async -> ChatSideQuestionPoll {
         if trackedTranscriptPath != transcriptPath {
             reset()
@@ -127,12 +104,12 @@ package struct OmpSideQuestionFollower: Sendable {
         lastPollDate = date
 
         if let nextRetryDate, date < nextRetryDate {
-            return snapshot(isLive: true)
+            return snapshot(isLive: true, at: date)
         }
         let hasRunning = entries.values.contains { $0.record.hasRunningTurn }
         let interval = (expectingActivity || hasRunning) ? limits.activeInterval : limits.idleInterval
         if failures == 0, clockAdvanced, let lastListDate, date.timeIntervalSince(lastListDate) < interval {
-            return snapshot(isLive: true)
+            return snapshot(isLive: true, at: date)
         }
 
         do {
@@ -196,7 +173,7 @@ package struct OmpSideQuestionFollower: Sendable {
                     slice = try await files.read(
                         RemoteFileRange(path: filePath, offset: 0, maxBytes: limits.maxFileBytes + 1))
                 } catch {
-                    if isCancellation(error) { return snapshot(isLive: true) }
+                    if HostFilesFailure.isCancellation(error) { return snapshot(isLive: true, at: date) }
                     if case .hostFileUnreadable? = error as? TransportError {
                         entries.removeValue(forKey: file.name)
                         unreadableFiles[file.name] = settled ? fingerprint : nil
@@ -228,16 +205,16 @@ package struct OmpSideQuestionFollower: Sendable {
                     settledStat: (!decoded.hasRunningTurn && settled) ? fingerprint : nil)
             }
         } catch {
-            if isCancellation(error) { return snapshot(isLive: true) }
+            if HostFilesFailure.isCancellation(error) { return snapshot(isLive: true, at: date) }
             Self.backOff(
                 failures: &failures, nextRetryDate: &nextRetryDate,
                 delays: limits.backoff, at: date)
         }
 
-        return snapshot(isLive: true)
+        return snapshot(isLive: true, at: date)
     }
 
-    package func snapshot(isLive: Bool) -> ChatSideQuestionPoll {
+    package func snapshot(isLive: Bool, at date: Date) -> ChatSideQuestionPoll {
         let sorted = entries.values.map(\.record).sorted { lhs, rhs in
             if lhs.createdAt != rhs.createdAt {
                 return lhs.createdAt < rhs.createdAt
@@ -255,7 +232,7 @@ package struct OmpSideQuestionFollower: Sendable {
                         status: record.status,
                         answer: record.answer,
                         error: record.error,
-                        isLive: isLive),
+                        isRunning: isLive && !Self.isStuck(since: record.updatedAt, at: date)),
                     finishedAt: Self.date(fromMilliseconds: record.updatedAt)))
             if let followUps = record.followUps {
                 for (index, followUp) in followUps.enumerated() {
@@ -267,7 +244,7 @@ package struct OmpSideQuestionFollower: Sendable {
                                 status: followUp.status,
                                 answer: followUp.answer,
                                 error: followUp.error,
-                                isLive: isLive),
+                                isRunning: isLive && !Self.isStuck(since: followUp.updatedAt, at: date)),
                             finishedAt: Self.date(fromMilliseconds: followUp.updatedAt)))
                 }
             }
@@ -281,11 +258,11 @@ package struct OmpSideQuestionFollower: Sendable {
         status: String,
         answer: String,
         error: String?,
-        isLive: Bool
+        isRunning: Bool
     ) -> ChatSideQuestionObservation.Phase {
         switch status {
         case "running":
-            return isLive ? .answering : .ended
+            return isRunning ? .answering : .ended
         case "complete":
             let text = answer.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { return .ended }
@@ -301,6 +278,12 @@ package struct OmpSideQuestionFollower: Sendable {
         default:
             return .ended
         }
+    }
+
+    private static func isStuck(since milliseconds: Double, at date: Date) -> Bool {
+        self.date(fromMilliseconds: milliseconds).map {
+            date.timeIntervalSince($0) >= ChatSideQuestionRules.stuckInterval
+        } ?? false
     }
 
     private static func question(_ text: String) -> String? {

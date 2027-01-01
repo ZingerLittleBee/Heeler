@@ -66,7 +66,8 @@ package enum ClaudeTranscriptProjection {
     private static func frameArtifacts(from index: ClaudeTranscriptIndex) -> [ChatArtifact] {
         index.frameLinksByURL.values.compactMap { link in
             guard let url = TerminalLinkPolicy.url(for: link.url) else { return nil }
-            let validSourcePath = link.path.flatMap { RemoteFilePath.isAcceptable($0) ? $0 : nil }
+            let validSourcePath = link.path.map(RemoteFilePath.windowsForSFTP)
+                .flatMap { RemoteFilePath.isAcceptable($0) ? $0 : nil }
             let cleanTitle = link.title?.trimmingCharacters(in: .whitespacesAndNewlines)
             let title = (cleanTitle?.isEmpty == false ? cleanTitle : nil) ?? url.host ?? String(localized: "Published Page")
             let subtitle = validSourcePath.map(RemoteHostPath.lastComponent(of:)) ?? url.host
@@ -94,7 +95,7 @@ package enum ClaudeTranscriptProjection {
         let fileChanges = ClaudeToolSummary.fileChanges(
             for: use, details: record.toolResult, outcome: answer.outcome)
         if let path = record.toolResult?.result?.persistedOutputPath {
-            return .file(path, fallback: preview, fileChanges: fileChanges)
+            return .file(RemoteFilePath.windowsForSFTP(path), fallback: preview, fileChanges: fileChanges)
         }
         return .preview(preview, fileChanges: fileChanges)
     }
@@ -126,7 +127,7 @@ package enum ClaudeTranscriptProjection {
             }
             // A scheduled fire settles its enqueue, but nobody sent it.
             if record.kind == .system("scheduled_task_fire") {
-                if let prompt = record.system?.scheduledPrompt.flatMap(promptText) {
+                if let prompt = record.system?.scheduledPrompt.flatMap({ promptText(ChatParsedText($0)) }) {
                     fires.append((record.byteOffset, ClaudeTranscriptReducer.echoKey(prompt)))
                 }
                 continue
@@ -143,6 +144,7 @@ package enum ClaudeTranscriptProjection {
                     ChatRecordedPrompt(
                         offset: record.byteOffset, text: text, entryID: entryByRecord[record.uuid],
                         pastedImagePaths: ChatRecordedPrompt.isImagePlaceholder(raw) ? sources : nil,
+                        namedImagePaths: sources,
                         hasUnresolvedImagePlaceholders: unresolvedPlaceholders),
                     ClaudeTranscriptReducer.echoKey(raw),
                     !sources.isEmpty
@@ -154,7 +156,7 @@ package enum ClaudeTranscriptProjection {
         // pasted image, and only the delivery has a source below it.
         var enqueued: [ChatRecordedPrompt] = []
         for operation in index.queueOperations.values where operation.operation == "enqueue" {
-            guard let content = operation.content, let text = promptText(content) else { continue }
+            guard let text = operation.userText.flatMap(promptText) else { continue }
             let key = ClaudeTranscriptReducer.echoKey(text)
             let shellKey = shellCommandKey(text)
             let deliveryMatch =
@@ -308,12 +310,12 @@ package enum ClaudeTranscriptProjection {
         let operations = index.queueOperations.values.sorted { $0.offset < $1.offset }
         var latestTakenBackOffset: [String: UInt64] = [:]
         for operation in operations where operation.operation != "enqueue" {
-            guard let content = operation.content, let text = promptText(content) else { continue }
+            guard let text = operation.userText.flatMap(promptText) else { continue }
             let key = ClaudeTranscriptReducer.echoKey(text)
             latestTakenBackOffset[key] = max(latestTakenBackOffset[key] ?? 0, operation.offset)
         }
         return operations.compactMap { operation in
-            guard operation.operation == "enqueue", let content = operation.content, let text = promptText(content)
+            guard operation.operation == "enqueue", let text = operation.userText.flatMap(promptText)
             else { return nil }
             let enqueued = ClaudeTranscriptReducer.echoKey(text)
             let deliveredAsShell = shellCommandKey(text).map { (latestTypedOffset[$0] ?? 0) > operation.offset } ?? false
@@ -335,20 +337,20 @@ package enum ClaudeTranscriptProjection {
                 record.sourceToolUseID == nil, isHuman(record.originKind),
                 record.promptSource.map(typedPromptSources.contains) ?? true
             else { return nil }
-            return promptText(record.texts.joined(separator: "\n"))
+            return record.userText.flatMap(promptText)
         case .attachment("queued_command"):
             guard let queued = record.attachment?.queuedCommand, !queued.isMeta,
                 queued.commandMode == nil || queued.commandMode == "prompt", isHuman(queued.originKind)
             else { return nil }
             // The user record written for it is recorded instead.
             if let source = queued.sourceUUID, indexed[source] != nil { return nil }
-            return promptText(queued.text)
+            return promptText(queued.userText)
         case .system("local_command"):
-            guard case .command(let typed) = ClaudeUserText.classify(record.system?.content ?? "") else { return nil }
+            guard case .command(let typed)? = record.userText?.classified else { return nil }
             return (record.system?.commandRun ?? typed).displayText
         case .system("scheduled_task_fire"):
             // Delivers the enqueue Claude Code wrote for the task's prompt.
-            return record.system?.scheduledPrompt.flatMap(promptText)
+            return record.system?.scheduledPrompt.flatMap { promptText(ChatParsedText($0)) }
         default:
             return nil
         }
@@ -356,9 +358,9 @@ package enum ClaudeTranscriptProjection {
 
     /// A prompt's text as typed, a command as `/name args`, or a shell-mode
     /// command as `!command`, the way it was typed.
-    package static func promptText(_ text: String) -> String? {
-        guard !ClaudeUserText.isMarker(text.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
-        switch ClaudeUserText.classify(text) {
+    package static func promptText(_ userText: ChatParsedText<ClaudeUserText>) -> String? {
+        guard !ClaudeUserText.isMarker(userText.text.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
+        switch userText.classified {
         case .prompt(let prompt): return prompt.isEmpty ? nil : prompt
         case .command(let invocation): return invocation.displayText
         case .bashInput(let command): return command.isEmpty ? nil : "!\(command)"
@@ -370,14 +372,9 @@ package enum ClaudeTranscriptProjection {
         originKind == nil || originKind == "human"
     }
 
-    private enum CachedDate: Sendable {
-        case valid(Date)
-        case invalid
-    }
-
     private static let isoFractionalStyle = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
     private static let isoPlainStyle = Date.ISO8601FormatStyle()
-    private static let dateCache = OSAllocatedUnfairLock<[String: CachedDate]>(initialState: [:])
+    private static let dateCache = OSAllocatedUnfairLock<[String: Date?]>(initialState: [:])
 
     /// A record's `timestamp`: ISO 8601 with milliseconds, on the Host's
     /// clock. Cached by timestamp string so repeated projections stay O(1)
@@ -385,20 +382,16 @@ package enum ClaudeTranscriptProjection {
     package static func date(_ timestamp: String?) -> Date? {
         guard let timestamp else { return nil }
         if let cached = dateCache.withLock({ $0[timestamp] }) {
-            switch cached {
-            case .valid(let date): return date
-            case .invalid: return nil
-            }
+            return cached
         }
         let parsed =
             (try? Date(timestamp, strategy: isoFractionalStyle))
             ?? (try? Date(timestamp, strategy: isoPlainStyle))
-        let entry: CachedDate = parsed.map(CachedDate.valid) ?? .invalid
         dateCache.withLock { cache in
             if cache.count >= 4_096 {
                 cache.removeAll(keepingCapacity: true)
             }
-            cache[timestamp] = entry
+            cache[timestamp] = parsed
         }
         return parsed
     }
@@ -519,6 +512,7 @@ private struct Builder {
     let chain: ClaudeChain
     /// Every indexed record, selected or not.
     let indexed: [String: ClaudeRecord]
+    let startedToolUseIDs: Set<String>
     let role: ClaudeTranscriptReducer.Role
     let activity: ChatAgentActivity
     let transcriptPath: String?
@@ -591,6 +585,7 @@ private struct Builder {
     ) {
         self.chain = chain
         indexed = index.records
+        startedToolUseIDs = index.startedToolUseIDs
         self.imageSources = imageSources
         self.role = role
         self.activity = activity
@@ -720,9 +715,7 @@ private struct Builder {
         // into a busy turn.
         for operation in index.queueOperations.values.sorted(by: { $0.offset < $1.offset })
         where operation.operation == "enqueue" {
-            guard let content = operation.content,
-                case .taskNotification(let notification) = ClaudeUserText.classify(content)
-            else { continue }
+            guard case .taskNotification(let notification)? = operation.userText?.classified else { continue }
             offerNotification(notification, offset: operation.offset, timestamp: operation.timestamp)
         }
 
@@ -960,7 +953,8 @@ private struct Builder {
     /// Keeps the output file a launch or notification names for `taskID`,
     /// and the directory every task of the session writes to.
     private mutating func noteTaskOutput(_ path: String?, taskID: String) {
-        guard let path, Self.isTaskID(taskID), path.hasSuffix("/tasks/\(taskID).output"),
+        guard let path = path.map(RemoteFilePath.windowsForSFTP), Self.isTaskID(taskID),
+            path.hasSuffix("/tasks/\(taskID).output"),
             RemoteFilePath.isAcceptable(path)
         else { return }
         taskOutputPaths[taskID] = path
@@ -985,10 +979,12 @@ private struct Builder {
     }
 
     /// The output file a background launch's result text names: `Output is
-    /// being written to: <dir>/tasks/<task id>.output`.
+    /// being written to: <dir>/tasks/<task id>.output`, with backslashes on
+    /// Windows.
     private static func taskOutputPath(in text: String, taskID: String) -> String? {
         guard let marker = text.range(of: "Output is being written to: "),
             let end = text.range(of: "/tasks/\(taskID).output", range: marker.upperBound..<text.endIndex)
+                ?? text.range(of: "\\tasks\\\(taskID).output", range: marker.upperBound..<text.endIndex)
         else { return nil }
         return String(text[marker.upperBound..<end.upperBound])
     }
@@ -1104,20 +1100,20 @@ private struct Builder {
                         text: planText, filePath: filePath,
                         status: status, note: outcome?.note, callID: callID)))
             if placed, role == .main {
-                if let filePath, RemoteFilePath.isAcceptable(filePath) {
-                    let fileName = RemoteHostPath.lastComponent(of: filePath)
+                if let hostPath = filePath.map(RemoteFilePath.windowsForSFTP), RemoteFilePath.isAcceptable(hostPath) {
+                    let fileName = RemoteHostPath.lastComponent(of: hostPath)
                     let title = ChatArtifact.markdownHeadingTitle(in: planText) ?? fileName
                     artifacts.append(
                         ChatArtifact(
-                            id: ChatArtifact.hostFileID(for: filePath),
+                            id: ChatArtifact.hostFileID(for: hostPath),
                             title: title,
                             subtitle: fileName,
                             kind: .plan,
-                            target: .hostFile(path: filePath, size: nil, modifiedAt: nil),
+                            target: .hostFile(path: hostPath, size: nil, modifiedAt: nil),
                             source: .transcript,
                             sourceOffset: record.byteOffset,
                             updatedAt: ClaudeTranscriptProjection.date(record.timestamp),
-                            displayPath: filePath))
+                            displayPath: hostPath))
                 } else if !planText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     let chatEntryID = ChatEntryID(entryID)
                     let title = ChatArtifact.markdownHeadingTitle(in: planText) ?? String(localized: "Plan")
@@ -1135,7 +1131,7 @@ private struct Builder {
             }
         case "Write" where use.input.planContent != nil:
             if let path = use.input.filePath, let content = use.input.planContent,
-                status != .failed, status != .declined
+                status != .failed, status != .declined, status != .blockedByClaude
             {
                 planWrites[path] = content
             }
@@ -1158,7 +1154,8 @@ private struct Builder {
                 entryID: ChatEntryID(entryID), callID: callID, kind: summary.kind, toolName: use.name,
                 summary: ClaudeToolSummary.pendingSummary(use), detail: ClaudeToolSummary.pendingDetail(use),
                 questions: use.input.questions,
-                planFilePath: use.name == "ExitPlanMode" ? use.input.planFilePath : nil))
+                planFilePath: use.name == "ExitPlanMode" ? use.input.planFilePath : nil,
+                isStarted: callID.map { startedToolUseIDs.contains($0) } ?? false))
     }
 
     private func toolRow(
@@ -1168,6 +1165,7 @@ private struct Builder {
         var row = ChatToolActivity(
             kind: summary.kind, name: use.name, title: summary.title, subtitle: summary.subtitle, status: status,
             callID: use.id.isEmpty ? nil : use.id)
+        row.directory = record.cwd.flatMap { RemoteHostPath.isAbsolute($0) ? $0 : nil }
         let structured = answer?.record.toolResult?.result
         if let answer {
             let outcome = answer.outcome
@@ -1224,7 +1222,8 @@ private struct Builder {
         switch activity {
         case .blocked: return .awaitingApproval
         case .idle: return use.name == "AskUserQuestion" ? .awaitingApproval : .noResult
-        case .working, .unknown: return .running
+        case .working: return use.name == "AskUserQuestion" ? .awaitingApproval : .running
+        case .unknown: return .running
         }
     }
 
@@ -1255,6 +1254,7 @@ private struct Builder {
         switch state {
         case .running: .running
         case .completed: .succeeded
+        case .ended: .noResult
         case .failed: .failed
         case .stopped: .interrupted
         }
@@ -1429,13 +1429,12 @@ private struct Builder {
             return
         }
         // Messages a tool call produced, such as a skill a Skill call loaded.
-        guard record.sourceToolUseID == nil else { return }
-        let text = record.texts.joined(separator: "\n")
+        guard record.sourceToolUseID == nil, let userText = record.userText else { return }
         if record.isMeta {
             guard let origin = record.originKind, ClaudeTranscriptProjection.visibleMetaOrigins.contains(origin) else {
                 return
             }
-            switch ClaudeUserText.classify(text) {
+            switch userText.classified {
             case .prompt(let message): addSystemNotice(message, at: record)
             case .external(let messages): addSystemNotices(messages, at: record)
             default: break
@@ -1443,13 +1442,13 @@ private struct Builder {
             return
         }
         if Self.isInterruptMarker(record) {
-            addInterruptMarker(record, text: text)
+            addInterruptMarker(record, text: userText.text)
             return
         }
         // A prompt queued during a turn and delivered as a user record
         // (`promptSource` `queued`) opens the next turn, as every user record
         // does, so it reads as sent directly.
-        switch ClaudeUserText.classify(text) {
+        switch userText.classified {
         case .prompt(let prompt):
             guard ClaudeTranscriptProjection.isHuman(record.originKind), record.promptSource != "system" else {
                 addSystemNotice(prompt, at: record)
@@ -1488,7 +1487,7 @@ private struct Builder {
         case .taskNotification(let notification):
             add("notice:\(record.uuid)", at: record, .notice(Self.notice(for: notification)))
         case .external(let messages):
-            if role == .subagent, addMailboxPrompts(text, at: record) { break }
+            if role == .subagent, addMailboxPrompts(userText.text, at: record) { break }
             addSystemNotices(messages, at: record)
         case .skillLoaded, .hidden:
             // A model-loaded skill already shows as its Skill call's row.
@@ -1514,13 +1513,14 @@ private struct Builder {
     }
 
     private mutating func attachCompactionSummary(_ record: ClaudeRecord) {
-        guard let index = compactionEntry, case .divider(var divider) = entries[index].content,
-            divider.detail == nil
+        guard let index = compactionEntry, case .divider(let divider) = entries[index].content,
+            divider.detail == nil, let summary = record.compactionSummary
         else { return }
-        let summary = record.texts.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !summary.isEmpty else { return }
-        divider.detail = ChatDivider.compaction(summary: ClaudeTranscriptProjection.compactionPreview(summary)).detail
-        entries[index].content = .divider(divider)
+        entries[index].content = .divider(
+            summary.value {
+                let text = $0.trimmingCharacters(in: .whitespacesAndNewlines)
+                return .compaction(summary: ClaudeTranscriptProjection.compactionPreview(text))
+            })
     }
 
     // MARK: System and attachments
@@ -1533,7 +1533,7 @@ private struct Builder {
                 compactionEntry = entries.count - 1
             }
         case "local_command":
-            addLocalCommand(record, content: content)
+            addLocalCommand(record)
         case "model_refusal_fallback", "model_fallback", "model_consent_fallback":
             var notice = ChatNotice(
                 kind: .modelChange,
@@ -1596,8 +1596,8 @@ private struct Builder {
 
     /// 2.1.291 writes a local command as a `local_command` record and its
     /// output as another below it (CLI `QQ`).
-    private mutating func addLocalCommand(_ record: ClaudeRecord, content: String) {
-        switch ClaudeUserText.classify(content) {
+    private mutating func addLocalCommand(_ record: ClaudeRecord) {
+        switch record.userText?.classified {
         case .command(let typed):
             let invocation = record.system?.commandRun ?? typed
             let output = takeOutput(below: record, as: Self.localCommandOutput, limits: Self.commandOutputLimits)
@@ -1657,7 +1657,7 @@ private struct Builder {
         if let source = queued.sourceUUID, indexed[source] != nil { return }
         let entryID = "user:\(queued.sourceUUID ?? record.uuid)"
         let imagePaths = ClaudeTranscriptProjection.resolvedImagePaths(for: record, imageSources: imageSources)
-        switch ClaudeUserText.classify(queued.text) {
+        switch queued.userText.classified {
         case .prompt(let prompt):
             guard ClaudeTranscriptProjection.isHuman(queued.originKind) else {
                 addSystemNotice(prompt, at: record)
@@ -1749,13 +1749,7 @@ private struct Builder {
         limits: ChatToolPreview.Limits = ChatToolPreview.limits
     ) -> String? {
         for child in children[record.uuid] ?? [] where !consumed.contains(child.uuid) {
-            let text: String
-            switch child.kind {
-            case .user where child.toolResults.isEmpty: text = child.texts.joined(separator: "\n")
-            case .system("local_command"): text = child.system?.content ?? ""
-            default: continue
-            }
-            guard let output = extract(ClaudeUserText.classify(text)) else { continue }
+            guard let output = child.userText.flatMap({ extract($0.classified) }) else { continue }
             consumed.insert(child.uuid)
             return ChatToolPreview(capping: output, limits: limits).text
         }
@@ -1839,7 +1833,7 @@ private struct Builder {
                 record.sourceToolUseID == nil
             else { return false }
             if isInterruptMarker(record) { return true }
-            switch ClaudeUserText.classify(record.texts.joined(separator: "\n")) {
+            switch record.userText?.classified {
             case .hidden, .skillLoaded: return false
             default: return true
             }
@@ -1858,7 +1852,7 @@ private struct Builder {
             // Fired between turns; its reply is not the turn before's.
             return true
         case .system("local_command"):
-            guard !whileOpen, case .command = ClaudeUserText.classify(record.system?.content ?? "") else { return false }
+            guard !whileOpen, case .command? = record.userText?.classified else { return false }
             return true
         case .user:
             break
@@ -1866,9 +1860,8 @@ private struct Builder {
             return false
         }
         guard record.toolResults.isEmpty, !record.isCompactSummary, record.sourceToolUseID == nil,
-            !isInterruptMarker(record)
+            !isInterruptMarker(record), let text = record.userText?.classified
         else { return false }
-        let text = ClaudeUserText.classify(record.texts.joined(separator: "\n"))
         if record.isMeta {
             guard !whileOpen, let origin = record.originKind,
                 ClaudeTranscriptProjection.visibleMetaOrigins.contains(origin)
@@ -1894,16 +1887,16 @@ private struct Builder {
     }
 
     private static func notification(in record: ClaudeRecord) -> ClaudeTaskNotification? {
-        let text: String
+        let userText: ChatParsedText<ClaudeUserText>?
         switch record.kind {
         case .user where record.toolResults.isEmpty && !record.isMeta:
-            text = record.texts.joined(separator: "\n")
+            userText = record.userText
         case .attachment("queued_command"):
-            text = record.attachment?.queuedCommand?.text ?? ""
+            userText = record.attachment?.queuedCommand?.userText
         default:
             return nil
         }
-        guard case .taskNotification(let notification) = ClaudeUserText.classify(text) else { return nil }
+        guard case .taskNotification(let notification)? = userText?.classified else { return nil }
         return notification
     }
 
@@ -1923,6 +1916,5 @@ private struct Builder {
 }
 
 package extension String {
-    /// Nil for an empty string.
     fileprivate var nonEmpty: String? { isEmpty ? nil : self }
 }

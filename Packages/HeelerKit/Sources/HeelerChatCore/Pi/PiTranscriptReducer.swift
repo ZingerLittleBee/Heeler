@@ -6,13 +6,14 @@ import HeelerCore
 /// leaf's ancestry, including invisible extension/state entries. File order
 /// alone would resurrect messages abandoned by /tree or a branch switch.
 package struct PiTranscriptReducer: ChatTranscriptReducer {
-    package static let revision = 11
+    package static let revision = 12
 
     private struct Record: Sendable {
         let offset: UInt64
         let length: Int
         let value: JSONValue
         let isTruncated: Bool
+        let summary: ChatParsedText<ChatEntry.Content>?
         var type: String { value["type"]?.stringValue ?? "" }
         var id: String? { value["id"]?.stringValue }
         var parent: String? { value["parentId"]?.stringValue }
@@ -49,7 +50,8 @@ package struct PiTranscriptReducer: ChatTranscriptReducer {
                 continue
             }
             let record = Record(
-                offset: line.offset, length: line.length, value: value, isTruncated: line.isTruncated)
+                offset: line.offset, length: line.length, value: value, isTruncated: line.isTruncated,
+                summary: value["summary"]?.stringValue.map(ChatParsedText.init))
             if records.updateValue(record, forKey: line.offset) != nil {
                 hasDuplicates = true
             }
@@ -194,9 +196,20 @@ package struct PiTranscriptReducer: ChatTranscriptReducer {
         func entryID(_ record: Record, _ suffix: String = "") -> ChatEntryID {
             ChatEntryID("pi:\(record.id ?? String(record.offset))\(suffix)")
         }
-        func add(_ record: Record, _ content: ChatEntry.Content, _ suffix: String = "") {
-            transcript.entries.append(
-                ChatEntry(id: entryID(record, suffix), sourceOffset: record.offset, content: content))
+        var continuationPending = false
+        func appendEntry(
+            _ id: ChatEntryID, _ record: Record, _ content: ChatEntry.Content, opensContinuation: Bool = false
+        ) {
+            if opensContinuation, continuationPending {
+                transcript.turns.append(ChatTurn(firstEntryID: id, startedAt: Self.date(record)))
+                continuationPending = false
+            }
+            transcript.entries.append(ChatEntry(id: id, sourceOffset: record.offset, content: content))
+        }
+        func add(
+            _ record: Record, _ content: ChatEntry.Content, _ suffix: String = "", opensContinuation: Bool = false
+        ) {
+            appendEntry(entryID(record, suffix), record, content, opensContinuation: opensContinuation)
         }
         func finish(_ ending: ChatTurn.Ending, at record: Record) {
             if let index = transcript.turns.indices.last {
@@ -214,6 +227,7 @@ package struct PiTranscriptReducer: ChatTranscriptReducer {
                 transcript.turns[last].ending = .interrupted
                 transcript.turns[last].endedAt = Self.date(record)
             }
+            continuationPending = false
             add(record, content)
             let id = entryID(record)
             transcript.turns.append(ChatTurn(firstEntryID: id, startedAt: Self.date(record)))
@@ -225,6 +239,7 @@ package struct PiTranscriptReducer: ChatTranscriptReducer {
         /// A prompt that steered the running turn: it stays in that turn,
         /// and the tools before it keep running.
         func joinTurn(_ record: Record, _ content: ChatEntry.Content, prompt: String) {
+            continuationPending = false
             add(record, content)
             if !record.isTruncated {
                 transcript.recordedPrompts.append(
@@ -260,21 +275,25 @@ package struct PiTranscriptReducer: ChatTranscriptReducer {
             case "compaction":
                 // Pi writes its summaries in Markdown, which neither row
                 // draws: they preview, and read aloud, as plain lines.
-                add(record, .divider(.compaction(summary: record.value["summary"]?.stringValue)))
+                add(
+                    record,
+                    record.summary?.value { .divider(.compaction(summary: $0)) } ?? .divider(.compaction(summary: nil)))
             case "branch_summary":
                 // Oh My Pi's atomic rewrite records the entry it dropped as
                 // an empty summary, which is nothing to show.
-                guard let summary = record.value["summary"]?.stringValue, !summary.isEmpty,
+                guard let summary = record.summary, !summary.text.isEmpty,
                     record.value["details"]?["kind"]?.stringValue != "discarded-entry-branch"
                 else { continue }
                 // Copy gives the summary as written.
-                let plain = ChatMarkdown.plainText(summary)
                 add(
                     record,
-                    .notice(
-                        ChatNotice(
-                            kind: .system, title: String(localized: "Branch summary"), detail: plain,
-                            rawDetail: plain == summary ? nil : summary)))
+                    summary.value { summary in
+                        let plain = ChatMarkdown.plainText(summary)
+                        return .notice(
+                            ChatNotice(
+                                kind: .system, title: String(localized: "Branch summary"), detail: plain,
+                                rawDetail: plain == summary ? nil : summary))
+                    })
             case "reset_boundary":
                 add(record, .notice(ChatNotice(kind: .system, title: String(localized: "Conversation context cleared"))))
             case "custom_message":
@@ -343,15 +362,21 @@ package struct PiTranscriptReducer: ChatTranscriptReducer {
                 case "assistant":
                     let planProposed = lastToolResultText == Self.planReady
                     lastToolResultText = nil
+                    var replied = false
                     for (index, block) in Self.blocks(message["content"]).enumerated() {
                         switch block["type"]?.stringValue {
                         case "text":
                             if let text = block["text"]?.stringValue, !text.isEmpty {
-                                add(record, .assistant(ChatAssistantMessage(text: text)), ":\(index)")
+                                replied = true
+                                add(
+                                    record, .assistant(ChatAssistantMessage(text: text)), ":\(index)",
+                                    opensContinuation: true)
                             }
                         case "thinking":
                             if let text = block["thinking"]?.stringValue, !text.isEmpty {
-                                add(record, .reasoning(ChatReasoning(text: text)), ":\(index)")
+                                add(
+                                    record, .reasoning(ChatReasoning(text: text)), ":\(index)",
+                                    opensContinuation: true)
                             }
                         case "toolCall":
                             guard let callID = block["id"]?.stringValue, let name = block["name"]?.stringValue else {
@@ -389,10 +414,8 @@ package struct PiTranscriptReducer: ChatTranscriptReducer {
                             {
                                 writes[callID] = (content, ChatOutputReference(offset: record.offset, length: record.length))
                             }
-                            transcript.entries.append(
-                                ChatEntry(
-                                    id: ChatEntryID("pi:tool:\(callID)"), sourceOffset: record.offset,
-                                    content: .tool(tool)))
+                            appendEntry(
+                                ChatEntryID("pi:tool:\(callID)"), record, .tool(tool), opensContinuation: true)
                         default: break
                         }
                     }
@@ -401,20 +424,28 @@ package struct PiTranscriptReducer: ChatTranscriptReducer {
                     lastStopReason = stopReason
                     toolResultWrittenAt = nil
                     switch stopReason {
-                    case "stop", "length": finish(.completed, at: record)
+                    case "stop", "length":
+                        finish(.completed, at: record)
+                        if replied { continuationPending = true }
                     case "aborted" where errorMessage == Self.ompSilentAbort:
                         // Oh My Pi ends a turn this way when it hands over to
                         // its own screen, such as a plan to review.
                         if planProposed {
-                            add(record, .notice(ChatNotice(kind: .system, title: String(localized: "Plan ready for review"))), ":end")
+                            add(
+                                record, .notice(ChatNotice(kind: .system, title: String(localized: "Plan ready for review"))),
+                                ":end", opensContinuation: true)
                         }
                         finish(.completed, at: record)
                     case "aborted":
-                        add(record, .notice(ChatNotice(kind: .interrupted, title: String(localized: "Interrupted"))), ":end")
+                        add(
+                            record, .notice(ChatNotice(kind: .interrupted, title: String(localized: "Interrupted"))),
+                            ":end", opensContinuation: true)
                         finish(.interrupted, at: record)
                     case "error" where errorMessage == Self.piAbort:
                         // Pi records Esc during a tool as an error.
-                        add(record, .notice(ChatNotice(kind: .interrupted, title: String(localized: "Interrupted"))), ":end")
+                        add(
+                            record, .notice(ChatNotice(kind: .interrupted, title: String(localized: "Interrupted"))),
+                            ":end", opensContinuation: true)
                         finish(.interrupted, at: record)
                     case "error":
                         add(
@@ -422,7 +453,7 @@ package struct PiTranscriptReducer: ChatTranscriptReducer {
                             .notice(
                                 ChatNotice(
                                     kind: .error, title: String(localized: "Agent error"), detail: message["errorMessage"]?.stringValue)),
-                            ":end")
+                            ":end", opensContinuation: true)
                         // Pi retries a provider error on its own and records
                         // the retry as the error's reply. Until that is
                         // written, an Agent still working is retrying.
@@ -517,10 +548,8 @@ package struct PiTranscriptReducer: ChatTranscriptReducer {
                         transcript.entries[index].content = .tool(tool)
                     } else {
                         calls[callID] = transcript.entries.count
-                        transcript.entries.append(
-                            ChatEntry(
-                                id: ChatEntryID("pi:tool:\(callID)"), sourceOffset: record.offset, content: .tool(tool))
-                        )
+                        appendEntry(
+                            ChatEntryID("pi:tool:\(callID)"), record, .tool(tool), opensContinuation: true)
                     }
                 case "custom", "hookMessage":
                     customNotice(record, message)
@@ -1167,7 +1196,6 @@ private enum PiHTMLForm {
         ) -> (attributes: [String: String], selfClosing: Bool, nextIndex: String.Index) {
             var attributes: [String: String] = [:]
             var cursor = start
-            var selfClosing = false
 
             while cursor < html.endIndex {
                 while cursor < html.endIndex, html[cursor].isWhitespace {
@@ -1176,7 +1204,7 @@ private enum PiHTMLForm {
                 guard cursor < html.endIndex else { break }
                 let ch = html[cursor]
                 if ch == ">" {
-                    return (attributes, selfClosing, html.index(after: cursor))
+                    return (attributes, false, html.index(after: cursor))
                 }
                 if ch == "/" {
                     let peek = html.index(after: cursor)
@@ -1240,9 +1268,8 @@ private enum PiHTMLForm {
                         attributes[attrName] = ""
                     }
                 }
-                selfClosing = false
             }
-            return (attributes, selfClosing, cursor)
+            return (attributes, false, cursor)
         }
 
         private static func isASCIIAlpha(_ ch: Character) -> Bool {

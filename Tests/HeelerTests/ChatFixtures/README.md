@@ -2,7 +2,7 @@
 
 Captured inputs for the native Chat tests. The test bundle carries this
 directory as a folder reference (`project.yml`), and
-`Tests/HeelerTests/Support/ChatFixture.swift` loads files by their path below
+`Packages/HeelerKit/Tests/HeelerCoreTestSupport/ChatFixture.swift` loads files by their path below
 this directory.
 
 ## Provenance
@@ -30,16 +30,8 @@ below.
 | `grok/compaction.jsonl` | Lines 1–6 are lines 139–144 of an earlier capture of `core-turns.jsonl`'s session (2026-10-19): a turn, then a manual `/compact` (`compaction_checkpoint` and `auto_compact_completed`). Lines 7–12 are written for the test in the same session, from event number 606 on: an automatic compaction inside the next turn, recorded as Grok Build's source writes one |
 | `grok/dispatch-order.jsonl` | The same (2026-10-19), lines 1–4 of a session dispatched from Grok's dashboard: its prompt is written before herdr's `session_start` record |
 | `grok/agent-turns-and-errors.jsonl` | Written for the test, not captured: a skill, a prompt of text, image and text chunks with an `image_dropped` notice, an interjection and a thought written after its turn's end, a retry that gave up and an expired sign-in (each ending its turn with an error), a shell-mode command, a hidden prompt Grok wrote for itself after a background command, fork and resume context wrappers, an unknown record kind, and a cancelled and a failed automatic compaction. The records take the captures' shapes, or Grok Build's source where no capture shows one |
-| `grok/reject-and-edit.jsonl` | The same Grok Build and herdr (2026-10-19), lines 97–116 of a scratch session's capture: a `run_terminal_command` call the user rejected, which ended the turn (`PermissionRejected`), a `search_replace` call that created `notes.txt`, and one that changed a line of it, its result carrying the edit's details. No hook records fall in these lines |
-| `grok/subagent-todo-question.jsonl` | The same (2026-10-19), lines 18–20, 22–24, 26–28, 35–37, 39, 41–44, 46, 48–49, 51, 53–55, 57, 59–60, 62, 64 and 77 of another scratch session's capture, four turns: a subagent whose `subagent_spawned` and `subagent_finished` records come before the spawn's input update, a `todo_write` call and the `plan` snapshot after it, an `ask_user_question` call answered with its first option, and a `write` call that created `note.txt`. The dropped lines are the developer's hook records, a turn that wrote its plan as prose, two thoughts, and git calls with a message that names the commit |
-| `grok/pending-permission.jsonl` | The same (2026-10-19), lines 90–92 of a capture taken while Grok waited for permission to run a command: herdr's `session_start` record, the prompt, and the bare `tool_call` |
-| `grok/background-tasks.jsonl` | Written for the test, not captured: a command started in the background, a command Grok moved to the background while it ran, and a subagent spawned in the background, with their `task_backgrounded` and `subagent_spawned` records, then the commands' `task_completed` records (one exited 0, one was killed) and the subagent's `subagent_finished`; then a monitor, whose `task_backgrounded` comes before its input update, whose result holds no output, and whose output comes with a `task_completed` of kind `monitor`. The records take the shapes Grok Build's source writes |
-| `grok/failed-tools.jsonl` | Written for the test, not captured: one turn of failed calls, a `tool_execution_failed` error, the tagged failures `FileNotFound`, `FileTooLarge`, `NotADirectory`, `NotFound`, `NoMatchesFound`, `MultipleMatchesFound` and `InvalidInput`, and an MCP call that returned an error. The records take the shapes a census of real failures found; some carry no content |
 | `agy/core-turns.jsonl` | Antigravity CLI 1.5.3 on herdr 0.9.5 (2026-11-07): steps 0–31 of a scratch conversation's `transcript_full.jsonl`, every line in that range: one-line and two-line prompts, long replies, a turn with a `read_file` and a `run_command` call and their results, a `write_file` that created `notes.txt` and an `edit_file` that changed it, and two foreground `sleep` commands, one stopped with Esc and one with Ctrl+C. agy wrote nothing for either stop and skipped a step number after each (24 and 27) |
-| `agy/tasks-question-compact.jsonl` | The same conversation, steps 32–60: a background `run_command` and a `manage_task` call, each task's end in a `SYSTEM_MESSAGE` (one inside its turn, one after the reply), an `ask_question` call answered with an option, a manual `/compact` and its `CHECKPOINT`, a `read_file` of a long file, and two prompts each followed by a restart notice that stopped no running task |
 | `agy/approvals.jsonl` | The same agy and herdr (2026-11-07), steps 0–68 of another scratch conversation, every line in that range: a background command and a prompt queued while it ran, three prompts in a row with no reply between them, two `ask_question` calls (one with two questions), an `edit_file`, command permission dialogs left with Esc, with Esc from the Amend field and with Ctrl+C (none writes a step) and one declined (`GENERIC` with status `ERROR`), a `/compact`, a `/plan` prompt whose plan `write_file` was approved as `[Approved] implementation_plan.md`, and a declined edit of `calc.py` |
-| `agy/fork-head.jsonl` | Antigravity CLI 1.5.3 outside herdr (2026-11-07): the whole file of a conversation made with `/fork`, two lines that start at step 2 |
-| `agy/written-for-tests.jsonl` | Written for the test, not captured: a `view_file` of an image with its `media`, a failed `replace_file_content`, an `ERROR_MESSAGE`, a background command and its end, an unknown tool, a reminder, an `EPHEMERAL_MESSAGE`, a step type agy never wrote, a restart notice that stopped a running task, a canceled task, and a command that exited 1. The steps take the shapes the captures show |
 
 `host-evidence/` is a separate recording, for the herdr-core session binding of
 ADR 0034. `HerdrCoreProgramBinderTests` reads the `.json` scenes of `codex/`, `grok/`,
@@ -115,9 +107,6 @@ these replacements:
   `total_bytes` still holds.
 - The scratch directory the probes ran in becomes `/Users/developer/scratch/`,
   plain and percent-encoded.
-- In `subagent-todo-question.jsonl`, the question and options the model
-  wrote in Chinese become English scratch text, in the call, its input
-  update and the answer. Those three lines are shorter than captured.
 
 The developer's own hook records (`global/settings:` runs) are dropped, except
 the one `cancel-takeover.jsonl` keeps under a renamed run; herdr's
@@ -130,10 +119,8 @@ Antigravity CLI captures keep whole steps byte for byte, apart from these
 replacements:
 
 - Each conversation id becomes `00000000-0000-4000-8000-00000000000N`
-  (1 for the conversation of `core-turns.jsonl` and
-  `tasks-question-compact.jsonl`, 2 for `approvals.jsonl`, 3 for
-  `fork-head.jsonl`), wherever it appears: in `brain/` paths and in task ids
-  like `<id>/task-4`. `written-for-tests.jsonl` uses 4.
+  (1 for the conversation of `core-turns.jsonl`, 2 for `approvals.jsonl`),
+  wherever it appears: in `brain/` paths and in task ids like `<id>/task-4`.
 - The account name becomes `developer`.
 - The scratch projects the probes ran in become `/Users/developer/projects/demo`
   and `/Users/developer/projects/fruits`. These are shorter than captured, so
@@ -323,6 +310,13 @@ file keeps the capture's number and name behind the `pi-` or `omp-` prefix.
   and a single-line text input whose value is only a pasted image chip drawn in
   bold foreground color (`omp-57`).
   Nothing needed scrubbing.
+- `omp-61` through `omp-67` come from Oh My Pi 18.12.3 on herdr 0.9.5
+  (2026-12-19) in a scratch project under `/private/tmp`, 120×40 unless the
+  name ends in `-62` (62×30): a `/btw` card waiting for its answer
+  (`omp-61`, `omp-66`) and showing it (`omp-62`, `omp-67`), a long question
+  cut with an ellipsis in the card's title while it runs (`omp-63`), the same
+  card after Esc cancelled it (`omp-64`), and the BTW history overlay `f`
+  opens from a finished card (`omp-65`). Nothing needed scrubbing.
 
 Scrubbing replaced the account name as above and the shell prompt's
 `user@host` with `developer@probe-host-placeholder-01`, both with
@@ -344,23 +338,16 @@ paint (2026-12-01, same fixture, a 200×120 Terminal) of issue #932's
 the alternate screen a 195-cell first row and a Claude-style input box near
 the bottom. The core paints the main screen first, then `CSI ?1049h`.
 
-`agy-186` to `agy-199` are live: the first paint Heeler's own observing
-attach got from herdr-core 0.1.18 on Ubuntu 24.04.5 in a boxd VM
-(2026-11-09), a 200×120 Terminal running Antigravity CLI 1.5.3 signed in;
-the stem's size is the screen it decodes to. 186 to 191 are in agy's
-colors: a turn running with a `sleep 60` agy made a task, the idle box
-after Esc with the task listed under it, the `/` popup over a pasted
-`/tasks`, the `/tasks` panel with the task running and after `k`
-cancelled it, and the idle box after Esc closed it. The paint sends no
-color for a blank, so the box row holding `/tasks` is one blue run,
-`> /tasks` (188). 192 and 193 are the idle box and the popup of an
-earlier run, whose scrollback holds an exited agy's box and resume line.
-194 to 199 are 186 to 191 under `NO_COLOR`. The probe kept each paint's
-bytes up to its win32 mode sequence; these end with `CSI ?9001l` as the
-replays do. Scrubbing replaced the account's email with `<email>`, which
-had taken the `8m` of its grey before it, restored as `agy-01` draws the
-banner, and the conversation id with
-`00000000-0000-4000-8000-000000000006`. `boxd@heeler-agy-644` in the
+`agy-188` is live: the first paint Heeler's own observing attach got from
+herdr-core 0.1.18 on Ubuntu 24.04.5 in a boxd VM (2026-11-09), a 200×120
+Terminal running Antigravity CLI 1.5.3 signed in; the stem's size is the
+screen it decodes to. It shows the `/` popup over a pasted `/tasks`. The
+paint sends no color for a blank, so the box row holding `/tasks` is one
+blue run, `> /tasks`. The probe kept the paint's bytes up to its win32 mode
+sequence; it ends with `CSI ?9001l` as the replays do. Scrubbing replaced
+the account's email with `<email>`, which had taken the `8m` of its grey
+before it, restored as `agy-01` draws the banner, and the conversation id
+with `00000000-0000-4000-8000-000000000006`. `boxd@heeler-agy-644` in the
 shell's prompt and the title is the throwaway VM's.
 
 ### Grok Build screens
@@ -398,10 +385,13 @@ prompts in Chinese, and its replies stay as captured.
 | `grok-43-resumed-from-welcome-120` | At 120×40, the session a `/resume` typed on the Welcome screen put on screen, its newest message one Chat sent there, while herdr reported the empty session the typed command started first |
 | `grok-44-permission-second-subagent-120` | At 120×40, the second of two spawn cards for parallel subagents with one description, `Allow Sleep 90 then done?`, read 2.6 s after `2` approved the first, while its subagent ran and herdr stayed Blocked: only the status row's timers differ from the first card |
 | `grok-45-compaction-cancelled-62` | The phone's 62×41 grid after Chat's Stop cancelled a `/compact` (2026-10-22): `Compaction cancelled.` under the `Compacting conversation…` row, with only blank rows and the scrollbar's thumb between it and the box. Grok writes no record for it |
+| `grok-46-btw-answering`, `grok-47-btw-answered` | Grok Build 1.0.112 at 118×39 (2026-12-19): a `/btw` card answering above the composer, its title ending in `[Esc]`, and the same card answered, its title ending in `[Copy] [Esc]`, with earlier side questions in the scrollback |
+| `grok-48-btw-answering-working-62`, `grok-49-btw-answered-62` | The phone's 62-column grid, 29 rows (2026-12-19): a long side question cut with an ellipsis in the card's title while the main turn works, then answered |
 
 Captures not marked `cap-grok-b` come from `cap-grok-a`, except `grok-28` to
 `grok-45`, which come from later Agents (2026-10-20 and 22) in the scratch project
-`/tmp/hcl/proj-grok`, with nothing to scrub. They are kept as read, except
+`/tmp/hcl/proj-grok`, with nothing to scrub. `grok-46` to `grok-49` come from a Grok Build
+1.0.112 Agent in a scratch project under `/private/tmp`, with nothing to scrub. They are kept as read, except
 `grok-36-permission-command-40`, which is derived, not captured: that read
 took the pane's ANSI a moment before Grok drew the card and its text just
 after, so the fixture keeps every character and column of the text read and
@@ -417,14 +407,14 @@ These paths are shorter than captured, so the next run of two or more spaces
 after each, or the row's trailing spaces, takes up the difference: borders
 and right-aligned text keep their columns. The `Session <id>` lines carry
 synthetic ids from the range the Grok transcript fixtures use. In `grok-15`,
-the question and options the model wrote in Chinese became the English of
-`grok/subagent-todo-question.jsonl`, in the card and in the rows above it.
+the question and options the model wrote in Chinese became English scratch
+text, in the card and in the rows above it.
 Grok pads option labels by characters, not cells, so the two descriptions
 start two columns apart, as captured, where Grok would line up English
 labels.
 
 The tests also build synthetic screens, labelled synthetic, for states and
-widths no capture shows yet: `Support/GrokScreenBuilder.swift` lays rows out
+widths no capture shows yet: `GrokScreenBuilder.swift` in `HeelerChatCoreTestSupport` lays rows out
 the way Grok's source does (the turn status row cut to fit, dock rows, the
 composer box, a footer whose hints stop at the right edge), and
 `ScreenFixture.synthetic` takes raw rows. They cover the 40- and 62-column
@@ -569,7 +559,7 @@ came from a personal session.
 - `store-<scenario>.json` is one store: `session`, `event_seq`, `rows` and
   `inbox` as the tables hold them, JSON columns as compact JSON text, and
   `otherSessions` for further sessions in the same database.
-  `Support/OpenCodeSQLiteHarness.swift` builds an SQLite database from one.
+  `OpenCodeSQLiteHarness.swift` in `HeelerChatCoreTestSupport` builds an SQLite database from one.
 - `rows-<scenario>.jsonl` is what the query prints for that store's tail with
   a 512 KiB budget: the session line, the inbox line, then the rows oldest
   first.

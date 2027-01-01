@@ -19,10 +19,6 @@ package struct GitHubBannerText: Equatable {
     }
 
     package init?(detailFailure failure: GitHubReadFailure?, isOffline: Bool, host: GitHubHost, readAt: Date?) {
-        self.init(failure: failure, isOffline: isOffline, host: host, readAt: readAt)
-    }
-
-    private init?(failure: GitHubReadFailure?, isOffline: Bool, host: GitHubHost, readAt: Date?) {
         let read = readAt.map { GitHubReadTime($0).showing } ?? ""
         if isOffline {
             self.init(kind: .offline, title: String(localized: "\(host.name) is offline"), message: read)

@@ -20,12 +20,13 @@ package struct TranscriptFollower: Sendable {
     package struct Limits: Sendable, Equatable {
         /// How much of the file's end is read on open.
         package var tailWindow = 1 << 20
-        /// The largest single read; each runs under the transport deadline,
-        /// sized so a 64 KiB/s cellular link finishes each chunk with headroom.
+        /// Each runs under the transport deadline, sized so a 64 KiB/s
+        /// cellular link finishes each chunk with headroom.
         package var readChunk = 256 << 10
         /// The most one poll reads before handing lines on. A poll that
         /// finds more unread opens at the tail instead.
         package var pollBudget = 2 << 20
+        package var skimmedPoll = 64 << 10
         /// The first backward page; it doubles while a line does not fit.
         package var olderPage = 512 << 10
         /// The largest backward page held in memory. Beyond it the start of a
@@ -58,6 +59,7 @@ package struct TranscriptFollower: Sendable {
             tailWindow: Int = 1 << 20,
             readChunk: Int = 256 << 10,
             pollBudget: Int = 2 << 20,
+            skimmedPoll: Int = 64 << 10,
             olderPage: Int = 512 << 10,
             maximumOlderPage: Int = 8 << 20,
             olderSearch: Int = 32 << 20,
@@ -75,6 +77,7 @@ package struct TranscriptFollower: Sendable {
             self.tailWindow = tailWindow
             self.readChunk = readChunk
             self.pollBudget = pollBudget
+            self.skimmedPoll = skimmedPoll
             self.olderPage = olderPage
             self.maximumOlderPage = maximumOlderPage
             self.olderSearch = olderSearch
@@ -155,6 +158,12 @@ package struct TranscriptFollower: Sendable {
         framer = JSONLLineFramer(startOffset: 0, lineCap: limits.lineCap, prefixCap: limits.prefixCap)
     }
 
+    package static func reading(_ path: String, before end: UInt64, limits: Limits) -> TranscriptFollower {
+        var follower = TranscriptFollower(path: path, limits: limits)
+        follower.windowStart = end
+        return follower
+    }
+
     /// Whether lines older than the window remain on the Host.
     package var hasOlder: Bool { (windowStart ?? 0) > 0 }
 
@@ -175,18 +184,30 @@ package struct TranscriptFollower: Sendable {
         // reopens instead of continuing from a half-reset position.
         isOpen = false
         skimmedFirstLine = nil
-        let resolvedStatus: RemoteFileStatus?
-        if let preloadedStatus {
-            resolvedStatus = preloadedStatus
-        } else {
-            resolvedStatus = try await files.status(path)
+        var status = preloadedStatus
+        if skims != false, limits.skim != nil, files.skimTranscript != nil {
+            if status == nil { status = try await files.status(path) }
+            guard let status else { return nil }
+            switch try await openSkimmed(files, status: status, preloadedHead: preloadedHead) {
+            case .opened(let lines): return lines
+            case .missing: return nil
+            case .unavailable: break
+            }
         }
-        guard let status = resolvedStatus else { return nil }
-        switch try await openSkimmed(files, status: status, preloadedHead: preloadedHead) {
-        case .opened(let lines): return lines
+        var head = preloadedHead
+        var tail = Data()
+        switch try await files.readHeadAndTail?(
+            path, preloadedHead == nil ? limits.headLength : 0, limits.tailWindow, nil)
+        {
+        case .found(let found):
+            status = found.status
+            head = preloadedHead ?? found.head
+            tail = found.tail
         case .missing: return nil
-        case .unavailable: break
+        case .unsupported, nil:
+            if status == nil { status = try await files.status(path) }
         }
+        guard let status else { return nil }
         let size = status.size ?? 0
         let start = size > UInt64(limits.tailWindow) ? size - UInt64(limits.tailWindow) : 0
         framer = JSONLLineFramer(
@@ -197,23 +218,21 @@ package struct TranscriptFollower: Sendable {
         tailAnchor = Data()
         modificationTime = status.modificationTime
         knownSize = size
-        var capturedHead: Data? = (start == 0 && preloadedHead == nil) ? Data() : nil
+        var lines = tail.isEmpty ? [] : take(tail)
+        var capturedHead: Data? = (start == 0 && head == nil) ? Data() : nil
         guard
-            let lines = try await readForward(
-                files, until: size, budget: limits.tailWindow, capturingHead: &capturedHead)
+            let rest = try await readForward(
+                files, until: size, budget: limits.tailWindow - tail.count, capturingHead: &capturedHead)
         else {
             return nil
         }
-        let resolvedHead: Data?
-        if let preloadedHead {
-            resolvedHead = preloadedHead
-        } else if let capturedHead {
-            resolvedHead = capturedHead
-        } else {
-            resolvedHead = try await files.read(
+        lines.append(contentsOf: rest)
+        head = head ?? capturedHead
+        if head == nil {
+            head = try await files.read(
                 path: path, from: 0, to: UInt64(limits.headLength), chunk: limits.readChunk)
         }
-        guard let head = resolvedHead else { return nil }
+        guard let head else { return nil }
         self.head = head
         isOpen = true
         return lines
@@ -366,6 +385,9 @@ package struct TranscriptFollower: Sendable {
                 guard continuesRead, case .reset(let lines, replaced: false) = change else { return change }
                 return .skippedAhead(lines)
             }
+            if let change = try await pollSkimmed(files, size: size, modificationTime: status.modificationTime) {
+                return change
+            }
         }
         let anchorLength = tailAnchor.count
         let anchorStart = readOffset - UInt64(anchorLength)
@@ -410,11 +432,8 @@ package struct TranscriptFollower: Sendable {
         var lines: [ChatLine] = []
         var remaining = limits.pollBudget
         if !initialNew.isEmpty {
-            lines.append(contentsOf: next.framer.append(initialNew))
-            next.readOffset += UInt64(initialNew.count)
+            lines.append(contentsOf: next.take(initialNew))
             remaining -= initialNew.count
-            next.remember(initialNew)
-            if next.windowStart == nil { next.windowStart = next.framer.deliveryStart }
         }
         let targetEnd = max(end, reported)
         if next.readOffset < targetEnd, remaining > 0 {
@@ -427,6 +446,39 @@ package struct TranscriptFollower: Sendable {
         }
         next.modificationTime = status.modificationTime
         self = next
+        return lines.isEmpty ? .unchanged : .appended(lines)
+    }
+
+    private mutating func pollSkimmed(
+        _ files: ChatHostFiles, size: UInt64, modificationTime: UInt32?
+    ) async throws -> Change? {
+        guard skims != false, size - readOffset > UInt64(limits.skimmedPoll), framer.deliveryStart != nil,
+            !tailAnchor.isEmpty, var profile = limits.skim, let skim = files.skimTranscript
+        else { return nil }
+        let start = framer.processedEnd
+        profile.outputLimit = Int(size - start) * 2
+        let request = HostTranscriptSkim.Request(
+            path: path, start: start, end: size, profile: profile, isTail: true, anchorLength: limits.anchorLength,
+            continuation: HostTranscriptSkim.Continuation(anchor: tailAnchor, anchorEnd: readOffset))
+        let page: HostTranscriptSkim.Page
+        do {
+            page = try await skim(request)
+        } catch TransportError.hostFeatureUnavailable {
+            skims = false
+            return nil
+        } catch HostTranscriptSkim.Failure.unusable {
+            return nil
+        }
+        guard case .lines(let window) = page, window.first == start, let anchor = window.anchor, let head else {
+            return nil
+        }
+        let windowStart = windowStart
+        let skimmedFirstLine = skimmedFirstLine
+        adopt(window, size: size, modificationTime: modificationTime, head: head)
+        self.windowStart = windowStart
+        self.skimmedFirstLine = skimmedFirstLine
+        tailAnchor = anchor
+        let lines = window.lines.filter { $0.length > 0 }
         return lines.isEmpty ? .unchanged : .appended(lines)
     }
 
@@ -454,7 +506,8 @@ package struct TranscriptFollower: Sendable {
             let newStart = end > pageLength ? end - pageLength : 0
             guard
                 let added = try await files.read(
-                    path: path, from: newStart, to: start, chunk: limits.readChunk)
+                    path: path, from: newStart, to: start, chunk: limits.maximumOlderPage,
+                    bytesInFlight: .max)
             else { return .missing }
             guard added.count == Int(start - newStart) else { return .rewritten }
             page = added + page
@@ -533,13 +586,18 @@ package struct TranscriptFollower: Sendable {
                 head.append(slice.data.prefix(needed))
                 capturingHead = head
             }
-            lines.append(contentsOf: framer.append(slice.data))
-            readOffset += UInt64(slice.data.count)
+            lines.append(contentsOf: take(slice.data))
             remaining -= slice.data.count
-            remember(slice.data)
-            if windowStart == nil { windowStart = framer.deliveryStart }
             if readOffset >= reported { break }
         }
+        return lines
+    }
+
+    private mutating func take(_ data: Data) -> [ChatLine] {
+        let lines = framer.append(data)
+        readOffset += UInt64(data.count)
+        remember(data)
+        if windowStart == nil { windowStart = framer.deliveryStart }
         return lines
     }
 

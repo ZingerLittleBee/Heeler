@@ -182,7 +182,7 @@ struct HeelerPluginListResultTests {
 
 @Suite("Heeler plugin presentation")
 struct HeelerPluginPresentationTests {
-    private let install = HostSetupGuide.pluginInstallCommand
+    private let install = "herdr plugin install ZingerLittleBee/Heeler --ref plugin --yes"
 
     @Test func endpointRecoveryCommandsKeepTheInstanceForEveryOperation() throws {
         let endpoint = try #require(HerdrEndpoint(
@@ -400,12 +400,6 @@ struct HeelerPluginPresentationTests {
             session: "", bundled: PluginVersion(0, 6, 0))
         #expect(presentation.value == "0.6.0 · Disabled")
         #expect(try #require(presentation.notice).commands == ["herdr plugin enable heeler"])
-        let named = try #require(
-            HeelerPluginPresentation(
-                .installed(HeelerPluginInstallation(version: "0.6.0", isEnabled: false)),
-                session: "work", bundled: PluginVersion(0, 6, 0)
-            ).notice)
-        #expect(named.commands == ["herdr --session work plugin enable heeler"])
     }
 
     @Test func aStaleManifestAsksForAReinstallUnlessLinked() throws {
@@ -663,7 +657,8 @@ struct HeelerPluginActionTests {
                 result: SSHExecResult(
                     stdout: Data(), stderr: Data("error: x".utf8), exitStatus: status,
                     reachedEOF: reachedEOF),
-                bareCommand: HostSetupGuide.pluginInstallCommand, launcher: launcher)
+                bareCommand: "herdr plugin install ZingerLittleBee/Heeler --ref plugin --yes",
+                launcher: launcher)
         }
         try check(0)
         #expect(throws: HeelerPluginStepError(

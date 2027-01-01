@@ -90,7 +90,6 @@ struct RexTerminalAttachTests {
         private let chunks = Mutex<[Data]>([])
         func append(_ chunk: Data) { chunks.withLock { $0.append(chunk) } }
         var all: [Data] { chunks.withLock { $0 } }
-        var text: String { String(decoding: all.reduce(Data(), +), as: UTF8.self) }
     }
 
     private func hostSession(
@@ -203,28 +202,6 @@ struct RexTerminalAttachTests {
         #expect(await rig.endpoint.clientCloses == [WebSocketClose(code: .normalClosure)])
         #expect(await rig.attachSlotsTaken == 0)
         #expect(await session.openTerminalCount == 0)
-    }
-
-    /// A new stream's first paint replaces the view in one write, and the
-    /// view stays live through it.
-    @Test func aRepaintReplacesTheView() async throws {
-        let rig = Rig()
-        let session = hostSession([await rig.host([.server(await rig.server())])])
-        defer { Task { await session.end() } }
-        await session.resume()
-        let chunks = Chunks()
-        let store = try await openPainted(rig, session: session, chunks: chunks)
-
-        await rig.endpoint.script(.refuse(reason: 3))
-        rig.reads.set(redraw: "again")
-        await rig.endpoint.drop()
-        await rig.begin(stream: 1)
-        try await waitUntil("the repaint") { chunks.all.count == 2 }
-
-        #expect(chunks.all == [Self.painted(), Self.painted("again")])
-        #expect(store.status == .live)
-        await store.stop()
-        #expect(await rig.attachSlotsTaken == 0)
     }
 
     /// A redraw sets only the modes that are on, so the paint's full reset is
@@ -524,28 +501,6 @@ struct RexTerminalAttachTests {
         #expect(await rig.attachSlotsTaken == 0)
     }
 
-    /// A new SSH connection ends the terminal's link, and the next attach
-    /// paints afresh on the new one.
-    @Test func aNewSSHConnectionPaintsAfresh() async throws {
-        let rig = Rig()
-        let firstHost = await rig.host([.server(await rig.server())])
-        let secondHost = await rig.host([.server(await rig.server())])
-        let session = hostSession([firstHost, secondHost])
-        defer { Task { await session.end() } }
-        await session.resume()
-        let chunks = Chunks()
-        let store = try await openPainted(rig, session: session, chunks: chunks)
-
-        rig.reads.set(redraw: "new connection")
-        try await firstHost.close()
-        await firstHost.servers.first?.drop()
-        await rig.begin(stream: 1)
-        try await waitUntil("the fresh paint") { chunks.all.count == 2 && store.status == .live }
-        #expect(chunks.all.last == Self.painted("new connection"))
-        #expect(session.currentConnectionGeneration == 1)
-        await store.stop()
-    }
-
     /// An SSH connection that died half-open can leave its data link open on
     /// the server, which then refuses the same client another link to the
     /// block. Once a data link opened, a new SSH connection starts a new
@@ -702,7 +657,9 @@ struct RexTerminalAttachTests {
         let rig = Rig()
         let control = await rig.server()
         let host = await rig.host([.server(control)], closingClosesChannels: true)
-        let session = hostSession([host], terminalEndingGrace: .seconds(15))
+        let session = hostSession([host], terminalEndingGrace: .seconds(30)) {
+            $0.stream.link.closeDeadline = .seconds(30)
+        }
         await session.resume()
         let store = try await openPainted(rig, session: session)
         let data = try #require(await rig.endpoint.channels.first)

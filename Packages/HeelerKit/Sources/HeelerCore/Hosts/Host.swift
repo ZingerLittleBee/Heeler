@@ -125,19 +125,6 @@ package struct HostRoute: Identifiable, Codable, Hashable, Sendable {
     package var endpointDescription: String {
         port == 22 ? address : "\(address):\(port)"
     }
-
-    package func summary(networkName: (UUID) -> String) -> String {
-        var summary = endpointDescription
-        if let jumpHost {
-            let jump = jumpHost.address.trimmingCharacters(in: .whitespaces)
-            let jumpEndpoint = jumpHost.port == 22 ? jump : "\(jump):\(jumpHost.port)"
-            summary = String(localized: "\(summary) via \(jumpEndpoint)")
-        }
-        if let overlayNetworkID {
-            summary += " · \(networkName(overlayNetworkID))"
-        }
-        return summary
-    }
 }
 
 /// Which server a Host's Agents live in (ADR 0031). A Host keeps its kind once
@@ -267,6 +254,7 @@ package struct Host: Identifiable, Codable, Hashable, Sendable {
         case herdrCore(sessionName: String = "")
         case tmux(socketName: String = "", paths: TmuxPaths? = nil)
         case rex(socket: RexSocket? = nil)
+        case rexEndpoint(scheme: RexEndpoint.Scheme)
         case unconfirmed(sessionName: String = "")
 
         package init(
@@ -299,7 +287,7 @@ package struct Host: Identifiable, Codable, Hashable, Sendable {
             case .herdrTUI: .herdrTUI
             case .herdrCore: .herdrCore
             case .tmux: .tmux
-            case .rex: .rex
+            case .rex, .rexEndpoint: .rex
             case .unconfirmed: .unconfirmed
             }
         }
@@ -308,7 +296,7 @@ package struct Host: Identifiable, Codable, Hashable, Sendable {
             switch self {
             case .herdrTUI(let name, _), .herdrCore(let name), .tmux(let name, _), .unconfirmed(let name):
                 name
-            case .rex:
+            case .rex, .rexEndpoint:
                 ""
             }
         }
@@ -316,21 +304,21 @@ package struct Host: Identifiable, Codable, Hashable, Sendable {
         package var herdrEndpoint: HerdrEndpoint? {
             switch self {
             case .herdrTUI(_, let endpoint): endpoint
-            case .herdrCore, .tmux, .rex, .unconfirmed: nil
+            case .herdrCore, .tmux, .rex, .rexEndpoint, .unconfirmed: nil
             }
         }
 
         package var tmuxPaths: TmuxPaths? {
             switch self {
             case .tmux(_, let paths): paths
-            case .herdrTUI, .herdrCore, .rex, .unconfirmed: nil
+            case .herdrTUI, .herdrCore, .rex, .rexEndpoint, .unconfirmed: nil
             }
         }
 
         package var rexSocket: RexSocket? {
             switch self {
             case .rex(let socket): socket
-            case .herdrTUI, .herdrCore, .tmux, .unconfirmed: nil
+            case .herdrTUI, .herdrCore, .tmux, .rexEndpoint, .unconfirmed: nil
             }
         }
     }
@@ -367,6 +355,7 @@ package struct Host: Identifiable, Codable, Hashable, Sendable {
     package var serverKind: ServerKind {
         get { serverConfig.kind }
         set {
+            guard newValue != serverConfig.kind else { return }
             serverConfig = ServerConfig(
                 kind: newValue,
                 sessionName: serverConfig.sessionName,
@@ -387,7 +376,7 @@ package struct Host: Identifiable, Codable, Hashable, Sendable {
                 serverConfig = .herdrCore(sessionName: newValue)
             case .tmux(_, let paths):
                 serverConfig = .tmux(socketName: newValue, paths: paths)
-            case .rex:
+            case .rex, .rexEndpoint:
                 break
             case .unconfirmed:
                 serverConfig = .unconfirmed(sessionName: newValue)
@@ -428,6 +417,7 @@ package struct Host: Identifiable, Codable, Hashable, Sendable {
         case unconfirmedSessionName
         case tmuxPaths
         case rexSocket
+        case rexEndpointScheme
         case routes
         case address, port, jumpAddress, jumpPort, jumpUsername
         case overlayNetworkID
@@ -524,6 +514,23 @@ package struct Host: Identifiable, Codable, Hashable, Sendable {
             ])
     }
 
+    package init(
+        id: UUID = UUID(), name: String = "", icon: HostIcon = .server, rexEndpoint endpoint: RexEndpoint,
+        overlayNetworkID: UUID? = nil
+    ) {
+        self.init(
+            id: id,
+            name: name,
+            icon: icon,
+            username: "",
+            authConfig: .deviceKey(),
+            serverConfig: .rexEndpoint(scheme: endpoint.scheme),
+            routes: [
+                HostRoute(
+                    id: id, address: endpoint.host, port: endpoint.port, overlayNetworkID: overlayNetworkID)
+            ])
+    }
+
     package init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(UUID.self, forKey: .id)
@@ -555,13 +562,19 @@ package struct Host: Identifiable, Codable, Hashable, Sendable {
         {
             decodedSessionName = unconfirmedName
         }
-        serverConfig = ServerConfig(
-            kind: effectiveKind,
-            sessionName: decodedSessionName,
-            herdrEndpoint: decodedEndpoint,
-            tmuxPaths: decodedTmuxPaths,
-            rexSocket: decodedRexSocket
-        )
+        if effectiveKind == .rex,
+            let scheme = try container.decodeIfPresent(String.self, forKey: .rexEndpointScheme)
+        {
+            serverConfig = .rexEndpoint(scheme: RexEndpoint.Scheme(rawValue: scheme) ?? .https)
+        } else {
+            serverConfig = ServerConfig(
+                kind: effectiveKind,
+                sessionName: decodedSessionName,
+                herdrEndpoint: decodedEndpoint,
+                tmuxPaths: decodedTmuxPaths,
+                rexSocket: decodedRexSocket
+            )
+        }
         if let decodedRoutes = try container.decodeIfPresent([HostRoute].self, forKey: .routes),
            !decodedRoutes.isEmpty
         {
@@ -611,6 +624,9 @@ package struct Host: Identifiable, Codable, Hashable, Sendable {
         case .rex(let socket):
             try container.encode("", forKey: .sessionName)
             try container.encodeIfPresent(socket, forKey: .rexSocket)
+        case .rexEndpoint(let scheme):
+            try container.encode("", forKey: .sessionName)
+            try container.encode(scheme, forKey: .rexEndpointScheme)
         case .unconfirmed(let name):
             if !ServerKind.herdrTUI.isValidSessionName(name) {
                 try container.encode("", forKey: .sessionName)
@@ -637,6 +653,13 @@ package struct Host: Identifiable, Codable, Hashable, Sendable {
 
     package var port: Int { primaryRoute.port }
 
+    package var rexEndpoint: RexEndpoint? {
+        guard case .rexEndpoint(let scheme) = serverConfig else { return nil }
+        return RexEndpoint(scheme: scheme, host: address, port: port)
+    }
+
+    package var usesSSH: Bool { rexEndpoint == nil }
+
     package func jumpUsername(on route: HostRoute) -> String {
         guard let jumpHost = route.jumpHost else { return username }
         let trimmed = jumpHost.username.trimmingCharacters(in: .whitespaces)
@@ -653,7 +676,8 @@ package struct Host: Identifiable, Codable, Hashable, Sendable {
 
     package var machineName: String {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
-        return trimmed.isEmpty ? "\(username)@\(address)" : trimmed
+        guard trimmed.isEmpty else { return trimmed }
+        return rexEndpoint?.machineLabel ?? "\(username)@\(address)"
     }
 
     package var displayName: String {
@@ -664,6 +688,7 @@ package struct Host: Identifiable, Codable, Hashable, Sendable {
     package var hostName: String { sharedHostName ?? machineName }
 
     package var connectionSummary: String {
+        if let rexEndpoint { return rexEndpoint.authority }
         guard routes.count == 1 else {
             return String(localized: "\(username) · \(routes.count) routes")
         }
@@ -714,7 +739,7 @@ package struct HerdrEndpoint: Codable, Hashable, Sendable {
     /// quotable as one remote shell word, and the socket must be in herdr's
     /// layout and short enough to connect.
     package init?(socketPath: String, executablePath: String) {
-        guard Self.isValidPath(socketPath), Self.isValidPath(executablePath),
+        guard RemoteShellPath.isQuotableAbsolute(socketPath), RemoteShellPath.isQuotableAbsolute(executablePath),
             socketPath.utf8.count <= Self.maximumSocketPathUTF8Length,
             Self.session(fromSocketPath: socketPath) != nil
         else { return nil }
@@ -743,12 +768,6 @@ package struct HerdrEndpoint: Codable, Hashable, Sendable {
     /// session, otherwise the session name.
     package var session: String {
         Self.session(fromSocketPath: socketPath) ?? ""
-    }
-
-    /// Absolute and quotable as one remote shell word: no `'`, `\`, or
-    /// ASCII control characters (the `RemoteShellPath` rule). Spaces are fine.
-    package static func isValidPath(_ path: String) -> Bool {
-        RemoteShellPath.isQuotableAbsolute(path)
     }
 
     /// The session a hook whose `HERDR_SOCKET_PATH` is `socketPath` reports,

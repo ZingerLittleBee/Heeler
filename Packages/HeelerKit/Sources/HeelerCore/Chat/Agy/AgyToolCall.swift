@@ -5,10 +5,10 @@ import HeelerExtensionCore
 /// result and, for a command sent to the background, the system message
 /// that ends its task. The projection builds its row once every record is
 /// read.
-package struct AgyToolCall: Sendable {
+package struct AgyToolCall: Equatable, Sendable {
     /// How a background task ended, from `Task id "<task>" finished with
     /// result:` or `… was canceled with result:`.
-    package struct TaskEnd: Sendable {
+    package struct TaskEnd: Equatable, Sendable {
         package let wasCanceled: Bool
         package let result: String
         package let line: ChatOutputReference
@@ -24,7 +24,7 @@ package struct AgyToolCall: Sendable {
 
     /// How a subagent launched by `invoke_subagent` ended, from its reply,
     /// an error message from `system`, or a `manage_subagents` kill.
-    package struct SubagentEnd: Sendable {
+    package struct SubagentEnd: Equatable, Sendable {
         package enum Outcome: Sendable {
             case completed
             case failed
@@ -295,10 +295,7 @@ package struct AgyToolCall: Sendable {
         if let taskEnd { return Self.preview(ofTaskResult: taskEnd.result) }
         if let subagentEnd { return subagentEnd.text.flatMap(Self.preview(ofSubagentMessage:)) }
         if killedByManageTask || subagentID != nil { return nil }
-        if name == "update_steps" {
-            if let result, result.status == .error {
-                return Self.preview(of: result, kind: kind, name: name)
-            }
+        if name == "update_steps", result?.status != .error {
             let steps = checklistSteps
             return steps.isEmpty ? nil : ChatToolPreview(capping: Self.stepsPreviewText(steps))
         }
@@ -570,7 +567,7 @@ package struct AgyToolCall: Sendable {
             title = string("Role") ?? string("TypeName")
             subtitle = string("TypeName")
         case "run_workflow":
-            let script = string("ScriptPath").map { URL(fileURLWithPath: $0).lastPathComponent }
+            let script = string("ScriptPath").map { URL(fileURLWithPath: RemoteFilePath.windowsForSFTP($0)).lastPathComponent }
             title = string("Description") ?? script
             subtitle = summary ?? (string("Description") == nil ? nil : script)
         case "send_message":
@@ -753,7 +750,7 @@ package struct AgyToolCall: Sendable {
 
     package var savedOutputStep: Int? {
         guard kind == .fileRead, let path = filePath else { return nil }
-        let parts = Array(path.split(separator: "/").suffix(4))
+        let parts = Array(RemoteFilePath.windowsForSFTP(path).split(separator: "/").suffix(4))
         guard parts.count == 4, parts[0] == ".system_generated", parts[1] == "steps", parts[3] == "output.txt" else {
             return nil
         }
@@ -769,7 +766,7 @@ package struct AgyToolCall: Sendable {
         guard let path = filePath ?? string("DirectoryPath") ?? string("SearchPath") ?? string("SearchDirectory") else {
             return nil
         }
-        let parts = path.split(separator: "/")
+        let parts = RemoteFilePath.windowsForSFTP(path).split(separator: "/")
         if Self.isSwarmSkill(parts) { return String(localized: "Read swarm instructions") }
         guard zip(parts, parts.dropFirst()).contains(where: { $0 == ".system_generated" && $1 == "swarm" }) else {
             return nil

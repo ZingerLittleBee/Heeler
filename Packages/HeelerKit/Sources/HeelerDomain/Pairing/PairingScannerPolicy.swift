@@ -37,10 +37,9 @@ package enum PairingScannerPolicy {
 
     package static func resolveCameraAccess(
         backend: PairingScannerBackend,
-        authorization: PairingCameraAuthorization,
-        sessionFailed: Bool = false
+        authorization: PairingCameraAuthorization
     ) -> PairingCameraAccess {
-        guard !sessionFailed, backend != .unavailable else {
+        guard backend != .unavailable else {
             return .unavailable
         }
         return switch authorization {

@@ -244,7 +244,7 @@ import HeelerDomainTestSupport
         var changed = conversation
         changed.modified = Date(timeIntervalSince1970: 2)
         let new = ListedConversation(conversation: changed, root: old.root)
-        cache.keep([new], of: .claude, on: host.id, epoch: 0, scan: cache.beginScan())
+        cache.keep(ConversationPage(conversations: [new]), of: .claude, on: host.id, epoch: 0, scan: cache.beginScan())
 
         cache.keep(title: "New prompt", of: new, on: host.id, epoch: 0)
         cache.keep(title: "Old prompt", of: old, on: host.id, epoch: 0)
@@ -558,6 +558,82 @@ import HeelerDomainTestSupport
         #expect(rig.projection(rig.host)?.launches == 0)
     }
 
+    @Test func markingEveryLoadedRowDoneFetchesEarlierUndonePages() async throws {
+        let rig = try await Rig()
+        defer { rig.end() }
+        let sessions = (1...25).map { String(format: "%08x-0000-4000-8000-000000000000", $0) }
+        await rig.scan(rig.host).setRows(sessions.enumerated().map { index, session in
+            .init(session: session, title: "Chat \(index + 1)", age: UInt32(index * 60))
+        })
+        let store = rig.open()
+        await store.load()
+        let firstPage = store.groups.flatMap(\.conversations)
+        #expect(firstPage.count == HostConversationReader.limit)
+        #expect(store.canLoadMoreFolders)
+
+        for row in firstPage {
+            store.toggleDone(row)
+        }
+        try await Self.waitUntil { !store.isLoadingMore && !store.groups.isEmpty }
+
+        let visible = store.groups.flatMap(\.conversations).map(\.conversation.sessionID)
+        #expect(visible == Array(sessions.dropFirst(HostConversationReader.limit)))
+        #expect(store.hiddenDoneCount == HostConversationReader.limit)
+        #expect(!store.canLoadMoreFolders)
+    }
+
+    @Test func loadingWhenFirstPageIsAllDoneAutomaticallyFetchesEarlierPage() async throws {
+        let rig = try await Rig()
+        defer { rig.end() }
+        let sessions = (1...25).map { String(format: "%08x-0000-4000-8000-000000000000", $0) }
+        await rig.scan(rig.host).setRows(sessions.enumerated().map { index, session in
+            .init(session: session, title: String(format: "Chat %02d", index + 1), age: UInt32(index * 60))
+        })
+        let hostConnection = try #require(connection(rig.host))
+        let firstPageIDs = sessions.prefix(HostConversationReader.limit).map {
+            ResumableConversation(program: .claude, sessionID: $0).id
+        }
+        rig.console.doneConversations.markDone(firstPageIDs, on: hostConnection)
+
+        let store = rig.open()
+        await store.load()
+        let expected = Array(sessions.dropFirst(HostConversationReader.limit))
+        #expect(store.groups.flatMap(\.conversations).map(\.conversation.sessionID) == expected)
+        #expect(store.hiddenDoneCount == HostConversationReader.limit)
+
+        let titleSorted = rig.open()
+        titleSorted.sortOrder = .titleAscending
+        await titleSorted.load()
+        #expect(titleSorted.groups.flatMap(\.conversations).map(\.conversation.sessionID) == expected)
+    }
+
+    @Test func allDoneBeyondAutoBackfillCapStillOffersEarlierPages() async throws {
+        let rig = try await Rig()
+        defer { rig.end() }
+        let total = HostConversationReader.limit * 4 + 5
+        let sessions = (1...total).map { String(format: "%08x-0000-4000-8000-000000000000", $0) }
+        await rig.scan(rig.host).setRows(sessions.enumerated().map { index, session in
+            .init(session: session, title: "Chat \(index + 1)", age: UInt32(index * 60))
+        })
+        let hostConnection = try #require(connection(rig.host))
+        let doneIDs = sessions.prefix(HostConversationReader.limit * 4).map {
+            ResumableConversation(program: .claude, sessionID: $0).id
+        }
+        rig.console.doneConversations.markDone(doneIDs, on: hostConnection)
+
+        let store = rig.open()
+        await store.load()
+        #expect(store.groups.isEmpty)
+        #expect(store.canLoadMoreFolders)
+        #expect(store.canLoadMore)
+
+        store.loadMoreFolders()
+        try await Self.waitUntil { !store.isLoadingMore && !store.groups.isEmpty }
+
+        let visible = store.groups.flatMap(\.conversations).map(\.conversation.sessionID)
+        #expect(visible == Array(sessions.suffix(5)))
+        #expect(!store.canLoadMoreFolders)
+    }
 
     @Test func aBookmarkOutlivesTheListAndAListedOneTakesTheListsRow() async throws {
         let rig = try await Rig()
@@ -818,7 +894,7 @@ private actor ScriptedScan {
     struct Down: Error {}
 
     enum Step: Hashable {
-        case scan, read, home, status, accounts, launch
+        case scan, read, home
     }
 
     private var rows: [Row] = []
@@ -902,11 +978,8 @@ private final class Projections {
 /// A connected POSIX Host that answers the scan and serves its files.
 @MainActor
 private final class ResumeProjection: ConsoleHostProjection {
-    static let launchedPane = "w9:p9"
-
     var host: Host
     var launches = 0
-    var launchSucceeds = false
     private let accounts = ScriptedTransport()
     let scan: ScriptedScan
     let files: VirtualHostFiles
@@ -955,14 +1028,8 @@ private final class ResumeProjection: ConsoleHostProjection {
     func startAgentInNewWorktree(_: AgentLaunchRequest, worktree _: WorktreeSpec) async throws -> Agent {
         throw TransportError.cancelled
     }
-    func startAgentInNewWorkspace(_ request: AgentLaunchRequest, workspace _: NewWorkspaceSpec) async throws -> Agent {
+    func startAgentInNewWorkspace(_: AgentLaunchRequest, workspace _: NewWorkspaceSpec) async throws -> Agent {
         launches += 1
-        await scan.pass(.launch)
-        if launchSucceeds {
-            return Agent(
-                terminalID: "t9", kind: request.kind, title: "", status: .unknown, workspaceID: "w9", tabID: "tab9",
-                paneID: Self.launchedPane, cwd: "/home/dev/app", revision: 0)
-        }
         throw TransportError.cancelled
     }
     func createShellTerminal(_: ShellTerminalCreationRequest) async throws -> ShellTerminalIdentity {
@@ -1005,10 +1072,7 @@ private final class ResumeProjection: ConsoleHostProjection {
         let scan = scan
         let served = files.hostFiles()
         var files = ChatHostFiles(
-            status: { path in
-                await scan.pass(.status)
-                return try await served.status(path)
-            },
+            status: served.status,
             list: served.list,
             read: { range in
                 await scan.pass(.read)
@@ -1031,7 +1095,6 @@ private final class ResumeProjection: ConsoleHostProjection {
     func withNotificationTransport<Value: Sendable>(
         _ operation: @escaping @Sendable (any Transport) async throws -> Value
     ) async throws -> Value {
-        await scan.pass(.accounts)
         return try await operation(accounts)
     }
 }

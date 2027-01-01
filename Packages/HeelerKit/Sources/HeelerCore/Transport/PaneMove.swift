@@ -50,31 +50,16 @@ package struct PaneMoveParams: Encodable, Equatable, Sendable {
 /// `pane.move`'s `pane_move` result, as much of it as Heeler reads: the layout
 /// snapshots it also carries are outside the wire generator's reach. A Pane
 /// that changes Workspace gets a new id there, so `pane.paneID` differs from
-/// `previousPaneID` (herdr 0.9.5: `w1:p1` moved into `w2` came back `w2:p2`,
+/// the old id (herdr 0.9.5: `w1:p1` moved into `w2` came back `w2:p2`,
 /// its `terminal_id` unchanged).
 package struct PaneMoveResponse: Decodable, Equatable, Sendable {
     package struct Result: Decodable, Equatable, Sendable {
         package let pane: PaneInfo
-        package let previousPaneID: String
-
-        private enum CodingKeys: String, CodingKey {
-            case pane
-            case previousPaneID = "previous_pane_id"
-        }
-
-        package init(pane: PaneInfo, previousPaneID: String) {
-            self.pane = pane
-            self.previousPaneID = previousPaneID
-        }
     }
 
     package let moveResult: Result
 
     private enum CodingKeys: String, CodingKey {
         case moveResult = "move_result"
-    }
-
-    package init(moveResult: Result) {
-        self.moveResult = moveResult
     }
 }

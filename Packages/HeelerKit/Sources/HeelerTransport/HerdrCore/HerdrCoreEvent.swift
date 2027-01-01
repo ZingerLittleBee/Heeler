@@ -235,7 +235,7 @@ package struct HerdrCoreTerminalRecord: Decodable, Equatable, Sendable {
         records = [:]
         turn = 0
         reported = false
-        title = ""
+        title = pane.title
         parent = nil
         notify = false
         dieWithParent = false
@@ -283,7 +283,7 @@ package struct HerdrCoreTerminalRecord: Decodable, Equatable, Sendable {
         records = [:]
         turn = 0
         reported = false
-        title = ""
+        title = details.title ?? ""
         parent = nil
         notify = false
         dieWithParent = false
@@ -295,74 +295,6 @@ package struct HerdrCoreTerminalRecord: Decodable, Equatable, Sendable {
         foreground = details.processID.map {
             HerdrCoreForeground(pid: $0, name: details.program ?? "", argv: [], cwd: details.directory ?? "")
         }
-    }
-
-    package init(
-        address: String,
-        name: String?,
-        labels: [String: String],
-        argv: [String],
-        cwd: String,
-        keep: Bool,
-        state: String,
-        pid: Int? = nil,
-        exitCode: Int? = nil,
-        signal: Int?,
-        reason: String? = nil,
-        createdMilliseconds: Int?,
-        finishedMilliseconds: Int?,
-        screen: String?,
-        columns: Int,
-        rows: Int,
-        identity: String?,
-        status: HerdrCoreTerminalStatus? = nil,
-        statusMilliseconds: Int?,
-        records: [String: HerdrCoreTerminalStatus],
-        turn: Int,
-        reported: Bool,
-        title: String,
-        parent: String?,
-        notify: Bool,
-        dieWithParent: Bool,
-        removeOnExit: Bool,
-        template: String?,
-        submit: String?,
-        stop: String?,
-        pasteGapMilliseconds: Int?,
-        foreground: HerdrCoreForeground? = nil
-    ) {
-        self.address = address
-        self.name = name
-        self.labels = labels
-        self.argv = argv
-        self.cwd = cwd
-        self.keep = keep
-        self.state = state
-        self.pid = pid
-        self.exitCode = exitCode
-        self.signal = signal
-        self.reason = reason
-        self.createdMilliseconds = createdMilliseconds
-        self.finishedMilliseconds = finishedMilliseconds
-        self.screen = screen
-        self.columns = columns
-        self.rows = rows
-        self.identity = identity
-        self.status = status
-        self.statusMilliseconds = statusMilliseconds
-        self.records = records
-        self.turn = turn
-        self.reported = reported
-        self.title = title
-        self.parent = parent
-        self.notify = notify
-        self.dieWithParent = dieWithParent
-        self.removeOnExit = removeOnExit
-        self.template = template
-        self.submit = submit
-        self.stop = stop
-        self.pasteGapMilliseconds = pasteGapMilliseconds
-        self.foreground = foreground
     }
 }
 
@@ -729,14 +661,13 @@ package final class HerdrCoreEventStream: Sendable {
     private let pump: Task<Void, Never>
 
     package init(
-        snapshot: HerdrCoreSnapshot, coreID: String, source: any HerdrCoreEventBytes,
-        bufferLimit: Int = HerdrCoreEventStream.bufferLimit
+        snapshot: HerdrCoreSnapshot, coreID: String, source: any HerdrCoreEventBytes
     ) {
         self.snapshot = snapshot
         self.coreID = coreID
         self.source = source
         let (events, continuation) = AsyncThrowingStream<HerdrCoreEvent, any Error>.makeStream(
-            bufferingPolicy: .bufferingNewest(bufferLimit))
+            bufferingPolicy: .bufferingNewest(HerdrCoreEventStream.bufferLimit))
         self.events = events
         let pump = Task {
             var cursor = HerdrCoreTypedEventCursor(snapshot: snapshot)

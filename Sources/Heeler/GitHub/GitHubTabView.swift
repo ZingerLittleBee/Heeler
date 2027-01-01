@@ -26,7 +26,7 @@ struct GitHubTabView: View {
     let terminals: GitHubTerminalLink?
     let send: GitHubSendLink?
     let write: GitHubWriteLink
-    var onAddHost: (() -> Void)? = nil
+    let onAddHost: () -> Void
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -46,7 +46,7 @@ struct GitHubListScreen: View {
     /// Beside an iPad's detail column, the row whose detail it shows; nil
     /// where a row pushes its detail instead.
     let selection: Binding<GitHubItem.ID?>?
-    var onAddHost: (() -> Void)? = nil
+    let onAddHost: () -> Void
     @SceneStorage("github.kind") private var kind = GitHubItem.Kind.pullRequest
     @State private var filterSheet: GitHubFilterSheet?
     /// Where the bar ends on screen, which the header's title scrolls under.
@@ -74,10 +74,8 @@ struct GitHubListScreen: View {
                     } description: {
                         Text("Add a Host in Hosts. Heeler reads pull requests and issues through the gh command there.")
                     } actions: {
-                        if let onAddHost {
-                            EmptyStateActions {
-                                EmptyStateButton("Add Host", prominence: .primary, action: onAddHost)
-                            }
+                        EmptyStateActions {
+                            EmptyStateButton("Add Host", prominence: .primary, action: onAddHost)
                         }
                     }
                 }
@@ -1168,10 +1166,6 @@ struct GitHubBanner: View {
     }
 }
 
-// MARK: - When a list was read
-
-/// When a list or a detail was read, as the line under a title, a detail's
-/// banner before iOS 26, and the Host menu say it.
 // MARK: - Host menu
 
 /// The Host the tab reads, with what each Host's gh last said. While the

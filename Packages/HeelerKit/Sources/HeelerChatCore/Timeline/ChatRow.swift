@@ -130,10 +130,6 @@ package struct ChatRow: Identifiable, Sendable {
     }
 
     /// The text the row wraps, for the layout's first guess at its height.
-    package var extent: ChatRowExtent? {
-        estimatedExtent()
-    }
-
     package func estimatedExtent(groupLineLimit: Int? = 2) -> ChatRowExtent? {
         switch content {
         case .assistant(let source, let blocks):
@@ -224,6 +220,9 @@ package struct ChatRow: Identifiable, Sendable {
             case .table:
                 sawHardStructure = true
                 total += max(1, (block.table?.rows.count ?? 1) * 2)
+            case .math(let latex):
+                sawHardStructure = true
+                total += 2 * latex.components(separatedBy: "\\\\").count
             case .thematicBreak:
                 total += 1
             case .paragraph, .heading, .listItem:
@@ -383,12 +382,6 @@ package struct ChatRow: Identifiable, Sendable {
         return diffs
     }
 
-    /// The image files the row's message names by path or carried, as
-    /// written and each once (`ChatImageLink`).
-    package var messageImagePaths: [String] {
-        messageImages.map(\.path)
-    }
-
     /// What Copy and Select Text take: the whole message as written, the
     /// Markdown source for the model's text. Nil for rows without text.
     package var copyText: String? {
@@ -416,28 +409,6 @@ package struct ChatRow: Identifiable, Sendable {
         return text
     }
 
-    package init(
-        id: ChatRowID,
-        content: Content,
-        revision: Int,
-        topSpacing: CGFloat,
-        isNested: Bool = false,
-        isMuted: Bool = false,
-        precomputedMarkedText: AttributedString? = nil,
-        precomputedMessageImages: [ChatImageLink.Reference]? = nil,
-        precomputedInlineDiffs: [String: ChatFileDiff] = [:]
-    ) {
-        self.id = id
-        self.content = content
-        self.revision = revision
-        self.topSpacing = topSpacing
-        self.isNested = isNested
-        self.isMuted = isMuted
-        self.precomputedMarkedText = precomputedMarkedText
-        self.precomputedMessageImages = precomputedMessageImages
-        self.precomputedInlineDiffs = precomputedInlineDiffs
-    }
-
     package var selectsTextInPlace: Bool {
         guard copyText != nil else { return false }
         switch content {
@@ -457,16 +428,6 @@ package struct ChatRowPlacement: Hashable, Sendable {
     package var topSpacing: CGFloat
     package var isNested: Bool
     package var isMuted: Bool
-
-    package init(
-        topSpacing: CGFloat,
-        isNested: Bool,
-        isMuted: Bool
-    ) {
-        self.topSpacing = topSpacing
-        self.isNested = isNested
-        self.isMuted = isMuted
-    }
 }
 
 /// The header of a turn: how long the running turn has worked, or the
@@ -487,16 +448,6 @@ package struct ChatTurnHeader: Hashable, Sendable {
     package var isFoldable: Bool {
         if case .worked = state { true } else { false }
     }
-
-    package init(
-        state: State,
-        isOpen: Bool,
-        stepCount: Int
-    ) {
-        self.state = state
-        self.isOpen = isOpen
-        self.stepCount = stepCount
-    }
 }
 
 /// Consecutive tool calls shown as one summary row (ADR 0024).
@@ -513,26 +464,6 @@ package struct ChatToolGroup: Hashable, Sendable {
     package var isRunning: Bool
     package var calls: Int
     package var isOpen: Bool
-
-    package init(
-        summary: String,
-        kind: ChatToolActivity.Kind,
-        added: Int? = nil,
-        removed: Int? = nil,
-        failed: Int,
-        isRunning: Bool,
-        calls: Int,
-        isOpen: Bool
-    ) {
-        self.summary = summary
-        self.kind = kind
-        self.added = added
-        self.removed = removed
-        self.failed = failed
-        self.isRunning = isRunning
-        self.calls = calls
-        self.isOpen = isOpen
-    }
 }
 
 package struct ChatSwarmRow: Hashable, Sendable {
@@ -550,11 +481,6 @@ package struct ChatSwarmRow: Hashable, Sendable {
 
     package var subject: Subject
     package var round: Int?
-
-    package init(subject: Subject, round: Int?) {
-        self.subject = subject
-        self.round = round
-    }
 
     package var kind: Kind {
         switch subject {

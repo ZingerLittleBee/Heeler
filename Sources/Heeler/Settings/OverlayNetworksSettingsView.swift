@@ -802,8 +802,3 @@ struct OverlayCopyableRow: View {
         }
     }
 }
-
-enum ZeroTierNodeIDCopy {
-    static let authorizationHint =
-        String(localized: "On a private network, an admin authorizes this node ID before it can join.")
-}

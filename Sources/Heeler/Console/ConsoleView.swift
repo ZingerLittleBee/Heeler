@@ -1,4 +1,3 @@
-import GameController
 import Observation
 import SwiftUI
 import UIKit
@@ -71,6 +70,8 @@ final class ConsoleViewState {
     var tabRename: TabRenameRequest? = nil
     var movePaneRequest: MovePaneRequest? = nil
     var handOffRequest: HandOffRequest? = nil
+    var workspaceGroupRequest: ConsoleWorkspaceGroupRequest? = nil
+    var repositoryIconRequest: ConsoleRepositoryIconRequest? = nil
     var connectionDetailRequest: ConsoleConnectionDetailRequest? = nil
     var isShowingHostIssues = false
     var hostIssuesLastFailures: [Host.ID: TransportError] = [:]
@@ -86,7 +87,6 @@ final class ConsoleViewState {
     var pendingTabClose: ConsoleAgent? = nil
     var pendingSavedChatRemoval: ConsoleAgent? = nil
     var splitVisibilities: [ConsoleTab: ConsoleSplitVisibilityState] = [:]
-    var listPick: ConsoleListPick? = nil
     var hasVisitedTerminals = false
     var didMountAuxiliaryHosts = false
     var visitedTabs: Set<ConsoleTab> = []
@@ -95,24 +95,35 @@ final class ConsoleViewState {
     @ObservationIgnored let listBarItems = BarItemLocator()
     @ObservationIgnored var isInBackground = false
     @ObservationIgnored var initialListTab: ConsoleTab? = nil
-    @ObservationIgnored var lastPresentedSheetKind: ConsoleActiveSheet.Kind? = nil
+    @ObservationIgnored var lastPresentedSheet: ConsoleActiveSheet? = nil
+    @ObservationIgnored private let listPresentationDefaults: UserDefaults
     @ObservationIgnored private var _terminalPresentation: TerminalListPresentationStore?
     @ObservationIgnored private var _keyboardInset: TerminalKeyboardInset?
     @ObservationIgnored let detailCores = ConsoleDetailCores()
     @ObservationIgnored let commandRegistry = ConsoleCommandRegistry()
-    @ObservationIgnored let listPresentation = ConsoleListPresentationStore()
+    @ObservationIgnored let listPresentation: ConsoleListPresentationStore
+    @ObservationIgnored let terminalRowActions = TerminalRowActions()
+    @ObservationIgnored let repositoryPull = ConsoleRepositoryPull()
+    @ObservationIgnored let railExpansion = ConsoleRailExpansion()
+    @ObservationIgnored var selectionSeenInRail: ConsoleSelection?
     @ObservationIgnored let agentListScrollActivity = ConsoleScrollActivity()
     @ObservationIgnored let keyboardHandoff = TerminalKeyboardHandoff(hardwareKeyboard: .system)
     @ObservationIgnored let detailCrossfade = DetailCrossfade()
     @ObservationIgnored let agentSwitcherScroll = TerminalAgentSwitcherScroll()
     @ObservationIgnored let tabBarRequest = ConsoleTabBarBridge.Request()
+    @ObservationIgnored let tabDock = ConsoleTabDockState()
     @ObservationIgnored let detailDeparture = ConsoleDetailDepartureProbe.Request()
     @ObservationIgnored let compactPop = CompactPop()
     @ObservationIgnored let passTracker = ConsolePassTracker()
 
+    init(listPresentationDefaults: UserDefaults = .standard) {
+        self.listPresentationDefaults = listPresentationDefaults
+        listPresentation = ConsoleListPresentationStore(defaults: listPresentationDefaults)
+    }
+
     var terminalPresentation: TerminalListPresentationStore {
         if let existing = _terminalPresentation { return existing }
-        let created = TerminalListPresentationStore()
+        let created = TerminalListPresentationStore(defaults: listPresentationDefaults)
         _terminalPresentation = created
         return created
     }
@@ -129,8 +140,9 @@ struct ConsoleView: View {
     let deps: ConsoleDependencies
     let bannerStore: AgentNotificationBannerStore
 
-    @State var ui = ConsoleViewState()
-    @State private var whatsNewResume = WhatsNewResumeAction()
+    @State var ui: ConsoleViewState
+    @State private var listPick: ConsoleListPick?
+    @State private var whatsNewActions = WhatsNewConsoleActions()
     @SceneStorage("console.list-tab") var sceneListTab = ""
     @AppStorage("console.last-list-tab") var lastListTab: ConsoleTab = .agents
     @AppStorage(ConsoleIPadLayoutMode.defaultsKey) var iPadLayoutMode = ConsoleIPadLayoutMode.sidebar
@@ -160,8 +172,10 @@ struct ConsoleView: View {
         notificationRouter: AgentNotificationRouter,
         bannerStore: AgentNotificationBannerStore,
         liveActivities: HostLiveActivityCoordinator,
-        activity: AppActivityCoordinator
+        activity: AppActivityCoordinator,
+        listPresentationDefaults: UserDefaults = .standard
     ) {
+        _ui = State(initialValue: ConsoleViewState(listPresentationDefaults: listPresentationDefaults))
         self.deps = ConsoleDependencies(
             hosts: hosts,
             console: console,
@@ -183,12 +197,7 @@ struct ConsoleView: View {
     var terminal: TerminalSettings { deps.terminal }
     var inputMode: AgentInputModeSettings { deps.inputMode }
     var detailSurface: AgentDetailSurfaceSettings { deps.detailSurface }
-    var appearance: AppAppearanceSettings { deps.appearance }
-    var pushRegistration: PushRegistrationStore { deps.pushRegistration }
-    var notificationPreferences: NotificationPreferencesStore { deps.notificationPreferences }
-    var relaySettings: NotificationRelaySettings { deps.relaySettings }
     var notificationRouter: AgentNotificationRouter { deps.notificationRouter }
-    var liveActivities: HostLiveActivityCoordinator { deps.liveActivities }
     var activity: AppActivityCoordinator { deps.activity }
 
     var selectedTerminal: ConsoleTerminal? {
@@ -223,17 +232,9 @@ struct ConsoleView: View {
         get { ui.isShowingGitHubListMenu }
         nonmutating set { ui.isShowingGitHubListMenu = newValue }
     }
-    var gitHubListMenuTitleFrame: CGRect? {
-        get { ui.gitHubListMenuTitleFrame }
-        nonmutating set { ui.gitHubListMenuTitleFrame = newValue }
-    }
     var isSettingsShownUnderHosts: Bool {
         get { ui.isSettingsShownUnderHosts }
         nonmutating set { ui.isSettingsShownUnderHosts = newValue }
-    }
-    var gitHubTerminalHostID: Host.ID? {
-        get { ui.gitHubTerminalHostID }
-        nonmutating set { ui.gitHubTerminalHostID = newValue }
     }
     var gitHubSelection: GitHubItemLink? {
         get { ui.gitHubSelection }
@@ -251,10 +252,6 @@ struct ConsoleView: View {
         get { ui.usageScopeHostID }
         nonmutating set { ui.usageScopeHostID = newValue }
     }
-    var usageMetric: AgentUsageMetric {
-        get { ui.usageMetric }
-        nonmutating set { ui.usageMetric = newValue }
-    }
     var usageShowsLimits: Bool {
         get { ui.usageShowsLimits }
         nonmutating set { ui.usageShowsLimits = newValue }
@@ -267,10 +264,6 @@ struct ConsoleView: View {
         get { ui.isShowingUsageListMenu }
         nonmutating set { ui.isShowingUsageListMenu = newValue }
     }
-    var usageListMenuTitleFrame: CGRect? {
-        get { ui.usageListMenuTitleFrame }
-        nonmutating set { ui.usageListMenuTitleFrame = newValue }
-    }
     var isShowingHostsSheet: Bool {
         get { ui.isShowingHostsSheet }
         nonmutating set { ui.isShowingHostsSheet = newValue }
@@ -282,10 +275,6 @@ struct ConsoleView: View {
     var pendingSettingsHost: (id: Host.ID, opensHostHelper: Bool)? {
         get { ui.pendingSettingsHost }
         nonmutating set { ui.pendingSettingsHost = newValue }
-    }
-    var isShowingListMenu: Bool {
-        get { ui.isShowingListMenu }
-        nonmutating set { ui.isShowingListMenu = newValue }
     }
     var listMenuTitleFrame: CGRect? {
         get { ui.listMenuTitleFrame }
@@ -373,10 +362,6 @@ struct ConsoleView: View {
         get { ui.isShowingHostIssues }
         nonmutating set { ui.isShowingHostIssues = newValue }
     }
-    var hostIssuesLastFailures: [Host.ID: TransportError] {
-        get { ui.hostIssuesLastFailures }
-        nonmutating set { ui.hostIssuesLastFailures = newValue }
-    }
     var manualReconnectInFlightHostIDs: Set<Host.ID> {
         get { ui.manualReconnectInFlightHostIDs }
         nonmutating set { ui.manualReconnectInFlightHostIDs = newValue }
@@ -416,7 +401,6 @@ struct ConsoleView: View {
     }
     var listPresentation: ConsoleListPresentationStore { ui.listPresentation }
     var keyboardHandoff: TerminalKeyboardHandoff { ui.keyboardHandoff }
-    var keyboardInset: TerminalKeyboardInset { ui.keyboardInset }
     var splitVisibilities: [ConsoleTab: ConsoleSplitVisibilityState] {
         get { ui.splitVisibilities }
         nonmutating set { ui.splitVisibilities = newValue }
@@ -473,8 +457,30 @@ struct ConsoleView: View {
 
     var body: some View {
         let _ = PerfTrace.count("ConsoleView.body")
-        let _ = whatsNewResume.perform = { resumeFromWhatsNew() }
+        let _ = whatsNewActions.perform = { performWhatsNewAction($0) }
         tabViewContent
+            .gesture(ConsoleTabDockDismissal(dock: ui.tabDock, animates: !reduceMotion))
+            .overlay {
+                if usesTabDock {
+                    ConsoleTabDock(
+                        dock: ui.tabDock, tabs: { dockedTabs }, current: { currentTab },
+                        badge: { hostUpdatesBadge }, isShown: { showsTabDock },
+                        onSelect: { tab in
+                            if tab == currentTab {
+                                ConsoleTabReturn.perform(in: ui.tabDock.window)
+                            } else {
+                                selectedTab.wrappedValue = tab
+                            }
+                        })
+                }
+            }
+            .onChange(of: listPick) {
+                guard let pick = listPick else { return }
+                pickFromList(pick.selection)
+                if listPick == pick { listPick = nil }
+            }
+            .onChange(of: pickedDetail) { _, _ in ui.tabDock.detailDidChange() }
+            .onChange(of: usesTabDock) { _, usesDock in ui.tabDock.takeOver(usesDock, animated: !reduceMotion) }
             .modifier(ConsoleStatusBarHost(scheme: { terminalStatusBarColorScheme }))
             .fullScreenCover(item: Bindable(ui).homeOverview, onDismiss: completeHomeOverview) { entry in
                 MainActorContent { homeOverview(from: entry) }
@@ -495,15 +501,13 @@ struct ConsoleView: View {
                         usesSidebarNavigation: usesSidebarNavigation,
                         currentTab: { currentTab },
                         shownListTab: { shownListTab },
-                        settingsUnderHosts: { settingsUnderHosts },
                         isPresentingOverConsole: { isPresentingOverConsole },
-                        onPickFromList: { pickFromList($0) },
                         onRouterPathChanged: { old, path in handleRouterPathChanged(old: old, path: path) },
                         onRepeatLandings: { bringAgentForward(parking: parkedSelection) },
                         onUsesSidebarChanged: { handleUsesSidebarChanged($0) },
-                        onSelectTab: { selectedTab.wrappedValue = $0 },
                         onSelectAgent: { selectAgent($0) },
                         onOpenStartedAgent: { id in
+                            console.cancelDeferredClose(ifMatching: id)
                             if currentTab != .agents { selectedTab.wrappedValue = .agents }
                             openAnew(.agent(id))
                             notificationRouter.path = [id]
@@ -538,7 +542,7 @@ struct ConsoleView: View {
                 openUsage(link)
             }
             .environment(\.consoleCommandRegistry, commandRegistry)
-            .environment(\.whatsNewResume, whatsNewResume)
+            .environment(\.whatsNewActions, whatsNewActions)
             .modifier(ConsoleCommandTargetHost(makeTarget: { commandTarget }))
             .fullScreenCover(isPresented: Bindable(ui).isTryingDemo) {
                 DemoScreenshotRootView(
@@ -565,7 +569,7 @@ struct ConsoleView: View {
 
     private var tabViewContent: some View {
         TabView(selection: tabViewSelection) {
-            Tab(ConsoleTab.agents.title, systemImage: "sparkles", value: ConsoleTab.agents) {
+            Tab(ConsoleTab.agents.title, systemImage: ConsoleTab.agents.symbol, value: ConsoleTab.agents) {
                 ConsoleListTabHost(
                     tab: .agents,
                     ui: ui,
@@ -587,10 +591,10 @@ struct ConsoleView: View {
                     Color.clear.toolbarVisibility(.hidden, for: .tabBar)
                 }
             } label: {
-                Label(ConsoleTab.terminals.title, systemImage: "terminal")
+                Label(ConsoleTab.terminals.title, systemImage: ConsoleTab.terminals.symbol)
                     .environment(\.symbolVariants, .none)
             }
-            Tab(ConsoleTab.github.title, systemImage: ConsoleTab.gitHubSymbol, value: ConsoleTab.github) {
+            Tab(ConsoleTab.github.title, systemImage: ConsoleTab.github.symbol, value: ConsoleTab.github) {
                 ConsoleGitHubTabView(
                     deps: deps,
                     ui: ui,
@@ -600,7 +604,7 @@ struct ConsoleView: View {
                     onShowSettings: { showSettings() })
             }
             .hidden(!console.isGitHubEnabled)
-            Tab(ConsoleTab.usage.title, systemImage: "chart.bar.xaxis", value: ConsoleTab.usage) {
+            Tab(ConsoleTab.usage.title, systemImage: ConsoleTab.usage.symbol, value: ConsoleTab.usage) {
                 ConsoleUsageTabView(
                     deps: deps,
                     ui: ui,
@@ -610,7 +614,7 @@ struct ConsoleView: View {
                     onShowSettings: { showSettings() })
             }
             .hidden(!console.isUsageEnabled)
-            Tab(ConsoleTab.hosts.title, systemImage: "server.rack", value: ConsoleTab.hosts) {
+            Tab(ConsoleTab.hosts.title, systemImage: ConsoleTab.hosts.symbol, value: ConsoleTab.hosts) {
                 ConsoleHostsTabView(
                     deps: deps,
                     ui: ui,
@@ -628,7 +632,7 @@ struct ConsoleView: View {
                     ui: ui,
                     onOpenHostFromSettings: { openHostFromSettings($0, opensHostHelper: $1) })
             } label: {
-                Label(ConsoleTab.settings.title, systemImage: "gearshape")
+                Label(ConsoleTab.settings.title, systemImage: ConsoleTab.settings.symbol)
                     .environment(\.symbolVariants, .none)
             }
             .hidden(settingsUnderHosts)
@@ -901,8 +905,33 @@ struct ConsoleView: View {
         horizontalSizeClass == .regular ? terminalStatusBarColorScheme : nil
     }
 
+    var usesTabDock: Bool {
+        currentTab == .agents && showsGroups && !usesSidebarNavigation && !usesFullScreenPush
+    }
+    var listDockRoom: CGFloat { usesTabDock && !usesSplitColumns ? ConsoleTabDock.room : 0 }
+
+    private var dockedTabs: [ConsoleTab] {
+        ConsoleTab.allCases.filter { tab in
+            switch tab {
+            case .github: console.isGitHubEnabled
+            case .usage: console.isUsageEnabled
+            case .settings: !settingsUnderHosts
+            case .agents, .terminals, .hosts: true
+            }
+        }
+    }
+
+    private var showsTabDock: Bool {
+        if usesSplitColumns { return splitVisibility(for: .agents).isSidebarVisible != false }
+        return pickedDetail == nil || ui.tabDock.isListReturning
+    }
+
+    private func listWillReturn() {
+        if usesTabDock { ui.tabDock.listWillReturn() } else { tabBarRequest.detailWillLeave() }
+    }
+
     var hidesTabBar: Bool {
-        if usesSidebarNavigation { return true }
+        if usesSidebarNavigation || usesTabDock { return true }
         if currentTab == .github { return gitHubShownSelection != nil }
         return pushesDetailOverList && selectedItem.wrappedValue != nil
     }
@@ -988,7 +1017,7 @@ struct ConsoleView: View {
             detailColumnDidDisappear(in: tab)
         }
         if popped {
-            tabBarRequest.detailWillLeave()
+            listWillReturn()
         } else {
             clearSelection()
         }
@@ -1014,7 +1043,7 @@ struct ConsoleView: View {
         if compactPop.leaving == nil, let shown = pickedDetail {
             compactPop.leaving = CompactPop.Leaving(tab: tab, detail: shown)
         }
-        tabBarRequest.detailWillLeave()
+        listWillReturn()
     }
 
     func changesDidClose(in tab: ConsoleTab) {
@@ -1099,17 +1128,17 @@ struct ConsoleView: View {
     var selectedItem: Binding<ConsoleSelection?> {
         Binding(
             get: {
-                if let listPick = ui.listPick { return listPick.selection }
+                if let listPick { return listPick.selection }
                 return listSelection(showing: detailOnStage)
             },
             set: {
                 compactPop.leaving = nil
-                ui.listPick = ConsoleListPick(selection: $0)
+                listPick = ConsoleListPick(selection: $0)
             })
     }
 
     private var pickedDetail: ConsoleSelection? {
-        if let listPick = ui.listPick { return listPick.selection }
+        if let listPick { return listPick.selection }
         return detailOnStage
     }
 
@@ -1183,6 +1212,7 @@ struct ConsoleView: View {
     }
 
     func selectAgent(_ id: ConsoleAgent.ID) {
+        console.cancelDeferredClose(ifMatching: id)
         changeSelection {
             openAnew(.agent(id))
             showAgentsList(parking: parkedSelection)
@@ -1274,6 +1304,8 @@ struct ConsoleView: View {
     }
 
     func openNotificationTarget(_ target: AgentNotificationTarget, requiresKnownAgent: Bool) {
+        console.cancelDeferredClose(
+            ifMatching: ConsoleAgent.ID(hostID: target.hostID, paneID: target.paneID))
         if let sceneRouting {
             sceneRouting.open(target, requiresKnownAgent: requiresKnownAgent)
         } else {

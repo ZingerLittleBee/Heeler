@@ -30,14 +30,12 @@ package enum AsyncDeadline {
         for timeout: Duration,
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         onTimeout: @escaping @Sendable () async -> Void = {},
-        onCancel: @escaping @Sendable () async -> Void = {},
         operation: @escaping @Sendable () async throws -> Value
     ) async throws -> Value {
         let erased = try await runErased(
             for: timeout,
             sleep: sleep,
             onTimeout: onTimeout,
-            onCancel: onCancel,
             operation: { ErasedSendable(try await operation()) })
         return try erased.unwrap(as: Value.self)
     }
@@ -47,7 +45,6 @@ package enum AsyncDeadline {
         for timeout: Duration,
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         onTimeout: @escaping @Sendable () async -> Void = {},
-        onCancel: @escaping @Sendable () async -> Void = {},
         operation: @escaping @Sendable () async throws -> ErasedSendable
     ) async throws -> ErasedSendable {
         let resolution = AsyncDeadlineResolution()
@@ -85,7 +82,6 @@ package enum AsyncDeadline {
             timeoutTask.cancel()
             Task {
                 await resolution.resolve(with: .failure(CancellationError()))
-                await onCancel()
             }
         }
     }

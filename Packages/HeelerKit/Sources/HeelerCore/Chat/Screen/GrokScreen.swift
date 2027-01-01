@@ -52,16 +52,6 @@ package struct GrokScreen: Sendable {
         }
 
         private static let editingQueued = "editing queued #"
-
-        package init(mode: Mode, draft: String, ghost: String, topBorderLabel: String? = nil, bottomBorder: String, topRow: Int, bottomRow: Int) {
-            self.mode = mode
-            self.draft = draft
-            self.ghost = ghost
-            self.topBorderLabel = topBorderLabel
-            self.bottomBorder = bottomBorder
-            self.topRow = topRow
-            self.bottomRow = bottomRow
-        }
     }
 
     /// The turn status row above the composer: a braille spinner, what the
@@ -74,12 +64,6 @@ package struct GrokScreen: Sendable {
         /// The rest of the row: the phase and turn timers, tokens, buttons,
         /// and `· N queued, Enter to send now` when Grok shows it.
         package var trailer: String
-
-        package init(row: Int, label: String, trailer: String) {
-            self.row = row
-            self.label = label
-            self.trailer = trailer
-        }
     }
 
     /// A message the user sent, as the scrollback shows it: `❯ ` and the
@@ -88,10 +72,6 @@ package struct GrokScreen: Sendable {
         /// The row's text after `❯ `, without the scrollbar and the time
         /// Grok sets at the right. A long message goes on below, unmarked.
         package var text: String
-
-        package init(text: String) {
-            self.text = text
-        }
     }
 
     /// The system line Grok prints when its screen moves to a session it
@@ -102,20 +82,11 @@ package struct GrokScreen: Sendable {
     package struct SessionLine: Equatable, Sendable {
         /// The session the screen shows: the line's first id, lowercased.
         package var sessionID: String
-
-        package init(sessionID: String) {
-            self.sessionID = sessionID
-        }
     }
 
     package struct BtwCard: Equatable, Sendable {
         package var question: String
         package var isAnswering: Bool
-
-        package init(question: String, isAnswering: Bool) {
-            self.question = question
-            self.isAnswering = isAnswering
-        }
     }
 
     package let composer: Composer?
@@ -143,11 +114,6 @@ package struct GrokScreen: Sendable {
     /// The dock's section headers between the status row and the composer,
     /// top to bottom, such as `Queued 1` or `Subagents 1`.
     package let dockSections: [String]
-    /// The text after a `○ ◎ ◉` icon in the status row's place: background
-    /// work running while the Agent is idle (`1 command still running`), or
-    /// a turn parked in a wait a message would end (`waiting · send a
-    /// message to interrupt`). Grok draws it when the dock is off.
-    package let cue: String?
     /// The row that shows a popup, picker or panel over the composer.
     package let overlay: String?
     package let btwCard: BtwCard?
@@ -181,7 +147,8 @@ package struct GrokScreen: Sendable {
         let rows = screen.rows
         var composer = Self.composer(in: rows)
         let below = (composer?.bottomRow ?? -1) + 1
-        let footer = rows.indices.reversed().first { $0 >= below && !rows[$0].isBlank }.map { rows[$0].trimmedText }
+        let footer = rows.indices.reversed().first { $0 >= below && !rows[$0].isBlank }
+            .map { Self.withoutChannel(rows[$0].trimmedText) }
         let promptHasFocus = Self.promptHasFocus(footer: footer, composer: composer)
         // Without focus, Grok draws its placeholder in an empty box.
         if !promptHasFocus, composer?.draft == "Build anything" {
@@ -194,7 +161,6 @@ package struct GrokScreen: Sendable {
         let area = composer.map { Self.statusArea(rows, above: $0.topRow) }
         statusRow = area?.status
         dockSections = area?.dock ?? []
-        cue = area?.cue
         overlay = Self.overlay(rows, composer: composer)
         btwCard = Self.btwCard(in: rows)
         card = Self.card(in: rows)
@@ -294,7 +260,7 @@ package struct GrokScreen: Sendable {
     /// between it and the status row; any other row ends the scan. Rows
     /// indented deeper than a dock header above them are its wrapped items.
     private static func statusArea(_ rows: [ScreenRow], above top: Int)
-        -> (status: StatusRow?, cue: String?, dock: [String])
+        -> (status: StatusRow?, dock: [String])
     {
         var dock: [String] = []
         var unclaimed: [Int] = []
@@ -316,14 +282,14 @@ package struct GrokScreen: Sendable {
             }
             if isDockItem(text) { continue }
             if unclaimed.isEmpty, (0x2800...0x28FF).contains(first.value) {
-                return (statusRow(index, text), nil, dock)
+                return (statusRow(index, text), dock)
             }
             if unclaimed.isEmpty, cueIcons.contains(first) {
-                return (nil, String(text.unicodeScalars.dropFirst()).trimmingCharacters(in: .whitespaces), dock)
+                return (nil, dock)
             }
             unclaimed.append(indent)
         }
-        return (nil, nil, dock)
+        return (nil, dock)
     }
 
     private static let toasts = ["Press Ctrl+c to cancel the turn", "Input cleared · ctrl+z to undo"]
@@ -398,13 +364,9 @@ package struct GrokScreen: Sendable {
             if tail.hasSuffix("[Esc]") {
                 tail = String(tail.dropLast("[Esc]".count)).trimmingCharacters(in: .whitespaces)
             }
-            if tail.hasSuffix("[Copy]") {
+            for action in ["[Copy]", "[Open]", "[Ctrl+o open session]"] where tail.hasSuffix(action) {
                 hasFinishedAction = true
-                tail = String(tail.dropLast("[Copy]".count)).trimmingCharacters(in: .whitespaces)
-            }
-            if tail.hasSuffix("[Open]") {
-                hasFinishedAction = true
-                tail = String(tail.dropLast("[Open]".count)).trimmingCharacters(in: .whitespaces)
+                tail = String(tail.dropLast(action.count)).trimmingCharacters(in: .whitespaces)
             }
             let question = tail.trimmingCharacters(in: CharacterSet(charactersIn: "─ "))
             let isAnswering: Bool
@@ -426,6 +388,12 @@ package struct GrokScreen: Sendable {
         return nil
     }
 
+    private static func withoutChannel(_ footer: String) -> String {
+        let channel = "[unified]"
+        guard footer.hasSuffix(channel) else { return footer }
+        return String(footer.dropLast(channel.count)).trimmingCharacters(in: .whitespaces)
+    }
+
     private static func btwBodyText(_ row: ScreenRow) -> String {
         var text = withoutScrollbar(row.trimmedText)
         if text.hasPrefix("│") { text.removeFirst() }
@@ -444,9 +412,7 @@ package struct GrokScreen: Sendable {
         return offersOptions ? card : nil
     }
 
-    /// A row key, digits or a letter such as `z` or `y`, then the radio
-    /// mark (herdr's Blocked rule for Grok Build).
-    private static let optionRow = #"^┃\s+[0-9a-z]+\s+\([●○]\)(?:\s|$)"#
+    private static let optionRow = #"^┃\s+[0-9a-z]+\s+(?:\([●○]\)|\[[ x]\])(?:\s|$)"#
 
     /// See `promptHasFocus`. With text in the box, a compact footer or the
     /// dashboard view's leaves focus unknown, so it reads as unfocused. For
@@ -513,7 +479,8 @@ package struct GrokScreen: Sendable {
         rows.indices.compactMap { index in
             let text = ScreenRow.normalizedSpaces(rows[index].text)
             guard !boxed[index], text.contains("❯"),
-                let lead = text.range(of: #"^ {3,6}❯ "#, options: .regularExpression)
+                let lead = text.range(of: #"^ {3,6}❯ "#, options: .regularExpression),
+                !answersQuestion(in: rows, at: index, textColumn: text.distance(from: lead.lowerBound, to: lead.upperBound))
             else { return nil }
             var rest = withoutScrollbar(String(text[lead.upperBound...]))
             for time in userRowTimes {
@@ -523,6 +490,12 @@ package struct GrokScreen: Sendable {
             }
             return UserRow(text: rest.trimmingCharacters(in: .whitespaces))
         }
+    }
+
+    private static func answersQuestion(in rows: [ScreenRow], at index: Int, textColumn: Int) -> Bool {
+        guard index > rows.startIndex else { return false }
+        let above = ScreenRow.normalizedSpaces(rows[index - 1].text)
+        return above.prefix { $0 == " " }.count == textColumn && !withoutScrollbar(above).allSatisfy(\.isWhitespace)
     }
 
     private static let userRowTimes = [
@@ -576,7 +549,10 @@ package struct GrokScreen: Sendable {
     /// The row without the scrollbar Grok draws at the right edge of the
     /// scrollback and of a card's long list, trimmed.
     package static func withoutScrollbar(_ text: String) -> String {
-        guard let range = text.range(of: #"\s*[█▐▌]+\s*$"#, options: .regularExpression) else { return text }
-        return String(text[..<range.lowerBound]).trimmingCharacters(in: .whitespaces)
+        let drawn = text.reversed().drop { $0.isWhitespace }
+        let content = drawn.drop { "█▐▌".contains($0) }
+        guard content.startIndex != drawn.startIndex else { return text }
+        let end = content.drop { $0.isWhitespace }.startIndex.base
+        return String(text[..<end]).trimmingCharacters(in: .whitespaces)
     }
 }

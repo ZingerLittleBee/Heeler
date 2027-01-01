@@ -16,14 +16,9 @@ import HeelerTransport
 extension HerdrCoreSessionBinder {
     private static let breadcrumbLimit = 16 * 1024
     private static let rexSessionLimit = 16 * 1024
+    private static let supervisedOhMyPi = "__omp_supervised"
     /// Past this no copy of the extension was ever this long, so it is not read further.
     private static let extensionLimit = 256 * 1024
-
-    package func checkPiFamily(
-        _ record: HerdrCoreTerminalRecord, tree: HerdrCoreTerminalProcesses
-    ) async throws -> ChatSessionEvidence {
-        try await checkPiFamilyWithCacheability(record, tree: tree).evidence
-    }
 
     func checkPiFamilyWithCacheability(
         _ record: HerdrCoreTerminalRecord, tree: HerdrCoreTerminalProcesses
@@ -102,8 +97,8 @@ extension HerdrCoreSessionBinder {
     package var piFamilyProcessAsk: ProcessAsk {
         ProcessAsk(
             values: [Self.homeVariable] + PiSessionLayout(program: program).variables,
-            arguments: extensionsOffFlags,
-            readsOpenFiles: program == .omp)
+            arguments: extensionsOffFlags + (isOnWindows && program == .omp ? [Self.supervisedOhMyPi] : []),
+            readsOpenFiles: program == .omp && !isOnWindows)
     }
 
     /// What turns every extension off for a run (herdr compatibility, Pi 1.4.0 and
@@ -182,9 +177,21 @@ extension HerdrCoreSessionBinder {
     /// than it, and a worker takes the same name.
     package func piFamilyAgent(in tree: HerdrCoreTerminalProcesses) -> String? {
         let isNamedForIt: (HostProcessReader.Facts?) -> Bool = { $0?.name == program.rawValue }
-        return isOnWindows
-            ? tree.agentOnWindows(isAgent: isNamedForIt, runtimes: Self.windowsRuntimes)
-            : tree.nearestAgent(isAgent: isNamedForIt) ?? tree.nearestScriptInterpreter()
+        guard isOnWindows else {
+            return tree.nearestAgent(isAgent: isNamedForIt) ?? tree.nearestScriptInterpreter()
+        }
+        guard let found = tree.agentOnWindows(isAgent: isNamedForIt, runtimes: Self.windowsRuntimes) else { return nil }
+        return tree.onlyChild(of: found) {
+            $0?.name == tree.facts[found]?.name && Self.carries(Self.supervisedOhMyPi, $0)
+        } ?? found
+    }
+
+    func isWindowsRuntime(_ process: HostProcessReader.Facts) -> Bool {
+        isOnWindows && process.name.map(Self.windowsRuntimes.contains) == true
+    }
+
+    func isSupervisedOhMyPi(_ process: HostProcessReader.Facts, under parent: String) -> Bool {
+        isOnWindows && program == .omp && process.parent == parent && Self.carries(Self.supervisedOhMyPi, process)
     }
 
     /// The session file `<agent dir>/terminal-sessions/<tty>` names, when this

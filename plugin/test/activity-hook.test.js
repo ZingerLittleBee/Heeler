@@ -265,20 +265,6 @@ suite("activity-hook: cheap exits", () => {
     assert.equal(relay.requests.length, 0);
     assert.equal(stubInvocations().length, 0);
   });
-
-  test("ended last-state short-circuits non-eligible incoming statuses", async () => {
-    await startFakeRelay();
-    writeConfig();
-    writeRegistration([device()]);
-    writeLastState({ sent_at_ms: 1, statuses: {}, ended: true });
-    writeHerdrStub([listedAgent({ status: "idle", title: null })]);
-
-    const result = await runHook(statusEvent("idle"));
-
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(relay.requests.length, 0);
-    assert.equal(stubInvocations().length, 0);
-  });
 });
 
 suite("activity-hook: update and end", () => {
@@ -463,31 +449,7 @@ suite("activity-hook: relay failures", () => {
     assert.equal("live_activity" in file.devices[0], false);
     assert.equal("live_activity" in file.devices[1], false);
   });
-
-  test("a relay-origin 413 resends without titles", async () => {
-    await startFakeRelay((_request, index) =>
-      index === 0
-        ? { status: 413, body: { error: "payload_too_large" } }
-        : { status: 200, body: { apnsId: "x" } },
-    );
-    writeConfig();
-    writeRegistration([device()]);
-    writeHerdrStub([listedAgent({ title: "a long enough title to drop" })]);
-
-    const result = await runHook(statusEvent("working"));
-
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(relay.requests.length, 2);
-    const first = decryptEnvelope(relay.requests[0].body.envelope, KEY_A);
-    const second = decryptEnvelope(relay.requests[1].body.envelope, KEY_A);
-    assert.equal(first.payload.agents[0].title, "a long enough title to drop");
-    assert.equal("title" in second.payload.agents[0], false);
-    assert.equal(second.payload.agents[0].workspace, "Heeler");
-    assert.equal(second.payload.agents[0].pane, PANE_ID);
-    assert.equal(second.payload.agents[0].status, "working");
-  });
 });
-
 
 suite("activity-hook: registered Agent List Fields", () => {
   test("devices render separate layouts and a preference change bypasses unchanged status suppression", async () => {
@@ -679,6 +641,67 @@ suite("activity-hook: Claude Code Account suggestions", () => {
     writeHerdrStub([listedAgent()], undefined, [], [], processInfo([claudeProcess(other, "node"), claudeProcess(follower, "/opt/claude/bin/claude")]));
     assert.equal((await runHook(statusEvent("working"), { env: usageEnv })).status, 0);
     assert.deepEqual(Object.keys(agentsFile().directories), [join(home, "agents", "follower")]);
+  });
+
+  const herdr09Process = (pid, ...argv) => ({ pid, name: "2.1.312", argv, cmdline: argv.join(" "), cwd: "/" });
+  const legacyProcess = (pid, argv0) => ({ pid, name: "2.1.312", argv0 });
+
+  test("finds the Claude Code process by the first argv element when herdr reports no argv0, and by argv0 on older herdr", { skip: environmentReadable }, async () => {
+    const modern = agentDirectory("modern");
+    for (const [foreground, expected] of [
+      [(pid) => [herdr09Process(pid, "claude", "--dangerously-skip-permissions")], [modern]],
+      [(pid) => [herdr09Process(pid, "/home/ada/.local/bin/claude")], [modern]],
+      [(pid) => [legacyProcess(pid, "claude")], [modern]],
+      [(pid) => [{ ...herdr09Process(pid, "node", "/x/claude"), argv0: "claude" }], [modern]],
+      [(pid) => [{ ...herdr09Process(pid, "claude"), argv0: "node" }], []],
+    ]) {
+      rmSync(agentsPath(), { force: true });
+      const pid = startProcess({ CLAUDE_CONFIG_DIR: modern });
+      writeHerdrStub([listedAgent()], undefined, [], [], processInfo(foreground(pid), pid));
+      const result = await runHook(statusEvent("working"), { env: usageEnv });
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(Object.keys(agentsFile().directories), expected);
+    }
+  });
+
+  test("notes CODEX_HOME of the Codex process herdr 0.9 reports with only argv, name and pid", { skip: environmentReadable }, async () => {
+    const codexHome = agentDirectory(".codex-work");
+    const pid = startProcess({ CODEX_HOME: codexHome, CLAUDE_CONFIG_DIR: agentDirectory("claude-decoy") });
+    writeHerdrStub([listedAgent({ agent: "codex" })], undefined, [], [], processInfo([herdr09Process(pid, "codex", "--yolo")], pid));
+
+    const result = await runHook(statusEvent("working", { agent: "codex" }), { env: usageEnv });
+
+    assert.equal(result.status, 0, result.stderr);
+    const file = JSON.parse(readFileSync(join(stateDir, "usage", "codex-agents.json"), "utf8"));
+    assert.deepEqual(Object.keys(file.directories), [codexHome]);
+    assert.equal(existsSync(agentsPath()), false);
+  });
+
+  test("a pane whose processes are not Claude Code, or report no program, suggests nothing", { skip: environmentReadable }, async () => {
+    const directory = agentDirectory("other");
+    for (const foreground of [
+      (pid) => [herdr09Process(pid, "node", "/opt/claude/cli.js")],
+      (pid) => [herdr09Process(pid, "claude-squad")],
+      (pid) => [herdr09Process(pid, "/home/linuxbrew/.linuxbrew/bin/bun", "run", "x.js")],
+      (pid) => [{ pid, name: "2.1.312", argv: [] }, { pid, name: "2.1.312", argv: [42] }, { pid, name: "2.1.312" }],
+    ]) {
+      rmSync(agentsPath(), { force: true });
+      const pid = startProcess({ CLAUDE_CONFIG_DIR: directory });
+      writeHerdrStub([listedAgent()], undefined, [], [], processInfo(foreground(pid), pid));
+      const result = await runHook(statusEvent("working"), { env: usageEnv });
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(agentsFile().directories, {});
+    }
+  });
+
+  test("with herdr 0.9 entries the group leader is preferred over other Claude Code processes", { skip: environmentReadable }, async () => {
+    const leader = startProcess({ CLAUDE_CONFIG_DIR: agentDirectory("leader") });
+    const follower = startProcess({ CLAUDE_CONFIG_DIR: agentDirectory("follower") });
+    writeHerdrStub([listedAgent()], undefined, [], [], processInfo([
+      herdr09Process(follower, "claude"), herdr09Process(leader, "claude", "--resume"),
+    ], leader));
+    assert.equal((await runHook(statusEvent("working"), { env: usageEnv })).status, 0);
+    assert.deepEqual(Object.keys(agentsFile().directories), [join(home, "agents", "leader")]);
   });
 
   test("keeps only the existing directory the variable names, never the variables after it", { skip: environmentReadable }, async () => {

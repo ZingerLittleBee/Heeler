@@ -18,7 +18,7 @@ package enum NotificationPrivacyCopy {
         String(localized: "Agent Notifications travel through a push relay: your Host encrypts each notification and the relay forwards it to Apple without ever holding the key to read it.")
 
     package static let everyHost =
-        String(localized: "Heeler turns notifications on for every Host you add: it copies this device's push token and a Notification Key to each one over SSH. Turn a Host off in Settings → Notifications → Hosts, and Heeler removes them from it the next time it connects.")
+        String(localized: "Heeler turns notifications on for every Host you add: it copies this device's push token and a Notification Key to each one. Turn a Host off in Settings → Notifications → Hosts, and Heeler removes them from it the next time it connects.")
 
     /// What the relay can see — the fields that cross it in the clear.
     package static let relaySeesTitle = String(localized: "What the push relay sees")

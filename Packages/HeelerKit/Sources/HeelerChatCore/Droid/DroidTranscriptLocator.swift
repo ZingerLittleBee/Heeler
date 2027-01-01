@@ -5,7 +5,6 @@ import HeelerCore
 /// A resumed session may still be filed under its original project.
 package struct DroidTranscriptLocator {
     package let files: ChatHostFiles
-    package var projectLimit = 200
 
     package static func sessionID(inHead head: Data) -> String? {
         struct Header: Decodable {
@@ -22,6 +21,13 @@ package struct DroidTranscriptLocator {
         guard RemoteFilePath.isAcceptable(file), parts.count >= 4, parts[parts.count - 3] == "sessions",
               parts.last == Substring(sessionID + ".jsonl"), !file.hasSuffix("/") else { return nil }
         return String(file.dropLast(sessionID.utf8.count + ".jsonl".count + 1))
+    }
+
+    package static func projectFolder(forDirectory directory: String) -> String? {
+        let path = RemoteFilePath.windowsForSFTP(RemoteHostPath.trimmingWindowsSeparators(directory))
+        guard RemoteFilePath.isAcceptable(path) else { return nil }
+        let named = path == directory ? path : path.replacingOccurrences(of: ":", with: "")
+        return named.replacingOccurrences(of: "/", with: "-")
     }
 
     package func locate(sessionID: String, directories: [String], reportedFolder: String? = nil) async throws -> String {
@@ -62,10 +68,10 @@ package struct DroidTranscriptLocator {
                 }
                 return path
             }
-            for directory in directories where RemoteFilePath.isAcceptable(directory) {
-                if let path = try await check(directory.replacingOccurrences(of: "/", with: "-")) { return path }
+            for project in directories.compactMap(Self.projectFolder) {
+                if let path = try await check(project) { return path }
             }
-            let listing = try await files.list(.init(directory: sessions, kinds: [.directory], maximumEntries: projectLimit))
+            let listing = try await files.list(.init(directory: sessions, kinds: [.directory], maximumEntries: 200))
             if listing?.truncated == true || listing?.scanIncomplete == true { searchedAll = false }
             for project in listing?.entries ?? [] {
                 if let path = try await check(project.name) { return path }
@@ -76,11 +82,6 @@ package struct DroidTranscriptLocator {
             throw ChatSourceUnavailable(reason: mismatched ? .mismatched : .notFound(searchedAll: searchedAll))
         }
         return found
-    }
-
-    package init(files: ChatHostFiles, projectLimit: Int = 200) {
-        self.files = files
-        self.projectLimit = projectLimit
     }
 }
 

@@ -5,9 +5,11 @@
 
 /api/search.json
   X-Robots-Tag: noindex
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 
 /zh/api/search.json
   X-Robots-Tag: noindex
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 
 /llms.txt
   Content-Type: text/plain; charset=utf-8
@@ -26,5 +28,14 @@
   X-Robots-Tag: noindex
 
 # Only fingerprinted assets can be cached across deployments.
+/images/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/logo.png
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/social-card.jpg
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
 /_astro/*
   Cache-Control: public, max-age=31536000, immutable

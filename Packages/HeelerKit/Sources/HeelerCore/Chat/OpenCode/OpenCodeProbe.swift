@@ -50,7 +50,15 @@ package enum OpenCodeProbe {
     // MARK: Script
 
     package static func script(_ query: OpenCodeQuery, nonce: String, reader: Reader = .automatic) -> Data {
-        let statements = statements(query)
+        script(
+            statements: statements(query), database: query.database, readsClosedStore: query.readsClosedStore,
+            listsOtherStores: query.listsOtherStores, nonce: nonce, reader: reader)
+    }
+
+    package static func script(
+        statements: [String], database: String?, readsClosedStore: Bool, listsOtherStores: Bool, nonce: String,
+        reader: Reader
+    ) -> Data {
         let sqlDelimiter = "__HEELER_SQL_\(nonce)__"
         var lines = [
             "N=\(nonce)",
@@ -60,7 +68,7 @@ package enum OpenCodeProbe {
             "d=${XDG_DATA_HOME:-}",
             "case $d in /*) ;; *) d=$HOME/.local/share ;; esac",
             "o=$d/opencode",
-            "db=\(query.database.flatMap(shellPath) ?? "$o/opencode.db")",
+            "db=\(database.flatMap(shellPath) ?? "$o/opencode.db")",
             "sq=",
             "py=",
             "if [ \"$(uname -s)\" = Darwin ]; then",
@@ -81,7 +89,7 @@ package enum OpenCodeProbe {
             "src=$db",
             "im=0",
         ]
-        if query.readsClosedStore {
+        if readsClosedStore {
             lines += [
                 "if [ ! -e \"$db-wal\" ] && [ ! -e \"$db-shm\" ]; then",
                 "  case $db in *[?#%]*) ;; *) src=\"file:$db?mode=ro&immutable=1\"; im=1 ;; esac",
@@ -123,7 +131,7 @@ package enum OpenCodeProbe {
             "s=0; [ -e \"$db-shm\" ] && s=1",
             "printf 'W %s %s\\n' \"$w\" \"$s\"",
         ]
-        if case .tail = query.kind, query.database == nil {
+        if listsOtherStores {
             // Stores beside the default one, named for the hint when the
             // session is not in the default store. Names only, never read.
             lines += [
@@ -197,15 +205,11 @@ package enum OpenCodeProbe {
     package static func parse(
         stdout: Data, stderr: Data, exitStatus: Int32, nonce: String, query: OpenCodeQuery
     ) throws -> OpenCodeQueryResponse {
-        guard let begin = stdout.range(of: Data("\(beginMarker(nonce: nonce))\n".utf8)),
-            let end = stdout.range(
-                of: Data("\n\(endMarker(nonce: nonce))\n".utf8),
-                in: begin.upperBound..<stdout.endIndex)
-        else {
+        guard let body = body(of: stdout, nonce: nonce) else {
             throw TransportError.malformedResponse(
                 String(localized: "OpenCode's store query stopped before its end (exit status \(exitStatus))"))
         }
-        let output = Output(Data(stdout[begin.upperBound..<end.lowerBound]))
+        let output = Output(body)
 
         switch output.problem {
         case "noreader"?:
@@ -234,8 +238,10 @@ package enum OpenCodeProbe {
             return .sessionMissing(otherStores: output.otherStores.filter(isStoreName))
         }
         if let exitLine = output.exitLine, exitLine != 0 {
-            return try readerFailure(
-                stderr: stderr, status: exitLine, version: output.version, walPresent: output.walPresent)
+            return .unavailable(
+                try readerFailure(
+                    .opencode, stderr: stderr, status: exitLine, version: output.version,
+                    walPresent: output.walPresent))
         }
         if output.hasSessionParts, query.tables == .v2, query.session != nil {
             return .sessionParts
@@ -253,6 +259,15 @@ package enum OpenCodeProbe {
             return .unchanged(eventSeq: counter)
         }
         return .records(output.records(overflow: output.overBudget))
+    }
+
+    package static func body(of stdout: Data, nonce: String) -> Data? {
+        guard let begin = stdout.range(of: Data("\(beginMarker(nonce: nonce))\n".utf8)),
+            let end = stdout.range(
+                of: Data("\n\(endMarker(nonce: nonce))\n".utf8),
+                in: begin.upperBound..<stdout.endIndex)
+        else { return nil }
+        return Data(stdout[begin.upperBound..<end.lowerBound])
     }
 
     /// The tagged lines of one output, read in one pass.
@@ -372,7 +387,7 @@ package enum OpenCodeProbe {
 
         func records(overflow: Bool) -> OpenCodeRecords {
             OpenCodeRecords(
-                sqliteVersion: version, eventSeq: eventSeq, sessionLine: sessionLine,
+                eventSeq: eventSeq, sessionLine: sessionLine,
                 inboxLine: inboxLine, rows: rows.sorted { $0.seq < $1.seq }, firstSeq: firstSeq,
                 windowCount: windowCount, overflow: overflow, ignoredLines: ignoredLines,
                 recentSessions: recentSessions)
@@ -380,7 +395,7 @@ package enum OpenCodeProbe {
     }
 
     /// Below 3.25 the statements' window functions do not parse.
-    private static func isBelowFloor(_ version: String) -> Bool {
+    package static func isBelowFloor(_ version: String) -> Bool {
         let parts = version.split(separator: ".").prefix(2).compactMap { Int($0) }
         guard parts.count == 2 else { return false }
         return parts[0] < 3 || (parts[0] == 3 && parts[1] < 25)
@@ -407,9 +422,9 @@ package enum OpenCodeProbe {
     /// and Python's reader copies the first; the prefix alone says nothing,
     /// because preparing a statement that names a missing table is a parse
     /// error too.
-    private static func readerFailure(
-        stderr: Data, status: Int32, version: String?, walPresent: Bool?
-    ) throws -> OpenCodeQueryResponse {
+    package static func readerFailure(
+        _ store: SessionStoreProgram, stderr: Data, status: Int32, version: String?, walPresent: Bool?
+    ) throws -> OpenCodeStoreProblem {
         let lines = String(decoding: stderr, as: UTF8.self)
             .split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -419,20 +434,20 @@ package enum OpenCodeProbe {
             } ?? lines.last { !$0.isEmpty } ?? ""
         // A Python built without SQLite cannot read the store at all.
         if line.hasPrefix("Error: ModuleNotFoundError") || line.hasPrefix("Error: ImportError") {
-            return .unavailable(.noReader)
+            return .noReader
         }
         if line.contains("database is locked") || line.contains("database is busy") {
-            throw TransportError.hostStoreUnreadable(detail: String(localized: "OpenCode's database is busy."))
+            throw TransportError.hostStoreUnreadable(detail: store.busyDatabase)
         }
         if line.contains("unable to open") {
             if walPresent == false {
-                return .unavailable(.storeClosed)
+                return .storeClosed
             }
-            throw TransportError.hostStoreUnreadable(detail: String(localized: "OpenCode's database couldn't be opened."))
+            throw TransportError.hostStoreUnreadable(detail: store.unopenedDatabase)
         }
         if line.contains("not a database") {
             throw TransportError.hostStoreUnreadable(
-                detail: String(localized: "OpenCode's database file isn't one Chat can read."))
+                detail: store.unreadableDatabase)
         }
         for prefix in ["no such table: ", "no such column: "] {
             guard let range = line.range(of: prefix) else { continue }
@@ -440,21 +455,21 @@ package enum OpenCodeProbe {
             // SQLite without JSON1, or older than 3.16, reports its missing
             // table-valued functions as tables.
             if name.hasPrefix("json_") || name.hasPrefix("pragma_") {
-                return .unavailable(.readerTooOld(version ?? "unknown"))
+                return .readerTooOld(version ?? "unknown")
             }
-            return .unavailable(.layout(missing: [printable(name, limit: 64)]))
+            return .layout(missing: [printable(name, limit: 64)])
         }
         // A SQLite whose fixed parser stack is smaller than the one releases
         // before 3.46 have cannot parse the statements at all.
         if line.contains("no such function: json") || line.contains("syntax error")
             || line.contains("GROUP BY clause is required") || line.contains("parser stack overflow")
         {
-            return .unavailable(.readerTooOld(version ?? "unknown"))
+            return .readerTooOld(version ?? "unknown")
         }
         let detail = printable(homeShownAsTilde(line), limit: 200)
         throw TransportError.hostStoreUnreadable(
             detail: detail.isEmpty
-                ? String(localized: "OpenCode's database reader exited with status \(status).") : detail)
+                ? store.readerExit(status) : detail)
     }
 
     /// `/Users/<name>` and `/home/<name>` read as `~`, so a reader's message

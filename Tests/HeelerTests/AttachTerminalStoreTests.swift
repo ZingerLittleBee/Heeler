@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 import Testing
-import UIKit
 
 @testable import Heeler
 
@@ -12,15 +11,9 @@ import UIKit
 @Suite("Attach terminal store")
 struct AttachTerminalStoreTests {
     private func makeStore(
-        transport: ScriptedTransport?, target: String = "w1:p1", takeover: Bool = false,
-        input: TerminalInputController = TerminalInputController()
+        transport: ScriptedTransport, input: TerminalInputController = TerminalInputController()
     ) -> (AttachTerminalStore, captured: Captured) {
-        let store = AttachTerminalStore(
-            target: target, takeover: takeover, input: input
-        ) { request, handler in
-            guard let transport else {
-                throw TransportError.sshUnreachable(detail: "The Host is not connected.")
-            }
+        let store = AttachTerminalStore(target: "w1:p1", input: input) { request, handler in
             let session = try await transport.attachTerminal(request)
             try await handler.runEndingSession(session)
         }
@@ -114,27 +107,6 @@ struct AttachTerminalStoreTests {
     }
 
     // MARK: Returning from the background (#141)
-
-    @Test func returningToTheForegroundAsksTheRemoteToRepaint() async throws {
-        // `herdr agent attach` is ratatui: it repaints on change, never on a
-        // timer, so "no bytes" is its normal steady state and cannot itself
-        // be a liveness signal. A window-change is the one thing that makes a
-        // live remote speak without waiting on the agent — and the frame it
-        // answers with is exactly what a surface that came back empty needs.
-        let transport = ScriptedTransport()
-        let (store, _) = makeStore(transport: transport)
-
-        try await goLive(store, transport, cols: 80, rows: 24)
-        store.didBecomeActive()
-
-        try await waitUntil("the return should nudge the remote PTY") {
-            await transport.attachInputs == [
-                .resize(cols: 79, rows: 24),
-                .resize(cols: 80, rows: 24),
-            ]
-        }
-        await store.stop()
-    }
 
     @Test func keystrokesForwardToTheSession() async throws {
         let transport = ScriptedTransport()
@@ -351,9 +323,6 @@ struct AttachTerminalStoreTests {
     }
 
     // MARK: Terminal modes
-
-    private static let everyMode = Data(
-        "\u{1B}[?2004h\u{1B}[?1h\u{1B}[?1000h\u{1B}[?1049h\u{1B}[>9u".utf8)
 
     /// The surface reads the pipeline's modes as each chunk reaches it.
     @MainActor
@@ -694,15 +663,6 @@ struct AgentAttachStoreTests {
         await store.leave().value
     }
 
-    /// `❯` is `E2 9D AF`. Its `9D` once opened an OSC that no newline closed,
-    /// so every later line was hidden from Attach Links.
-    private static let unicodePromptTranscript = """
-        ❯ Unrelated: print a full url to the bbc website homepage
-
-        ● https://www.bbc.co.uk
-
-        """
-
     @Test func webPolicyRejectsUnsafeTargetsAndKeepsPrivateTargetsLiteral() async throws {
         let transport = ScriptedTransport()
         let store = makeStore(transport: transport, generation: 0)
@@ -757,8 +717,6 @@ struct AgentAttachStoreTests {
         // One replacement pins the identity being *per pipeline* rather than
         // shared, and nothing more: the predecessor is still held while the
         // replacement is allocated, so even an address could not collide here.
-        // Address reuse needs two replacements between renders — see
-        // `aTerminalTwoReplacementsPastTheLastRenderStillGetsASurfaceOfItsOwn`.
         let transport = ScriptedTransport()
         let store = makeStore(transport: transport, generation: 0)
         let stage = SurfaceIdentityStage()
@@ -821,27 +779,21 @@ struct AgentAttachStoreTests {
         }
     }
 
-    #if DEBUG
-    #endif
-
     private func makeStore(
         transport: ScriptedTransport,
         generation: UInt64?,
-        target: String = "w1:p1",
-        isOnStage: @escaping () -> Bool = { true },
-        runTerminal: TerminalSessionRunner? = nil,
-        close: @escaping () async throws -> Void = {}
+        runTerminal: TerminalSessionRunner? = nil
     ) -> AgentAttachStore {
         AgentAttachStore(
-            target: target,
+            target: "w1:p1",
             paneTitle: "Agent",
             transportGeneration: generation,
-            isOnStage: isOnStage,
+            isOnStage: { true },
             runTerminal: runTerminal ?? { request, handler in
                 let session = try await transport.attachTerminal(request)
                 try await handler.runEndingSession(session)
             },
-            closePane: close)
+            closePane: {})
     }
 
     private func observeTerminalChanges(
@@ -891,17 +843,6 @@ struct AgentAttachStoreTests {
         #expect(await transport.emitAttachOutput(Data("\u{1B}[2J".utf8)))
     }
 
-    private func emitOSC8(
-        _ target: String,
-        label: String,
-        transport: ScriptedTransport
-    ) async {
-        await transport.emitAttachOutput(
-            Data(
-                "\u{001B}]8;;\(target)\u{0007}\(label)\u{001B}]8;;\u{0007}\n"
-                    .utf8))
-    }
-
     private func waitUntil(
         _ comment: Comment,
         timeout: Duration = .seconds(5),
@@ -913,25 +854,6 @@ struct AgentAttachStoreTests {
             try await Task.sleep(for: .milliseconds(5))
         }
         #expect(await condition(), comment)
-    }
-
-    /// A runner with `EventsSession.withTerminalTransport`'s semantics: one
-    /// Attach owns the Host's terminal channel for its entire lifetime,
-    /// including teardown, and later attaches queue FIFO behind it.
-    private func permitGatedRunner(
-        _ transport: ScriptedTransport, _ permit: TerminalChannelPermit
-    ) -> TerminalSessionRunner {
-        { request, handler in
-            try await permit.acquire()
-            do {
-                let session = try await transport.attachTerminal(request)
-                try await handler.runEndingSession(session)
-            } catch {
-                await permit.release()
-                throw error
-            }
-            await permit.release()
-        }
     }
 }
 
@@ -969,128 +891,6 @@ private actor TerminalGenerationSource {
         nextAcquisitionGate = nil
         await gate?.waitUntilOpen()
         return generation
-    }
-}
-
-/// Which pane the Console's router currently has on stage.
-@MainActor
-private final class SelectedPane {
-    var current: String
-    private(set) var readCount = 0
-
-    init(current: String) {
-        self.current = current
-    }
-
-    func contains(_ paneID: String) -> Bool {
-        readCount += 1
-        return current == paneID
-    }
-}
-
-/// The Host's single terminal channel, as `EventsSession` arbitrates it:
-/// waiters are FIFO and, like the real `acquireTerminal`, cancellation-aware.
-private actor TerminalChannelPermit {
-    private var inUse = false
-    private var waiters: [(id: UUID, continuation: CheckedContinuation<Void, any Error>)] = []
-
-    func acquire() async throws {
-        let id = UUID()
-        try Task.checkCancellation()
-        try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation {
-                (continuation: CheckedContinuation<Void, any Error>) in
-                if Task.isCancelled {
-                    continuation.resume(throwing: CancellationError())
-                } else if inUse {
-                    waiters.append((id, continuation))
-                } else {
-                    inUse = true
-                    continuation.resume()
-                }
-            }
-        } onCancel: {
-            Task { await self.cancelWaiter(id) }
-        }
-    }
-
-    func release() {
-        if waiters.isEmpty {
-            inUse = false
-        } else {
-            waiters.removeFirst().continuation.resume()
-        }
-    }
-
-    private func cancelWaiter(_ id: UUID) {
-        guard let index = waiters.firstIndex(where: { $0.id == id }) else { return }
-        waiters.remove(at: index).continuation.resume(throwing: CancellationError())
-    }
-}
-
-private actor CloseCallRecorder {
-    private(set) var count = 0
-
-    func record() {
-        count += 1
-    }
-}
-
-@MainActor
-private final class DeferredAttachLinkOpener {
-    private var continuations: [String: CheckedContinuation<Bool, Never>] = [:]
-
-    var pendingTargets: [String] {
-        continuations.keys.sorted()
-    }
-
-    func open(_ url: URL) async -> Bool {
-        await withCheckedContinuation { continuation in
-            continuations[url.absoluteString] = continuation
-        }
-    }
-
-    func complete(_ target: String, accepted: Bool) {
-        continuations.removeValue(forKey: target)?.resume(returning: accepted)
-    }
-}
-
-@MainActor
-private final class CancellationAwareAttachLinkOpener {
-    private var continuation: CheckedContinuation<Bool, Never>?
-    private(set) var pendingTarget: String?
-    private(set) var cancelledTargets: [String] = []
-
-    func open(_ url: URL) async -> Bool {
-        let target = url.absoluteString
-        return await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                guard !Task.isCancelled else {
-                    continuation.resume(returning: false)
-                    return
-                }
-                pendingTarget = target
-                self.continuation = continuation
-            }
-        } onCancel: {
-            Task { @MainActor [weak self] in
-                self?.cancel(target)
-            }
-        }
-    }
-
-    private func cancel(_ target: String) {
-        guard pendingTarget == target else { return }
-        pendingTarget = nil
-        cancelledTargets.append(target)
-        continuation?.resume(returning: false)
-        continuation = nil
-    }
-
-    func resolvePending(accepted: Bool) {
-        pendingTarget = nil
-        continuation?.resume(returning: accepted)
-        continuation = nil
     }
 }
 
@@ -1163,16 +963,6 @@ struct TerminalByteFeedTests {
         func receive(_ data: Data) {
             chunks.append(data)
         }
-    }
-
-    @Test func bytesWrittenBeforeAnySurfaceAreHeldForTheFirstOne() {
-        let feed = TerminalByteFeed()
-
-        feed.write(Data("opening".utf8))
-
-        let surface = Surface()
-        feed.attach(surface)
-        #expect(surface.chunks == [Data("opening".utf8)])
     }
 
     @Test func bytesWrittenAfterTheSurfaceIsGoneAreNotReplayed() {

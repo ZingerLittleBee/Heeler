@@ -54,18 +54,10 @@ package final class TmuxChatAttach: Sendable {
     private let onClose: @Sendable () async -> Void
     private let closed = Mutex(false)
 
-    private init(tmuxSend: TmuxAttachSend, wasWarm: Bool, onClose: @escaping @Sendable () async -> Void) {
+    init(tmuxSend: TmuxAttachSend, wasWarm: Bool, onClose: @escaping @Sendable () async -> Void) {
         self.tmuxSend = tmuxSend
         self.wasWarm = wasWarm
         self.onClose = onClose
-    }
-
-    package static func open(
-        tmuxSend: TmuxAttachSend,
-        wasWarm: Bool,
-        onClose: @escaping @Sendable () async -> Void = {}
-    ) -> TmuxChatAttach {
-        TmuxChatAttach(tmuxSend: tmuxSend, wasWarm: wasWarm, onClose: onClose)
     }
 
     package static func open(session: TerminalAttachSession) async throws -> TmuxChatAttach {

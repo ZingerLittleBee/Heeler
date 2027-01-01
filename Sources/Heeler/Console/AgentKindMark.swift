@@ -121,30 +121,12 @@ private struct AgentKindMarkImage: View {
                     Image(uiImage: image)
                         .frame(width: size, height: size)
                 }
-            } else if !isTinted, let art = artwork.art {
-                Image(art)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: size, height: size)
-            } else {
-                Image(artwork.template)
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: size, height: size)
-                    .foregroundStyle(
-                        (isTinted || usesBrandTintFallback)
-                            ? artwork.tint.map(Self.color) ?? .primary : .primary)
             }
         } else {
             Text(verbatim: mark.monogram)
                 .font(.system(size: monogramSize, weight: .semibold, design: .rounded))
                 .foregroundStyle(.secondary)
         }
-    }
-
-    private static func color(_ tint: AgentKindMark.Tint) -> Color {
-        Color(light: UIColor(rgb: tint.light), dark: UIColor(rgb: tint.dark))
     }
 }
 
@@ -335,7 +317,7 @@ struct AgentWorkingArc: View {
     var body: some View {
         SpinningArcLayerView(
             lineWidth: lineWidth,
-            strokeColor: AgentStatus.working.inkUIColor,
+            strokeColor: AgentStatus.working.markUIColor,
             startAngle: CGFloat(-50.0 * .pi / 180.0),
             trimFraction: 0.72,
             period: 1.2,
@@ -353,22 +335,6 @@ struct SpinningArcLayerView: UIViewRepresentable {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
-
-    init(
-        lineWidth: CGFloat,
-        strokeColor: UIColor,
-        startAngle: CGFloat,
-        trimFraction: CGFloat,
-        period: CFTimeInterval,
-        isSpinning: Bool
-    ) {
-        self.lineWidth = lineWidth
-        self.strokeColor = strokeColor
-        self.startAngle = startAngle
-        self.trimFraction = trimFraction
-        self.period = period
-        self.isSpinning = isSpinning
-    }
 
     func makeUIView(context: Context) -> ArcView {
         ArcView(

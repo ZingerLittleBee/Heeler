@@ -49,10 +49,9 @@ package struct ConsoleAgent: Identifiable, Sendable, Equatable {
     /// not mean this is removable: the main checkout is reported with
     /// `isLinkedWorktree == false` too.
     package let repositoryCheckout: RepositoryCheckout?
-    /// Set for a core or Rex Host's rows: its Terminals can start in a Windows directory.
-    /// A Herdr TUI Host's on Windows have no such offer.
     package var startsTerminalsInWindowsDirectories = false
     package var tabLabelIsAutomatic = false
+    package var savedLeadID: String?
     /// Only the resolved directory from the latest PaneInfo.
     private var paneDirectory: String?
 
@@ -169,15 +168,6 @@ package struct ConsoleAgent: Identifiable, Sendable, Equatable {
     /// latest session snapshot's explicit linkage bit.
     package var isLinkedWorktree: Bool { repositoryCheckout?.isLinkedWorktree == true }
 
-    package var workspaceContext: String? {
-        switch (workspaceLabel, repoName) {
-        case (nil, nil): nil
-        case (let label?, nil): label
-        case (nil, let repo?): repo
-        case (let label?, let repo?): label == repo ? label : "\(label) · \(repo)"
-        }
-    }
-
     /// The directory the skills probe treats as the agent's project root:
     /// the worktree checkout when the workspace has one, else `agent.cwd`,
     /// where its program runs. Deliberately not `directory`, which follows
@@ -269,7 +259,7 @@ package struct RepositoryCheckout: Codable, Sendable, Equatable, Hashable {
 /// A workspace known for a Host from its latest session snapshot, offered as
 /// a target in the new-agent and new-terminal flows (#12, #316). Identity is
 /// herdr's opaque `workspace_id`; the label is what the picker shows.
-package struct ConsoleWorkspace: Identifiable, Hashable, Sendable {
+package struct ConsoleWorkspace: Codable, Identifiable, Hashable, Sendable {
     package let id: String
     package let label: String
     /// Position in the snapshot's workspace list, which is herdr's sidebar
@@ -277,6 +267,9 @@ package struct ConsoleWorkspace: Identifiable, Hashable, Sendable {
     package let order: Int
     package let checkout: RepositoryCheckout?
     package let launchDirectory: String?
+    package let leadID: String?
+
+    package static let leadTokenName = "heeler_lead"
 
     /// The snapshot's checkout path, when the workspace reported git
     /// metadata: the one directory the Workspace itself vouches for.
@@ -284,13 +277,14 @@ package struct ConsoleWorkspace: Identifiable, Hashable, Sendable {
 
     package init(
         id: String, label: String, order: Int = Int.max, checkout: RepositoryCheckout? = nil,
-        launchDirectory: String? = nil
+        launchDirectory: String? = nil, leadID: String? = nil
     ) {
         self.id = id
         self.label = label
         self.order = order
         self.checkout = checkout
         self.launchDirectory = launchDirectory
+        self.leadID = leadID
     }
 }
 

@@ -327,7 +327,7 @@ struct RexChatTests {
         #expect(HostCapabilities(serverKind: .rex, coreKernel: HerdrCoreLocator.macOSKernel).offersChat(for: .grok))
         #expect(HostCapabilities(serverKind: .rex, coreKernel: HerdrCoreLocator.linuxKernel).offersChat(for: .grok))
         #expect(HostCapabilities(serverKind: .rex, coreKernel: HerdrCoreLocator.windowsKernel).offersChat(for: .grok))
-        #expect(!HostCapabilities(serverKind: .rex, coreKernel: HerdrCoreLocator.windowsKernel).offersChat(for: .codex))
+        #expect(!HostCapabilities(serverKind: .rex, coreKernel: HerdrCoreLocator.windowsKernel).offersChat(for: .devin))
         #expect(!rig.host.capabilities.chat)
 
         world.restart(as: "instance-0002")
@@ -843,12 +843,6 @@ struct RexChatTests {
                     ("extensions/opencode/\($0)", Data("// \($0)\n".utf8))
                 }))
         let store = ConsoleStore(
-            makeSession: { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions,
-                    connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
-                    keepalive: nil)
-            },
             makeRexSession: { _ in
                 RexHostSession(
                     storedSocket: host.rexSocket, connect: { try await dialer.dial($0, $1) },

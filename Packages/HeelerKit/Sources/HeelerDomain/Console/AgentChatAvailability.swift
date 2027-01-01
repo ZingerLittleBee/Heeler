@@ -5,16 +5,16 @@ import HeelerChatCore
 /// Whether an Agent's detail offers Chat (ADR 0024). Chat reads what the
 /// Agent program records of its conversation, so it needs a program with a
 /// transcript adapter (`ChatTranscriptAdapter.standard(for:)`) and a Host
-/// known to be POSIX: transcript files are found through POSIX home paths, a
-/// store is read by a POSIX shell script (ADR 0025). Of native Windows Hosts only
-/// a herdr-core one opens Chat, for the programs `HostCapabilities` lists
+/// whose platform is known. A native Windows Host opens Chat for the programs
+/// here whose files or store Heeler reads there (ADR 0025), and a herdr-core or
+/// Rex one only for those `HostCapabilities` lists
 /// (ADR 0034). A platform not learned yet hides the entry rather than
 /// offering a Chat whose first read would fail. A program with no adapter yet
 /// is neither offered nor prefetched, so its `ChatProgram` case can land
 /// before its adapter.
 package enum AgentChatAvailability {
     package static let nativeWindowsFilePrograms: Set<ChatProgram> = [
-        .claude, .codex, .grok, .pi, .omp, .agy, .droid,
+        .claude, .codex, .grok, .pi, .omp, .agy, .droid, .opencode,
     ]
 
     package static func hasStandardAdapter(_ program: ChatProgram) -> Bool {

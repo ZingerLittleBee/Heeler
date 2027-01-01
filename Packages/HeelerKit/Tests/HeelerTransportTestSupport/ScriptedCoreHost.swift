@@ -256,24 +256,8 @@ package actor ScriptedCoreHost: HerdrCoreHostConnection, ServerKindDetectionConn
     /// Every attach the core received, oldest first, with the channel it named.
     package private(set) var attaches: [(channel: UInt32, params: JSONValue, socket: FakeCoreSocket)] = []
     private var methodWaiters: [(method: String, count: Int, continuation: CheckedContinuation<Void, Never>)] = []
-    /// Every Changes read that reached the Host's services, oldest first.
-    package private(set) var changesReads: [ChangesReadRequest] = []
-    /// Every skills probe that reached the Host's services, oldest first.
-    package private(set) var skillQueries: [SkillListQuery] = []
-    /// Every file staged over the Host's SFTP, oldest first, where it landed.
-    package private(set) var stagedFiles: [(path: String, contents: Data)] = []
-    private var stagingFailures: [AttachmentStagingError] = []
-    /// How many times anything asked the Host's platform.
-    package private(set) var platformAsks = 0
-    private var platformFailure: TransportError?
-    private var changes: CheckoutChangesRead?
-    private var skills: [AgentSkill] = []
-    private var attachRefusals: [String] = []
     /// Every `terminal.put` the core received, oldest first, with its decoded bytes.
     package private(set) var puts: [(terminal: String, name: String, contents: Data)] = []
-    private var putRefusals: [String] = []
-    private var isHoldingNextPutReply = false
-    private var nextPutByteCount: Int?
     private var attachPaint: Data?
     private var paintsViewers = true
     private var runReply: JSONValue?
@@ -547,10 +531,17 @@ package actor ScriptedCoreHost: HerdrCoreHostConnection, ServerKindDetectionConn
         switch purpose {
         case .locator: try runWindowsCoreProbe(command)
         case .checkoutRead: try runWindowsCheckoutRead(command)
-        case .processRead: try runWindowsProcessRead(command)
+        case .processRead: throw TransportError.malformedResponse("A process read is a script, not a command")
         case .serverKindDetection: try runWindowsServerKindDetection(command)
         case .agentDiscovery: try runWindowsAgentDiscovery(command)
         }
+    }
+
+    package func runWindowsScript(_ script: String, for purpose: WindowsHostExec) async throws -> GitExecResult {
+        guard purpose == .processRead else {
+            throw TransportError.malformedResponse("Only a process read runs as a script")
+        }
+        return runWindowsProcessRead(script)
     }
 
     private func runWindowsCoreProbe(_ command: String) throws -> GitExecResult {
@@ -576,13 +567,12 @@ package actor ScriptedCoreHost: HerdrCoreHostConnection, ServerKindDetectionConn
     }
 
     /// Prints what its script would for the processes set on this Host.
-    private func runWindowsProcessRead(_ command: String) throws -> GitExecResult {
+    private func runWindowsProcessRead(_ script: String) -> GitExecResult {
         log.append("windows-process-read")
-        let body = try WindowsPowerShellTestSupport.decoded(command)
-        scripts.append(body)
+        scripts.append(script)
         if let windowsProcessAnswer { return windowsProcessAnswer }
         return GitExecResult(
-            stdout: shellBanner + Data(windowsProcesses.output(forScript: body).utf8), stderr: Data(), exitStatus: 0)
+            stdout: shellBanner + Data(windowsProcesses.output(forScript: script).utf8), stderr: Data(), exitStatus: 0)
     }
 
     package func setWindowsProcesses(_ processes: [WindowsProcessTable.Process]) {
@@ -760,10 +750,6 @@ package actor ScriptedCoreHost: HerdrCoreHostConnection, ServerKindDetectionConn
                 try? await socket.reply(to: request.id, result: core.subscribeResult(channel: eventsChannel))
                 eventsChannel += 1
             case "terminal.attach":
-                if !attachRefusals.isEmpty {
-                    try? await socket.replyError(to: request.id, kind: attachRefusals.removeFirst())
-                    continue
-                }
                 attaches.append((eventsChannel, request.params, socket))
                 let result: JSONValue = .object([
                     "channel": .number(Double(eventsChannel)),
@@ -884,18 +870,6 @@ package actor ScriptedCoreHost: HerdrCoreHostConnection, ServerKindDetectionConn
         processRead = read
     }
 
-    /// The core receives each attach and answers nothing until released, while
-    /// the rest of channel 0 keeps answering.
-    /// The next `terminal.attach` answers with this error kind.
-    package func refuseNextAttach(kind: String) {
-        attachRefusals.append(kind)
-    }
-
-    /// The next `terminal.put` answers with this error kind.
-    package func refuseNextPut(kind: String) {
-        putRefusals.append(kind)
-    }
-
     /// The next link's writes after its `hello` stop before the wire, as one long
     /// frame on a slow link does.
     package func holdWritesOnNextLink() {
@@ -904,23 +878,28 @@ package actor ScriptedCoreHost: HerdrCoreHostConnection, ServerKindDetectionConn
 
     /// Returns once the core has answered this many channels in all.
     package func waitForSockets(count: Int) async {
-        if sockets.count >= count { return }
-        await withCheckedContinuation { socketWaiters.append((count, $0)) }
+        while sockets.count < count, !Task.isCancelled {
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { socketWaiters.append((count, $0)) }
+            } onCancel: {
+                Task { await self.releaseWaiters() }
+            }
+        }
+    }
+
+    private func releaseWaiters() {
+        let waiting = socketWaiters.map(\.continuation) + processReadWaiters.map(\.continuation)
+            + methodWaiters.map(\.continuation)
+        socketWaiters = []
+        processReadWaiters = []
+        methodWaiters = []
+        for waiter in waiting { waiter.resume() }
     }
 
     private func resumeSocketWaiters() {
         let met = socketWaiters.filter { $0.count <= sockets.count }
         socketWaiters.removeAll { $0.count <= sockets.count }
         for waiter in met { waiter.continuation.resume() }
-    }
-
-    /// The next `terminal.put` is received and never answered.
-    package func holdNextPutReply() {
-        isHoldingNextPutReply = true
-    }
-
-    package func setNextPutByteCount(_ count: Int) {
-        nextPutByteCount = count
     }
 
     /// As herdr-core 0.1.16: past 8 MiB it refuses, a taken name gets `-2`, and the
@@ -933,26 +912,17 @@ package actor ScriptedCoreHost: HerdrCoreHostConnection, ServerKindDetectionConn
         let name = request.params["name"]?.stringValue ?? ""
         let earlier = puts.filter { $0.terminal == terminal && $0.name == name }.count
         puts.append((terminal, name, contents))
-        if isHoldingNextPutReply {
-            isHoldingNextPutReply = false
-            return
-        }
-        let refusal = putRefusals.isEmpty ? nil : putRefusals.removeFirst()
-        let byteCount = nextPutByteCount ?? contents.count
-        nextPutByteCount = nil
         let stem = (name as NSString).deletingPathExtension
         let fileExtension = (name as NSString).pathExtension
         let landed = earlier == 0 ? name : "\(stem)-\(earlier + 1).\(fileExtension)"
         let path = #"C:\Users\me\AppData\Local\herdr-core\work\files\"# + terminal + #"\"# + landed
         Task {
-            if let refusal {
-                try? await socket.replyError(to: request.id, kind: refusal)
-            } else if contents.count > 8 * 1024 * 1024 {
+            if contents.count > 8 * 1024 * 1024 {
                 try? await socket.replyError(to: request.id, kind: "invalid_params")
             } else {
                 try? await socket.reply(
                     to: request.id,
-                    result: .object(["path": .string(path), "bytes": .number(Double(byteCount))]))
+                    result: .object(["path": .string(path), "bytes": .number(Double(contents.count))]))
             }
         }
     }
@@ -1033,55 +1003,6 @@ package actor ScriptedCoreHost: HerdrCoreHostConnection, ServerKindDetectionConn
         }
     }
 
-    /// What the Host's git answers a Changes read with. Nil keeps the seam's
-    /// refusal.
-    package func setChanges(_ read: CheckoutChangesRead?) {
-        changes = read
-    }
-
-    package func readChanges(_ request: ChangesReadRequest) async throws -> CheckoutChangesRead {
-        changesReads.append(request)
-        guard let changes else { throw ChangesReadError.unavailable }
-        return changes
-    }
-
-    /// The skills the Host's probe finds.
-    package func setSkills(_ skills: [AgentSkill]) {
-        self.skills = skills
-    }
-
-    package func listSkills(_ query: SkillListQuery) async throws -> [AgentSkill] {
-        skillQueries.append(query)
-        return skills
-    }
-
-    /// The next stages fail with these, in order, and later ones succeed.
-    package func failStages(with failures: [AttachmentStagingError]) {
-        stagingFailures = failures
-    }
-
-    package func stageImage(
-        _ image: PreparedImage,
-        progress: @escaping @Sendable (AttachmentStageProgress) async -> Void
-    ) async throws -> StagedImage {
-        try StagedImage(
-            path: try stage(image.fileURL, named: "image.\(image.format.fileExtension)"))
-    }
-
-    package func stageFile(
-        _ file: PreparedFile,
-        progress: @escaping @Sendable (AttachmentStageProgress) async -> Void
-    ) async throws -> StagedFile {
-        try StagedFile(path: try stage(file.fileURL, named: file.remoteFilename))
-    }
-
-    private func stage(_ source: URL, named name: String) throws -> String {
-        if !stagingFailures.isEmpty { throw stagingFailures.removeFirst() }
-        let path = "/tmp/heeler-stage/stage-\(stagedFiles.count)/\(name)"
-        stagedFiles.append((path, try Data(contentsOf: source)))
-        return path
-    }
-
     /// Process reads start and then wait, as one on a slow link does.
     package func holdProcessReads() {
         isProcessReadHeld = true
@@ -1096,17 +1017,23 @@ package actor ScriptedCoreHost: HerdrCoreHostConnection, ServerKindDetectionConn
 
     /// Returns once this many process reads have started in all.
     package func waitForProcessRead(count: Int = 1) async {
-        if processReadCount >= count { return }
-        await withCheckedContinuation { continuation in
-            processReadWaiters.append((count, continuation))
+        while processReadCount < count, !Task.isCancelled {
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { processReadWaiters.append((count, $0)) }
+            } onCancel: {
+                Task { await self.releaseWaiters() }
+            }
         }
     }
 
     /// Returns once the core has received `method` this many times in all.
     package func waitForMethod(_ method: String, count: Int = 1) async {
-        if methods.filter({ $0 == method }).count >= count { return }
-        await withCheckedContinuation { continuation in
-            methodWaiters.append((method, count, continuation))
+        while methods.filter({ $0 == method }).count < count, !Task.isCancelled {
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { methodWaiters.append((method, count, $0)) }
+            } onCancel: {
+                Task { await self.releaseWaiters() }
+            }
         }
     }
 
@@ -1125,14 +1052,7 @@ package actor ScriptedCoreHost: HerdrCoreHostConnection, ServerKindDetectionConn
     }
 
     package func hostPlatform() async throws -> HostPlatform {
-        platformAsks += 1
-        if let platformFailure { throw platformFailure }
         return try await helper.hostPlatform()
-    }
-
-    /// Every platform ask fails with this until it is nil.
-    package func setPlatformFailure(_ failure: TransportError?) {
-        platformFailure = failure
     }
 
     package func runHostHelperScript(_ script: HostHelperScript) async throws -> GitExecResult {

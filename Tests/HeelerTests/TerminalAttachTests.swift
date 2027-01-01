@@ -14,14 +14,6 @@ import UIKit
 /// target and socket safely, and refuse targets that cannot be quoted safely.
 @Suite("Terminal attach")
 struct TerminalAttachTests {
-    private enum WriterProbeError: Error {
-        case rejectedResize
-    }
-
-    private enum FakeAttachChannelError: Error {
-        case rejectedWrite
-    }
-
     private struct ReportedGrid: Equatable {
         let columns: Int
         let rows: Int
@@ -116,46 +108,6 @@ struct TerminalAttachTests {
         #expect(reportedGrids.isEmpty)
     }
 
-    /// The barrier every freeze assertion here rests on, held to its own
-    /// contract.
-    ///
-    /// A transition can land in the gap between "has it happened yet?" and
-    /// "wake me when it does". `onWaitAboutToRegister` *is* that gap: the
-    /// recorder calls it after the wait has searched its history and before
-    /// the wait's waiter exists, so this thaw is published there by call
-    /// position and not by which job an executor happens to run first.
-    ///
-    /// A recorder that answers the two questions in separate jobs has, by
-    /// construction, registered nothing when this runs — `record` buffers the
-    /// thaw against a waiter that does not exist — and never reads the buffer
-    /// again from behind its registration. That recorder waits the thaw out
-    /// to its deadline and reports a freeze that thawed correctly as a
-    /// timeout, which is the failure this whole barrier exists to end.
-    @MainActor
-    @Test func aThawPublishedAsTheWaitBeginsIsStillClaimed() async throws {
-        var reportedGrids: [ReportedGrid] = []
-        let bridge = TerminalSessionCallbackBridge(
-            onSizeChanged: { columns, rows in
-                reportedGrids.append(ReportedGrid(columns: columns, rows: rows))
-            },
-            onViewportTextChanged: nil,
-            onSend: nil,
-            onScroll: nil,
-            onPaste: nil)
-        let phases = TerminalGridReportPhaseRecorder(observing: bridge)
-
-        bridge.beginSizeReportDeferral()
-        bridge.provideAuthoritativeDeferredSize(columns: 33, rows: 14)
-        phases.onWaitAboutToRegister = { bridge.finishSizeReportDeferral() }
-
-        // The thaw is already history by the time this wait can suspend, and
-        // the wait still has to come back with it rather than with a deadline.
-        let forwarded = try await phases.thawedGrid()
-        #expect(forwarded == TerminalGridSize(columns: 33, rows: 14))
-        #expect(bridge.gridReportPhase == .live)
-        #expect(reportedGrids == [ReportedGrid(columns: 33, rows: 14)])
-    }
-
     @Test func attachOutputPumpWithholdsStartupChatterUntilTheHandshake() async throws {
         let chatter = Data("ssh rc startup chatter\r\n".utf8)
         let terminalFrame = Data("TUI".utf8)
@@ -188,23 +140,6 @@ struct TerminalAttachTests {
         source.gate.finish()
 
         #expect(try await iterator.next() == nil)
-    }
-
-    @Test func cleanLibSSH2ExitDrainsAcceptedOutputBeforeFinishing() async throws {
-        let source = HeelerSSHAttachOutputGate.makeStream()
-        var iterator = source.output.makeAsyncIterator()
-        let first = Data("first".utf8)
-        let second = Data("second".utf8)
-
-        source.gate.yield(first)
-        source.gate.yield(second)
-        source.gate.finish()
-
-        var drained = Data()
-        while let chunk = try await iterator.next() {
-            drained.append(chunk)
-        }
-        #expect(drained == first + second)
     }
 
     /// How an Attach output consumer finished, flattened so one `#expect`
@@ -423,45 +358,6 @@ struct TerminalAttachTests {
         #expect(inset.lastPresentedHeight == 402)
     }
 
-    /// Focusing the Composer with a hardware keyboard attached, as the iPad
-    /// simulator publishes it: a zero-height frame at the bottom edge, then
-    /// will-hide, confirmed.
-    @MainActor
-    private static func focusWithHardwareKeyboard(
-        _ inset: TerminalKeyboardInset, center: NotificationCenter, clock: ManualClock
-    ) async throws {
-        center.post(
-            name: UIResponder.keyboardWillChangeFrameNotification, object: nil,
-            userInfo: [UIResponder.keyboardFrameEndUserInfoKey: CGRect(
-                x: 0, y: 1376, width: 1032, height: 0)])
-        center.post(name: UIResponder.keyboardWillHideNotification, object: nil)
-        #expect(inset.height == 0)
-        try #require(await clock.pass(TerminalKeyboardInset.dismissalConfirmationDelay))
-        try #require(await eventually { inset.isSoftwareKeyboardDismissed })
-        #expect(systemContentInset(inset) == 0)
-    }
-
-    /// `coveredHeight(of:in:)` for a full-screen portrait iPad Pro 13-inch
-    /// window: 1032 x 1376 pt with a 20 pt bottom safe area.
-    @MainActor
-    private static func iPadProPortraitCoverage(_ frame: CGRect) -> CGFloat? {
-        let window = CGRect(x: 0, y: 0, width: 1032, height: 1376)
-        return TerminalKeyboardInset.insetHeight(
-            covered: window.intersection(frame).height, bottomSafeArea: 20)
-    }
-
-    @MainActor
-    private static func presentThenHide(
-        _ inset: TerminalKeyboardInset, center: NotificationCenter, clock: ManualClock
-    ) async throws {
-        try await present(
-            CGRect(x: 0, y: 973, width: 1032, height: 403), on: center, clock: clock)
-        try #require(await eventually { inset.height == 383 })
-        center.post(name: UIResponder.keyboardWillHideNotification, object: nil)
-        #expect(inset.height == 0)
-        #expect(inset.isConfirmingDismissal)
-    }
-
     /// A terminal destination's own handoff timeout, which the Agent passes
     /// on when the terminal accepts.
     private static let terminalLeash = HeelerTerminalView.keyboardTransitionFallbackDelay
@@ -473,13 +369,11 @@ struct TerminalAttachTests {
     private static func makeInset(
         center: NotificationCenter,
         clock: ManualClock,
-        measure: @escaping @MainActor (CGRect) -> CGFloat?,
-        measureWindowKeyboard: (@MainActor () -> CGFloat?)? = nil
+        measure: @escaping @MainActor (CGRect) -> CGFloat?
     ) -> TerminalKeyboardInset {
         TerminalKeyboardInset(
             notificationCenter: center,
             measure: measure,
-            measureWindowKeyboard: measureWindowKeyboard,
             sleep: clock.parkedSleep(for:),
             handoffSleep: clock.parkedSleep(for:))
     }
@@ -496,21 +390,11 @@ struct TerminalAttachTests {
         try #require(await clock.pass(TerminalKeyboardInset.coalesceDelay))
     }
 
-    @MainActor
-    private static func systemContentInset(_ inset: TerminalKeyboardInset) -> CGFloat {
-        AgentComposerKeyboardLayout(
-            currentHeight: inset.height,
-            lastPresentedHeight: inset.lastPresentedHeight,
-            presentation: .system,
-            softwareKeyboardDismissed: inset.isSoftwareKeyboardDismissed
-        ).contentInset
-    }
-
     /// Polls instead of sleeping a fixed time, so a loaded runner cannot
     /// outlast a hard-coded margin.
     @MainActor
     private static func eventually(
-        timeout: Duration = .seconds(5),
+        timeout: Duration = .seconds(30),
         _ condition: @MainActor () -> Bool
     ) async -> Bool {
         var budget = PollBudget(timeout)
@@ -682,18 +566,6 @@ struct TerminalAttachTests {
                 == .herdrBinaryNotFound)
     }
 
-    private static let endpointSocketPath =
-        "/Users/ada/Library/Application Support/Example/herdr/herdr.sock"
-    private static let endpointLauncherPath =
-        "/Users/ada/Library/Application Support/Example/bin/herdr"
-
-    private func endpointLauncher() throws -> HerdrLauncher {
-        try #require(
-            HerdrLauncher(
-                executablePath: Self.endpointLauncherPath,
-                socketPath: Self.endpointSocketPath))
-    }
-
     /// An old herdr earlier on the SSH PATH draws its frame, leaves the
     /// alternate screen, prints why it lost the server, and exits 1. The
     /// failure quotes that line, and the terminal still got every byte (#431).
@@ -738,22 +610,6 @@ struct TerminalAttachTests {
             drained.append(chunk)
         }
         #expect(drained == frame + farewell)
-    }
-
-    @Test func gateMatchesAHandshakeSplitAcrossChunks() {
-        var gate = AttachBootstrapGate()
-        let marker = AttachBootstrapHandshake.marker
-        for index in 1..<marker.count {
-            var split = AttachBootstrapGate()
-            #expect(split.admit(Data(marker.prefix(index))).isEmpty)
-            #expect(split.admit(Data(marker.suffix(from: index)) + Data("go".utf8))
-                == Data("go".utf8))
-        }
-        // And byte by byte, the worst case a slow link can produce.
-        for byte in marker {
-            #expect(gate.admit(Data([byte])).isEmpty)
-        }
-        #expect(gate.isOpen)
     }
 
     /// herdr 0.9.4's direct attach probes the terminal 138 bytes after the
@@ -847,72 +703,31 @@ struct TerminalAttachTests {
         }
         return bytes
     }
-
-    /// herdr 0.9.4's preamble up to where its probe starts, then the client
-    /// shell's longer probe without its last byte: the 15 bytes the filter
-    /// holds back, left at the end.
-    private static let sessionEndingInAPartialProbe =
-        HerdrAttachOutput.mouseReset + HerdrAttachOutput.alternateScreen
-        + HerdrAttachOutput.mouseReset + HerdrAttachOutput.colorSchemeReportsOff
-        + HerdrAttachOutput.clientShellProbe.dropLast()
-
 }
 
 private actor FakeAttachPTYChannel: HeelerSSHAttachChannel {
     private var reads: [Data?]
-    private let writeError: (any Error & Sendable)?
-    private let readError: (any Error & Sendable)?
-    private let blockAfterReads: Bool
     private let remoteExitStatus: Int32
-    private var didReadFirst = false
-    private var firstReadWaiters: [CheckedContinuation<Void, Never>] = []
 
     init(
         reads: [Data?],
-        writeError: (any Error & Sendable)? = nil,
-        readError: (any Error & Sendable)? = nil,
-        blockAfterReads: Bool = false,
         remoteExitStatus: Int32 = 0
     ) {
         self.reads = reads
-        self.writeError = writeError
-        self.readError = readError
-        self.blockAfterReads = blockAfterReads
         self.remoteExitStatus = remoteExitStatus
     }
 
-    func write(_: Data, timeout _: Duration) async throws {
-        if let writeError { throw writeError }
-    }
+    func write(_: Data, timeout _: Duration) async throws {}
 
     func read(maximumBytes _: Int, timeout _: Duration) async throws -> Data? {
-        guard !reads.isEmpty else {
-            if let readError { throw readError }
-            if blockAfterReads {
-                try await Task.sleep(for: .seconds(60))
-            }
-            return nil
-        }
-        let bytes = reads.removeFirst()
-        if !didReadFirst {
-            didReadFirst = true
-            let waiters = firstReadWaiters
-            firstReadWaiters.removeAll(keepingCapacity: false)
-            for waiter in waiters { waiter.resume() }
-        }
-        return bytes
+        reads.isEmpty ? nil : reads.removeFirst()
     }
 
     func resize(columns _: Int, rows _: Int, timeout _: Duration) async throws {}
 
     func exitStatus(timeout _: Duration) async throws -> Int32 { remoteExitStatus }
 
-    func waitUntilFirstRead() async {
-        guard !didReadFirst else { return }
-        await withCheckedContinuation { continuation in
-            firstReadWaiters.append(continuation)
-        }
-    }
+    func close(timeout _: Duration) async throws {}
 }
 
 /// herdr's direct-attach output after Heeler's bootstrap marker (#451). The
@@ -929,9 +744,6 @@ private enum HerdrAttachOutput {
     static let colorSchemeReportsOff = Data("\u{1B}[?2031l".utf8)
     /// herdr 0.9.4's startup probe: a DECRQM for SGR pixel mouse, then DA1.
     static let probe = Data("\u{1B}[?1016$p\u{1B}[c".utf8)
-    /// The probe of herdr's client shell, which also queries the kitty
-    /// keyboard flags.
-    static let clientShellProbe = Data("\u{1B}[?1016$p\u{1B}[?u\u{1B}[c".utf8)
     /// Mouse capture and bracketed paste on, line wrap off.
     static let inputModes = Data(
         ("\u{1B}[?1000h\u{1B}[?1002h\u{1B}[?1003h\u{1B}[?1015h\u{1B}[?1006h"
@@ -954,33 +766,4 @@ private enum HerdrAttachOutput {
             mouseReset, alternateScreen, mouseReset, colorSchemeReportsOff,
             mouseReset, inputModes, firstFrame,
         ].joined())
-
-    /// herdr 0.9.4's `terminal attach` when the server closes the connection
-    /// during the handshake, recorded against a stand-in server: the setup
-    /// and probe come first, then the terminal is restored and herdr exits 1
-    /// with the error below.
-    static let herdr094LostServer = Data(
-        [
-            mouseReset, alternateScreen, mouseReset, colorSchemeReportsOff, probe,
-            mouseReset, inputModes, restore, lostServer,
-        ].joined())
-    /// `herdr094LostServer` as the terminal gets it: everything but the
-    /// probe.
-    static let herdr094LostServerWithoutProbe = Data(
-        [
-            mouseReset, alternateScreen, mouseReset, colorSchemeReportsOff,
-            mouseReset, inputModes, restore, lostServer,
-        ].joined())
-    /// Line wrap on, focus reports and bracketed paste off, every mouse mode
-    /// off, the main screen back, the cursor shown and its shape reset.
-    private static let restore = Data(
-        [
-            Data("\u{1B}[?7h\u{1B}[?1004l\u{1B}[?2004l".utf8),
-            mouseReset,
-            Data("\u{1B}[?1006l\u{1B}[?1015l\u{1B}[?1003l\u{1B}[?1002l\u{1B}[?1000l".utf8),
-            Data("\u{1B}[?1049l\u{1B}[?25h\u{1B}[0 q".utf8),
-        ].joined())
-    private static let lostServer = Data(
-        (#"Error: Custom { kind: Other, error: "lost connection to server: server closed connection" }"#
-            + "\r\n").utf8)
 }

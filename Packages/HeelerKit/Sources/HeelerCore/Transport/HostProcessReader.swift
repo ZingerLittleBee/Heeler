@@ -137,7 +137,7 @@ package enum HostProcessReader {
     private static let outputCap = 2_097_152
     package static let processCap = 64
     /// More open descriptors than this read as unavailable.
-    private static let openFileCap = 1024
+    package static let openFileCap = 1024
 
     package static func makeNonce() -> String {
         var generator = SystemRandomNumberGenerator()
@@ -183,13 +183,13 @@ package enum HostProcessReader {
         switch platform {
         case .linux(let root):
             guard isProcRoot(root) else { throw Refusal.procRoot(root) }
-            lines += linuxReads(request, root: root, singleOpenFilesFastPath: singleOpenFilesFastPath)
+            lines += linuxReads(request, root: root)
         case .macOS:
             lines += macOSReads(request, singleOpenFilesFastPath: singleOpenFilesFastPath)
         case .hostKernel:
             lines.append("case $(uname -s) in")
             lines.append("Linux)")
-            lines += linuxReads(request, root: "/proc", singleOpenFilesFastPath: singleOpenFilesFastPath)
+            lines += linuxReads(request, root: "/proc")
             lines.append(";;")
             lines.append("Darwin)")
             lines += macOSReads(request, singleOpenFilesFastPath: singleOpenFilesFastPath)
@@ -207,9 +207,7 @@ package enum HostProcessReader {
         return Data((lines.joined(separator: "\n") + "\n").utf8)
     }
 
-    private static func linuxReads(
-        _ request: Request, root: String, singleOpenFilesFastPath: Bool
-    ) -> [String] {
+    private static func linuxReads(_ request: Request, root: String) -> [String] {
         let pidArgs = request.pids.joined(separator: " ")
         let walkRoot = request.descendantsOf ?? ""
         var perlLines: [String] = [
@@ -266,7 +264,7 @@ package enum HostProcessReader {
                 "}",
             ]
         }
-        if request.readsEnvironment && !singleOpenFilesFastPath {
+        if request.readsEnvironment {
             fallback += [
                 "e() {",
                 "  { od -An -v -tx1 <\"$R/$1/environ\" && echo ok; } | awk -v p=\"$1\" '",
@@ -305,7 +303,7 @@ package enum HostProcessReader {
                 "}",
             ]
         }
-        if request.readsArguments && !singleOpenFilesFastPath {
+        if request.readsArguments {
             fallback += [
                 "a() {",
                 "  { od -An -v -tx1 <\"$R/$1/cmdline\" && echo ok; } | awk -v p=\"$1\" '",

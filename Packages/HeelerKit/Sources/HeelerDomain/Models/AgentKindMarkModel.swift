@@ -13,8 +13,12 @@ package struct AgentKindMark: Equatable, Sendable {
         package let tint: Tint?
 
         fileprivate init(_ kind: SupportedAgentKind, art: Bool = false, tint: Tint? = nil) {
-            template = "AgentMark/\(kind.rawValue)"
-            self.art = art ? "AgentArt/\(kind.rawValue)" : nil
+            self.init(name: kind.rawValue, art: art, tint: tint)
+        }
+
+        fileprivate init(name: String, art: Bool = false, tint: Tint? = nil) {
+            template = "AgentMark/\(name)"
+            self.art = art ? "AgentArt/\(name)" : nil
             self.tint = tint
         }
     }
@@ -36,9 +40,9 @@ package struct AgentKindMark: Equatable, Sendable {
 
     package init(kind: String) {
         label = AgentNotificationIdentity.kindLabel(kind)
-        artwork = SupportedAgentKind(
-            rawValue: kind.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        ).flatMap(Self.artwork(for:))
+        let normalized = kind.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        artwork = SupportedAgentKind(rawValue: normalized).flatMap(Self.artwork(for:))
+            ?? Self.artwork(forGenericKind: normalized)
     }
 
     package static let menuImageSize = CGSize(width: 28, height: 20)
@@ -64,6 +68,13 @@ package struct AgentKindMark: Equatable, Sendable {
         case .opencode, .cursor, .copilot, .cline, .grok, .kilo, .mastracode, .hermes:
             Artwork(kind)
         case .droid, .maki, .muse: nil
+        }
+    }
+
+    private static func artwork(forGenericKind kind: String) -> Artwork? {
+        switch kind {
+        case "dsh-tui": Artwork(name: "dsh-tui", tint: Tint(0x4D6BFE))
+        default: nil
         }
     }
 }

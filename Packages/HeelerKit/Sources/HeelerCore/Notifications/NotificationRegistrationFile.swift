@@ -293,7 +293,7 @@ package struct NotificationRegistrationFile: Sendable, Equatable {
             .mutatingOwnEntry(of: owner) { entry in
                 var live = objectValue(entry["live_activity"]) ?? .object([:])
                 live.setKey("token", to: .string(token))
-                live.setKey("started_at", to: .string(Self.iso8601String(from: startedAt)))
+                live.setKey("started_at", to: .string(ISO8601DateFormatter().string(from: startedAt)))
                 live.setKey("pinned_pane_ids", to: .array(pinnedPaneIDs.map { .string($0) }))
                 if let rowLayout { live.setKey("row_layout", to: rowLayout.activityRegistrationValue) }
                 if let hostName { live.setKey("host_name", to: .string(hostName)) }
@@ -429,23 +429,11 @@ package struct NotificationRegistrationFile: Sendable, Equatable {
         return NotificationRegistrationFile(devices: updated)
     }
 
-    private static func iso8601String(from date: Date) -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        return formatter.string(from: date)
-    }
-
     /// The wire shape: `v` stays an integer end to end (`JSONValue` would
     /// round-trip it through Double), devices stay schema-free.
     private struct WireFile: Codable {
         let v: Int
         let devices: [JSONValue]?
-
-        init(v: Int, devices: [JSONValue]) {
-            self.v = v
-            self.devices = devices
-        }
     }
 }
 

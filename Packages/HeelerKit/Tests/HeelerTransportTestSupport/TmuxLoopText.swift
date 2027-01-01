@@ -1,14 +1,6 @@
 import Foundation
 
 import HeelerCore
-import HeelerChatCore
-import HeelerTransport
-#if canImport(HeelerCoreTestSupport)
-import HeelerCoreTestSupport
-#endif
-#if canImport(HeelerChatCoreTestSupport)
-import HeelerChatCoreTestSupport
-#endif
 
 /// What the inventory loop's script prints, written by hand: tests of the
 /// reader and the scripted tmux Host speak the loop's own text, so the reader
@@ -85,7 +77,7 @@ package enum TmuxLoopText {
     ) -> Data {
         let texts = [
             pane.sessionName, pane.windowName, pane.command, pane.path, pane.status, pane.agentSession,
-            pane.pipeMark, pane.attachMark, pane.worktree, pane.chatPick, "", pane.title,
+            pane.pipeMark, pane.attachMark, pane.worktree, pane.chatPick, "", pane.helperLead, pane.title,
         ]
         let fixed: [String] = [
             String(instance.pid), String(instance.startTime), pane.sessionID, pane.windowID,
@@ -151,7 +143,7 @@ extension TmuxInventory.Pane {
         command: String = "zsh", path: String = "/home/dev", width: Int = 80, height: Int = 24,
         isDead: Bool = false, hasPipe: Bool = false, status: String = "", agentSession: String = "",
         pipeMark: String = "", attachMark: String = "", worktree: String = "", chatPick: String = "",
-        title: String = "", arguments: [String]? = nil
+        helperLead: String = "", title: String = "", arguments: [String]? = nil
     ) -> TmuxInventory.Pane {
         var made = TmuxInventory.Pane(
             sessionID: "$\(session)", sessionName: sessionName, windowID: "@\(window)", windowIndex: windowIndex,
@@ -159,7 +151,7 @@ extension TmuxInventory.Pane {
             paneIndex: paneIndex, processID: processID,
             command: command, path: path, width: width, height: height, isDead: isDead, hasPipe: hasPipe,
             status: status, agentSession: agentSession, pipeMark: pipeMark, attachMark: attachMark,
-            worktree: worktree, chatPick: chatPick, title: title)
+            worktree: worktree, chatPick: chatPick, helperLead: helperLead, title: title)
         made.foregroundArguments = arguments
         return made
     }

@@ -86,8 +86,6 @@ package enum TmuxLaunch {
     package static let paneFormat = "#{pane_id} #{window_id}"
     package static let sessionFormat = "#{pane_id} #{window_id} #{session_id} #{q:session_name} ."
 
-    /// `hookSettings` is the settings file a Claude Code launch passes. Any
-    /// other program ignores it.
     package static func agentWindow(
         _ request: AgentLaunchRequest, on server: Server, hookSettings: String? = nil
     ) throws -> Command {
@@ -463,6 +461,9 @@ package enum TmuxLaunch {
         var environment = start.environment
         if kind == .antigravity, environment["AGY_CLI_OSC7501"] == nil {
             environment["AGY_CLI_OSC7501"] = "on"
+        }
+        if kind == .opencode, let session = start.sessionHint {
+            environment[HerdrCoreLaunch.sessionHintVariable] = session
         }
         return (
             HerdrCoreShellLaunch.argv(shell: server.shell, program: start.program),

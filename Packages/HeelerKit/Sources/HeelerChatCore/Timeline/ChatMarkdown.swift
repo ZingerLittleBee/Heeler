@@ -27,6 +27,7 @@ package struct ChatMarkdownBlock: Sendable, Equatable {
         /// A GFM table, with source retained for selection and structured
         /// cells for native column layout.
         case table
+        case math(latex: String)
         case thematicBreak
         /// A raw HTML block, shown as written. Chat never interprets HTML.
         case html
@@ -41,6 +42,7 @@ package struct ChatMarkdownBlock: Sendable, Equatable {
         package let styledRowsWithFileLinks: [[AttributedString]]
         package let hasImageLinks: Bool
         package let hasFileLinks: Bool
+        package let hasMath: Bool
 
         package init(columns: [Alignment], rows: [[AttributedString]]) {
             self.columns = columns
@@ -69,6 +71,7 @@ package struct ChatMarkdownBlock: Sendable, Equatable {
                 : styled
             self.hasImageLinks = sawImage
             self.hasFileLinks = sawFile
+            self.hasMath = rows.joined().contains(where: ChatMarkdownBlock.holdsMath)
         }
 
         package static func == (lhs: Table, rhs: Table) -> Bool {
@@ -94,6 +97,7 @@ package struct ChatMarkdownBlock: Sendable, Equatable {
     package let styledContentWithFileLinks: AttributedString
     package let hasImageLinks: Bool
     package let hasFileLinks: Bool
+    package let hasMath: Bool
     /// The block as plain text, for Select Text and VoiceOver. A list item
     /// starts with its marker and a space, so a numbered list keeps its
     /// numbers when it is selected or read aloud. Empty for a thematic break.
@@ -124,6 +128,7 @@ package struct ChatMarkdownBlock: Sendable, Equatable {
         }
         self.hasImageLinks = sawImage
         self.hasFileLinks = sawFile
+        self.hasMath = Self.holdsMath(content)
         let styled: AttributedString
         switch kind {
         case .paragraph, .listItem:
@@ -131,7 +136,7 @@ package struct ChatMarkdownBlock: Sendable, Equatable {
         case .heading(let level):
             styled = ChatMarkdown.styled(
                 content, in: ChatMarkdown.headingFont(level), opensImages: false)
-        case .code, .table, .thematicBreak, .html:
+        case .code, .table, .math, .thematicBreak, .html:
             styled = content
         }
         self.styledContent = styled
@@ -142,6 +147,10 @@ package struct ChatMarkdownBlock: Sendable, Equatable {
         self.listDepth = listDepth
         self.quoteDepth = quoteDepth
         self.blankLineBefore = blankLineBefore
+    }
+
+    fileprivate static func holdsMath(_ content: AttributedString) -> Bool {
+        content.runs.contains { $0[ChatMathAttribute.self] != nil }
     }
 
     package var codeSource: String? {
@@ -194,16 +203,17 @@ package enum ChatMarkdown {
     package static func blocks(from source: String) -> [ChatMarkdownBlock] {
         if source.allSatisfy(\.isWhitespace) { return [] }
         guard source.utf8.count <= maximumSourceBytes else { return [plainParagraph(source)] }
-        let normalized = normalizingLineEndings(source)
+        let scan = ChatMathScanner.scan(normalizingLineEndings(source))
         let options = AttributedString.MarkdownParsingOptions(
             allowsExtendedAttributes: false, interpretedSyntax: .full,
             failurePolicy: .returnPartiallyParsedIfPossible, languageCode: nil,
             appliesSourcePositionAttributes: true)
-        guard let parsed = try? AttributedString(markdown: normalized, options: options) else {
+        guard let parsed = try? AttributedString(markdown: scan.text, options: options) else {
             return [plainParagraph(source)]
         }
         var builder = BlockBuilder(
-            parsed: parsed, lines: normalized.split(separator: "\n", omittingEmptySubsequences: false))
+            parsed: parsed, lines: scan.text.split(separator: "\n", omittingEmptySubsequences: false),
+            formulas: scan.formulas)
         return builder.build()
     }
 
@@ -254,16 +264,6 @@ package enum ChatBareLink {
         package let link: String
         package let url: URL
         package let rest: String
-
-        package init(
-            link: String,
-            url: URL,
-            rest: String
-        ) {
-            self.link = link
-            self.url = url
-            self.rest = rest
-        }
     }
 
     package static func split(_ text: String, linkingTo url: URL) -> Split? {
@@ -343,12 +343,14 @@ private struct BlockBuilder {
 
     let parsed: AttributedString
     let lines: [Substring]
+    let formulas: [ChatMathFormula]
     private var markedItems: Set<Int> = []
     private var markedLists: Set<Int> = []
 
-    init(parsed: AttributedString, lines: [Substring]) {
+    init(parsed: AttributedString, lines: [Substring], formulas: [ChatMathFormula]) {
         self.parsed = parsed
         self.lines = lines
+        self.formulas = formulas
     }
 
     mutating func build() -> [ChatMarkdownBlock] {
@@ -359,9 +361,61 @@ private struct BlockBuilder {
             // placed before it, or its own block.
             var blankLine = index > 0 && startsAfterBlankLine(group, after: groups[index - 1])
             let marker = placeMarkers(for: group, into: &blocks, blankLineBefore: &blankLine)
-            blocks.append(block(for: group, at: index, in: groups, marker: marker, blankLineBefore: blankLine))
+            let block = block(for: group, at: index, in: groups, marker: marker, blankLineBefore: blankLine)
+            blocks.append(contentsOf: Self.separatingDisplayMath(block))
         }
         return blocks
+    }
+
+    private static func separatingDisplayMath(_ block: ChatMarkdownBlock) -> [ChatMarkdownBlock] {
+        guard block.hasMath, block.content.runs.contains(where: { displayFormula($0) != nil }) else { return [block] }
+        var marker: String?
+        switch block.kind {
+        case .paragraph: break
+        case .listItem(let itemMarker): marker = itemMarker
+        default: return [block]
+        }
+        var blocks: [ChatMarkdownBlock] = []
+        var pending = AttributedString()
+        func append(_ kind: ChatMarkdownBlock.Kind, _ content: AttributedString, _ text: String) {
+            blocks.append(
+                ChatMarkdownBlock(
+                    kind: kind, content: content, text: text, listDepth: block.listDepth,
+                    quoteDepth: block.quoteDepth, blankLineBefore: blocks.isEmpty && block.blankLineBefore))
+        }
+        func appendPending() {
+            let content = trimmingWhitespace(pending)
+            let plain = String(content.characters)
+            pending = AttributedString()
+            if let itemMarker = marker {
+                append(.listItem(marker: itemMarker), content, plain.isEmpty ? itemMarker : "\(itemMarker) \(plain)")
+                marker = nil
+            } else if !plain.isEmpty {
+                append(.paragraph, content, plain)
+            }
+        }
+        for run in block.content.runs {
+            if let formula = displayFormula(run) {
+                appendPending()
+                append(.math(latex: formula.latex), AttributedString(formula.source), formula.source)
+            } else {
+                pending.append(block.content[run.range])
+            }
+        }
+        appendPending()
+        return blocks
+    }
+
+    private static func displayFormula(_ run: AttributedString.Runs.Run) -> ChatMathFormula? {
+        guard let formula = run[ChatMathAttribute.self]?.formula, formula.kind == .display else { return nil }
+        return formula
+    }
+
+    private static func trimmingWhitespace(_ content: AttributedString) -> AttributedString {
+        var content = content
+        while content.characters.first?.isWhitespace == true { content.characters.removeFirst() }
+        while content.characters.last?.isWhitespace == true { content.characters.removeLast() }
+        return content
     }
 
     private func groups() -> [Group] {
@@ -651,7 +705,7 @@ private struct BlockBuilder {
 
         switch group.role {
         case .html:
-            return make(.html, Self.droppingFinalNewline(String(parsed[group.range].characters)))
+            return make(.html, restoringMath(Self.droppingFinalNewline(String(parsed[group.range].characters))))
         case .table:
             let source = tableText(for: group, at: index, in: groups, quoteDepth: quoteDepth)
             return ChatMarkdownBlock(
@@ -665,7 +719,7 @@ private struct BlockBuilder {
         case .codeBlock(let hint)?:
             // Any language: each line is judged on its own text.
             let language = hint?.split(whereSeparator: \.isWhitespace).first.map(String.init)
-            let text = Self.droppingFinalNewline(String(parsed[group.range].characters))
+            let text = restoringMath(Self.droppingFinalNewline(String(parsed[group.range].characters)))
             return ChatMarkdownBlock(
                 kind: .code(language: language), content: ChatImageLink.markingLines(text), text: text,
                 listDepth: listDepth, quoteDepth: quoteDepth, blankLineBefore: blankLineBefore)
@@ -707,8 +761,21 @@ private struct BlockBuilder {
         var content = AttributedString()
         let slice = parsed[range]
         for run in slice.runs {
-            let text = String(slice[run.range].characters)
-            if let link = run.link, let bare = ChatBareLink.split(text, linkingTo: link), !isBracketed(text) {
+            var text = String(slice[run.range].characters)
+            if run.imageURL != nil
+                || run.inlinePresentationIntent?.isDisjoint(with: [.code, .inlineHTML]) == false
+            {
+                text = restoringMath(text)
+            }
+            let pieces = ChatMathScanner.pieces(of: text)
+            if pieces.contains(where: { if case .formula = $0 { true } else { false } }) {
+                for piece in pieces {
+                    switch piece {
+                    case .text(let text): appendInline(text, attributes: run.attributes, to: &content)
+                    case .formula(let index): appendMath(index, attributes: run.attributes, to: &content)
+                    }
+                }
+            } else if let link = run.link, let bare = ChatBareLink.split(text, linkingTo: link), !isBracketed(text) {
                 var linked = run.attributes
                 linked.link = bare.url
                 var rest = run.attributes
@@ -720,6 +787,24 @@ private struct BlockBuilder {
             }
         }
         return content
+    }
+
+    private func appendMath(_ index: Int, attributes: AttributeContainer, to content: inout AttributedString) {
+        guard formulas.indices.contains(index) else { return }
+        let formula = formulas[index]
+        var attributes = attributes
+        attributes.presentationIntent = nil
+        attributes.markdownSourcePosition = nil
+        if let link = attributes.link, !ChatLinkPolicy.allows(link) { attributes.link = nil }
+        var piece = AttributedString(formula.source, attributes: attributes)
+        if formula.kind != .unrendered {
+            piece[ChatMathAttribute.self] = ChatMathMark(index: index, formula: formula)
+        }
+        content.append(piece)
+    }
+
+    private func restoringMath(_ text: String) -> String {
+        ChatMathScanner.restoring(text, formulas: formulas)
     }
 
     private func isBracketed(_ text: String) -> Bool {
@@ -782,7 +867,7 @@ private struct BlockBuilder {
     /// until the next block's start.
     private func tableText(for group: Group, at index: Int, in groups: [Group], quoteDepth: Int) -> String {
         guard let firstLine = group.firstLine, let lastLine = group.lastLine, !lines.isEmpty else {
-            return cellText(group.range)
+            return restoringMath(cellText(group.range))
         }
         func content(_ number: Int) -> Substring {
             Self.droppingQuoteMarkers(lines[number - 1], depth: quoteDepth)
@@ -799,7 +884,7 @@ private struct BlockBuilder {
         while let row = rows.first, row.allSatisfy(\.isWhitespace) { rows.removeFirst() }
         let indent = rows.filter { !$0.allSatisfy(\.isWhitespace) }
             .map { $0.prefix { $0 == " " || $0 == "\t" }.count }.min() ?? 0
-        return rows.map { $0.dropFirst(indent) }.joined(separator: "\n")
+        return restoringMath(rows.map { $0.dropFirst(indent) }.joined(separator: "\n"))
     }
 
     /// Use the parser's row/column coordinates rather than splitting pipes:

@@ -44,6 +44,7 @@ package struct TmuxInventory: Equatable, Sendable {
         package var attachMark = ""
         package var worktree = ""
         package var chatPick = ""
+        package var helperLead = ""
         package var title = ""
         /// Present only while the named foreground process still owns the tty.
         package var namedProgram: String?
@@ -75,9 +76,8 @@ package struct TmuxInventory: Equatable, Sendable {
             attachMark: String = "",
             worktree: String = "",
             chatPick: String = "",
+            helperLead: String = "",
             title: String = "",
-            namedProgram: String? = nil,
-            managementName: String? = nil,
             foregroundArguments: [String]? = nil
         ) {
             self.sessionID = sessionID
@@ -101,9 +101,8 @@ package struct TmuxInventory: Equatable, Sendable {
             self.attachMark = attachMark
             self.worktree = worktree
             self.chatPick = chatPick
+            self.helperLead = helperLead
             self.title = title
-            self.namedProgram = namedProgram
-            self.managementName = managementName
             self.foregroundArguments = foregroundArguments
         }
 

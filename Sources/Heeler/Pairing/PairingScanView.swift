@@ -18,7 +18,7 @@ struct PairingScanView: View {
     let onPaired: (Host) -> Void
     /// Called with a record of the Host that Add Host's last step saved.
     let onAdded: @MainActor (Host.ID) -> Void
-    let onAddManually: () -> Void
+    let onAddManually: @MainActor (AddHostMethod) -> Void
     private let catalog: HostStore
     private let discoveries: HostServerDiscoveryStore
     private let dependencies: HostOnboardingDependencies
@@ -27,10 +27,10 @@ struct PairingScanView: View {
     @State private var wizard: NewHostWizard?
     @State private var cameraAccess: PairingCameraAccess = .undetermined
     @State private var scannerBackend: PairingScannerBackend = .unavailable
-    @State private var cameraSessionFailed = false
     @State private var emptyPasteFeedback: String?
     @State private var emptyPasteDismissTask: Task<Void, Never>?
     @Environment(\.dismiss) private var dismiss
+    @Environment(OverlayNetworkStore.self) private var overlayNetworks: OverlayNetworkStore?
 
     init(
         catalog: HostStore,
@@ -38,7 +38,7 @@ struct PairingScanView: View {
         dependencies: HostOnboardingDependencies = HostOnboardingDependencies(),
         onPaired: @escaping (Host) -> Void = { _ in },
         onAdded: @escaping @MainActor (Host.ID) -> Void = { _ in },
-        onAddManually: @escaping () -> Void = {}
+        onAddManually: @escaping @MainActor (AddHostMethod) -> Void = { _ in }
     ) {
         self.catalog = catalog
         self.discoveries = discoveries
@@ -69,6 +69,13 @@ struct PairingScanView: View {
             Group {
                 if let code = store.pairingCode {
                     PairingCeremonyView(code: code, store: store)
+                } else if let endpoint = store.rexEndpoint {
+                    RexCodeView(
+                        endpoint: endpoint, catalog: catalog, dependencies: dependencies,
+                        onAdded: { added in
+                            dismiss()
+                            onAdded(added)
+                        }, onScanAgain: store.rescan)
                 } else {
                     scannerWithPasteShortcut
                 }
@@ -130,14 +137,14 @@ struct PairingScanView: View {
                 Text(
                     emptyPasteFeedback
                         ?? store.scanFailureMessage
-                        ?? String(localized: "Allow camera access to scan a QR code, paste a Pairing Code from your clipboard, or add the Host manually."))
+                        ?? String(localized: "Allow camera access to scan a code from Heeler or Rex, paste one from your clipboard, or add the Host manually."))
             } actions: {
                 Button("Enable Camera to Scan", systemImage: "camera") {
                     Task { await requestCameraAccess() }
                 }
                 .buttonStyle(.borderedProminent)
                 pastePairingCodeButton(style: .secondary)
-                Button("Add Manually") { addManually() }
+                addManuallyMenu
             }
         case .denied:
             ContentUnavailableView {
@@ -147,26 +154,22 @@ struct PairingScanView: View {
             } actions: {
                 pastePairingCodeButton(style: .prominent)
                 Button("Open Settings") { openSettings() }
-                Button("Add Manually") { addManually() }
+                addManuallyMenu
             }
         case .unavailable:
             unavailableView
         case .authorized:
-            if cameraSessionFailed {
-                unavailableView
-            } else {
-                switch scannerBackend {
-                case .visionKit:
-                    scannerViewport { PairingCodeScanner(onScan: submitScannedCode) }
-                case .avCapture:
-                    scannerViewport {
-                        AVCaptureQRCodeScanner(
-                            onScan: submitScannedCode,
-                            onUnavailable: handleScannerUnavailable)
-                    }
-                case .unavailable:
-                    unavailableView
+            switch scannerBackend {
+            case .visionKit:
+                scannerViewport { PairingCodeScanner(onScan: submitScannedCode) }
+            case .avCapture:
+                scannerViewport {
+                    AVCaptureQRCodeScanner(
+                        onScan: submitScannedCode,
+                        onUnavailable: handleScannerUnavailable)
                 }
+            case .unavailable:
+                unavailableView
             }
         }
     }
@@ -178,16 +181,21 @@ struct PairingScanView: View {
             Text(
                 emptyPasteFeedback
                     ?? store.scanFailureMessage
-                    ?? String(localized: "This device cannot scan QR codes. Paste a Pairing Code, or add the Host manually instead."))
+                    ?? String(localized: "This device cannot scan QR codes. Paste the code, or add the Host manually instead."))
         } actions: {
             pastePairingCodeButton(style: .prominent)
-            Button("Add Manually") { addManually() }
+            addManuallyMenu
         }
     }
 
-    private func addManually() {
-        onAddManually()
-        dismiss()
+    private var addManuallyMenu: some View {
+        Menu("Add Manually") {
+            AddHostMenuItems { method in
+                onAddManually(method)
+                dismiss()
+            }
+        }
+        .accessibilityIdentifier("hosts.scan.addManually")
     }
 
     private func scannerViewport<Content: View>(
@@ -210,7 +218,7 @@ struct PairingScanView: View {
                     Text(
                         emptyPasteFeedback
                             ?? store.scanFailureMessage
-                            ?? String(localized: "Point the camera at the Pairing Code shown on the computer."))
+                            ?? String(localized: "Point the camera at the code from Heeler or Rex on the computer."))
                         .font(.callout)
                         .multilineTextAlignment(.center)
                         .padding(12)
@@ -264,20 +272,29 @@ struct PairingScanView: View {
     }
 
     private var addManuallyOverlayButton: some View {
-        Button("Add Manually") { addManually() }
+        addManuallyMenu
+            .menuStyle(.button)
             .buttonStyle(.bordered)
             .buttonBorderShape(.capsule)
             .background(.regularMaterial, in: Capsule())
     }
 
     private var deniedCameraCopy: String {
-        String(localized: "Scanning a Pairing Code uses the camera. Allow camera access in Settings, paste a Pairing Code, or add the Host manually instead.")
+        String(localized: "Scanning a code uses the camera. Allow camera access in Settings, paste the code, or add the Host manually instead.")
     }
 
     private func submitScannedCode(_ code: String) {
         emptyPasteDismissTask?.cancel()
         emptyPasteFeedback = nil
-        store.submit(scannedCode: code)
+        submit(code)
+    }
+
+    private func submit(_ code: String) {
+        store.submit(
+            scannedCode: code,
+            tailnetDomains: overlayNetworks.map { networks in
+                networks.tailnets.compactMap { networks.tailnetDomain(of: $0.id) }
+            } ?? [])
     }
 
     private func pasteFromPasteboard() {
@@ -286,11 +303,7 @@ struct PairingScanView: View {
     }
 
     private func handleScannerUnavailable() {
-        cameraSessionFailed = true
-        cameraAccess = PairingScannerPolicy.resolveCameraAccess(
-            backend: scannerBackend,
-            authorization: Self.cameraAuthorization(from: AVCaptureDevice.authorizationStatus(for: .video)),
-            sessionFailed: true)
+        cameraAccess = .unavailable
     }
 
     private func handlePastedStrings(_ strings: [String]) {
@@ -310,7 +323,7 @@ struct PairingScanView: View {
         }
         emptyPasteDismissTask?.cancel()
         emptyPasteFeedback = nil
-        store.submit(scannedCode: pasted)
+        submit(pasted)
     }
 
     private func resolveCameraAccess() async {
@@ -318,7 +331,6 @@ struct PairingScanView: View {
             isDataScannerSupported: DataScannerViewController.isSupported,
             hasVideoCamera: AVCaptureDevice.default(for: .video) != nil)
         scannerBackend = backend
-        cameraSessionFailed = false
         cameraAccess = PairingScannerPolicy.resolveCameraAccess(
             backend: backend,
             authorization: Self.cameraAuthorization(from: AVCaptureDevice.authorizationStatus(for: .video)))
@@ -326,7 +338,6 @@ struct PairingScanView: View {
 
     private func requestCameraAccess() async {
         let granted = await AVCaptureDevice.requestAccess(for: .video)
-        cameraSessionFailed = false
         cameraAccess = PairingScannerPolicy.resolveCameraAccess(
             backend: scannerBackend,
             authorization: granted ? .authorized : .denied)
@@ -360,27 +371,13 @@ private struct PairingCeremonyView: View {
     let store: PairingScanStore
     @State private var attempt = 0
     @State private var confirmed: Bool
+    @State private var tailscale = InAppTailscale()
+    @Environment(OverlayNetworkStore.self) private var overlayNetworks: OverlayNetworkStore?
 
     init(code: PairingCode, store: PairingScanStore) {
         self.code = code
         self.store = store
         _confirmed = State(initialValue: !code.needsConfirmation)
-    }
-
-    private enum StepStatus {
-        case pending
-        case active
-        case done
-        case failed
-
-        var accessibilityStatus: String {
-            switch self {
-            case .pending: String(localized: "Pending")
-            case .active: String(localized: "In progress")
-            case .done: String(localized: "Complete")
-            case .failed: String(localized: "Failed")
-            }
-        }
     }
 
     var body: some View {
@@ -421,8 +418,8 @@ private struct PairingCeremonyView: View {
                 }
                 // Add Host's last step follows a code that names no Server.
                 if code.endpoint == nil {
-                    progressRow(
-                        String(localized: "Find servers"),
+                    PairingProgressRow(
+                        title: String(localized: "Find servers"),
                         status: store.pairedMachine == nil ? .pending : .active)
                 }
             } header: {
@@ -435,7 +432,15 @@ private struct PairingCeremonyView: View {
 
             if let failure = store.failure {
                 Section {
-                    Text(failure.message)
+                    Text(message(for: failure))
+                    if offersTailscale(for: failure) {
+                        Button("Sign In to Tailscale and Try Again", systemImage: "person.badge.key") {
+                            signIn()
+                        }
+                        .disabled(tailscale.isStarting)
+                        .accessibilityIdentifier("hosts.pairing.signInToTailscale")
+                        if let note = overlayNetworks.flatMap({ tailscale.note(in: $0) }) { note }
+                    }
                     if failure.canRetry {
                         Button("Try Again", systemImage: "arrow.clockwise") {
                             attempt += 1
@@ -451,6 +456,45 @@ private struct PairingCeremonyView: View {
             guard confirmed else { return }
             await store.pair()
         }
+        .task(id: tailscale.networkID) { await retryOnceOnline() }
+        .onDisappear {
+            if let overlayNetworks { tailscale.leave(overlayNetworks) }
+        }
+    }
+
+    private func offersTailscale(for failure: PairingFailure) -> Bool {
+        guard failure.step == .reach, failure.canRetry, code.tailnetAddress != nil, let overlayNetworks else {
+            return false
+        }
+        return overlayNetworks.tailnets.allSatisfy(overlayNetworks.needsSignIn)
+    }
+
+    private func message(for failure: PairingFailure) -> String {
+        if offersTailscale(for: failure), let address = code.tailnetAddress {
+            return String(localized: "The Host did not answer at any of its addresses. \(address) is a Tailscale address: sign in, and this device can reach it from anywhere.")
+        }
+        if failure.step == .parse, let overlayNetworks, let id = tailscale.networkID, overlayNetworks.isOnline(id) {
+            return String(localized: "Tailscale is signed in, but this Pairing Code has expired. Generate a new one on the computer and scan it.")
+        }
+        return failure.message
+    }
+
+    private func signIn() {
+        guard let overlayNetworks else { return }
+        tailscale.signIn(
+            to: overlayNetworks.tailnets.first(where: overlayNetworks.needsSignIn)?.id, in: overlayNetworks)
+    }
+
+    private func retryOnceOnline() async {
+        guard let overlayNetworks, let id = tailscale.networkID else { return }
+        while !Task.isCancelled {
+            if overlayNetworks.isOnline(id) {
+                attempt += 1
+                return
+            }
+            try? await Task.sleep(for: .seconds(1))
+            await overlayNetworks.refreshStatus(id)
+        }
     }
 
     /// The steps this code's ceremony performs. A config-only code carries no
@@ -462,30 +506,7 @@ private struct PairingCeremonyView: View {
     }
 
     private func stepRow(_ step: PairingStep) -> some View {
-        progressRow(title(for: step), status: status(for: step))
-    }
-
-    private func progressRow(_ title: String, status: StepStatus) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            switch status {
-            case .pending:
-                Image(systemName: "circle")
-                    .foregroundStyle(.tertiary)
-            case .active:
-                ProgressView()
-            case .done:
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
-            case .failed:
-                Image(systemName: "xmark.circle.fill")
-                    .foregroundStyle(.red)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityValue(status.accessibilityStatus)
+        PairingProgressRow(title: title(for: step), status: status(for: step))
     }
 
     private func title(for step: PairingStep) -> String {
@@ -498,7 +519,7 @@ private struct PairingCeremonyView: View {
         }
     }
 
-    private func status(for step: PairingStep) -> StepStatus {
+    private func status(for step: PairingStep) -> PairingProgressRow.Status {
         if store.pairedHost != nil || store.pairedMachine != nil {
             return .done
         }

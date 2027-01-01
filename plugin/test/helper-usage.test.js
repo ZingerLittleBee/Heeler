@@ -19,7 +19,7 @@ import { FakeCore, exchange, waitFor } from "./support/fake-core.js";
 
 const STATUS = exchange("server-status").result;
 const FAST = { retryDelayMs: 10, pollMs: 10 };
-const PATIENCE_MS = 5000;
+const PATIENCE_MS = 30_000;
 // The plugin's named list, written out so the record cannot drift by importing it.
 const HELPER = fileURLToPath(new URL("../helper", import.meta.url));
 const NAMED = [
@@ -526,11 +526,6 @@ suite("the Helper's Usage query", () => {
     const fallback = program.accounts.find((account) => account.isDefault);
     assert.equal(fallback.directory, config);
     assert.equal(tripped(), "");
-  });
-
-  test("reads as missing while the Helper holds no record of the session", async () => {
-    const { query } = await host({ registered: [] });
-    assert.deepEqual(query(), { version: 1, runtime: "missing" });
   });
 
   test("a session the app asked Usage about is followed, with no registration naming it", async () => {

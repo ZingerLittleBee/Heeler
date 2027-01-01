@@ -12,7 +12,7 @@ package protocol RexTransport: Sendable {
     nonisolated var routeID: UUID? { get }
 
     /// The socket this transport reached.
-    nonisolated var socket: RexSocket { get }
+    nonisolated var socket: RexSocket? { get }
 
     /// The socket connecting looked up because the Host stored none, for the
     /// Host to keep. Nil when the stored one was used.
@@ -41,6 +41,8 @@ package protocol RexTransport: Sendable {
     /// Opens one more channel to the same socket, for a data link, under one
     /// of the connection's attach slots until it closes. Throws `TransportError`.
     func openDataChannel() async throws -> any HeelerSSHAPIChannel
+
+    func sessionsListed(_ sessionIDs: [String]) async
 
     /// What Chat reads of the Host on this same SSH connection, and nothing
     /// else of it.
@@ -96,10 +98,7 @@ extension RexTransport {
         await close()
     }
 
-    /// Replaces the control link, resuming its client.
-    package func reconnectControl() async throws -> RexControlLink {
-        try await reconnectControl(resuming: true)
-    }
+    package func sessionsListed(_ sessionIDs: [String]) async {}
 }
 
 package struct RexHostHelperConnection: HostHelperConnection {
@@ -109,16 +108,6 @@ package struct RexHostHelperConnection: HostHelperConnection {
 
     package func close() async throws {
         await transport.close()
-    }
-
-    package init(
-        transport: any RexTransport,
-        hostServices: any HostServices,
-        hostHelperHost: any HostHelperHost
-    ) {
-        self.transport = transport
-        self.hostServices = hostServices
-        self.hostHelperHost = hostHelperHost
     }
 }
 
@@ -137,7 +126,7 @@ package struct RexHostHelperConnection: HostHelperConnection {
 /// waits on other reads and on stagings (`RexHostStaging`) only. Rex's links
 /// are direct-streamlocal channels, which sshd's `MaxSessions` does not
 /// count (rex-compatibility.md).
-package protocol RexHostReads: HostFileHeadAndTailReading, OpenCodeReading, DroidForegroundReading, DevinChatReading {
+package protocol RexHostReads: HostFileHeadAndTailReading, OpenCodeReading, GrokStoreReading, DroidForegroundReading, DevinChatReading {
     /// A range of a session file, on the SFTP channel Chat keeps open.
     func readFileSlice(_ range: RemoteFileRange) async throws -> RemoteFileSlice
     func readHostFileRange(_ range: RemoteFileRange) async throws -> RemoteFileSlice
@@ -149,6 +138,7 @@ package protocol RexHostReads: HostFileHeadAndTailReading, OpenCodeReading, Droi
     func scanConversations(_ request: HostConversationScan.Request) async throws -> HostConversationScan.Listing
     func skimTranscript(_ request: HostTranscriptSkim.Request) async throws -> HostTranscriptSkim.Page
     func scanSwarm(_ request: HostSwarmScan.Request) async throws -> HostSwarmScan.Page
+    func scanCommands(_ request: HostCommandScan.Request) async throws -> HostCommandScan.Answer
 }
 
 extension RexHostReads {
@@ -161,6 +151,10 @@ extension RexHostReads {
     }
 
     package func scanSwarm(_ request: HostSwarmScan.Request) async throws -> HostSwarmScan.Page {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+    }
+
+    package func scanCommands(_ request: HostCommandScan.Request) async throws -> HostCommandScan.Answer {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
     }
 }
@@ -206,6 +200,8 @@ package protocol RexHostExtensionPlacing: DroidChatHookHost, HarnessConfigFileAc
     func placeHeelersExtension(_ contents: Data, inFolder folder: String) async throws
 
     func runOpenCodeVersionScript(_ script: Data) async throws -> GitExecResult
+
+    func runOpenCodeVersionCommand(_ command: String) async throws -> GitExecResult
 }
 
 extension RexHostExtensionPlacing {
@@ -226,6 +222,10 @@ extension RexHostExtensionPlacing {
     }
 
     package func runOpenCodeVersionScript(_ script: Data) async throws -> GitExecResult {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Editing Host files"))
+    }
+
+    package func runOpenCodeVersionCommand(_ command: String) async throws -> GitExecResult {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Editing Host files"))
     }
 }
@@ -293,7 +293,8 @@ extension RexHostConnection {
 /// starts no server.
 package actor RexSSHTransport: RexTransport {
     package nonisolated let routeID: UUID?
-    package nonisolated let socket: RexSocket
+    package nonisolated var socket: RexSocket? { reachedSocket }
+    private nonisolated let reachedSocket: RexSocket
     package nonisolated let foundSocket: RexSocket?
     package nonisolated let foundKernel: String?
     private nonisolated let connection: any RexHostConnection
@@ -311,7 +312,7 @@ package actor RexSSHTransport: RexTransport {
     ) {
         routeID = connection.routeID
         self.connection = connection
-        self.socket = socket
+        reachedSocket = socket
         foundSocket = found?.socket
         foundKernel = found?.kernel
         self.control = control
@@ -361,7 +362,7 @@ package actor RexSSHTransport: RexTransport {
     package func reconnectControl(resuming: Bool) async throws -> RexControlLink {
         if let reconnecting { return try await reconnecting.value }
         let previous = control
-        let task = Task { [connection, socket, options, sleep, nonce] in
+        let task = Task { [connection, socket = reachedSocket, options, sleep, nonce] in
             // The old link's channel holds the events slot until it closes.
             if resuming {
                 await previous.disconnect()
@@ -385,13 +386,13 @@ package actor RexSSHTransport: RexTransport {
     }
 
     package func openDataChannel() async throws -> any HeelerSSHAPIChannel {
-        if let command = RexWindowsDial.command(for: socket) {
+        if let command = RexWindowsDial.command(for: reachedSocket) {
             return try await connection.openRexDataExec(command: command)
         }
         do {
-            return try await connection.openRexDataChannel(socketPath: socket.path)
+            return try await connection.openRexDataChannel(socketPath: reachedSocket.path)
         } catch TransportError.streamLocalOpenFailed {
-            throw await Self.refusal(of: socket, over: connection, nonce: nonce())
+            throw await Self.refusal(of: reachedSocket, over: connection, nonce: nonce())
         }
     }
 
@@ -580,6 +581,10 @@ private struct RexReadsOnly: RexHostReads {
         try await connection.queryOpenCode(query)
     }
 
+    package func queryGrokStore(_ query: GrokStoreQuery) async throws -> GrokStoreQueryResponse {
+        try await connection.queryGrokStore(query)
+    }
+
     package func queryDevin(_ query: DevinSessionQuery) async throws -> DevinSessionPage {
         try await connection.queryDevin(query)
     }
@@ -604,6 +609,10 @@ private struct RexReadsOnly: RexHostReads {
 
     package func scanSwarm(_ request: HostSwarmScan.Request) async throws -> HostSwarmScan.Page {
         try await connection.scanSwarm(request)
+    }
+
+    package func scanCommands(_ request: HostCommandScan.Request) async throws -> HostCommandScan.Answer {
+        try await connection.scanCommands(request)
     }
 }
 
@@ -668,6 +677,10 @@ private struct RexExtensionPlacingOnly: RexHostExtensionPlacing {
 
     package func runOpenCodeVersionScript(_ script: Data) async throws -> GitExecResult {
         try await connection.runOpenCodeVersionScript(script)
+    }
+
+    package func runOpenCodeVersionCommand(_ command: String) async throws -> GitExecResult {
+        try await connection.runOpenCodeVersionCommand(command)
     }
 }
 

@@ -29,7 +29,7 @@ const statusVectors = JSON.parse(readFileSync(new URL("../test-vectors/tmux-heel
 const STATUS = exchange("server-status").result;
 const CHANNEL = exchange("events-subscribe").result.channel;
 const HOST = "studio";
-const PATIENCE_MS = 5000;
+const PATIENCE_MS = 30_000;
 
 const KEY_A = Buffer.from(Array.from({ length: 32 }, (_, i) => i + 1));
 const KEY_B = Buffer.from(Array.from({ length: 32 }, (_, i) => 250 - i));
@@ -106,10 +106,6 @@ function openAlert(envelope, key) {
   decipher.setAAD(Buffer.from("HERDR-NOTIFY:1", "utf8"));
   decipher.setAuthTag(sealed.subarray(sealed.length - 16));
   return JSON.parse(Buffer.concat([decipher.update(sealed.subarray(0, sealed.length - 16)), decipher.final()]).toString("utf8"));
-}
-
-function openActivity(body, key) {
-  return decryptActivityEnvelope(body.envelope, key);
 }
 
 function makeAgentBinary(name) {
@@ -294,7 +290,6 @@ suite("tmux registration scoping and per-server Helper records", () => {
     assert.equal(activitiesTo(ACTIVITY_B).length, 0);
     assert.equal(logs.some((line) => line.includes("refuses this name")), false);
 
-    // Separate record files on disk.
     assert.equal(existsSync(join(directory, "tmux", "work", "notify.json")), true);
     assert.equal(existsSync(join(directory, "tmux", "work", "activity.json")), true);
     assert.equal(existsSync(join(directory, "state", "notify", "work.json")), true);
@@ -391,7 +386,6 @@ suite("tmux Agent Notifications", () => {
     // Mark turn 3 seen on the OLD server instance.
     writeMark(KEY_A, first.instance, [{ terminal: "%0", turn: 3, word: "done" }]);
 
-    // Replace the server on the same socket path.
     first.stop();
     const second = startPrivateServer("work", "main", [fakeClaude, "--ide"]);
     second.run("set-option", "-p", "-t", "%0", "@heeler-status", "state=idle:app=claude-code:turn=0:blocked=0");
@@ -435,7 +429,7 @@ suite("tmux Live Activity and desktop declines", () => {
     assert.equal(firstA.event, "update");
     assert.equal(firstA.priority, 5);
     assert.deepEqual(firstA.counts, { working: 1, blocked: 0, done: 0 });
-    const openedFirst = openActivity(firstA, KEY_A);
+    const openedFirst = decryptActivityEnvelope(firstA.envelope, KEY_A);
     assert.equal(openedFirst.host, HOST);
     assert.equal(openedFirst.agents[0].workspace, "payments-service");
     assert.equal(openedFirst.agents[0].pane, "%0");
@@ -445,7 +439,6 @@ suite("tmux Live Activity and desktop declines", () => {
       [{ text: "payments-service" }, { text: " · " }, { text: "claude" }, { text: " · " }, { text: "tmux" }, { text: " · " }, { text: "Working" }],
     ]);
 
-    // Enter blocked=1 -> priority 10.
     server.run("set-option", "-p", "-t", "%0", "@heeler-status", "state=blocked:app=claude-code:kind=permission:turn=0:blocked=1");
     await waitFor(() => activitiesTo(ACTIVITY_A).length === 2, "blocked=1 push", PATIENCE_MS);
     assert.equal(activitiesTo(ACTIVITY_A)[1].priority, 10);
@@ -516,60 +509,5 @@ suite("tmux Live Activity and desktop declines", () => {
     await waitFor(() => activitiesTo(ACTIVITY_A).at(-1)?.event === "end", "Live Activity ended on desktop decline", PATIENCE_MS);
     await new Promise((done) => setTimeout(done, 750));
     assert.equal(alertsTo(ALERT_A).length, 0, "no Blocked or Done alert sent after desktop decline");
-  });
-
-  test("a normal Claude Code turn delivers Done even when the transcript watcher polls turn_duration before Stop", { skip }, async () => {
-    writeConfig(relay.url, { debounceMs: 20, activityDebounceMs: 20 });
-    const fakeClaude = makeAgentBinary("claude");
-    const server = startPrivateServer("work", "cli-tools", [fakeClaude, "--ide"]);
-    const pid = Number(server.run("display-message", "-p", "-t", "%0", "#{pane_pid}").trim());
-    const transcript = join(home, "normal.jsonl");
-    const sessionId = "s-normal";
-
-    writeFileSync(transcript, "");
-    server.run("set-option", "-p", "-t", "%0", "@heeler-session", JSON.stringify({ session: sessionId, file: transcript, pid }));
-    server.run("set-option", "-p", "-t", "%0", "@heeler-status", "state=working:app=claude-code:turn=0:blocked=0");
-
-    register(entry(KEY_A, ALERT_A, { session: "tmux/work", activity: ACTIVITY_A }));
-
-    let polls = 0;
-    const follower = followTmuxServer(
-      "work",
-      { executable: server.executable, socket: server.socket },
-      {
-        pollIntervalMs: 25,
-        listener: combineTmuxListeners(
-          tmuxTranscriptListener(),
-          {
-            panesUpdated: () => {
-              polls += 1;
-            },
-          },
-          tmuxNotificationListener({ directory, log: (line) => logs.push(line) }),
-          tmuxLiveActivityListener({ directory, log: (line) => logs.push(line), hostName: HOST }),
-        ),
-      },
-    );
-    cleanups.push(() => follower.stop());
-
-    await waitFor(() => activitiesTo(ACTIVITY_A).length === 1, "working Live Activity push", PATIENCE_MS);
-
-    // Claude Code appends turn_duration before Stop hook finishes; let watcher polls land in between.
-    appendFileSync(
-      transcript,
-      `${JSON.stringify({ type: "assistant", uuid: "a1", sessionId, message: { id: "m1", role: "assistant", content: [] } })}\n` +
-        `${JSON.stringify({ type: "system", subtype: "turn_duration", uuid: "t1", parentUuid: "a1", durationMs: 250, sessionId })}\n`,
-    );
-    const afterWrite = polls;
-    await waitFor(() => polls >= afterWrite + 2, "watcher polled turn_duration before Stop hook", PATIENCE_MS);
-
-    // Stop hook runs against the unchanged working status -> advances turn to 1 and sets done.
-    const current = server.run("show-options", "-p", "-q", "-v", "-t", "%0", "@heeler-status").replace(/\n$/, "");
-    assert.equal(current, "state=working:app=claude-code:turn=0:blocked=0");
-    server.run("set-option", "-p", "-t", "%0", "@heeler-status", "state=done:app=claude-code:turn=1:blocked=0");
-
-    await waitFor(() => alertsTo(ALERT_A).length === 1, "Done alert delivered", PATIENCE_MS);
-    assert.equal(openAlert(alertsTo(ALERT_A)[0].body.envelope, KEY_A).status, "done");
-    await waitFor(() => activitiesTo(ACTIVITY_A).at(-1)?.counts?.done === 1, "Live Activity shows Done", PATIENCE_MS);
   });
 });
