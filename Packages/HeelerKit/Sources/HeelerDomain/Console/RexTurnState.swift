@@ -99,9 +99,10 @@ package struct RexTurnState: Codable, Equatable, Sendable {
             } else {
                 false
             }
+        let idleMayEndTurn = !hasReportedDone && !HerdrCoreTurnState.doneReporterKinds.contains(kind)
         let endedUnheard =
-            ["error", "blocked"].contains(report.state) && report.follow?.id != previous.follow?.id
-            && previous.mark != report.mark
+            (["error", "blocked"].contains(report.state) || report.state == "idle" && idleMayEndTurn)
+            && report.follow?.id != previous.follow?.id && previous.mark != report.mark
         if heardTurns || endedUnheard
             || HerdrCoreAgentRule.agentStatus(previous.state) != HerdrCoreAgentRule.agentStatus(report.state)
         {

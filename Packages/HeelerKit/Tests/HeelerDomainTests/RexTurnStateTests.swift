@@ -237,6 +237,18 @@ struct RexTurnStateTests {
         #expect(state.since == time(9))
     }
 
+    @Test func anIdleMadeAgainAcrossLinksMovesSinceOnlyForAProgramThatReportsNoDone() {
+        for (kind, moved) in [("opencode", true), ("codex", false)] {
+            let link = UUID()
+            var state = RexTurnState()
+            state.note(report("idle", at: 1, on: link), kind: kind)
+            state.note(report("idle", at: 2, on: link), kind: kind)
+            #expect(state.since == time(1))
+            state.note(report("idle", at: 9, on: UUID()), kind: kind)
+            #expect(state.since == time(moved ? 9 : 1))
+        }
+    }
+
     @Test func sinceSurvivesARelaunch() {
         let defaults = InMemoryUserDefaults()
         let host = UUID()
