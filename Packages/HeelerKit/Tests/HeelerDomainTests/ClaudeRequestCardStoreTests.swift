@@ -23,13 +23,13 @@ struct ClaudeRequestCardStoreTests {
     private static func waiting(
         _ name: String = "10.20", tool: String = "AskUserQuestion", input: [String: Any]? = nil,
         agentID: String? = nil
-    ) -> ClaudeAnswer.Waiting {
+    ) -> AgentRequest.Open {
         var object: [String: Any] = [
             "hook_event_name": "PermissionRequest", "tool_name": tool,
             "tool_input": input ?? ["questions": [question()]],
         ]
         if let agentID { object["agent_id"] = agentID }
-        return ClaudeAnswer.Waiting(name: name, input: (try? JSONSerialization.data(withJSONObject: object)) ?? Data())
+        return AgentRequest.Open(name: name, input: (try? JSONSerialization.data(withJSONObject: object)) ?? Data())
     }
 
     private static func store(
@@ -45,7 +45,7 @@ struct ClaudeRequestCardStoreTests {
             },
             sendKeys: { keys in await host.noteKeys(keys) },
             paste: { _ in })
-        io.readClaudeRequests = { try await host.read() }
+        io.readRequests = { try await host.read() }
         io.prepareClaudeAnswer = { choice, request in
             if await host.preparesFail { throw TransportError.cancelled }
             guard let found = ClaudeAnswer.decision(choice, for: request, among: await host.current) else { return nil }
@@ -1177,7 +1177,7 @@ private actor RequestHost {
         var choice: ClaudeAnswer.Choice
     }
 
-    private var waiting: [ClaudeAnswer.Waiting]
+    private var waiting: [AgentRequest.Open]
     private var screen: ANSIScreen?
     private var clearScreenOnKeys: Bool
     private var nextScreenOnKeys: ANSIScreen?
@@ -1192,7 +1192,7 @@ private actor RequestHost {
     private(set) var delivered: [Delivery] = []
 
     init(
-        _ waiting: [ClaudeAnswer.Waiting], screen: ANSIScreen? = nil, clearScreenOnKeys: Bool = false,
+        _ waiting: [AgentRequest.Open], screen: ANSIScreen? = nil, clearScreenOnKeys: Bool = false,
         nextScreenOnKeys: ANSIScreen? = nil,
         keepsDelivered: Bool = false, outcome: ClaudeAnswer.Outcome = .delivered,
         gate: Gate? = nil
@@ -1206,10 +1206,10 @@ private actor RequestHost {
         self.gate = gate
     }
 
-    var current: [ClaudeAnswer.Waiting] { waiting }
+    var current: [AgentRequest.Open] { waiting }
     var currentScreen: ANSIScreen? { screen }
 
-    func set(_ waiting: [ClaudeAnswer.Waiting]) { self.waiting = waiting }
+    func set(_ waiting: [AgentRequest.Open]) { self.waiting = waiting }
     func setScreen(_ screen: ANSIScreen?) { self.screen = screen }
     func setClearScreenOnKeys(_ value: Bool) { self.clearScreenOnKeys = value }
     func failReads() { failing = true }
@@ -1225,7 +1225,7 @@ private actor RequestHost {
         }
     }
 
-    func read() async throws -> [ClaudeAnswer.Waiting] {
+    func read() async throws -> [AgentRequest.Open] {
         reads += 1
         if failing { throw TransportError.cancelled }
         let result = waiting
