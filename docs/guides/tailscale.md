@@ -10,7 +10,7 @@ Heeler runs a built-in Tailscale node inside the app and joins your tailnet by i
 
 ## 1. Prepare the Host
 
-Complete [Prepare the Host](add-a-host-manually.md#prepare-the-host) (macOS, Linux, or Windows). You don't need Tailscale SSH.
+Complete [Prepare the Host](add-a-host-manually.md#prepare-the-host) (macOS, Linux, or Windows). You don't need Tailscale SSH. To use a Rex server without SSH, join the tailnet in step 3, then follow [Connect over Tailscale without SSH](rex.md#connect-over-tailscale-without-ssh).
 
 ## 2. Install Tailscale on the Host
 
@@ -34,10 +34,10 @@ On **Linux** or **Windows**, install Tailscale from [tailscale.com/download](htt
 
    <a href="images/overlay-networks/tailscale-form.png"><img src="images/overlay-networks/tailscale-form.png" width="300" alt="Tailscale form with Name, Device name, and an Advanced row"></a>
 
-3. Tap **Continue to Sign In** and sign in with the same account as the Mac.
-4. Return to Heeler. It connects on its own and the network shows **Connected**.
+3. Tap **Continue to Sign In** and sign in with the same account as the Mac. The page opens inside Heeler; if iOS asks whether Heeler may use the site to sign in, tap **Continue**.
+4. The page closes by itself once you are signed in, and the network shows **Connected**. In 0.1.31 and earlier the page opens in your browser, so return to Heeler when you are done.
 
-If you see **Waiting for approval**, tap **Open Admin Console** and approve Heeler. If you left the browser early, tap **Sign In with Browser**.
+If you see **Waiting for approval**, tap **Open Admin Console** and approve Heeler. If you closed the sign-in page early, tap **Sign In with Browser**.
 
 To skip the browser, enter an auth key under **Advanced**, or tap **Use an Auth Key Instead** on the network's screen. For Headscale, enter its HTTPS URL as the **Coordination server**.
 
@@ -47,7 +47,7 @@ If you've changed your tailnet's access rules, make sure Heeler can reach the Ma
 
 Add the Host with these values (details in [Connect from Heeler](overlay-networks.md#connect-from-heeler)):
 
-1. On the network's screen, tap **Add** beside the Mac to pre-fill its address; or go to **Hosts**, tap **+**, tap **More Options**, select your Tailscale network under **Network**, tap **Choose from Tailnet…** (with **Fill In** on **IP Address**), and pick the Mac.
+1. On the network's screen, tap **Add** beside the Mac to pre-fill its address; or go to **Hosts**, tap **+**, choose **SSH**, tap **More Options**, select your Tailscale network under **Network**, tap **Choose from Tailnet…** (with **Fill In** on **IP Address**), and pick the Mac.
 2. Keep port `22` and leave **Jump Host** blank, then go back if you opened **More Options**.
 3. Enter your Mac username (`User`) and the sign-in method you picked, and tap **Connect**.
 4. Trust the fingerprint only if it matches the Mac's, then add the Host with the Servers you want checked.

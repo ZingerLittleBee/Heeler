@@ -118,13 +118,16 @@ extension ConsoleView {
                     dockRoom: listDockRoom,
                     expansion: ui.railExpansion,
                     joint: joint,
-                    entryMenu: { repositoryMenu($0) },
+                    entryMenu: { repositoryMenu($0, in: browser) },
                     folderMenu: { id, hostIDs in
-                        ConsoleWorkspaceGroupMenu(
-                            id: id, hostIDs: hostIDs,
-                            shownIDs: browser.machines.first { $0.hostIDs == hostIDs }?.folders.map(\.id) ?? [],
-                            store: console.workspaceGroups,
-                            onOpen: { ui.workspaceGroupRequest = $0 })
+                        let folders = browser.machines.first { $0.hostIDs == hostIDs }?.folders ?? []
+                        if folders.first(where: { $0.id == id })?.isAutomatic != true {
+                            ConsoleWorkspaceGroupMenu(
+                                id: id, hostIDs: hostIDs,
+                                shownIDs: folders.filter { !$0.isAutomatic }.map(\.id),
+                                store: console.workspaceGroups,
+                                onOpen: { ui.workspaceGroupRequest = $0 })
+                        }
                     })
             },
             pane: {
@@ -141,7 +144,7 @@ extension ConsoleView {
         let hasNext = index + 1 < order.count
         let next = hasNext ? order[index + 1] : nil
         return VStack(spacing: 0) {
-            repositoryHeader(entry)
+            repositoryHeader(entry, in: browser)
             ZStack {
                 ZStack {
                     if let entry {
@@ -221,7 +224,7 @@ extension ConsoleView {
     }
 
     @ViewBuilder
-    private func repositoryHeader(_ entry: ConsoleWorkspaceEntry?) -> some View {
+    private func repositoryHeader(_ entry: ConsoleWorkspaceEntry?, in browser: ConsoleWorkspaceBrowser) -> some View {
         if let entry {
             ConsoleRepositoryHeader(
                 title: entry.title, hostName: entry.hostName, link: entry.link,
@@ -232,7 +235,7 @@ extension ConsoleView {
                         .accessibilityIdentifier("console.workspace.search")
                 }
                 Menu {
-                    repositoryMenu(entry)
+                    repositoryMenu(entry, in: browser)
                 } label: {
                     Label("Workspace Actions", systemImage: "ellipsis")
                 }
@@ -254,7 +257,7 @@ extension ConsoleView {
     }
 
     @ViewBuilder
-    private func repositoryMenu(_ entry: ConsoleWorkspaceEntry) -> some View {
+    private func repositoryMenu(_ entry: ConsoleWorkspaceEntry, in browser: ConsoleWorkspaceBrowser) -> some View {
         Button(
             PinMenuCopy.workspace(isPinned: entry.isPinned),
             systemImage: PinMenuCopy.symbol(isPinned: entry.isPinned)
@@ -267,6 +270,10 @@ extension ConsoleView {
         }
         ConsoleWorkspaceGroupAssignmentMenu(
             hostIDs: entry.machineHostIDs, memberIDs: entry.memberIDs,
+            byLead: browser.storedFolder(of: entry.id) == nil
+                ? browser.folder(of: entry.id).map {
+                    ConsoleDisplayedGroup(id: $0.id, name: $0.name, isAutomatic: $0.isAutomatic)
+                } : nil,
             store: console.workspaceGroups,
             onOpen: { ui.workspaceGroupRequest = $0 })
         if let source = ConsoleRepositoryIconSource(entry) {

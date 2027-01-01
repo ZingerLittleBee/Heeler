@@ -377,6 +377,57 @@ struct VoiceInputSessionTests {
         #expect(requests.first?.options.languages == ["zh", "en"])
     }
 
+    @Test func shellDictationLandsAtTheCaretAndSendRunsTheShellComposersSend() async throws {
+        let fixture = try makeOnDeviceFixture()
+        let draft = ShellComposerDraft()
+        draft.applyEditorDraft("ls", selection: NSRange(location: 2, length: 0))
+
+        fixture.session.toggle(draft.voice)
+        try await waitUntil("recording") { draft.voice.isRecording }
+        fixture.live.finalText = "docs"
+        fixture.session.stop(draft.voice)
+        try await waitUntil("settled") { draft.voice.phase == .idle }
+        #expect(draft.text == "ls docs")
+        #expect(draft.selection == NSRange(location: 7, length: 0))
+        #expect(draft.voiceFocusRequests == 1)
+
+        var delivered: String?
+        fixture.session.toggle(draft.voice)
+        try await waitUntil("recording again") { draft.voice.isRecording }
+        fixture.live.finalText = "now"
+        draft.sendVoice(using: fixture.session) { delivered = draft.text }
+        try await waitUntil("delivered") { delivered != nil }
+        #expect(delivered == "ls docs now", "Send runs once the text is in the draft")
+    }
+
+    @Test func shellDictationWaitsForCompositionAndStopsAtAPasswordLock() async throws {
+        let fixture = try makeOnDeviceFixture()
+        let draft = ShellComposerDraft()
+        draft.applyEditorDraft("ab", selection: NSRange(location: 2, length: 0))
+        draft.setEditorComposing(true)
+
+        fixture.session.toggle(draft.voice)
+        try await waitUntil("recording") { draft.voice.isRecording }
+        fixture.live.finalText = "cd"
+        fixture.session.stop(draft.voice)
+        try await waitUntil("transcribing") { draft.voice.phase == .transcribing }
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(draft.text == "ab", "marked text is left alone")
+        draft.setEditorComposing(false)
+        try await waitUntil("inserted") { draft.text == "ab cd" }
+        try await waitUntil("settled") { draft.voice.phase == .idle }
+
+        fixture.session.toggle(draft.voice)
+        try await waitUntil("recording") { draft.voice.isRecording }
+        draft.setPasswordLock(true)
+        #expect(draft.voice.phase == .idle, "a password prompt drops the recording")
+        #expect(draft.text == "ab cd")
+        fixture.live.finalText = "secret"
+        fixture.session.stop(draft.voice)
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(draft.text == "ab cd", "nothing dictated lands while the Composer is locked")
+    }
+
     @Test func textWaitsUntilTheInputMethodFinishesComposing() async throws {
         let fixture = try makeFixture(results: [.success("把测试跑一下")])
         let store = fixture.makeStore()

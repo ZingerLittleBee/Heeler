@@ -5,18 +5,12 @@ package enum ChatSideQuestionRules {
     package static let command = "/btw"
     package static let recordedQuestionCap = 4000
     package static let genericFailure = String(localized: "The side question failed.")
+    package static let stuckInterval: TimeInterval = AgySwarmParser.stuckInterval
 
     package static func supports(_ program: ChatProgram) -> Bool {
         switch program {
         case .agy, .grok, .omp: true
         case .claude, .codex, .pi, .opencode, .droid, .devin, .amp: false
-        }
-    }
-
-    package static func dismissesFinishedOverlay(_ program: ChatProgram) -> Bool {
-        switch program {
-        case .omp: true
-        case .agy, .grok, .claude, .codex, .pi, .opencode, .droid, .devin, .amp: false
         }
     }
 
@@ -27,13 +21,28 @@ package enum ChatSideQuestionRules {
         }
     }
 
-    package static func validate(_ question: String) -> ComposerRefusal? {
+    package static func confirmsOnScreen(_ program: ChatProgram) -> Bool {
+        program == .grok
+    }
+
+    package static func unconfirmedAfter(_ program: ChatProgram) -> TimeInterval {
+        confirmsOnScreen(program) ? stuckInterval : ChatSideChat.unconfirmedAfter
+    }
+
+    package static func validate(_ question: String, program: ChatProgram) -> ComposerRefusal? {
         let clean = ChatSendRules.removingInvisibles(question)
         guard TerminalTextSafety.containsOnlySafeScalars(clean) else {
             return .invalidText(String(localized: "The message contains terminal control characters."))
         }
-        guard !normalized(clean).isEmpty else {
+        let text = normalized(clean)
+        guard !text.isEmpty else {
             return .invalidText(String(localized: "Type a question first."))
+        }
+        if program == .grok,
+            !GrokSlashCommands.tokenNamesAfterTheStart(of: "\(command) \(text)").isDisjoint(with: ["goal", "btw"])
+        {
+            return .invalidText(
+                String(localized: "Grok Build would read /goal or /btw inside a side question as a command. Rephrase the question."))
         }
         return nil
     }

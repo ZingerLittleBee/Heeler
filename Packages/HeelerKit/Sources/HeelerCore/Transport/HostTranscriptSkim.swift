@@ -101,10 +101,11 @@ package enum HostTranscriptSkim {
         package var anchorLength: Int
         package var headLength: Int
         package var lookup: Lookup?
+        package var continuation: Continuation?
 
         package init(
             path: String, start: UInt64, end: UInt64, profile: Profile, isTail: Bool = false, anchorLength: Int = 0,
-            headLength: Int = 0, lookup: Lookup? = nil
+            headLength: Int = 0, lookup: Lookup? = nil, continuation: Continuation? = nil
         ) {
             self.path = path
             self.start = start
@@ -114,6 +115,17 @@ package enum HostTranscriptSkim {
             self.anchorLength = anchorLength
             self.headLength = headLength
             self.lookup = lookup
+            self.continuation = continuation
+        }
+    }
+
+    package struct Continuation: Sendable, Equatable {
+        package var anchor: Data
+        package var anchorEnd: UInt64
+
+        package init(anchor: Data, anchorEnd: UInt64) {
+            self.anchor = anchor
+            self.anchorEnd = anchorEnd
         }
     }
 
@@ -188,6 +200,8 @@ package enum HostTranscriptSkim {
     package static let deadline: Duration = .seconds(60)
     package static let unknownKey = "?"
     package static let arrayElementKey = "[]"
+    package static let encodedKey = "~"
+    package static let encodedLength = 4 << 10
 
     package static func script(_ request: Request) -> Data {
         let profile = request.profile
@@ -202,7 +216,8 @@ package enum HostTranscriptSkim {
             hex(profile.stubLines.joined(separator: "\n")), String(request.lookup?.region ?? 0),
             hex(request.lookup?.probe ?? ""), String(max(request.lookup?.probeLimit ?? 0, 0)),
             (request.lookup?.alternatives ?? []).map(hex).joined(separator: ","),
-            String(request.lookup?.knownSize ?? 0),
+            String(request.lookup?.knownSize ?? 0), String(request.continuation == nil ? 0 : encodedLength),
+            String(request.continuation?.anchorEnd ?? 0), hex(request.continuation?.anchor ?? Data()),
         ].map { "'\($0)'" }.joined(separator: " ")
         return Data(
             """
@@ -345,7 +360,11 @@ package enum HostTranscriptSkim {
     }
 
     private static func hex(_ text: String) -> String {
-        Data(text.utf8).map { String(format: "%02x", $0) }.joined()
+        hex(Data(text.utf8))
+    }
+
+    private static func hex(_ data: Data) -> String {
+        data.map { String(format: "%02x", $0) }.joined()
     }
 
     private static let program = #"""
@@ -359,6 +378,7 @@ package enum HostTranscriptSkim {
         my ($region, $probe, $probeLimit) = ($ARGV[17], pack("H*", $ARGV[18]), $ARGV[19]);
         my @paths = ($path, map { pack("H*", $_) } split(/,/, $ARGV[20]));
         my $known = $ARGV[21] // 0;
+        my ($encoded, $proofEnd, $proof) = ($ARGV[22] // 0, $ARGV[23] // 0, pack("H*", $ARGV[24] // ''));
         my @patterns = map { [map { qr/$_/ } split /\n/] } ($stub, $whole, $detail, $bulk, $kept);
         my @modes = (3, 0, 1, 2, 0);
         my %exempt = map { $_ => 1 } grep { length } split /,/, $exempt;
@@ -472,6 +492,19 @@ package enum HostTranscriptSkim {
             }ge;
             return ($line, %cut ? join(',', sort keys %cut) : '=');
         }
+        sub strip {
+            my ($line) = @_;
+            my $cut = 0;
+            $line =~ s{(?:("(?:(?:[^"\\]++|\\.){1,30000}+)*+")(\s*:\s*))?"((?:(?:[^"\\]++|\\.){1,30000}+)*+)"}{
+                my ($k, $sep, $v) = ($1, $2, $3);
+                my $lead = defined($k) ? $k . $sep : '';
+                my $strip = length($v) > $encoded && defined($k) && $discard{substr($k, 1, -1)}
+                    && $v !~ m{[^A-Za-z0-9+/=_:;,.-]};
+                $cut = 1 if $strip;
+                $lead . '"' . ($strip ? '' : $v) . '"';
+            }ge;
+            return ($line, $cut ? '~' : '=');
+        }
         sub finish { print $_[0]; exit 0; }
         my ($fh, $index);
         for my $i (0 .. ($region > 0 ? $#paths : 0)) {
@@ -486,6 +519,12 @@ package enum HostTranscriptSkim {
         ($start, $end) = ($size, $size) if $region > 0 && $known > 0 && $size == $known;
         finish("HEELER-SKIM REWRITTEN\n") if !defined($size) || $size < $end;
         my $byte;
+        if (length($proof)) {
+            my $bytes = '';
+            seek($fh, $proofEnd - length($proof), 0) or exit 70;
+            defined(read($fh, $bytes, length($proof))) or exit 70;
+            finish("HEELER-SKIM REWRITTEN\n") if $bytes ne $proof;
+        }
         if ($end > 0 && !$tail) {
             seek($fh, $end - 1, 0) or exit 70;
             (read($fh, $byte, 1) // 0) == 1 or exit 70;
@@ -523,7 +562,9 @@ package enum HostTranscriptSkim {
         while ($from > 0) {
             my $row = $rows[$from - 1];
             my $line = $row->[3];
-            if (length($line) > $gate) {
+            if ($encoded > 0) {
+                @$row[3, 2] = strip($line) if length($line) > $encoded;
+            } elsif (length($line) > $gate) {
                 my $mode = mode($line);
                 if ($mode == 3) {
                     my $prefix = substr($line, 0, matched($line, $patterns[0]));

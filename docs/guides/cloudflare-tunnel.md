@@ -64,7 +64,7 @@ By default every device enrolled in your organization may use this route. That i
 
 Follow [Prepare the Host](add-a-host-manually.md#prepare-the-host) for the Mac's backend, user, and sign-in method, then add the Host with these values:
 
-1. Open **Hosts** and tap **+**. Fill in the address from step 2. Under **More Options**, **Network** stays **Direct**, the port `22`, and **Jump Host** blank. (**Direct** means Heeler dials the address itself; the VPN app is what makes it reachable.)
+1. Open **Hosts**, tap **+**, and choose **SSH**. Fill in the address from step 2. Under **More Options**, **Network** stays **Direct**, the port `22`, and **Jump Host** blank. (**Direct** means Heeler dials the address itself; the VPN app is what makes it reachable.)
 2. Fill in **User** and the sign-in method, and tap **Connect**.
 3. Tap **Trust and Continue** only if the fingerprint matches the one from the Mac, then add the Host with the Servers you want checked.
 4. If iOS asks whether Heeler may find devices on your local network, allow it. The Mac's address is a private one, and the route fails without that permission.

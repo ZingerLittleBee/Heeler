@@ -60,7 +60,7 @@ package enum GrokSlashCommands {
     /// up to the next whitespace (`slash/mod.rs`
     /// `scan_inline_slash_tokens`), so `/btw,` names `btw,`. A token with
     /// only whitespace before it leads the message, which the menu reads.
-    private static func tokenNamesAfterTheStart(of text: String) -> Set<String> {
+    package static func tokenNamesAfterTheStart(of text: String) -> Set<String> {
         let scalars = Array(text.unicodeScalars)
         let leading = scalars.firstIndex { !$0.properties.isWhitespace }
         var names: Set<String> = []

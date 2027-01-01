@@ -60,6 +60,12 @@ struct ChatMarkdownLineMeter {
             return min(block.table?.rows.count ?? 1, limit)
         case .code:
             return sourceLines(in: block.text, limit: limit)
+        case .math(let latex):
+            let font = typography.font(uiTextStyle)
+            guard let drawing = ChatMathRenderer.drawing(latex, size: font.pointSize, isDisplay: true) else {
+                return sourceLines(in: block.text, limit: limit)
+            }
+            return min(max(Int((drawing.image.size.height / font.lineHeight).rounded(.up)), 1), limit)
         case .html:
             let text = String(block.text.prefix(characterLimit(width: available, lines: limit)))
             return lines(
@@ -78,6 +84,7 @@ struct ChatMarkdownLineMeter {
     }
 
     private func characters(in block: ChatMarkdownBlock, lines limit: Int) -> Int? {
+        guard !block.hasMath else { return nil }
         let available = max(width - inset(of: block), 1)
         let style: UIFont.TextStyle
         let isBold: Bool
@@ -114,6 +121,12 @@ struct ChatMarkdownLineMeter {
             remaining -= text.count
             let intent = run.inlinePresentationIntent ?? []
             let font = intent.contains(.code) ? code : intent.contains(.stronglyEmphasized) ? bold : plain
+            if run.link == nil, let mark = run[ChatMathAttribute.self],
+                let formula = ChatMathRenderer.inlineAttachment(mark.formula.latex, font: font, color: .label)
+            {
+                piece.append(formula)
+                continue
+            }
             piece.append(NSAttributedString(string: text, attributes: [.font: font]))
         }
         return piece
@@ -168,7 +181,15 @@ struct ChatMarkdownLineMeter {
     }
 
     private func headingStyle(_ level: Int) -> UIFont.TextStyle {
-        guard textStyle == .body else { return uiTextStyle }
+        Self.headingStyle(level, in: textStyle)
+    }
+
+    private var uiTextStyle: UIFont.TextStyle {
+        Self.uiTextStyle(textStyle)
+    }
+
+    static func headingStyle(_ level: Int, in textStyle: Font.TextStyle) -> UIFont.TextStyle {
+        guard textStyle == .body else { return uiTextStyle(textStyle) }
         return switch level {
         case 1: .title2
         case 2: .title3
@@ -176,7 +197,7 @@ struct ChatMarkdownLineMeter {
         }
     }
 
-    private var uiTextStyle: UIFont.TextStyle {
+    static func uiTextStyle(_ textStyle: Font.TextStyle) -> UIFont.TextStyle {
         switch textStyle {
         case .largeTitle: .largeTitle
         case .title: .title1

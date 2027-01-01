@@ -2557,6 +2557,9 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         files.scanSwarm = { request in
             try await session.withTransport { $0.hostServices }.scanSwarm(request)
         }
+        files.scanCommands = { request in
+            try await session.withTransport { $0.hostServices }.scanCommands(request)
+        }
         files.readHeadAndTail = { path, headBytes, tailBytes, expectedSize in
             try await session.withTransport { $0.hostServices }.readHostFileHeadAndTailResult(
                 path: RemoteFilePath.windowsForSFTP(path),

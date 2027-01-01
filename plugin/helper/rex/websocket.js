@@ -3,6 +3,7 @@ import { createConnection } from "node:net";
 
 const GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const HEADER_LIMIT = 64 * 1024;
+const MAX_CONTROL_PAYLOAD_BYTES = 125;
 const MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
 const HANDSHAKE_TIMEOUT_MS = 10_000;
 const KEEPALIVE_MS = 30_000;
@@ -182,6 +183,21 @@ export function connectUnixWebSocket(socketPath, options) {
         let payloadLength = second & 0x7f;
         let offset = 2;
 
+        if (opcode >= 0x8) {
+          if (opcode !== OPCODE_CLOSE && opcode !== OPCODE_PING && opcode !== OPCODE_PONG) {
+            fail(new Error(`Unsupported WebSocket opcode ${opcode}.`));
+            return;
+          }
+          if (!fin) {
+            fail(new Error("WebSocket control frames must not be fragmented."));
+            return;
+          }
+          if (payloadLength > MAX_CONTROL_PAYLOAD_BYTES) {
+            fail(new Error("WebSocket control frame payload exceeded 125 bytes."));
+            return;
+          }
+        }
+
         if (payloadLength === 126) {
           if (buffer.length < offset + 2) return;
           payloadLength = buffer.readUInt16BE(offset);
@@ -250,6 +266,11 @@ export function connectUnixWebSocket(socketPath, options) {
           return;
         }
 
+        if (fragmentOpcode !== null) {
+          fail(new Error("Unexpected WebSocket data frame during fragmentation."));
+          return;
+        }
+
         if (!fin) {
           fragmentOpcode = opcode;
           fragments = [payload];
@@ -265,6 +286,10 @@ export function connectUnixWebSocket(socketPath, options) {
       const boundary = buffer.indexOf("\r\n\r\n");
       if (boundary === -1) {
         if (buffer.length > HEADER_LIMIT) fail(new Error("The WebSocket upgrade header is too large."));
+        return;
+      }
+      if (boundary + 4 > HEADER_LIMIT) {
+        fail(new Error("The WebSocket upgrade header is too large."));
         return;
       }
       const head = buffer.subarray(0, boundary).toString("latin1");

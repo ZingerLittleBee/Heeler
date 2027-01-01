@@ -291,8 +291,9 @@ struct NewHostWizardView: View {
                         .accessibilityIdentifier("hosts.wizard.failure.switchToPassword")
                     }
                 }
-                if let loginURL = failure.overlayLoginURL {
-                    Link("Open Sign-In Link", destination: loginURL)
+                if failure.overlayLoginURL != nil {
+                    OverlaySignInButton(
+                        networkIDs: wizard.draft.routes.compactMap(\.overlayNetworkID), onFinished: connect)
                 }
             }
         }
@@ -600,7 +601,7 @@ struct NewHostWizardView: View {
     // MARK: Actions
 
     private var actionBar: some View {
-        VStack(spacing: 6) {
+        HostActionBar {
             switch wizard.step {
             case .connect:
                 if wizard.failure != nil, !wizard.isConnecting {
@@ -644,14 +645,6 @@ struct NewHostWizardView: View {
                 }
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 12)
-        .padding(.bottom, 8)
-        .frame(maxWidth: .infinity)
-        .background(.regularMaterial)
-        .overlay(alignment: .top) {
-            Divider()
-        }
     }
 
     private var finishTitle: String {
@@ -670,20 +663,11 @@ struct NewHostWizardView: View {
     }
 
     private func primary(
-        _ title: String, isBusy: Bool = false, isEnabled: Bool = true, action: @escaping () -> Void
+        _ title: String, isBusy: Bool = false, isEnabled: Bool = true, action: @escaping @MainActor () -> Void
     ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                if isBusy { ProgressView() }
-                Text(title)
-            }
-            .frame(maxWidth: .infinity)
-        }
-        .modifier(GlassButtonStyleModifier(prominence: .primary))
-        .buttonBorderShape(.capsule)
-        .controlSize(.large)
-        .disabled(!isEnabled)
-        .accessibilityIdentifier("hosts.wizard.primary")
+        HostActionBarButton(title: title, isBusy: isBusy, action: action)
+            .disabled(!isEnabled)
+            .accessibilityIdentifier("hosts.wizard.primary")
     }
 
     private func secondary(_ title: String, isEnabled: Bool = true, action: @escaping () -> Void) -> some View {
