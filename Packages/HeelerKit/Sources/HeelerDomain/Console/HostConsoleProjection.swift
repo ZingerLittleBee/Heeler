@@ -1509,7 +1509,7 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         for (paneID, change) in latestStatusChanges
         where change.revision > snapshotStartRevision {
             guard var row = nextAgents[paneID] else { continue }
-            row.agent.status = change.status
+            row.applyStatusDelta(change.status)
             nextAgents[paneID] = row
         }
         latestStatusChanges.removeAll(keepingCapacity: true)
@@ -1626,7 +1626,7 @@ package final class HostConsoleProjection: ConsoleHostProjection {
             focusTasks.removeValue(forKey: paneID)?.task.cancel()
         }
         guard var row = agentsByPane[paneID] else { return status }
-        row.agent.status = status
+        row.applyStatusDelta(status)
         agentsByPane[paneID] = row
         publish()
         return status

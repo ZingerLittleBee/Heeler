@@ -79,10 +79,13 @@ package final class AgentActivityStore {
             let suffix = since.map { "@\(Int($0.timeIntervalSince1970 * 1000))" } ?? ""
             let seen = status.rawValue + suffix
             let previous = statuses[key]
-            guard previous != seen else { continue }
+            let previousStatus = previous?.split(separator: "@").first.map(String.init)
+            guard previous != seen, since != nil || previousStatus != status.rawValue else { continue }
             statuses[key] = seen
             statusesChanged = true
-            let wasOnlyRead = previous == AgentStatus.done.rawValue + suffix && status == .idle
+            let wasOnlyRead =
+                status == .idle && previousStatus == AgentStatus.done.rawValue
+                && (since == nil || previous == AgentStatus.done.rawValue + suffix)
             if previous != nil || since != nil, !wasOnlyRead {
                 stamps[key] = max(stamps[key] ?? .distantPast, min(since ?? at, at))
             }

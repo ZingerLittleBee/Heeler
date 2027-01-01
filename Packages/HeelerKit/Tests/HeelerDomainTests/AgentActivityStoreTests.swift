@@ -95,6 +95,26 @@ struct AgentActivityStoreTests {
         #expect(store.stamp(for: id) == clock.date)
     }
 
+    @Test func aStatusWithoutItsHostTimeIsNotANewChange() {
+        let host = Host.fixture(name: "studio")
+        let clock = Clock()
+        let store = AgentActivityStore(now: { clock.date })
+        func agent(_ status: AgentStatus, since: TimeInterval?) -> ConsoleAgent {
+            var agent = makeAgent(host: host, paneID: "p1", status: status)
+            agent.statusChangedAt = since.map { Date(timeIntervalSince1970: $0) }
+            return agent
+        }
+        let id = agent(.done, since: nil).id
+        store.observeStatuses(of: [agent(.done, since: 100)])
+        clock.advance(30)
+        store.observeStatuses(of: [agent(.done, since: nil)])
+        #expect(store.stamp(for: id) == Date(timeIntervalSince1970: 100))
+        store.observeStatuses(of: [agent(.idle, since: nil)])
+        #expect(store.stamp(for: id) == Date(timeIntervalSince1970: 100))
+        store.observeStatuses(of: [agent(.working, since: nil)])
+        #expect(store.stamp(for: id) == clock.date)
+    }
+
     @Test func onlyOutputSeenWhileFollowingCounts() {
         let first = ChatEntryID(rawValue: "a")
         let second = ChatEntryID(rawValue: "b")
