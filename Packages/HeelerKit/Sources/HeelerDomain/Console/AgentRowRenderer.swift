@@ -156,9 +156,9 @@ package enum AgentRowRenderer {
         case .path: nonempty(row.displayCwd)
         case .launchPreset: row.agent.tokens[token.rawValue]
         case .statusBadge, .changes: nil // The card draws these, never as text.
-        case .paneID: nonempty(row.agent.paneID)
+        case .paneID: nonempty(paneID(of: row))
         case .statusSince: row.statusChangedAt.map { elapsed(since: $0, now: now) }
-        case .repo: row.repoName.flatMap(nonempty)
+        case .repo: (row.repoName ?? row.checkoutFolder).flatMap(nonempty)
         case .agentKind: nonempty(row.agent.kind)
         case .branch: row.branch.flatMap(nonempty)
         case .custom(let name), .label(let name): row.agent.tokens[name]
@@ -171,6 +171,11 @@ package enum AgentRowRenderer {
             seconds >= 86_400 ? (.days, 86_400) : seconds >= 3_600 ? (.hours, 3_600) : (.minutes, 60)
         return Duration.seconds(seconds / unit.1 * unit.1)
             .formatted(.units(allowed: [unit.0], width: .narrow, zeroValueUnits: .show(length: 1)))
+    }
+
+    private static func paneID(of row: ConsoleAgent) -> String {
+        guard row.backend == .rex else { return row.agent.paneID }
+        return row.agent.paneID.split(separator: "/").map { String($0.suffix(6)) }.joined(separator: "/")
     }
 
     private static func nonempty(_ value: String) -> String? {

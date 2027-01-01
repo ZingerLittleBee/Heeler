@@ -287,6 +287,21 @@ struct AgentRowRendererTests {
         #expect(text() == ["\(AgentRowRenderer.elapsed(since: now.addingTimeInterval(-420), now: now)) · w5:p2 · heeler · claude"])
     }
 
+    @Test func rexPaneIDShowsShortEndsAndRepoFallsBackToTheCheckoutFolder() {
+        var agent = ConsoleAgent(
+            hostID: UUID(), hostName: "Studio Mac",
+            agent: Agent(
+                terminalID: "term", kind: "claude", title: "Fix", status: .idle,
+                workspaceID: "w", tabID: "t", paneID: "session:01a2-93261ea58ac/block:01a2-77c9f3c1a2",
+                cwd: "/work/heeler", revision: 1),
+            workspaceLabel: nil, repositoryCheckout: nil, backend: .rex)
+        agent.checkoutFolder = "heeler"
+        let layout = AgentRowLayout(rows: [[.init(.paneID), .init(.repo)]])
+
+        #expect(AgentRowRenderer.render(layout: layout, agent: agent).map { $0.map(\.text).joined() }
+                == ["ea58ac/f3c1a2 · heeler"])
+    }
+
     @Test func elapsedTimeRoundsDownToOneUnit() {
         let now = Date(timeIntervalSince1970: 1_000_000)
         func elapsed(_ seconds: TimeInterval) -> String {

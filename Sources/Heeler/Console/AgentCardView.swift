@@ -55,19 +55,21 @@ struct AgentCardView: View {
     }
 
     private func presentation(now: Date) -> AgentCardPresentation {
-        if !layout.shows(.statusSince), !layout.shows(.branch), let precomputedPresentation {
+        if !layout.shows(.statusSince), !readsCheckout, let precomputedPresentation {
             return precomputedPresentation
         }
         return AgentCardPresentation(
-            agent: agentWithBranch, layout: layout, hiding: hiddenTokens, leadsWithMark: true, now: now)
+            agent: agentWithCheckout, layout: layout, hiding: hiddenTokens, leadsWithMark: true, now: now)
     }
 
-    private var agentWithBranch: ConsoleAgent {
-        guard layout.shows(.branch), case .loaded(let checkout) = changes?.phase,
-            case .named(let name) = checkout.head.branch
-        else { return agent }
+    private var readsCheckout: Bool { layout.shows(.branch) || layout.shows(.repo) }
+
+    private var agentWithCheckout: ConsoleAgent {
+        guard readsCheckout, case .loaded(let checkout) = changes?.phase else { return agent }
         var shown = agent
-        shown.branch = name
+        shown.checkoutFolder = RemoteHostPath.lastComponent(
+            of: String(decoding: checkout.checkout.topLevel, as: UTF8.self))
+        if case .named(let name) = checkout.head.branch { shown.branch = name }
         return shown
     }
 
