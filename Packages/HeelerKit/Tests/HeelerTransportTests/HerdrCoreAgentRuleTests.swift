@@ -100,4 +100,18 @@ import HeelerExtensionCore
             #expect(agent.kind.allSatisfy { $0.isASCII && ($0.isLowercase || $0.isNumber || $0 == "-" || $0 == "_") }, "\(app)")
         }
     }
+
+    @Test func aDshTuiReportStaysGenericAndShowsItsName() throws {
+        let record = try Self.terminal(.object([
+            "address": .string("t1"), "state": .string("live"), "pid": .number(7),
+            "foreground": .object([
+                "name": .string("tool"), "argv": .array([.string("tool")]), "cwd": .string("/w"),
+            ]),
+            "status": .object(["app": .string("dsh-tui"), "state": .string("idle")]),
+        ]))
+        let agent = try #require(HerdrCoreAgentRule.agent(in: record))
+        #expect(!agent.isKnownProgram)
+        #expect(agent.kind == "dsh-tui")
+        #expect(AgentNotificationIdentity.kindLabel(agent.kind) == "DeepSeek Harness")
+    }
 }

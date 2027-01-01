@@ -37,6 +37,7 @@ package enum AgentNotificationIdentity {
         case "maki": "Maki"
         case "muse": "Muse"
         case "qwen": "Qwen Code"
+        case "dsh-tui": "DeepSeek Harness"
         case "unknown": String(localized: "Unknown")
         default: rawValue
         }

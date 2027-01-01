@@ -3,7 +3,7 @@
   "files": [
     {
       "path": "core/agent-rule.js",
-      "sha256": "a64018a2be8e4d08c9388a72f79bc8d1a55f1628f04a87ecdaa405575045a33a"
+      "sha256": "492bfb12c705f8bf0ddba4bb090dbd9c06e5d4d6709d605b153dd6841673653c"
     },
     {
       "path": "core/client.js",
@@ -95,7 +95,7 @@
     },
     {
       "path": "rex/websocket.js",
-      "sha256": "ca4b453e8c730e60a7d7394275faaca391fe04b67e6a4d8c333ae649593c7e65"
+      "sha256": "982c40fee195f994cba7140c5168bb925e57e1d49593f48b48b67ee0382cfa62"
     },
     {
       "path": "shared/activity-envelope.js",
