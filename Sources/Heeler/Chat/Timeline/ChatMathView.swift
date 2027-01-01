@@ -125,10 +125,8 @@ enum ChatMathRenderer {
         guard meter.error == nil else { return nil }
         let raw = meter.intrinsicContentSize
         guard raw.width.isFinite, raw.height.isFinite, raw.width > 0, raw.height > 0 else { return nil }
-        let bottomMargin = max(margin, 1 + (size / 2 - raw.height) / 2)
-        let insets = UIEdgeInsets(top: margin, left: 1, bottom: bottomMargin, right: 1)
-        let width = (raw.width + insets.left + insets.right).rounded(.up)
-        let height = (raw.height + insets.top + insets.bottom).rounded(.up)
+        let width = (raw.width + 2).rounded(.up)
+        let height = (raw.height + 2 * margin).rounded(.up)
         let maxWidth = isDisplay ? widestDisplay : widestInline
         let maxHeight = isDisplay ? tallestDisplay : tallestInline
         guard width.isFinite, height.isFinite,
@@ -136,6 +134,9 @@ enum ChatMathRenderer {
             width <= maxWidth, height <= maxHeight,
             width * height <= largestArea
         else { return nil }
+        let renderTop = max(margin, (size * 0.75).rounded(.up))
+        let renderBottom = max(margin, (size / 2).rounded(.up), (1 + (size / 2 - raw.height) / 2).rounded(.up))
+        let insets = UIEdgeInsets(top: renderTop, left: 1, bottom: renderBottom, right: 1)
         var math = MathImage(
             latex: prepared, fontSize: size, textColor: .black, labelMode: isDisplay ? .display : .text,
             textAlignment: .left)
@@ -145,8 +146,60 @@ enum ChatMathRenderer {
             return nil
         }
         let content = max(layout.ascent + layout.descent, size / 2)
-        let baseline = insets.bottom + (image.size.height - insets.top - insets.bottom - content) / 2 + layout.descent
-        return Drawing(image: image, baseline: baseline)
+        let rawBaseline =
+            insets.bottom + (image.size.height - insets.top - insets.bottom - content) / 2 + layout.descent
+        return trimmed(image: image, baseline: rawBaseline, layout: layout, margin: margin)
+    }
+
+    private static func trimmed(
+        image: UIImage, baseline: CGFloat, layout: MathImage.LayoutInfo, margin: CGFloat
+    ) -> Drawing? {
+        guard let cgImage = image.cgImage else { return Drawing(image: image, baseline: baseline) }
+        let pixelWidth = cgImage.width
+        let pixelHeight = cgImage.height
+        let scale = image.scale
+        guard pixelWidth > 0, pixelHeight > 0, scale > 0 else { return Drawing(image: image, baseline: baseline) }
+        var alpha = [UInt8](repeating: 0, count: pixelWidth * pixelHeight)
+        guard let context = CGContext(
+            data: &alpha,
+            width: pixelWidth,
+            height: pixelHeight,
+            bitsPerComponent: 8,
+            bytesPerRow: pixelWidth,
+            space: CGColorSpaceCreateDeviceGray(),
+            bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue
+        ) else { return Drawing(image: image, baseline: baseline) }
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: pixelWidth, height: pixelHeight))
+        var minRow = pixelHeight
+        var maxRow = -1
+        for row in 0..<pixelHeight {
+            let start = row * pixelWidth
+            var hasInk = false
+            for col in 0..<pixelWidth where alpha[start + col] > 0 {
+                hasInk = true
+                break
+            }
+            if hasInk {
+                if minRow == pixelHeight { minRow = row }
+                maxRow = row
+            }
+        }
+        guard maxRow >= minRow else { return nil }
+        let heightPt = image.size.height
+        let metricTopRow = Int(floor((heightPt - (baseline + max(layout.ascent, 0))) * scale))
+        let metricBottomRow = Int(ceil((heightPt - (baseline - max(layout.descent, 0))) * scale)) - 1
+        let keepPx = Int(ceil(margin * scale))
+        let cropTopPx = max(0, min(minRow, metricTopRow) - keepPx)
+        let bottomExclusivePx = min(pixelHeight, max(maxRow, metricBottomRow) + 1 + keepPx)
+        let cropBottomPx = pixelHeight - bottomExclusivePx
+        let newHeightPx = pixelHeight - cropTopPx - cropBottomPx
+        guard newHeightPx > 0, (cropTopPx > 0 || cropBottomPx > 0),
+            let cropped = cgImage.cropping(
+                to: CGRect(x: 0, y: cropTopPx, width: pixelWidth, height: newHeightPx))
+        else { return Drawing(image: image, baseline: baseline) }
+        return Drawing(
+            image: UIImage(cgImage: cropped, scale: scale, orientation: .up),
+            baseline: baseline - CGFloat(cropBottomPx) / scale)
     }
 
     static func strippingRowSpacing(_ latex: String) -> String {

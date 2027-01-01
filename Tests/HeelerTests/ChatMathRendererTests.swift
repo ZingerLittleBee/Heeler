@@ -142,11 +142,85 @@ struct ChatMathRendererTests {
         }
     }
 
+    @Test(
+        "Inline radical degrees, standalone scripts, and accented symbols keep full vertical ink clearance",
+        arguments: [
+            "\\sqrt[3]{x}",
+            "\\sqrt[3]{8} = 2",
+            "\\sqrt[10]{x}",
+            "\\sqrt[5]{x}",
+            "\\sqrt[3]{27}",
+            "\\sqrt[4]{16}",
+            "\\sqrt[n]{a}",
+            "\\sqrt[\\frac{1}{2}]{x}",
+            "_2",
+            "_{n+1}",
+            "^2",
+            "\\ldots",
+            "\\dots",
+            ".",
+            "\\_",
+            "\\hat{A}",
+            "\\widetilde{M}",
+            "\\vec{x}",
+            "\\overline{x+y}",
+        ])
+    func preservesFullVerticalInkForInlineFormulas(_ latex: String) throws {
+        for size in [CGFloat(15), 17, 28, 53] {
+            let drawing = try #require(ChatMathRenderer.inlineDrawing(latex, size: size))
+            let (count, minRow, maxRow, pixelHeight) = Self.inkProfile(in: drawing.image)
+            let clearance = max(Int(drawing.image.scale.rounded()), 1)
+            #expect(count > 0)
+            #expect(minRow >= clearance)
+            #expect(maxRow <= pixelHeight - 1 - clearance)
+            #expect(drawing.baseline > 0)
+            #expect(drawing.baseline < drawing.image.size.height)
+        }
+    }
+
+    @Test("Normal inline formulas keep compact heights without extra vertical padding")
+    func keepsCompactHeightsForNormalInlineFormulas() throws {
+        for latex in ["x", "x^2", "\\alpha_6", "s_1 = 1", "1, \\ldots, n", "E = mc^2", "x_2"] {
+            let drawing = try #require(ChatMathRenderer.inlineDrawing(latex, size: 17))
+            #expect(drawing.image.size.height <= 18)
+        }
+        for latex in ["\\sqrt{2}", "\\sqrt[n]{a}"] {
+            let drawing = try #require(ChatMathRenderer.inlineDrawing(latex, size: 17))
+            #expect(drawing.image.size.height <= 21)
+        }
+    }
+
+    @Test(
+        "Display formulas keep full vertical margin clearance without clipping",
+        arguments: [
+            "\\sqrt[3]{x} + \\sqrt[10]{y}",
+            "\\sqrt[\\frac{1}{2}]{x}",
+            "_2",
+            "\\ldots",
+            "\\sum_{k=1}^n \\frac{1}{k}",
+        ])
+    func preservesFullVerticalInkForDisplayFormulas(_ latex: String) throws {
+        for size in [CGFloat(17), 28] {
+            let drawing = try #require(ChatMathRenderer.drawing(latex, size: size, isDisplay: true))
+            let (count, minRow, maxRow, pixelHeight) = Self.inkProfile(in: drawing.image)
+            let marginPx = Int(ceil((size / 4).rounded(.up) * drawing.image.scale))
+            #expect(count > 0)
+            #expect(minRow >= marginPx)
+            #expect(maxRow <= pixelHeight - 1 - marginPx)
+            #expect(drawing.baseline > 0)
+            #expect(drawing.baseline < drawing.image.size.height)
+        }
+    }
+
     private static func opaquePixelCount(in image: UIImage) -> Int {
-        guard let cgImage = image.cgImage else { return 0 }
+        inkProfile(in: image).count
+    }
+
+    private static func inkProfile(in image: UIImage) -> (count: Int, minRow: Int, maxRow: Int, height: Int) {
+        guard let cgImage = image.cgImage else { return (0, 0, -1, 0) }
         let width = cgImage.width
         let height = cgImage.height
-        guard width > 0, height > 0 else { return 0 }
+        guard width > 0, height > 0 else { return (0, 0, -1, 0) }
         var bytes = [UInt8](repeating: 0, count: width * height)
         guard let context = CGContext(
             data: &bytes,
@@ -156,10 +230,23 @@ struct ChatMathRendererTests {
             bytesPerRow: width,
             space: CGColorSpaceCreateDeviceGray(),
             bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue
-        ) else { return 0 }
+        ) else { return (0, 0, -1, height) }
         context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
-        return bytes.reduce(into: 0) { count, alpha in
-            if alpha > 0 { count += 1 }
+        var count = 0
+        var minRow = height
+        var maxRow = -1
+        for row in 0..<height {
+            let start = row * width
+            var rowInk = false
+            for col in 0..<width where bytes[start + col] > 0 {
+                count += 1
+                rowInk = true
+            }
+            if rowInk {
+                if minRow == height { minRow = row }
+                maxRow = row
+            }
         }
+        return (count, minRow, maxRow, height)
     }
 }
