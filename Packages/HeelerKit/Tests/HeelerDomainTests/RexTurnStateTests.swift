@@ -176,6 +176,66 @@ struct RexTurnStateTests {
         #expect(!left.isDone)
     }
 
+    private func time(_ second: Int) -> String? {
+        report("idle", at: second).updatedAt
+    }
+
+    @Test func sinceStaysWhileTheStatusDoes() {
+        let link = UUID()
+        var state = RexTurnState()
+        state.note(report("working", at: 1, on: link), kind: "codex")
+        state.note(report("working", at: 2, on: link), kind: "codex")
+        state.note(report("working", at: 3, on: UUID()), kind: "codex")
+        #expect(state.since == time(1))
+
+        state.note(report("blocked", at: 4, on: link), kind: "codex")
+        #expect(state.since == time(4))
+        state.note(report("done", at: 5, on: link, turns: 1), kind: "codex")
+        #expect(state.since == time(5))
+        state.markSeen()
+        state.note(report("done", at: 6, on: link, turns: 1), kind: "codex")
+        state.note(report("idle", at: 7, on: link, turns: 1), kind: "codex")
+        state.note(report("idle", at: 8, on: UUID()), kind: "codex")
+        #expect(state.since == time(5))
+    }
+
+    @Test(arguments: ["done", "working"])
+    func aTurnHeardBetweenTwoInventoriesMovesSince(state word: String) {
+        let link = UUID()
+        var state = RexTurnState()
+        state.note(report(word, at: 1, on: link), kind: "codex")
+        state.note(report(word, at: 9, on: link, turns: 1), kind: "codex")
+        #expect(state.since == time(9))
+    }
+
+    @Test func acrossLinksOnlyATurnOrANewStatusMovesSince() {
+        var finished = RexTurnState()
+        finished.note(report("working", at: 1, on: UUID()), kind: "codex")
+        finished.note(report("done", at: 5, on: UUID()), kind: "codex")
+        #expect(finished.since == time(5))
+        finished.note(report("done", at: 5, on: UUID()), kind: "codex")
+        #expect(finished.since == time(5))
+        finished.note(report("done", at: 8, on: UUID()), kind: "codex")
+        #expect(finished.since == time(8))
+
+        var other = RexTurnState()
+        other.note(report("done", at: 2, on: UUID()), kind: "codex")
+        other.note(report("done", at: 3, on: UUID(), owner: (78, "codex")), kind: "codex")
+        #expect(other.since == time(3))
+    }
+
+    @Test func sinceSurvivesARelaunch() {
+        let defaults = InMemoryUserDefaults()
+        let host = UUID()
+        let memory = HerdrCoreHostMemory(defaults: defaults)
+        memory.noteCore("instance-0001", for: host)
+        memory.updateRexTurnState(of: "a", for: host) { $0.note(report("working", at: 1, on: UUID()), kind: "codex") }
+
+        let relaunched = HerdrCoreHostMemory(defaults: defaults)
+        relaunched.updateRexTurnState(of: "a", for: host) { $0.note(report("working", at: 7, on: UUID()), kind: "codex") }
+        #expect(relaunched.rexTurnStates(for: host)["a"]?.since == time(1))
+    }
+
     /// The memory lives on this device: it survives a relaunch, goes with
     /// terminals the server no longer lists, with another server instance and
     /// with its Host.
