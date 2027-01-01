@@ -159,7 +159,9 @@ package enum AgentActivityContentBuilder {
             status: wireStatus(agent.agent.status),
             title: trimmed.isEmpty ? nil : trimmed,
             rows: layout.map { layout in
-                AgentRowRenderer.render(layout: layout.normalizedForConsole(), agent: agent).map { row in
+                AgentRowRenderer.render(
+                    layout: layout.normalizedForConsole().droppingConsoleOnlyFields(), agent: agent
+                ).map { row in
                     row.map { field in
                         AgentActivityDetails.Field(
                             text: prefixGraphemes(field.text, max: maxTitleGraphemes),

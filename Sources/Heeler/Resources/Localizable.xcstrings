@@ -11289,6 +11289,28 @@
         }
       }
     },
+    "Agent program, such as claude or codex" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent のプログラム（例: claude、codex）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 程序，如 claude 或 codex"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 程式，例如 claude 或 codex"
+          }
+        }
+      }
+    },
     "Agent settings" : {
       "comment" : "VoiceOver label of the Agent header button that opens model and effort settings.",
       "localizations" : {
@@ -17798,7 +17820,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "エージェントのチェックアウトの変更集計"
+            "value" : "Agent のチェックアウトの変更集計"
           }
         },
         "zh-Hans" : {
@@ -62945,6 +62967,28 @@
         }
       }
     },
+    "Pane ID on the Host" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホスト上のペイン ID"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机上的窗格 ID"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主機上的窗格 ID"
+          }
+        }
+      }
+    },
     "Pane title" : {
       "localizations" : {
         "ja" : {
@@ -69778,6 +69822,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "存放庫"
+          }
+        }
+      }
+    },
+    "Repository name of the Agent's Checkout" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent のチェックアウトのリポジトリ名"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 所在检出的仓库名称"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 所在簽出的儲存庫名稱"
           }
         }
       }
@@ -98398,6 +98464,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "經由跳板主機 %@。"
+          }
+        }
+      }
+    },
+    "Time in the current status, such as 7m or 2d" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在のステータスの継続時間（例: 7m、2d）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "处于当前状态的时长，如 7m 或 2d"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "處於目前狀態的時間，例如 7m 或 2d"
           }
         }
       }

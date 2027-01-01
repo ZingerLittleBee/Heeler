@@ -54,9 +54,10 @@ struct AgentCardView: View {
         if let changes { .store(changes) } else { sampleChanges.map { .sample($0) } }
     }
 
-    private var presentation: AgentCardPresentation {
-        precomputedPresentation
-            ?? AgentCardPresentation(agent: agent, layout: layout, hiding: hiddenTokens, leadsWithMark: true)
+    private func presentation(now: Date) -> AgentCardPresentation {
+        if !layout.shows(.statusSince), let precomputedPresentation { return precomputedPresentation }
+        return AgentCardPresentation(
+            agent: agent, layout: layout, hiding: hiddenTokens, leadsWithMark: true, now: now)
     }
 
     private var mark: AgentKindMark { AgentKindMark(kind: agent.agent.kind) }
@@ -65,9 +66,20 @@ struct AgentCardView: View {
     /// has no capsule.
     private var showsStatusBadge: Bool { agent.agent.status.displayTitle != nil }
 
+    @ViewBuilder
     var body: some View {
+        if let since = agent.statusChangedAt, layout.shows(.statusSince) {
+            TimelineView(.periodic(from: since, by: 60)) { context in
+                card(now: context.date)
+            }
+        } else {
+            card(now: Date())
+        }
+    }
+
+    private func card(now: Date) -> some View {
         let _ = PerfTrace.count("AgentCardView.body")
-        let presentation = presentation
+        let presentation = presentation(now: now)
         var lines = resolvedLines(for: presentation)
         let speaksStatus = !lines.places(.statusBadge)
         let footer = stacksTrailing ? lines.takeTrailing() : []
@@ -76,7 +88,7 @@ struct AgentCardView: View {
             saved: saved,
             status: agent.agent.status,
             totalsSource: totalsSource)
-        Group {
+        return Group {
             if let heading, lead == .card {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .center, spacing: cardColumn.spacing) {

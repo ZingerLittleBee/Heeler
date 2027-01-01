@@ -56,7 +56,9 @@ struct AgentRowLayoutTests {
         #expect(AgentRowToken(rawValue: "status_badge") == .statusBadge)
         #expect(AgentRowToken(rawValue: "launch_preset") == .launchPreset)
         #expect(AgentRowToken.launchPreset.rawValue == "launch_preset")
-        #expect(AgentRowToken.heelerBuiltins == [.host, .backend, .status, .directory, .path, .launchPreset])
+        #expect(AgentRowToken.heelerBuiltins == [
+            .host, .backend, .status, .directory, .path, .launchPreset, .statusSince, .paneID, .repo, .agentKind,
+        ])
         #expect(!AgentRowToken.herdrBuiltins.contains(.launchPreset))
         #expect(!AgentRowToken.herdrBuiltins.contains(.stateIcon))
         #expect(AgentRowToken.herdrBuiltins.contains(.stateText))

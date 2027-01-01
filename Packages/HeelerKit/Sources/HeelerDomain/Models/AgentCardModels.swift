@@ -12,15 +12,15 @@ package struct AgentCardPresentation: Equatable, Sendable {
 
     package init(
         agent: ConsoleAgent, layout: AgentRowLayout = .heelerDefault, hiding: Set<AgentRowToken> = [],
-        leadsWithMark: Bool = false
+        leadsWithMark: Bool = false, now: Date = Date()
     ) {
         isMarked = leadsWithMark && AgentKindMark.names(kind: agent.agent.kind)
         var omitsMarkedKind = leadsWithMark
         var rendered = AgentRowRenderer.renderSlots(
-            layout: layout, agent: agent, hiding: hiding, omittingMarkedKind: omitsMarkedKind)
+            layout: layout, agent: agent, hiding: hiding, omittingMarkedKind: omitsMarkedKind, now: now)
         if rendered.isEmpty, leadsWithMark {
             omitsMarkedKind = false
-            rendered = AgentRowRenderer.renderSlots(layout: layout, agent: agent, hiding: hiding)
+            rendered = AgentRowRenderer.renderSlots(layout: layout, agent: agent, hiding: hiding, now: now)
         }
         if rendered.isEmpty {
             let name = agent.agent.displayName
@@ -36,7 +36,7 @@ package struct AgentCardPresentation: Equatable, Sendable {
         let configured = layout.rows(forAgentKind: agent.agent.kind).enumerated().filter { !$0.element.isEmpty }
         emptiedSlots = Set(configured.map(\.offset)).subtracting(slots)
         trailing = AgentRowRenderer.renderTrailing(
-            layout: layout, agent: agent, hiding: hiding, omittingMarkedKind: omitsMarkedKind)
+            layout: layout, agent: agent, hiding: hiding, omittingMarkedKind: omitsMarkedKind, now: now)
     }
 
     package var switcherTitle: String {

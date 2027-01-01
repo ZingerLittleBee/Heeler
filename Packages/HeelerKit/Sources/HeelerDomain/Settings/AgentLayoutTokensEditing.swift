@@ -208,6 +208,14 @@ package enum AgentLayoutTokensEditing {
             String(localized: "Working directory path")
         case .launchPreset:
             String(localized: "Launch Preset the Agent was started with")
+        case .paneID:
+            String(localized: "Pane ID on the Host")
+        case .statusSince:
+            String(localized: "Time in the current status, such as 7m or 2d")
+        case .repo:
+            String(localized: "Repository name of the Agent's Checkout")
+        case .agentKind:
+            String(localized: "Agent program, such as claude or codex")
         case .statusBadge:
             String(localized: "Agent Status in its colored capsule")
         case .changes:
