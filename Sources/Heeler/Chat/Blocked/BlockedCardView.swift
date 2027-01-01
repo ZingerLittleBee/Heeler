@@ -87,7 +87,9 @@ private struct BlockedDialogCard: View {
         _selection = State(initialValue: store.checkedSelection() ?? card.dialog.focus.checked)
         let typed = store.typedAnswer(field: 0, on: card)
         _text = State(initialValue: typed)
-        _isAddingNote = State(initialValue: !typed.isEmpty && Self.noteKinds.contains(card.dialog.kind))
+        _isAddingNote = State(
+            initialValue: !typed.isEmpty && Self.noteKinds.contains(card.dialog.kind)
+                && !(card.dialog.kind == .agyCommand && card.takesRequest))
     }
 
     private static let noteKinds: Set<BlockedDialogKind> = [
@@ -877,7 +879,9 @@ private struct BlockedDialogCard: View {
     private var textEntry: some View {
         switch dialog.kind {
         case let kind where Self.noteKinds.contains(kind):
-            noteEntry
+            if !(kind == .agyCommand && card.takesRequest) {
+                noteEntry
+            }
         case .claudePlan:
             if let field = dialog.options.last(where: { $0.role == .otherText && $0.input != nil }) {
                 planFeedback(field)

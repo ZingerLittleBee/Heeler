@@ -19,6 +19,20 @@ package enum AgyAnswer {
         }
     }
 
+    package struct Target: Equatable, Sendable {
+        package let cascade: String
+        package let trajectory: String
+        package let step: Int
+        package let mark: String
+
+        package init(cascade: String, trajectory: String, step: Int, mark: String) {
+            self.cascade = cascade
+            self.trajectory = trajectory
+            self.step = step
+            self.mark = mark
+        }
+    }
+
     package enum Outcome: Equatable, Sendable {
         case delivered
         case absent
@@ -55,9 +69,9 @@ package enum AgyAnswer {
                 let role = dialog.option(ordinal)?.role, role == .approve || role == .decline
             else { return nil }
             if dialog.kind == .agyCommand {
-                return dialog.subject.command.map { .command($0, allow: role == .approve) }
+                return (dialog.subject.rawTarget ?? dialog.subject.command).map { .command($0, allow: role == .approve) }
             }
-            return dialog.subject.filePath.map { .file($0, allow: role == .approve) }
+            return (dialog.subject.rawTarget ?? dialog.subject.filePath).map { .file($0, allow: role == .approve) }
         default:
             return nil
         }
@@ -86,9 +100,19 @@ package enum AgyAnswer {
         return text.isEmpty ? nil : text
     }
 
-    package static func deliveryScript(processIDs: [Int], request: Request, conversation: String? = nil) -> Data {
+    package static func deliveryScript(
+        processIDs: [Int], request: Request, conversation: String? = nil, target: Target? = nil
+    ) -> Data {
         var object: [String: Any] = ["pids": processIDs]
         object["conversation"] = conversation
+        if let target {
+            object["target"] = [
+                "cascade": target.cascade,
+                "trajectory": target.trajectory,
+                "step": target.step,
+                "mark": target.mark,
+            ]
+        }
         switch request {
         case .questions(let questions):
             object["questions"] = questions.map { question in
@@ -103,7 +127,7 @@ package enum AgyAnswer {
             object["file"] = path
             object["allow"] = allow
         }
-        return script(running: python, request: object)
+        return script(running: AgyMemberApproval.common + "\n\n" + python, request: object)
     }
 
     static func script(running body: String, request: [String: Any]) -> Data {
@@ -201,17 +225,50 @@ package enum AgyAnswer {
         try:
             wanted = json.loads(base64.b64decode(os.environ["HEELER_AGY_REQUEST"]))
             conversation = wanted.get("conversation")
+            expected = wanted.get("target")
             matches = []
             for daemon in daemons(wanted["pids"]):
-                summaries = call(daemon, "GetAllCascadeTrajectories", {}).get("trajectorySummaries", {})
-                for cascade, summary in summaries.items():
+                listed = summaries(daemon)
+                if isinstance(expected, dict):
+                    cascade = expected.get("cascade")
+                    step_index = expected.get("step")
+                    if not isinstance(cascade, str) or type(step_index) is not int or step_index < 0:
+                        done("ABSENT")
                     if conversation and cascade != conversation:
                         continue
-                    offset = max(0, summary.get("stepCount", 0) - 10)
-                    steps = call(daemon, "GetCascadeTrajectorySteps",
-                                 {"cascadeId": cascade, "stepOffset": offset}).get("steps", [])
-                    for index, step in enumerate(steps):
-                        if step.get("status") != "CORTEX_STEP_STATUS_WAITING":
+                    summary = listed.get(cascade)
+                    if not isinstance(summary, dict) or summary.get("killed"):
+                        continue
+                    trajectory = str(summary.get("trajectoryId") or "")
+                    if trajectory != expected.get("trajectory"):
+                        continue
+                    offset = max(0, int(summary.get("stepCount") or 0) - 10)
+                    if step_index < offset:
+                        recent = steps(daemon, cascade, step_index)
+                        place = 0
+                    else:
+                        recent = steps(daemon, cascade, offset)
+                        place = step_index - offset
+                    if not (0 <= place < len(recent)):
+                        continue
+                    step = recent[place]
+                    if not isinstance(step, dict) or step.get("status") != WAITING:
+                        continue
+                    wants = asked(step)
+                    if not wants or mark(wants, step) != expected.get("mark"):
+                        continue
+                    answer = interaction(wanted, table(step.get("requestedInteraction")))
+                    if answer:
+                        answer.update(trajectoryId=trajectory, stepIndex=step_index)
+                        matches.append((daemon, {"cascadeId": cascade, "interaction": answer}))
+                    continue
+                for cascade, summary in listed.items():
+                    if conversation and cascade != conversation:
+                        continue
+                    offset = max(0, int(summary.get("stepCount") or 0) - 10)
+                    recent = steps(daemon, cascade, offset)
+                    for index, step in enumerate(recent):
+                        if step.get("status") != WAITING:
                             continue
                         answer = interaction(wanted, step.get("requestedInteraction", {}))
                         if answer:

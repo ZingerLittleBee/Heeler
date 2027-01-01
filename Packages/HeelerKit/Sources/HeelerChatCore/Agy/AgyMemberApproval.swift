@@ -102,7 +102,7 @@ package enum AgyMemberApproval {
 
     package static func readScript(processIDs: [Int], cascades: [String], watching: [ID]) -> Data {
         AgyAnswer.script(
-            running: common + "\n\n" + reader,
+            running: common + "\n\n" + describing + "\n\n" + reader,
             request: [
                 "pids": processIDs,
                 "cascades": cascades,
@@ -220,7 +220,7 @@ package enum AgyMemberApproval {
             changesAreMissing: changesAreMissing, mark: line.mark, isPermission: isPermission, isCut: line.isCut)
     }
 
-    private static func shown(_ text: String) -> String {
+    package static func shown(_ text: String) -> String {
         var shown = ""
         var previous: Unicode.Scalar?
         for scalar in text.unicodeScalars {
@@ -243,7 +243,7 @@ package enum AgyMemberApproval {
         }
     }
 
-    private static let common = #"""
+    package static let common = #"""
         import calendar, hashlib, re, time
 
         started = time.monotonic()
@@ -275,8 +275,18 @@ package enum AgyMemberApproval {
                 return ("question", "", "\n".join(texts))
             return ("other", "", "")
 
-        def mark(wants):
-            return hashlib.sha256("\n".join(wants).encode("utf-8", "replace")).hexdigest()
+        def mark(wants, step=None):
+            parts = list(wants)
+            if step is not None:
+                tool = table(table(step.get("metadata")).get("toolCall"))
+                parts.append(str(tool.get("name") or ""))
+                raw = str(tool.get("argumentsJson") or "")
+                try:
+                    raw = json.dumps(json.loads(raw), sort_keys=True, separators=(",", ":"))
+                except Exception:
+                    pass
+                parts.append(raw)
+            return hashlib.sha256("\n".join(parts).encode("utf-8", "replace")).hexdigest()
 
         def seconds(stamp):
             found = re.match(r"(\d{4})-(\d\d)-(\d\d)[Tt](\d\d):(\d\d):(\d\d)(\.\d+)?([Zz]|[+-]\d\d:\d\d)?$", str(stamp or ""))
@@ -320,7 +330,7 @@ package enum AgyMemberApproval {
             return False
         """#
 
-    private static let reader = #"""
+    package static let describing = #"""
         def shortened(value, cut):
             if isinstance(value, str):
                 lines = value.split("\n")
@@ -350,10 +360,12 @@ package enum AgyMemberApproval {
             return {
                 "cascade": cascade, "trajectory": trajectory, "step": index, "kind": kind,
                 "tool": str(tool.get("name") or ""), "action": action, "target": target[:32000],
-                "isCut": len(target) > 32000, "mark": mark(wants), "waited": waited(step),
+                "isCut": len(target) > 32000, "mark": mark(wants, step), "waited": waited(step),
                 "exists": os.path.exists(os.path.expanduser(target)) if writes else None,
                 "arguments": arguments, "argumentsAreCut": bool(cut)}
+        """#
 
+    private static let reader = #"""
         try:
             wanted = json.loads(base64.b64decode(os.environ["HEELER_AGY_REQUEST"]))
             servers = daemons(wanted["pids"])
@@ -445,7 +457,7 @@ package enum AgyMemberApproval {
                 done("MEMBERS_GONE")
             step = current(holder, wanted)
             wants = asked(step)
-            if step.get("status") != WAITING or not wants or wants[0] != "permission" or mark(wants) != wanted["mark"]:
+            if step.get("status") != WAITING or not wants or wants[0] != "permission" or mark(wants, step) != wanted["mark"]:
                 done("MEMBERS_GONE")
         except Exception:
             done("MEMBERS_NOT_SENT")

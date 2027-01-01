@@ -337,4 +337,37 @@ struct AgentNotificationBannerStoreTests {
             store.banner?.target.paneID == "wR:pC"
         }
     }
+
+    @Test func suppressedBaselineDoesNotBannerInitialBlockedButRealTransitionsDo() async throws {
+        world.triggers[hostID] = NotificationTriggerPreferences()
+        var overrideStatus: AgentBannerStatus?
+        let store = AgentNotificationBannerStore(
+            holdDuration: .milliseconds(20),
+            dismissDelay: .seconds(5),
+            presentedAgent: { self.world.presentedAgent },
+            triggers: { self.world.triggers[$0] },
+            playSound: { self.world.soundCount += 1 },
+            isSoundEnabled: { self.world.isSoundEnabled },
+            bannerStatus: { overrideStatus ?? AgentBannerStatus(status: $0.agent.status) })
+
+        store.agentsDidChange([agent("wV:p1", .working)])
+        overrideStatus = AgentBannerStatus(status: .blocked, suppressesAlert: true)
+        store.agentsDidChange([agent("wV:p1", .blocked)])
+
+        try await waitPastHold()
+        #expect(store.banner == nil)
+        #expect(world.soundCount == 0)
+
+        overrideStatus = nil
+        store.agentsDidChange([agent("wV:p1", .blocked)])
+        try await waitPastHold()
+        #expect(store.banner == nil)
+        #expect(world.soundCount == 0)
+
+        store.agentsDidChange([agent("wV:p1", .working)])
+        store.agentsDidChange([agent("wV:p1", .blocked)])
+
+        try await waitUntil("a later transition should banner once") { store.banner != nil }
+        #expect(world.soundCount == 1)
+    }
 }

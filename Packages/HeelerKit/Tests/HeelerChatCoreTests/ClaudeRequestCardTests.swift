@@ -8,9 +8,9 @@ import HeelerChatCoreTestSupport
 
 @Suite("Claude Code request cards")
 struct ClaudeRequestCardTests {
-    static func waiting(_ name: String = "10.20", tool: String, input: [String: Any]) -> ClaudeAnswer.Waiting {
+    static func waiting(_ name: String = "10.20", tool: String, input: [String: Any]) -> AgentRequest.Open {
         let object: [String: Any] = ["hook_event_name": "PermissionRequest", "tool_name": tool, "tool_input": input]
-        return ClaudeAnswer.Waiting(name: name, input: (try? JSONSerialization.data(withJSONObject: object)) ?? Data())
+        return AgentRequest.Open(name: name, input: (try? JSONSerialization.data(withJSONObject: object)) ?? Data())
     }
 
     static func question(multiSelect: Bool = false, text: String = "Which color do you pick?") -> [String: Any] {
@@ -108,7 +108,7 @@ struct ClaudeRequestCardTests {
         #expect(ClaudeRequestCard.built(from: Self.waiting(tool: "Bash", input: ["command": ""])) == nil)
         #expect(ClaudeRequestCard.built(from: Self.waiting(tool: "AskUserQuestion", input: ["questions": []])) == nil)
         #expect(
-            ClaudeRequestCard.built(from: ClaudeAnswer.Waiting(name: "1.2", input: Data("not json".utf8))) == nil)
+            ClaudeRequestCard.built(from: AgentRequest.Open(name: "1.2", input: Data("not json".utf8))) == nil)
     }
 
     @Test func aQuestionWithPreviewsAndAPlanWithoutTextStayOnTheScreen() {
@@ -121,7 +121,7 @@ struct ClaudeRequestCardTests {
 
     @Test func aHostWithoutTheHookIsProbedAgainAfterAWhile() async {
         let clock = ManualClock()
-        let availability = ClaudeAnswer.Availability(now: clock.clock.now, retryAfter: .seconds(60))
+        let availability = AgentRequest.Availability(now: clock.clock.now, retryAfter: .seconds(60))
         #expect(await !availability.skips)
         await availability.noteOff()
         #expect(await availability.skips)
@@ -132,11 +132,11 @@ struct ClaudeRequestCardTests {
     @Test func theFirstBuildableRequestWins() throws {
         let ignored = Self.waiting("1.1", tool: "Write", input: ["file_path": "/tmp/a"])
         let asked = Self.waiting("1.2", tool: "AskUserQuestion", input: ["questions": [Self.question()]])
-        #expect(ClaudeRequestCard.first(in: [ignored, asked])?.name == "1.2")
-        #expect(ClaudeRequestCard.first(in: []) == nil)
+        #expect(ClaudeAnswer.dialect.first(in: [ignored, asked])?.name == "1.2")
+        #expect(ClaudeAnswer.dialect.first(in: []) == nil)
         let later = Self.waiting("1.3", tool: "AskUserQuestion", input: ["questions": [Self.question(text: "Which size?")]])
-        #expect(ClaudeRequestCard.first(in: [asked, later], preferring: "1.3")?.name == "1.3")
-        #expect(ClaudeRequestCard.first(in: [asked, later], preferring: "9.9")?.name == "1.2")
+        #expect(ClaudeAnswer.dialect.first(in: [asked, later], preferring: "1.3")?.name == "1.3")
+        #expect(ClaudeAnswer.dialect.first(in: [asked, later], preferring: "9.9")?.name == "1.2")
     }
 
     @Test func aSubagentRequestCarriesItsSubagentFlag() throws {
@@ -152,7 +152,7 @@ struct ClaudeRequestCardTests {
         ]
         let subagentData = try JSONSerialization.data(withJSONObject: subagentPayload)
         let subagent = try #require(
-            ClaudeRequestCard.built(from: ClaudeAnswer.Waiting(name: "1.2", input: subagentData)))
+            ClaudeRequestCard.built(from: AgentRequest.Open(name: "1.2", input: subagentData)))
         #expect(subagent.isSubagent)
     }
 }

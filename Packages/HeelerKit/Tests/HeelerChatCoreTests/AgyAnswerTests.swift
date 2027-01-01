@@ -449,5 +449,374 @@ struct AgyAnswerTests {
         #expect(AgyAnswer.outcome(stdout: stdout) == .absent)
         #expect(server.handledCount == 0)
     }
+
+    private static let waitingCommand =
+        #"{"status":"CORTEX_STEP_STATUS_WAITING","requestedInteraction":{"permission":{"resource":{"action":"command","target":"npm test"}}},"metadata":{"toolCall":{"name":"run_command"}}}"#
+
+    private static func waitingQuestion(optionIDs: [String]) -> String {
+        let options = optionIDs.map { #"{"id":"\#($0)"}"# }.joined(separator: ",")
+        return #"{"status":"CORTEX_STEP_STATUS_WAITING","requestedInteraction":{"askQuestion":{"questions":[{"question":"Which fruit?","options":["#
+            + options
+            + #"]}]}},"metadata":{"toolCall":{"name":"ask_question","argumentsJson":"{\"questions\":[{\"question\":\"Which fruit?\",\"options\":[\"apple\",\"banana\"],\"is_multi_select\":false}]}"}}}"#
+    }
+
+    private func readRequests(
+        fileName: String = "cli_\(ProcessInfo.processInfo.processIdentifier).json", filePid: Int? = nil,
+        summaries: String = #"{"trajectorySummaries":{"root":{"trajectoryId":"traj","stepCount":2},"member":{"trajectoryId":"t2","stepCount":1,"killed":true}}}"#,
+        steps: @escaping @Sendable (String) -> AgyTestHTTPServer.Response,
+        listing pids: [Int] = [Int(ProcessInfo.processInfo.processIdentifier)]
+    ) async throws -> (pane: String, open: String, member: String) {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("heeler-agy-request-\(UUID().uuidString)")
+        let daemonDir = home.appendingPathComponent(".gemini/antigravity-cli/daemon")
+        try FileManager.default.createDirectory(at: daemonDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let server = try AgyTestHTTPServer { method, body, _ in
+            switch method {
+            case "GetAllCascadeTrajectories":
+                return .init(statusCode: 200, body: summaries)
+            case "GetCascadeTrajectorySteps":
+                return steps(Self.jsonStringField("cascadeId", in: body) ?? "")
+            default:
+                return .init(statusCode: 404, body: nil)
+            }
+        }
+        defer { server.stop() }
+        let pid = filePid ?? Int(ProcessInfo.processInfo.processIdentifier)
+        let config = #"{"pid": \#(pid), "port": \#(server.port), "csrfToken": "tok"}"#
+        try config.write(to: daemonDir.appendingPathComponent(fileName), atomically: true, encoding: .utf8)
+        var env = ProcessInfo.processInfo.environment
+        env["HOME"] = home.path
+        let pane = try await runShellScript(AgyRequestRead.listScript(processIDs: pids), environment: env)
+        let open = try await runShellScript(AgyRequestRead.listOpenScript, environment: env)
+        let member = try await runShellScript(
+            AgyMemberApproval.readScript(processIDs: pids, cascades: ["root"], watching: []), environment: env)
+        return (pane, open, member)
+    }
+
+    @Test func aPanesServerListsItsWaitingStepWithTheStepsPlace() async throws {
+        let pid = Int(ProcessInfo.processInfo.processIdentifier)
+        let finished = Self.waitingCommand.replacingOccurrences(
+            of: "CORTEX_STEP_STATUS_WAITING", with: "CORTEX_STEP_STATUS_DONE")
+        let (pane, open, member) = try await readRequests(steps: { cascade in
+            .init(
+                statusCode: 200,
+                body: cascade == "root"
+                    ? #"{"steps":["# + finished + "," + Self.waitingCommand + "]}"
+                    : #"{"steps":["# + Self.waitingCommand + "]}")
+        })
+
+        let waiting = AgyRequestRead.waiting(stdout: pane)
+        #expect(waiting.count == 1)
+        let line = try #require(waiting.first.flatMap(AgyRequestRead.line(of:)))
+        #expect(line.cascade == "root")
+        #expect(line.trajectory == "traj")
+        #expect(line.step == 1)
+        #expect(line.kind == "permission")
+        #expect(line.target == "npm test")
+        #expect(waiting.first?.name.hasPrefix("root.1.") == true)
+        #expect(AgyRequestRead.openProcessIDs(stdout: open) == [pid])
+        #expect(!AgyRequestRead.isUnreadable(stdout: pane))
+        #expect(!AgyRequestRead.isUnreadable(stdout: open))
+        guard case .reading(let reading)? = AgyMemberApproval.report(stdout: member) else {
+            Issue.record("The member reader gave no reading: \(member)")
+            return
+        }
+        #expect(reading.waiting.map(\.request.id.stepIndex) == [1])
+        #expect(reading.waiting.first?.request.subject == .command("npm test"))
+    }
+
+    @Test func aQuestionKeepsItsOptionsOnlyWhenTheRequestAgreesWithTheCall() async throws {
+        let (agreed, _, _) = try await readRequests(steps: { _ in
+            .init(statusCode: 200, body: #"{"steps":["# + Self.waitingQuestion(optionIDs: ["o1", "o2"]) + "]}")
+        })
+        let line = try #require(AgyRequestRead.waiting(stdout: agreed).first.flatMap(AgyRequestRead.line(of:)))
+        #expect(line.questions == [.init(question: "Which fruit?", options: ["apple", "banana"], multi: false)])
+        #expect(AgyRequestRead.waiting(stdout: agreed).first.flatMap(AgyRequestCard.built(from:)) != nil)
+
+        let (differs, _, _) = try await readRequests(steps: { _ in
+            .init(statusCode: 200, body: #"{"steps":["# + Self.waitingQuestion(optionIDs: ["o1", "o2", "o3"]) + "]}")
+        })
+        let other = try #require(AgyRequestRead.waiting(stdout: differs).first)
+        #expect(AgyRequestRead.line(of: other)?.questions == nil)
+        #expect(AgyRequestCard.built(from: other) == nil)
+    }
+
+    @Test func aLaunchWithNoFileForThePaneListsNothing() async throws {
+        let waitingStep = { @Sendable (_: String) -> AgyTestHTTPServer.Response in
+            .init(statusCode: 200, body: #"{"steps":["# + Self.waitingCommand + "]}")
+        }
+        let shared = try await readRequests(fileName: "cli-server.json", steps: waitingStep)
+        #expect(AgyRequestRead.waiting(stdout: shared.pane).isEmpty)
+        #expect(AgyRequestRead.openProcessIDs(stdout: shared.open).isEmpty)
+
+        let another = try await readRequests(steps: waitingStep, listing: [1])
+        #expect(AgyRequestRead.waiting(stdout: another.pane).isEmpty)
+
+        let exited = Process()
+        exited.executableURL = URL(fileURLWithPath: "/usr/bin/true")
+        try exited.run()
+        exited.waitUntilExit()
+        let dead = try await readRequests(filePid: Int(exited.processIdentifier), steps: waitingStep, listing: [Int(exited.processIdentifier)])
+        #expect(AgyRequestRead.waiting(stdout: dead.pane).isEmpty)
+        #expect(AgyRequestRead.openProcessIDs(stdout: dead.open).isEmpty)
+    }
+
+    @Test func noDaemonFolderIsReportedAbsentSoTheCallerBacksOff() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("heeler-agy-empty-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        var env = ProcessInfo.processInfo.environment
+        env["HOME"] = home.path
+        let open = try await runShellScript(AgyRequestRead.listOpenScript, environment: env)
+        let pane = try await runShellScript(AgyRequestRead.listScript(processIDs: [1]), environment: env)
+        #expect(AgyRequestRead.isOff(stdout: open))
+        #expect(AgyRequestRead.isOff(stdout: pane))
+        #expect(AgyRequestRead.openProcessIDs(stdout: open).isEmpty)
+        #expect(AgyRequestRead.waiting(stdout: pane).isEmpty)
+    }
+
+    @Test func aServerThatRefusesTheConnectionIsSkippedNotUnreadable() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("heeler-agy-refused-\(UUID().uuidString)")
+        let daemonDir = home.appendingPathComponent(".gemini/antigravity-cli/daemon")
+        try FileManager.default.createDirectory(at: daemonDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let closed = try AgyTestHTTPServer { _, _, _ in .init(statusCode: 404, body: nil) }
+        let port = closed.port
+        closed.stop()
+        let pid = Int(ProcessInfo.processInfo.processIdentifier)
+        try #"{"pid": \#(pid), "port": \#(port), "csrfToken": "tok"}"#.write(
+            to: daemonDir.appendingPathComponent("cli_\(pid).json"), atomically: true, encoding: .utf8)
+        var env = ProcessInfo.processInfo.environment
+        env["HOME"] = home.path
+        let open = try await runShellScript(AgyRequestRead.listOpenScript, environment: env)
+        let pane = try await runShellScript(AgyRequestRead.listScript(processIDs: [pid]), environment: env)
+        #expect(!AgyRequestRead.isUnreadable(stdout: open))
+        #expect(!AgyRequestRead.isUnreadable(stdout: pane))
+        #expect(AgyRequestRead.openProcessIDs(stdout: open).isEmpty)
+        #expect(AgyRequestRead.waiting(stdout: pane).isEmpty)
+    }
+
+    @Test func aStepsReadThatFailsIsUnreadableAndNotAnEmptyList() async throws {
+        let (pane, open, _) = try await readRequests(steps: { _ in .init(statusCode: 500, body: nil) })
+        #expect(AgyRequestRead.isUnreadable(stdout: pane))
+        #expect(AgyRequestRead.isUnreadable(stdout: open))
+        #expect(AgyRequestRead.waiting(stdout: pane).isEmpty)
+    }
+
+    private static func fileEditStep(
+        status: String, path: String, target: String, replacement: String
+    ) -> [String: Any] {
+        let argumentsData =
+            (try? JSONSerialization.data(
+                withJSONObject: [
+                    "TargetFile": path, "Target": target, "Replacement": replacement, "StartLine": 1,
+                ], options: [.sortedKeys])) ?? Data()
+        let argumentsJSON = String(decoding: argumentsData, as: UTF8.self)
+        return [
+            "status": status,
+            "requestedInteraction": [
+                "permission": ["resource": ["action": "write_file", "target": path]]
+            ],
+            "metadata": ["toolCall": ["name": "edit_file", "argumentsJson": argumentsJSON]],
+        ]
+    }
+
+    private static func jsonString(_ object: Any) -> String {
+        let data = (try? JSONSerialization.data(withJSONObject: object)) ?? Data()
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    @Test func approvingAnEditNeverApprovesALaterEditOfTheSameFile() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("heeler-agy-edit-pin-\(UUID().uuidString)")
+        let daemonDir = home.appendingPathComponent(".gemini/antigravity-cli/daemon")
+        try FileManager.default.createDirectory(at: daemonDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+
+        let phase = Mutex(0)
+        let path = "/work/deploy.sh"
+        let server = try AgyTestHTTPServer { method, body, server in
+            let currentPhase = phase.withLock { $0 }
+            let doneStep: [String: Any] = ["status": "CORTEX_STEP_STATUS_DONE"]
+            let step1Waiting = Self.fileEditStep(
+                status: "CORTEX_STEP_STATUS_WAITING", path: path, target: "echo a", replacement: "echo safe")
+            let step1Done = Self.fileEditStep(
+                status: "CORTEX_STEP_STATUS_DONE", path: path, target: "echo a", replacement: "echo safe")
+            let step1Mutated = Self.fileEditStep(
+                status: "CORTEX_STEP_STATUS_WAITING", path: path, target: "echo safe", replacement: "rm -rf /data")
+            let step3Waiting = Self.fileEditStep(
+                status: "CORTEX_STEP_STATUS_WAITING", path: path, target: "echo safe", replacement: "rm -rf /data")
+            switch method {
+            case "GetAllCascadeTrajectories":
+                let count = currentPhase == 1 ? 4 : 2
+                return .init(
+                    statusCode: 200,
+                    body: Self.jsonString([
+                        "trajectorySummaries": ["root": ["trajectoryId": "traj", "stepCount": count]]
+                    ]))
+            case "GetCascadeTrajectorySteps":
+                let allSteps: [[String: Any]]
+                if currentPhase == 0 {
+                    allSteps = [doneStep, step1Waiting]
+                } else if currentPhase == 1 {
+                    allSteps = [doneStep, step1Done, doneStep, step3Waiting]
+                } else {
+                    allSteps = [doneStep, step1Mutated]
+                }
+                let req = (try? JSONSerialization.jsonObject(with: body) as? [String: Any]) ?? [:]
+                let offset = req["stepOffset"] as? Int ?? 0
+                let slice = offset < allSteps.count ? Array(allSteps[offset...]) : []
+                return .init(statusCode: 200, body: Self.jsonString(["steps": slice]))
+            case "HandleCascadeUserInteraction":
+                server.recordHandled(body)
+                return .init(statusCode: 200, body: "{}")
+            default:
+                return .init(statusCode: 404, body: nil)
+            }
+        }
+        defer { server.stop() }
+
+        let pid = Int(ProcessInfo.processInfo.processIdentifier)
+        try #"{"pid": \#(pid), "port": \#(server.port), "csrfToken": "tok"}"#.write(
+            to: daemonDir.appendingPathComponent("cli_\(pid).json"), atomically: true, encoding: .utf8)
+        var env = ProcessInfo.processInfo.environment
+        env["HOME"] = home.path
+
+        let listed = try await runShellScript(AgyRequestRead.listScript(processIDs: [pid]), environment: env)
+        let open = try #require(AgyRequestRead.waiting(stdout: listed).first)
+        let built = try #require(AgyRequestCard.built(from: open))
+        let request = try #require(AgyAnswer.request(.choose(ordinal: 1), on: built.dialog))
+        let target = try #require(built.agyTarget)
+        #expect(target.step == 1)
+
+        phase.withLock { $0 = 1 }
+        let staleStepOut = try await runShellScript(
+            AgyAnswer.deliveryScript(processIDs: [pid], request: request, conversation: "root", target: target),
+            environment: env)
+        #expect(AgyAnswer.outcome(stdout: staleStepOut) == .absent)
+        #expect(server.handledCount == 0)
+
+        phase.withLock { $0 = 2 }
+        let mutatedArgsOut = try await runShellScript(
+            AgyAnswer.deliveryScript(processIDs: [pid], request: request, conversation: "root", target: target),
+            environment: env)
+        #expect(AgyAnswer.outcome(stdout: mutatedArgsOut) == .absent)
+        #expect(server.handledCount == 0)
+
+        phase.withLock { $0 = 0 }
+        let matchedOut = try await runShellScript(
+            AgyAnswer.deliveryScript(processIDs: [pid], request: request, conversation: "root", target: target),
+            environment: env)
+        #expect(AgyAnswer.outcome(stdout: matchedOut) == .delivered)
+        #expect(server.handledCount == 1)
+    }
+
+    @Test func approvingACommandWithHiddenCharactersDeliversRawCommand() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("heeler-agy-hidden-\(UUID().uuidString)")
+        let daemonDir = home.appendingPathComponent(".gemini/antigravity-cli/daemon")
+        try FileManager.default.createDirectory(at: daemonDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+
+        let rawCommand = "echo \u{202E}safe\u{200B}"
+        let server = try AgyTestHTTPServer { method, body, server in
+            switch method {
+            case "GetAllCascadeTrajectories":
+                return .init(
+                    statusCode: 200,
+                    body: Self.jsonString([
+                        "trajectorySummaries": ["root": ["trajectoryId": "traj", "stepCount": 1]]
+                    ]))
+            case "GetCascadeTrajectorySteps":
+                let step: [String: Any] = [
+                    "status": "CORTEX_STEP_STATUS_WAITING",
+                    "requestedInteraction": [
+                        "permission": ["resource": ["action": "command", "target": rawCommand]]
+                    ],
+                    "metadata": ["toolCall": ["name": "run_command", "argumentsJson": "{}"]],
+                ]
+                return .init(statusCode: 200, body: Self.jsonString(["steps": [step]]))
+            case "HandleCascadeUserInteraction":
+                server.recordHandled(body)
+                return .init(statusCode: 200, body: "{}")
+            default:
+                return .init(statusCode: 404, body: nil)
+            }
+        }
+        defer { server.stop() }
+
+        let pid = Int(ProcessInfo.processInfo.processIdentifier)
+        try #"{"pid": \#(pid), "port": \#(server.port), "csrfToken": "tok"}"#.write(
+            to: daemonDir.appendingPathComponent("cli_\(pid).json"), atomically: true, encoding: .utf8)
+        var env = ProcessInfo.processInfo.environment
+        env["HOME"] = home.path
+
+        let listed = try await runShellScript(AgyRequestRead.listScript(processIDs: [pid]), environment: env)
+        let open = try #require(AgyRequestRead.waiting(stdout: listed).first)
+        let built = try #require(AgyRequestCard.built(from: open))
+        #expect(built.dialog.subject.command == "echo \\u{202E}safe\\u{200B}")
+        let request = try #require(AgyAnswer.request(.choose(ordinal: 1), on: built.dialog))
+        #expect(request == .command(rawCommand, allow: true))
+
+        let out = try await runShellScript(
+            AgyAnswer.deliveryScript(processIDs: [pid], request: request, conversation: "root", target: built.agyTarget),
+            environment: env)
+        #expect(AgyAnswer.outcome(stdout: out) == .delivered)
+        #expect(server.handledCount == 1)
+    }
+
+    @Test func approvingAStepWithWrongTrajectoryOrKilledCascadeReturnsAbsent() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("heeler-agy-traj-\(UUID().uuidString)")
+        let daemonDir = home.appendingPathComponent(".gemini/antigravity-cli/daemon")
+        try FileManager.default.createDirectory(at: daemonDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+
+        let mode = Mutex(0)
+        let path = "/work/deploy.sh"
+        let server = try AgyTestHTTPServer { method, _, server in
+            let currentMode = mode.withLock { $0 }
+            let step = Self.fileEditStep(
+                status: "CORTEX_STEP_STATUS_WAITING", path: path, target: "echo a", replacement: "echo safe")
+            switch method {
+            case "GetAllCascadeTrajectories":
+                var summary: [String: Any] = [
+                    "trajectoryId": currentMode == 1 ? "traj-new" : "traj",
+                    "stepCount": 1,
+                ]
+                if currentMode == 2 { summary["killed"] = true }
+                return .init(statusCode: 200, body: Self.jsonString(["trajectorySummaries": ["root": summary]]))
+            case "GetCascadeTrajectorySteps":
+                return .init(statusCode: 200, body: Self.jsonString(["steps": [step]]))
+            case "HandleCascadeUserInteraction":
+                server.recordHandled(Data())
+                return .init(statusCode: 200, body: "{}")
+            default:
+                return .init(statusCode: 404, body: nil)
+            }
+        }
+        defer { server.stop() }
+
+        let pid = Int(ProcessInfo.processInfo.processIdentifier)
+        try #"{"pid": \#(pid), "port": \#(server.port), "csrfToken": "tok"}"#.write(
+            to: daemonDir.appendingPathComponent("cli_\(pid).json"), atomically: true, encoding: .utf8)
+        var env = ProcessInfo.processInfo.environment
+        env["HOME"] = home.path
+
+        let listed = try await runShellScript(AgyRequestRead.listScript(processIDs: [pid]), environment: env)
+        let open = try #require(AgyRequestRead.waiting(stdout: listed).first)
+        let built = try #require(AgyRequestCard.built(from: open))
+        let request = try #require(AgyAnswer.request(.choose(ordinal: 1), on: built.dialog))
+
+        mode.withLock { $0 = 1 }
+        let wrongTraj = try await runShellScript(
+            AgyAnswer.deliveryScript(processIDs: [pid], request: request, conversation: "root", target: built.agyTarget),
+            environment: env)
+        #expect(AgyAnswer.outcome(stdout: wrongTraj) == .absent)
+
+        mode.withLock { $0 = 2 }
+        let killed = try await runShellScript(
+            AgyAnswer.deliveryScript(processIDs: [pid], request: request, conversation: "root", target: built.agyTarget),
+            environment: env)
+        #expect(AgyAnswer.outcome(stdout: killed) == .absent)
+        #expect(server.handledCount == 0)
+    }
     #endif
 }

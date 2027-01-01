@@ -393,7 +393,7 @@ package final class BlockedCardStore {
         } else if activity == .idle {
             pendingClaudeDismissal = nil
         }
-        if program == .claude, io.readClaudeRequests != nil, previous == .blocked, activity == .working, !wasHoldingRequest {
+        if program == .claude, io.readRequests != nil, previous == .blocked, activity == .working, !wasHoldingRequest {
             if let previousCard {
                 if previousCard.dialog.kind == .claudeBash {
                     noteClaudeDismissal(.dialog(previousCard.dialog))
@@ -482,7 +482,7 @@ package final class BlockedCardStore {
             unconfirmedFingerprint = nil
         }
         resolvedToolUseIDs = resolved
-        if case .card(let shown) = content, shown.takesRequest, !shown.requestIsSubagent,
+        if case .card(let shown) = content, shown.takesRequest, program == .claude, !shown.requestIsSubagent,
             let request = shown.request,
             progress != .acting, isClaudeRequestStarted(request)
         {
@@ -582,7 +582,7 @@ package final class BlockedCardStore {
     }
 
     private var readsRequests: Bool {
-        program == .claude && io.readClaudeRequests != nil && [.working, .idle, .blocked].contains(activity)
+        AgentRequest.dialect(for: program) != nil && io.readRequests != nil && [.working, .idle, .blocked].contains(activity)
     }
 
     private var holdsRequestCard: Bool {
@@ -811,7 +811,10 @@ package final class BlockedCardStore {
                 finish(notice: Self.changedMessage)
                 return
             }
-            let sendable = shown.request.flatMap { ClaudeAnswer.answers(for: $0, answers) } != nil
+            let sendable =
+                program == .agy
+                ? AgyAnswer.request(questions: form.questions.map(\.text), answers: answers) != nil
+                : shown.request.flatMap { ClaudeAnswer.answers(for: $0, answers) } != nil
             if sendable { closedPromptNotice = Self.closedMessage }
             finish(notice: sendable ? Self.closedMessage : Self.cannotSendMessage)
             return
@@ -1042,21 +1045,27 @@ package final class BlockedCardStore {
         notice = nil
         closedPromptNotice = nil
         let fingerprint = shown.dialog.fingerprint
-        guard let fresh = await observeBeforeActing() else {
-            finish(notice: Self.unreadMessage)
-            return true
-        }
-        present(fresh)
-        guard fresh.result.fingerprint == fingerprint, fresh.result.dialog != nil else {
-            if fresh.result.dialog == nil, fresh.result.excerpt?.isQuestion != true {
-                closedPromptNotice = Self.closedMessage
+        if !shown.takesRequest {
+            guard let fresh = await observeBeforeActing() else {
+                finish(notice: Self.unreadMessage)
+                return true
             }
-            finish(notice: Self.changedMessage)
-            return true
+            present(fresh)
+            guard fresh.result.fingerprint == fingerprint, fresh.result.dialog != nil else {
+                if fresh.result.dialog == nil, fresh.result.excerpt?.isQuestion != true {
+                    closedPromptNotice = Self.closedMessage
+                }
+                finish(notice: Self.changedMessage)
+                return true
+            }
+        }
+        if shown.takesRequest, shown.agyTarget == nil {
+            progress = .ready
+            return false
         }
         let outcome: AgyAnswer.Outcome
         do {
-            outcome = try await deliver(request, agyConversation?())
+            outcome = try await deliver(request, agyConversation?(), shown.agyTarget)
         } catch TransportError.hostFeatureUnavailable {
             progress = .ready
             return false
@@ -1078,6 +1087,13 @@ package final class BlockedCardStore {
                 declines = !allow
             }
             await io.recordAnswer?(declines ? .decline : .answer)
+            if let name = shown.requestName {
+                answeredRequests.insert(name)
+                quietSince = clock.now()
+                clear()
+                if declines { composerFocusRequest += 1 }
+                return true
+            }
             let closed = await poll(within: timing.confirmationWindow) { $0.result.fingerprint?.matches(fingerprint) != true }
             if closed.isMet, let last = closed.last {
                 progress = .ready
@@ -1119,6 +1135,10 @@ package final class BlockedCardStore {
         case .focus, .openNote, .expandQuestions: return
         default: break
         }
+        if program == .agy {
+            await answerAgyRequest(action, on: shown, shownCard: shownCard)
+            return
+        }
         guard shownCard == nil || shownCard == shown, let request = shown.request else {
             notice = Self.changedMessage
             return
@@ -1129,6 +1149,25 @@ package final class BlockedCardStore {
             return
         }
         if await !answeredClaude(choice, request, on: shown, action: action) {
+            notice = Self.closedMessage
+            closedPromptNotice = Self.closedMessage
+        }
+    }
+
+    private func answerAgyRequest(_ action: DialogAction, on shown: BlockedCard, shownCard: BlockedCard?) async {
+        guard shownCard == nil || shownCard == shown else {
+            notice = Self.changedMessage
+            return
+        }
+        var action = action
+        if action == .dismiss, let decline = shown.dialog.options.first(where: { $0.role == .decline }) {
+            action = .choose(ordinal: decline.ordinal)
+        }
+        guard let request = AgyAnswer.request(action, on: shown.dialog) else {
+            notice = Self.cannotSendMessage
+            return
+        }
+        if await !answeredAgy(request, on: shown) {
             notice = Self.closedMessage
             closedPromptNotice = Self.closedMessage
         }
@@ -1561,23 +1600,26 @@ package final class BlockedCardStore {
     }
 
     private func refreshRequest() async {
-        guard let read = io.readClaudeRequests else { return }
+        guard let dialect = AgentRequest.dialect(for: program), let load = io.readRequests else { return }
         let epoch = requestEpoch
-        let dismissal = activeClaudeDismissal
-        if pendingClaudeDismissal != nil, dismissal == nil { pendingClaudeDismissal = nil }
-        let waiting = try? await read()
-        guard epoch == requestEpoch, progress != .acting, let waiting else { return }
+        let dismissal = program == .claude ? activeClaudeDismissal : nil
+        if program == .claude, pendingClaudeDismissal != nil, dismissal == nil { pendingClaudeDismissal = nil }
+        let read = try? await load()
+        guard epoch == requestEpoch, progress != .acting, let read else { return }
+        let waiting = dialect.asked(in: read, conversation: agyConversation?())
         let liveNames = Set(waiting.map(\.name))
         answeredRequests.formIntersection(liveNames)
-        dismissedRequestRecords = dismissedRequestRecords.filter { answeredRequests.contains($0.key) }
-        if let dismissal {
-            absorb(dismissal.request, in: waiting)
-            if pendingClaudeDismissal == dismissal { pendingClaudeDismissal = nil }
+        if program == .claude {
+            dismissedRequestRecords = dismissedRequestRecords.filter { answeredRequests.contains($0.key) }
+            if let dismissal {
+                absorb(dismissal.request, in: waiting)
+                if pendingClaudeDismissal == dismissal { pendingClaudeDismissal = nil }
+            }
+            startedRequests = startedClaudeRequestNames(in: waiting)
         }
-        startedRequests = startedClaudeRequestNames(in: waiting)
         var heldName: String?
         if case .card(let shown) = content { heldName = shown.requestName }
-        let built = ClaudeRequestCard.first(
+        let built = dialect.first(
             in: waiting.filter { !answeredRequests.contains($0.name) && !startedRequests.contains($0.name) },
             preferring: heldName)
         if case .card(let shown) = content, !shown.takesRequest { return }
@@ -1589,7 +1631,7 @@ package final class BlockedCardStore {
     }
 
     private func claudeDismissalBeforeClosing() -> DismissedClaudeRequest? {
-        guard program == .claude, io.readClaudeRequests != nil else { return nil }
+        guard program == .claude, io.readRequests != nil else { return nil }
         switch content {
         case .card(let card) where !card.takesRequest: return .dialog(card.dialog)
         case .generic: return .bash
@@ -1598,7 +1640,7 @@ package final class BlockedCardStore {
     }
 
     private func claudeDialogClosed(_ dialog: BlockedDialog) -> Bool {
-        guard program == .claude, io.readClaudeRequests != nil else { return false }
+        guard program == .claude, io.readRequests != nil else { return false }
         switch content {
         case .card(let current):
             if [.claudeQuestion, .claudeQuestionReview].contains(dialog.kind),
@@ -1629,7 +1671,7 @@ package final class BlockedCardStore {
     }
 
     private func reopenDismissedClaudeRequests(matching dialog: BlockedDialog) {
-        guard program == .claude, io.readClaudeRequests != nil else { return }
+        guard program == .claude, io.readRequests != nil else { return }
         if let pending = pendingClaudeDismissal {
             switch pending.request {
             case .dialog(let prev) where prev.fingerprint.matches(dialog.fingerprint):
@@ -1649,12 +1691,12 @@ package final class BlockedCardStore {
         }
     }
 
-    private func recordDismissedClaudeRequest(_ built: ClaudeRequestCard.Built) {
+    private func recordDismissedClaudeRequest(_ built: AgentRequest.Built) {
         answeredRequests.insert(built.name)
         dismissedRequestRecords[built.name] = built.request
     }
 
-    private func absorb(_ dismissal: DismissedClaudeRequest, in waiting: [ClaudeAnswer.Waiting]) {
+    private func absorb(_ dismissal: DismissedClaudeRequest, in waiting: [AgentRequest.Open]) {
         let unignored = waiting.filter { !answeredRequests.contains($0.name) }
         let built = unignored.compactMap(ClaudeRequestCard.built)
         let mainBuilt = built.filter { !$0.isSubagent }
@@ -1662,13 +1704,13 @@ package final class BlockedCardStore {
         case .dialog(let dialog):
             let primary = mainBuilt.isEmpty ? built : mainBuilt
             if let matched = BlockedRequestMatch.request(for: dialog, in: primary.map(\.request)),
-                let name = ClaudeRequestCard.name(of: matched),
+                let name = AgentRequest.name(of: matched),
                 let item = primary.first(where: { $0.name == name })
             {
                 recordDismissedClaudeRequest(item)
             } else if !mainBuilt.isEmpty,
                 let matched = BlockedRequestMatch.request(for: dialog, in: built.map(\.request)),
-                let name = ClaudeRequestCard.name(of: matched),
+                let name = AgentRequest.name(of: matched),
                 let item = built.first(where: { $0.name == name })
             {
                 recordDismissedClaudeRequest(item)
@@ -1680,7 +1722,7 @@ package final class BlockedCardStore {
         }
     }
 
-    private func startedClaudeRequestNames(in waiting: [ClaudeAnswer.Waiting]) -> Set<String> {
+    private func startedClaudeRequestNames(in waiting: [AgentRequest.Open]) -> Set<String> {
         guard !pendingRequests.isEmpty || !resolvedToolUseIDs.isEmpty else { return [] }
         let unignored = waiting.filter { !answeredRequests.contains($0.name) }
         let built = unignored.compactMap(ClaudeRequestCard.built)
@@ -1751,7 +1793,7 @@ package final class BlockedCardStore {
     }
 
     private func absorbPendingClaudeDismissal() async {
-        guard let dismissal = activeClaudeDismissal, let read = io.readClaudeRequests else {
+        guard program == .claude, let dismissal = activeClaudeDismissal, let read = io.readRequests else {
             if pendingClaudeDismissal != nil { pendingClaudeDismissal = nil }
             return
         }
@@ -1766,7 +1808,7 @@ package final class BlockedCardStore {
         if pendingClaudeDismissal == dismissal { pendingClaudeDismissal = nil }
     }
 
-    private func presentRequest(_ built: ClaudeRequestCard.Built) {
+    private func presentRequest(_ built: AgentRequest.Built) {
         if case .card(let shown) = content, shown.requestName == built.name { return }
         dialogGeneration += 1
         keptDraft = nil
@@ -1780,6 +1822,7 @@ package final class BlockedCardStore {
         var card = BlockedCard(dialog: built.dialog, request: built.request)
         card.requestName = built.name
         card.requestIsSubagent = built.isSubagent
+        card.agyTarget = built.agyTarget
         content = .card(card)
         recoverUnsentAnswers(excluding: built.dialog.fingerprint.value)
     }
