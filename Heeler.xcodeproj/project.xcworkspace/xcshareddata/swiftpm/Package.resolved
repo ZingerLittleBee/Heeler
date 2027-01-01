@@ -1,5 +1,5 @@
 {
-  "originHash" : "59a79f8602bb6f3889b7c825c90dc39aa0cfe415ff2034ea9bace08a142134d4",
+  "originHash" : "836c7c27fc2aa3048a606014eb80237e72f94b83c7c3a77ee9a87248c3e4f692",
   "pins" : [
     {
       "identity" : "displaylink",
@@ -25,6 +25,15 @@
       "location" : "https://github.com/Lakr233/libghostty-spm.git",
       "state" : {
         "revision" : "02251de7ba9568b299058ab799e61adb4e068682"
+      }
+    },
+    {
+      "identity" : "swiftmath",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/mgriebling/SwiftMath.git",
+      "state" : {
+        "revision" : "404bdc709e43d0940e27969db0d98adc6ff39c4b",
+        "version" : "1.8.1"
       }
     }
   ],

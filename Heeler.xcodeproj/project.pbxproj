@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		006E58307A4575EC535318AD /* ChatSwarmRoundHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25558119D53254A8C99D5517 /* ChatSwarmRoundHeader.swift */; };
+		0105DC06D766B6A7969CFC08 /* ChatMathView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5399623A98FEDF607B63FDED /* ChatMathView.swift */; };
 		0272B09CE3B0F295EAD8FC32 /* DemoChatSample.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62C3F322BF44ADFEF60742B4 /* DemoChatSample.swift */; };
 		0286F429449EFBCEA3F56FE1 /* RexControlWebSocketLiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31EF2244FB7D39DA6BF6CFBC /* RexControlWebSocketLiveTests.swift */; };
 		03621017C4E4539CE0885809 /* ChatConversationTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9DDE08E14020CD621D51369 /* ChatConversationTimeline.swift */; };
@@ -102,6 +103,7 @@
 		289D5FF53D330E3C7CA81707 /* TerminalScreenView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 847A1406F4AAEBF2F1EDFA1F /* TerminalScreenView.swift */; };
 		28B36671B2D07A5089DE2352 /* WeakNetworkProxy.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1ED4D18D97A07C6D3C648FA /* WeakNetworkProxy.swift */; };
 		290755F5A4A5DBDB6F461BA5 /* AgentChatSurfacePresentationModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8FAA3863E4B33543AF24463 /* AgentChatSurfacePresentationModelTests.swift */; };
+		2975235E1D87F05DCE1C3A6D /* SwiftMath in Frameworks */ = {isa = PBXBuildFile; productRef = EA9D7084F6F179B3699C0FF6 /* SwiftMath */; };
 		299786029A482075003F78B9 /* SkillsKeyboardPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2EF92E96C6A4905CD809C5C /* SkillsKeyboardPane.swift */; };
 		29A8487DA8B6FC4CAA84385E /* AgentUsageBackgroundRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6293B7A317BA297BA8B6C782 /* AgentUsageBackgroundRefresh.swift */; };
 		29BCAD9E51F92125461CC37F /* LicenseNoticeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0882D4EC9985979DA989F01B /* LicenseNoticeTests.swift */; };
@@ -462,6 +464,7 @@
 		DC1A10136FCA598A063A2F83 /* ChatPanelChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1326F73C915BA01030CE8E59 /* ChatPanelChrome.swift */; };
 		DCF17C97836787E5481B5673 /* TerminalBackspaceButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DA84C4B51C260DD5CE80ECE /* TerminalBackspaceButton.swift */; };
 		DD27F0225C28822FD088E38F /* ChatSwarmTaskList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A364932AEE19AC78AA4C168 /* ChatSwarmTaskList.swift */; };
+		DD932183F212492B9B4226ED /* ChatMathRendererTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A20EA9EDBCBC62EC05B6B85 /* ChatMathRendererTests.swift */; };
 		DDE54585C36C1BBC0BD561DC /* RexTerminalInputLiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 761D997909AC2A06E266F0EA /* RexTerminalInputLiveTests.swift */; };
 		DE020395E7459D508F0CC401 /* NotificationSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDC98A5038CD109556BE903F /* NotificationSettingsView.swift */; };
 		DE4EC698B66A165C8CE014C8 /* DirectoryGateCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EA239A5ED71E8A30081B2C2 /* DirectoryGateCache.swift */; };
@@ -612,6 +615,7 @@
 		098C31232D2C36F910033723 /* droid */ = {isa = PBXFileReference; lastKnownFileType = folder; name = droid; path = integrations/droid; sourceTree = SOURCE_ROOT; };
 		09C9FB49251E6D882F895843 /* RexProgramStatusLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RexProgramStatusLiveTests.swift; sourceTree = "<group>"; };
 		0A14993FD00ADA8B67972799 /* NotificationSessionVectorFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationSessionVectorFile.swift; sourceTree = "<group>"; };
+		0A20EA9EDBCBC62EC05B6B85 /* ChatMathRendererTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatMathRendererTests.swift; sourceTree = "<group>"; };
 		0A5AC4A835B6FCE7731E251E /* TerminalScrollControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalScrollControl.swift; sourceTree = "<group>"; };
 		0BD94049BF2E77711F6CA376 /* ChangesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChangesView.swift; sourceTree = "<group>"; };
 		0C739DB030959284BF560FC6 /* DroidBackendChatLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DroidBackendChatLiveTests.swift; sourceTree = "<group>"; };
@@ -762,6 +766,7 @@
 		5251BDACB3DD7424C74AA697 /* PiHostEvidence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PiHostEvidence.swift; sourceTree = "<group>"; };
 		527A0944EDF47AC0D14E3B71 /* AgentActionMenuContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentActionMenuContent.swift; sourceTree = "<group>"; };
 		528102CE857A3E15E5C215F8 /* HerdrCoreEnvironmentSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HerdrCoreEnvironmentSection.swift; sourceTree = "<group>"; };
+		5399623A98FEDF607B63FDED /* ChatMathView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatMathView.swift; sourceTree = "<group>"; };
 		53E12A6DB7FBD83ECE9F0564 /* AnimatedImageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnimatedImageView.swift; sourceTree = "<group>"; };
 		5416AE7B7A89E2987620E65E /* NotificationDisclosureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationDisclosureView.swift; sourceTree = "<group>"; };
 		5433C446084E3B43749C61B7 /* ChipWrap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChipWrap.swift; sourceTree = "<group>"; };
@@ -1124,6 +1129,7 @@
 				0A59065950BEA65DB1C05243 /* HeelerSSH in Frameworks */,
 				0A6FF2E2D4F5CFF465D41F7C /* HeelerOverlay in Frameworks */,
 				DA3CF84F0298532264C37363 /* GhosttyTerminal in Frameworks */,
+				2975235E1D87F05DCE1C3A6D /* SwiftMath in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1202,6 +1208,7 @@
 				1F96AC0AFAB3758C64D04803 /* ChatImageThumbnail.swift */,
 				1023C19D09F6F776A8E48E8F /* ChatMarkdownLineMeter.swift */,
 				AD50043422BE4A7863C21F2B /* ChatMarkdownView.swift */,
+				5399623A98FEDF607B63FDED /* ChatMathView.swift */,
 				6DAF54AC391B776FAA20F19C /* ChatPinnedPromptBand.swift */,
 				1FBA22E3DC0E6C9B5D713C5D /* ChatRowView.swift */,
 				7CF27665178A19C6409D66FC /* ChatTerminalBlock.swift */,
@@ -1233,6 +1240,7 @@
 				8C5A562F5A01AE08691B8479 /* AttachTerminalStoreTests.swift */,
 				82758F9BDAA54EE7A79E8780 /* ChatFixtures */,
 				FEA45AC74BBA087070835A36 /* ChatImagePreviewZoomTests.swift */,
+				0A20EA9EDBCBC62EC05B6B85 /* ChatMathRendererTests.swift */,
 				741669F713FEC7982B6C9CC6 /* ComposerLiveVoiceRecorderTests.swift */,
 				7FCA00B5F2A05A599D74FCCE /* DeviceKeyStoreTests.swift */,
 				15105F7C3583B7CA352E654B /* HeelerTestsCoreExport.swift */,
@@ -2223,6 +2231,7 @@
 				6B0C40F1407743FF92CC9242 /* HeelerSSH */,
 				91A9C5576393F944C6406F2C /* HeelerOverlay */,
 				19D717C20DA226346335AFF6 /* GhosttyTerminal */,
+				EA9D7084F6F179B3699C0FF6 /* SwiftMath */,
 			);
 			productName = Heeler;
 			productReference = 7780BE78D868DB0A8275E6FB /* Heeler.app */;
@@ -2367,6 +2376,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				C24992F3A9C17BAA1883EEBB /* XCRemoteSwiftPackageReference "libghostty-spm" */,
+				2E01A9F9A54489C854AD7D9D /* XCRemoteSwiftPackageReference "SwiftMath" */,
 				CC6CA086EBAB629AED127AC4 /* XCLocalSwiftPackageReference "Packages/HeelerKit" */,
 				3347C017100588BC75661471 /* XCLocalSwiftPackageReference "Packages/HeelerOverlay" */,
 				056B9BE67ABA0AE15160C8D8 /* XCLocalSwiftPackageReference "Packages/HeelerSSH" */,
@@ -2468,6 +2478,7 @@
 			inputFileListPaths = (
 			);
 			inputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/SwiftMath_SwiftMath.bundle",
 			);
 			name = "Pack Bundled Resources";
 			outputFileListPaths = (
@@ -2611,6 +2622,7 @@
 				C45E9B44C5CA476709FF29F4 /* ChatImageThumbnail.swift in Sources */,
 				58E8CDEFB5CD7EAE0C021AE9 /* ChatMarkdownLineMeter.swift in Sources */,
 				C4535D59E7CA421C5204265E /* ChatMarkdownView.swift in Sources */,
+				0105DC06D766B6A7969CFC08 /* ChatMathView.swift in Sources */,
 				DC1A10136FCA598A063A2F83 /* ChatPanelChrome.swift in Sources */,
 				177C1CA25E9B2AC7736E47D9 /* ChatPanelGeometry.swift in Sources */,
 				EEE92EE804FC0C33691266D4 /* ChatPanelImagePreview.swift in Sources */,
@@ -2895,6 +2907,7 @@
 				F522ECA4B8CB274566711D33 /* ChangesManualSleeper.swift in Sources */,
 				47C00121C1AE14FA3F261854 /* ChatFixture.swift in Sources */,
 				DF33BD932AB18FD58D28C569 /* ChatImagePreviewZoomTests.swift in Sources */,
+				DD932183F212492B9B4226ED /* ChatMathRendererTests.swift in Sources */,
 				AAC25C693363F1A293DA3EA1 /* CodexRolloutBuilder.swift in Sources */,
 				7A81333EE49F80664EF980BE /* ComposerLiveVoiceRecorderTests.swift in Sources */,
 				A31760A02791D680E25AC528 /* DeviceKeyCertificateFixtures.swift in Sources */,
@@ -3423,6 +3436,14 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
+		2E01A9F9A54489C854AD7D9D /* XCRemoteSwiftPackageReference "SwiftMath" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/mgriebling/SwiftMath.git";
+			requirement = {
+				kind = exactVersion;
+				version = 1.8.1;
+			};
+		};
 		C24992F3A9C17BAA1883EEBB /* XCRemoteSwiftPackageReference "libghostty-spm" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/Lakr233/libghostty-spm.git";
@@ -3528,6 +3549,11 @@
 		E06837E7FF032F68963C72C0 /* HeelerExtensionCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = HeelerExtensionCore;
+		};
+		EA9D7084F6F179B3699C0FF6 /* SwiftMath */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 2E01A9F9A54489C854AD7D9D /* XCRemoteSwiftPackageReference "SwiftMath" */;
+			productName = SwiftMath;
 		};
 		FD6DBA7F76C78950E8E4C4A9 /* HeelerDomain */ = {
 			isa = XCSwiftPackageProductDependency;
