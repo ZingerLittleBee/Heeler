@@ -6,20 +6,38 @@ import HeelerExtensionCore
 @testable import HeelerCore
 
 @Suite struct WorkspaceLeadTokenTests {
-    @Test func aWorkspaceTokenNamesItsLead() {
+    private func leads(_ workspaces: [WorkspaceInfo]) -> [String: String?] {
         let inventory = SessionSnapshot(
             agents: [], layouts: [], panes: [], protocolVersion: 17, tabs: [], version: "0.9.5-fake",
-            workspaces: [
-                .fixture(workspaceID: "w1", label: "alpha"),
-                .fixture(workspaceID: "w2", label: "review", tokens: ["heeler_lead": "w1"]),
-                .fixture(workspaceID: "w3", label: "empty", tokens: ["heeler_lead": ""]),
-                .fixture(workspaceID: "w4", label: "other", tokens: ["pin_icon": "x"]),
-            ])
-        let rows = ConsolePaneRowBuilder(host: Host(address: "box", username: "dev", serverKind: .herdrTUI), inventory: inventory).workspaceRows()
-        let leads = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0.helperLead) })
-        #expect(leads["w2"] == .declared("w1"))
-        #expect(leads["w1"] == .listedBefore)
-        #expect(leads["w3"] == .listedBefore)
-        #expect(leads["w4"] == .listedBefore)
+            workspaces: workspaces)
+        let host = Host(address: "box", username: "dev", serverKind: .herdrTUI)
+        let rows = ConsolePaneRowBuilder(host: host, inventory: inventory).workspaceRows()
+        return Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0.leadID) })
+    }
+
+    @Test func aWorkspaceTokenNamesItsLead() {
+        let found = leads([
+            .fixture(workspaceID: "w1", label: "alpha"),
+            .fixture(workspaceID: "w2", label: "review", tokens: ["heeler_lead": "w1"]),
+        ])
+        #expect(found["w1"] == .some(nil))
+        #expect(found["w2"] == .some("w1"))
+    }
+
+    @Test func anEmptyOrUnrelatedTokenNamesNoLead() {
+        let found = leads([
+            .fixture(workspaceID: "w3", label: "empty", tokens: ["heeler_lead": ""]),
+            .fixture(workspaceID: "w4", label: "blank", tokens: ["heeler_lead": "  \n"]),
+            .fixture(workspaceID: "w5", label: "other", tokens: ["pin_icon": "w1"]),
+            .fixture(workspaceID: "w6", label: "none"),
+        ])
+        for id in ["w3", "w4", "w5", "w6"] {
+            #expect(found[id] == .some(nil))
+        }
+    }
+
+    @Test func aTokenValueIsTrimmed() {
+        let found = leads([.fixture(workspaceID: "w2", label: "review", tokens: ["heeler_lead": " w1\n"])])
+        #expect(found["w2"] == .some("w1"))
     }
 }

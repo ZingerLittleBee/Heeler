@@ -5,11 +5,6 @@ package enum DroidTaskPanel {
     package struct Process: Equatable {
         package var pid: String
         package var command: String
-
-        package init(pid: String, command: String) {
-            self.pid = pid
-            self.command = command
-        }
     }
 
     package enum ListEntry: Equatable {
@@ -22,7 +17,8 @@ package enum DroidTaskPanel {
             case .truncated(let prefix):
                 guard let pid = item.taskID, let first = item.title.first else { return false }
                 return [item.title, first.uppercased() + item.title.dropFirst()].contains {
-                    "bash: \($0) (pid: \(pid))".hasPrefix(prefix)
+                    let row = "\($0) (pid: \(pid))"
+                    return row.hasPrefix(prefix) || "bash: \(row)".hasPrefix(prefix)
                 }
             }
         }
@@ -38,6 +34,8 @@ package enum DroidTaskPanel {
         guard let footer = lines.lastIndex(where: { !$0.isEmpty }), footer > 1 else { return nil }
         let hint = footer - 1
         if lines[hint] == "[enter] details | [esc] back" {
+            let bottom = lines[hint - 1]
+            let named = bottom.hasPrefix("bash: ") || bottom.hasPrefix("> bash: ")
             var processes: [ListEntry] = []
             var focus: Int?
             var index = hint
@@ -48,7 +46,7 @@ package enum DroidTaskPanel {
                 if selected { row = String(row.dropFirst(2)) }
                 let entry: ListEntry
                 if let process = process(row) { entry = .process(process) }
-                else if row.hasPrefix("bash: "), row.hasSuffix("...") {
+                else if row.hasPrefix("bash: ") || !named, row.hasSuffix("...") {
                     entry = .truncated(String(row.dropLast(3)))
                 } else { break }
                 if selected {
@@ -60,16 +58,29 @@ package enum DroidTaskPanel {
             guard let focus else { return nil }
             return .list(processes.reversed(), selection: processes.count - 1 - focus)
         }
-        guard lines[hint] == "[K] Kill [Esc] Back",
-              let border = lines[..<hint].lastIndex(where: { $0.hasPrefix("╰──") && $0.hasSuffix("─╯") }),
-              border + 2 < hint, let selected = process(lines[border + 1]),
-              let started = lines[(border + 2)..<hint].firstIndex(where: { !$0.isEmpty }), lines[started].hasPrefix("Started: "),
-              let output = lines[(started + 1)..<hint].firstIndex(of: "--- Latest output ---") else { return nil }
+        guard lines[hint] == "[K] Kill [Esc] Back" else { return nil }
+        let title: Int
+        if let border = lines[..<hint].lastIndex(where: { $0.hasPrefix("╰──") && $0.hasSuffix("─╯") }),
+           process(lines[border + 1]) != nil {
+            title = border + 1
+        } else if let output = lines[..<hint].lastIndex(of: latestOutput),
+                  let started = lines[..<output].lastIndex(where: { $0.hasPrefix("Started: ") }), started > 0 {
+            title = started - 1
+        } else { return nil }
+        guard let selected = process(lines[title]),
+              let started = lines[(title + 1)..<hint].firstIndex(where: { !$0.isEmpty }), lines[started].hasPrefix("Started: "),
+              let output = lines[(started + 1)..<hint].firstIndex(of: latestOutput) else { return nil }
         return .detail(selected, output: lines[(output + 1)..<hint].joined(separator: "\n").trimmingCharacters(in: .newlines))
     }
 
+    private static let latestOutput = "--- Latest output ---"
+
+    package static func isProcessCount(_ line: String) -> Bool {
+        line.wholeMatch(of: /\([1-9][0-9]*\) process(?:es)? running \(press ↓ to view\)/) != nil
+    }
+
     private static func process(_ line: String) -> Process? {
-        guard let match = line.wholeMatch(of: /bash: (.+) \(pid: ([1-9][0-9]*)\)/) else { return nil }
+        guard let match = line.wholeMatch(of: /(?:bash: )?(.+) \(pid: ([1-9][0-9]*)\)/) else { return nil }
         return .init(pid: String(match.2), command: String(match.1))
     }
 

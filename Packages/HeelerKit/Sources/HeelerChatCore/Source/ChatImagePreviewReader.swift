@@ -8,11 +8,6 @@ import HeelerCore
 package struct ChatImageStamp: Hashable, Sendable {
     package let size: UInt64
     package let modificationTime: UInt32?
-
-    package init(size: UInt64, modificationTime: UInt32?) {
-        self.size = size
-        self.modificationTime = modificationTime
-    }
 }
 
 /// Reads only the recorded Host file, on demand. Image bytes never join the
@@ -46,6 +41,7 @@ package enum ChatImagePreviewReader {
 
     /// The file's status, checked before any of it is read.
     package static func stamp(path: String, files: ChatHostFiles) async throws -> ChatImageStamp {
+        let path = RemoteFilePath.windowsForSFTP(path)
         guard RemoteFilePath.isAcceptable(path) else { throw ChatImagePreviewError.invalidPath }
         try Task.checkCancellation()
         guard let status = try await files.status(path) else { throw ChatImagePreviewError.missing }
@@ -60,6 +56,7 @@ package enum ChatImagePreviewReader {
     package static func read(
         path: String, stamp: ChatImageStamp, files: ChatHostFiles, kept: Kept? = nil
     ) async throws -> Data {
+        let path = RemoteFilePath.windowsForSFTP(path)
         guard RemoteFilePath.isAcceptable(path) else { throw ChatImagePreviewError.invalidPath }
         let length = stamp.size
         guard length > 0, length <= maximumBytes else { throw ChatImagePreviewError.tooLarge }
@@ -99,12 +96,14 @@ package enum ChatImagePreviewReader {
 
 package enum ChatImagePreviewError: Error, LocalizedError {
     case unavailable, invalidPath, missing, tooLarge, invalidImage, changed
+    case ambiguous
 
     package var errorDescription: String? {
         switch self {
         case .unavailable: String(localized: "Connect to the Host to preview this image.")
         case .invalidPath: String(localized: "This image has no supported absolute path on the Host.")
         case .missing: String(localized: "This image is no longer on the Host.")
+        case .ambiguous: String(localized: "More than one file on the Host matches this image.")
         case .tooLarge: String(localized: "This image is too large to preview (20 MB maximum).")
         case .invalidImage: String(localized: "This file cannot be displayed as an image.")
         case .changed: String(localized: "The image changed while loading. Try again.")
@@ -116,6 +115,7 @@ package enum ChatImagePreviewError: Error, LocalizedError {
         switch self {
         case .unavailable: String(localized: "Connect to the Host to show this image")
         case .missing: String(localized: "No longer on the Host")
+        case .ambiguous: String(localized: "More than one matching image")
         case .tooLarge: String(localized: "Too large to show (20 MB maximum)")
         case .invalidPath, .invalidImage: String(localized: "Can't show this file as an image")
         case .changed: String(localized: "Changed while loading")

@@ -61,10 +61,10 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
     /// What this device keeps of the Host by server instance, and its Pins.
     private let memory: HerdrCoreHostMemory
     private let pins: PinnedAgentsStore
-    private let workspacePins: PinnedWorkspacesStore?
+    private let onWorkspaceIDsReset: @MainActor () -> Void
     private let onPathsResolved: @MainActor (TmuxPaths) -> Void
     private let onSeenMarksChanged: @MainActor (String, [String: HerdrCoreTurnState.Mark]) -> Void
-    private let onLatencyChange: (@MainActor @Sendable () -> Void)?
+    private let onLatencyChange: @MainActor @Sendable () -> Void
     private let onChange: @MainActor @Sendable () -> Void
     private var consumeTask: Task<Void, Never>?
     private var latencyTask: Task<Void, Never>?
@@ -120,19 +120,19 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
         session: TmuxHostSession,
         memory: HerdrCoreHostMemory,
         pins: PinnedAgentsStore,
-        workspacePins: PinnedWorkspacesStore? = nil,
+        onWorkspaceIDsReset: @escaping @MainActor () -> Void = {},
         gitGate: GitExecGate,
         sendClock: BlockedCardClock = .live,
         onPathsResolved: @escaping @MainActor (TmuxPaths) -> Void,
         onSeenMarksChanged: @escaping @MainActor (String, [String: HerdrCoreTurnState.Mark]) -> Void = { _, _ in },
-        onLatencyChange: (@MainActor @Sendable () -> Void)? = nil,
+        onLatencyChange: @escaping @MainActor @Sendable () -> Void = {},
         onChange: @escaping @MainActor @Sendable () -> Void
     ) {
         self.host = host
         self.session = session
         self.memory = memory
         self.pins = pins
-        self.workspacePins = workspacePins
+        self.onWorkspaceIDsReset = onWorkspaceIDsReset
         self.gitGate = gitGate
         self.sendClock = sendClock
         self.onPathsResolved = onPathsResolved
@@ -161,11 +161,7 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
                     session.currentLatency,
                     routeID: session.currentRouteID,
                     routes: self.host.routes)
-                if let onLatencyChange = self.onLatencyChange {
-                    onLatencyChange()
-                } else {
-                    self.onChange()
-                }
+                self.onLatencyChange()
             }
         }
         if isActive {
@@ -389,7 +385,7 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
     private func noteInstance(_ instance: TmuxServerInstance) {
         if let known = memory.coreID(for: host.id), known != instance.id {
             pins.removePins(hostID: host.id)
-            workspacePins?.removeWorkspaceIDPins(hostID: host.id)
+            onWorkspaceIDsReset()
             pickRemoval?.cancel()
             pickRemoval = nil
             lastKnownAgentsByPane = [:]
@@ -550,13 +546,7 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
                 let status = statuses[pane.paneID] ?? .unknown
                 return HerdrCoreStatusExplanation(pane: pane, agentStatus: status).map { (pane.paneID, $0) }
             })
-        let declaredLeads = Dictionary(
-            organization.panes.map { ($0.sessionID, $0.helperLead) }, uniquingKeysWith: { first, _ in first })
-        workspaces = builder.workspaceRows().map { workspace in
-            var workspace = workspace
-            workspace.helperLead = .declared(declaredLeads[workspace.id] ?? "")
-            return workspace
-        }
+        workspaces = builder.workspaceRows()
         let signature = TerminalReconcileSignature(
             core: inventoryCore,
             shells: Set(rows.values.lazy.filter { !$0.isAgent }.map {
@@ -1177,14 +1167,7 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
     /// usable paths and kernel, or stopped on an install check, one status probe
     /// refreshes them first without starting a server.
     private func launchServer() async throws -> TmuxLaunch.Server {
-        let needsProbe: Bool =
-            if server != nil {
-                false
-            } else if case .failed = status {
-                true
-            } else {
-                false
-            }
+        let needsProbe = if server == nil, case .failed = status { true } else { false }
         let running = server != nil
         let (facts, serverAnswered) = try await session.withTransport { transport in
             var current = await transport.hostFacts()
@@ -1320,8 +1303,6 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
             return try make()
         } catch let refusal as TmuxLaunch.Refusal {
             throw transportError(refusal)
-        } catch {
-            throw error
         }
     }
 
@@ -1599,7 +1580,7 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
                     throw TransportError.tmuxServerGone
                 }
                 if let handle = try await transport.openChatSend(for: paneID, keepingTo: server.instance.id) {
-                    return TmuxChatAttach.open(
+                    return TmuxChatAttach(
                         tmuxSend: handle.tmuxSend, wasWarm: handle.wasWarm, onClose: handle.release)
                 }
                 var request = TerminalAttachRequest(
@@ -1678,7 +1659,7 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
         let stop = TmuxComposerStop(
             paneID: paneID, program: program, plan: plan,
             projection: { live() as? TmuxConsoleProjection },
-            corePin: corePin, clock: sendClock, attach: attach)
+            corePin: corePin, clock: sendClock, seat: .terminal(attach))
         return AgentComposerInterrupt(
             wait: plan.wait, accessibilityHint: plan.accessibilityHint
         ) {
@@ -1843,7 +1824,7 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
         }
         droppedPicks[paneID]?.remove(value)
         try await writePaneOptions([("@heeler-chat", value)], at: paneID, on: activeServer)
-        setLocalPaneOption("@heeler-chat", value: value, at: paneID, on: activeServer.instance)
+        setLocalPaneOption(value: value, at: paneID, on: activeServer.instance)
     }
 
     package func settleChatPick(paneID: String, program: ChatProgram) {
@@ -1867,7 +1848,7 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
             if self.droppedPicks[paneID]?.contains(value) == true,
                 self.paneLabels(at: paneID, on: activeServer.instance)?[HerdrCoreSessionHint.pickLabel] == value
             {
-                self.setLocalPaneOption("@heeler-chat", value: "", at: paneID, on: activeServer.instance)
+                self.setLocalPaneOption(value: "", at: paneID, on: activeServer.instance)
             }
         }
     }
@@ -1913,24 +1894,14 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
     }
 
     private func setLocalPaneOption(
-        _ option: String, value: String, at paneID: String, on instance: TmuxServerInstance
+        value: String, at paneID: String, on instance: TmuxServerInstance
     ) {
         guard !hasEnded, inventoryCore == instance.id, var current = inventory else { return }
         var changed = false
         for index in current.panes.indices where current.panes[index].paneID == paneID {
-            switch option {
-            case "@heeler-chat":
-                if current.panes[index].chatPick != value {
-                    current.panes[index].chatPick = value
-                    changed = true
-                }
-            case "@heeler-session":
-                if current.panes[index].agentSession != value {
-                    current.panes[index].agentSession = value
-                    changed = true
-                }
-            default:
-                break
+            if current.panes[index].chatPick != value {
+                current.panes[index].chatPick = value
+                changed = true
             }
         }
         guard changed else { return }
@@ -2009,6 +1980,9 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
             queryOpenCode: { query in
                 try await session.withTransport { $0.hostServices }.queryOpenCode(query)
             },
+            queryGrokStore: { query in
+                try await session.withTransport { $0.hostServices }.queryGrokStore(query)
+            },
             accountDirectories: { kind in
                 let helperHost = try await session.withTransport { $0.hostHelperHost }
                 let data = try await HostHelperFiles(
@@ -2024,6 +1998,9 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
         }
         files.scanSwarm = { request in
             try await session.withTransport { $0.hostServices }.scanSwarm(request)
+        }
+        files.scanCommands = { request in
+            try await session.withTransport { $0.hostServices }.scanCommands(request)
         }
         files.readHeadAndTail = { path, headBytes, tailBytes, expectedSize in
             try await session.withTransport { $0.hostServices }.readHostFileHeadAndTailResult(
@@ -2118,13 +2095,9 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
         for pid in descendants {
             if let parent = facts[pid]?.parent { children[parent, default: []].append(pid) }
         }
-        func isGrok(_ fact: HostProcessReader.Facts?) -> Bool {
-            guard let name = fact?.name?.lowercased() else { return false }
-            return name == "grok" || name == "grok-build"
-        }
         var level = [root]
         while !level.isEmpty {
-            let named = level.filter { isGrok(facts[$0]) }
+            let named = level.filter { HerdrCoreAgentRule.names(facts[$0]?.name, "grok") }
             if named.count > 1 { return nil }
             if let found = named.first { return found }
             level = level.flatMap { children[$0] ?? [] }

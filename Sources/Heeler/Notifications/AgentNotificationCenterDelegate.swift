@@ -19,16 +19,10 @@ final class AgentNotificationCenterDelegate: NSObject, UNUserNotificationCenterD
     @unchecked Sendable
 {
     private let directory: AgentSceneDirectory
-    private let loadKeys: @Sendable () -> [NotificationKeyRecord]
+    var keepReplyDraft: (@MainActor (String, ConsoleAgent.ID) -> Void)?
 
-    init(
-        directory: AgentSceneDirectory,
-        loadKeys: @escaping @Sendable () -> [NotificationKeyRecord] = {
-            (try? NotificationKeyStore.appShared.allRecords()) ?? []
-        }
-    ) {
+    init(directory: AgentSceneDirectory) {
         self.directory = directory
-        self.loadKeys = loadKeys
     }
 
     /// Foreground pushes never present (#77): while the app is foregrounded
@@ -52,15 +46,22 @@ final class AgentNotificationCenterDelegate: NSObject, UNUserNotificationCenterD
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        let isDefaultTap = response.actionIdentifier == UNNotificationDefaultActionIdentifier
+        let action = AgentNotificationResponse(
+            actionIdentifier: response.actionIdentifier,
+            userText: (response as? UNTextInputNotificationResponse)?.userText)
         let target: AgentNotificationTarget? =
-            isDefaultTap
+            action.opensAgent
             ? AgentNotificationRouting.target(
-                userInfo: response.notification.request.content.userInfo, keys: loadKeys())
+                userInfo: response.notification.request.content.userInfo,
+                keys: (try? NotificationKeyStore.appShared.allRecords()) ?? [])
             : nil
+        let keepReplyDraft = keepReplyDraft
         let complete = UncheckedSendable(completionHandler)
         Task { @MainActor [directory] in
-            if isDefaultTap { directory.open(target) }
+            if let draft = action.replyDraft, let target {
+                keepReplyDraft?(draft, target.agentID)
+            }
+            if action.opensAgent { directory.open(target) }
             complete.value()
         }
     }

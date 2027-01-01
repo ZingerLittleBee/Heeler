@@ -94,7 +94,7 @@ struct TerminalScreenThumbnail: View {
     private static let font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
     static let cellWidth: CGFloat = ("0" as NSString).size(withAttributes: [.font: font]).width
     private static let lineHeight: CGFloat = font.lineHeight
-    private static let inset: CGFloat = 8
+    static let inset: CGFloat = 8
     private static let minimumColumns = 64
     private static let maximumZoom: CGFloat = 0.6
 
@@ -106,7 +106,7 @@ struct TerminalScreenThumbnail: View {
             let width = max(proxy.size.width - 2 * Self.inset, 0)
             let height = max(proxy.size.height - 2 * Self.inset, 0)
             let fit = width / naturalWidth
-            Text(Self.text(for: screen, colors: colors, fitting: Self.fittingRows(height: height, scale: fit)))
+            Text(ThumbnailTextCache.text(for: screen, colors: colors, fitting: Self.fittingRows(height: height, scale: fit)))
                 .font(.system(size: Self.fontSize, design: .monospaced))
                 .foregroundStyle(colors.foreground)
                 .lineLimit(nil)
@@ -144,10 +144,6 @@ struct TerminalScreenThumbnail: View {
             return []
         }
         return rows[max(rows.startIndex, last - fitting + 1)...last]
-    }
-
-    static func text(for screen: ANSIScreen, colors: TerminalScreenColors, fitting: Int) -> AttributedString {
-        ThumbnailTextCache.text(for: screen, colors: colors, fitting: fitting)
     }
 
     fileprivate static func buildText(

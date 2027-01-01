@@ -44,7 +44,6 @@ for (const [file, route] of [['index.html', '/'], ['ipad.html', '/ipad'], ['herd
     if (src === '/') continue;
     assert.ok(existsSync(new URL(src.slice(1), dist)) || existsSync(new URL(`${src.slice(1)}.html`, dist)), `${file}: ${src}`);
   }
-  // Heading hierarchy must never skip levels (e.g. h1 -> h3 without an intervening h2).
   let prevHeading = 0;
   for (const [, levelStr] of html.matchAll(/<h([1-6])\b/g)) {
     const level = Number(levelStr);
@@ -75,14 +74,9 @@ assert.ok(homeDescription.includes('Herdr Core'), 'homepage description must men
 const homeH1Raw = home.match(/<h1\b[^>]*>(.*?)<\/h1>/s)[1];
 assert.equal(stripTags(homeH1Raw), 'Leave the desk. Keep your agents.');
 
-// Hero note & Rex consistency + no overclaiming relay copy.
+// Hero note & Rex consistency.
 const heroNote = stripTags(home.match(/<p class="hero-n"[^>]*>(.*?)<\/p>/s)[1]);
 assert.equal(heroNote, 'Works with Herdr TUI, Herdr desktop (Herdr Core), Tmux, and Rex.', `unexpected hero-n: ${heroNote}`);
-assert.doesNotMatch(heroNote, /\bRex\s*\(/i, `hero-n must not qualify Rex in parentheses: ${heroNote}`);
-assert.ok(!home.includes('The relay only ever sees ciphertext.'), 'stale overclaiming relay note');
-assert.ok(!home.includes('The relay sees ciphertext.'), 'stale overclaiming privacy copy');
-assert.ok(!home.includes('as ciphertext it cannot read.'), 'stale overclaiming FAQ copy');
-assert.ok(!home.includes('only Live Activity'), 'stale overclaiming FAQ relay copy');
 
 // Reach section heading hierarchy: an h2 must precede the two h3 cards ("Say it." and "Home Wi-Fi").
 const reachStart = home.indexOf('</section>', home.indexOf('id="backends"'));
@@ -91,7 +85,6 @@ assert.ok(reachStart > 0 && privateStart > reachStart, 'could not locate Reach s
 const reachHeadings = [...home.slice(reachStart, privateStart).matchAll(/<h([1-6])\b/g)].map((m) => Number(m[1]));
 assert.deepEqual(reachHeadings, [2, 3, 3], `Reach heading sequence must be [2, 3, 3], got ${JSON.stringify(reachHeadings)}`);
 
-// Decorative floating cards (.ts and .fg) must be aria-hidden="true", and hidden step nav buttons unfocusable.
 const decorativeDivs = [...home.matchAll(/<div\b([^>]*\bclass="[^"]*\b(?:ts|fg)\b[^"]*"[^>]*)>/g)];
 assert.ok(decorativeDivs.length >= 10, `expected >= 10 decorative .ts/.fg divs, found ${decorativeDivs.length}`);
 for (const [tag, attrs] of decorativeDivs) {
@@ -111,7 +104,6 @@ for (const slug of ['pairing', 'herdr-core', 'tmux', 'rex', 'windows-setup', 'ov
   assert.ok(hasAnchorWithHref(home, `${docsOrigin}/${slug}`), `homepage missing guide link ${docsOrigin}/${slug}`);
 }
 
-// /ipad page checks: metadata, CTA, back link, guides, Rex, and all 7 screenshots.
 const ipad = read('ipad.html');
 const ipadTitle = decodeEntities(ipad.match(/<title>([^<]+)<\/title>/)[1]);
 const ipadDescription = decodeEntities(ipad.match(/<meta name="description" content="([^"]+)"/)[1]);

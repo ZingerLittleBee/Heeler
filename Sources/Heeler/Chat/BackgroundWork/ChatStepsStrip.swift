@@ -99,12 +99,10 @@ struct ChatStepsSection: View {
                     Text(verbatim: countText)
                         .font(.footnote.weight(.semibold).monospacedDigit())
                         .foregroundStyle(headerTitleColor)
-                    if totalCount > 0 {
-                        ProgressView(value: Double(min(completedCount, totalCount)), total: Double(totalCount))
-                            .progressViewStyle(.linear)
-                            .tint(progressTint)
-                            .frame(width: barWidth)
-                    }
+                    ProgressView(value: Double(min(completedCount, totalCount)), total: Double(totalCount))
+                        .progressViewStyle(.linear)
+                        .tint(progressTint)
+                        .frame(width: barWidth)
                     Spacer(minLength: 0)
                     ChatStripChevron()
                         .rotationEffect(.degrees(-90))
@@ -182,28 +180,24 @@ struct ChatStepsSection: View {
         if steps.allFinished {
             return ChatBackgroundWorkPalette.statusInk(.completed)
         }
-        return ChatBackgroundWorkPalette.statusInk(.running)
+        return ChatBackgroundWorkPalette.statusMark(.running)
     }
 
     private var compactSummary: AttributedString {
         var line = AttributedString(countText)
         line.swiftUI.font = .footnote.weight(.semibold).monospacedDigit()
         line.swiftUI.foregroundColor = headerTitleColor
+        var separator = AttributedString(" · ")
+        separator.swiftUI.foregroundColor = .secondary
         if let active = steps.activeStep {
-            var separator = AttributedString(" · ")
-            separator.swiftUI.foregroundColor = .secondary
             var title = AttributedString(active.title)
             title.swiftUI.foregroundColor = active.status == .inProgress ? .primary : .secondary
             line += separator + title
         } else if hasFailed {
-            var separator = AttributedString(" · ")
-            separator.swiftUI.foregroundColor = .secondary
             var failed = AttributedString(String(localized: "\(steps.failedCount) failed"))
             failed.swiftUI.foregroundColor = ChatBackgroundWorkPalette.statusInk(.failed)
             line += separator + failed
         } else if steps.allFinished {
-            var separator = AttributedString(" · ")
-            separator.swiftUI.foregroundColor = .secondary
             var done = AttributedString(String(localized: "All done"))
             done.swiftUI.foregroundColor = .secondary
             line += separator + done
@@ -253,12 +247,12 @@ private struct ChatStepsHeaderGlyph: View {
         Group {
             if hasInProgress {
                 if isActivelyRunning {
-                    ChatBackgroundWorkSpinningArc(size: 15, lineWidth: 2)
+                    ChatBackgroundWorkSpinningArc(size: 15, lineWidth: 2, ink: AgentStatusPalette.yellowMark)
                         .equatable()
-                        .foregroundStyle(ChatBackgroundWorkPalette.statusInk(.running))
+                        .foregroundStyle(ChatBackgroundWorkPalette.statusMark(.running))
                 } else {
                     Circle()
-                        .fill(ChatBackgroundWorkPalette.statusInk(.running))
+                        .fill(ChatBackgroundWorkPalette.statusMark(.running))
                         .frame(width: 8, height: 8)
                 }
             } else if hasFailed {
@@ -299,7 +293,7 @@ struct ChatStepStatusGlyph: View {
                     .foregroundStyle(ChatBackgroundWorkPalette.statusInk(.completed))
             case .inProgress:
                 Circle()
-                    .fill(ChatBackgroundWorkPalette.statusInk(.running))
+                    .fill(ChatBackgroundWorkPalette.statusMark(.running))
                     .frame(width: dotSize, height: dotSize)
                     .alignmentGuide(.firstTextBaseline) { $0[.bottom] - dotSize * 0.1 }
             case .pending:
@@ -337,35 +331,33 @@ struct ChatStepsSheet: View {
         NavigationStack {
             ScrollView {
                 if let stepList {
-                    VStack(alignment: .leading, spacing: 20) {
-                        ChatSheetSection(title: ChatStepsStyle.count(of: stepList)) {
-                            ForEach(Array(stepList.steps.enumerated()), id: \.offset) { index, step in
-                                HStack(alignment: .firstTextBaseline, spacing: ChatSheetStyle.glyphSpacing) {
-                                    ChatStepStatusGlyph(status: step.status, size: .sheet)
-                                        .frame(width: glyphColumn)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(verbatim: step.title)
-                                            .font(.subheadline.weight(step.status == .inProgress ? .semibold : .regular))
-                                            .foregroundStyle(ChatStepsSection.titleColor(for: step.status))
-                                            .strikethrough(
-                                                step.status == .skipped,
-                                                color: Color(uiColor: .tertiaryLabel))
-                                            .fixedSize(horizontal: false, vertical: true)
-                                        Text(verbatim: ChatStepsSection.statusText(for: step.status))
-                                            .font(.caption)
-                                            .foregroundStyle(Self.statusCaptionColor(for: step.status))
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
+                    ChatSheetSection(title: ChatStepsStyle.count(of: stepList)) {
+                        ForEach(Array(stepList.steps.enumerated()), id: \.offset) { index, step in
+                            HStack(alignment: .firstTextBaseline, spacing: ChatSheetStyle.glyphSpacing) {
+                                ChatStepStatusGlyph(status: step.status, size: .sheet)
+                                    .frame(width: glyphColumn)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(verbatim: step.title)
+                                        .font(.subheadline.weight(step.status == .inProgress ? .semibold : .regular))
+                                        .foregroundStyle(ChatStepsSection.titleColor(for: step.status))
+                                        .strikethrough(
+                                            step.status == .skipped,
+                                            color: Color(uiColor: .tertiaryLabel))
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Text(verbatim: ChatStepsSection.statusText(for: step.status))
+                                        .font(.caption)
+                                        .foregroundStyle(Self.statusCaptionColor(for: step.status))
                                 }
-                                .padding(.horizontal, ChatSheetStyle.rowInset)
-                                .padding(.vertical, 11)
-                                .chatRowDivider(
-                                    index > 0,
-                                    inset: ChatSheetStyle.rowInset + glyphColumn + ChatSheetStyle.glyphSpacing)
-                                .accessibilityElement(children: .ignore)
-                                .accessibilityLabel(step.title)
-                                .accessibilityValue(ChatStepsSection.statusText(for: step.status))
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             }
+                            .padding(.horizontal, ChatSheetStyle.rowInset)
+                            .padding(.vertical, 11)
+                            .chatRowDivider(
+                                index > 0,
+                                inset: ChatSheetStyle.rowInset + glyphColumn + ChatSheetStyle.glyphSpacing)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(step.title)
+                            .accessibilityValue(ChatStepsSection.statusText(for: step.status))
                         }
                     }
                     .padding(.horizontal, 16)

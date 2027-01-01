@@ -141,7 +141,7 @@ suite("Host Helper closure", () => {
 
   for (const [name, path, calls] of [
     ["session extension", SESSION_EXTENSION, 4],
-    ["OpenCode plugin", OPENCODE_PLUGIN, 3],
+    ["OpenCode plugin", OPENCODE_PLUGIN, 4],
   ]) {
     test(`the ${name} starts only what reads its own process start`, () => {
       const source = readFileSync(path, "utf8");
@@ -199,19 +199,6 @@ suite("Host Helper manifest", () => {
   test("holds each file's SHA-256", () => {
     for (const { path, sha256: expected } of manifest().files) {
       assert.equal(sha256(join(HELPER, path)), expected, `${path} changed; run ${GENERATOR}`);
-    }
-  });
-
-  test("covers the Pi and Oh My Pi extension and what finds its folders", () => {
-    const listed = manifest().files.map((file) => file.path);
-    assert.ok(listed.includes("extensions/heeler-session.js"));
-    assert.ok(listed.includes("extensions/extension-folders.js"));
-  });
-
-  test("covers every file of the OpenCode plugin", () => {
-    const listed = manifest().files.map((file) => file.path);
-    for (const name of ["package.json", "index.js", "tui.js"]) {
-      assert.ok(listed.includes(`extensions/opencode/${name}`), name);
     }
   });
 

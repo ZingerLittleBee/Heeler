@@ -21,23 +21,6 @@ package enum ClaudeAnswer {
         }
     }
 
-    package struct Waiting: Equatable, Sendable {
-        package let name: String
-        package let input: Data
-
-        package init(name: String, input: Data) {
-            self.name = name
-            self.input = input
-        }
-    }
-
-    package actor Availability {
-        private var isOff = false
-        package init() {}
-        package var skips: Bool { isOff }
-        package func noteOff() { isOff = true }
-    }
-
     package typealias Delivery = @Sendable () async throws -> Outcome
 
     package static func isOff(stdout: String) -> Bool {
@@ -152,21 +135,52 @@ package enum ClaudeAnswer {
         return Data(script.utf8)
     }
 
-    package static func waiting(stdout: String) -> [Waiting] {
+    package static let dialect = AgentRequest.Dialect(
+        program: .claude, listOpenScript: listOpenScript, listScript: { listScript(processIDs: $0) },
+        isOff: { isOff(stdout: $0) }, openProcessIDs: { openProcessIDs(stdout: $0) },
+        waiting: { waiting(stdout: $0) }, card: { ClaudeRequestCard.built(from: $0) })
+
+    package static let listOpenScript = Data(
+        """
+        d="${HEELER_CLAUDE_ANSWERS_DIR:-$HOME/\(folder)}"
+        [ -r "$d/hook.sh" ] || { echo HEELER_CLAUDE_OFF; exit 0; }
+        for f in "$d/"*.*.open; do
+          [ -e "$f" ] || continue
+          n=${f#"$d/"}
+          n=${n%.open}
+          kill -0 "${n#*.}" 2>/dev/null || continue
+          echo "\(openMarker) $n"
+        done
+
+        """.utf8)
+
+    package static func openProcessIDs(stdout: String) -> Set<Int> {
+        Set(
+            stdout.split(separator: "\n").compactMap { line -> Int? in
+                let words = line.split(separator: " ")
+                guard words.count == 2, words[0] == openMarker,
+                    let claude = words[1].split(separator: ".").first
+                else { return nil }
+                return Int(claude)
+            })
+    }
+
+    package static func waiting(stdout: String) -> [AgentRequest.Open] {
         let lines = stdout.split(separator: "\n", omittingEmptySubsequences: true)
         return lines.indices.compactMap { index in
             let words = lines[index].split(separator: " ")
             guard words.count == 2, words[0] == openMarker, lines.index(after: index) < lines.endIndex,
                 words[1].allSatisfy({ $0.isNumber || $0 == "." })
             else { return nil }
-            return Waiting(name: String(words[1]), input: Data(lines[lines.index(after: index)].utf8))
+            return AgentRequest.Open(name: String(words[1]), input: Data(lines[lines.index(after: index)].utf8))
         }
     }
 
     package static func decision(
-        _ choice: Choice, for request: ChatPendingRequest, among waiting: [Waiting]
+        _ choice: Choice, for request: ChatPendingRequest, among waiting: [AgentRequest.Open]
     ) -> (name: String, payload: Data)? {
-        let matches = waiting.compactMap { entry -> (String, [String: Any])? in
+        let named = AgentRequest.name(of: request)
+        let matches = waiting.filter { named == nil || $0.name == named }.compactMap { entry -> (String, [String: Any])? in
             guard let object = try? JSONSerialization.jsonObject(with: entry.input) as? [String: Any],
                 object["tool_name"] as? String == request.toolName,
                 let input = object["tool_input"] as? [String: Any], isCall(input, of: request)

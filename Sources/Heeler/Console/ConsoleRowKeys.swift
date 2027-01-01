@@ -226,47 +226,6 @@ struct ConsoleAgentRowKey: Equatable, Sendable {
             && lhs.renamesTitle == rhs.renamesTitle
             && lhs.offers == rhs.offers
     }
-
-    static func makeForTesting(
-        _ agent: ConsoleAgent,
-        pass: Int = 1,
-        layout: AgentRowLayout = .consoleDefault,
-        qualifier: String? = nil,
-        isPinned: Bool = false,
-        isSelected: Bool = false
-    ) -> Self {
-        let presentation = AgentCardPresentation(
-            agent: agent, layout: layout, hiding: [], leadsWithMark: true)
-        let display = ConsoleAgentRowDisplay(
-            id: agent.id,
-            terminalID: agent.agent.terminalID,
-            kind: agent.agent.kind,
-            displayName: agent.agent.displayName,
-            status: agent.agent.status,
-            hostName: agent.hostName,
-            workspaceID: agent.agent.workspaceID,
-            workspaceLabel: agent.workspaceLabel,
-            directory: agent.directory,
-            cwd: agent.agent.cwd,
-            checkout: agent.repositoryCheckout,
-            presentation: presentation,
-            offersHandOff: false,
-            renamesExistingTabs: false,
-            copyablePaneID: nil,
-            closeActionTitle: TerminalCloseScope.tab.actionTitle)
-        return Self(
-            pass: pass,
-            agent: agent,
-            display: display,
-            qualifier: qualifier,
-            saved: nil,
-            layout: layout,
-            isPinned: isPinned,
-            isSelected: isSelected,
-            isShownInWindow: isSelected,
-            renamesTitle: false,
-            offers: ConsoleAgentRowOffers(opensInNewWindow: false, closes: true))
-    }
 }
 
 struct ConsoleAgentDetailKey: Equatable, Sendable {
@@ -372,72 +331,6 @@ struct ConsoleWorkspaceRowKey: Equatable, Sendable {
             && lhs.foldState == rhs.foldState
             && lhs.slice == rhs.slice
     }
-
-    static func makeAgentKeysForTesting(
-        in card: ConsoleWorkspaceCard,
-        pass: Int = 1,
-        layout: AgentRowLayout = .consoleDefault
-    ) -> [ConsoleAgent.ID: Self] {
-        var result: [ConsoleAgent.ID: Self] = [:]
-        for placed in card.rows {
-            guard case .agent(let agent, let section, let standsAlone) = placed.row else { continue }
-            let showsHost = standsAlone && !card.isRepository
-            let hiddenTokens = ConsoleWorkspaceCard.hiddenTokens(
-                for: agent, checkoutPath: section.checkout?.checkoutPath, showsHost: showsHost)
-            let presentation = AgentCardPresentation(
-                agent: agent, layout: layout, hiding: hiddenTokens, leadsWithMark: true)
-            let display = ConsoleAgentRowDisplay(
-                id: agent.id,
-                terminalID: agent.agent.terminalID,
-                kind: agent.agent.kind,
-                displayName: agent.agent.displayName,
-                status: agent.agent.status,
-                hostName: agent.hostName,
-                workspaceID: agent.agent.workspaceID,
-                workspaceLabel: agent.workspaceLabel,
-                directory: agent.directory,
-                cwd: agent.agent.cwd,
-                checkout: agent.repositoryCheckout,
-                presentation: presentation,
-                offersHandOff: false,
-                renamesExistingTabs: false,
-                copyablePaneID: nil,
-                closeActionTitle: TerminalCloseScope.tab.actionTitle)
-            let headingTitle = standsAlone ? ConsoleCheckoutTitle(title: section.title) : nil
-            let offers = ConsoleAgentRowOffers(opensInNewWindow: false, closes: true)
-            result[agent.id] = Self(
-                pass: pass,
-                placed: placed,
-                card: card,
-                geometry: PlacedGeometry(
-                    id: placed.id,
-                    rule: placed.rule,
-                    isFirst: placed.isFirst,
-                    isLast: placed.isLast,
-                    followsHeader: placed.followsHeader),
-                foldState: FoldState(isLeaving: false, isRevealing: false, delay: 0),
-                slice: .agent(
-                    display: display,
-                    standsAlone: standsAlone,
-                    isRepository: card.isRepository,
-                    headingTitle: headingTitle,
-                    sectionCheckout: section.checkout,
-                    qualifier: nil,
-                    saved: nil,
-                    rowGap: layout.rowGap,
-                    isPinned: false,
-                    isSelected: false,
-                    isShownInWindow: false,
-                    renamesTitle: false,
-                    offers: offers,
-                    newAgentOrigin: nil),
-                resolvedCheckoutTitle: headingTitle,
-                agentPresentation: presentation,
-                layout: layout,
-                offers: offers)
-        }
-        return result
-    }
 }
 
 @MainActor
@@ -445,13 +338,7 @@ final class CompactPop {
     struct Leaving {
         let tab: ConsoleTab
         let detail: ConsoleSelection
-        let closingAgent: ConsoleAgent?
-
-        init(tab: ConsoleTab, detail: ConsoleSelection, closingAgent: ConsoleAgent? = nil) {
-            self.tab = tab
-            self.detail = detail
-            self.closingAgent = closingAgent
-        }
+        var closingAgent: ConsoleAgent?
     }
 
     var leaving: Leaving?
@@ -471,6 +358,7 @@ struct ConsoleDetailIdentity: Hashable {
 struct StartAgentRequest: Identifiable {
     let id = UUID()
     var origin: StartAgentStore.LaunchOrigin?
+    var place: StartAgentStore.Place?
 }
 
 enum ParkedSelection {

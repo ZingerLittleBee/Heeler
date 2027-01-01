@@ -264,7 +264,7 @@ struct NewHostWizardView: View {
                 }
                 .padding(.vertical, 2)
 
-                if isAuthenticationFailure(failure) {
+                if HostFailureCopy.isAuthenticationFailure(failure) {
                     if wizard.draft.authMethod == .deviceKey, let keyLine = devicePublicKeyLine {
                         Button {
                             UIPasteboard.general.string = keyLine
@@ -291,8 +291,9 @@ struct NewHostWizardView: View {
                         .accessibilityIdentifier("hosts.wizard.failure.switchToPassword")
                     }
                 }
-                if let loginURL = failure.overlayLoginURL {
-                    Link("Open Sign-In Link", destination: loginURL)
+                if failure.overlayLoginURL != nil {
+                    OverlaySignInButton(
+                        networkIDs: wizard.draft.routes.compactMap(\.overlayNetworkID), onFinished: connect)
                 }
             }
         }
@@ -600,7 +601,7 @@ struct NewHostWizardView: View {
     // MARK: Actions
 
     private var actionBar: some View {
-        VStack(spacing: 6) {
+        HostActionBar {
             switch wizard.step {
             case .connect:
                 if wizard.failure != nil, !wizard.isConnecting {
@@ -644,14 +645,6 @@ struct NewHostWizardView: View {
                 }
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 12)
-        .padding(.bottom, 8)
-        .frame(maxWidth: .infinity)
-        .background(.regularMaterial)
-        .overlay(alignment: .top) {
-            Divider()
-        }
     }
 
     private var finishTitle: String {
@@ -670,20 +663,11 @@ struct NewHostWizardView: View {
     }
 
     private func primary(
-        _ title: String, isBusy: Bool = false, isEnabled: Bool = true, action: @escaping () -> Void
+        _ title: String, isBusy: Bool = false, isEnabled: Bool = true, action: @escaping @MainActor () -> Void
     ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                if isBusy { ProgressView() }
-                Text(title)
-            }
-            .frame(maxWidth: .infinity)
-        }
-        .modifier(GlassButtonStyleModifier(prominence: .primary))
-        .buttonBorderShape(.capsule)
-        .controlSize(.large)
-        .disabled(!isEnabled)
-        .accessibilityIdentifier("hosts.wizard.primary")
+        HostActionBarButton(title: title, isBusy: isBusy, action: action)
+            .disabled(!isEnabled)
+            .accessibilityIdentifier("hosts.wizard.primary")
     }
 
     private func secondary(_ title: String, isEnabled: Bool = true, action: @escaping () -> Void) -> some View {
@@ -695,10 +679,6 @@ struct NewHostWizardView: View {
 
     private var devicePublicKeyLine: String? {
         try? dependencies.credentials.deviceKey().authorizedKeysLine(comment: "heeler")
-    }
-
-    private func isAuthenticationFailure(_ failure: HostServerScanner.Failure) -> Bool {
-        HostFailureCopy.isAuthenticationFailure(failure)
     }
 
     private func dismissKeyboard() {
@@ -843,6 +823,7 @@ private struct KeyboardDismissTapInstaller: UIViewRepresentable {
 
     func makeUIView(context: Context) -> ProbeView {
         let view = ProbeView()
+        view.isUserInteractionEnabled = false
         let coordinator = context.coordinator
         view.onAttach = { [weak coordinator] probe in
             coordinator?.attachIfNeeded(from: probe)
@@ -862,16 +843,6 @@ private struct KeyboardDismissTapInstaller: UIViewRepresentable {
 
     final class ProbeView: UIView {
         var onAttach: ((UIView) -> Void)?
-
-        override init(frame: CGRect) {
-            super.init(frame: frame)
-            isUserInteractionEnabled = false
-            backgroundColor = .clear
-        }
-
-        required init?(coder: NSCoder) {
-            nil
-        }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()

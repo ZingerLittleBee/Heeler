@@ -5,8 +5,7 @@ import HeelerCore
 /// under `~/.grok/sessions`, then under each added Account's `GROK_HOME`.
 /// herdr does not report an Agent's environment, so on Herdr TUI a custom
 /// home is searched only once it is an Account (#621). On herdr-core
-/// `configRoot` is the Agent's own `GROK_HOME`, the one home searched, and
-/// the id may be the UUIDv4 Heeler started it with (ADR 0034).
+/// `configRoot` is the Agent's own `GROK_HOME`, the one home searched.
 ///
 /// The group names the directory the session started in, so the Agent's
 /// directories are tried first: the directory percent-encoded, or for a name
@@ -36,23 +35,16 @@ package struct GrokTranscriptLocator: Sendable {
     package var groupBudget = 200
 
     package func locate(
-        sessionID: String, directories: [String], configRoot: String? = nil
+        sessionID: String, directories: [String], configRoot: String? = nil, searchesEveryGroup: Bool = true
     ) async throws -> Result<String, Failure> {
-        let acceptedID =
-            configRoot == nil
-            ? ConversationReference.lowercaseUUIDv7(sessionID) : ConversationReference.lowercaseUUID(sessionID)
-        guard acceptedID != nil else { return .failure(.mismatched) }
-        let grokHomes: [String]
-        if let configRoot {
-            grokHomes = [configRoot]
-        } else {
-            let home = try await files.home()
-            grokHomes = try await files.configRoots(for: .grok, defaultRoot: RemoteFilePath.join(home, ".grok"))
-        }
+        guard ConversationReference.lowercaseUUID(sessionID) != nil else { return .failure(.mismatched) }
+        let grokHomes = try await files.grokHomes(configRoot: configRoot)
         var searchedAll = true
         var sawMismatch = false
         let found = try await ChatHostFiles.firstAnswer(across: grokHomes) { grokHome -> String? in
-            switch try await search(in: grokHome, sessionID: sessionID, directories: directories) {
+            switch try await search(
+                in: grokHome, sessionID: sessionID, directories: directories, searchesEveryGroup: searchesEveryGroup)
+            {
             case .success(let path): return path
             case .failure(.mismatched): sawMismatch = true
             case .failure(.notFound(let all)): searchedAll = searchedAll && all
@@ -65,9 +57,9 @@ package struct GrokTranscriptLocator: Sendable {
 
     /// Searches one Grok home (`GROK_HOME`): its `sessions`, then its
     /// worktrees' groups first among the rest.
-    private func search(in grokHome: String, sessionID: String, directories: [String]) async throws
-        -> Result<String, Failure>
-    {
+    private func search(
+        in grokHome: String, sessionID: String, directories: [String], searchesEveryGroup: Bool
+    ) async throws -> Result<String, Failure> {
         let root = RemoteFilePath.join(grokHome, "sessions")
         var tried = Set<String>()
         var searchedAll = true
@@ -87,7 +79,8 @@ package struct GrokTranscriptLocator: Sendable {
             return nil
         }
 
-        for directory in directories where RemoteFilePath.isAcceptable(directory) {
+        for directory in directories.map(RemoteHostPath.trimmingWindowsSeparators)
+        where RemoteFilePath.isAcceptable(RemoteFilePath.windowsForSFTP(directory)) {
             if let group = Self.groupName(forDirectory: directory) {
                 if let result = try await attempt(group) { return result }
                 continue
@@ -104,11 +97,17 @@ package struct GrokTranscriptLocator: Sendable {
             }
         }
 
+        guard searchesEveryGroup else {
+            return .failure(sawMismatch ? .mismatched : .notFound(searchedAll: false))
+        }
+
         // Every other group, worktrees first.
         let listing = try await files.list(RemoteFileListingRequest(directory: root, kinds: [.directory]))
         searchedAll = searchedAll && Self.isComplete(listing)
         let names = (listing?.entries ?? []).map(\.name)
-        let worktrees = Self.groupName(forDirectory: RemoteFilePath.join(grokHome, "worktrees") + "/")
+        let worktreesRoot = RemoteFilePath.join(grokHome, "worktrees") + "/"
+        let worktrees = Self.groupName(
+            forDirectory: WindowsStagePath.windowsPath(fromSFTP: worktreesRoot) ?? worktreesRoot)
         let isWorktree = { (name: String) in worktrees.map { name.hasPrefix($0) } ?? false }
         for name in names.filter(isWorktree) + names.filter({ !isWorktree($0) }) where !tried.contains(name) {
             guard tried.count < groupBudget else {
@@ -141,7 +140,8 @@ package struct GrokTranscriptLocator: Sendable {
     /// each run of anything but ASCII letters and digits one `-`, trimmed of
     /// `-`, then cut to 40, so a cut can end on `-`; `workspace` when empty.
     package static func slug(forDirectory cwd: String) -> String {
-        let leaf = cwd.split(separator: "/").last.map(String.init) ?? "workspace"
+        let isWindows = RemoteHostPath.isWindowsAbsolute(cwd)
+        let leaf = cwd.split { $0 == "/" || (isWindows && $0 == "\\") }.last.map(String.init) ?? "workspace"
         var slug = ""
         var afterDash = false
         for scalar in leaf.lowercased().unicodeScalars {
@@ -250,9 +250,8 @@ package struct GrokTranscriptLocator: Sendable {
         }
     }
 
-    package init(files: ChatHostFiles, groupBudget: Int = 200) {
+    package init(files: ChatHostFiles) {
         self.files = files
-        self.groupBudget = groupBudget
     }
 }
 

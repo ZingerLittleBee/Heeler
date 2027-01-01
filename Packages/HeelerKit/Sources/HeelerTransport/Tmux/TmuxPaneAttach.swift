@@ -39,6 +39,7 @@ package actor TmuxPaneAttach {
     private let onActivity: (@Sendable () -> Void)?
     private var window: String?
     private var ignoringSize = false
+    private var ignoredClients: [String] = []
     private var lastSizedWindow: (width: Int, height: Int)?
     private var settled: (geometry: TmuxPaneGeometry, columns: Int, rows: Int, ceiling: TmuxPaneSize.Request?)?
     private var lastPainted: (paneWidth: Int, paneHeight: Int, viewColumns: Int, viewRows: Int)?
@@ -97,7 +98,6 @@ package actor TmuxPaneAttach {
         let client = TmuxControlClient(
             channel: channel,
             closeCommand: TmuxAttachScript.killSession(session: session),
-            waitsForFirstOutput: true,
             batchesWrites: true)
         let attach = TmuxPaneAttach(
             client: client, session: session, pane: pane, request: request, onActivity: onActivity)
@@ -282,6 +282,7 @@ package actor TmuxPaneAttach {
         resizeDebounceTask = nil
         notificationSyncTask?.cancel()
         notificationSyncTask = nil
+        await stopIgnoringOtherClients()
         await client.close()
         finishOutput(.success(()))
     }
@@ -309,9 +310,7 @@ package actor TmuxPaneAttach {
             return
         }
         if case .ended(let end) = event {
-            if startResult == nil {
-                finishStart(.failure(Self.startFailure(end)))
-            }
+            finishStart(.failure(Self.startFailure(end)))
             finishOutput(isClosing ? .success(()) : Self.outcome(of: end))
             return
         }
@@ -385,7 +384,7 @@ package actor TmuxPaneAttach {
                 let line = geometryReply.lines.first,
                 let initial = TmuxPaneGeometry(line)
             {
-                let ceiling = TmuxPaneSize.clientCeiling(from: clientsReply.lines, forWindow: ready.window)
+                let ceiling = await ignoreOtherClients(from: clientsReply.lines, window: ready.window)
                 let targetColumns = viewColumns
                 let targetRows = viewRows
                 if initial.paneWidth == initial.windowWidth, initial.paneHeight == initial.windowHeight {
@@ -623,11 +622,15 @@ package actor TmuxPaneAttach {
         guard let window, outcome == nil else { return }
         let wantsSize = isViewed && sizesWindow && viewColumns > 0 && viewRows > 0
         if !wantsSize {
-            guard !ignoringSize else { return }
+            guard !ignoringSize else {
+                await stopIgnoringOtherClients()
+                return
+            }
             let releasing = lastSizedWindow.map { (window: window, width: $0.width, height: $0.height) }
             guard (try? await client.post(TmuxPaneSize.ignoreSizeCommand(releasing: releasing))) != nil else { return }
             ignoringSize = true
             settled = nil
+            await stopIgnoringOtherClients()
             return
         }
         let targetColumns = viewColumns
@@ -642,7 +645,6 @@ package actor TmuxPaneAttach {
             if lastSizedWindow != nil {
                 lastSizedWindow = (initial.windowWidth, initial.windowHeight)
             }
-            guard isViewed, sizesWindow, viewColumns == targetColumns, viewRows == targetRows else { return }
             if !ignoringSize,
                 let settled,
                 settled.geometry == initial,
@@ -708,7 +710,56 @@ package actor TmuxPaneAttach {
             return .unreadable
         }
         guard reply.succeeded else { return .unreadable }
-        return .ceiling(TmuxPaneSize.clientCeiling(from: reply.lines, forWindow: window))
+        return .ceiling(await ignoreOtherClients(from: reply.lines, window: window))
+    }
+
+    private func ignoreOtherClients(from lines: [Data], window: String) async -> TmuxPaneSize.Request? {
+        guard !isClosing, isViewed else { return nil }
+        let previous = ignoredClients
+        let activeNames = Set(TmuxPaneSize.desktopClients(from: lines).map(\.name))
+        let targets = TmuxPaneSize.otherClients(from: lines, forWindow: window)
+        var nextIgnored = ignoredClients.filter { activeNames.contains($0) }
+        for name in targets where !nextIgnored.contains(name) {
+            nextIgnored.append(name)
+        }
+        if nextIgnored != previous, let ready = readyStart {
+            let option = TmuxAttachScript.ignoredClientsOption(session: ready.session)
+            do {
+                if nextIgnored.isEmpty {
+                    try await client.post(TmuxControlCommand(["set-option", "-gu", option]))
+                } else {
+                    try await client.post(
+                        TmuxControlCommand(["set-option", "-g", option, nextIgnored.joined(separator: " ")]))
+                }
+            } catch {
+                return targets.isEmpty ? nil : TmuxPaneSize.clientCeiling(from: lines, forWindow: window)
+            }
+        }
+        guard !isClosing else { return nil }
+        ignoredClients = nextIgnored
+        var failed = false
+        for name in targets {
+            guard !isClosing, isViewed else { return nil }
+            do {
+                try await client.post(TmuxPaneSize.ignoreSizeCommand(of: name))
+            } catch {
+                failed = true
+            }
+        }
+        return failed ? TmuxPaneSize.clientCeiling(from: lines, forWindow: window) : nil
+    }
+
+    private func stopIgnoringOtherClients() async {
+        let names = ignoredClients
+        ignoredClients = []
+        for name in names {
+            _ = try? await client.run(TmuxPaneSize.stopIgnoringSizeCommand(of: name), timeout: .seconds(2))
+        }
+        if !names.isEmpty, let ready = readyStart {
+            _ = try? await client.run(
+                TmuxControlCommand(["set-option", "-gu", TmuxAttachScript.ignoredClientsOption(session: ready.session)]),
+                timeout: .seconds(2))
+        }
     }
 
     private func readGeometry() async throws -> TmuxPaneGeometry? {
@@ -877,7 +928,7 @@ package actor TmuxPaneAttach {
         return reply
     }
 
-    package func bracketedPaste() -> TmuxPaneFeed.BracketedPaste {
+    package func bracketedPaste() -> TmuxBracketedPaste {
         feed?.bracketedPaste ?? .disabled
     }
 

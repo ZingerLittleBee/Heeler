@@ -1,9 +1,7 @@
 import Foundation
 import HeelerCore
 
-/// What a Stop guard reads, built inside the keys queue. A branch adds a
-/// field with a default and fills it only in the surface's `stopContext`, so
-/// other guards and their tests keep compiling.
+/// What a Stop guard reads, built inside the keys queue.
 package struct ChatStopContext: Sendable {
     package var screen: ANSIScreen
     package var activity: ChatAgentActivity
@@ -45,15 +43,21 @@ package struct ChatStopPlan: Sendable {
     package var wait: AgentStopWait
     package var accessibilityHint: String
 
-    /// One Esc, pressed without reading the screen, with Esc's wait and hint.
     package static let escape = ChatStopPlan(
         keys: ["esc"], screenGuard: nil, wait: .escape,
         accessibilityHint: AgentComposerInterrupt.escapeHint)
 
-    /// Chat's Stop in each program.
     package static func standard(for program: ChatProgram) -> ChatStopPlan {
         switch program {
-        case .claude, .codex, .pi, .omp, .amp: .escape
+        case .claude, .codex, .pi, .amp: .escape
+        case .omp:
+            ChatStopPlan(
+                keys: ["esc"],
+                screenGuard: { context in
+                    ChatSideQuestionCard.read(context.screen, program: .omp) == nil
+                        ? .press : .refuse(ChatSideQuestionControl.stopRefusal)
+                },
+                wait: .escape, accessibilityHint: AgentComposerInterrupt.escapeHint)
         case .devin:
             ChatStopPlan(keys: ["esc", "esc"], screenGuard: DevinInputBox.stop, wait: .escape,
                          accessibilityHint: String(localized: "Presses Esc twice to interrupt Devin"))

@@ -150,7 +150,6 @@ struct OverlayNetwork: Identifiable, Codable, Hashable, Sendable {
                 hostname: try container.decode(String.self, forKey: .hostname),
                 controlURL: try container.decodeIfPresent(URL.self, forKey: .controlURL))
         case .zerotier:
-            // Networks saved before moons existed have none.
             let moons = try container.decodeIfPresent([PersistedMoon].self, forKey: .moons) ?? []
             settings = .zerotier(
                 networkID: try container.decode(String.self, forKey: .networkID),
@@ -160,7 +159,6 @@ struct OverlayNetwork: Identifiable, Codable, Hashable, Sendable {
                 // Base64; networks saved before per-network planets have none.
                 planet: try container.decodeIfPresent(Data.self, forKey: .planet))
         case .easytier:
-            // Networks saved before config servers existed are manual.
             let sourceValue = try container.decodeIfPresent(String.self, forKey: .source)
             switch sourceValue.map(EasyTierSource.init(rawValue:)) ?? .manual {
             case .manual:
@@ -170,7 +168,6 @@ struct OverlayNetwork: Identifiable, Codable, Hashable, Sendable {
                     server: try container.decode(String.self, forKey: .server),
                     machineID: try container.decode(UUID.self, forKey: .machineID),
                     hostname: try container.decode(String.self, forKey: .hostname),
-                    // Networks saved before the setting existed require it.
                     requireEncryption: try container.decodeIfPresent(Bool.self, forKey: .requireEncryption)
                         ?? true)
                 return
@@ -312,15 +309,6 @@ struct OverlayNetwork: Identifiable, Codable, Hashable, Sendable {
         else { return nil }
         let port = components.port.map { ":\($0)" } ?? ""
         return "\(scheme)://\(host)\(port)"
-    }
-
-    /// The token (the path after the origin) of a config server URL, shown
-    /// with all but its first two characters masked.
-    static func maskedConfigServerToken(_ url: String) -> String? {
-        guard let path = URLComponents(string: url)?.path else { return nil }
-        let token = path.hasPrefix("/") ? String(path.dropFirst()) : path
-        guard !token.isEmpty else { return nil }
-        return String(token.prefix(2)) + String(repeating: "•", count: max(3, token.count - 2))
     }
 
     static func hex(_ value: UInt64, digits: Int) -> String {

@@ -69,7 +69,9 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     /// Until the server that answered has listed its terminals, nothing says
     /// what the Host runs.
     package private(set) var isAwaitingSnapshot = true
-    package var isAwaitingCheckouts: Bool { checkoutTask != nil || (kernel == nil && kernelTask != nil) }
+    package var isAwaitingCheckouts: Bool {
+        checkoutTask != nil || (kernel == nil && kernelTask != nil) || !unansweredCheckouts.isEmpty
+    }
     /// Listed terminals whose foreground this connection has yet to read. The
     /// first inventory lists every terminal before its details answer, so
     /// one of these may host the Agent a restored detail names.
@@ -114,7 +116,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     private var cachedCommandSchema: (instanceID: String, acceptsAgentCommand: Bool)?
     private var commandSchemaTask: Task<Void, Never>?
     private let pins: PinnedAgentsStore
-    private let workspacePins: PinnedWorkspacesStore?
+    private let onWorkspaceIDsReset: @MainActor () -> Void
     private let onSeenMarksChanged: @MainActor (String, [String: HerdrCoreTurnState.Mark]) -> Void
     private let onLatencyChange: (@MainActor @Sendable () -> Void)?
     private let onChange: @MainActor @Sendable () -> Void
@@ -122,14 +124,9 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     private var latencyTask: Task<Void, Never>?
     private var kernelTask: Task<Void, Never>?
     private var checkoutTask: Task<Void, Never>?
-    private var leadEnvironment = RexLeadEnvironment()
-    private var leadTask: Task<Void, Never>?
-    private var leadRefresh = 0
     private var hasEnded = false
     private var inventoryRefreshes: [UUID: CheckedContinuation<Void, Never>] = [:]
-    private var knownCheckouts: [String: HostCheckout] = [:]
-    private var askedCheckouts: Set<String> = []
-    private var checkoutRefresh = 0
+    private var checkouts = RexCheckouts()
     private var worktreesBeingRemoved: Set<WorktreeIdentity> = []
     private var titleRenameTokens: [String: String] = [:]
     /// The Panes this device shows now, whose finished turns are seen as
@@ -174,7 +171,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
 
     package init(
         host: Host, session: RexHostSession, memory: HerdrCoreHostMemory = HerdrCoreHostMemory(),
-        pins: PinnedAgentsStore, workspacePins: PinnedWorkspacesStore? = nil,
+        pins: PinnedAgentsStore, onWorkspaceIDsReset: @escaping @MainActor () -> Void = {},
         gitGate: GitExecGate = GitExecGate(), chatReadDeadline: RexDeliveryDeadline = RexConsoleProjection.chatReadDeadline,
         sendClock: BlockedCardClock = .live,
         onSeenMarksChanged: @escaping @MainActor (String, [String: HerdrCoreTurnState.Mark]) -> Void = { _, _ in },
@@ -185,7 +182,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         self.session = session
         self.memory = memory
         self.pins = pins
-        self.workspacePins = workspacePins
+        self.onWorkspaceIDsReset = onWorkspaceIDsReset
         self.gitGate = gitGate
         self.chatReadDeadline = chatReadDeadline
         self.sendClock = sendClock
@@ -282,13 +279,11 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         latencyTask?.cancel()
         kernelTask?.cancel()
         checkoutTask?.cancel()
-        leadTask?.cancel()
         commandSchemaTask?.cancel()
         consumeTask = nil
         latencyTask = nil
         kernelTask = nil
         checkoutTask = nil
-        leadTask = nil
         Task { [session] in await session.end() }
     }
 
@@ -352,7 +347,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
                 invalidateInventory()
                 if inventoryCore != nil {
                     pins.removePins(hostID: host.id)
-                    workspacePins?.removeWorkspaceIDPins(hostID: host.id)
+                    onWorkspaceIDsReset()
                     lastKnownAgentsByPane = [:]
                     shownAgents = []
                     sessionEventCounts = [:]
@@ -361,17 +356,15 @@ package final class RexConsoleProjection: ConsoleHostProjection {
                     droppedPicks = [:]
                     chatTypings = [:]
                     titleRenameTokens = [:]
-                    forgetLeads()
                 }
             } else if inventoryInstance != server.instanceID {
-                forgetLeads()
                 pendingAntigravityLaunches = [:]
                 confirmedAgyTranscripts = []
                 droppedPicks = [:]
                 titleRenameTokens = [:]
             }
             if let previous = memory.coreID(for: host.id), previous != server.coreID {
-                workspacePins?.removeWorkspaceIDPins(hostID: host.id)
+                onWorkspaceIDsReset()
                 kernelTask?.cancel()
                 kernelTask = nil
                 kernel = nil
@@ -401,6 +394,15 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             guard status == .connected, let server else { return }
             memory.noteRexServerLineage(
                 RexServerLineage(server, sessionIDs: inventory.sessions.map(\.id)), for: host.id)
+            if let held = self.inventory, droppedPicks.isEmpty,
+                cachedCommandSchema?.instanceID == server.instanceID || commandSchemaTask != nil,
+                departedAgentsByPane.keys.allSatisfy({ terminalsByPane[$0] != nil || shownAgents.contains($0) }),
+                inventory.withStrippedTitles == held.withStrippedTitles
+            {
+                self.inventory = inventory
+                refreshMissingCheckouts()
+                return
+            }
             noteSessionEvidence(in: inventory, previous: self.inventory)
             self.inventory = inventory
             let marksBefore = seenMarks
@@ -408,7 +410,6 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             reportSeenMarks(ifChangedFrom: marksBefore)
             notePicks(in: inventory)
             let changed = rebuildRows()
-            refreshLeadReads(in: inventory)
             if cachedCommandSchema?.instanceID != server.instanceID, commandSchemaTask == nil {
                 checkCommandSchema(on: server, deferInitialRead: true)
             }
@@ -483,10 +484,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             kernel = found
             memory.noteKernel(found, for: host.id)
             inventoryReplacements &+= 1
-            if let inventory {
-                refreshMissingCheckouts(in: inventory)
-                refreshLeadReads(in: inventory)
-            }
+            refreshMissingCheckouts()
             onChange()
         }
     }
@@ -514,7 +512,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         statusExplanations = [:]
         checkoutTask?.cancel()
         checkoutTask = nil
-        askedCheckouts = Set(knownCheckouts.keys)
+        checkouts.forgetFolders()
         titleRenameTokens = [:]
         lastReconcileSignature = nil
     }
@@ -537,7 +535,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         let builder = ConsolePaneRowBuilder(
             host: host,
             inventory: RexOrganization.build(
-                inventory, doneTerminals: doneTerminals, checkouts: knownCheckouts))
+                inventory, doneTerminals: doneTerminals, checkouts: checkouts))
         var agents = builder.agentRows(liveChange: { _ in nil })
         for (paneID, candidate) in agents where candidate.agent.tabID == RexOrganization.detachedTabID(ofSession: candidate.agent.workspaceID) {
             agents[paneID]?.tabLabelIsAutomatic = true
@@ -612,19 +610,8 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         pins.retainPins(hostID: host.id, paneIDs: Set(terminalsByPane.keys))
         chatTypings = chatTypings.filter { terminalsByPane[$0.key] != nil }
         let directories = Dictionary(
-            inventory.sessions.compactMap { session in
-                session.launchDirectory.map { (session.id, RemoteHostPath.abbreviatingHome($0, home: session.home)) }
-            }
-        ) { first, _ in first }
-        let leadCandidates = RexLeadEnvironment.candidates(in: inventory, agentPaneIDs: Set(agents.keys))
-        leadEnvironment.retain(leadCandidates)
-        let declaredLeads = leadEnvironment.leads(among: leadCandidates)
-        workspaces = builder.workspaceRows(launchDirectory: { directories[$0] }).map { workspace in
-            guard let lead = declaredLeads[workspace.id] else { return workspace }
-            var declared = workspace
-            declared.helperLead = .declared(lead)
-            return declared
-        }
+            inventory.sessions.map { ($0.id, $0.launchDirectory) }, uniquingKeysWith: { first, _ in first })
+        workspaces = builder.workspaceRows(launchDirectory: { directories[$0] ?? nil })
         let signature = TerminalReconcileSignature(
             core: inventoryCore,
             shells: Set(terminalsByPane.values.lazy.filter { !$0.isAgent }.map {
@@ -636,7 +623,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             lastReconcileSignature = signature
             sidebarRevision &+= 1
         }
-        refreshMissingCheckouts(in: inventory)
+        refreshMissingCheckouts()
         return agentsByPane != previousAgents
             || terminalsByPane != previousTerminals
             || lastKnownAgentsByPane != previousLastKnownAgents
@@ -811,8 +798,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     }
 
     private func antigravityForeground(at address: RexPaneAddress) -> Int? {
-        guard kernel == HerdrCoreLocator.linuxKernel || kernel == HerdrCoreLocator.macOSKernel,
-              status == .connected, !isAwaitingSnapshot, let details = listedDetails(at: address),
+        guard status == .connected, !isAwaitingSnapshot, let details = listedDetails(at: address),
               RexAgentRule.agentKind(in: details) == ChatProgram.agy.rawValue else { return nil }
         return details.processID
     }
@@ -866,7 +852,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
 
     package func checkChatSession(paneID: String, program: ChatProgram) async throws -> ChatSessionEvidence {
         guard !isAwaitingSnapshot, inventory != nil, departedAgentsByPane[paneID] == nil else { throw TransportError.cancelled }
-        guard HostCapabilities(serverKind: .rex, coreKernel: kernel).offersChat(for: program), let address = RexPaneAddress(paneID: paneID),
+        guard HostCapabilities(serverKind: .rex, coreKernel: kernel, usesSSH: host.usesSSH).offersChat(for: program), let address = RexPaneAddress(paneID: paneID),
             let activeServer = server
         else { return .unavailable(chatCannotTell(program)) }
         guard let listed = listedDetails(at: address) else {
@@ -921,14 +907,15 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     }
 
     package func chatInputTarget(paneID: String, program: ChatProgram) async throws -> DroidDialogTarget? {
+        let checksUnknown = program == .devin || program == .droid && isOnWindows
         guard program.pinsComposerToSession, !isAwaitingSnapshot, departedAgentsByPane[paneID] == nil,
               let address = RexPaneAddress(paneID: paneID), let listed = listedDetails(at: address),
-              let active = server, let scope = chatCacheScope, (program == .devin || agentsByPane[paneID]?.agent.status != .unknown) else { return nil }
+              let active = server, let scope = chatCacheScope, checksUnknown || agentsByPane[paneID]?.agent.status != .unknown else { return nil }
         let details = try await detailsWithCurrentForeground(at: address, listed: listed, server: active)
         var target = try await chatBinder(at: address, details: details, program: program, server: active)
             .droidDialogTarget(chatRecord(at: address, details: details), scope: scope + "/" + paneID)
         target?.rexServerScope = scope
-        if program == .devin, agentsByPane[paneID]?.agent.status == .unknown, target?.sessionID == nil { return nil }
+        if checksUnknown, agentsByPane[paneID]?.agent.status == .unknown, target?.sessionID == nil { return nil }
         return server == active && chatCacheScope == scope ? target : nil
     }
 
@@ -940,7 +927,8 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         let binder = chatBinder(at: address, details: details, program: .claude, server: activeServer)
         let ask = HerdrCoreSessionBinder.ProcessAsk(
             namesOf: [ChatTranscriptOffVariable.childSession.rawValue],
-            arguments: ClaudePermissionMode.argumentWords, preservesArgumentOrder: true)
+            arguments: ClaudePermissionMode.argumentWords + binder.processAsk.arguments,
+            preservesArgumentOrder: true)
         guard
             let tree = try await binder.readTerminalProcesses(of: chatRecord(at: address, details: details), ask: ask),
             let pid = binder.agentProcess(in: tree), let facts = tree.facts[pid],
@@ -974,7 +962,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     package func chatCandidates(paneID: String, program: ChatProgram) async throws -> ChatCandidatesAnswer {
         guard program != .agy else { return .noProcess }
         guard !isAwaitingSnapshot, inventory != nil, departedAgentsByPane[paneID] == nil else { throw TransportError.cancelled }
-        guard HostCapabilities(serverKind: .rex, coreKernel: kernel).offersChat(for: program), let address = RexPaneAddress(paneID: paneID),
+        guard HostCapabilities(serverKind: .rex, coreKernel: kernel, usesSSH: host.usesSSH).offersChat(for: program), let address = RexPaneAddress(paneID: paneID),
             let listed = listedDetails(at: address), let activeServer = server
         else { return .noProcess }
         let details = try await detailsWithCurrentForeground(at: address, listed: listed, server: activeServer)
@@ -1057,6 +1045,8 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         return details
     }
 
+    package var isOnWindows: Bool { HerdrCoreHostSystem(kernel: kernel) == .windows }
+
     private func chatBinder(
         at address: RexPaneAddress, details: RexTerminalDetails, program: ChatProgram,
         server activeServer: RexServerStatus
@@ -1077,8 +1067,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             hostSystem: HerdrCoreHostSystem(kernel: kernel),
             processScope: .rex(
                 sessionID: address.sessionID, blockID: address.blockID,
-                foregroundNames: Self.foregroundNames(
-                    details, onWindows: HerdrCoreHostSystem(kernel: kernel) == .windows),
+                foregroundNames: Self.foregroundNames(details, onWindows: isOnWindows),
                 foregroundArguments: RexAgentRule.arguments(of: details)))
     }
 
@@ -1242,7 +1231,15 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     }
 
     private var supportsAgentLaunch: Bool {
-        supportsProjectOperations || kernel == HerdrCoreLocator.windowsKernel
+        kernel == HerdrCoreLocator.macOSKernel || kernel == HerdrCoreLocator.linuxKernel || isWindows
+    }
+
+    private var isWindows: Bool { kernel == HerdrCoreLocator.windowsKernel }
+
+    private var anyTerminal: RexPaneAddress? {
+        inventory?.sessions.lazy.compactMap { session in
+            session.terminals.first.map { RexPaneAddress(sessionID: session.id, blockID: $0.blockID) }
+        }.first
     }
 
     private func projectConnection() async throws -> (RexServerStatus, any RexHostProjects) {
@@ -1290,8 +1287,17 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         // new link reached the same server: what it told was dropped with the
         // link, and is for the ask made on the new one to tell again.
         let revision = agentDetectionRevision
-        let (server, projects) = try await agentDiscoveryConnection()
-        let found = try await projects.discoverRexAgents()
+        let server: RexServerStatus
+        let found: HerdrCoreLaunch.InstalledAgents
+        if host.usesSSH {
+            let (discoveryServer, projects) = try await agentDiscoveryConnection()
+            server = discoveryServer
+            found = try await projects.discoverRexAgents()
+        } else {
+            guard supportsAgentLaunch, let live = self.server, !isAwaitingSnapshot else { throw Self.unavailable }
+            server = live
+            found = try await session.discoverAgents(onWindows: isWindows)
+        }
         guard self.server == server, agentDetectionRevision == revision else {
             throw TransportError.rexServerGone
         }
@@ -1303,7 +1309,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     }
 
     package func listAgyModels() async throws -> [AgyModelCatalog.Choice] {
-        let (server, projects) = try await projectConnection()
+        let (server, projects) = try await agentDiscoveryConnection()
         let models = try await projects.listAgyModels()
         guard self.server == server else { throw TransportError.rexServerGone }
         return models
@@ -1347,11 +1353,13 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         let trimmedBranch = worktree.branch?.trimmingCharacters(in: .whitespacesAndNewlines)
         let branch = trimmedBranch.flatMap { $0.isEmpty ? nil : $0 } ?? HerdrCoreWorktrees.fallbackBranchName()
         let checkout = try await git.create(branch: branch, from: source, startPoint: worktree.base)
-        knownCheckouts[checkout.path] = HostCheckout(
-            root: checkout.path, mainCheckout: checkout.mainCheckout, isLinkedWorktree: true)
-        knownCheckouts[checkout.mainCheckout] = HostCheckout(
-            root: checkout.mainCheckout, mainCheckout: checkout.mainCheckout, isLinkedWorktree: false)
-        askedCheckouts.insert(checkout.path)
+        checkouts.note(
+            HostCheckout(root: checkout.path, mainCheckout: checkout.mainCheckout, isLinkedWorktree: true),
+            at: checkout.path)
+        checkouts.note(
+            HostCheckout(
+                root: checkout.mainCheckout, mainCheckout: checkout.mainCheckout, isLinkedWorktree: false),
+            at: checkout.mainCheckout)
         do {
             return try await launch(request, cwd: checkout.path, placement: .session(label: branch), server: server)
         } catch {
@@ -1364,14 +1372,20 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     ) async throws -> Agent {
         await ensureCommandSchema(on: server)
         guard acceptsAgentCommand, self.server == server else { throw Self.unavailable }
-        let isWindows = kernel == HerdrCoreLocator.windowsKernel
         let checkPath = isWindows ? RemoteFilePath.windowsForSFTP(cwd) : cwd
         guard RemoteFilePath.isAcceptable(checkPath) else { throw TransportError.invalidDirectoryPath(path: cwd) }
-        let launchRequest = try await session.withConnection { [kernel] connection in
+        let directoryMissing = TransportError.rexRejected(
+            code: "directory_missing", message: ChangesReadError.directoryMissing.message)
+        if !host.usesSSH {
+            guard try await session.hasDirectory(at: cwd, beside: anyTerminal, onWindows: isWindows) else {
+                throw directoryMissing
+            }
+        }
+        let launchRequest = try await session.withConnection { [kernel, usesSSH = host.usesSSH] connection in
             guard connection.server == server else { throw TransportError.rexServerGone }
-            let directory = try await connection.transport.reads.fileStatus(atPath: checkPath)
-            guard directory?.kind == .directory else {
-                throw TransportError.rexRejected(code: "directory_missing", message: ChangesReadError.directoryMissing.message)
+            if usesSSH {
+                let directory = try await connection.transport.reads.fileStatus(atPath: checkPath)
+                guard directory?.kind == .directory else { throw directoryMissing }
             }
             var launch = request
             if DroidChatHook.offersLaunchSettings(kind: request.kind, arguments: request.arguments, kernel: kernel),
@@ -1526,7 +1540,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     package func listWorktrees(forWorkspaceID workspaceID: String) async throws -> WorktreeListResponse {
         guard supportsProjectOperations else { throw Self.unavailable }
         guard let path = workspaces.first(where: { $0.id == workspaceID })?.checkoutPath,
-            let checkout = knownCheckouts[path], let main = checkout.mainCheckout
+            let checkout = checkouts[path], let main = checkout.mainCheckout
         else { throw WorktreeRemovalError.staleIdentity }
         let (_, projects) = try await projectConnection()
         let git = HerdrCoreWorktreeGit(services: projects, gate: gitGate, checkoutRoot: ".heeler")
@@ -1553,7 +1567,6 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     }
 
     package func worktreeRemovalRisk(_ request: WorktreeRemovalRequest) async throws -> WorktreeRemovalRisk? {
-        guard supportsProjectOperations else { throw Self.unavailable }
         let (_, projects) = try await projectConnection()
         let git = HerdrCoreWorktreeGit(services: projects, gate: gitGate, checkoutRoot: ".heeler")
         return try await git.removalRisk(ofCheckout: request.identity.checkoutPath)
@@ -1600,8 +1613,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             path: identity.checkoutPath, mainCheckout: mainCheckout, force: risk.requiresForce)
 
         let receipt = WorktreeRemovalReceipt(request: request, affectedAgentIDs: [])
-        knownCheckouts[identity.checkoutPath] = nil
-        askedCheckouts.remove(identity.checkoutPath)
+        checkouts.forget(identity.checkoutPath)
         rebuildRows()
         onChange()
         return receipt
@@ -1640,112 +1652,32 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         return false
     }
 
-    private func refreshMissingCheckouts(in inventory: RexInventory) {
-        guard supportsProjectOperations else { return }
-        let missing = Array(Set(inventory.sessions.compactMap { session -> String? in
-            guard let directory = session.launchDirectory, !directory.isEmpty, directory != session.home,
-                RemoteFilePath.isAcceptable(directory), knownCheckouts[directory] == nil,
-                !askedCheckouts.contains(directory)
-            else { return nil }
-            return directory
-        })).sorted()
-        guard !missing.isEmpty else { return }
-        for path in missing { askedCheckouts.insert(path) }
-        checkoutRefresh &+= 1
-        let generation = checkoutRefresh
-        checkoutTask?.cancel()
-        checkoutTask = Task { [weak self] in
-            await self?.fetchCheckouts(missing, generation: generation)
-        }
+    private var unansweredCheckouts: [String] {
+        guard supportsProjectOperations, let inventory else { return [] }
+        return checkouts.unansweredDirectories(in: inventory)
     }
 
-    private func forgetLeads() {
-        leadTask?.cancel()
-        leadTask = nil
-        leadRefresh &+= 1
-        leadEnvironment.forgetAll()
+    private func refreshMissingCheckouts() {
+        guard checkoutTask == nil, !unansweredCheckouts.isEmpty else { return }
+        checkoutTask = Task { [weak self] in await self?.fetchCheckouts() }
     }
 
-    private func refreshLeadReads(in inventory: RexInventory) {
-        guard supportsProjectOperations, leadTask == nil else { return }
-        let candidates = RexLeadEnvironment.candidates(in: inventory, agentPaneIDs: Set(agentsByPane.keys))
-        guard !leadEnvironment.pending(candidates, now: sendClock.now()).isEmpty else { return }
-        leadRefresh &+= 1
-        let generation = leadRefresh
-        let session = session
-        leadTask = Task { [weak self] in
-            await self?.readLeads(generation: generation) { request in
-                try await Self.reads(session).readProcesses(request)
-            }
-        }
-    }
-
-    private func readLeads(
-        generation: Int,
-        read: @Sendable (HostProcessReader.Request) async throws -> [String: HostProcessReader.Facts]
-    ) async {
-        defer {
-            if generation == leadRefresh { leadTask = nil }
-        }
-        var noted = false
-        while !Task.isCancelled, !hasEnded, generation == leadRefresh, let inventory {
-            let candidates = RexLeadEnvironment.candidates(in: inventory, agentPaneIDs: Set(agentsByPane.keys))
-            let asked = leadEnvironment.pending(candidates, now: sendClock.now())
-            guard !asked.isEmpty else { break }
-            let request = HostProcessReader.Request(
-                pids: asked.map { String($0.processID) }, valuesOf: [RexLeadEnvironment.variableName])
-            let facts = try? await read(request)
-            guard !Task.isCancelled, !hasEnded, generation == leadRefresh else { return }
-            let failed = leadEnvironment.record(asked, facts: facts, now: sendClock.now())
-            noted = true
-            if failed { break }
-        }
-        guard !hasEnded, generation == leadRefresh else { return }
-        leadTask = nil
-        if noted, rebuildRows() {
-            onChange()
-        }
-    }
-
-    private func fetchCheckouts(_ directories: [String], generation: Int) async {
-        defer {
-            if generation == checkoutRefresh {
-                checkoutTask = nil
-            }
-        }
-        guard !hasEnded, supportsProjectOperations else { return }
-        guard let (_, projects) = try? await projectConnection() else {
-            for path in directories { askedCheckouts.remove(path) }
-            if generation == checkoutRefresh {
-                checkoutTask = nil
-                onChange()
-            }
-            return
-        }
-        var noted = false
-        var remaining = directories
-        while !remaining.isEmpty {
-            let batch = Array(remaining.prefix(GitProbe.checkoutRootsPerCall))
-            remaining.removeFirst(batch.count)
-            let answers = try? await gitGate.run { try await projects.checkouts(for: batch) }
-            guard !Task.isCancelled, !hasEnded, generation == checkoutRefresh else { return }
-            if let answers {
-                for (asked, checkout) in answers {
-                    knownCheckouts[asked] = checkout
-                    knownCheckouts[checkout.root] = checkout
-                    noted = true
-                }
-            } else {
-                for path in batch { askedCheckouts.remove(path) }
-            }
-        }
-        guard !hasEnded, generation == checkoutRefresh else { return }
-        checkoutTask = nil
-        if noted {
+    private func fetchCheckouts() async {
+        let projects = try? await projectConnection().1
+        while !Task.isCancelled, !hasEnded, let projects {
+            let batch = Array(unansweredCheckouts.prefix(GitProbe.checkoutRootsPerCall))
+            guard !batch.isEmpty,
+                let answers = try? await gitGate.run({ try await projects.checkouts(for: batch) }),
+                !Task.isCancelled
+            else { break }
+            checkouts.note(answers, for: batch)
             rebuildRows()
         }
+        guard !Task.isCancelled, !hasEnded else { return }
+        checkoutTask = nil
         onChange()
     }
+
     /// Done is per device, as `setAgentShown` reads it: nothing to tell the
     /// server.
     package func focusAgent(_: String) async throws {}
@@ -1877,7 +1809,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         }
         let pick = memory.rexChatPicks(for: host.id)[paneID]?.label ?? ""
         titleRenameTokens[paneID] = "rex:\(activeServer.instanceID):\(pid):\(kind):\(pick)"
-        let terminalTitle = details.title
+        let terminalTitle = Agent.programTitle(details.title)
         let stripped = terminalTitle.map(TerminalTitleGlyphs.strip).flatMap { $0.isEmpty ? nil : $0 }
         let listedAgent = agentsByPane[paneID]?.agent
         let tabID = listedAgent?.tabID ?? terminalsByPane[paneID]?.tabID ?? ""
@@ -2213,7 +2145,6 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     }
 
     package func grokBuildProcessVariable(_ name: String, processID: Int) async -> HostProcessReader.Variable {
-        guard supportsProjectOperations, processID > 0 else { return .unavailable }
         let key = String(processID)
         let request = HostProcessReader.Request(pids: [key], valuesOf: [name])
         guard let facts = try? await Self.reads(session).readProcesses(request) else { return .unavailable }
@@ -2241,15 +2172,18 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         let details = try await detailsWithCurrentForeground(at: address, listed: listed, server: activeServer)
         let record = chatRecord(at: address, details: details)
         let binder = chatBinder(at: address, details: details, program: .opencode, server: activeServer)
-        let ask = HerdrCoreSessionBinder.ProcessAsk(values: ["PATH", "HOME", "XDG_CONFIG_HOME"])
+        let onWindows = binder.isOnWindows
+        let ask = HerdrCoreSessionBinder.ProcessAsk(
+            values: onWindows ? ["HOME", "XDG_CONFIG_HOME"] : ["PATH", "HOME", "XDG_CONFIG_HOME"])
         guard let tree = try await binder.readTerminalProcesses(of: record, ask: ask),
-            let pid = binder.agentProcess(in: tree), let facts = tree.facts[pid],
+            let pid = binder.agentProcess(in: tree), let processID = Int(pid), let facts = tree.facts[pid],
             server == activeServer
         else { throw HarnessConfigEditError.agentEnvironmentUnavailable }
         let path: String?
         switch facts.variables["PATH"] {
         case .value(let value): path = value
         case .unset: path = nil
+        case nil where onWindows: path = nil
         case .unavailable, nil: throw HarnessConfigEditError.agentEnvironmentUnavailable
         }
         let home: String
@@ -2270,6 +2204,10 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             program: program, path: path, directory: details.directory, nonce: nonce)
         let result = try await session.withConnection { link in
             guard link.server == activeServer else { throw TransportError.rexServerGone }
+            if onWindows {
+                return try await link.transport.extensionPlacing.runOpenCodeVersionCommand(
+                    HerdrCoreShellLaunch.windowsVersionCommand(processID: processID, nonce: nonce))
+            }
             return try await link.transport.extensionPlacing.runOpenCodeVersionScript(script)
         }
         guard let found = try? HerdrCoreShellLaunch.parseDiscovery(stdout: result.stdout, nonce: nonce) else {
@@ -2315,6 +2253,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             home: { RemoteFilePath.windowsForSFTP(try await Self.reads(session).hostHomeDirectory()) },
             queryDevin: { try await Self.reads(session).queryDevin($0) },
             queryOpenCode: { try await Self.reads(session).queryOpenCode($0) },
+            queryGrokStore: { try await Self.reads(session).queryGrokStore($0) },
             accountDirectories: { kind in
                 let (helperHost, socket) = try await session.withConnection {
                     ($0.transport.hostHelperHost, $0.transport.socket)
@@ -2335,6 +2274,9 @@ package final class RexConsoleProjection: ConsoleHostProjection {
                 throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
             }
             return try await Self.reads(session).scanSwarm(request)
+        }
+        files.scanCommands = { request in
+            try await Self.reads(session).scanCommands(request)
         }
         files.readHeadAndTail = { path, headBytes, tailBytes, expectedSize in
             try await Self.reads(session).readHostFileHeadAndTailResult(
@@ -2365,7 +2307,8 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         let path = RemoteFilePath.windowsForSFTP(range.path)
         guard path != range.path else { return range }
         return RemoteFileRange(
-            path: path, offset: range.offset, maxBytes: range.maxBytes, skipFileSize: range.skipFileSize)
+            path: path, offset: range.offset, maxBytes: range.maxBytes,
+            bytesInFlight: range.bytesInFlight, skipFileSize: range.skipFileSize)
     }
 
     /// New Terminal starts in the account's home directory and browses with
@@ -2373,14 +2316,23 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     package var knownHomeDirectory: String? { inventory?.sessions.lazy.compactMap(\.home).first }
 
     package func remoteHomeDirectory() async throws -> String {
-        try await session.withConnection { $0.transport.browsing }.remoteHomeDirectory()
+        guard host.usesSSH else {
+            return try await session.homeDirectory(beside: anyTerminal, onWindows: isWindows)
+        }
+        return try await session.withConnection { $0.transport.browsing }.remoteHomeDirectory()
     }
 
     package func listRemoteDirectories(at path: String) async throws -> RemoteDirectoryListing {
-        try await session.withConnection { $0.transport.browsing }.listDirectories(at: path)
+        guard host.usesSSH else {
+            return try await session.listDirectories(at: path, beside: anyTerminal, onWindows: isWindows)
+        }
+        return try await session.withConnection { $0.transport.browsing }.listDirectories(at: path)
     }
 
     package func makeRemoteDirectory(at path: String) async throws {
+        guard host.usesSSH else {
+            return try await session.makeDirectories(at: path, beside: anyTerminal, onWindows: isWindows)
+        }
         try await session.withConnection { $0.transport.browsing }
             .makeDirectories(at: RemoteFilePath.windowsForSFTP(path))
     }
@@ -2463,5 +2415,28 @@ extension RexConsoleProjection: AmpChatProjection {
         }
         guard try await ampPluginLocation(in: pane) == place else { throw AmpChatProblem.changed }
         return result
+    }
+}
+
+extension RexInventory {
+    fileprivate var withStrippedTitles: RexInventory {
+        var stripped = self
+        for session in stripped.sessions.indices {
+            for window in stripped.sessions[session].windows.indices {
+                for terminal in stripped.sessions[session].windows[window].terminals.indices {
+                    stripped.sessions[session].windows[window].terminals[terminal].details.stripTitle()
+                }
+            }
+            for terminal in stripped.sessions[session].detached.indices {
+                stripped.sessions[session].detached[terminal].details.stripTitle()
+            }
+        }
+        return stripped
+    }
+}
+
+extension RexTerminalDetails {
+    fileprivate mutating func stripTitle() {
+        title = title.map(TerminalTitleGlyphs.strip)
     }
 }

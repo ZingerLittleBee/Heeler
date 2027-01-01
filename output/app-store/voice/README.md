@@ -1,6 +1,6 @@
 # Voice Input App Store screenshot
 
-`compose_voice.py` renders "Just Say It." as the second image of all three
+`compose_voice.py` renders "Just Say It." as the third image of all three
 screenshot slots:
 
 | Slot | Export | Size |
@@ -37,6 +37,11 @@ so `guides/setup.md` in its repository was edited by hand to the +15 −5 the
 recording capture shows, and restored afterwards. With the iPad window
 maximized the Composer sat where it did on 2026-11-22 again, so the iPad draft
 box went back to that position.
+
+The latest retake is from 2026-12-27 and `bd6678161`, the commit of 0.1.30
+(94), because the default Composer gained its Send To button. The demo
+`guides/setup.md` was again edited by hand to +15 −5. The crop boxes did not
+change.
 
 The transcript is real: an OpenAI transcription of the spoken prompt, through
 the maintainer's own key. The waveform is not live microphone input, because

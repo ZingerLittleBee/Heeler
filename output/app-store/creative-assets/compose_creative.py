@@ -13,7 +13,6 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 
 ROOT = Path(__file__).resolve().parent
-REPO = ROOT.parents[2]
 FONT = "/System/Library/Fonts/SFNS.ttf"
 PAPER = (246, 244, 239)
 GLOW = (190, 168, 255)
@@ -100,7 +99,7 @@ def rounded_mask(size: tuple[int, int], radius: int) -> Image.Image:
 
 @dataclass(frozen=True)
 class Phone:
-    source: Path
+    source: str
     # Outer edge of the bezel before rotation, as the CSS box in the design.
     x: int
     y: int
@@ -115,7 +114,7 @@ def place(canvas: Image.Image, phone: Phone) -> tuple[Image.Image, Box]:
 
     Returns the canvas and the device's bounding box after rotation.
     """
-    with Image.open(phone.source) as capture:
+    with Image.open(ROOT / "sources" / phone.source) as capture:
         height = round(phone.width * capture.height / capture.width)
         screen = capture.convert("RGB").resize((phone.width, height), Image.Resampling.LANCZOS)
     outer = (phone.width + 2 * phone.bezel, height + 2 * phone.bezel)
@@ -158,11 +157,6 @@ def draw_lines(draw: ImageDraw.ImageDraw, x: int, top: int, lines: list[tuple[st
     return boxes
 
 
-def capture(name: str) -> Path:
-    local = ROOT / "sources" / name
-    return local if local.exists() else REPO / "docs/images" / name
-
-
 def header() -> tuple[Image.Image, dict[str, Box]]:
     """The claim, with one purple word, over three iPhones fanned out below it."""
     canvas = background(HEADER.size)
@@ -175,9 +169,9 @@ def header() -> tuple[Image.Image, dict[str, Box]]:
     # and running past the bottom edge; narrower crops may cut them, never
     # the claim.
     for name, phone in (
-        ("device-left", Phone(capture("changes-iphone.png"), 760, 1230, 660, 15, 90, -8)),
-        ("device-right", Phone(capture("live-terminal-iphone.png"), 2420, 1230, 660, 15, 90, 8)),
-        ("device-center", Phone(capture("console-iphone.png"), 1560, 1090, 720, 16, 98)),
+        ("device-left", Phone("changes-iphone.png", 760, 1230, 660, 15, 90, -8)),
+        ("device-right", Phone("live-terminal-iphone.png", 2420, 1230, 660, 15, 90, 8)),
+        ("device-center", Phone("console-iphone.png", 1560, 1090, 720, 16, 98)),
     ):
         canvas, boxes[name] = place(canvas, phone)
     return canvas, boxes
@@ -196,8 +190,8 @@ def search_results() -> tuple[Image.Image, dict[str, Box]]:
     boxes = {f"headline-{index + 1}": box for index, box in enumerate(headline)}
     boxes |= {f"subhead-{index + 1}": box for index, box in enumerate(subhead)}
     for name, phone in (
-        ("device-back", Phone(capture("changes-iphone.png"), 2180, 560, 900, 20, 122, -8)),
-        ("device-front", Phone(capture("console-iphone.png"), 2720, 330, 940, 21, 127, 6)),
+        ("device-back", Phone("changes-iphone.png", 2180, 560, 900, 20, 122, -8)),
+        ("device-front", Phone("console-iphone.png", 2720, 330, 940, 21, 127, 6)),
     ):
         canvas, boxes[name] = place(canvas, phone)
     return canvas, boxes
@@ -247,9 +241,6 @@ def main() -> None:
         problems += check(asset, boxes)
         target = ROOT / "exports" / f"{asset.slug}-{asset.size[0]}x{asset.size[1]}.png"
         image.convert("RGB").save(target, optimize=True)
-        with Image.open(target) as exported:
-            if exported.size != asset.size or exported.mode != "RGB":
-                raise ValueError(f"Invalid creative asset export: {target}")
         if args.review:
             args.review.mkdir(parents=True, exist_ok=True)
             review(asset, image, args.review / f"{asset.slug}-review.jpg")

@@ -83,8 +83,6 @@ package enum DialogExpectation: Sendable, Hashable {
     /// A dialog on this page: Claude's active question tab or `Review your
     /// answers`, Codex's `Question i/n`.
     case page(String)
-    /// Codex: the queued-messages notice lists an answer to this question.
-    case queuedNotice(String)
 }
 
 /// How a card knows its keys took effect. Leaving Blocked proves little on
@@ -179,6 +177,7 @@ package struct DialogObservation: Sendable {
     package let activity: ChatAgentActivity
     /// Tool uses whose results the transcript shows.
     package let resolvedToolUseIDs: Set<String>
+    package let autoBlock: AutoBlockCountdown?
 
     package init(
         screen: ANSIScreen, program: ChatProgram, activity: ChatAgentActivity = .unknown,
@@ -186,6 +185,7 @@ package struct DialogObservation: Sendable {
     ) {
         self.screen = screen
         result = BlockedDialogParser.parse(screen, program: program)
+        autoBlock = result.dialog.flatMap { ClaudeDialogParser.autoBlock(on: screen, asking: $0) }
         self.activity = activity
         self.resolvedToolUseIDs = resolvedToolUseIDs
     }
@@ -195,6 +195,7 @@ package struct DialogObservation: Sendable {
     ) {
         self.screen = screen
         self.result = result
+        autoBlock = result.dialog.flatMap { ClaudeDialogParser.autoBlock(on: screen, asking: $0) }
         self.activity = activity
         self.resolvedToolUseIDs = resolvedToolUseIDs
     }
@@ -214,15 +215,9 @@ package extension DialogExpectation {
     /// fail once its fingerprint no longer matches, so later keys never
     /// land on a dialog the user did not see.
     func isMet(by observation: DialogObservation, fingerprint: DialogFingerprint) -> Bool {
-        switch self {
-        case .page(let page):
+        if case .page(let page) = self {
             return observation.result.dialog?.progress.map(DialogRowScanner.comparable)
                 == DialogRowScanner.comparable(page)
-        case .queuedNotice(let title):
-            return CodexQueuedNotice.shows(answerTo: title, in: observation.screen)
-        case .focus, .focusReleased, .feedbackMode, .inputText, .notes, .notesClosed, .notesSaved, .noteOpen,
-            .dropdownClosed, .checked:
-            break
         }
         guard let dialog = observation.result.dialog, dialog.fingerprint.matches(fingerprint) else { return false }
         let focus = dialog.focus
@@ -272,7 +267,7 @@ package extension DialogExpectation {
             return !focus.dropdownOpen
         case .checked(let ordinals):
             return focus.checked == ordinals
-        case .page, .queuedNotice:
+        case .page:
             return false
         }
     }

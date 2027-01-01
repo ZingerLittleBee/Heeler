@@ -22,16 +22,7 @@ package enum HerdrCoreOrganization {
         /// Workspace, which also names an unnamed space.
         package let checkoutDirectories: [String]
         package let automaticTabIDs: Set<String>
-
-        package init(
-            snapshot: SessionSnapshot,
-            checkoutDirectories: [String],
-            automaticTabIDs: Set<String> = []
-        ) {
-            self.snapshot = snapshot
-            self.checkoutDirectories = checkoutDirectories
-            self.automaticTabIDs = automaticTabIDs
-        }
+        package let desktopWorkspaceDirectories: [String: String]
     }
 
     private struct PlannedTab {
@@ -89,6 +80,7 @@ package enum HerdrCoreOrganization {
         var agents: [AgentInfo] = []
         var checkoutDirectories: [String] = []
         var automaticTabIDs: Set<String> = []
+        var desktopWorkspaceDirectories: [String: String] = [:]
         let listed = (spaces + derived).filter { workspace in
             workspace.tabs.contains { !$0.panes.isEmpty }
         }
@@ -100,6 +92,10 @@ package enum HerdrCoreOrganization {
             let directory =
                 workspace.isDesktopSpace
                 ? firstTerminal(of: workspace).map(liveDirectory) ?? "" : workspace.keyDirectory
+            if workspace.isDesktopSpace {
+                let path = directory.isEmpty ? workspace.folder : directory
+                if !path.isEmpty { desktopWorkspaceDirectories[workspace.id] = path }
+            }
             let isCheckout = !directory.isEmpty && directory != home
             if isCheckout, !checkoutDirectories.contains(directory) {
                 checkoutDirectories.append(directory)
@@ -140,7 +136,8 @@ package enum HerdrCoreOrganization {
                 agents: agents, layouts: [], panes: panes, protocolVersion: 0, tabs: tabs,
                 version: "", workspaces: workspaces),
             checkoutDirectories: checkoutDirectories,
-            automaticTabIDs: automaticTabIDs)
+            automaticTabIDs: automaticTabIDs,
+            desktopWorkspaceDirectories: desktopWorkspaceDirectories)
     }
 
     /// The main checkout is the repository's identity, as a core has no other.
@@ -189,7 +186,8 @@ package enum HerdrCoreOrganization {
         if !named.isEmpty, !programNames.contains(named) {
             return ResolvedTabLabel(label: name, isAutomatic: false)
         }
-        let title = TerminalTitleGlyphs.strip(lead.title).trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = TerminalTitleGlyphs.strip(Agent.programTitle(lead.title) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty,
             !startsWithPath(lead.title),
             !title.contains("@"),
@@ -455,7 +453,7 @@ package enum HerdrCoreOrganization {
     private static func agentInfo(
         _ record: HerdrCoreTerminalRecord, agent: HerdrCoreAgent, tabID: String, workspaceID: String
     ) -> AgentInfo {
-        let terminalTitle = record.title.isEmpty ? nil : record.title
+        let terminalTitle = Agent.programTitle(record.title.isEmpty ? nil : record.title)
         let stripped = terminalTitle.map(TerminalTitleGlyphs.strip).flatMap { $0.isEmpty ? nil : $0 }
         return AgentInfo(
             agentStatus: agent.status, focused: false, paneID: record.address, revision: 0, tabID: tabID,

@@ -28,10 +28,10 @@ package enum ChatLaunchNotice: Equatable, Sendable {
         String(localized: "If Codex says the conversation is open in another app, run codex app\u{2011}server daemon stop, which also ends any other Codex on that server, then resume again.")
 
     /// The user guide's section for the notice.
-    package func guideURL(localization: String = Bundle.main.preferredLocalizations.first ?? "en") -> URL? {
+    package func guideURL() -> URL? {
         switch self {
         case .codexSharedServer:
-            ChatTroubleshootingGuide.url(for: .codexSharedServer, localization: localization)
+            ChatTroubleshootingGuide.url(for: .codexSharedServer)
         }
     }
 }
@@ -39,14 +39,6 @@ package enum ChatLaunchNotice: Equatable, Sendable {
 package struct CodexThreadHold: Equatable, Sendable {
     package let threads: Set<String>
     package let launchesOnSharedServer: Bool
-
-    package init(
-        threads: Set<String>,
-        launchesOnSharedServer: Bool
-    ) {
-        self.threads = threads
-        self.launchesOnSharedServer = launchesOnSharedServer
-    }
 }
 
 /// Whether a Codex in the Agent's pane runs on Codex's shared background
@@ -120,8 +112,9 @@ package enum CodexLaunch {
 
     /// The words of a Codex's own command line that decide the shared server,
     /// for a read of its argument vector that keeps only these, in order, where
-    /// nothing else names that command line (a Rex terminal). Every other word
-    /// reads as a placeholder and never leaves the Host (`HostProcessReader`).
+    /// nothing else names that command line (a Rex terminal, or any on Windows).
+    /// Every other word reads as a placeholder and never leaves the Host
+    /// (`HostProcessReader`).
     package static let launchWords: [String] = ownServerOptions
         .union(["--remote", "--"])
         .union(ownServerShortOptions.map { "-\($0)" })

@@ -4,7 +4,8 @@ import { cacheDirectory, readJSON, writeJSON } from "./cache.js";
 import { claudeLimitsEntries, nextClaudeRead } from "./claude-limits.js";
 import { codexLimitsEntries, codexLimitsWithFallback, expireLimitWindows, nextCodexRead } from "./codex-limits.js";
 import { nextAgyRead } from "./agy-limits.js";
-import { agyExecutable, readUsageRuntime } from "./runtime-record.js";
+import { agyExecutable, executableOnPath, readUsageRuntime } from "./runtime-record.js";
+import { VERCEL_PROGRAM } from "./vercel-limits.js";
 
 export const LIMITS_SNAPSHOT = "limits-snapshot.json";
 export const LIMITS_PREFS = "limits-prefs.json";
@@ -101,6 +102,7 @@ const hasProgram = {
   claude: runtime => typeof runtime.claude === "string" && isAbsolute(runtime.claude),
   codex: runtime => typeof runtime.codex === "string" && isAbsolute(runtime.codex),
   agy: runtime => Boolean(agyExecutable(runtime)),
+  fx: runtime => Boolean(executableOnPath("fx", runtime.env?.PATH)),
 };
 
 export function limitsRuntimes(runtime, directory, runtimeDirectories = readRuntimeDirectories(directory)) {
@@ -113,7 +115,7 @@ export function limitsRuntimes(runtime, directory, runtimeDirectories = readRunt
       .sort((a, b) => String(b.recordedAt ?? "").localeCompare(String(a.recordedAt ?? "")));
     return siblings.find(hasProgram[program]) ?? runtime;
   };
-  return { claude: runtimeFor("claude"), codex: runtimeFor("codex"), agy: runtimeFor("agy") };
+  return { claude: runtimeFor("claude"), codex: runtimeFor("codex"), agy: runtimeFor("agy"), fx: runtimeFor("fx") };
 }
 
 export function effectiveCodexReport(entry, fallback) {
@@ -131,10 +133,11 @@ export function normalizeLimits(raw, accountsByProgram) {
   limits.codexAccounts = codexLimitsEntries(limits.codexAccounts, codexAddedOk);
   if (!object(limits.codex)) limits.codex = undefined;
   if (!object(limits.agy)) limits.agy = undefined;
+  if (Object.hasOwn(limits, "vercel") && !object(limits.vercel)) limits.vercel = undefined;
   return limits;
 }
 
-export function hasDueLimits({ limits, accountsByProgram, claudeLimits, codexLimits, agyLimits, forceRefresh = false, now = Date.now(), snapshot = null }) {
+export function hasDueLimits({ limits, accountsByProgram, claudeLimits, codexLimits, agyLimits, vercelLimits = false, forceRefresh = false, now = Date.now(), snapshot = null }) {
   const claudeOk = accountsByProgram.claude.filter(account => account.state === "ok");
   const codexAddedOk = accountsByProgram.codex.filter(account => account.state === "ok" && !account.isDefault);
   const dueCodexDefault = Boolean(codexLimits)
@@ -159,15 +162,19 @@ export function hasDueLimits({ limits, accountsByProgram, claudeLimits, codexLim
         ? !Number.isFinite(limits.agy.nextAllowedAt) || now >= limits.agy.nextAllowedAt
         : !(Number.isFinite(snapshot?.nextAgyLimitsAt) && now < snapshot.nextAgyLimitsAt)
     ));
+  const dueVercel = Boolean(vercelLimits)
+    && (forceRefresh || !Number.isFinite(limits.vercel?.nextAllowedAt) || now >= limits.vercel.nextAllowedAt);
   const dueProviders = [];
   if (dueClaudeAccounts.length > 0) dueProviders.push("claude");
   if (dueCodexDefault || dueCodexAdded.length > 0) dueProviders.push("codex");
   if (dueAgy) dueProviders.push("agy");
+  if (dueVercel) dueProviders.push(VERCEL_PROGRAM);
   return {
     dueCodexDefault,
     dueCodexAdded,
     dueClaudeAccounts,
     dueAgy,
+    dueVercel,
     dueProviders,
     anyDue: dueProviders.length > 0,
   };
@@ -211,6 +218,7 @@ export function buildLimitsPrograms({
   claudeLimits = false,
   codexLimits = true,
   agyLimits = true,
+  vercelLimits = false,
   refreshingProviders = [],
   limitsRefreshing = false,
 }) {
@@ -263,7 +271,12 @@ export function buildLimitsPrograms({
     }),
   };
 
-  return [claude, codex, agy];
+  const programs = [claude, codex, agy];
+  const vercelReport = normalized.vercel?.report;
+  if (vercelLimits && object(vercelReport)) {
+    programs.push({ program: VERCEL_PROGRAM, usageLimits: expireLimitWindows(vercelReport, now) });
+  }
+  return programs;
 }
 
 export function buildLimitsSnapshot({
@@ -275,6 +288,7 @@ export function buildLimitsSnapshot({
   claudeLimits,
   codexLimits,
   agyLimits,
+  vercelLimits = false,
   refreshingProviders = [],
   limitsRefreshing = false,
 }) {
@@ -300,6 +314,7 @@ export function buildLimitsSnapshot({
     claudeLimits: showClaude,
     codexLimits: showCodex,
     agyLimits: showAgy,
+    vercelLimits,
     refreshingProviders,
     limitsRefreshing,
   });

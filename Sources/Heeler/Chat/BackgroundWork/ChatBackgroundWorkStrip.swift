@@ -220,8 +220,12 @@ enum ChatBackgroundWorkPalette {
         case .running: Color(uiColor: AgentStatusPalette.yellowInk)
         case .completed: Color(uiColor: AgentStatusPalette.greenInk)
         case .failed: Color(uiColor: AgentStatusPalette.redInk)
-        case .stopped, .unconfirmed, .quiet: Color(uiColor: AgentStatusPalette.mutedInk)
+        case .ended, .stopped, .unconfirmed, .quiet: Color(uiColor: AgentStatusPalette.mutedInk)
         }
+    }
+
+    static func statusMark(_ status: ChatBackgroundWorkPresentation.Status) -> Color {
+        status == .running ? Color(uiColor: AgentStatusPalette.yellowMark) : statusInk(status)
     }
 }
 
@@ -421,7 +425,6 @@ struct ChatStripChevron: View {
 
 private struct ChatBackgroundWorkRows: View {
     let presentation: ChatBackgroundWorkPresentation
-    /// Whether the Swarm's row stands over these.
     let isLed: Bool
     let open: (String?) -> Void
 
@@ -510,7 +513,7 @@ private struct ChatBackgroundWorkRowLabel: View {
     private var title: some View {
         Text(verbatim: row.stripHeadline)
             .font(.subheadline)
-            .foregroundStyle(row.status == .completed || row.status == .stopped ? .secondary : .primary)
+            .foregroundStyle([.completed, .ended, .stopped].contains(row.status) ? .secondary : .primary)
             .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
     }
 
@@ -569,7 +572,6 @@ private struct ChatBackgroundWorkSummaryLine: View {
 
     let summary: ChatBackgroundWorkPresentation.Summary
     let role: Role
-    /// Whether the Swarm's line stands over this one.
     let isLed: Bool
     let action: () -> Void
 
@@ -648,52 +650,42 @@ private struct ChatBackgroundWorkSummaryLine: View {
 struct ChatBackgroundWorkSpinningArc: View, Equatable {
     var size: CGFloat = 13
     var lineWidth: CGFloat = 2
+    let ink: UIColor
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.size == rhs.size && lhs.lineWidth == rhs.lineWidth
+        lhs.size == rhs.size && lhs.lineWidth == rhs.lineWidth && lhs.ink == rhs.ink
     }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
-    @State private var isSpinning = false
-
-    private var shouldSpin: Bool {
-        !reduceMotion && scenePhase == .active
-    }
+    @Environment(\.isSidebarListShown) private var isSidebarListShown
 
     var body: some View {
         ZStack {
             Circle()
                 .stroke(lineWidth: lineWidth)
                 .opacity(0.24)
-            Circle()
-                .trim(from: 0, to: 0.28)
-                .stroke(style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                .rotationEffect(.degrees(reduceMotion ? -45 : (isSpinning ? 360 : 0)))
-                .animation(
-                    isSpinning
-                        ? .linear(duration: 1.1).repeatForever(autoreverses: false)
-                        : .default,
-                    value: isSpinning)
+            if reduceMotion {
+                Circle()
+                    .trim(from: 0, to: 0.28)
+                    .stroke(style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    .rotationEffect(.degrees(-45))
+            } else {
+                Color.clear.overlay {
+                    SpinningArcLayerView(
+                        lineWidth: lineWidth,
+                        strokeColor: ink,
+                        startAngle: 0,
+                        trimFraction: 0.28,
+                        period: 1.1,
+                        isSpinning: scenePhase == .active && isSidebarListShown)
+                        .frame(width: size + lineWidth, height: size + lineWidth)
+                }
+            }
         }
         .frame(width: size, height: size)
         .geometryGroup()
         .accessibilityHidden(true)
-        .onAppear {
-            if shouldSpin, !isSpinning {
-                isSpinning = true
-            }
-        }
-        .onDisappear {
-            if isSpinning {
-                isSpinning = false
-            }
-        }
-        .onChange(of: shouldSpin) { _, active in
-            if isSpinning != active {
-                isSpinning = active
-            }
-        }
     }
 }
 
@@ -733,13 +725,13 @@ struct ChatBackgroundWorkGlyph: View {
         Group {
             switch status {
             case .running:
-                ChatBackgroundWorkSpinningArc(size: size.arc, lineWidth: 2)
+                ChatBackgroundWorkSpinningArc(size: size.arc, lineWidth: 2, ink: AgentStatusPalette.yellowMark)
                     .equatable()
                     // Sits on the line as a symbol does, not on its foot.
                     .alignmentGuide(.firstTextBaseline) { $0[.bottom] - size.arc * 0.16 }
             case .unconfirmed, .quiet:
                 Image(systemName: "clock")
-            case .completed:
+            case .completed, .ended:
                 Image(systemName: "checkmark")
                     .fontWeight(.bold)
             case .failed:
@@ -750,7 +742,7 @@ struct ChatBackgroundWorkGlyph: View {
             }
         }
         .font(size.font)
-        .foregroundStyle(ChatBackgroundWorkPalette.statusInk(status))
+        .foregroundStyle(ChatBackgroundWorkPalette.statusMark(status))
         .accessibilityHidden(true)
     }
 }

@@ -73,7 +73,7 @@ package enum TmuxAttachScript {
             "set-option -t \"=$n:\" detach-on-destroy on",
         ].joined(separator: " ';' ")
         let attachWords = [
-            "attach-session -t \"$id\" -f \(shellWord("pause-after=\(pauseAfter)"))",
+            "attach-session -t \"$id\" -f \(quoted("pause-after=\(pauseAfter)"))",
             "link-window -s \"$a\" -t \"$id:\"",
             "kill-window -t \"$id:^\"",
         ].joined(separator: " ';' ")
@@ -113,6 +113,11 @@ package enum TmuxAttachScript {
             "kill \"$p\" 2>/dev/null || :",
             "} | { cat; cat >/dev/null; }",
             "fi",
+            "set -f",
+            "for c in $(\"$t\" -u -N -S \"$s\" show-options -gqv \"@heeler-ign-${id#\\$}\" 2>/dev/null); do",
+            "\"$t\" -u -N -S \"$s\" refresh-client -t \"$c\" -f '!ignore-size' </dev/null >/dev/null 2>&1 || :",
+            "done",
+            "\"$t\" -u -N -S \"$s\" set-option -gu \"@heeler-ign-${id#\\$}\" </dev/null >/dev/null 2>&1 || :",
             "\"$t\" -u -N -S \"$s\" kill-session -t \"$id\" </dev/null >/dev/null 2>&1 || :",
             ";;",
             "esac",
@@ -120,6 +125,10 @@ package enum TmuxAttachScript {
             "}",
             "",
         ].joined(separator: "\n")
+    }
+
+    package static func ignoredClientsOption(session: String) -> String {
+        "@heeler-ign-\(session.drop(while: { $0 == "$" }))"
     }
 
     package static func controlClientScript(paths: TmuxPaths, session: String) -> String {
@@ -197,20 +206,6 @@ package enum TmuxAttachScript {
         let digits = word.utf8.dropFirst()
         return word.utf8.first == UInt8(ascii: "%") && !digits.isEmpty
             && digits.allSatisfy { (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }
-    }
-
-    /// A word sh passes on as it is: plain words bare, the rest single-quoted.
-    private static func shellWord(_ word: String) -> String {
-        let plain = word.utf8.allSatisfy {
-            switch $0 {
-            case UInt8(ascii: "a")...UInt8(ascii: "z"), UInt8(ascii: "A")...UInt8(ascii: "Z"),
-                UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "-"), UInt8(ascii: "@"):
-                true
-            default:
-                false
-            }
-        }
-        return plain && !word.isEmpty ? word : quoted(word)
     }
 
     private static func quoted(_ value: String) -> String {

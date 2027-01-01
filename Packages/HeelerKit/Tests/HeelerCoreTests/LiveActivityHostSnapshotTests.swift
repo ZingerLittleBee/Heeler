@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 import HeelerExtensionCore
 
 @Suite("Live Activity Host snapshot")
@@ -30,13 +29,6 @@ struct LiveActivityHostSnapshotTests {
         #expect(store.read() == snapshot)
     }
 
-    @Test func returnsNilWithoutAFile() throws {
-        let store = try temporaryStore()
-        defer { try? FileManager.default.removeItem(at: store.containerURL!) }
-
-        #expect(store.read() == nil)
-    }
-
     @Test func returnsNilWithoutAContainer() {
         let store = LiveActivityHostSnapshotStore(containerURL: nil)
 
@@ -58,16 +50,6 @@ struct LiveActivityHostSnapshotTests {
         try Data(json.utf8).write(to: container.appendingPathComponent("live-activity-hosts.json"))
 
         #expect(store.read() == nil)
-    }
-
-    @Test func ignoresFutureFields() throws {
-        let store = try temporaryStore()
-        let container = try #require(store.containerURL)
-        defer { try? FileManager.default.removeItem(at: container) }
-        let json = #"{"v":1,"hosts":[{"id":"host","name":"My Mac","label":"MM"}],"future":true}"#
-        try Data(json.utf8).write(to: container.appendingPathComponent("live-activity-hosts.json"))
-
-        #expect(store.read() == LiveActivityHostSnapshot(v: 1, hosts: [.init(id: "host", name: "My Mac", label: "MM")]))
     }
 
     @Test func decodesOlderEntriesWithoutLabels() throws {

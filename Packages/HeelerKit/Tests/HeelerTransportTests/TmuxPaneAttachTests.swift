@@ -81,13 +81,7 @@ struct TmuxPaneAttachTests {
         let session = try await attach(on: tmux)
         defer { Task { await session.end() } }
         let script = try #require(await tmux.controlScripts.first)
-        #expect(script.contains("id=$(\"$t\" -u -N -S \"$s\" new-session -d -E -s \"$n\" -P -F '#{session_id}'"))
-        #expect(script.contains("\"$t\" -u -N -S \"$s\" -C attach-session -t \"$id\""))
-        #expect(script.contains("| { cat; cat >/dev/null; }"))
-        #expect(script.contains("\n;;\nesac\nexit\n}"))
         #expect(script.contains("a='%0'"))
-        #expect(script.contains("@heeler-attach \"$a\""))
-        #expect(script.contains("link-window -s \"$a\" -t \"$id:\""))
         #expect(await tmux.openControlClients == 1)
         let first = try #require(await commands(on: tmux).first)
         #expect(first.prefix(3) == ["list-panes", "-s", "-t"])
@@ -205,16 +199,6 @@ struct TmuxPaneAttachTests {
 
     // MARK: Ending
 
-    @Test func endingTheSessionClosesTheClient() async throws {
-        let tmux = await host()
-        let session = try await attach(on: tmux)
-        var output = session.output.makeAsyncIterator()
-        _ = try await output.next()
-        await session.end()
-        try await waitUntil("the client to go") { await tmux.openControlClients == 0 }
-        #expect(await ending(of: &output) == nil)
-    }
-
     /// Heeler's session would keep the window, and its program, alive.
     @Test func aWindowOnlyHeelerHoldsIsClosedAndTheAttachEnds() async throws {
         let tmux = await host()
@@ -321,20 +305,6 @@ struct TmuxPaneAttachTests {
             ["paste-buffer", "-p", "-r", "-d", "-b", name, "-t", "%0"],
             Self.key("Enter"),
         ]
-    }
-
-    /// A paste goes into a buffer named for this Attach, and is pasted from it
-    /// exactly, line feeds included, which deletes the buffer.
-    @Test func aPasteGoesThroughABufferOfTheAttachs() async throws {
-        let tmux = await host()
-        let session = try await attach(on: tmux)
-        defer { Task { await session.end() } }
-        let name = try #require(await tmux.attachSessions.first)
-        session.send(Self.pasted)
-        let expected = Self.pasteCommands(name)
-        try await waitUntil("the paste") { await input(on: tmux).count >= expected.count }
-        #expect(await input(on: tmux) == expected)
-        #expect(await tmux.buffers.isEmpty)
     }
 
     /// The view can write a paste's start marker, its text and its end marker
@@ -513,45 +483,28 @@ struct TmuxPaneAttachTests {
         #expect(!sent.contains { $0.contains("resize-pane") || $0.contains("-Z") })
     }
 
-    @Test func aSmallerDesktopClientCapsTheWindowAndChangingTheCeilingRepaintsThePane() async throws {
+    @Test func aDesktopClientIsToldToIgnoreItsSizeSoTheWindowFollowsTheDevice() async throws {
         let tmux = await host(height: 6)
         await tmux.setWindow("@0", width: 50, height: 6)
         await tmux.setDesktopClients([.init(windowID: "@0", width: 50, height: 7, status: "on")])
-        await tmux.setScreen(["capped", "", "", "", "", ""], of: "%0")
+        await tmux.setScreen(["sized", "", "", "", "", "", "", "", "", "", "", ""], of: "%0")
         let transport = await tmux.transport(socketName: "default", storedPaths: ScriptedTmuxHost.paths())
         let session = try await transport.attachPane(
             "%0", request: TerminalAttachRequest(target: .terminal("%0"), surfaceHasHistory: true, cols: 80, rows: 12))
-        defer { Task { await session.end() } }
 
         var output = session.output.makeAsyncIterator()
-        let first = try await read(until: "capped", from: &output)
-        #expect(await tmux.windowSize("@0") == (50, 6))
-        #expect(await commands(on: tmux).contains(["refresh-client", "-C", "@0:50x6"]))
-        #expect(await !commands(on: tmux).contains(["refresh-client", "-C", "@0:80x12"]))
-        #expect(first.contains("\u{1B}[1;6r"))
+        _ = try await read(until: "sized", from: &output)
+        #expect(await commands(on: tmux).contains(["refresh-client", "-t", "/dev/ttys001", "-f", "ignore-size"]))
+        #expect(await tmux.windowSize("@0") == (80, 12))
+        #expect(await commands(on: tmux).contains(["refresh-client", "-C", "@0:80x12"]))
 
-        await tmux.setScreen(["tighter", "", "", "", ""], of: "%0")
-        await tmux.setDesktopClients([.init(windowID: "@0", width: 40, height: 6, status: "on")])
-        let repainted = try await read(until: "tighter", from: &output)
-        #expect(await tmux.windowSize("@0") == (40, 5))
-        #expect(await commands(on: tmux).contains(["refresh-client", "-C", "@0:40x5"]))
-        #expect(repainted.contains("\u{1B}[1;5r"))
+        await session.end()
+        try await waitUntil("desktop client counts again after the Terminal closes") {
+            await commands(on: tmux).contains(["refresh-client", "-t", "/dev/ttys001", "-f", "!ignore-size"])
+        }
     }
 
-    @Test func clientCeilingHonorsStatusLinesSkipsNonQualifyingClientsAndUncapsWithNone() async throws {
-        for (status, expectedRows) in [("on", 7), ("off", 8), ("2", 6)] {
-            let tmux = await host(height: expectedRows)
-            await tmux.setWindow("@0", width: 50, height: expectedRows)
-            await tmux.setDesktopClients([.init(windowID: "@0", width: 50, height: 8, status: status)])
-            let transport = await tmux.transport(socketName: "default", storedPaths: ScriptedTmuxHost.paths())
-            let session = try await transport.attachPane(
-                "%0",
-                request: TerminalAttachRequest(target: .terminal("%0"), surfaceHasHistory: true, cols: 80, rows: 12))
-            #expect(await tmux.windowSize("@0") == (50, expectedRows))
-            #expect(await commands(on: tmux).contains(["refresh-client", "-C", "@0:50x\(expectedRows)"]))
-            await session.end()
-        }
-
+    @Test func clientsThatDoNotQualifyLeaveTheWindowUncapped() async throws {
         // Control clients, ignore-size clients, and clients on another window do not cap @0;
         // with no qualifying client on @0, there is no ceiling.
         let tmux = await host(height: 12)
@@ -569,7 +522,7 @@ struct TmuxPaneAttachTests {
         #expect(await commands(on: tmux).contains(["refresh-client", "-C", "@0:80x12"]))
     }
 
-    @Test func clientAndWindowNotificationsEachTriggerACeilingReReadAndResize() async throws {
+    @Test func aDesktopClientThatAttachesLaterIsToldToIgnoreItsSizeToo() async throws {
         let tmux = await host(height: 20)
         await tmux.setWindow("@0", width: 80, height: 20)
         let transport = await tmux.transport(socketName: "default", storedPaths: ScriptedTmuxHost.paths())
@@ -578,37 +531,259 @@ struct TmuxPaneAttachTests {
         defer { Task { await session.end() } }
         #expect(await tmux.windowSize("@0") == (80, 20))
 
-        // 1. %client-session-changed: a smaller desktop client attaches on @0.
         await tmux.attachDesktopClient(
             .init(name: "/dev/ttys020", sessionID: "$0", windowID: "@0", width: 44, height: 9, status: "on"))
-        try await waitUntil("capped after client-session-changed") { await tmux.windowSize("@0") == (44, 8) }
-
-        // 2. %session-window-changed: that session moves to @2, lifting the ceiling;
-        //    moving a status=2 session onto @0 caps at 36x8.
-        await tmux.switchDesktopWindow(sessionID: "$0", to: "@2")
-        try await waitUntil("uncapped after session-window-changed away") { await tmux.windowSize("@0") == (80, 20) }
+        try await waitUntil("later client ignored") {
+            await commands(on: tmux).contains(["refresh-client", "-t", "/dev/ttys020", "-f", "ignore-size"])
+        }
+        #expect(await tmux.windowSize("@0") == (80, 20))
 
         await tmux.attachDesktopClient(
             .init(name: "/dev/ttys021", sessionID: "$1", windowID: "@2", width: 36, height: 10, status: "2"))
-        await tmux.switchDesktopWindow(sessionID: "$1", to: "@0")
-        try await waitUntil("capped after session-window-changed onto @0") { await tmux.windowSize("@0") == (36, 8) }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(
+            await !commands(on: tmux).contains(["refresh-client", "-t", "/dev/ttys021", "-f", "ignore-size"]))
+    }
 
-        // 3. %client-detached: the client on @0 detaches, lifting the ceiling again.
-        await tmux.detachDesktopClient(named: "/dev/ttys021")
-        try await waitUntil("uncapped after client-detached") { await tmux.windowSize("@0") == (80, 20) }
+    @Test func aDesktopClientThatReattachesWithTheSameTTYIsIgnoredAgain() async throws {
+        let tmux = await host(height: 20)
+        await tmux.setWindow("@0", width: 50, height: 20)
+        await tmux.setDesktopClients([
+            .init(name: "/dev/ttys020", sessionID: "$0", windowID: "@0", width: 50, height: 21, status: "on")
+        ])
+        let transport = await tmux.transport(socketName: "default", storedPaths: ScriptedTmuxHost.paths())
+        let session = try await transport.attachPane(
+            "%0", request: TerminalAttachRequest(target: .terminal("%0"), surfaceHasHistory: true, cols: 80, rows: 20))
+        defer { Task { await session.end() } }
 
-        // 4. %layout-change on @0: splitting @0 into two panes wants 161x20,
-        //    re-reads the 120x25 ceiling, and caps the request at @0:120x20.
-        await tmux.attachDesktopClient(
-            .init(name: "/dev/ttys022", sessionID: "$0", windowID: "@0", width: 120, height: 25, status: "off"))
-        let listReadsBeforeLayout = await commands(on: tmux).filter { $0.first == "list-clients" }.count
-        await tmux.setWindow("@0", width: 80, height: 20, layout: ScriptedTmuxHost.horizontalSplit(["%0", "%1"]))
-        try await waitUntil("capped split after layout-change") { await tmux.windowSize("@0") == (120, 20) }
-        try await waitUntil("ceiling re-read on layout-change") {
-            await commands(on: tmux).filter { $0.first == "list-clients" }.count > listReadsBeforeLayout
+        let ignoreCommand = ["refresh-client", "-t", "/dev/ttys020", "-f", "ignore-size"]
+        #expect(await commands(on: tmux).filter { $0 == ignoreCommand }.count == 1)
+        #expect(await tmux.windowSize("@0") == (80, 20))
+
+        await tmux.detachDesktopClient(named: "/dev/ttys020")
+        try await waitUntil("option unset after desktop detaches") {
+            await commands(on: tmux).contains { $0.prefix(2) == ["set-option", "-gu"] }
         }
-        #expect(await commands(on: tmux).contains(["refresh-client", "-C", "@0:120x20"]))
-        #expect(await !commands(on: tmux).contains { $0.prefix(2) == ["refresh-client", "-C"] && $0.last == "@0:161x20" })
+
+        await tmux.attachDesktopClient(
+            .init(name: "/dev/ttys020", sessionID: "$0", windowID: "@0", width: 50, height: 21, status: "on"))
+        try await waitUntil("reattached same-tty client ignored again") {
+            await commands(on: tmux).filter { $0 == ignoreCommand }.count == 2
+        }
+        #expect(await tmux.windowSize("@0") == (80, 20))
+
+        await tmux.attachDesktopClient(
+            .init(name: "/dev/ttys020", sessionID: "$0", windowID: "@0", width: 50, height: 21, status: "on"))
+        try await waitUntil("coalesced same-tty reattach ignored again") {
+            await commands(on: tmux).filter { $0 == ignoreCommand }.count == 3
+        }
+        #expect(await tmux.windowSize("@0") == (80, 20))
+    }
+
+    @Test func aDesktopClientThatAlreadyIgnoredSizeIsNeverClearedWhenTheTerminalCloses() async throws {
+        let tmux = await host(height: 20)
+        await tmux.setWindow("@0", width: 50, height: 20)
+        await tmux.setDesktopClients([
+            .init(name: "/dev/ttys030", sessionID: "$0", windowID: "@0", width: 50, height: 21, status: "on"),
+            .init(
+                name: "/dev/ttys031", sessionID: "$0", windowID: "@0", width: 50, height: 21, status: "on",
+                ignoringSize: true),
+        ])
+        let transport = await tmux.transport(socketName: "default", storedPaths: ScriptedTmuxHost.paths())
+        let session = try await transport.attachPane(
+            "%0", request: TerminalAttachRequest(target: .terminal("%0"), surfaceHasHistory: true, cols: 80, rows: 20))
+
+        let ignoreManaged = ["refresh-client", "-t", "/dev/ttys030", "-f", "ignore-size"]
+        let unignoreManaged = ["refresh-client", "-t", "/dev/ttys030", "-f", "!ignore-size"]
+        let ignorePreExisting = ["refresh-client", "-t", "/dev/ttys031", "-f", "ignore-size"]
+        let unignorePreExisting = ["refresh-client", "-t", "/dev/ttys031", "-f", "!ignore-size"]
+        #expect(await commands(on: tmux).filter { $0 == ignoreManaged }.count == 1)
+        #expect(await !commands(on: tmux).contains(ignorePreExisting))
+        #expect(await tmux.windowSize("@0") == (80, 20))
+
+        await session.end()
+        try await waitUntil("managed desktop client regains size on close") {
+            await commands(on: tmux).contains(unignoreManaged)
+        }
+        #expect(await !commands(on: tmux).contains(unignorePreExisting))
+    }
+
+    @Test func aQuickReturnAndLeaveClearsTheDesktopFlag() async throws {
+        let tmux = await host(height: 20)
+        await tmux.setWindow("@0", width: 50, height: 20)
+        await tmux.setDesktopClients([
+            .init(name: "/dev/ttys040", sessionID: "$0", windowID: "@0", width: 50, height: 21, status: "on")
+        ])
+        let transport = await tmux.transport(socketName: "default", storedPaths: ScriptedTmuxHost.paths())
+        let session = try await transport.attachPane(
+            "%0", request: TerminalAttachRequest(target: .terminal("%0"), surfaceHasHistory: true, cols: 80, rows: 20))
+        defer { Task { await session.end() } }
+
+        #expect(await tmux.desktopClientIgnoringSize(named: "/dev/ttys040") == true)
+
+        session.setPresence(.hidden)
+        try await waitUntil("hidden clears desktop ignore-size") {
+            let phoneIgnored = await tmux.controlClientsIgnoringSize() == [true]
+            let desktopUnignored = await tmux.desktopClientIgnoringSize(named: "/dev/ttys040") == false
+            return phoneIgnored && desktopUnignored
+        }
+
+        let commandsBeforeReturn = await commands(on: tmux).count
+        await tmux.holdControlReplies(true)
+        defer { Task { await tmux.holdControlReplies(false) } }
+        session.setPresence(.viewed(nil))
+        try await waitUntil("clients and geometry reads held") {
+            await tmux.heldControlReplyCount() >= 2
+        }
+
+        _ = await tmux.releaseNextHeldControlReply()
+        try await waitUntil("desktop client marked before geometry reply returns") {
+            await commands(on: tmux).dropFirst(commandsBeforeReturn).contains([
+                "refresh-client", "-t", "/dev/ttys040", "-f", "ignore-size",
+            ])
+        }
+        #expect(await tmux.desktopClientIgnoringSize(named: "/dev/ttys040") == true)
+
+        session.setPresence(.hidden)
+        await tmux.holdControlReplies(false)
+        try await waitUntil("quick return and leave clears desktop ignore-size") {
+            await tmux.desktopClientIgnoringSize(named: "/dev/ttys040") == false
+        }
+        #expect(await tmux.controlClientsIgnoringSize() == [true])
+        #expect(await tmux.windowSize("@0") == (50, 20))
+    }
+
+    @Test func hidingWhileClientsReadIsInFlightLeavesDesktopClientUnignored() async throws {
+        let tmux = await host(height: 20)
+        await tmux.setWindow("@0", width: 50, height: 20)
+        await tmux.setDesktopClients([
+            .init(name: "/dev/ttys041", sessionID: "$0", windowID: "@0", width: 50, height: 21, status: "on")
+        ])
+        let transport = await tmux.transport(socketName: "default", storedPaths: ScriptedTmuxHost.paths())
+        let session = try await transport.attachPane(
+            "%0", request: TerminalAttachRequest(target: .terminal("%0"), surfaceHasHistory: true, cols: 80, rows: 20))
+        defer { Task { await session.end() } }
+
+        session.setPresence(.hidden)
+        try await waitUntil("hidden clears desktop ignore-size") {
+            let phoneIgnored = await tmux.controlClientsIgnoringSize() == [true]
+            let desktopUnignored = await tmux.desktopClientIgnoringSize(named: "/dev/ttys041") == false
+            return phoneIgnored && desktopUnignored
+        }
+
+        let commandsBeforeReturn = await commands(on: tmux).count
+        await tmux.holdControlReplies(true)
+        defer { Task { await tmux.holdControlReplies(false) } }
+        session.setPresence(.viewed(nil))
+        try await waitUntil("clients read in flight") {
+            await tmux.heldControlReplyCount() >= 2
+        }
+
+        session.setPresence(.hidden)
+        try await Task.sleep(for: .milliseconds(30))
+        await tmux.holdControlReplies(false)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await tmux.desktopClientIgnoringSize(named: "/dev/ttys041") == false)
+        #expect(await !commands(on: tmux).dropFirst(commandsBeforeReturn).contains([
+            "refresh-client", "-t", "/dev/ttys041", "-f", "ignore-size",
+        ]))
+    }
+
+    @Test func closingWhileAnotherDesktopAttachesLeavesNoFlagBehind() async throws {
+        let tmux = await host(height: 20)
+        await tmux.setWindow("@0", width: 50, height: 20)
+        await tmux.setDesktopClients([
+            .init(name: "/dev/ttys050", sessionID: "$0", windowID: "@0", width: 50, height: 21, status: "on")
+        ])
+        let transport = await tmux.transport(socketName: "default", storedPaths: ScriptedTmuxHost.paths())
+        let session = try await transport.attachPane(
+            "%0", request: TerminalAttachRequest(target: .terminal("%0"), surfaceHasHistory: true, cols: 80, rows: 20))
+
+        #expect(await tmux.desktopClientIgnoringSize(named: "/dev/ttys050") == true)
+
+        let countBeforeAttach = await commands(on: tmux).count
+        await tmux.holdControlReplies(true)
+        defer { Task { await tmux.holdControlReplies(false) } }
+        await tmux.attachDesktopClient(
+            .init(name: "/dev/ttys051", sessionID: "$0", windowID: "@0", width: 50, height: 21, status: "on"))
+        try await waitUntil("list-clients in flight after second desktop attaches") {
+            let sentClients = await commands(on: tmux).dropFirst(countBeforeAttach).contains { $0.first == "list-clients" }
+            let heldCount = await tmux.heldControlReplyCount()
+            return sentClients && heldCount >= 1
+        }
+
+        let endTask = Task { await session.end() }
+        try await waitUntil("close waiting on stopIgnoringOtherClients reply") {
+            await commands(on: tmux).dropFirst(countBeforeAttach).contains([
+                "refresh-client", "-t", "/dev/ttys050", "-f", "!ignore-size",
+            ])
+        }
+
+        _ = await tmux.releaseNextHeldControlReply()
+        try await Task.sleep(for: .milliseconds(30))
+        await tmux.holdControlReplies(false)
+        await endTask.value
+
+        #expect(await tmux.desktopClientIgnoringSize(named: "/dev/ttys050") == false)
+        #expect(await tmux.desktopClientIgnoringSize(named: "/dev/ttys051") == false)
+        #expect(await !commands(on: tmux).contains(["refresh-client", "-t", "/dev/ttys051", "-f", "ignore-size"]))
+    }
+
+    @Test func recordsIgnoredClientsOptionBeforeSettingIgnoreSizeFlag() async throws {
+        let tmux = await host(height: 20)
+        await tmux.setWindow("@0", width: 50, height: 20)
+        await tmux.setDesktopClients([
+            .init(name: "/dev/ttys060", sessionID: "$0", windowID: "@0", width: 50, height: 21, status: "on")
+        ])
+        let transport = await tmux.transport(socketName: "default", storedPaths: ScriptedTmuxHost.paths())
+        let session = try await transport.attachPane(
+            "%0", request: TerminalAttachRequest(target: .terminal("%0"), surfaceHasHistory: true, cols: 80, rows: 20))
+        defer { Task { await session.end() } }
+
+        let initialCommands = await commands(on: tmux)
+        let firstRecord = try #require(initialCommands.firstIndex {
+            $0.count == 4 && $0[0] == "set-option" && $0[1] == "-g" && $0[2].hasPrefix("@heeler-ign-")
+                && $0[3] == "/dev/ttys060"
+        })
+        let firstFlag = try #require(
+            initialCommands.firstIndex(of: ["refresh-client", "-t", "/dev/ttys060", "-f", "ignore-size"]))
+        #expect(firstRecord < firstFlag)
+
+        await tmux.attachDesktopClient(
+            .init(name: "/dev/ttys061", sessionID: "$0", windowID: "@0", width: 50, height: 21, status: "on"))
+        try await waitUntil("second desktop client ignored") {
+            await commands(on: tmux).contains(["refresh-client", "-t", "/dev/ttys061", "-f", "ignore-size"])
+        }
+        let afterSecond = await commands(on: tmux)
+        let secondRecord = try #require(afterSecond.firstIndex {
+            $0.count == 4 && $0[0] == "set-option" && $0[1] == "-g" && $0[2].hasPrefix("@heeler-ign-")
+                && $0[3] == "/dev/ttys060 /dev/ttys061"
+        })
+        let secondFlag = try #require(
+            afterSecond.firstIndex(of: ["refresh-client", "-t", "/dev/ttys061", "-f", "ignore-size"]))
+        #expect(secondRecord < secondFlag)
+    }
+
+    @Test func hidingDuringPendingResizeStillClearsDesktopIgnoreSize() async throws {
+        let tmux = await host(height: 20)
+        await tmux.setWindow("@0", width: 50, height: 20)
+        await tmux.setDesktopClients([
+            .init(name: "/dev/ttys070", sessionID: "$0", windowID: "@0", width: 50, height: 21, status: "on")
+        ])
+        let transport = await tmux.transport(socketName: "default", storedPaths: ScriptedTmuxHost.paths())
+        let session = try await transport.attachPane(
+            "%0", request: TerminalAttachRequest(target: .terminal("%0"), surfaceHasHistory: true, cols: 80, rows: 20))
+        defer { Task { await session.end() } }
+
+        #expect(await tmux.desktopClientIgnoringSize(named: "/dev/ttys070") == true)
+        session.resize(cols: 90, rows: 22)
+        session.setPresence(.hidden)
+        try await waitUntil("hidesAfterSizing clears desktop ignore-size") {
+            let phoneIgnored = await tmux.controlClientsIgnoringSize() == [true]
+            let desktopUnignored = await tmux.desktopClientIgnoringSize(named: "/dev/ttys070") == false
+            return phoneIgnored && desktopUnignored
+        }
+        #expect(await tmux.windowSize("@0") == (50, 20))
     }
 
     @Test func resizesRideTheInputQueueInOrderAndKeepSplitSequencesTogether() async throws {

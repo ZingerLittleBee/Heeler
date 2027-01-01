@@ -6,7 +6,7 @@
 // only Node built-ins, since it runs from that folder.
 
 import { execFile } from "node:child_process";
-import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { homedir } from "node:os";
@@ -29,7 +29,7 @@ const REX_SESSION_FOLDER = "heeler-session";
 /** A folder nothing tidied for long is still looked through only this far. */
 const REX_SWEEP_LIMIT = 256;
 /** Programs known to report done, so their idle ends no turn (tmux-heeler-status-v1.json). */
-export const DONE_REPORTERS = new Set(["claude-code", "codex", "pi", "omp", "grok-build", "droid", "antigravity"]);
+export const DONE_REPORTERS = new Set(["claude-code", "codex", "pi", "omp", "grok", "grok-build", "droid", "antigravity"]);
 
 /** The start time in a Linux `/proc/<pid>/stat`, in clock ticks since boot. */
 export function startTimeFromStat(stat) {
@@ -145,6 +145,35 @@ function sendSessionLabel(socket, terminal, session, file, notSent) {
   }).catch(() => {});
 }
 
+const WINDOWS_HELD_OPEN = new Set(["EPERM", "EACCES", "EBUSY"]);
+const REPLACE_RETRY_MS = 50;
+const REPLACE_RETRIES = 100;
+
+function isHeldOpen(error) {
+  return process.platform === "win32" && WINDOWS_HELD_OPEN.has(error?.code);
+}
+
+async function replaceFile(from, to) {
+  for (let left = REPLACE_RETRIES; ; left -= 1) {
+    try {
+      return await rename(from, to);
+    } catch (error) {
+      if (left === 0 || !isHeldOpen(error)) throw error;
+    }
+    await new Promise((done) => setTimeout(done, REPLACE_RETRY_MS).unref());
+  }
+}
+
+function discard(path) {
+  try {
+    rmSync(path, { force: true });
+    return true;
+  } catch (error) {
+    if (!isHeldOpen(error)) throw error;
+    return false;
+  }
+}
+
 const ASK_PROMPT = "rpiv:ask-user:prompt";
 const ASK_BLOCKED = "rpiv:ask-user:blocked";
 const ASK_ANSWER = "rpiv:ask-user:answer";
@@ -152,6 +181,7 @@ const ASK_RESULT = "rpiv:ask-user:answer-result";
 const ANSWER_POLL_MS = 200;
 const ANSWER_OPEN_LIMIT_MS = 6 * 60 * 60 * 1000;
 const ANSWER_STALE_MS = 24 * 60 * 60 * 1000;
+const MARKER_TOUCH_MS = 10 * 1000;
 
 export function answersFolder(env = process.env) {
   return env.HEELER_PI_ANSWERS_DIR || join(homedir(), ".heeler", "pi-answers");
@@ -161,8 +191,88 @@ export function answerStem(toolCallId) {
   return String(toolCallId).replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 120);
 }
 
+const MARKER_VERSION = 1;
+const MARKER_LIMITS = { text: 2000, label: 300, description: 1000, questions: 12, options: 24, bytes: 32 * 1024, html: 64 * 1024 };
+const markerFolders = new Set();
+let exitHooked = false;
+
+const clip = (value, limit) => {
+  if (typeof value !== "string") return "";
+  const head = value.slice(0, limit);
+  const last = head.charCodeAt(head.length - 1);
+  return value.length > limit && last >= 0xd800 && last <= 0xdbff ? head.slice(0, -1) : head;
+};
+
+export function markerFor(prompt, toolCallId, pid = process.pid) {
+  const marker = { v: MARKER_VERSION, pid, toolCallId: String(toolCallId), kind: "question" };
+  const source = prompt?.questions;
+  if (!Array.isArray(source) || source.length === 0) return marker;
+  if (source.length > MARKER_LIMITS.questions) return { ...marker, tooLarge: true };
+  const questions = [];
+  for (const entry of source) {
+    const options = Array.isArray(entry?.options) ? entry.options : [];
+    if (options.length > MARKER_LIMITS.options) return { ...marker, tooLarge: true };
+    questions.push({
+      header: clip(entry?.header, MARKER_LIMITS.label),
+      question: clip(entry?.question, MARKER_LIMITS.text),
+      multiSelect: entry?.multiSelect === true,
+      options: options.map((option) => ({
+        label: clip(option?.label, MARKER_LIMITS.label),
+        description: clip(option?.description, MARKER_LIMITS.description),
+        hasPreview: option?.hasPreview === true,
+      })),
+    });
+  }
+  const sized = { ...marker, questions };
+  return Buffer.byteLength(JSON.stringify(sized)) > MARKER_LIMITS.bytes ? { ...marker, tooLarge: true } : sized;
+}
+
+export function formMarkerFor(html, toolCallId, pid = process.pid) {
+  const marker = { v: MARKER_VERSION, pid, toolCallId: String(toolCallId), kind: "form" };
+  return typeof html === "string" && Buffer.byteLength(html) <= MARKER_LIMITS.html ? { ...marker, html } : { ...marker, tooLarge: true };
+}
+
+export function writeMarker(folder, stem, marker) {
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const path = join(folder, `${stem}.open`);
+  writeFileSync(`${path}.tmp`, JSON.stringify(marker), { mode: 0o600 });
+  renameSync(`${path}.tmp`, path);
+  markerFolders.add(folder);
+  if (exitHooked) return;
+  exitHooked = true;
+  process.once("exit", () => {
+    for (const known of markerFolders) removeOwnMarkers(known);
+  });
+}
+
+export function touchMarker(folder, stem) {
+  try {
+    const now = new Date();
+    utimesSync(join(folder, `${stem}.open`), now, now);
+  } catch {
+  }
+}
+
+export function removeOwnMarkers(folder, pid = process.pid) {
+  try {
+    for (const name of readdirSync(folder)) {
+      if (!name.endsWith(".open")) continue;
+      try {
+        const marker = JSON.parse(readFileSync(join(folder, name), "utf8"));
+        if (marker?.pid === pid) rmSync(join(folder, name), { force: true });
+      } catch {
+      }
+    }
+  } catch {
+  }
+}
+
 export function bridgeQuestionAnswers(program, folder = answersFolder()) {
   try {
+    try {
+      mkdirSync(folder, { recursive: true, mode: 0o700 });
+    } catch {
+    }
     const events = program?.events;
     if (typeof events?.on !== "function" || typeof events?.emit !== "function") return;
     const openQuestionnaires = new Map();
@@ -174,13 +284,13 @@ export function bridgeQuestionAnswers(program, folder = answersFolder()) {
       if (!entry) return;
       clearInterval(entry.timer);
       openQuestionnaires.delete(stem);
-      for (const name of [`${stem}.open`, `${stem}.json`]) rmSync(join(folder, name), { force: true });
+      for (const name of [`${stem}.open`, `${stem}.json`]) discard(join(folder, name));
     };
 
     const writeResult = async (stem, verdict) => {
       const path = join(folder, `${stem}.result.json`);
       await writeFile(`${path}.tmp`, JSON.stringify(verdict), { mode: 0o600 });
-      await rename(`${path}.tmp`, path);
+      await replaceFile(`${path}.tmp`, path);
     };
 
     const take = (stem, toolCallId) => {
@@ -189,7 +299,7 @@ export function bridgeQuestionAnswers(program, folder = answersFolder()) {
       try {
         value = JSON.parse(readFileSync(path, "utf8"));
       } catch (error) {
-        if (error?.code === "ENOENT") return;
+        if (error?.code === "ENOENT" || isHeldOpen(error)) return;
         value = null;
       }
       rmSync(path, { force: true });
@@ -243,12 +353,17 @@ export function bridgeQuestionAnswers(program, folder = answersFolder()) {
           }
         }
         for (const name of [`${stem}.json`, `${stem}.result.json`]) rmSync(join(folder, name), { force: true });
-        await writeFile(join(folder, `${stem}.open`), JSON.stringify({ toolCallId, pid: process.pid }), { mode: 0o600 });
+        writeMarker(folder, stem, markerFor(prompt, toolCallId));
         const opened = Date.now();
+        let touched = opened;
         clearInterval(openQuestionnaires.get(stem)?.timer);
         const timer = setInterval(() => {
           try {
             if (Date.now() - opened > ANSWER_OPEN_LIMIT_MS) return finish(stem);
+            if (Date.now() - touched >= MARKER_TOUCH_MS) {
+              touched = Date.now();
+              touchMarker(folder, stem);
+            }
             take(stem, toolCallId);
           } catch {
           }
@@ -307,21 +422,26 @@ async function answerForm(original, html, options, toolCallId, folder) {
       }
     }
     for (const suffix of [".json", ".result.json"]) rmSync(path(suffix), { force: true });
-    writeFileSync(path(".open"), JSON.stringify({ toolCallId, pid: process.pid }), { mode: 0o600 });
+    writeMarker(folder, stem, formMarkerFor(html, toolCallId));
   } catch {
     return original(html, options);
   }
   const close = new AbortController();
   const signal = options?.signal ? AbortSignal.any([options.signal, close.signal]) : close.signal;
   let timer;
+  let touched = Date.now();
   const answered = new Promise((resolve) => {
     timer = setInterval(() => {
       try {
+        if (Date.now() - touched >= MARKER_TOUCH_MS) {
+          touched = Date.now();
+          touchMarker(folder, stem);
+        }
         let data;
         try {
           data = JSON.parse(readFileSync(path(".json"), "utf8"))?.data;
         } catch (error) {
-          if (error?.code === "ENOENT") return;
+          if (error?.code === "ENOENT" || isHeldOpen(error)) return;
         }
         rmSync(path(".json"), { force: true });
         const ok = data !== null && typeof data === "object" && !Array.isArray(data);
@@ -339,7 +459,7 @@ async function answerForm(original, html, options, toolCallId, folder) {
     return await Promise.race([answered, original(html, { ...options, signal })]);
   } finally {
     clearInterval(timer);
-    for (const suffix of [".open", ".json"]) rmSync(path(suffix), { force: true });
+    for (const suffix of [".open", ".json"]) discard(path(suffix));
   }
 }
 
@@ -404,7 +524,7 @@ export function bridgeModelSwitch(program, folder = modelsFolder()) {
       const tmp = `${path}.${process.pid}.${++writeSeq}.tmp`;
       try {
         await writeFile(tmp, JSON.stringify(value), { mode: 0o600 });
-        await rename(tmp, path);
+        await replaceFile(tmp, path);
       } catch (error) {
         rmSync(tmp, { force: true });
         throw error;
@@ -413,9 +533,7 @@ export function bridgeModelSwitch(program, folder = modelsFolder()) {
 
     const removeFiles = (target) => {
       if (!target) return;
-      for (const suffix of [".json", ".switch.json", ".result.json"]) {
-        rmSync(join(folder, `${target}${suffix}`), { force: true });
-      }
+      for (const suffix of [".json", ".switch.json", ".result.json"]) discard(join(folder, `${target}${suffix}`));
     };
 
     const writeState = async () => {
@@ -459,10 +577,10 @@ export function bridgeModelSwitch(program, folder = modelsFolder()) {
       try {
         request = JSON.parse(readFileSync(path, "utf8"));
       } catch (error) {
-        if (error?.code === "ENOENT") return;
+        if (error?.code === "ENOENT" || isHeldOpen(error)) return;
         request = null;
       }
-      rmSync(path, { force: true });
+      if (!discard(path)) return;
       if (request === null || typeof request !== "object") {
         return writeResult({ ok: false, code: "invalid_payload", reason: "unreadable request" }, activeStem);
       }
@@ -536,10 +654,12 @@ export function bridgeModelSwitch(program, folder = modelsFolder()) {
               }
             }
           }
-          rmSync(join(folder, `${stem}.switch.json`), { force: true });
-          rmSync(join(folder, `${stem}.result.json`), { force: true });
+          discard(join(folder, `${stem}.switch.json`));
+          discard(join(folder, `${stem}.result.json`));
         }
-        await publish();
+        const published = publish();
+        if (process.platform === "win32") published.catch(() => {});
+        else await published;
         if (!timer) {
           timer = setInterval(() => {
             if (polling) return;
@@ -601,6 +721,7 @@ export default async function heelerSession(program) {
     return;
   }
   const socket = process.env.HC_TERMINAL_SOCKET;
+  reportStatusWithoutTerminalReply();
 
   let reported;
   const reportSession = (_event, context) => {
@@ -632,6 +753,10 @@ export default async function heelerSession(program) {
       reportQuestionBlocked(program, writeStatus);
     }
   }
+}
+
+function reportStatusWithoutTerminalReply() {
+  if (process.platform === "win32") process.env.PI_PROGRAM_STATUS ??= "1";
 }
 
 function wireQuestionBlocked(program, write, state) {
@@ -1089,7 +1214,7 @@ async function reportToRex(program, path) {
           // Whole or not at all: Chat may read at any moment.
           await writeFile(`${path}.tmp`, JSON.stringify(value), { mode: 0o600 });
           if (quit) return rm(`${path}.tmp`, { force: true });
-          await rename(`${path}.tmp`, path);
+          await replaceFile(`${path}.tmp`, path);
         })
         .catch(notWritten);
     } catch {

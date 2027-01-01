@@ -498,10 +498,13 @@ struct HostMachineDetailView: View {
                 .accessibilityIdentifier("hosts.host.lookFailure.toggleDetails")
             }
 
-            if let loginURL = failure.overlayLoginURL {
-                Link(destination: loginURL) {
-                    Label("Open Sign-In Link", systemImage: "person.badge.key")
+            if failure.overlayLoginURL != nil {
+                OverlaySignInButton(
+                    networkIDs: machine.representative.routes.compactMap(\.overlayNetworkID)
+                ) {
+                    Task { await look() }
                 }
+                .buttonStyle(.borderless)
             }
         }
         .padding(.vertical, 2)
@@ -660,19 +663,19 @@ struct HostMachineDetailView: View {
 
     private var tracksCertificateExpiry: Bool {
         guard let machine, machine.representative.authMethod == .deviceKey else { return false }
-        return assignedProfile(for: machine) != nil || deviceCertificate != nil
+        return profileStore.assignedProfile(for: machine) != nil || deviceCertificate != nil
     }
 
     private func isCertificateBlocked(_ machine: HostMachine) -> Bool {
         machine.representative.authMethod == .deviceKey
-            && assignedProfile(for: machine) != nil
+            && profileStore.assignedProfile(for: machine) != nil
             && deviceCertificate?.isValid(at: certificateTick) != true
     }
 
     @ViewBuilder
     private func expiredCertificateSection(_ machine: HostMachine) -> some View {
         if machine.representative.authMethod == .deviceKey,
-           let profile = assignedProfile(for: machine),
+           let profile = profileStore.assignedProfile(for: machine),
            deviceCertificate?.isValid(at: certificateTick) != true
         {
             let isNotYetValid: Bool = {
@@ -802,16 +805,12 @@ struct HostMachineDetailView: View {
         return { Task { await run(machine) } }
     }
 
-    private func assignedProfile(for machine: HostMachine) -> SSHCertificateProfile? {
-        profileStore.assignedProfile(for: machine)
-    }
-
     private func reloadCertificate() {
         guard let machine else {
             deviceCertificateStatus = .missing
             return
         }
-        if let assigned = assignedProfile(for: machine) {
+        if let assigned = profileStore.assignedProfile(for: machine) {
             deviceCertificateStatus =
                 (try? dependencies.credentials.deviceCertificateStatus(for: assigned.id)) ?? .missing
         } else {
@@ -822,7 +821,7 @@ struct HostMachineDetailView: View {
 
     @ViewBuilder
     private func accountSection(_ machine: HostMachine) -> some View {
-        let selectedProfile = assignedProfile(for: machine)
+        let selectedProfile = profileStore.assignedProfile(for: machine)
         Section {
             LabeledContent("User", value: machine.representative.username)
             let assignedID = machine.representative.certificateProfileID
@@ -1025,9 +1024,7 @@ private struct HostMachineDetailSheets: ViewModifier {
 }
 
 /// Turns on a Server a look cannot find: a session or socket by a name the
-/// user knows, running or not. Rex is not among the kinds: a Host's one Rex
-/// Server has no name to type, and a look lists it wherever Rex is installed
-/// (ADR 0049).
+/// user knows, running or not.
 private struct HostServerNameSheet: View {
     let machine: HostMachine
     let isNativeWindows: Bool

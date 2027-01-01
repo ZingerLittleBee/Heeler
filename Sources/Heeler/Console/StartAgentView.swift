@@ -21,29 +21,16 @@ struct StartAgentView: View {
     @Environment(\.dismiss) private var dismiss
 
     init(
-        store: StartAgentStore, console: ConsoleStore,
-        onStarted: @escaping (ConsoleAgent.ID) -> Void = { _ in }
-    ) {
-        self.init(hosts: store.hosts, console: console, onStarted: onStarted) { store }
-    }
-
-    private init(
-        hosts: [Host], console: ConsoleStore, onStarted: @escaping (ConsoleAgent.ID) -> Void,
-        makeStore: @escaping () -> StartAgentStore
+        hosts: [Host], console: ConsoleStore,
+        origin: StartAgentStore.LaunchOrigin? = nil,
+        gitHubLaunch: StartAgentStore.GitHubLaunch? = nil,
+        place: StartAgentStore.Place? = nil,
+        onStarted: @escaping (ConsoleAgent.ID) -> Void
     ) {
         self.hosts = hosts
         self.onStarted = onStarted
         self.console = console
-        _storage = State(initialValue: LazyStore(make: makeStore))
-    }
-
-    init(
-        hosts: [Host], console: ConsoleStore,
-        origin: StartAgentStore.LaunchOrigin? = nil,
-        gitHubLaunch: StartAgentStore.GitHubLaunch? = nil,
-        onStarted: @escaping (ConsoleAgent.ID) -> Void
-    ) {
-        self.init(hosts: hosts, console: console, onStarted: onStarted) {
+        _storage = State(initialValue: LazyStore {
             StartAgentStore(
                 hosts: hosts,
                 workspaces: { console.workspaces(for: $0) },
@@ -71,6 +58,7 @@ struct StartAgentView: View {
                 recordLaunchPreset: { console.recordLaunchPreset($0, for: $1) },
                 origin: origin,
                 gitHubLaunch: gitHubLaunch,
+                place: place,
                 offersDesktopAppNames: { console.capabilities(for: $0).namesNewWorkspaces },
                 offersConnectedWorktrees: { console.capabilities(for: $0).createsWorktrees },
                 capabilities: { console.capabilities(for: $0) },
@@ -79,7 +67,7 @@ struct StartAgentView: View {
                 presets: { console.launchPresets.presets },
                 accountVariable: { hostID, kind in try await console.accountVariable(for: kind, on: hostID) },
                 stagePrompt: { try await console.stagePrompt($0, on: $1) })
-        }
+        })
     }
 
     private var store: StartAgentStore { storage.store }
@@ -553,7 +541,8 @@ struct StartAgentView: View {
         return RemoteDirectoryBrowser(
             initialPath: store.initialBrowseDirectory,
             resolveHome: { try await console.remoteHomeDirectory(on: hostID) },
-            list: { try await console.listRemoteDirectories(at: $0, on: hostID) })
+            list: { try await console.listRemoteDirectories(at: $0, on: hostID) },
+            makeDirectory: { try await console.makeRemoteDirectory(at: $0, on: hostID) })
     }
 }
 
@@ -937,6 +926,7 @@ struct StartWorkspacePicker: View {
     let makeBrowser: () -> RemoteDirectoryBrowser?
     var home: String? = nil
     var tintsValue = false
+    var directory: (ConsoleWorkspace) -> String? = { $0.launchDirectory }
 
     @State private var isPresented = false
     @State private var browser: RemoteDirectoryBrowser?
@@ -962,8 +952,10 @@ struct StartWorkspacePicker: View {
     }
 
     private var selectedDirectory: String? {
-        if isNewWorkspaceSelected { return newDirectory.map { RemoteHostPath.abbreviatingHome($0, home: home) } }
-        return workspaces.first { $0.id == selectedWorkspaceID }?.launchDirectory
+        let path =
+            isNewWorkspaceSelected
+            ? newDirectory : workspaces.first { $0.id == selectedWorkspaceID }.flatMap(directory)
+        return path.map { RemoteHostPath.abbreviatingHome($0, home: home) }
     }
 
     var body: some View {
@@ -1043,7 +1035,7 @@ struct StartWorkspacePicker: View {
                     ForEach(workspaces) { workspace in
                         option(
                             Text(verbatim: workspace.label),
-                            detail: workspace.launchDirectory.map { RemoteHostPath.abbreviatingHome($0, home: home) },
+                            detail: directory(workspace).map { RemoteHostPath.abbreviatingHome($0, home: home) },
                             isSelected: selection == .existing(workspace.id)
                         ) { onSelect(workspace.id) }
                     }

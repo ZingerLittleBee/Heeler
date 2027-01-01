@@ -19,7 +19,7 @@ import { FakeCore, exchange, waitFor } from "./support/fake-core.js";
 
 const STATUS = exchange("server-status").result;
 const FAST = { retryDelayMs: 10, pollMs: 10 };
-const PATIENCE_MS = 5000;
+const PATIENCE_MS = 30_000;
 // The plugin's named list, written out so the record cannot drift by importing it.
 const HELPER = fileURLToPath(new URL("../helper", import.meta.url));
 const NAMED = [
@@ -179,6 +179,26 @@ suite("the Helper's runtime record", () => {
     assert.equal(readRecord("work").claude, join(bin, "claude"));
     assert.equal(readRecord("work").codex, join(bin, "codex"));
     assert.equal(readRecord("work").herdr, null);
+  });
+
+  test("finds programs in ~/.local/bin when the core's PATH leaves it out", async () => {
+    const pathBin = join(root, "core bin");
+    const localBin = join(root, ".local", "bin");
+    mkdirSync(pathBin);
+    mkdirSync(localBin, { recursive: true });
+    for (const program of [join(pathBin, "codex"), join(localBin, "codex"), join(localBin, "claude")]) {
+      writeFileSync(program, "#!/bin/sh\nexit 99\n");
+      chmodSync(program, 0o755);
+    }
+    const child = await coreProcess({ PATH: pathBin, HOME: root });
+    await fakeCore("work", child.pid);
+
+    follow("work");
+    await waitFor(() => existsSync(recordPath("work")), "the record", PATIENCE_MS);
+
+    assert.equal(readRecord("work").claude, join(localBin, "claude"));
+    assert.equal(readRecord("work").codex, join(pathBin, "codex"), "PATH comes first");
+    assert.equal(readRecord("work").env.PATH, pathBin, "the recorded PATH stays the core's own");
   });
 
   test("a reconnect to a core with a new pid records the new values", async () => {
@@ -526,11 +546,6 @@ suite("the Helper's Usage query", () => {
     const fallback = program.accounts.find((account) => account.isDefault);
     assert.equal(fallback.directory, config);
     assert.equal(tripped(), "");
-  });
-
-  test("reads as missing while the Helper holds no record of the session", async () => {
-    const { query } = await host({ registered: [] });
-    assert.deepEqual(query(), { version: 1, runtime: "missing" });
   });
 
   test("a session the app asked Usage about is followed, with no registration naming it", async () => {

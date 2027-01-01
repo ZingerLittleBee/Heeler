@@ -27,19 +27,14 @@ struct ConsoleSplitPresentation: Equatable {
         isLandscape = hasUsableSize && width > height
         guard hasUsableSize, horizontalSizeClass == .regular else {
             defaultVisibility = .automatic
-            sidebarWidth = ColumnWidth(minimum: 320, ideal: 380, maximum: nil)
+            sidebarWidth = ColumnWidth(minimum: 320, ideal: 320, maximum: nil)
             return
         }
         // The divider is user-draggable up to a fixed cap. A cap that follows the
         // window size would make a same-aspect resize a new presentation and reset
         // the user's sidebar visibility.
-        if isLandscape {
-            defaultVisibility = .all
-            sidebarWidth = ColumnWidth(minimum: 320, ideal: 380, maximum: 600)
-        } else {
-            defaultVisibility = .detailOnly
-            sidebarWidth = ColumnWidth(minimum: 320, ideal: 380, maximum: 600)
-        }
+        sidebarWidth = ColumnWidth(minimum: 320, ideal: 320, maximum: 600)
+        defaultVisibility = isLandscape ? .all : .detailOnly
     }
 }
 
@@ -109,14 +104,17 @@ struct ConsoleSplitVisibilityState {
         showSidebar()
     }
 
+    var selectionOpensDetailAlone: Bool {
+        guard let appliedPresentation else { return false }
+        return appliedPresentation.usesRegularColumns && appliedPresentation.defaultVisibility == .detailOnly
+            && isSidebarVisible == true
+    }
+
     /// A pick from the sidebar that portrait shows only on request returns
     /// to the detail alone, as a pick on iPhone pushes to it: side by side,
     /// the terminal would keep only what the sidebar leaves of the width.
     mutating func selectionDidOpenDetail() {
-        guard let appliedPresentation, appliedPresentation.usesRegularColumns,
-            appliedPresentation.defaultVisibility == .detailOnly,
-            isSidebarVisible == true
-        else { return }
+        guard selectionOpensDetailAlone else { return }
         visibility = .detailOnly
         reportedSidebarVisibility = nil
         userVisibility = nil

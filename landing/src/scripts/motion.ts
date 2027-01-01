@@ -3,6 +3,7 @@
 
 /** Reduced motion: everything lands in its finished state with nothing in flight. */
 export const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+export const tall = matchMedia('(min-height: 2400px)').matches;
 
 export const EXPO = 'cubic-bezier(.16,1,.3,1)';
 
@@ -100,7 +101,7 @@ export function reveal(root: ParentNode = document) {
     const delay = el.getAttribute('data-rv-delay');
     if (delay) el.style.setProperty('--rv-delay', `${delay}ms`);
   }
-  if (still || !('IntersectionObserver' in window)) {
+  if (still || tall || !('IntersectionObserver' in window)) {
     for (const el of els) el.classList.add('is-in');
     return;
   }
@@ -173,11 +174,6 @@ export function magnet(el: HTMLElement, pull: number) {
 /** Type `text` into `el`. Resolves when done, or early once `alive()` turns false. */
 export function type(el: Element, text: string, cps: number, alive: () => boolean) {
   return new Promise<void>((resolve) => {
-    if (still) {
-      el.textContent = text;
-      resolve();
-      return;
-    }
     let i = 0;
     (function step() {
       if (!alive()) return resolve();

@@ -6,8 +6,6 @@ import HeelerCore
 import HeelerTransport
 import HeelerDomain
 
-    /// The only entry point for deterministic product screenshots. The
-    /// entire implementation is excluded from device and Release builds.
     enum DemoScreenshotMode {
         static let launchArgument = "--demo-screenshots"
         /// Adds Hosts that reconnect, cannot connect, or cannot sync, so the
@@ -17,6 +15,11 @@ import HeelerDomain
         static let chatArgument = "--demo-chat"
         /// Uses Pi and Oh My Pi JSONL samples through the production adapters.
         static let piChatArgument = "--demo-pi-chat"
+        static let workspacesArgument = "--demo-workspaces"
+
+        static var showsWorkspaces: Bool {
+            ProcessInfo.processInfo.arguments.contains(workspacesArgument)
+        }
 
         static var showsPiChat: Bool {
             ProcessInfo.processInfo.arguments.contains(piChatArgument)
@@ -40,14 +43,10 @@ import HeelerDomain
 
         static var isEnabled: Bool {
             #if DEBUG && targetEnvironment(simulator)
-                isEnabled(arguments: ProcessInfo.processInfo.arguments)
+                ProcessInfo.processInfo.arguments.contains(launchArgument)
             #else
                 false
             #endif
-        }
-
-        static func isEnabled(arguments: [String]) -> Bool {
-            arguments.contains(launchArgument)
         }
     }
 
@@ -76,6 +75,7 @@ import HeelerDomain
         @State private var activity: AppActivityCoordinator
         @State private var hostRemoval: HostRemovalDependencies
         @State private var hostUpdates: HostUpdatesStore
+        @State private var listPresentationDefaults = DemoScreenshotFixture.makeDefaults()
         @State private var diffLayout = DiffLayoutSettings(defaults: DemoScreenshotFixture.makeDefaults(), offersSideBySide: UIDevice.current.userInterfaceIdiom == .pad)
         @State private var voiceInput = VoiceInputSession(
             settings: VoiceInputSettings(
@@ -129,7 +129,8 @@ import HeelerDomain
                 notificationRouter: notificationRouter,
                 bannerStore: bannerStore,
                 liveActivities: liveActivities,
-                activity: activity
+                activity: activity,
+                listPresentationDefaults: listPresentationDefaults
             )
             .appAppearance(appearance, themes: terminalThemes)
             .safeAreaInset(edge: .top, spacing: 0) {
@@ -314,14 +315,14 @@ import HeelerDomain
         /// One Host per plugin state, named for it. Only with
         /// `DemoScreenshotMode.pluginStatesArgument`.
         static let pluginStates: [(name: String, plugin: Result<HeelerPluginInstallation?, TransportError>)] = [
-            ("Plugin current (0.16.0)", .success(HeelerPluginInstallation(version: "0.16.0"))),
+            ("Plugin current (0.16.1)", .success(HeelerPluginInstallation(version: "0.16.1"))),
             ("Plugin newer than app (0.17.0)",
              .success(HeelerPluginInstallation(pluginRoot: pluginRoot, version: "0.17.0"))),
             ("Plugin outdated (0.5.0)", .success(HeelerPluginInstallation(version: "0.5.0"))),
             ("Plugin outdated (0.4.0)", .success(HeelerPluginInstallation(version: "0.4.0"))),
             ("Plugin outdated (0.3.0)", .success(HeelerPluginInstallation(version: "0.3.0"))),
             ("Plugin not installed", .success(nil)),
-            ("Plugin disabled (0.16.0)", .success(HeelerPluginInstallation(version: "0.16.0", isEnabled: false))),
+            ("Plugin disabled (0.16.1)", .success(HeelerPluginInstallation(version: "0.16.1", isEnabled: false))),
             ("Plugin disabled + outdated (0.5.0)",
              .success(HeelerPluginInstallation(version: "0.5.0", isEnabled: false))),
             ("Plugin under legacy name + current disabled (0.3.0)",
@@ -329,12 +330,12 @@ import HeelerDomain
                 pluginID: "herdr-mobile.pairing", version: "0.3.0", disabledCurrentIDSource: .github))),
             ("Plugin under legacy name (0.3.0)",
              .success(HeelerPluginInstallation(pluginID: "herdr-mobile.pairing", version: "0.3.0"))),
-            ("Plugin with legacy leftover (0.16.0)",
-             .success(HeelerPluginInstallation(version: "0.16.0", leftoverLegacyIDs: ["herdr-mobile.pairing"]))),
+            ("Plugin with legacy leftover (0.16.1)",
+             .success(HeelerPluginInstallation(version: "0.16.1", leftoverLegacyIDs: ["herdr-mobile.pairing"]))),
             ("Plugin linked locally (0.5.0)", .success(HeelerPluginInstallation(version: "0.5.0", source: .local))),
-            ("Plugin linked locally (0.16.0)", .success(HeelerPluginInstallation(version: "0.16.0", source: .local))),
+            ("Plugin linked locally (0.16.1)", .success(HeelerPluginInstallation(version: "0.16.1", source: .local))),
             ("Plugin manifest unreadable",
-             .success(HeelerPluginInstallation(version: "0.16.0", hasManifestWarning: true))),
+             .success(HeelerPluginInstallation(version: "0.16.1", hasManifestWarning: true))),
             ("Plugin on Windows", .failure(.hostFeatureUnavailable(feature: "The Heeler plugin"))),
             ("Plugin read failed", .failure(.timedOut)),
             // Reads Usage without Claude Code Accounts.
@@ -464,7 +465,15 @@ import HeelerDomain
                             id: "mobile", label: "iOS App", repo: "heeler",
                             isLinkedWorktree: true),
                         workspace(id: "docs", label: "Product Docs", repo: "docs-site"),
-                    ],
+                    ] + (DemoScreenshotMode.showsWorkspaces ? [
+                        workspace(
+                            id: "heeler", label: "Heeler", repo: "heeler",
+                            checkoutPath: "/source/heeler", number: 3),
+                        WorkspaceInfo(
+                            activeTabID: "", agentStatus: .unknown, focused: false,
+                            label: "Design System", number: 4, paneCount: 0, tabCount: 0,
+                            workspaceID: "design-system"),
+                    ] : []),
                     shells: [
                         shell(
                             paneID: "mobile:p5", workspaceID: "mobile", tab: 2,
@@ -473,13 +482,18 @@ import HeelerDomain
                         shell(
                             paneID: "mobile:p6", workspaceID: "mobile", tab: 3,
                             title: "zsh", cwd: "/Users/developer/workspace/heeler"),
-                    ]),
+                    ] + (DemoScreenshotMode.showsWorkspaces ? [
+                        shell(
+                            paneID: "heeler:p1", workspaceID: "heeler", tab: 1,
+                            label: "build", title: "zsh", cwd: "/source/heeler"),
+                    ] : [])),
                 terminalOutputs: [
                     "mobile:p1": DemoPiChatSample.terminalOutput(forPane: "mobile:p1") ?? terminalOutput,
                     "docs:p2": DemoPiChatSample.terminalOutput(forPane: "docs:p2") ?? terminalOutput,
                     "mobile:p4": terminalOutput,
                     "terminal:mobile:p5": devServerOutput,
                     "terminal:mobile:p6": shellPromptOutput,
+                    "terminal:heeler:p1": shellPromptOutput,
                 ]),
             buildHostID: DemoHostProfile(
                 snapshot: snapshot(
@@ -494,7 +508,13 @@ import HeelerDomain
                             workspaceID: "api", kind: "opencode",
                             name: "api-tests", title: "Harden webhook retries",
                             cwd: "/workspace/payments-api"),
-                    ],
+                    ] + (DemoScreenshotMode.showsWorkspaces ? [
+                        agent(
+                            paneID: "checkout:p10", status: .blocked,
+                            workspaceID: "checkout", kind: "claude",
+                            name: "receipt-tests", title: "Verify receipt totals",
+                            cwd: "/workspace/storefront"),
+                    ] : []),
                     workspaces: [
                         workspace(id: "checkout", label: "Checkout", repo: "storefront"),
                         workspace(id: "api", label: "Payments API", repo: "payments-api"),
@@ -513,7 +533,9 @@ import HeelerDomain
                     "api:p7": terminalOutput,
                     "terminal:api:p8": shellPromptOutput,
                     "terminal:api:p9": shellPromptOutput,
-                ]),
+                ].merging(
+                    DemoScreenshotMode.showsWorkspaces ? ["checkout:p10": receiptTestsOutput] : [:],
+                    uniquingKeysWith: { current, _ in current })),
             miniHostID: DemoHostProfile(
                 snapshot: snapshot(agents: [], workspaces: []),
                 terminalOutputs: [:],
@@ -540,6 +562,18 @@ import HeelerDomain
             \r
             \u{001B}[33m────────────────────────────\u{001B}[0m\r
             \u{001B}[1;33m› Run the UI test before commit?\u{001B}[0m
+            """
+
+        static let receiptTestsOutput = """
+            \u{001B}[2J\u{001B}[H\u{001B}[1;36mHERDR  •  CLAUDE CODE\u{001B}[0m\r
+            \r
+            \u{001B}[1mVerify receipt totals\u{001B}[0m\r
+            \u{001B}[2mstorefront  •  checkout:p10\u{001B}[0m\r
+            \r
+            \u{001B}[32m✓\u{001B}[0m Receipt totals match the checkout total\r
+            \u{001B}[32m✓\u{001B}[0m Discounts and tax are shown separately\r
+            \r
+            \u{001B}[1;33m› Include a refund example in the receipt tests?\u{001B}[0m
             """
 
         static let devServerOutput = """
@@ -579,6 +613,7 @@ import HeelerDomain
                 snapshotRetryDelay: .seconds(30),
                 pins: PinnedAgentsStore(defaults: defaults),
                 workspacePins: PinnedWorkspacesStore(defaults: defaults),
+                workspaceGroups: ConsoleWorkspaceGroupStore(defaults: defaults),
                 rowLayouts: AgentRowLayoutStore(defaults: defaults),
                 composerButtons: ComposerButtonLayoutStore(defaults: defaults),
                 usageSettings: AgentUsageSettings(defaults: defaults),
@@ -683,20 +718,23 @@ import HeelerDomain
             id: String,
             label: String,
             repo: String,
-            isLinkedWorktree: Bool = false
+            isLinkedWorktree: Bool = false,
+            checkoutPath: String? = nil,
+            number: Int = 1
         ) -> WorkspaceInfo {
-            let repoRoot = isLinkedWorktree ? "/source/\(repo)" : "/workspace/\(repo)"
+            let checkoutPath = checkoutPath ?? "/workspace/\(repo)"
+            let repoRoot = isLinkedWorktree ? "/source/\(repo)" : checkoutPath
             return WorkspaceInfo(
                 activeTabID: "\(id):t1",
                 agentStatus: .unknown,
                 focused: false,
                 label: label,
-                number: 1,
+                number: number,
                 paneCount: 1,
                 tabCount: 1,
                 workspaceID: id,
                 worktree: WorkspaceWorktreeInfo(
-                    checkoutPath: "/workspace/\(repo)",
+                    checkoutPath: checkoutPath,
                     isLinkedWorktree: isLinkedWorktree,
                     repoKey: "\(repoRoot)/.git",
                     repoName: repo,
@@ -797,7 +835,6 @@ import HeelerDomain
                     path: Data(child.path.utf8), originalPath: nil, kind: .untracked, staging: nil)
             }.sorted { $0.path.lexicographicallyPrecedes($1.path) }
             return UntrackedDirectoryListing(
-                directory: request.directory,
                 entries: entries,
                 total: entries.count,
                 isTruncated: false,
@@ -1743,6 +1780,53 @@ import HeelerDomain
         }
     }
 
+    private enum DemoRepositoryImages {
+        private struct Sample {
+            let symbol: String
+            let color: UIColor
+        }
+
+        private static let samples: [String: Sample] = [
+            "/source/heeler/public/apple-touch-icon.png": Sample(symbol: "sparkles", color: .systemIndigo),
+            "/source/heeler/docs/logo.png": Sample(symbol: "mountain.2.fill", color: .systemTeal),
+            "/workspace/heeler/public/apple-touch-icon.png": Sample(symbol: "sparkles", color: .systemIndigo),
+            "/workspace/storefront/public/apple-touch-icon.png": Sample(symbol: "bag.fill", color: .systemOrange),
+        ]
+
+        static func list(_ request: RemoteFileListingRequest) -> RemoteFileListing? {
+            let prefix = request.directory + "/"
+            let children = samples.keys.filter { $0.hasPrefix(prefix) }
+                .map { $0.dropFirst(prefix.count).split(separator: "/") }
+            guard !children.isEmpty else { return nil }
+            let files = Set(children.filter { $0.count == 1 }.map { String($0[0]) }).sorted().map {
+                RemoteFileEntry(name: $0, status: RemoteFileStatus(kind: .regular, size: 4_096))
+            }
+            let folders = Set(children.filter { $0.count > 1 }.map { String($0[0]) }).sorted().map {
+                RemoteFileEntry(name: $0, status: RemoteFileStatus(kind: .directory, size: nil))
+            }
+            return RemoteFileListing(
+                entries: (folders + files).filter { entry in
+                    request.kinds.isEmpty || entry.status.kind.map(request.kinds.contains) == true
+                })
+        }
+
+        @MainActor
+        static func data(atPath path: String) -> Data? {
+            guard let sample = samples[path] else { return nil }
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 3
+            return UIGraphicsImageRenderer(size: CGSize(width: 48, height: 48), format: format).image { context in
+                sample.color.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 48, height: 48))
+                UIImage(
+                    systemName: sample.symbol,
+                    withConfiguration: UIImage.SymbolConfiguration(weight: .semibold))?
+                    .withTintColor(.white, renderingMode: .alwaysOriginal)
+                    .draw(in: CGRect(x: 11, y: 11, width: 26, height: 26))
+            }.pngData()
+        }
+    }
+
     private actor DemoScreenshotTransport: Transport {
         private let profile: DemoHostProfile
         private let hostID: Host.ID
@@ -1776,6 +1860,16 @@ import HeelerDomain
 
         func readSidebarLayout() async throws -> Data? {
             DemoScreenshotFixture.sidebarLayoutData
+        }
+
+        func readFileSlice(_ range: RemoteFileRange) async throws -> RemoteFileSlice {
+            if range.path.hasSuffix("/.git/HEAD") {
+                let head = Data("ref: refs/heads/main\n".utf8)
+                return RemoteFileSlice(data: head, length: UInt64(head.count))
+            }
+            guard let data = await DemoRepositoryImages.data(atPath: range.path)
+            else { return RemoteFileSlice(data: Data(), length: nil) }
+            return RemoteFileSlice(data: Data(data.prefix(range.maxBytes)), length: UInt64(data.count))
         }
 
         func readHeelerPlugin() async throws -> HeelerPluginInstallation? {
@@ -1942,6 +2036,7 @@ import HeelerDomain
         }
 
         func listFiles(_ request: RemoteFileListingRequest) async throws -> RemoteFileListing? {
+            if let images = DemoRepositoryImages.list(request) { return images }
             let chat = DemoChatSample.list(request)
             return holdsAccountDirectories ? DemoUsageSample.accountListing(request, adding: chat) : chat
         }

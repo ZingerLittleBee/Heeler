@@ -35,7 +35,7 @@ package enum ChatSwarmPostLinks {
                         found.formUnion(references(in: cell).map(\.post))
                     }
                 }
-            case .code, .thematicBreak, .html:
+            case .code, .math, .thematicBreak, .html:
                 continue
             }
         }
@@ -66,7 +66,7 @@ package enum ChatSwarmPostLinks {
             return rebuilding(
                 block, content: block.content,
                 table: ChatMarkdownBlock.Table(columns: table.columns, rows: rows))
-        case .code, .thematicBreak, .html:
+        case .code, .math, .thematicBreak, .html:
             return block
         }
     }

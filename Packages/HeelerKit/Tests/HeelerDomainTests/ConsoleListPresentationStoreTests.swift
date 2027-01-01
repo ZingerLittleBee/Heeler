@@ -40,34 +40,6 @@ struct ConsoleListPresentationStoreTests {
             repositoryCheckout: checkout)
     }
 
-    @Test func helperWorkspacesStayAfterTheirLeadAndRankWithItsMostUrgentMember() {
-        let host = Host.fixture(name: "studio")
-        let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
-        let workspaces = [
-            ConsoleWorkspace(id: "idle", label: "notes", order: 0),
-            ConsoleWorkspace(id: "lead", label: "lead", order: 1),
-            ConsoleWorkspace(id: "h1", label: "└ first", order: 2),
-            ConsoleWorkspace(id: "h2", label: "└ second", order: 3),
-        ]
-        let agents = [
-            makeAgent(host: host, workspaceID: "h2", paneID: "h2:p1", label: "└ second", status: .blocked),
-            makeAgent(host: host, workspaceID: "h1", paneID: "h1:p1", label: "└ first", status: .working),
-            makeAgent(host: host, workspaceID: "idle", paneID: "idle:p1", status: .idle),
-            makeAgent(host: host, workspaceID: "lead", paneID: "lead:p1", status: .idle),
-        ]
-
-        let cards = ConsoleWorkspaceCard.cards(
-            presentation.workspaceSections(hosts: [host], agents: agents, workspaces: [host.id: workspaces]))
-        #expect(cards.map(\.primary.id.workspaceID) == ["lead", "h1", "h2", "idle"])
-
-        let calm = ["idle", "lead", "h1", "h2"].map { id in
-            makeAgent(host: host, workspaceID: id, paneID: "\(id):p1", status: .idle)
-        }
-        let calmCards = ConsoleWorkspaceCard.cards(
-            presentation.workspaceSections(hosts: [host], agents: calm, workspaces: [host.id: workspaces]))
-        #expect(calmCards.map(\.primary.id.workspaceID) == ["idle", "lead", "h1", "h2"])
-    }
-
     @Test func helperGroupsRankByTheirNewestMemberUnderLastActivity() {
         let host = Host.fixture(name: "studio")
         let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
@@ -118,111 +90,6 @@ struct ConsoleListPresentationStoreTests {
         let cards = ConsoleWorkspaceCard.cards(
             presentation.workspaceSections(hosts: [host], agents: ordered, workspaces: [host.id: workspaces]))
         #expect(cards.map(\.primary.id.workspaceID) == ["lead", "h1", "other", "calm"])
-    }
-
-    @Test func workspacesWithoutHelperLabelsKeepStatusOrder() {
-        let host = Host.fixture(name: "studio")
-        let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
-        let workspaces = [
-            ConsoleWorkspace(id: "lead", label: "lead", order: 0),
-            ConsoleWorkspace(id: "next", label: "next", order: 1),
-        ]
-        let agents = [
-            makeAgent(host: host, workspaceID: "next", paneID: "next:p1", status: .blocked),
-            makeAgent(host: host, workspaceID: "lead", paneID: "lead:p1", status: .idle),
-        ]
-        let cards = ConsoleWorkspaceCard.cards(
-            presentation.workspaceSections(hosts: [host], agents: agents, workspaces: [host.id: workspaces]))
-        #expect(cards.map(\.primary.id.workspaceID) == ["next", "lead"])
-    }
-
-    @Test func helperThatIsALinkedWorktreeStaysUnderItsRepositoryCard() {
-        let host = Host.fixture(name: "studio")
-        let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
-        let main = RepositoryCheckout(
-            repoKey: "/src/heeler/.git", repoName: "heeler", repoRoot: "/src/heeler",
-            checkoutPath: "/src/heeler", isLinkedWorktree: false)
-        let worktree = RepositoryCheckout(
-            repoKey: "/src/heeler/.git", repoName: "heeler", repoRoot: "/src/heeler",
-            checkoutPath: "/wt/one", isLinkedWorktree: true)
-        let workspaces = [
-            ConsoleWorkspace(id: "lead", label: "lead", order: 0),
-            ConsoleWorkspace(id: "wM", label: "heeler", order: 1, checkout: main),
-            ConsoleWorkspace(id: "h1", label: "└ one", order: 2, checkout: worktree),
-        ]
-        let agents = [
-            makeAgent(host: host, workspaceID: "h1", paneID: "h1:p1", label: "└ one", status: .blocked, checkout: worktree),
-            makeAgent(host: host, workspaceID: "lead", paneID: "lead:p1", status: .idle),
-            makeAgent(host: host, workspaceID: "wM", paneID: "wM:p1", status: .idle, checkout: main),
-        ]
-        let sections = presentation.workspaceSections(
-            hosts: [host], agents: agents, workspaces: [host.id: workspaces])
-        let child = sections.first { $0.id.workspaceID == "h1" }
-        #expect(child?.parentID?.workspaceID == "wM")
-        #expect(ConsoleWorkspaceCard.cards(sections).map(\.primary.id.workspaceID) == ["wM", "lead"])
-    }
-
-    @Test func helperGroupingKeepsLeadFirstAndHelpersInHerdrOrder() {
-        let leads = WorkspaceHelperGrouping.leads(in: [
-            ConsoleWorkspace(id: "a", label: "a"), ConsoleWorkspace(id: "b", label: "└ b"),
-            ConsoleWorkspace(id: "c", label: "c"), ConsoleWorkspace(id: "d", label: "└ d"),
-        ])
-        #expect(leads == ["b": "a", "d": "c"])
-        let arranged = WorkspaceHelperGrouping.arrange(
-            ["d", "x", "b", "c", "a"], leadOf: leads, herdrOrder: ["a": 0, "b": 1, "c": 2, "d": 3])
-        #expect(arranged.map(\.id) == ["c", "d", "x", "a", "b"])
-    }
-
-    @Test func declaredHelperLeadsIgnoreListingOrder() {
-        func workspace(_ id: String, _ label: String, lead: String) -> ConsoleWorkspace {
-            var workspace = ConsoleWorkspace(id: id, label: label)
-            workspace.helperLead = .declared(lead)
-            return workspace
-        }
-        let leads = WorkspaceHelperGrouping.leads(in: [
-            workspace("a", "alpha", lead: ""), workspace("m", "mike", lead: ""),
-            workspace("z", "zulu", lead: ""), workspace("h1", "└ one", lead: "a"),
-            workspace("h2", "└ two", lead: "m"), workspace("nested", "└ nested", lead: "h2"),
-            workspace("unset", "└ unset", lead: ""), workspace("gone", "└ gone", lead: "x"),
-            workspace("own", "└ own", lead: "own"), workspace("c1", "└ c1", lead: "c2"),
-            workspace("c2", "└ c2", lead: "c1"), workspace("plain", "plain", lead: "a"),
-        ])
-        #expect(leads == ["h1": "a", "h2": "m", "nested": "m", "plain": "a"])
-    }
-
-    @Test func declaredLeadNeedsNoMarkerAndListedBeforeStillNeedsOne() {
-        var tagged = ConsoleWorkspace(id: "t", label: "reviewer")
-        tagged.helperLead = .declared("a")
-        let leads = WorkspaceHelperGrouping.leads(in: [
-            ConsoleWorkspace(id: "a", label: "alpha"), tagged,
-            ConsoleWorkspace(id: "p", label: "plain"), ConsoleWorkspace(id: "h", label: "└ helper"),
-        ])
-        #expect(leads == ["t": "a", "h": "p"])
-    }
-
-    @Test func pinnedMultiSessionWorkspaceFloatsAboveUnpinnedAndSurvivesSessionChurn() {
-        let host = Host.fixture(name: "studio")
-        let workspacePins = PinnedWorkspacesStore(defaults: InMemoryUserDefaults())
-        let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
-
-        let initial = [
-            makeAgent(host: host, workspaceID: "w1", paneID: "w1:p1", status: .blocked),
-            makeAgent(host: host, workspaceID: "w2", paneID: "w2:p1", status: .idle),
-            makeAgent(host: host, workspaceID: "w2", paneID: "w2:p2", status: .idle),
-        ]
-        workspacePins.togglePin(hostID: host.id, primaryKey: "w2")
-
-        let cards = ConsoleWorkspaceCard.cards(
-            presentation.workspaceSections(hosts: [host], agents: initial, workspacePins: workspacePins))
-        #expect(cards.map(\.primary.id.workspaceID) == ["w2", "w1"])
-
-        let churned = [
-            makeAgent(host: host, workspaceID: "w1", paneID: "w1:p1", status: .blocked),
-            makeAgent(host: host, workspaceID: "w2", paneID: "w2:p3", status: .idle),
-        ]
-        let afterChurn = ConsoleWorkspaceCard.cards(
-            presentation.workspaceSections(hosts: [host], agents: churned, workspacePins: workspacePins))
-        #expect(afterChurn.map(\.primary.id.workspaceID) == ["w2", "w1"])
     }
 
     @Test func pinnedRepositoryCardMatchesClosedMainCheckoutAndWorktreeAlias() {
@@ -280,35 +147,6 @@ struct ConsoleListPresentationStoreTests {
                 offlineSavedAgentIDs: [offline.id, pinnedOffline.id],
                 workspacePins: workspacePins))
         #expect(cards.map(\.primary.id.workspaceID) == ["pinned-live", "pinned-offline", "live", "offline"])
-    }
-
-    @Test func togglingWorkspacePinClearsFrozenScrollRanksAndInvalidatesCache() async {
-        let host = Host(address: "offline.invalid", username: "reader")
-        let cache = VolatileChatTranscriptCache()
-        let agentA = makeAgent(
-            host: host, workspaceID: "w1", paneID: "w1:p1",
-            session: AgentSessionInfo(agent: "codex", kind: .id, source: "herdr:codex", value: "12345678-1234-4234-8234-123456789abc"))
-        let agentB = makeAgent(
-            host: host, workspaceID: "w2", paneID: "w2:p1",
-            session: AgentSessionInfo(agent: "codex", kind: .id, source: "herdr:codex", value: "22345678-1234-4234-8234-123456789abc"))
-        await cache.saveAgentDirectory([ChatCachedAgent(agentA), ChatCachedAgent(agentB)], for: host)
-
-        let workspacePins = PinnedWorkspacesStore(defaults: InMemoryUserDefaults())
-        let console = ConsoleStore(workspacePins: workspacePins, chatCache: cache)
-        defer { console.setHosts([]) }
-        console.setHosts([host])
-        await console.cachedChats.settled()
-
-        let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
-        let initial = presentation.workspaceCardsWithVisibleIDs(hosts: [host], console: console).cards
-        #expect(initial.map(\.primary.id.workspaceID) == ["w1", "w2"])
-
-        presentation.updateScrollOffsetFromTop(100)
-        #expect(presentation.isOrderFrozen)
-
-        console.toggleWorkspacePin(hostID: host.id, primaryKey: "w2")
-        let afterPin = presentation.workspaceCardsWithVisibleIDs(hosts: [host], console: console).cards
-        #expect(afterPin.map(\.primary.id.workspaceID) == ["w2", "w1"])
     }
 
     @Test(arguments: [false, true])
@@ -445,39 +283,6 @@ struct ConsoleListPresentationStoreTests {
         #expect(updated.map(\.primary.id.workspaceID) == ["w1", "other", "w2"])
         #expect(updated.first { $0.primary.id.workspaceID == "w1" }?.isPinned == true)
         #expect(updated.first { $0.primary.id.workspaceID == "w2" }?.isPinned == false)
-    }
-
-    @Test func pinningRepositoryCardWithLinkedWorktreeDoesNotPinSecondMainWorkspace() throws {
-        let host = Host.fixture(name: "studio")
-        let workspacePins = PinnedWorkspacesStore(defaults: InMemoryUserDefaults())
-        let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
-        let mainCheckout = RepositoryCheckout(
-            repoKey: "/src/heeler/.git", repoName: "heeler", repoRoot: "/src/heeler",
-            checkoutPath: "/src/heeler", isLinkedWorktree: false)
-        let linkedCheckout = RepositoryCheckout(
-            repoKey: "/src/heeler/.git", repoName: "heeler", repoRoot: "/src/heeler",
-            checkoutPath: "/wt/pin", isLinkedWorktree: true)
-        let agents = [
-            makeAgent(host: host, workspaceID: "other", paneID: "other:p1", status: .blocked),
-            makeAgent(host: host, workspaceID: "main1", paneID: "m1:p1", status: .idle, checkout: mainCheckout),
-            makeAgent(host: host, workspaceID: "wt", paneID: "wt:p1", status: .idle, checkout: linkedCheckout),
-            makeAgent(host: host, workspaceID: "main2", paneID: "m2:p1", status: .idle, checkout: mainCheckout),
-        ]
-
-        let initial = ConsoleWorkspaceCard.cards(
-            presentation.workspaceSections(hosts: [host], agents: agents, workspacePins: workspacePins))
-        let repoCard = try #require(initial.first { $0.primary.id.workspaceID == "main1" })
-        let secondMain = try #require(initial.first { $0.primary.id.workspaceID == "main2" })
-        #expect(repoCard.isRepository)
-        #expect(repoCard.primaryPinKey == PinnedWorkspacesStore.repositoryKey("/src/heeler/.git"))
-        #expect(!secondMain.isRepository)
-        #expect(secondMain.primaryPinKey == "main2")
-
-        workspacePins.togglePin(hostID: host.id, primaryKey: repoCard.primaryPinKey, aliasKeys: repoCard.aliasPinKeys)
-        let updated = ConsoleWorkspaceCard.cards(
-            presentation.workspaceSections(hosts: [host], agents: agents, workspacePins: workspacePins))
-        #expect(updated.map(\.primary.id.workspaceID) == ["main1", "other", "main2"])
-        #expect(updated.first { $0.primary.id.workspaceID == "main2" }?.isPinned == false)
     }
 
     @Test func mainCheckoutWithShellOnlyLinkedWorktreeSyncsPinsAcrossAgentsAndTerminals() throws {

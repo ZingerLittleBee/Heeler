@@ -46,9 +46,6 @@ def write_if_changed(path: Path, data: bytes) -> None:
 def pack_notices(srcroot: Path, dest: Path) -> None:
     src_notices = srcroot / "Sources" / "Heeler" / "Resources" / "Notices"
     dest_notices = dest / "Notices"
-    dest_notices.mkdir(parents=True, exist_ok=True)
-    for stale in dest_notices.glob("*.txt"):
-        stale.unlink()
     inventory_bytes = (src_notices / "inventory.json").read_bytes()
     inventory = json.loads(inventory_bytes.decode("utf-8"))
     write_if_changed(dest_notices / "inventory.json", inventory_bytes)
@@ -62,14 +59,6 @@ def pack_notices(srcroot: Path, dest: Path) -> None:
 
 def pack_helper(srcroot: Path, dest: Path) -> None:
     src_helper = srcroot / "plugin" / "helper"
-    stale_dir = dest / "helper"
-    if stale_dir.is_dir():
-        shutil.rmtree(stale_dir)
-    elif stale_dir.exists():
-        stale_dir.unlink()
-    stale_lzma = dest / "helper.lzma"
-    if stale_lzma.exists():
-        stale_lzma.unlink()
     manifest_bytes = (src_helper / "manifest.json").read_bytes()
     manifest = json.loads(manifest_bytes.decode("utf-8"))
     entries: list[tuple[str, bytes]] = [("manifest.json", manifest_bytes)]
@@ -77,6 +66,24 @@ def pack_helper(srcroot: Path, dest: Path) -> None:
         rel = item["path"]
         entries.append((rel, (src_helper / rel).read_bytes()))
     write_if_changed(dest / "helper.zlib", pack_entries_zlib(entries))
+
+
+def strip_math_fonts(dest: Path) -> None:
+    bundle = dest / "SwiftMath_SwiftMath.bundle"
+    fonts = bundle / "mathFonts.bundle"
+    if not fonts.is_dir():
+        return
+    if not (fonts / "latinmodern-math.otf").is_file():
+        raise RuntimeError(f"Latin Modern Math is missing from {fonts}")
+    unused = [
+        path
+        for path in sorted(fonts.iterdir())
+        if path.suffix in {".otf", ".plist", ".py"} and path.stem not in {"latinmodern-math", "Info"}
+    ]
+    for path in unused:
+        path.unlink()
+    if unused:
+        shutil.rmtree(bundle / "_CodeSignature", ignore_errors=True)
 
 
 def main(argv: list[str]) -> int:
@@ -87,6 +94,7 @@ def main(argv: list[str]) -> int:
     dest = Path(argv[1]).resolve()
     pack_notices(srcroot, dest)
     pack_helper(srcroot, dest)
+    strip_math_fonts(dest)
     return 0
 
 

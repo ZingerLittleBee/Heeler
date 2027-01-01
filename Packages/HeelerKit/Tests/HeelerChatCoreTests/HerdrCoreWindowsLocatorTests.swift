@@ -3,7 +3,6 @@ import Testing
 
 @testable import HeelerCore
 @testable import HeelerChatCore
-import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 
 /// The native Windows probe and connect line. Nothing here runs PowerShell or
@@ -14,12 +13,8 @@ import HeelerChatCoreTestSupport
     private static let pipe = #"\\.\pipe\herdr-core-me-work.sock"#
     private static let executable = #"C:\Users\me\AppData\Local\Programs\herdr-core\herdr-core.exe"#
 
-    static func decoded(_ command: String) throws -> String {
-        try WindowsPowerShellTestSupport.decoded(command)
-    }
-
     private func script(session: String = "work") throws -> String {
-        try Self.decoded(try HerdrCoreLocator.windowsProbe(session: session, nonce: Self.nonce))
+        try WindowsPowerShellTestSupport.decoded(try HerdrCoreLocator.windowsProbe(session: session, nonce: Self.nonce))
     }
 
     private func parse(_ lines: [String], framing: String = "\n") throws -> HerdrCoreLocator.Location {
@@ -133,7 +128,6 @@ import HeelerChatCoreTestSupport
         #expect(
             try HerdrCoreLocator.windowsConnectCommand(session: "work")
                 == #"cmd /d /c "echo __HEELER_STREAM_READY__&& cd /d %USERPROFILE%&& .\AppData\Local\Programs\herdr-core\herdr-core.exe connect --session work""#)
-        #expect(try HerdrCoreLocator.windowsConnectCommand(session: "work").filter { $0 == "\"" }.count == 2)
         #expect(
             try HerdrCoreLocator.windowsConnectCommand(session: " ").hasSuffix(#"connect --session default""#))
     }

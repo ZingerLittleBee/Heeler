@@ -59,22 +59,12 @@ import HeelerExtensionCore
         }
     }
 
-    @Test func everyCaseNamesItsSourceAndItsOwnName() throws {
-        let file = try Self.vectors()
-        #expect(file.provisional)
-        #expect(file.coreVersion == "0.1.13")
-        for vector in file.cases {
-            #expect(!vector.source.trimmingCharacters(in: .whitespaces).isEmpty, "\(vector.name)")
-        }
-        #expect(Set(file.cases.map(\.name)).count == file.cases.count)
-    }
-
     /// agy reports `app=antigravity` (1.5.3, #644), not its own name.
-    @Test func theAppTableIsTheEightReportingHarnesses() throws {
+    @Test func theAppTableHoldsEveryReportingHarness() throws {
         let file = try Self.vectors()
         #expect(file.apps == [
             "claude-code": "claude", "codex": "codex", "droid": "droid", "opencode": "opencode",
-            "pi": "pi", "omp": "omp", "grok-build": "grok", "antigravity": "agy",
+            "pi": "pi", "omp": "omp", "grok": "grok", "grok-build": "grok", "antigravity": "agy",
         ])
         #expect(HerdrCoreAgentRule.reportedApps == file.apps)
         // Each one reads as a kind the app can start, so its rows have its name.
@@ -109,5 +99,19 @@ import HeelerExtensionCore
             #expect(agent.kind.utf8.count <= 32, "\(app)")
             #expect(agent.kind.allSatisfy { $0.isASCII && ($0.isLowercase || $0.isNumber || $0 == "-" || $0 == "_") }, "\(app)")
         }
+    }
+
+    @Test func aDshTuiReportStaysGenericAndShowsItsName() throws {
+        let record = try Self.terminal(.object([
+            "address": .string("t1"), "state": .string("live"), "pid": .number(7),
+            "foreground": .object([
+                "name": .string("tool"), "argv": .array([.string("tool")]), "cwd": .string("/w"),
+            ]),
+            "status": .object(["app": .string("dsh-tui"), "state": .string("idle")]),
+        ]))
+        let agent = try #require(HerdrCoreAgentRule.agent(in: record))
+        #expect(!agent.isKnownProgram)
+        #expect(agent.kind == "dsh-tui")
+        #expect(AgentNotificationIdentity.kindLabel(agent.kind) == "DeepSeek Harness")
     }
 }

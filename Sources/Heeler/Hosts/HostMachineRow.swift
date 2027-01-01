@@ -43,9 +43,6 @@ struct HostMachineRowPresentation: Equatable {
     /// Empty for a Host with no Server on.
     let servers: [Server]
 
-    /// The records a Retry dials: every Server that stopped.
-    var retryIDs: [Host.ID] { servers.filter(\.offersRetry).map(\.id) }
-
     /// `detail`, omitted when it would only repeat an unnamed Host's `name`.
     var subtitle: String? { detail == name ? nil : detail }
 

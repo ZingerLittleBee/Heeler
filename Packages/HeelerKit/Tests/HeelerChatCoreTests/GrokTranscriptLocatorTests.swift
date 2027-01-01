@@ -51,10 +51,9 @@ struct GrokTranscriptLocatorTests {
 
     // MARK: A native Windows directory
 
-    /// `C:\proj` is no path the Host's file calls take, so its group is not worked out
-    /// from it: every group is looked into, within the budget, and the file's head
-    /// says which is the session's.
-    @Test func aWindowsDirectoryIsFoundThroughTheListingWithinTheBudget() async throws {
+    /// Grok encodes `C:\proj` as it stands, so its group is looked into before the
+    /// listing and takes none of the budget.
+    @Test func aWindowsDirectoryIsFoundByItsGroupWithoutTheBudget() async throws {
         let files = VirtualHostFiles()
         let grokHome = "/C:/Users/me/.grok"
         let path = "\(grokHome)/sessions/C%3A%5Cproj/\(Self.startedID)/updates.jsonl"
@@ -68,9 +67,9 @@ struct GrokTranscriptLocatorTests {
 
         var spent = GrokTranscriptLocator(files: files.hostFiles())
         spent.groupBudget = 0
-        let unfound = try await spent.locate(
+        let direct = try await spent.locate(
             sessionID: Self.startedID, directories: [#"C:\proj"#], configRoot: grokHome)
-        #expect(unfound == .failure(.notFound(searchedAll: false)))
+        #expect(direct == .success(path))
     }
 
     // MARK: The Agent's own root
@@ -115,13 +114,12 @@ struct GrokTranscriptLocatorTests {
         #expect(found == .success(path))
     }
 
-    /// Herdr TUI reports only UUIDv7 ids, and its behavior does not change.
-    @Test func withoutARootOnlyAUUIDv7Counts() async throws {
+    @Test func withoutARootAUUIDv4Counts() async throws {
         let files = VirtualHostFiles()
-        await files.write(
-            Self.record(sessionID: Self.startedID), at: Self.transcriptPath(sessionID: Self.startedID))
+        let path = Self.transcriptPath(sessionID: Self.startedID)
+        await files.write(Self.record(sessionID: Self.startedID), at: path)
 
-        #expect(try await Self.locate(files, sessionID: Self.startedID) == .failure(.mismatched))
+        #expect(try await Self.locate(files, sessionID: Self.startedID) == .success(path))
     }
 
     @Test func aGivenRootLeavesTheAccountsUnsearched() async throws {
@@ -318,13 +316,6 @@ struct GrokTranscriptLocatorTests {
 
         await files.write(Self.record(sessionID: Self.sessionID), at: path)
         #expect(try await Self.locate(files) == .success(path))
-    }
-
-    @Test func rejectsAHeadThatNamesAnotherSession() async throws {
-        let files = VirtualHostFiles()
-        await files.write(Self.record(sessionID: Self.otherID), at: Self.transcriptPath())
-
-        #expect(try await Self.locate(files) == .failure(.mismatched))
     }
 
     @Test func acceptsAForkWhoseCopiedRecordsKeepTheParentsEventIDs() async throws {

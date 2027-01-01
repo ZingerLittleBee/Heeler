@@ -131,7 +131,6 @@ struct TmuxOrganizationTests {
         #expect(snapshot.panes.map(\.agent) == ["codex", nil, nil, nil, "claude"])
         #expect(snapshot.agents.map(\.paneID) == ["%0", "%4"])
         #expect(snapshot.agents.map(\.agent) == ["codex", "claude"])
-        // A status is read by a later change; until then every Agent reads Unknown.
         #expect(snapshot.agents.map(\.agentStatus) == [.unknown, .unknown])
         #expect(snapshot.agents.first?.foregroundCwd == "/srv/app")
         #expect(snapshot.agents.first?.terminalTitleStripped == AgentNotificationIdentity.kindLabel("codex"))
@@ -151,11 +150,6 @@ struct TmuxOrganizationTests {
         #expect(result.panes.map(\.paneID) == result.snapshot.panes.map(\.paneID))
         #expect(result.panes.map(\.sessionID) == ["$0"])
         #expect(result.panes.map(\.width) == [120])
-    }
-
-    @Test func aServerWithNoPaneListsNothing() {
-        let snapshot = build([])
-        #expect(snapshot.workspaces.isEmpty && snapshot.tabs.isEmpty && snapshot.panes.isEmpty && snapshot.agents.isEmpty)
     }
 
     @Test func sessionDirectoryPrefersMarkedWorktreeThenFirstShownPane() {
@@ -178,5 +172,42 @@ struct TmuxOrganizationTests {
         #expect(TmuxOrganization.directory(ofSession: "$10", in: inventory) == "/work/alpha")
         #expect(TmuxOrganization.directory(ofSession: "$11", in: inventory) == nil)
         #expect(TmuxOrganization.directory(ofSession: "$0", in: inventory) == nil)
+    }
+
+    private func pane(
+        session: Int, window: Int, pane: Int, lead: String
+    ) -> TmuxInventory.Pane {
+        var made = TmuxInventory.Pane.make(
+            session: session, sessionName: "s\(session)", window: window, windowIndex: window, pane: pane)
+        made.helperLead = lead
+        return made
+    }
+
+    @Test func aSessionOptionNamesItsLeadAsAWorkspaceToken() {
+        let snapshot = build([
+            pane(session: 0, window: 0, pane: 0, lead: ""),
+            pane(session: 1, window: 1, pane: 1, lead: "$0"),
+            pane(session: 1, window: 2, pane: 2, lead: " $0\n"),
+            pane(session: 2, window: 3, pane: 3, lead: "  "),
+        ])
+        let leads = Dictionary(
+            uniqueKeysWithValues: snapshot.workspaces.map {
+                ($0.workspaceID, $0.tokens?[ConsoleWorkspace.leadTokenName])
+            })
+        #expect(leads["$0"] == .some(nil))
+        #expect(leads["$1"] == .some("$0"))
+        #expect(leads["$2"] == .some(nil))
+    }
+
+    @Test func aSessionWhosePanesNameDifferentLeadsNamesNone() {
+        let snapshot = build([
+            pane(session: 0, window: 0, pane: 0, lead: ""),
+            pane(session: 1, window: 1, pane: 1, lead: "$0"),
+            pane(session: 2, window: 2, pane: 2, lead: "$0"),
+            pane(session: 2, window: 3, pane: 3, lead: "$1"),
+        ])
+        let byID = Dictionary(uniqueKeysWithValues: snapshot.workspaces.map { ($0.workspaceID, $0) })
+        #expect(byID["$1"]?.tokens?[ConsoleWorkspace.leadTokenName] == "$0")
+        #expect(byID["$2"]?.tokens?[ConsoleWorkspace.leadTokenName] == nil)
     }
 }

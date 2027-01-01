@@ -22,7 +22,7 @@ package struct ClaudeTranscriptReducer: ChatTranscriptReducer {
     /// Bumped whenever the same lines start projecting to different entries,
     /// so a device cache written by an older build is dropped instead of
     /// mixed with new entries.
-    package static let revision = 21
+    package static let revision = 23
 
     package let role: Role
     /// The file being read, whose sidecar directory holds the outputs
@@ -78,7 +78,9 @@ package struct ClaudeTranscriptReducer: ChatTranscriptReducer {
         guard let transcriptPath, transcriptPath.hasSuffix(".jsonl"), RemoteFilePath.isAcceptable(path) else {
             return false
         }
-        return path.hasPrefix(String(transcriptPath.dropLast(".jsonl".count)) + "/tool-results/")
+        let folder = String(transcriptPath.dropLast(".jsonl".count)) + "/tool-results/"
+        guard WindowsStagePath.windowsPath(fromSFTP: path) != nil else { return path.hasPrefix(folder) }
+        return path.lowercased().hasPrefix(folder.lowercased())
     }
 
     /// The form a sent prompt and a recorded one are compared in

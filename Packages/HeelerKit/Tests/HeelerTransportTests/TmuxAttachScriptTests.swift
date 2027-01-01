@@ -30,7 +30,6 @@ struct TmuxAttachScriptTests {
         #expect(text.hasSuffix("\n}\n"))
         #expect(!text.contains("\nexec "))
         #expect(!text.contains("&;"))
-        #expect(!text.contains("x\" \\047x"))
         #expect(text.contains("trap '' HUP\n"))
         #expect(text.contains("t='/opt/home brew/bin/tmux'\n"))
         #expect(text.contains("s='/private/tmp/tmux-501/a $b'\n"))
@@ -72,6 +71,22 @@ struct TmuxAttachScriptTests {
         #expect(attachLine == expectedAttach)
     }
 
+    @Test func everyPathGivesBackTheClientsTheAttachToldToIgnoreTheirSizeBeforeItEndsTheSession() throws {
+        let lines = try script().split(separator: "\n").map(String.init)
+        let readIndex = try #require(lines.firstIndex { $0.contains("show-options -gqv \"@heeler-ign-${id#\\$}\"") })
+        let giveBack = try #require(
+            lines.firstIndex { $0.contains("refresh-client -t \"$c\" -f '!ignore-size'") })
+        let unsetIndex = try #require(lines.firstIndex { $0.contains("set-option -gu \"@heeler-ign-${id#\\$}\"") })
+        let killIndex = try #require(
+            lines.firstIndex(of: "\"$t\" -u -N -S \"$s\" kill-session -t \"$id\" </dev/null >/dev/null 2>&1 || :"))
+        let fiIndex = try #require(lines.firstIndex(of: "fi"))
+        #expect(fiIndex < readIndex)
+        #expect(readIndex < giveBack)
+        #expect(giveBack < unsetIndex)
+        #expect(unsetIndex < killIndex)
+        #expect(TmuxAttachScript.ignoredClientsOption(session: "$12") == "@heeler-ign-12")
+    }
+
     /// If `new-session` succeeded and printed a `$<digits>` id, a failure of a
     /// later command in the setup queue (`rc != 0`) skips the `tmux -C`
     /// pipeline and still kills `"$id"` — using the id, never the session name.
@@ -93,18 +108,12 @@ struct TmuxAttachScriptTests {
         #expect(skipIndex + 1 == matchIndex)
         #expect(matchIndex + 1 == ifOkIndex)
         #expect(ifOkIndex < fiIndex)
-        #expect(fiIndex + 1 == killIndex)
+        #expect(fiIndex < killIndex)
         #expect(killIndex < esacIndex)
 
         for afterCreate in lines[(createIndex + 1)...] {
             #expect(!afterCreate.contains("$n"))
         }
-    }
-
-    @Test func killSessionTargetsTheExactAttachSessionName() {
-        #expect(
-            ScriptedTmuxHost.words(of: TmuxAttachScript.killSession(session: "heeler-attach-0a1b2c3d").line)
-                == ["kill-session", "-t", "=heeler-attach-0a1b2c3d"])
     }
 
     @Test func onlyAPaneIDIsAttached() throws {

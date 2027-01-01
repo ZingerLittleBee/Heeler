@@ -61,6 +61,7 @@ package enum HerdrCoreLaunch {
     /// the extensions' `heeler.session`, whose value says which process wrote it:
     /// the core has no pid for a program it has not started yet.
     package static let sessionHintLabel = "heeler.launch-session"
+    package static let sessionHintVariable = "HEELER_LAUNCH_SESSION"
 
     // MARK: Requests
 
@@ -78,28 +79,12 @@ package enum HerdrCoreLaunch {
         package let environment: [String: String]
         /// The session id the flags named, when they named one.
         package let sessionHint: String?
-
-        package init(
-            program: [String],
-            environment: [String: String],
-            sessionHint: String?
-        ) {
-            self.program = program
-            self.environment = environment
-            self.sessionHint = sessionHint
-        }
     }
 
     package struct TUISessionLaunch: Equatable, Sendable {
         package let flags: [String]
         package let sessionID: String
         package let program: ChatProgram
-
-        package init(flags: [String], sessionID: String, program: ChatProgram) {
-            self.flags = flags
-            self.sessionID = sessionID
-            self.program = program
-        }
     }
 
     package static func tuiSessionStart(
@@ -137,11 +122,15 @@ package enum HerdrCoreLaunch {
     ) -> JSONValue {
         let start = agentStart(
             kind: kind, arguments: arguments, environment: environment, openCodeVersion: openCodeVersion)
+        var environment = start.environment
+        if kind == .antigravity, shell == HerdrCoreShellLaunch.windowsShell, environment["AGY_CLI_OSC7501"] == nil {
+            environment["AGY_CLI_OSC7501"] = "on"
+        }
         var labeled = placement
         if let hint = start.sessionHint { labeled.labels[sessionHintLabel] = hint }
         return request(
             argv: HerdrCoreShellLaunch.argv(shell: shell, program: start.program),
-            name: name, environment: start.environment, placement: labeled)
+            name: name, environment: environment, placement: labeled)
     }
 
     /// A Template by its name, as the core runs it: no shell, session flags or
@@ -205,7 +194,9 @@ package enum HerdrCoreLaunch {
 
     private static func openCodeSession(namedIn arguments: [String]) -> String? {
         let flags = Array(arguments.prefix { $0 != "--" })
-        guard let index = flags.lastIndex(of: "-s"), index + 1 < flags.count else { return nil }
+        guard !flags.contains("--fork"), let index = flags.lastIndex(of: "-s"), index + 1 < flags.count else {
+            return nil
+        }
         return OpenCodeSessionID(flags[index + 1])?.rawValue
     }
 
@@ -245,13 +236,8 @@ package enum HerdrCoreLaunch {
     /// 2.2.5 were recorded creating the given id, and on 1.x `-s` only continues one
     /// that exists. Anything unreadable is the safe side, which starts without it.
     package static func openCodeNamesNewSessions(version: String?) -> Bool {
-        guard let (major, minor) = openCodeRelease(version: version) else { return false }
+        guard let (major, minor) = OpenCodePluginEdit.openCodeRelease(version: version) else { return false }
         return major > 2 || (major == 2 && minor >= 1)
-    }
-
-    /// From OpenCode's own words, `opencode v2.0.32` or `1.19.5`.
-    package static func openCodeRelease(version: String?) -> (major: Int, minor: Int)? {
-        OpenCodePluginEdit.openCodeRelease(version: version)
     }
 
     /// OpenCode's own form, `ses_` with an inverted time so newer sorts first.

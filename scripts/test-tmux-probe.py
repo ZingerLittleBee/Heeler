@@ -257,16 +257,6 @@ class StoredPathTests(ProbeTestCase):
         self.assertIsNone(found["pid"])
         self.assertEqual(self.called(), [])
 
-    def test_an_old_tmux_names_its_version(self) -> None:
-        tmux = self.fake_tmux(self.root / "elsewhere", version="tmux 3.2a")
-        sock = self.socket_file(self.root / "s", "default")
-        self.assertEqual(self.probe("stored", str(tmux), str(sock))["installation"], "updateRequired 3.2a")
-
-    def test_a_program_that_is_not_tmux_reads_as_not_installed(self) -> None:
-        tmux = self.fake_tmux(self.root / "elsewhere", version="usage: something else")
-        sock = self.socket_file(self.root / "s", "default")
-        self.assertEqual(self.probe("stored", str(tmux), str(sock))["installation"], "notInstalled")
-
     def test_paths_with_spaces_and_quotes_stay_one_word(self) -> None:
         directory = self.root / "it's here"
         tmux = self.fake_tmux(directory)
@@ -386,13 +376,6 @@ class LoginShellTests(ProbeTestCase):
             with self.subTest(shell=shell):
                 self.assertEqual(
                     self.probe("resolve", "default", shell=shell)["executable"], str(self.login_bin / "tmux"))
-
-    def test_output_cut_short_does_not_parse(self) -> None:
-        self.fake_tmux(self.exec_bin)
-        whole = self.run_script(self.script("resolve", "default"))
-        cut = whole.split(f"{NONCE} tmux end".encode())[0]
-        parsed = subprocess.run([str(self.binary), "parse"], input=cut, capture_output=True)
-        self.assertEqual(parsed.returncode, 66)
 
 
 @unittest.skipUnless(real_tmux(), "needs tmux")

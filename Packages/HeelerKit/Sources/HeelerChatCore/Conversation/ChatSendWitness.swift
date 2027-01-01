@@ -23,6 +23,7 @@ package struct ChatSessionCheckInput: Sendable {
     /// herdr-core it binds from the Host's files, where a pick or more than
     /// one open session keeps it where it is (ADR 0034).
     package var followsSessionMoves = true
+    package var askedForNewSession = false
 
     package init(
         sessionID: String,
@@ -31,7 +32,8 @@ package struct ChatSessionCheckInput: Sendable {
         polledSinceIdle: Bool,
         unrecordedSendKeys: Set<String>,
         misdirectedSendKeys: Set<String> = [],
-        followsSessionMoves: Bool = true
+        followsSessionMoves: Bool = true,
+        askedForNewSession: Bool = false
     ) {
         self.sessionID = sessionID
         self.transcript = transcript
@@ -40,6 +42,7 @@ package struct ChatSessionCheckInput: Sendable {
         self.unrecordedSendKeys = unrecordedSendKeys
         self.misdirectedSendKeys = misdirectedSendKeys
         self.followsSessionMoves = followsSessionMoves
+        self.askedForNewSession = askedForNewSession
     }
 }
 
@@ -56,11 +59,6 @@ package enum ChatScreenSessionVerdict: Equatable, Sendable {
 package struct ChatSendWitnessMark: Equatable, Sendable {
     package var path: String
     package var size: UInt64
-
-    package init(path: String, size: UInt64) {
-        self.path = path
-        self.size = size
-    }
 }
 
 package enum ChatSendWitnessVerdict: Equatable, Sendable {
@@ -76,6 +74,7 @@ package enum ChatSendWitnessVerdict: Equatable, Sendable {
 /// appended after a send's mark, compares it in memory, and keeps nothing.
 package struct ChatSendWitness: Sendable {
     package var logPath: @Sendable (_ transcriptPath: String) -> String
+    package var findLog: (@Sendable (_ transcriptPath: String, _ files: ChatHostFiles) async throws -> String?)? = nil
     /// The prompt and session one complete line records; nil skips the line.
     package var entry: @Sendable (_ line: Data) -> (prompt: String, sessionID: String)?
     /// The most one read takes past the mark.
@@ -84,7 +83,13 @@ package struct ChatSendWitness: Sendable {
     /// The log's size now, the mark for a send about to be pasted: 0 for a
     /// log the program has not written yet, nil when the Host gives no size.
     package func mark(forTranscript path: String, files: ChatHostFiles) async throws -> ChatSendWitnessMark? {
-        let log = logPath(path)
+        let log: String
+        if let findLog {
+            guard let found = try await findLog(path, files) else { return nil }
+            log = found
+        } else {
+            log = logPath(path)
+        }
         guard let status = try await files.status(log) else { return ChatSendWitnessMark(path: log, size: 0) }
         return status.size.map { ChatSendWitnessMark(path: log, size: $0) }
     }
@@ -145,17 +150,14 @@ package struct ChatSessionConcern: Equatable, Sendable {
     /// How far the transcript had been read when it was raised: a prompt
     /// recorded at or after this offset is newer than the concern.
     package var promptFloor: UInt64
-    package var generation: Int
 
     package init(
         reason: String,
         raisedBy: UUID,
-        promptFloor: UInt64,
-        generation: Int
+        promptFloor: UInt64
     ) {
         self.reason = reason
         self.raisedBy = raisedBy
         self.promptFloor = promptFloor
-        self.generation = generation
     }
 }

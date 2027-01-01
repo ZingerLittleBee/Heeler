@@ -3,9 +3,6 @@ import Foundation
 import HeelerCore
 import HeelerChatCore
 import HeelerTransport
-#if canImport(HeelerCoreTestSupport)
-import HeelerCoreTestSupport
-#endif
 #if canImport(HeelerChatCoreTestSupport)
 import HeelerChatCoreTestSupport
 #endif
@@ -84,8 +81,6 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
     package private(set) var loopScripts: [String] = []
     private var failures: [TransportError] = []
     private var nextAnswers: [GitExecResult] = []
-    private var foregroundFailures: [TransportError] = []
-    private var nextForegroundAnswers: [GitExecResult] = []
     private var foregroundPIDs: [String: [String: Int?]] = [:]
     package private(set) var foregroundScripts: [String] = []
     private var onNextPaste: (@Sendable () async -> Void)?
@@ -105,12 +100,9 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
     }
     private var seededProcesses: [Int: SeededProcess] = [:]
     private var unavailableProcesses: Set<Int> = []
-    private var allProcessesUnavailable = false
-    package private(set) var processVariableReads: [String] = []
     package private(set) var processReadRequests: [HostProcessReader.Request] = []
     private var ampExchange: (@Sendable (AmpChatRequest, AmpPluginRecord) async throws -> AmpChatReply)?
     private var ampInstall: (@Sendable (String, Data?) async throws -> Void)?
-    package private(set) var ampInstallCalls: [(directory: String, previous: Data?)] = []
 
     package func setAmpHandlers(
         exchange: (@Sendable (AmpChatRequest, AmpPluginRecord) async throws -> AmpChatReply)? = nil,
@@ -126,7 +118,6 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
     }
 
     package func installAmpChatPlugin(in directory: String, replacing previous: Data?) async throws {
-        ampInstallCalls.append((directory, previous))
         if let ampInstall {
             try await ampInstall(directory, previous)
             return
@@ -285,14 +276,6 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
 
     package func answerNextProbe(stdout: String, exitStatus: Int32 = 0) {
         nextAnswers.append(GitExecResult(stdout: Data(stdout.utf8), stderr: Data(), exitStatus: exitStatus))
-    }
-
-    package func failNextForeground(_ error: TransportError) {
-        foregroundFailures.append(error)
-    }
-
-    package func answerNextForeground(stdout: String, exitStatus: Int32 = 0) {
-        nextForegroundAnswers.append(GitExecResult(stdout: Data(stdout.utf8), stderr: Data(), exitStatus: exitStatus))
     }
 
     /// Overrides the foreground process-group leader pid (`tpgid`) `readPaneForeground`
@@ -520,21 +503,6 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
         }
     }
 
-    /// Stacked panes separated by 1-row borders, as `split-window -v` lays them out.
-    package static func verticalSplit(_ paneIDs: [String]) -> WindowLayout {
-        { width, height in
-            guard !paneIDs.isEmpty else { return [:] }
-            let usable = max(paneIDs.count, height - (paneIDs.count - 1))
-            let base = usable / paneIDs.count
-            let extra = usable % paneIDs.count
-            let columnWidth = max(1, width)
-            return Dictionary(
-                uniqueKeysWithValues: paneIDs.enumerated().map { index, paneID in
-                    (paneID, (width: columnWidth, height: max(1, base + (index < extra ? 1 : 0))))
-                })
-        }
-    }
-
     /// One Attach's control client, in its session of Heeler's own.
     private struct ControlClient {
         package let dial: UInt64
@@ -679,6 +647,24 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
         }
     }
 
+    package func releaseNextHeldControlReply() async -> Bool {
+        guard !heldControlReplies.isEmpty else { return false }
+        let item = heldControlReplies.removeFirst()
+        if let client = controlClients[item.client] {
+            await client.channel.send(item.data)
+        }
+        await notifyLayoutChanges(item.changedWindows, on: item.socket)
+        return true
+    }
+
+    package func heldControlReplyCount() -> Int {
+        heldControlReplies.count
+    }
+
+    package func desktopClientIgnoringSize(named clientName: String, on name: String = "default") -> Bool? {
+        desktopClients[Self.socketPath(name, in: loginDirectory)]?.first { $0.name == clientName }?.ignoringSize
+    }
+
     package func windowSize(_ window: String, on name: String = "default") -> (width: Int, height: Int) {
         currentWindowSize(of: window, on: Self.socketPath(name, in: loginDirectory))
     }
@@ -777,22 +763,17 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
     /// Runs the first control-client write of the next paste on the server,
     /// then fails that client's channel before its reply (or any following
     /// write) arrives.
-    package func breakControlClientOnNextPasteWrite(
-        _ error: TransportError = .channelFailed(detail: "the control client's channel broke")
-    ) {
-        breakControlOnNextPasteWrite = error
+    package func breakControlClientOnNextPasteWrite() {
+        breakControlOnNextPasteWrite = .channelFailed(detail: "the control client's channel broke")
     }
 
     /// Breaks open control clients on `name` so their Attaches enter `.ended`.
-    package func breakControlClients(
-        _ error: TransportError = .channelFailed(detail: "the control client's channel broke"),
-        on name: String = "default"
-    ) async {
+    package func breakControlClients(on name: String = "default") async {
         let socket = Self.socketPath(name, in: loginDirectory)
         let matching = controlClients.filter { $0.value.socket == socket }
         for (id, client) in matching {
             controlClients[id] = nil
-            await client.channel.fail(error)
+            await client.channel.fail(.channelFailed(detail: "the control client's channel broke"))
         }
     }
 
@@ -969,13 +950,13 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
             return (block(users + heeler), [])
         case "list-clients" where words.contains(TmuxPaneSize.clientsFormat):
             let desktops = (desktopClients[client.socket] ?? []).map { desktop in
-                "\(desktop.controlMode ? 1 : 0) \(desktop.windowID) \(desktop.width) \(desktop.height) \(desktop.status) \(desktop.flags)"
+                "\(desktop.controlMode ? 1 : 0) \(desktop.windowID) \(desktop.width) \(desktop.height) \(desktop.status) \(desktop.flags) \(desktop.name)"
             }
             let controls = controlClients.keys.sorted().compactMap { key -> String? in
                 guard let other = controlClients[key], other.socket == client.socket else { return nil }
                 var flags = ["attached", "focused", "control-mode"]
                 if other.ignoringSize { flags.append("ignore-size") }
-                return "1 \(other.window ?? "@99") 80  on \(flags.joined(separator: ","))"
+                return "1 \(other.window ?? "@99") 80  on \(flags.joined(separator: ",")) client-\(key)"
             }
             return (block(desktops + controls), [])
         case "display-message" where words.contains(TmuxKey.paneKeyModeFormat):
@@ -1035,6 +1016,17 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
         case "refresh-client":
             if words.contains("-A") {
                 return (block(["%continue \(pane.paneID)"]), [])
+            }
+            if let target = Self.value(of: "-t", in: words),
+                let index = desktopClients[client.socket]?.firstIndex(where: { $0.name == target })
+            {
+                let flags = (Self.value(of: "-f", in: words) ?? "").split(separator: ",").map(String.init)
+                var desktop = desktopClients[client.socket]![index]
+                if flags.contains("ignore-size") { desktop.ignoringSize = true }
+                if flags.contains("!ignore-size") { desktop.ignoringSize = false }
+                desktopClients[client.socket]![index] = desktop
+                let changed = recalculateWindow(desktop.windowID, on: client.socket)
+                return (block([]), changed ? [desktop.windowID] : [])
             }
             guard var updated = controlClients[id] else { return (block([]), []) }
             if let flags = Self.value(of: "-f", in: words) {
@@ -1402,23 +1394,11 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
     }
 
     private var nextDial: UInt64 = 0
-    /// Connections the network dropped, and those Heeler closed.
-    private var droppedDials: Set<UInt64> = []
+    /// Connections Heeler closed.
     private var closedDials: Set<UInt64> = []
 
-    /// The network drops every connection open now: their execs fail, each
-    /// reads closed from then on, and a new connection gets through.
-    package func dropConnections() async {
-        guard nextDial > 0 else { return }
-        for dial in UInt64(1)...nextDial where !droppedDials.contains(dial) {
-            droppedDials.insert(dial)
-            await closeLoops(ofDial: dial)
-            await closeControlClients(ofDial: dial)
-        }
-    }
-
     fileprivate func isDialOpen(_ dial: UInt64) -> Bool {
-        !droppedDials.contains(dial) && !closedDials.contains(dial)
+        !closedDials.contains(dial)
     }
 
     fileprivate func onOpenDial<Value: Sendable>(
@@ -1650,8 +1630,6 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
         let text = String(decoding: script, as: UTF8.self)
         log.append("foreground")
         foregroundScripts.append(text)
-        if !foregroundFailures.isEmpty { throw foregroundFailures.removeFirst() }
-        if !nextForegroundAnswers.isEmpty { return nextForegroundAnswers.removeFirst() }
 
         let executable = Self.assigned("t", in: text)
         let socket = Self.assigned("s", in: text)
@@ -1858,16 +1836,12 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
         repositories[main] = PlantedRepository(branches: Set(branches))
     }
 
-    package func setWorktreeDirty(_ path: String, _ dirty: Bool = true) {
-        mutateRepository(containing: path) { repo in
-            if dirty { repo.dirty.insert(path) } else { repo.dirty.remove(path) }
-        }
+    package func setWorktreeDirty(_ path: String) {
+        mutateRepository(containing: path) { $0.dirty.insert(path) }
     }
 
-    package func setWorktreeSubmodule(_ path: String, _ present: Bool = true) {
-        mutateRepository(containing: path) { repo in
-            if present { repo.submodules.insert(path) } else { repo.submodules.remove(path) }
-        }
+    package func setWorktreeSubmodule(_ path: String) {
+        mutateRepository(containing: path) { $0.submodules.insert(path) }
     }
 
     /// The next pane that ends leaves this checkout dirty.
@@ -1926,10 +1900,6 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
         default:
             return GitCommandResult(status: 1, output: "", message: "fatal: unsupported")
         }
-    }
-
-    private func markDirty(_ path: String) {
-        mutateRepository(containing: path) { $0.dirty.insert(path) }
     }
 
     private func mutateRepository(containing directory: String, _ body: (inout PlantedRepository) -> Void) {
@@ -1995,19 +1965,13 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
         unavailableProcesses.remove(pid)
     }
 
-    /// Marks `pid`, or every process when nil, unreadable by `readProcesses`.
-    package func makeProcessEnvironmentUnavailable(forProcess pid: Int? = nil) {
-        if let pid {
-            unavailableProcesses.insert(pid)
-        } else {
-            allProcessesUnavailable = true
-        }
+    /// Marks `pid` unreadable by `readProcesses`.
+    package func makeProcessEnvironmentUnavailable(forProcess pid: Int) {
+        unavailableProcesses.insert(pid)
     }
 
     package func readProcesses(_ request: HostProcessReader.Request) async throws -> [String: HostProcessReader.Facts] {
         processReadRequests.append(request)
-        processVariableReads.append(contentsOf: request.valuesOf)
-        guard !allProcessesUnavailable else { return [:] }
 
         func listedPane(for pid: Int) -> TmuxInventory.Pane? {
             for (socket, listed) in panes where servers[socket] != nil {
@@ -2542,7 +2506,7 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
             listed.removeAll { $0.paneID == target }
             guard listed.count < before else { return Self.failed("can't find pane: \(target)\n") }
             for path in dirtyAfterKill {
-                markDirty(path)
+                setWorktreeDirty(path)
             }
             return Self.succeeded("")
         case "set-option":

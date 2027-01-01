@@ -49,10 +49,6 @@ package struct AgySideQuestionSnapshot: Equatable, Sendable {
         items.contains { $0.status == .working }
     }
 
-    package var activeCount: Int {
-        items.count { $0.status == .working }
-    }
-
     package var holdsActivePace: Bool {
         isLive && hasWorking
     }

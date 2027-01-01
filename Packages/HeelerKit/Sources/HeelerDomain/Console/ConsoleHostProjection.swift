@@ -249,7 +249,6 @@ package protocol ConsoleHostProjection: AnyObject, Sendable {
     func runAgyMemberScript(_ script: Data, isAnswer: Bool) async throws -> String
 }
 
-/// What a checked Composer Send came to. The Composer shows each case itself.
 /// Composer Send a projection checks itself, in place of `promptAgent`.
 @MainActor
 package protocol CheckedComposerSend: AnyObject {

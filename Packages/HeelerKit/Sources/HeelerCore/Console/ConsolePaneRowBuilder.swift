@@ -117,19 +117,28 @@ package struct ConsolePaneRowBuilder {
         return rows
     }
 
+    package static func launchDirectory(ofWorkspace workspaceID: String, in inventory: SessionSnapshot) -> String? {
+        guard let tab = inventory.tabs.first(where: { $0.workspaceID == workspaceID }) else { return nil }
+        return inventory.panes.first {
+            $0.tabID == tab.tabID && $0.workspaceID == workspaceID && !($0.cwd ?? "").isEmpty
+        }?.cwd
+    }
+
     /// The Workspaces by label, each keeping its listed position as `order`.
     package func workspaceRows(launchDirectory: (String) -> String? = { _ in nil }) -> [ConsoleWorkspace] {
         inventory.workspaces.enumerated()
             .map { order, workspace in
-                var row = ConsoleWorkspace(
+                ConsoleWorkspace(
                     id: workspace.workspaceID, label: workspace.label, order: order,
                     checkout: workspace.worktree.map(RepositoryCheckout.init),
-                    launchDirectory: launchDirectory(workspace.workspaceID))
-                if let lead = workspace.tokens?[ConsoleWorkspace.leadTokenName], !lead.isEmpty {
-                    row.helperLead = .declared(lead)
-                }
-                return row
+                    launchDirectory: launchDirectory(workspace.workspaceID),
+                    leadID: Self.declaredLead(in: workspace.tokens))
             }
             .sorted { $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending }
+    }
+
+    private static func declaredLead(in tokens: [String: String]?) -> String? {
+        let lead = tokens?[ConsoleWorkspace.leadTokenName]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return lead?.isEmpty == false ? lead : nil
     }
 }

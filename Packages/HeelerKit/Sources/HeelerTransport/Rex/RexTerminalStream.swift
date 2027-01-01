@@ -64,32 +64,6 @@ package actor RexTerminalStream {
         package var skippedSnapshotBytes: UInt64 = 0
         /// Program output seen, on the current stream.
         package var programBytes: UInt64 = 0
-        package var droppedReplayBytes: UInt64 = 0
-        package var droppedMessages = 0
-
-        package init(
-            isPainted: Bool = false,
-            isDirty: Bool = false,
-            paintCount: Int = 0,
-            exactPaintCount: Int = 0,
-            streamsOpened: Int = 0,
-            resumes: Int = 0,
-            skippedSnapshotBytes: UInt64 = 0,
-            programBytes: UInt64 = 0,
-            droppedReplayBytes: UInt64 = 0,
-            droppedMessages: Int = 0
-        ) {
-            self.isPainted = isPainted
-            self.isDirty = isDirty
-            self.paintCount = paintCount
-            self.exactPaintCount = exactPaintCount
-            self.streamsOpened = streamsOpened
-            self.resumes = resumes
-            self.skippedSnapshotBytes = skippedSnapshotBytes
-            self.programBytes = programBytes
-            self.droppedReplayBytes = droppedReplayBytes
-            self.droppedMessages = droppedMessages
-        }
     }
 
     package let session: String
@@ -100,7 +74,7 @@ package actor RexTerminalStream {
 
     private var engine: RexTerminalPaint
     private var counters = Status()
-    private var scannerProgress: (snapshot: UInt64, program: UInt64, dropped: Int) = (0, 0, 0)
+    private var scannerProgress: (snapshot: UInt64, program: UInt64) = (0, 0)
     private var runTask: Task<Void, Never>?
     private var initialPrepared: Task<WebSocketLink, any Error>?
     private var preparedCleanup: Task<Void, Never>?
@@ -135,10 +109,8 @@ package actor RexTerminalStream {
         status.isDirty = engine.isDirty
         status.paintCount = engine.paintCount
         status.exactPaintCount = engine.exactPaintCount
-        status.droppedReplayBytes = engine.droppedReplayBytes
         status.skippedSnapshotBytes = scannerProgress.snapshot
         status.programBytes = scannerProgress.program
-        status.droppedMessages = scannerProgress.dropped
         return status
     }
 
@@ -341,7 +313,7 @@ package actor RexTerminalStream {
         link = current
         defer { link = nil }
         var scanner = RexStreamScanner(nonce: current.nonce)
-        scannerProgress = (0, 0, 0)
+        scannerProgress = (0, 0)
         while !finished {
             let bytes: Data
             do {
@@ -371,7 +343,7 @@ package actor RexTerminalStream {
                 return finished ? .finished : .startOver(nil)
             }
             let items = scanner.scan(bytes)
-            scannerProgress = (scanner.skippedSnapshotBytes, scanner.programByteCount, scanner.droppedMessageCount)
+            scannerProgress = (scanner.skippedSnapshotBytes, scanner.programByteCount)
             apply(engine.receive(items))
             await waitForRoom()
         }

@@ -47,10 +47,6 @@ package final class RenameStore {
     package private(set) var state: State = .editing
 
     private let rename: (String?) async throws -> Void
-    /// In-flight guard flipped synchronously before the first await, so a
-    /// double-tap cannot fire the rename twice through the window before
-    /// `state == .renaming` disables the button (mirrors #12/#13).
-    private var isRenaming = false
 
     package init(
         subject: Subject,
@@ -105,10 +101,8 @@ package final class RenameStore {
     /// Fires the rename. Invalid forms are ignored; on success the state
     /// flips to `.renamed` for the sheet to dismiss.
     package func submit() async {
-        guard !isRenaming, canSubmit else { return }
-        isRenaming = true
+        guard canSubmit else { return }
         state = .renaming
-        defer { isRenaming = false }
         do {
             try await rename(submittedValue)
             state = .renamed

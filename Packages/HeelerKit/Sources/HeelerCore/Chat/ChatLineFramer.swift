@@ -26,6 +26,10 @@ package struct ChatLine: Equatable, Sendable {
     /// True when `data` holds only a prefix of the line.
     package var isTruncated: Bool { shortenedKeys == nil && data.count < length }
 
+    package var isTextShortened: Bool {
+        shortenedKeys.map { $0 != [HostTranscriptSkim.encodedKey] } ?? false
+    }
+
     /// The offset just past the line's newline.
     package var end: UInt64 { offset + UInt64(length) + 1 }
 }
@@ -77,9 +81,6 @@ package struct JSONLLineFramer: Sendable {
         isDiscardingFragment = dropsLeadingFragment && startOffset > 0
         deliveryStart = isDiscardingFragment ? nil : startOffset
     }
-
-    /// The bytes received after the last complete line.
-    package var pendingByteCount: Int { pendingLength }
 
     /// Feeds the next bytes of the file and returns the lines they complete,
     /// in order. Empty lines are skipped but still advance the offset.

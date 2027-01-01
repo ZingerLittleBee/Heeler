@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 @Suite("Terminal mode tracker")
 struct TerminalModeTrackerTests {
@@ -299,25 +298,6 @@ struct TerminalModeTrackerTests {
         let parsedBytes = tracker.receive(Self.styledHistoryPaint)
         #expect(parsedBytes == Self.paintClosingMode.count)
         #expect(tracker.hasNamedWin32InputMode)
-    }
-
-    @Test func benchmarkStyledHistoryScan() {
-        let paint = Self.styledHistoryPaint
-        let clock = ContinuousClock()
-        let runs = 31
-        var samples: [Int64] = []
-        var completePaints = 0
-        for _ in 0..<runs {
-            var tracker = TerminalModeTracker()
-            let start = clock.now
-            tracker.receive(paint)
-            let elapsed = (clock.now - start).components
-            samples.append(elapsed.seconds * 1_000_000 + elapsed.attoseconds / 1_000_000_000_000)
-            if tracker.hasNamedWin32InputMode { completePaints += 1 }
-        }
-        #expect(completePaints == runs)
-        samples.sort()
-        print("PERF terminal_styled_history_scan median_us=\(samples[runs / 2]) runs=\(runs)")
     }
 
     @Test func anEscapeOrCancelAbandonsTheSequenceInProgress() {

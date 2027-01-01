@@ -157,11 +157,9 @@ final class OverlayNetworkStore {
     private var knownTailscaleLogins: Set<OverlayNetwork.ID> = []
     private var pendingBrowserSignIns: Set<OverlayNetwork.ID> = []
     @ObservationIgnored private var signInResumeTask: Task<Void, Never>?
+    @ObservationIgnored var onOnline: (@MainActor (OverlayNetwork.ID) -> Void)?
     /// The node ID of the device's ZeroTier identity in the Keychain.
     private(set) var zeroTierIdentityNodeID: String?
-    /// No identity could be created ahead of time (the generator failed,
-    /// or a node is minting its own); one appears after the first connect.
-    private(set) var zeroTierIdentityDeferred = false
 
     let runtime: OverlayNetworkRuntime
     // UserDefaults is documented thread-safe; Sendable modulo that promise.
@@ -326,7 +324,6 @@ final class OverlayNetworkStore {
             try secrets.removeSecret(account: OverlaySecretAccount.zeroTierIdentity)
             zeroTierIdentityGeneration &+= 1
             zeroTierIdentityNodeID = nil
-            zeroTierIdentityDeferred = false
         }
         statuses[id] = nil
         details[id] = nil
@@ -416,6 +413,28 @@ final class OverlayNetworkStore {
         return url
     }
 
+    func networkAwaitingSignIn(among ids: [OverlayNetwork.ID]) async -> OverlayNetwork.ID? {
+        let candidates = ids.filter { network(id: $0)?.kind == .tailscale }
+        guard candidates.count > 1 else { return candidates.first }
+        for id in candidates {
+            await refreshStatus(id)
+            if let network = network(id: id), needsSignIn(network) { return id }
+        }
+        return candidates.first
+    }
+
+    func followSignIn(_ id: OverlayNetwork.ID, openedAt url: URL? = nil) async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(1))
+            await refreshStatus(id)
+            switch statuses[id] {
+            case .needsLogin(let current) where url == nil || current == url: continue
+            case .starting, .stopped, nil: continue
+            case .needsLogin, .waiting, .online, .failed: return
+            }
+        }
+    }
+
     /// Called after app suspension has finished and the app is active again.
     /// Resume only an explicit browser sign-in, once, without opening a URL.
     func resumePendingSignIns() async {
@@ -472,14 +491,14 @@ final class OverlayNetworkStore {
         await runtime.suspend()
     }
 
-    func handleNetworkPathChange(defaultInterface: String? = nil) async {
-        await runtime.handleNetworkPathChange(defaultInterface: defaultInterface)
+    func handleNetworkPathChange() async {
+        await runtime.handleNetworkPathChange()
     }
 
-    func wakeForForeground(defaultInterface: String?) {
+    func wakeForForeground() {
         let runtime = runtime
         Task {
-            await runtime.wakeForForeground(defaultInterface: defaultInterface)
+            await runtime.wakeForForeground()
         }
     }
 
@@ -621,7 +640,9 @@ final class OverlayNetworkStore {
         let revision = revisions[id]
         let status = await runtime.status(networkID: id)
         guard network(id: id) != nil, revisions[id] == revision else { return }
+        let cameOnline = status.isOnline && statuses[id]?.isOnline != true
         statuses[id] = status
+        defer { if cameOnline { onOnline?(id) } }
         // Browser sign-in or controller approval can finish after Connect
         // returned an error. The live node supersedes that failed attempt.
         if status.isOnline {
@@ -681,11 +702,9 @@ final class OverlayNetworkStore {
             let identity = try await runtime.ensureZeroTierIdentity()
             guard zeroTierIdentityGeneration == generation else { return }
             zeroTierIdentityNodeID = identity.flatMap(ZeroTierIdentity.nodeID(of:))
-            zeroTierIdentityDeferred = zeroTierIdentityNodeID == nil
         } catch {
             guard zeroTierIdentityGeneration == generation else { return }
             zeroTierIdentityNodeID = nil
-            zeroTierIdentityDeferred = true
         }
     }
 
@@ -703,7 +722,6 @@ final class OverlayNetworkStore {
         try secrets.removeSecret(account: OverlaySecretAccount.zeroTierIdentity)
         zeroTierIdentityGeneration &+= 1
         zeroTierIdentityNodeID = nil
-        zeroTierIdentityDeferred = false
     }
 
     /// Reads a planet chosen in Files for a network's form, checked like
@@ -794,7 +812,6 @@ final class OverlayNetworkStore {
             }
             if self.zeroTierIdentityGeneration == generation, self.zeroTierIdentityNodeID == nil, let nodeID {
                 self.zeroTierIdentityNodeID = nodeID
-                self.zeroTierIdentityDeferred = false
             }
         }
     }
@@ -805,7 +822,6 @@ final class OverlayNetworkStore {
             let nodeID = ZeroTierIdentity.nodeID(of: identity)
         {
             zeroTierIdentityNodeID = nodeID
-            zeroTierIdentityDeferred = false
         }
     }
 
@@ -819,7 +835,6 @@ final class OverlayNetworkStore {
         }.value
         if zeroTierIdentityGeneration == generation, zeroTierIdentityNodeID == nil, let nodeID {
             zeroTierIdentityNodeID = nodeID
-            zeroTierIdentityDeferred = false
         }
     }
 

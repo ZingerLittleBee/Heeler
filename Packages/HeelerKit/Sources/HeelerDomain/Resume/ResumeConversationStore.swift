@@ -34,33 +34,14 @@ package final class ResumeConversationStore {
             case directory(String)
             case antigravity
             case noDirectory
+            case all
+            case program(ResumableProgram)
         }
 
         package let kind: Kind
         package let conversations: [ListedConversation]
 
         package var id: Kind { kind }
-
-        package init(
-            kind: Kind,
-            conversations: [ListedConversation]
-        ) {
-            self.kind = kind
-            self.conversations = conversations
-        }
-    }
-
-    package struct PlatformKey: Hashable {
-        package let hostID: Host.ID?
-        package let isConnected: Bool
-
-        package init(
-            hostID: Host.ID?,
-            isConnected: Bool
-        ) {
-            self.hostID = hostID
-            self.isConnected = isConnected
-        }
     }
 
     package struct LoadKey: Hashable {
@@ -70,18 +51,6 @@ package final class ResumeConversationStore {
         /// Moves when the Console replaces the reading Server's entry, so the
         /// list loads again for the Server as it now is.
         package let hostEpoch: UInt64
-
-        package init(
-            hostID: Host.ID?,
-            programs: [ResumableProgram],
-            generation: Int,
-            hostEpoch: UInt64 = 0
-        ) {
-            self.hostID = hostID
-            self.programs = programs
-            self.generation = generation
-            self.hostEpoch = hostEpoch
-        }
     }
 
     package struct UntitledSearchKey: Hashable {
@@ -94,16 +63,6 @@ package final class ResumeConversationStore {
         package let readerHostID: Host.ID?
         /// Moves when the Console replaces the reading Server's entry.
         package let readerEpoch: UInt64
-
-        package init(
-            connection: HostMachine.Connection?,
-            readerHostID: Host.ID?,
-            readerEpoch: UInt64 = 0
-        ) {
-            self.connection = connection
-            self.readerHostID = readerHostID
-            self.readerEpoch = readerEpoch
-        }
     }
 
     private static let groupPageSize = HostConversationReader.limit
@@ -133,11 +92,19 @@ package final class ResumeConversationStore {
         }
     }
 
-    package var searchText = ""
+    package var searchText = "" {
+        didSet {
+            guard searchText != oldValue else { return }
+            if !isSearching {
+                scheduleFillHiddenDonePagesIfNeeded()
+            }
+        }
+    }
     package var programFilter: ResumableProgram? {
         didSet {
             guard programFilter != oldValue else { return }
             resetVisibleFrontier()
+            scheduleFillHiddenDonePagesIfNeeded()
         }
     }
     /// What the sheet read through `shownReader`. It shows only while that is
@@ -393,10 +360,6 @@ package final class ResumeConversationStore {
         return console.knowsHostPlatform(reader) || checkedPlatforms.contains(reader) ? .unreadable : .checking
     }
 
-    package var platformKey: PlatformKey {
-        PlatformKey(hostID: readerHostID, isConnected: readerHostID != nil)
-    }
-
     package func checkPlatform() async {
         guard let hostID = readerHostID else { return }
         await console.resolveHostPlatform(hostID)
@@ -449,6 +412,11 @@ package final class ResumeConversationStore {
                 }
             }
         }
+        guard isCurrent(hostID, epoch) else { return }
+        if needsHiddenDoneBackfill, !isLoadingMore {
+            let token = beginHiddenDoneBackfill()
+            await performFillHiddenDonePages(on: hostID, epoch: epoch, token: token)
+        }
     }
 
     private var programsWithMore: [ResumableProgram] {
@@ -470,14 +438,83 @@ package final class ResumeConversationStore {
         programsWithMore.contains { loadMoreFailures[$0] != nil }
     }
 
+    package var sortOrder: ResumeConversationSortOrder {
+        get { console.doneConversations.sortOrder }
+        set {
+            guard console.doneConversations.sortOrder != newValue else { return }
+            console.doneConversations.sortOrder = newValue
+            resetVisibleFrontier()
+            scheduleFillHiddenDonePagesIfNeeded()
+        }
+    }
+
+    package var hideDone: Bool {
+        get { console.doneConversations.hideDone }
+        set {
+            guard console.doneConversations.hideDone != newValue else { return }
+            console.doneConversations.hideDone = newValue
+            resetVisibleFrontier()
+            scheduleFillHiddenDonePagesIfNeeded()
+        }
+    }
+
+    package var showsDirectoryInRow: Bool {
+        sortOrder == .titleAscending || sortOrder == .program
+    }
+
+    package func isDone(_ listed: ListedConversation) -> Bool {
+        guard let connection = selectedHostConnection else { return false }
+        return console.doneConversations.isDone(listed.id, on: connection)
+    }
+
+    package func toggleDone(_ listed: ListedConversation) {
+        guard let connection = selectedHostConnection else { return }
+        console.doneConversations.toggleDone(listed.id, on: connection)
+        if hideDone {
+            if !hasUserExpanded {
+                rebuildInitialFrontier()
+            } else if groups.isEmpty {
+                revealUnrevealedGroups()
+            }
+            scheduleFillHiddenDonePagesIfNeeded()
+        }
+    }
+
+    package var hiddenDoneCount: Int {
+        guard hideDone, let connection = selectedHostConnection else { return 0 }
+        let doneIDs = console.doneConversations.doneIDs(on: connection)
+        guard !doneIDs.isEmpty else { return 0 }
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return unfilteredActiveConversations().count { listed in
+            doneIDs.contains(listed.id) && (query.isEmpty || matches(listed, query))
+        }
+    }
+
+    package var hasHiddenDoneConversations: Bool {
+        hiddenDoneCount > 0
+    }
+
+    package var hasActiveDisplayCustomization: Bool {
+        sortOrder != .recentActivity || hasHiddenDoneConversations
+    }
+
     package func canLoadMore(for kind: ConversationGroup.Kind) -> Bool {
-        guard !isSearching, !isLoading else { return false }
-        if !bufferedConversations(for: kind).isEmpty { return true }
-        return !candidatePrograms(for: kind).isEmpty
+        groupsWithMore(among: [kind]).contains(kind)
+    }
+
+    package func groupsWithMore(among kinds: [ConversationGroup.Kind]) -> Set<ConversationGroup.Kind> {
+        guard sortOrder == .recentActivity, !isSearching, !isLoading else { return [] }
+        var more = Set(kinds.filter { !candidatePrograms(for: $0).isEmpty })
+        guard !more.isSuperset(of: kinds) else { return more }
+        for group in Self.grouped(activeConversations()) {
+            let revealed = Set(revealedIDsByGroup[group.kind] ?? [])
+            if group.conversations.contains(where: { !revealed.contains($0.id) }) { more.insert(group.kind) }
+        }
+        return more
     }
 
     package var canLoadMoreFolders: Bool {
-        guard !isSearching, !isLoading else { return false }
+        guard sortOrder == .recentActivity, !isSearching, !isLoading else { return false }
         return !unrevealedGroups().isEmpty || !programsWithMore.isEmpty
     }
 
@@ -528,8 +565,8 @@ package final class ResumeConversationStore {
 
     package func loadMore() async {
         guard !isLoadingMore, !isLoading, let hostID = readerHostID, case .reads = availability else { return }
-        let targets = programsWithMore
-        guard !targets.isEmpty else { return }
+        guard !programsWithMore.isEmpty else { return }
+        lastLoadMoreTarget = nil
         let epoch = console.resumeLists.epoch(on: hostID)
         loadMoreGeneration += 1
         let token = loadMoreGeneration
@@ -537,7 +574,16 @@ package final class ResumeConversationStore {
         defer {
             if loadMoreGeneration == token { isLoadingMore = false }
         }
-        await fetchNextPage(for: targets, on: hostID, epoch: epoch, token: token)
+        var scans = 0
+        while isCurrent(hostID, epoch), loadMoreGeneration == token {
+            let targets = programsWithMore
+            guard !targets.isEmpty, scans < Self.maxScanPagesPerTap else { return }
+            scans += 1
+            await fetchNextPage(for: targets, on: hostID, epoch: epoch, token: token)
+            guard isCurrent(hostID, epoch), loadMoreGeneration == token else { return }
+            if targets.contains(where: { loadMoreFailures[$0] != nil }) { return }
+            if !(hideDone && !isSearching && groups.isEmpty) { return }
+        }
     }
 
     private func performLoadMore(for kind: ConversationGroup.Kind) async {
@@ -604,13 +650,7 @@ package final class ResumeConversationStore {
         }
         var scans = 0
         while isCurrent(hostID, epoch), loadMoreGeneration == token {
-            let pending = unrevealedGroups()
-            if !pending.isEmpty {
-                let existing = Set(revealedGroupOrder)
-                for group in pending where !existing.contains(group.kind) {
-                    revealedGroupOrder.append(group.kind)
-                    revealedIDsByGroup[group.kind] = initialRevealedIDs(for: group.conversations)
-                }
+            if revealUnrevealedGroups() {
                 return
             }
             let targets = programsWithMore
@@ -620,6 +660,71 @@ package final class ResumeConversationStore {
             guard isCurrent(hostID, epoch), loadMoreGeneration == token else { return }
             if targets.contains(where: { loadMoreFailures[$0] != nil }) { return }
         }
+    }
+
+    private var needsHiddenDoneBackfill: Bool {
+        hideDone && !isSearching && !isLoading && groups.isEmpty && !programsWithMore.isEmpty && !hasLoadMoreFailure
+    }
+
+    private func beginHiddenDoneBackfill() -> Int {
+        loadMoreGeneration += 1
+        let token = loadMoreGeneration
+        lastLoadMoreTarget = sortOrder == .recentActivity ? .earlierFolders : nil
+        isLoadingMore = true
+        if sortOrder == .recentActivity {
+            isLoadingMoreFolders = true
+        }
+        return token
+    }
+
+    private func scheduleFillHiddenDonePagesIfNeeded() {
+        guard needsHiddenDoneBackfill, !isLoadingMore, loadMoreTask == nil,
+            let hostID = readerHostID, case .reads = availability
+        else { return }
+        let epoch = console.resumeLists.epoch(on: hostID)
+        let token = beginHiddenDoneBackfill()
+        loadMoreTask = Task { [weak self] in
+            defer { self?.loadMoreTask = nil }
+            await self?.performFillHiddenDonePages(on: hostID, epoch: epoch, token: token)
+        }
+    }
+
+    private func performFillHiddenDonePages(on hostID: Host.ID, epoch: UInt64, token: Int) async {
+        defer {
+            if loadMoreGeneration == token {
+                isLoadingMore = false
+                isLoadingMoreFolders = false
+            }
+        }
+        var scans = 0
+        while isCurrent(hostID, epoch), loadMoreGeneration == token, hideDone, !isSearching {
+            if !hasUserExpanded {
+                rebuildInitialFrontier()
+            } else if groups.isEmpty {
+                revealUnrevealedGroups()
+            }
+            guard groups.isEmpty else { return }
+            let targets = programsWithMore
+            guard !targets.isEmpty, scans < Self.maxScanPagesPerTap else { return }
+            scans += 1
+            await fetchNextPage(for: targets, on: hostID, epoch: epoch, token: token)
+            guard isCurrent(hostID, epoch), loadMoreGeneration == token else { return }
+            if targets.contains(where: { loadMoreFailures[$0] != nil }) { return }
+        }
+    }
+
+    @discardableResult
+    private func revealUnrevealedGroups() -> Bool {
+        let pending = unrevealedGroups()
+        guard !pending.isEmpty else { return false }
+        let existing = Set(revealedGroupOrder)
+        for group in pending {
+            if !existing.contains(group.kind) {
+                revealedGroupOrder.append(group.kind)
+            }
+            revealedIDsByGroup[group.kind] = initialRevealedIDs(for: group.conversations)
+        }
+        return true
     }
 
     private func fetchNextPage(
@@ -713,6 +818,8 @@ package final class ResumeConversationStore {
             switch kind {
             case .antigravity: !program.keepsDirectory
             case .directory, .noDirectory: program.keepsDirectory
+            case .all: true
+            case .program(let target): program == target
             }
         }
     }
@@ -744,11 +851,15 @@ package final class ResumeConversationStore {
     }
 
     private func unrevealedGroups() -> [ConversationGroup] {
-        let revealed = Set(revealedGroupOrder)
-        return Self.grouped(activeConversations()).filter { !revealed.contains($0.kind) }
+        let active = activeConversations()
+        let activeIDs = Set(active.map(\.id))
+        let visibleKinds = Set(revealedGroupOrder.filter { kind in
+            (revealedIDsByGroup[kind] ?? []).contains { activeIDs.contains($0) }
+        })
+        return Self.grouped(active).filter { !visibleKinds.contains($0.kind) }
     }
 
-    private func activeConversations() -> [ListedConversation] {
+    private func unfilteredActiveConversations() -> [ListedConversation] {
         ResumableProgram.allCases
             .filter { programFilter == nil || programFilter == $0 }
             .flatMap { program -> [ListedConversation] in
@@ -756,6 +867,14 @@ package final class ResumeConversationStore {
                 return conversations
             }
             .sorted(by: Self.isNewer)
+    }
+
+    private func activeConversations() -> [ListedConversation] {
+        let all = unfilteredActiveConversations()
+        guard hideDone, let connection = selectedHostConnection else { return all }
+        let doneIDs = console.doneConversations.doneIDs(on: connection)
+        guard !doneIDs.isEmpty else { return all }
+        return all.filter { !doneIDs.contains($0.id) }
     }
 
     private static func grouped(_ conversations: [ListedConversation]) -> [ConversationGroup] {
@@ -933,14 +1052,6 @@ package final class ResumeConversationStore {
         package let message: String
 
         package var id: ResumableProgram { program }
-
-        package init(
-            program: ResumableProgram,
-            message: String
-        ) {
-            self.program = program
-            self.message = message
-        }
     }
 
     package var failures: [ProgramFailure] {
@@ -966,17 +1077,66 @@ package final class ResumeConversationStore {
     package var groups: [ConversationGroup] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let all = activeConversations()
-        if !query.isEmpty {
-            return Self.grouped(all.filter { matches($0, query) })
+        let filtered = query.isEmpty ? all : all.filter { matches($0, query) }
+        switch sortOrder {
+        case .recentActivity:
+            if !query.isEmpty {
+                return Self.grouped(filtered)
+            }
+            guard !revealedGroupOrder.isEmpty else {
+                return Self.grouped(filtered)
+            }
+            let byID = Dictionary(filtered.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            return revealedGroupOrder.compactMap { kind in
+                let rows = (revealedIDsByGroup[kind] ?? []).compactMap { byID[$0] }
+                guard !rows.isEmpty else { return nil }
+                return ConversationGroup(kind: kind, conversations: rows)
+            }
+        case .titleAscending:
+            let sorted = filtered.sorted { lhs, rhs in
+                let comparison = title(of: lhs).localizedStandardCompare(title(of: rhs))
+                if comparison != .orderedSame { return comparison == .orderedAscending }
+                return Self.isNewer(lhs, than: rhs)
+            }
+            return sorted.isEmpty ? [] : [ConversationGroup(kind: .all, conversations: sorted)]
+        case .directoryAscending:
+            return Self.grouped(filtered).sorted { lhs, rhs in
+                compareDirectoryKinds(lhs.kind, rhs.kind)
+            }
+        case .program:
+            var byProgram: [ResumableProgram: [ListedConversation]] = [:]
+            for listed in filtered {
+                byProgram[listed.conversation.program, default: []].append(listed)
+            }
+            let orderedPrograms = byProgram.keys.sorted {
+                $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
+            }
+            return orderedPrograms.compactMap { program in
+                guard let rows = byProgram[program], !rows.isEmpty else { return nil }
+                return ConversationGroup(kind: .program(program), conversations: rows)
+            }
         }
-        guard !revealedGroupOrder.isEmpty else {
-            return Self.grouped(all)
-        }
-        let byID = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return revealedGroupOrder.compactMap { kind in
-            let rows = (revealedIDsByGroup[kind] ?? []).compactMap { byID[$0] }
-            guard !rows.isEmpty else { return nil }
-            return ConversationGroup(kind: kind, conversations: rows)
+    }
+
+    private func compareDirectoryKinds(
+        _ lhs: ConversationGroup.Kind,
+        _ rhs: ConversationGroup.Kind
+    ) -> Bool {
+        switch (lhs, rhs) {
+        case (.directory(let left), .directory(let right)):
+            let leftName = RemoteHostPath.lastComponent(of: left)
+            let rightName = RemoteHostPath.lastComponent(of: right)
+            let nameOrder = leftName.localizedStandardCompare(rightName)
+            if nameOrder != .orderedSame { return nameOrder == .orderedAscending }
+            return displayPath(left).localizedStandardCompare(displayPath(right)) == .orderedAscending
+        case (.directory, _):
+            return true
+        case (_, .directory):
+            return false
+        case (.antigravity, .noDirectory):
+            return true
+        default:
+            return false
         }
     }
 
@@ -1024,7 +1184,7 @@ package final class ResumeConversationStore {
     }
 
     package var searchesUntitled: Bool {
-        isSearching && !isLoading
+        (isSearching || sortOrder == .titleAscending) && !isLoading
     }
 
     private var untitledConversations: [ListedConversation] {
@@ -1111,8 +1271,6 @@ package final class ResumeConversationStore {
         package let unlisted: [ResumableConversation.ID]
     }
 
-    package var bookmarkedStore: BookmarkedConversationStore { console.bookmarks }
-
     package var hasBookmarks: Bool {
         guard let connection = selectedHostConnection else { return false }
         return !console.bookmarks.bookmarks(on: connection).isEmpty
@@ -1169,10 +1327,6 @@ package final class ResumeConversationStore {
         guard let connection = selectedHostConnection else { return }
         console.bookmarks.remove(listed.id, on: connection)
         bookmarkTranscripts[listed.id] = nil
-    }
-
-    package func bookmarkTitle(of row: BookmarkedRow) -> String {
-        title(of: row.listed)
     }
 
     package var bookmarkCheckKey: BookmarkCheckKey? {
@@ -1341,6 +1495,9 @@ package final class ResumeConversationStore {
                 resumeState = .failed(
                     listed.id, StartAgentStore.launchFailureMessage(for: ProgramEndedAtLaunch(exit: exit), starting: kind))
             } else {
+                if let connection = selectedHostConnection {
+                    console.doneConversations.unmarkDone(listed.id, on: connection)
+                }
                 resumeState = .started(startedID)
             }
         } catch {
@@ -1405,13 +1562,6 @@ package final class ResumeListCache {
 
     package func accountNames(on hostID: Host.ID) -> [String: String] {
         hosts[hostID]?.accountNames ?? [:]
-    }
-
-    package func keep(
-        _ conversations: [ListedConversation], of program: ResumableProgram, on hostID: Host.ID, epoch: UInt64,
-        scan: UInt64
-    ) {
-        keep(ConversationPage(conversations: conversations), of: program, on: hostID, epoch: epoch, scan: scan)
     }
 
     package func keep(

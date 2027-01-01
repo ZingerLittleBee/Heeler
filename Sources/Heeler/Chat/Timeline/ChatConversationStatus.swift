@@ -3,15 +3,6 @@ import HeelerCore
 import HeelerChatCore
 import HeelerDomain
 
-
-
-
-
-
-
-
-
-
 /// In the conversation's place while there is nothing to show.
 struct ChatUnavailableView: View {
     let reason: ChatUnavailableReason
@@ -31,7 +22,7 @@ struct ChatUnavailableView: View {
     var droidHooksDisabled = false
 
     private var awaitedDroidStep: String? {
-        reason == .cannotTellSession(.droid) ? droidStartupStep : nil
+        [.cannotTellSession(.droid), .cannotTellSessionOnWindows(.droid)].contains(reason) ? droidStartupStep : nil
     }
 
     private var offersDroidHook: Bool {
@@ -382,7 +373,6 @@ struct ChatLocatingView: View {
     }
 }
 
-/// A conversation with nothing in it yet.
 struct ChatEmptyConversationView: View {
     var description = String(localized: "Messages you and the Agent send show here.")
 

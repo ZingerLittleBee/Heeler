@@ -14,7 +14,6 @@ import HeelerDomainTestSupport
 struct InputShortcutStripPresentationTests {
     @Test func theStripScrollsTheKeysAndPinsEnterAndMore() {
         let presentation = InputShortcutStripPresentation()
-        #expect(presentation.items == InputShortcutStripPresentation.allItems)
         #expect(presentation.leadingItems == [
             .key(.escape), .key(.tab), .key(.shiftTab),
             .key(.up), .key(.down), .key(.left), .key(.right),
@@ -31,7 +30,27 @@ struct InputShortcutStripPresentationTests {
             .key(.backspace), .key(.shiftEnter),
         ])
         #expect(presentation.trailingItems == [.key(.enter)])
-        #expect(!presentation.items.contains(.paste))
-        #expect(!presentation.items.contains(.more))
+    }
+
+    @Test func theKeyboardIconsFollowTheKeyboardAndSwapGlyphsWhenKeysShow() {
+        let textKeyboard = TerminalKeyboardStripPresentation(
+            isKeyboardUp: true, isToolsKeyboardPresented: false, offersKeyboardSwitch: true)
+        #expect(textKeyboard.showsKeyboardSwitch)
+        #expect(textKeyboard.keyboardSwitchSymbol == "wrench.and.screwdriver")
+        #expect(textKeyboard.keyboardToggleSymbol == "keyboard.chevron.compact.down")
+
+        let keysKeyboard = TerminalKeyboardStripPresentation(
+            isKeyboardUp: true, isToolsKeyboardPresented: true, offersKeyboardSwitch: true)
+        #expect(keysKeyboard.showsKeyboardSwitch)
+        #expect(keysKeyboard.keyboardSwitchSymbol == "keyboard")
+
+        let keyboardDown = TerminalKeyboardStripPresentation(
+            isKeyboardUp: false, isToolsKeyboardPresented: false, offersKeyboardSwitch: true)
+        #expect(!keyboardDown.showsKeyboardSwitch)
+        #expect(keyboardDown.keyboardToggleSymbol == "keyboard")
+
+        let noSwitch = TerminalKeyboardStripPresentation(
+            isKeyboardUp: true, isToolsKeyboardPresented: false, offersKeyboardSwitch: false)
+        #expect(!noSwitch.showsKeyboardSwitch)
     }
 }

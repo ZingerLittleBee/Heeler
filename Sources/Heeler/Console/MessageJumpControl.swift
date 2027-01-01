@@ -104,8 +104,6 @@ struct MessageJumpControlAvailability: Equatable, Sendable {
     /// runs out its step budget.
     var isVisible: Bool { showsOlder || showsNewer }
 
-    static let hidden = Self(showsOlder: false, showsNewer: false, isEnabled: false)
-
     static func evaluate(
         isAlternateScreen: Bool,
         canScrollRemoteContent: Bool,
@@ -138,25 +136,6 @@ enum MessageJumpPlacement {
         return terminalHeight * TerminalKeyboardTapTarget.alternateScreenBottomFraction
     }
 
-    /// Height left above the protected bottom band.
-    static func availableHeight(terminalHeight: CGFloat) -> CGFloat {
-        max(0, terminalHeight - bottomInset(terminalHeight: terminalHeight))
-    }
-
-    /// Whether a control of `controlHeight` whose bottom sits `bottomInset`
-    /// above the terminal bottom stays entirely above the keyboard band.
-    static func sitsAboveBottomBand(
-        terminalHeight: CGFloat,
-        controlHeight: CGFloat,
-        bottomInset: CGFloat
-    ) -> Bool {
-        guard terminalHeight > 0, controlHeight >= 0 else { return false }
-        let bandTop = terminalHeight - Self.bottomInset(terminalHeight: terminalHeight)
-        let controlBottom = terminalHeight - bottomInset
-        let controlTop = controlBottom - controlHeight
-        return controlBottom <= bandTop + .ulpOfOne && controlTop >= 0
-    }
-
     /// How far the chrome can slide along the edge: from the terminal's top
     /// down to the lowest position that still clears the keyboard band.
     static func edgeTravel(
@@ -167,15 +146,14 @@ enum MessageJumpPlacement {
     }
 
     /// Frame for the chrome inside `terminalSize`, or `nil` when it cannot
-    /// fit entirely above the keyboard band or within the trailing edge.
+    /// fit entirely above the keyboard band.
     /// Callers hide the chrome on `nil` rather than letting it overlap.
     /// `edgeFraction` slides it along the edge: 0 at the top, 1 as low as the
-    /// band allows (``EdgeDockSettings``). `trailingPadding` defaults to
-    /// zero: the chrome is a tab docked flush against the trailing edge.
+    /// band allows (``EdgeDockSettings``). The chrome is a tab docked flush
+    /// against the trailing edge.
     static func frame(
         terminalSize: CGSize,
         chromeSize: CGSize,
-        trailingPadding: CGFloat = 0,
         minimumBottomInset: CGFloat = 0,
         edgeFraction: CGFloat = 1
     ) -> CGRect? {
@@ -183,19 +161,8 @@ enum MessageJumpPlacement {
         guard chromeSize.width > 0, chromeSize.height > 0 else { return nil }
 
         let inset = max(bottomInset(terminalHeight: terminalSize.height), minimumBottomInset)
-        guard sitsAboveBottomBand(
-            terminalHeight: terminalSize.height,
-            controlHeight: chromeSize.height,
-            bottomInset: inset)
-        else {
-            return nil
-        }
-
-        let maxWidth = max(0, terminalSize.width - trailingPadding)
-        let width = min(chromeSize.width, maxWidth)
-        guard width > 0 else { return nil }
-        let x = terminalSize.width - width - trailingPadding
-        guard x >= 0 else { return nil }
+        let width = min(chromeSize.width, terminalSize.width)
+        let x = terminalSize.width - width
         let lowest = terminalSize.height - inset - chromeSize.height
         guard lowest >= 0 else { return nil }
         let y = lowest * EdgeDockSettings.clamped(edgeFraction)
@@ -210,18 +177,22 @@ enum MessageJumpPlacement {
 struct AgentMessageJumpProfile: Equatable {
     let policy: TerminalMessageJumpPolicy
     let maximumPromptIndent: Int
+    let matchesSubmittedMessages: Bool
 
     static func forAgentKind(_ kind: String) -> Self {
-        if kind == SupportedAgentKind.grok.rawValue {
-            return Self(policy: .stickyPromptOvershoot, maximumPromptIndent: 5)
+        let indent = AttachUserMessageIndex.maximumPromptIndent
+        return switch SupportedAgentKind(rawValue: kind) {
+        case .grok:
+            Self(policy: .stickyPromptOvershoot, maximumPromptIndent: 5, matchesSubmittedMessages: false)
+        case .claude, .codex, .antigravity:
+            Self(policy: .neighborAppearance, maximumPromptIndent: indent, matchesSubmittedMessages: false)
+        default:
+            Self(policy: .neighborAppearance, maximumPromptIndent: indent, matchesSubmittedMessages: true)
         }
-        return Self(
-            policy: .neighborAppearance,
-            maximumPromptIndent: AttachUserMessageIndex.maximumPromptIndent)
     }
 }
 
-/// Owns the per-Attach index, scroll handle, and jump loop for Agent detail.
+/// Owns the scroll handle and jump loop for Agent detail.
 /// Constructed once per screen; reset when the Attach session is replaced.
 ///
 /// ``SessionGeneration`` mirrors ``TerminalInputController/SessionGeneration``:
@@ -235,37 +206,35 @@ final class AgentMessageJumpWiring {
     }
 
     let scrollControl: TerminalScrollControl
-    let messageIndex: AttachUserMessageIndex
     let controller: TerminalMessageJumpController
 
-    @ObservationIgnored private(set) var lastViewportFrame: String?
     private(set) var liveGeneration = SessionGeneration(value: 0)
-    private(set) var isJumpRunning = false
     private(set) var runningDirection: TerminalMessageJumpController.Direction?
     private(set) var reach = MessageJumpReach()
-    @ObservationIgnored private(set) var jumpInvocationCount = 0
 
     @ObservationIgnored private var nextGeneration: UInt64 = 0
     @ObservationIgnored private var jumpEpoch: UInt64 = 0
     @ObservationIgnored private var jumpTask: Task<Void, Never>?
 
     init(
-        policy: TerminalMessageJumpPolicy = .neighborAppearance,
-        maximumPromptIndent: Int = AttachUserMessageIndex.maximumPromptIndent,
+        profile: AgentMessageJumpProfile,
+        messageIndex: AttachUserMessageIndex,
         measuredRTT: @escaping @MainActor () -> Duration? = { nil }
     ) {
         let scrollControl = TerminalScrollControl()
-        let messageIndex = AttachUserMessageIndex(maximumPromptIndent: maximumPromptIndent)
         self.scrollControl = scrollControl
-        self.messageIndex = messageIndex
         self.controller = TerminalMessageJumpController(
-            policy: policy,
+            policy: profile.policy,
             step: { direction, rows in
                 scrollControl.scrollRows(
                     towardOlderContent: direction == .older,
                     rows: rows)
             },
-            visibleMessages: { messageIndex.visibleMessageKeys($0) },
+            visibleMessages: {
+                messageIndex.visibleMessageKeys(
+                    $0, maximumPromptIndent: profile.maximumPromptIndent,
+                    includesSubmitted: profile.matchesSubmittedMessages)
+            },
             viewportRows: { scrollControl.viewportRows },
             measuredRTT: measuredRTT)
         scrollControl.onTouchScroll = { [weak self] towardOlderContent in
@@ -273,19 +242,8 @@ final class AgentMessageJumpWiring {
         }
     }
 
-    convenience init(
-        profile: AgentMessageJumpProfile,
-        measuredRTT: @escaping @MainActor () -> Duration? = { nil }
-    ) {
-        self.init(
-            policy: profile.policy,
-            maximumPromptIndent: profile.maximumPromptIndent,
-            measuredRTT: measuredRTT)
-    }
-
     /// Feeds the jump controller from `TerminalScreenView.onViewportTextChanged`.
     func deliverViewportText(_ text: String) {
-        lastViewportFrame = text
         controller.frameDidChange(text)
     }
 
@@ -312,7 +270,6 @@ final class AgentMessageJumpWiring {
             defer {
                 if epoch == self.jumpEpoch {
                     self.jumpTask = nil
-                    self.isJumpRunning = false
                     self.runningDirection = nil
                     self.scrollControl.setJumpActive(false)
                 }
@@ -320,8 +277,6 @@ final class AgentMessageJumpWiring {
             guard !Task.isCancelled, self.isLive(session), epoch == self.jumpEpoch else {
                 return
             }
-            self.jumpInvocationCount &+= 1
-            self.isJumpRunning = true
             self.runningDirection = direction
             self.scrollControl.setJumpActive(true)
             await body(session)
@@ -390,22 +345,17 @@ final class AgentMessageJumpWiring {
         }
     }
 
-    /// Drops indexed messages, cancels an in-flight jump Task, and advances
-    /// the session generation. Entries describe one session's scrollback and
-    /// must not outlive it.
+    /// Cancels an in-flight jump Task and advances the session generation.
     func resetSession() {
         jumpTask?.cancel()
         jumpTask = nil
         jumpEpoch &+= 1
         nextGeneration &+= 1
         liveGeneration = SessionGeneration(value: nextGeneration)
-        isJumpRunning = false
         runningDirection = nil
         scrollControl.setJumpActive(false)
         reach = MessageJumpReach()
         controller.cancel()
-        messageIndex.reset()
-        lastViewportFrame = nil
     }
 }
 
@@ -543,7 +493,7 @@ struct MessageJumpControlView: View {
                 } else {
                     Image(systemName: systemImage)
                         .font(.system(size: 15, weight: .semibold))
-                        .opacity(TerminalFloatingButtonStyle.iconOpacity)
+                        .modifier(TerminalFloatingGlyph(palette: palette))
                 }
             }
         }
@@ -612,15 +562,31 @@ struct TerminalEdgeTabBackground: View {
     static let tabFillOpacity: Double = 0.3
 
     let palette: TerminalThemePalette
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        Self.shape
-            .fill(palette.background.mix(with: palette.foreground, by: 0.16).opacity(Self.tabFillOpacity))
-            .overlay {
-                Self.shape.strokeBorder(palette.foreground.opacity(0.2), lineWidth: 1)
+        Group {
+            if palette.isLight(in: colorScheme) {
+                Color.clear.headerGlass(in: Self.shape)
+            } else {
+                Self.shape
+                    .fill(palette.background.mix(with: palette.foreground, by: 0.16).opacity(Self.tabFillOpacity))
+                    .overlay {
+                        Self.shape.strokeBorder(palette.foreground.opacity(0.2), lineWidth: 1)
+                    }
+                    .shadow(color: .black.opacity(0.3), radius: 12, y: 4)
             }
-            .shadow(color: .black.opacity(0.3), radius: 12, y: 4)
-            .allowsHitTesting(false)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+struct TerminalFloatingGlyph: ViewModifier {
+    let palette: TerminalThemePalette
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        content.opacity(palette.isLight(in: colorScheme) ? 1 : TerminalFloatingButtonStyle.iconOpacity)
     }
 }
 
@@ -664,15 +630,22 @@ struct TerminalFloatingButtonStyle: ButtonStyle {
 /// Shared translucent terminal-theme surface for floating controls.
 struct TerminalFloatingControlBackground: View {
     let palette: TerminalThemePalette
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        Capsule()
-            .fill(palette.background.mix(with: palette.foreground, by: 0.16).opacity(0.82))
-            .overlay {
-                Capsule().strokeBorder(palette.foreground.opacity(0.2), lineWidth: 1)
+        Group {
+            if palette.isLight(in: colorScheme) {
+                Color.clear.headerGlass(in: Capsule())
+            } else {
+                Capsule()
+                    .fill(palette.background.mix(with: palette.foreground, by: 0.16).opacity(0.82))
+                    .overlay {
+                        Capsule().strokeBorder(palette.foreground.opacity(0.2), lineWidth: 1)
+                    }
+                    .shadow(color: .black.opacity(0.3), radius: 12, y: 4)
             }
-            .shadow(color: .black.opacity(0.3), radius: 12, y: 4)
-            .allowsHitTesting(false)
+        }
+        .allowsHitTesting(false)
     }
 }
 

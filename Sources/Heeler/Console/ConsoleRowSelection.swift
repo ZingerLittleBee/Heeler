@@ -14,25 +14,114 @@ enum ConsoleRowSelection {
     static let fill = Color(uiColor: ThemeVeil.selection)
 }
 
-/// A rounded, inset fill behind a selected sidebar row; nothing elsewhere.
-/// Compact width keeps no persistent selection, so the list's own press
-/// highlight is left alone there.
+/// A rounded, inset fill behind a selected row.
 struct ConsoleRowSelectionBackground: ViewModifier {
     let isSelected: Bool
+    var margin: CGFloat = 8
     @Environment(\.isSidebarColumn) private var isSidebarColumn
 
     func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         if isSidebarColumn {
-            let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
             content.listRowBackground(
                 shape
                     .fill(isSelected ? ConsoleRowSelection.fill : Color.clear)
                     .background(ListRowFocusHalo(shape: shape))
-                    .padding(.horizontal, 8)
+                    .padding(.horizontal, margin)
                     .padding(.vertical, 3))
         } else {
-            content
+            content.listRowBackground(
+                ConsoleRowReturnVeil(isSelected: isSelected)
+                    .clipShape(shape)
+                    .background(ListRowFocusHalo(shape: shape))
+                    .padding(.horizontal, margin)
+                    .padding(.vertical, 3)
+                    .background(Color(uiColor: .systemBackground)))
         }
+    }
+}
+
+struct ConsoleRowReturnVeil: UIViewRepresentable {
+    let isSelected: Bool
+
+    func makeUIView(context: Context) -> ConsoleRowReturnVeilView {
+        ConsoleRowReturnVeilView()
+    }
+
+    func updateUIView(_ view: ConsoleRowReturnVeilView, context: Context) {
+        view.isSelected = isSelected
+    }
+}
+
+final class ConsoleRowReturnVeilView: UIView {
+    var isSelected = false {
+        didSet { if isSelected != oldValue { settle() } }
+    }
+
+    private var isPressed = false {
+        didSet { if isPressed != oldValue { settle() } }
+    }
+
+    private weak var watchedCell: UICollectionViewCell?
+    private var pressObservation: NSKeyValueObservation?
+
+    init() {
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        isAccessibilityElement = false
+        backgroundColor = ThemeVeil.selection
+        alpha = 0
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is unavailable")
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        watchCell()
+        settle()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        watchCell()
+    }
+
+    private func watchCell() {
+        let cell = window == nil ? nil : enclosingListCell
+        guard cell !== watchedCell else { return }
+        watchedCell = cell
+        isPressed = false
+        pressObservation = cell?.observe(\.isHighlighted) { [weak self] cell, _ in
+            MainActor.assumeIsolated { self?.isPressed = cell.isHighlighted }
+        }
+    }
+
+    private func settle() {
+        guard window != nil, !isSelected, !isPressed else {
+            layer.removeAllAnimations()
+            alpha = isSelected || isPressed ? 1 : 0
+            return
+        }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, window != nil, !isSelected, !isPressed else { return }
+            UIView.animate(withDuration: 0.45, delay: 0.1, options: [.beginFromCurrentState, .curveEaseInOut]) {
+                self.alpha = 0
+            }
+        }
+    }
+}
+
+extension UIView {
+    fileprivate var enclosingListCell: UICollectionViewCell? {
+        var view = superview
+        while let current = view {
+            if let cell = current as? UICollectionViewCell { return cell }
+            view = current.superview
+        }
+        return nil
     }
 }
 
@@ -134,18 +223,9 @@ final class ListRowFocusHaloView: UIView {
         applyHalo()
     }
 
-    private var cell: UICollectionViewCell? {
-        var view = superview
-        while let current = view {
-            if let cell = current as? UICollectionViewCell { return cell }
-            view = current.superview
-        }
-        return nil
-    }
-
     /// The halo takes the cell's coordinate space.
     private func applyHalo() {
-        guard window != nil, let outline, let cell, !bounds.isEmpty else { return }
+        guard window != nil, let outline, let cell = enclosingListCell, !bounds.isEmpty else { return }
         let frame = convert(bounds, to: cell)
         let path: CGPath
         switch outline {

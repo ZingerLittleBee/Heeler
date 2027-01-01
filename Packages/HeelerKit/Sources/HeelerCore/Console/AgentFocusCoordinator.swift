@@ -63,15 +63,8 @@ package final class AgentFocusCoordinator {
     private var attempted = false
     private var task: Task<Void, Never>?
     private var focus: (@MainActor (ConsoleAgent.ID) async throws -> Void)?
-    private let onFailure: @MainActor (any Error) -> Void
 
-    package var isInFlight: Bool { task != nil }
-
-    package init(onFailure: @escaping @MainActor (any Error) -> Void = { error in
-        AgentFocusCoordinator.log.error("agent.focus failed: \(String(describing: error), privacy: .private)")
-    }) {
-        self.onFailure = onFailure
-    }
+    package init() {}
 
     package func update(
         _ state: ViewingState,
@@ -108,7 +101,7 @@ package final class AgentFocusCoordinator {
                 if self.generation == generation, !Task.isCancelled,
                     !(error is CancellationError), (error as? TransportError) != .cancelled
                 {
-                    self.onFailure(error)
+                    Self.log.error("agent.focus failed: \(String(describing: error), privacy: .private)")
                 }
             }
             // Keep the cancelled task's slot until it actually returns. Even

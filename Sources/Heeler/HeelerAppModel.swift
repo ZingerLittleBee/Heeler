@@ -74,6 +74,7 @@ final class HeelerAppModel {
         sceneDirectory: AgentSceneDirectory,
         hostStore: HostStore = HostStore(),
         console: ConsoleStore = ConsoleStore(
+            workspaceMemory: ConsoleWorkspaceMemory(defaults: .standard),
             activity: AgentActivityStore(defaults: .standard),
             bookmarks: BookmarkedConversationStore(defaults: .standard),
             followRecords: ChatFollowRecordStore(defaults: .standard),
@@ -84,6 +85,7 @@ final class HeelerAppModel {
                 defaults: .standard,
                 saveDebounce: HerdrCoreHostMemory.defaultSaveDebounce),
             harnessEdits: HarnessConfigEditStore(defaults: .standard),
+            doneConversations: ResumeDoneStore(defaults: .standard),
             pendingTitleRenames: PendingAgentTitleRenameStore(defaults: .standard),
             unsentText: UnsentTextStore(file: UnsentTextStore.defaultFile)),
         overlayNetworks: OverlayNetworkStore = OverlayNetworkStore(),
@@ -291,6 +293,9 @@ final class HeelerAppModel {
                 Task { await console.retryHostsWithRenewedCertificates(profileID: profileID) }
             }
         )
+        overlayNetworks.onOnline = { [weak console] networkID in
+            Task { await console?.retryHosts(signedInTo: networkID) }
+        }
     }
 
     private func protectedDataDidBecomeAvailable() {
@@ -382,13 +387,12 @@ final class HeelerAppModel {
                 }
                 let returningOnline = wasUnsatisfied
                 wasUnsatisfied = false
-                let defaultInterface = signature.defaultInterface
                 settleTask = Task {
                     if !returningOnline {
                         do { try await Task.sleep(for: Self.networkPathSettleDelay) } catch { return }
                     }
                     guard !Task.isCancelled else { return }
-                    await overlayNetworks.handleNetworkPathChange(defaultInterface: defaultInterface)
+                    await overlayNetworks.handleNetworkPathChange()
                     guard !Task.isCancelled else { return }
                     async let revalidation: Void = console.networkPathDidChange(isSatisfied: true)
                     async let upgrade: Void = routeUpgrader.check()
@@ -407,7 +411,7 @@ final class HeelerAppModel {
             NotificationObserverToken(name: UIApplication.willEnterForegroundNotification) { [weak self] _ in
                 guard let self else { return }
                 self.console.prepareForForegroundActivation()
-                self.overlayNetworks.wakeForForeground(defaultInterface: NetworkPathChanges.currentDefaultInterface)
+                self.overlayNetworks.wakeForForeground()
             }
         )
         Task {
@@ -447,7 +451,7 @@ final class HeelerAppModel {
             protectedDataDidBecomeAvailable()
             SSHCertificateProfileStore.shared.refreshForForeground()
             console.prepareForForegroundActivation()
-            overlayNetworks.wakeForForeground(defaultInterface: NetworkPathChanges.currentDefaultInterface)
+            overlayNetworks.wakeForForeground()
             activity.didBecomeActive()
             // Re-probes notification permission on every return, grace
             // period or not: the user may have flipped it in the Settings
@@ -458,6 +462,7 @@ final class HeelerAppModel {
         case .background:
             HostLatencySampleStore.shared.didEnterBackground()
             console.saveUnsentText()
+            console.flushPendingAgentCloseForBackground()
             console.flushCoreHostMemory()
             console.cancelForegroundActivationPreparation()
             activity.didEnterBackground()
@@ -473,7 +478,6 @@ final class HeelerAppModel {
     /// went stale and asks for the next run.
     func refreshUsageInBackground() async {
         protectedDataDidBecomeAvailable()
-        guard !hostStore.isCatalogUnavailable else { return }
         guard await scheduleUsageRefresh(), let publisher = console.usageWidgets else { return }
         await AgentUsageBackgroundRefresh.live().run(
             hosts: hostStore.integratedHosts, publisher: publisher, isUsageEnabled: { console.isUsageEnabled })
@@ -535,7 +539,6 @@ final class HeelerAppModel {
                 }
                 try? await Task.sleep(for: Self.hostUpdatesConnectSettleDelay)
                 await console.yieldToActiveAgentListScroll()
-                guard !Task.isCancelled else { return }
                 hostUpdates.reachabilityDidChange()
                 let reachable = arrived.filter { console.canReachNotificationFiles($0) }
                 guard !reachable.isEmpty else { return }
@@ -575,7 +578,6 @@ final class HeelerAppModel {
                 }
                 try? await Task.sleep(for: Self.notificationRegistrationConnectSettleDelay)
                 await console.yieldToActiveAgentListScroll()
-                guard !Task.isCancelled else { return }
                 let reachable = changed.filter { console.canReachNotificationFiles($0) }
                 guard !reachable.isEmpty else { return }
                 await self.notificationPreferences.refresh(reachable)
@@ -601,7 +603,6 @@ final class HeelerAppModel {
                 for id in reachable {
                     await console.yieldToForegroundChatLoad(on: id)
                 }
-                guard !Task.isCancelled else { return }
                 let stillReachable = reachable.filter { console.canReachNotificationFiles($0) }
                 guard !stillReachable.isEmpty else { return }
                 await self.notificationPreferences.refreshForDeviceToken(stillReachable)

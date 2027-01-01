@@ -387,10 +387,10 @@ the launcher in place.
 
 ## Pairing Code v3 (machine code)
 
-Version 3 is the code `heeler-pair` shows on a machine without herdr, such as
-one whose Servers are herdr-core or tmux (ADR 0057). Its payload is a version
-1 payload, with the same fields, rules and canonical encoding. `sock` and
-`herdr` are not fields of it, so a machine code never has a Herdr endpoint.
+Version 3 is the code `heeler-pair` shows on any macOS or Linux machine,
+whether it runs Herdr TUI, herdr-core, tmux or Rex (ADR 0057). Its payload is a
+version 1 payload, with the same fields, rules and canonical encoding. `sock`
+and `herdr` are not fields of it, so a machine code never has a Herdr endpoint.
 
 The version carries the one thing that differs: where the code was shown. A
 v1 code comes from the popup inside a running Herdr TUI, and the app lists
@@ -426,8 +426,9 @@ The command is this plugin's pairing screens and Enrollment entrypoint behind
 the modules the command loads, and `test/pair-cli-package.test.js` holds that
 list to the entry's import closure and its dependency ranges to this plugin's.
 The package has its own version, so releasing it does not change
-`PLUGIN_VERSION` or make the app ask Hosts to update the plugin. Release it
-with `make pair-cli` ([releasing guide](../docs/guides/releasing.md#publishing-heeler-pair)).
+`HeelerPluginCompatibility.bundled` or make the app ask Hosts to update the
+plugin. Release it with `make pair-cli`
+([releasing guide](../docs/guides/releasing.md#publishing-heeler-pair)).
 `pair-cli/` never reaches the `plugin` branch.
 
 ## Bootstrap Key lifecycle
@@ -811,6 +812,14 @@ the app's update notice installs from that branch. See
 - The startup and event hooks place the script, so right after the update
   the switch can still ask for it until an Agent's status changes once.
 
+### Updating to 0.16.1
+
+- Plugin 0.16.1 prices `claude-opus-5-6` and `claude-sonnet-5-6` in Usage
+  (price table 2026-12-25). Their Fast mode stays unpriced.
+- A message in a copied or resumed conversation is no longer counted twice,
+  and a file whose modification time alone changed no longer causes a full
+  scan. The existing cache is kept.
+
 ## Usage
 
 Plugin 0.7.0 adds Usage for Claude Code and Codex on Linux and macOS Hosts,
@@ -851,6 +860,16 @@ Usage Limits to turn it off (`--no-codex-limits`, Host Helper 0.5.9). Turning
 it off hides Codex plan windows across Usage and widgets, skips spawning
 `codex app-server` on updated Helpers and plugins, and keeps Codex Token Usage
 counted.
+
+**Vercel Token Pass limits** are off by default and turned on per Host with a
+file. Install Vercel's [fx](https://fx.sh) CLI, sign in with `fx login vercel`,
+then write `{"enabled": true}` to `vercel-limits.json` in the plugin's config
+directory or, for Host Helper, in the directory it is installed in
+(`~/.local/share/heeler/host-helper` on Linux). Heeler runs `fx usage --json` with the `fx` on
+the recorded `PATH` at most once a minute, except on a forced refresh, and
+shows the monthly window and, when the plan has one, the 5-hour window.
+Without the file, `fx` never runs. There is no card when `fx` is missing, is
+not signed in or has no Token Pass. Token Usage is not counted.
 
 **Claude Code Accounts** (plugin 0.8.0) keep subscriptions apart when one
 Host runs several, each from its own config directory (for example an Agent

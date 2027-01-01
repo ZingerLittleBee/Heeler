@@ -16,28 +16,7 @@ package struct AgySideQuestionFollower: Sendable {
         package var unchangedSideFileInterval: TimeInterval = 2
         package var backoff: [TimeInterval] = [2, 4, 8, 16, 30]
 
-        package init(
-            journalFollower: WorkflowJournalFollower.Limits = WorkflowJournalFollower.Limits(
-                lineCap: 256 << 10, prefixCap: 16 << 10, maximumBytes: 16 << 20),
-            annotationMaxBytes: Int = AgyAnnotation.maximumAnnotationBytes,
-            itemBudget: Int = 64 << 10,
-            callBudget: Int = 256 << 10,
-            itemsPerCall: Int = 4,
-            inactiveAnnotationInterval: TimeInterval = 10,
-            unchangedAnnotationInterval: TimeInterval = 2,
-            unchangedSideFileInterval: TimeInterval = 2,
-            backoff: [TimeInterval] = [2, 4, 8, 16, 30]
-        ) {
-            self.journalFollower = journalFollower
-            self.annotationMaxBytes = annotationMaxBytes
-            self.itemBudget = itemBudget
-            self.callBudget = callBudget
-            self.itemsPerCall = itemsPerCall
-            self.inactiveAnnotationInterval = inactiveAnnotationInterval
-            self.unchangedAnnotationInterval = unchangedAnnotationInterval
-            self.unchangedSideFileInterval = unchangedSideFileInterval
-            self.backoff = backoff
-        }
+        package init() {}
     }
 
     private struct StatFingerprint: Equatable, Sendable {
@@ -205,9 +184,8 @@ package struct AgySideQuestionFollower: Sendable {
     }
 
     private struct FollowedThread: Sendable {
-        let id: String
         let compactPath: String
-        var fullPath: String?
+        let fullPath: String?
         var follower: ThreadFollower
         var summary = Summary()
         var lastLook = 0
@@ -261,8 +239,7 @@ package struct AgySideQuestionFollower: Sendable {
         files: ChatHostFiles,
         limits: Limits = Limits(),
         expectingActivity: Bool = false,
-        at date: Date,
-        isCancellation: (any Error) -> Bool
+        at date: Date
     ) async -> AgySideQuestionSnapshot? {
         var limits = limits
         if expectingActivity {
@@ -296,7 +273,7 @@ package struct AgySideQuestionFollower: Sendable {
         if nextAnnotationLook.map({ date >= $0 }) ?? true {
             let ok = await pollAnnotation(
                 atPath: annotationPath, clockAdvanced: clockAdvanced,
-                files: files, limits: limits, at: date, isCancellation: isCancellation)
+                files: files, limits: limits, at: date)
             if !ok { return snapshot(isLive: true, at: date) }
         }
 
@@ -359,7 +336,7 @@ package struct AgySideQuestionFollower: Sendable {
                                     openedFull = true
                                 }
                             } catch {
-                                if isCancellation(error) { return snapshot(isLive: true, at: date) }
+                                if HostFilesFailure.isCancellation(error) { return snapshot(isLive: true, at: date) }
                             }
                         }
                         if !openedFull {
@@ -420,7 +397,7 @@ package struct AgySideQuestionFollower: Sendable {
                                 continue
                             }
                         } catch {
-                            if isCancellation(error) { return snapshot(isLive: true, at: date) }
+                            if HostFilesFailure.isCancellation(error) { return snapshot(isLive: true, at: date) }
                             followed.follower = .compact(
                                 WorkflowJournalFollower(
                                     path: followed.compactPath, limits: limits.journalFollower))
@@ -451,7 +428,7 @@ package struct AgySideQuestionFollower: Sendable {
                     followed.hasCaughtUpOnce = true
                 }
             } catch {
-                if isCancellation(error) { return snapshot(isLive: true, at: date) }
+                if HostFilesFailure.isCancellation(error) { return snapshot(isLive: true, at: date) }
                 if case .hostFileUnreadable? = error as? TransportError {
                     followed.isUnreadable = true
                 } else {
@@ -518,8 +495,7 @@ package struct AgySideQuestionFollower: Sendable {
         clockAdvanced: Bool,
         files: ChatHostFiles,
         limits: Limits,
-        at date: Date,
-        isCancellation: (any Error) -> Bool
+        at date: Date
     ) async -> Bool {
         do {
             guard let status = try await files.status(path) else {
@@ -582,7 +558,7 @@ package struct AgySideQuestionFollower: Sendable {
             }
             return true
         } catch {
-            if isCancellation(error) { return false }
+            if HostFilesFailure.isCancellation(error) { return false }
             Self.backOff(
                 failures: &annotationFailures, nextLook: &nextAnnotationLook, delays: limits.backoff, at: date)
             return true
@@ -592,21 +568,15 @@ package struct AgySideQuestionFollower: Sendable {
     private mutating func syncThreads(activeIDs: [String], in root: String, limits: Limits) {
         let valid = Set(activeIDs)
         threads = threads.filter { valid.contains($0.key) }
-        for id in activeIDs {
+        for id in activeIDs where threads[id] == nil {
             guard let compactPath = AgySwarmFollower.compactTranscriptPath(in: root, conversationID: id) else {
                 continue
             }
-            let fullPath = AgySwarmFollower.fullTranscriptPath(in: root, conversationID: id)
-            if threads[id] == nil || threads[id]?.compactPath != compactPath {
-                threads[id] = FollowedThread(
-                    id: id,
-                    compactPath: compactPath,
-                    fullPath: fullPath,
-                    follower: .compact(
-                        WorkflowJournalFollower(path: compactPath, limits: limits.journalFollower)))
-            } else {
-                threads[id]?.fullPath = fullPath
-            }
+            threads[id] = FollowedThread(
+                compactPath: compactPath,
+                fullPath: AgySwarmFollower.fullTranscriptPath(in: root, conversationID: id),
+                follower: .compact(
+                    WorkflowJournalFollower(path: compactPath, limits: limits.journalFollower)))
         }
     }
 

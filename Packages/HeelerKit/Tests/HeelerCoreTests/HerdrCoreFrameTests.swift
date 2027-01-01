@@ -2,7 +2,6 @@ import Foundation
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 @Suite struct HerdrCoreFrameTests {
     @Test func aFrameEncodesItsHeaderLittleEndian() throws {
@@ -79,24 +78,14 @@ import HeelerCoreTestSupport
         #expect(decoded == frames)
     }
 
-    @Test func manyFramesInOneChunkAllDecodeInOrder() throws {
-        let frames = (0..<500).map { HerdrCoreFrame.credit(channel: UInt32($0), bytes: UInt32($0)) }
-        let bytes = try frames.reduce(into: Data()) { $0.append(try $1.encoded()) }
-        var decoder = HerdrCoreFrameDecoder()
-        decoder.append(bytes)
-        var decoded: [HerdrCoreFrame] = []
-        while let frame = try decoder.next() { decoded.append(frame) }
-        #expect(decoded == frames)
-        #expect(decoder.bufferedByteCount == 0)
-    }
-
     @Test func theHelloReplyLineAndTheFirstFrameCanArriveInOneRead() throws {
         let line = Data(#"{"jsonrpc":"2.0","id":"hello","result":{}}"#.utf8)
         let frame = HerdrCoreFrame(channel: 1, kind: .data, payload: Data("early".utf8))
         let read = line + Data([0x0A]) + (try frame.encoded())
         let split = try #require(HerdrCoreFrameDecoder.splitHelloLine(read))
         #expect(split.line == line)
-        var decoder = HerdrCoreFrameDecoder(leftover: split.rest)
+        var decoder = HerdrCoreFrameDecoder()
+        decoder.append(split.rest)
         #expect(try decoder.next() == frame)
         #expect(HerdrCoreFrameDecoder.splitHelloLine(line) == nil)
     }

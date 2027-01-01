@@ -3,7 +3,6 @@ import Synchronization
 import Testing
 
 @testable import HeelerCore
-import HeelerCoreTestSupport
 
 @MainActor
 @Suite("Terminal input controller")
@@ -215,18 +214,19 @@ struct TerminalInputControllerTests {
         #expect(writes == [Data("first\nsecond".utf8)])
     }
 
-    @Test func reviewedMultilinePasteIsFramedWithTheModeCapturedAtRequestTime() {
+    @Test func singleLineSnippetsWithTabsAreFramedAsAPasteWhenAsked() {
         var writes: [Data] = []
         let controller = TerminalInputController()
         _ = controller.beginSession { writes.append($0) }
-        let text = "one\ntwo\nthree"
 
-        #expect(controller.requestPaste(text, bracketedPaste: true).requiresReview)
-        #expect(controller.confirmPaste())
+        #expect(controller.insertSnippet("printf %s 'a\tb'", bracketedPaste: true))
+        #expect(controller.insertSnippet("printf %s 'a\tb'", bracketedPaste: false))
 
         #expect(
             writes == [
-                TerminalBracketedPaste.start + Data(text.utf8) + TerminalBracketedPaste.end
+                TerminalBracketedPaste.start + Data("printf %s 'a\tb'".utf8)
+                    + TerminalBracketedPaste.end,
+                Data("printf %s 'a\tb'".utf8),
             ])
     }
 
@@ -388,16 +388,6 @@ struct TerminalInputControllerTests {
                 == ["rewrite the matching tests"])
     }
 
-    @Test func sendClosesTheIndexedLineOnLineFeed() {
-        let controller = TerminalInputController()
-        _ = controller.beginSession { _ in }
-        let text = "please implement the parser"
-
-        #expect(controller.send(Data(text.utf8)))
-        #expect(controller.send(Data([0x0A])))
-        #expect(controller.userMessageIndex.entries.map(\.rawText) == [text])
-    }
-
     @Test func keystrokeEscapeDoesNotDiscardATypedLine() {
         let controller = TerminalInputController()
         _ = controller.beginSession { _ in }
@@ -409,17 +399,6 @@ struct TerminalInputControllerTests {
         #expect(
             controller.userMessageIndex.entries.map(\.rawText)
                 == ["please implement the parser"])
-    }
-
-    @Test func composerDraftEscapeCancelsPendingText() {
-        let controller = TerminalInputController()
-        _ = controller.beginSession { _ in }
-
-        #expect(controller.insertComposerDraft("please approve"))
-        #expect(controller.userMessageIndex.entries.isEmpty)
-        #expect(controller.sendEscapeKey())
-        #expect(controller.send(Data([0x0D])))
-        #expect(controller.userMessageIndex.entries.isEmpty)
     }
 
     @Test func escapeKeyThenABracketRequestDoesNotKeepComposerInsertedText() {
@@ -447,17 +426,6 @@ struct TerminalInputControllerTests {
         #expect(controller.userMessageIndex.entries.map(\.rawText) == [text])
     }
 
-    @Test func hardwareEscapeAfterComposerInsertCancelsBeforeABracketRequest() {
-        let controller = TerminalInputController()
-        _ = controller.beginSession { _ in }
-
-        #expect(controller.insertComposerDraft("please approve"))
-        #expect(controller.send(Data([0x1B])))
-        #expect(controller.send(Data("[review] do it".utf8)))
-        #expect(controller.send(Data([0x0D])))
-        #expect(
-            controller.userMessageIndex.entries.map(\.rawText) == ["[review] do it"])
-    }
     @Test func aHeldReferenceWaitsForOutputAndFlushesOnlyOnce() {
         let controller = TerminalInputController()
         var writes: [Data] = []

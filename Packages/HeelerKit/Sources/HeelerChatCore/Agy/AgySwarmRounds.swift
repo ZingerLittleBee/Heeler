@@ -351,11 +351,8 @@ struct AgySwarmRoundFolder {
         var titles: [String: String] = [:]
         for plan in coordinator.plans where plan.step >= start && plan.step < end {
             if let closedAt, let date = plan.date, date > closedAt { break }
-            for (member, title) in plan.titles {
-                guard let title = AgySwarmText.oneLine(title) else { continue }
-                titles[member] = title
-            }
-            if let goal = AgySwarmText.oneLine(plan.goalTitle) { rounds[round].title = goal }
+            titles.merge(plan.titles) { _, new in new }
+            if let goal = plan.goalTitle { rounds[round].title = goal }
             if !plan.threads.isEmpty { rounds[round].threads = plan.threads }
         }
         rounds[round].titles = titles

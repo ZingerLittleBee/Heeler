@@ -8,7 +8,8 @@ import Foundation
 /// line of a code block that is a path, a link or a Markdown image whose
 /// destination is a path, or an absolute or home path spelled out in the
 /// text. Paths stay as written, which may be relative to the Agent's
-/// directory or start at `~`; the Agent's Chat resolves them when one is
+/// directory or start at `~`, except that a Windows path without a drive
+/// takes forward slashes; the Agent's Chat resolves them when one is
 /// opened (`ChatImagePath.resolve`).
 package enum ChatImageLink {
     /// The path as written, on the runs of message text that name an image.
@@ -137,7 +138,7 @@ package enum ChatImageLink {
     /// Globs, URLs other than `file:`, and bare extensions name no file.
     package static func path(written value: String) -> String? {
         let path = value.trimmingCharacters(in: .whitespaces)
-        guard !path.isEmpty, path.utf8.count <= 4_096,
+        guard !path.isEmpty, path.utf8.count <= 4_096, !path.contains("…"),
             path.rangeOfCharacter(from: .controlCharacters) == nil,
             path.rangeOfCharacter(from: .newlines) == nil
         else { return nil }
@@ -145,6 +146,8 @@ package enum ChatImageLink {
             guard let resolved = ChatImagePath.resolve(path, cwd: nil), namesMediaFile(resolved) else { return nil }
             return path
         }
+        if let below = ChatWindowsPath.belowDrive(path) { return Self.path(written: below) == nil ? nil : path }
+        if let relative = ChatWindowsPath.relative(path) { return Self.path(written: relative) }
         let isRooted = path.hasPrefix("/") || path.hasPrefix("~/")
         if !isRooted {
             guard path.first != "-", path.first != "~", path.rangeOfCharacter(from: relativeExclusions) == nil
@@ -158,7 +161,9 @@ package enum ChatImageLink {
     /// and a web image keeps only its alt text.
     package static func path(linkedBy url: URL) -> String? {
         if url.scheme?.lowercased() == "file" { return path(written: url.absoluteString) }
-        guard url.scheme == nil, let written = url.relativeString.removingPercentEncoding else { return nil }
+        guard let written = url.relativeString.removingPercentEncoding,
+            url.scheme == nil || ChatWindowsPath.belowDrive(written) != nil
+        else { return nil }
         return path(written: written)
     }
 
@@ -169,24 +174,30 @@ package enum ChatImageLink {
     /// Relative paths are left alone in prose, where `and/or.png` is not a
     /// file; a slash after a letter, digit or URL punctuation starts none.
     package static func pathRanges(in text: String) -> [Range<String.Index>] {
-        guard text.contains("/") else { return [] }
+        let hasDrives = text.contains(":\\") || text.contains(":/")
+        guard hasDrives || text.contains("/") else { return [] }
         var ranges: [Range<String.Index>] = []
         var previous: Character?
         var index = text.startIndex
         while index < text.endIndex {
             let character = text[index]
             let next = text.index(after: index)
-            let opensPath = character == "/" || (character == "~" && next < text.endIndex && text[next] == "/")
+            let opensDrive = hasDrives && Self.opensDrive(text[index...])
+            let opensPath =
+                opensDrive || character == "/" || (character == "~" && next < text.endIndex && text[next] == "/")
             guard opensPath, previous.map(Self.mayPrecedePath) ?? true else {
                 previous = character
                 index = next
                 continue
             }
             var end = index
-            while end < text.endIndex, !Self.endsPath(text[end]) { end = text.index(after: end) }
+            while end < text.endIndex, !Self.endsPath(text[end]) || (opensDrive && text[end] == "\\") {
+                end = text.index(after: end)
+            }
             // A candidate without an image is passed over whole, so the
             // slashes inside it start nothing.
-            let stop = Self.imageEnd(in: text[index..<end])
+            var stop = Self.imageEnd(in: text[index..<end])
+            if opensDrive, let found = stop, path(written: String(text[index..<found])) == nil { stop = nil }
             if let stop { ranges.append(index..<stop) }
             index = stop ?? end
             previous = text[text.index(before: index)]
@@ -265,7 +276,7 @@ package enum ChatImageLink {
             if index > 0 { plain += "\n" }
             let media = path(written: String(line))
             let shown = line.trimmingCharacters(in: .whitespaces)
-            guard let path = media ?? ChatFileLink.written(shown), let range = line.range(of: media ?? shown, options: .literal)
+            guard let path = media ?? ChatFileLink.written(shown), let range = line.range(of: shown, options: .literal)
             else {
                 plain += line
                 continue
@@ -310,11 +321,6 @@ package enum ChatImageLink {
         return result
     }
 
-    /// The paths `content` marks, each once, in reading order.
-    package static func paths(in content: AttributedString) -> [String] {
-        references(in: content).map(\.path)
-    }
-
     // MARK: Opening
 
     private static let scheme = "heeler-chat-image"
@@ -342,11 +348,6 @@ package enum ChatImageLink {
         else { return nil }
         let title = items.first(where: { $0.name == "title" })?.value
         return Reference(path: path, title: title?.isEmpty == true ? nil : title)
-    }
-
-    /// The path a link from `url(for:)` opens; nil for every other link.
-    package static func path(opening url: URL) -> String? {
-        opening(url)?.path
     }
 
     // MARK: Staged Numbering
@@ -454,10 +455,10 @@ package enum ChatImageLink {
         }
         if text.contains(":\\") {
             let windowsImagePattern =
-                #/[A-Za-z]:\\(?:[^\\\r\n"'<>|*?]+\\)*herdr-core\\(?:[^\\\r\n"'<>|*?]+\\)*files\\[^\\\r\n\s"'<>|*?]+\\image[^\\\r\n\s"'<>|*?]*\.(?:avif|bmp|gif|heic|heif|jpe?g|png|tiff?|webp)/#
+                #/[A-Za-z]:\\(?:[^\\:\r\n"'<>|*?]+\\)*(?:herdr-core\\(?:[^\\:\r\n"'<>|*?]+\\)*files\\[^\\:\r\n\s"'<>|*?]+|heeler(?:[.-][^\\:\r\n\s"'<>|*?]+)?\\stage-[^\\:\r\n\s"'<>|*?]+)\\image[^\\:\r\n\s"'<>|*?]*\.(?:avif|bmp|gif|heic|heif|jpe?g|png|tiff?|webp)/#
                 .ignoresCase()
             let windowsVideoPattern =
-                #/[A-Za-z]:\\(?:[^\\\r\n"'<>|*?]+\\)*herdr-core\\(?:[^\\\r\n"'<>|*?]+\\)*files\\[^\\\r\n\s"'<>|*?]+\\[^\\\r\n\s"'<>|*?]+\.(?:mp4|m4v|mov)/#
+                #/[A-Za-z]:\\(?:[^\\:\r\n"'<>|*?]+\\)*(?:herdr-core\\(?:[^\\:\r\n"'<>|*?]+\\)*files\\[^\\:\r\n\s"'<>|*?]+|heeler(?:[.-][^\\:\r\n\s"'<>|*?]+)?\\stage-[^\\:\r\n\s"'<>|*?]+)\\[^\\:\r\n\s"'<>|*?]+\.(?:mp4|m4v|mov)/#
                 .ignoresCase()
             for range in text.matches(of: windowsImagePattern).map(\.range)
                 + text.matches(of: windowsVideoPattern).map(\.range)
@@ -513,6 +514,14 @@ package enum ChatImageLink {
         return !"_-./~:\\@#%&+*$".contains(character)
     }
 
+    private static func opensDrive(_ text: Substring) -> Bool {
+        guard let letter = text.first, letter.isASCII, letter.isLetter else { return false }
+        let rest = text.dropFirst()
+        guard rest.first == ":" else { return false }
+        let separator = rest.dropFirst().first
+        return separator == "\\" || separator == "/"
+    }
+
     private static func endsPath(_ character: Character) -> Bool {
         character.isWhitespace || "\"'`<>()[]{}|*?\\，。；：、！？（）【】「」『』《》“”‘’".contains(character)
     }
@@ -530,7 +539,9 @@ package enum ChatImageLink {
                 end = candidate.index(after: end)
             }
             let prefix = String(candidate[..<end])
-            if end > candidate.index(after: dot), namesMediaFile(prefix), endsName(candidate[end...]) {
+            if end > candidate.index(after: dot), namesMediaFile(prefix), endsName(candidate[end...]),
+                candidate[end...].first != "\\"
+            {
                 return end
             }
             index = candidate.index(after: dot)
@@ -559,6 +570,9 @@ package enum ChatFileLink: AttributedStringKey {
 
     package static func path(_ text: String, allowsSpaces: Bool = false) -> String? {
         let path = text.trimmingCharacters(in: .whitespaces)
+        if let below = ChatWindowsPath.belowDrive(path) {
+            return Self.path(below, allowsSpaces: allowsSpaces) == nil ? nil : path
+        }
         guard !path.isEmpty, path.utf8.count <= 4096, !path.hasPrefix("-"),
             !path.hasPrefix("~") || path.hasPrefix("~/"), !path.contains("//"),
             !path.hasSuffix("/"), let name = path.split(separator: "/").last, name != ".", name != "..",
@@ -571,7 +585,9 @@ package enum ChatFileLink: AttributedStringKey {
     }
 
     package static func written(_ text: String) -> String? {
-        guard let path = path(withoutLocation(text)), path.contains("/") else { return nil }
+        let plain = withoutLocation(text)
+        if let below = ChatWindowsPath.belowDrive(plain) { return written(below) == nil ? nil : plain }
+        guard let path = path(ChatWindowsPath.relative(plain) ?? plain), path.contains("/") else { return nil }
         if path.hasPrefix("/") { return path.dropFirst().contains("/") ? path : nil }
         if path.hasPrefix("~/") || path.hasPrefix("./") || path.hasPrefix("../") { return path }
         let name = path.split(separator: "/").last.map(String.init) ?? path
@@ -601,27 +617,38 @@ package enum ChatFileLink: AttributedStringKey {
         components.fragment = nil
         guard let target = components.url else { return nil }
         if target.isFileURL {
-            return ChatImagePath.resolve(target.absoluteString, cwd: nil).flatMap { path(withoutLocation($0), allowsSpaces: true) }
+            return ChatImagePath.resolve(target.absoluteString, cwd: nil).flatMap { linked(withoutLocation($0)) }
         }
         guard target.host == nil, let decoded = target.relativeString.removingPercentEncoding else { return nil }
         let plain = withoutLocation(decoded)
-        if target.scheme != nil, plain.contains(":") || !plain.contains(".") { return nil }
-        return path(plain, allowsSpaces: true)
+        if target.scheme != nil, ChatWindowsPath.belowDrive(plain) == nil, plain.contains(":") || !plain.contains(".") {
+            return nil
+        }
+        return linked(plain)
     }
 
-    /// In prose only a complete token containing a slash looks enough like a
-    /// path. Don't start matching halfway through a URL or command argument.
+    private static func linked(_ plain: String) -> String? {
+        let drive = plain.hasPrefix("/") ? String(plain.dropFirst()) : plain
+        if ChatWindowsPath.belowDrive(drive) != nil { return path(drive, allowsSpaces: true) }
+        return path(ChatWindowsPath.relative(plain) ?? plain, allowsSpaces: true)
+    }
+
+    /// In prose only a complete token containing a slash or starting at a
+    /// Windows drive looks enough like a path. Don't start matching halfway
+    /// through a URL or command argument.
     package static func append(_ text: Substring, attributes: AttributeContainer, to content: inout AttributedString) {
         var start = text.startIndex
-        if text.contains("/") {
+        if text.contains("/") || text.contains(":\\") {
             let tokens = text.split { $0.isWhitespace || "\"'`()[]{}<>,，。；：、！？（）【】「」『』《》“”‘’".contains($0) }
-            for token in tokens where token.contains("/") {
+            for token in tokens where token.contains("/") || token.dropFirst().hasPrefix(":\\") {
                 var end = token.endIndex
                 while end > token.startIndex, ".:;!?".contains(text[text.index(before: end)]) {
                     end = text.index(before: end)
                 }
                 let shown = String(text[token.startIndex..<end])
-                guard let path = written(shown.hasSuffix("/") ? String(shown.dropLast()) : shown) else { continue }
+                let isFolder =
+                    shown.hasSuffix("/") || (shown.hasSuffix("\\") && ChatWindowsPath.belowDrive(shown) != nil)
+                guard let path = written(isFolder ? String(shown.dropLast()) : shown) else { continue }
                 content.append(AttributedString(String(text[start..<token.startIndex]), attributes: attributes))
                 var piece = AttributedString(shown, attributes: attributes)
                 piece[Self.self] = path

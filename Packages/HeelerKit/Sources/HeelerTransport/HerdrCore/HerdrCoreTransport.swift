@@ -161,15 +161,14 @@ extension HerdrCoreTransport {
     /// reads not running at once. `sleep` throws to stop the wait, as `isWanted`
     /// returning false does.
     package func helloAcrossHolderRestart(
-        policy: HerdrCoreHolderRestartPolicy,
         sleep: @Sendable (Duration) async throws -> Void,
         isWanted: @Sendable () async -> Bool
     ) async throws -> HerdrCoreServerInfo {
         do {
             return try await hello()
         } catch TransportError.herdrCoreNotRunning(socketPath: let path, socketFilePresent: true) {
-            for _ in 0..<policy.polls {
-                try await sleep(policy.pollInterval)
+            for _ in 0..<HerdrCoreHolderRestartPolicy.default.polls {
+                try await sleep(HerdrCoreHolderRestartPolicy.default.pollInterval)
                 guard await isWanted() else { throw TransportError.cancelled }
                 do {
                     return try await helloAtLastLocation()
@@ -249,7 +248,7 @@ package enum HerdrCoreAgentDiscovery: Sendable {
     case windowsCommand(String)
 }
 
-/// What a whole command line on a native Windows Host is for, which sets how long it
+/// What one exec on a native Windows Host is for, which sets how long it
 /// gets. Unlike the POSIX scripts, none of these needs a marker of its own: SSH reaps
 /// the channel when the time is up.
 package enum WindowsHostExec: Sendable {
@@ -282,6 +281,8 @@ package protocol HerdrCoreHostConnection: HostServices, HostHelperHost {
 
     /// Runs a whole command line on a native Windows Host in one bounded exec.
     func runWindowsCommand(_ command: String, for purpose: WindowsHostExec) async throws -> GitExecResult
+
+    func runWindowsScript(_ script: String, for purpose: WindowsHostExec) async throws -> GitExecResult
 
     /// Runs the confirmed Start's script in one bounded exec.
     func runCoreStart(_ script: Data) async throws -> GitExecResult
@@ -552,8 +553,8 @@ package actor HerdrCoreSSHTransport: HerdrCoreTransport {
             let nonce = nonce()
             let result =
                 try await resolvedPlatform() == .nativeWindows
-                ? try await connection.runWindowsCommand(
-                    try HerdrCoreEnvironmentCheck.windowsCommand(pids: pids, nonce: nonce), for: .processRead)
+                ? try await connection.runWindowsScript(
+                    try HerdrCoreEnvironmentCheck.windowsScript(pids: pids, nonce: nonce), for: .processRead)
                 : try await connection.runHostProcessRead(
                     try HerdrCoreEnvironmentCheck.script(pids: pids, nonce: nonce))
             guard result.exitStatus == 0 else { return [] }
@@ -590,10 +591,9 @@ package actor HerdrCoreSSHTransport: HerdrCoreTransport {
     ) async throws -> [String: HostProcessReader.Facts] {
         let nonce = nonce()
         if try await resolvedPlatform() == .nativeWindows {
-            let result = try await connection.runWindowsCommand(
-                try HostProcessReader.windowsCommand(request, nonce: nonce), for: .processRead)
-            guard result.exitStatus == 0 else { return [:] }
-            return (try? HostProcessReader.parseWindows(stdout: result.stdout, nonce: nonce, request: request)) ?? [:]
+            return try await HostProcessReader.readWindows(request, nonce: nonce) { [connection] script in
+                try await connection.runWindowsScript(script, for: .processRead)
+            }
         }
         let script = try HostProcessReader.script(request, nonce: nonce)
         let result = try await connection.runHostProcessRead(script)
@@ -616,14 +616,13 @@ package actor HerdrCoreSSHTransport: HerdrCoreTransport {
     }
 
     package func call(_ method: String, params: JSONValue, isMutation: Bool) async throws -> JSONValue {
-        let highPriority = isMutation || SSHOperationContext.priority == .interactive
         return try await onInventoryLink { link in
             try await link.call(
                 method,
                 params: params,
                 deadline: Self.callDeadline,
                 isMutation: isMutation,
-                highPriority: highPriority)
+                highPriority: isMutation)
         }
     }
 

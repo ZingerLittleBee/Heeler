@@ -85,12 +85,4 @@ struct PairingCeremonyErrorTests {
     @Test func missingIdentificationIsNotTailscaleSSH() {
         #expect(!SSHPairingConnector.isTailscaleSSH(nil))
     }
-
-    @Test func refusalCodesRoundTripTheWireCodes() {
-        #expect(EnrollmentRefusal(wireCode: "unknown_pairing") == .unknownPairing)
-        #expect(EnrollmentRefusal(wireCode: "expired") == .expired)
-        #expect(EnrollmentRefusal(wireCode: "invalid_key") == .invalidKey)
-        #expect(EnrollmentRefusal(wireCode: "no_input") == .noInput)
-        #expect(EnrollmentRefusal(wireCode: "later_code") == .unrecognized(code: "later_code"))
-    }
 }

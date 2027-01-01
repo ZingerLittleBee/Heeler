@@ -17,8 +17,7 @@ package enum AgyModelCatalog {
     /// `agy models` cannot query the account from a non-interactive SSH exec —
     /// notably macOS `sshd` public-key logins, whose `Background` session
     /// leaves `login.keychain-db` locked while `herdr` in the GUI session is
-    /// signed in — or on transports without POSIX shell exec (`herdr-core`,
-    /// native Windows).
+    /// signed in.
     package static let defaultChoices: [Choice] = parse(Data("""
         gemini-4-carbon-medium         Gemini 4 Carbon (Medium)
         gemini-4-carbon-high           Gemini 4 Carbon (High)
@@ -109,6 +108,15 @@ package enum AgyModelCatalog {
             "exec agy models",
         ]
         return Data((lines.joined(separator: "\n") + "\n").utf8)
+    }
+
+    package static var windowsCommand: String {
+        PowerShellCommand.encoded(
+            """
+            [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+            $null | & agy models 2>$null
+            exit $LASTEXITCODE
+            """, loadingProfile: true)
     }
 
     /// Parses `agy models` stdout into menu choices.
@@ -222,15 +230,13 @@ package enum AgyModelCatalog {
     /// Resolves a `PLANNER_RESPONSE` `"model"` slug (such as
     /// `"gemini-4-carbon-high"` or `"gemini-pro-orchestrator"`) into the
     /// display family and optional adjustable effort.
-    package static func resolveModelSlug(
-        _ rawSlug: String, in choices: [Choice] = defaultChoices
-    ) -> (model: String, effort: String?)? {
+    package static func resolveModelSlug(_ rawSlug: String) -> (model: String, effort: String?)? {
         let slug = rawSlug.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !slug.isEmpty, slug != "None" else { return nil }
         if slug.contains(" ") {
-            return resolveDisplayLabel(slug, in: choices)
+            return resolveDisplayLabel(slug, in: defaultChoices)
         }
-        for choice in choices {
+        for choice in defaultChoices {
             for effort in choice.efforts {
                 if choice.variantSlugs[effort]?.caseInsensitiveCompare(slug) == .orderedSame {
                     return (choice.title, effort)

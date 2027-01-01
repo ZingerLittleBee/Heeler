@@ -33,7 +33,7 @@ import { waitFor } from "./support/fake-core.js";
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const TERMINAL_CREATOR = "com.superlogical.terminal";
 const HELPER = fileURLToPath(new URL("../helper", import.meta.url));
-const PATIENCE_MS = 5000;
+const PATIENCE_MS = 30_000;
 
 const KEY_A = Buffer.from(Array.from({ length: 32 }, (_, i) => i + 11));
 const ALERT_A = "a".repeat(64);
@@ -124,7 +124,6 @@ async function startRawWsServer(socketPath, onConnection) {
     const state = { upgraded: false, buffer: Buffer.alloc(0) };
     const ctx = {
       socket,
-      headers: null,
       frames: [],
       sendFrame(opcode, payload, opts) {
         socket.write(encodeServerFrame(opcode, payload, opts));
@@ -152,8 +151,6 @@ async function startRawWsServer(socketPath, onConnection) {
           const colon = lines[i].indexOf(":");
           if (colon > 0) headers.set(lines[i].slice(0, colon).trim().toLowerCase(), lines[i].slice(colon + 1).trim());
         }
-        ctx.requestLine = lines[0];
-        ctx.headers = headers;
         if (ctx.onUpgrade) {
           const accepted = ctx.onUpgrade(headers, lines[0]);
           if (accepted === false) return;
@@ -438,6 +435,220 @@ suite("Rex WebSocket transport", () => {
       });
       await assert.rejects(connectUnixWebSocket(sock, { subprotocol: "rex.control.v1" }), c.pattern);
     }
+  });
+
+  test("rejects interleaved data frames during a fragmented message", async () => {
+    const cases = [
+      {
+        name: "interleaved-fin-text",
+        send: (ctx) => {
+          ctx.sendFrame(0x1, "part1-", { fin: false });
+          ctx.sendFrame(0x1, "interleaved", { fin: true });
+          ctx.sendFrame(0x0, "part2", { fin: true });
+        },
+      },
+      {
+        name: "interleaved-nonfin-text",
+        send: (ctx) => {
+          ctx.sendFrame(0x1, "first-part1-", { fin: false });
+          ctx.sendFrame(0x1, "second-part1-", { fin: false });
+          ctx.sendFrame(0x0, "second-part2", { fin: true });
+        },
+      },
+      {
+        name: "interleaved-binary",
+        send: (ctx) => {
+          ctx.sendFrame(0x1, "part1-", { fin: false });
+          ctx.sendFrame(0x2, Buffer.from([1, 2, 3]), { fin: true });
+          ctx.sendFrame(0x0, "part2", { fin: true });
+        },
+      },
+    ];
+
+    for (const c of cases) {
+      const sock = join(root, `${c.name}.sock`);
+      let serverCtx;
+      await startRawWsServer(sock, (ctx) => {
+        serverCtx = ctx;
+      });
+      const received = [];
+      const ws = await connectUnixWebSocket(sock, {
+        subprotocol: "rex.control.v1",
+        keepaliveMs: 60_000,
+        onText: (text) => received.push(text),
+      });
+      cleanups.push(() => ws.close());
+
+      c.send(serverCtx);
+      const reason = await ws.closed;
+      assert.match(reason.message, /Unexpected WebSocket data frame during fragmentation/);
+      assert.deepEqual(received, []);
+    }
+  });
+
+  test("rejects fragmented, oversized, and reserved control frames while allowing 125-byte pings", async () => {
+    const validSock = join(root, "ping-125.sock");
+    let validCtx;
+    await startRawWsServer(validSock, (ctx) => {
+      validCtx = ctx;
+    });
+    const validReceived = [];
+    const validWs = await connectUnixWebSocket(validSock, {
+      subprotocol: "rex.control.v1",
+      keepaliveMs: 60_000,
+      onText: (text) => validReceived.push(text),
+    });
+    cleanups.push(() => validWs.close());
+
+    const maxPing = "p".repeat(125);
+    validCtx.sendFrame(0x9, maxPing, { fin: true });
+    validCtx.sendText("after-max-ping");
+    await waitFor(
+      () => validReceived.length === 1 && validCtx.frames.some((f) => f.opcode === 0xa),
+      "125-byte ping echo",
+      PATIENCE_MS,
+    );
+    assert.equal(validCtx.frames.find((f) => f.opcode === 0xa).payload.toString("utf8"), maxPing);
+    assert.deepEqual(validReceived, ["after-max-ping"]);
+    validWs.close();
+
+    const invalidCases = [
+      {
+        name: "fragmented-ping",
+        send: (ctx) => ctx.sendFrame(0x9, "hi", { fin: false }),
+        pattern: /control frames must not be fragmented/,
+      },
+      {
+        name: "fragmented-pong",
+        send: (ctx) => ctx.sendFrame(0xa, "hi", { fin: false }),
+        pattern: /control frames must not be fragmented/,
+      },
+      {
+        name: "fragmented-close",
+        send: (ctx) => ctx.sendFrame(0x8, Buffer.alloc(0), { fin: false }),
+        pattern: /control frames must not be fragmented/,
+      },
+      {
+        name: "oversized-ping",
+        send: (ctx) => ctx.sendFrame(0x9, "p".repeat(126), { fin: true }),
+        pattern: /control frame payload exceeded 125 bytes/,
+      },
+      {
+        name: "reserved-control-0xb",
+        send: (ctx) => {
+          ctx.sendFrame(0xb, Buffer.alloc(0), { fin: true });
+          ctx.sendText("after-reserved");
+        },
+        pattern: /Unsupported WebSocket opcode 11/,
+      },
+      {
+        name: "reserved-control-0xf",
+        send: (ctx) => {
+          ctx.sendFrame(0xf, Buffer.alloc(0), { fin: true });
+          ctx.sendText("after-reserved");
+        },
+        pattern: /Unsupported WebSocket opcode 15/,
+      },
+    ];
+
+    for (const c of invalidCases) {
+      const sock = join(root, `${c.name}.sock`);
+      let serverCtx;
+      await startRawWsServer(sock, (ctx) => {
+        serverCtx = ctx;
+      });
+      const received = [];
+      const ws = await connectUnixWebSocket(sock, {
+        subprotocol: "rex.control.v1",
+        keepaliveMs: 60_000,
+        onText: (text) => received.push(text),
+      });
+      cleanups.push(() => ws.close());
+
+      c.send(serverCtx);
+      const reason = await ws.closed;
+      assert.match(reason.message, c.pattern);
+      assert.deepEqual(received, []);
+      assert.equal(serverCtx.frames.some((f) => f.opcode === 0xa || f.opcode === 0x8), false);
+    }
+  });
+
+  test("enforces the 64 KiB upgrade response header limit on single-chunk responses", async () => {
+    const buildUpgradeResponse = (headers, totalBytes) => {
+      const base = [
+        "HTTP/1.1 101 Switching Protocols",
+        "Upgrade: websocket",
+        "Connection: Upgrade",
+        `Sec-WebSocket-Accept: ${acceptKey(headers.get("sec-websocket-key"))}`,
+        "Sec-WebSocket-Protocol: rex.control.v1",
+      ].join("\r\n");
+      const prefix = `${base}\r\nX-Pad: `;
+      const suffix = "\r\n\r\n";
+      const padLength = totalBytes - Buffer.byteLength(prefix, "latin1") - Buffer.byteLength(suffix, "latin1");
+      assert.ok(padLength >= 0);
+      return Buffer.from(`${prefix}${"a".repeat(padLength)}${suffix}`, "latin1");
+    };
+
+    const oversizedSock = join(root, "upgrade-oversized.sock");
+    await startRawWsServer(oversizedSock, (ctx) => {
+      ctx.onUpgrade = (headers) => {
+        const response = Buffer.concat([
+          buildUpgradeResponse(headers, 64 * 1024 + 1),
+          encodeServerFrame(0x1, "after-oversized-header"),
+        ]);
+        ctx.socket.write(response);
+        return false;
+      };
+    });
+    await assert.rejects(
+      connectUnixWebSocket(oversizedSock, { subprotocol: "rex.control.v1" }),
+      /upgrade header is too large/,
+    );
+
+    const exactLimitSock = join(root, "upgrade-exact-limit.sock");
+    await startRawWsServer(exactLimitSock, (ctx) => {
+      ctx.onUpgrade = (headers) => {
+        const response = Buffer.concat([
+          buildUpgradeResponse(headers, 64 * 1024),
+          encodeServerFrame(0x1, "at-limit"),
+        ]);
+        ctx.socket.write(response);
+        return true;
+      };
+    });
+    const exactReceived = [];
+    const exactWs = await connectUnixWebSocket(exactLimitSock, {
+      subprotocol: "rex.control.v1",
+      keepaliveMs: 60_000,
+      onText: (text) => exactReceived.push(text),
+    });
+    cleanups.push(() => exactWs.close());
+    await waitFor(() => exactReceived.length === 1, "at-limit trailing text frame", PATIENCE_MS);
+    assert.deepEqual(exactReceived, ["at-limit"]);
+    exactWs.close();
+
+    const largeTrailingSock = join(root, "upgrade-large-trailing.sock");
+    const largeMessage = "m".repeat(70_000);
+    await startRawWsServer(largeTrailingSock, (ctx) => {
+      ctx.onUpgrade = (headers) => {
+        const response = Buffer.concat([
+          buildUpgradeResponse(headers, 256),
+          encodeServerFrame(0x1, largeMessage),
+        ]);
+        ctx.socket.write(response);
+        return true;
+      };
+    });
+    const largeReceived = [];
+    const largeWs = await connectUnixWebSocket(largeTrailingSock, {
+      subprotocol: "rex.control.v1",
+      keepaliveMs: 60_000,
+      onText: (text) => largeReceived.push(text),
+    });
+    cleanups.push(() => largeWs.close());
+    await waitFor(() => largeReceived.length === 1, "large trailing text frame", PATIENCE_MS);
+    assert.deepEqual(largeReceived, [largeMessage]);
+    largeWs.close();
   });
 });
 

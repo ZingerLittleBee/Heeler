@@ -19,9 +19,6 @@ struct WorkspaceTerminalDetailView: View {
     var keyboardHandoff: TerminalKeyboardHandoff? = nil
     /// The surface Agent details open on; nil counts as the terminal.
     var agentSurface: AgentDetailSurfaceSettings? = nil
-    /// Where the terminal's screen hears and measures the keyboard. Nil gives
-    /// it one of its own on UIKit's center; a test passes one it drives.
-    var keyboardInset: TerminalKeyboardInset? = nil
     /// Where Back goes: the Console, or the Agent this was pushed over.
     var backTitle = String(localized: "Back to Console")
     let onBack: () -> Void
@@ -54,10 +51,6 @@ struct WorkspaceTerminalDetailView: View {
 
     private var identity: ShellTerminalIdentity {
         ShellTerminalIdentity(paneID: terminal.paneID, tabID: terminal.tabID, terminalID: terminal.terminalID)
-    }
-
-    private var poolKey: TerminalConnectionPool.Key {
-        .init(hostID: terminal.hostID, identity: identity)
     }
 
     private var themePalette: TerminalThemePalette {
@@ -136,6 +129,7 @@ struct WorkspaceTerminalDetailView: View {
                     let copyablePaneID = capabilities.copyablePaneID(terminal.paneID)
                     let certificateProfileID = console.certificateProfileID(for: terminal.hostID)
                     let isHostConnected = console.hostStatuses[terminal.hostID] == .connected
+                    let composerButtons = console.composerButtons.layout(for: terminal.hostID)
                     let checkout = console.workspaces(for: terminal.hostID)
                         .first { $0.id == terminal.workspaceID }?.checkout
                     let offers = ShellTerminalWorkspaceOffers(
@@ -165,7 +159,8 @@ struct WorkspaceTerminalDetailView: View {
                             drawerOffersNewTerminal: drawer?.onNewTerminal != nil,
                             drawerIsCreatingTerminal: drawer?.isCreatingTerminal ?? false,
                             backTitle: backTitle,
-                            themeAppearance: themeAppearance)
+                            themeAppearance: themeAppearance,
+                            composerButtons: composerButtons)
                     ) {
                         ShellTerminalView(
                             store: entry.store,
@@ -207,18 +202,23 @@ struct WorkspaceTerminalDetailView: View {
                             chatDepartures: AgentChatDepartures(
                                 opensOnChat: { opensOnChat($0) },
                                 awaitingKeyboardHide: $departureAwaitingKeyboardHide),
-                            keyboardInsetOverride: keyboardInset,
                             localScreen: { [console, hostID = terminal.hostID] paneID in
                                 console.localTerminalScreen(paneID, on: hostID)
                             },
-                            readScreenBatch: { [console, hostID = terminal.hostID] paneIDs in
-                                await console.readTerminalScreens(paneIDs, on: hostID)
+                            readScreenBatch: { [console, hostID = terminal.hostID] paneIDs, leading, onLead in
+                                await console.readTerminalScreens(paneIDs, on: hostID, leading: leading, onLead: onLead)
                             },
                             hostLatency: { [console, hostID = terminal.hostID] in
                                 console.hostLatencies[hostID]
                             },
                             certificateProfileID: certificateProfileID,
                             isHostConnected: isHostConnected,
+                            sendTo: { [console, terminal] in
+                                AgentComposerSendTo(
+                                    from: SendToSender(terminal: terminal), console: console,
+                                    open: { onSelectAgent($0) })
+                            },
+                            composerButtons: composerButtons,
                             onBack: { onBack() })
                     }
                     .equatable()
@@ -331,7 +331,7 @@ struct WorkspaceTerminalDetailView: View {
         .modifier(AgentKeyboardDeparture(
             awaitingHide: $departureAwaitingKeyboardHide,
             // Where the terminal's screen hears the keyboard.
-            notificationCenter: keyboardInset?.notificationCenter ?? .default,
+            notificationCenter: .default,
             complete: completeDeparture))
         .alert("Couldn't Close Terminal", isPresented: Binding(
             get: { closeFailure != nil }, set: { if !$0 { closeFailure = nil } })
@@ -597,4 +597,5 @@ private struct WorkspaceShellSurfaceKey: Equatable, Sendable {
     let drawerIsCreatingTerminal: Bool
     let backTitle: String
     let themeAppearance: ColorScheme
+    let composerButtons: ComposerButtonLayout
 }

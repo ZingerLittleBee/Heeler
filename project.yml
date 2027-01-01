@@ -1,6 +1,5 @@
 name: Heeler
 options:
-  bundleIdPrefix: dev.bybee
   deploymentTarget:
     iOS: "18.0"
   createIntermediateGroups: true
@@ -43,12 +42,15 @@ packages:
   # release of heeler-overlay-natives, pinned in its own Package.swift.
   HeelerOverlay:
     path: Packages/HeelerOverlay
-  # Pin the reviewed 2.2.2026103001 source commit. Its prebuilt libghostty is
-  # Ghostty 1e9e14af5df1, asset revision 3, with SwiftPM checksum
-  # 0bf7e5e13f8e42ffca040a6cef7e985fc30bcaa81ff513bd2a93eb097398c6d8.
+  # Pin the reviewed 2.2.2026122402 source commit. Its prebuilt libghostty is
+  # Ghostty 5123a918e0fc with SwiftPM checksum
+  # 912230b02123410c73223bfbc200bcd6e25f2de3aeb7a234d23dfa02c6df7ae1.
   GhosttyTerminal:
     url: https://github.com/Lakr233/libghostty-spm.git
-    revision: "3404c8a2e6403d0a5e730eb08abdaa1c865a83e9"
+    revision: "02251de7ba9568b299058ab799e61adb4e068682"
+  SwiftMath:
+    url: https://github.com/mgriebling/SwiftMath.git
+    exactVersion: 1.8.1
 
 targets:
   Heeler:
@@ -172,17 +174,18 @@ targets:
       - package: HeelerSSH
       - package: HeelerOverlay
       - package: GhosttyTerminal
+      - package: SwiftMath
       - target: HeelerNotificationService
       - target: HeelerWidgets
     postBuildScripts:
       - name: Pack Bundled Resources
         script: python3 "${SRCROOT}/scripts/pack-bundled-resources.py" "${SRCROOT}" "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}"
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/SwiftMath_SwiftMath.bundle
         basedOnDependencyAnalysis: false
 
   # Decrypts Agent Notifications before display (ADR 0008, #71). A thin
-  # shell: the logic lives in HeelerNotificationCore, tested from the app
-  # suite. The extension cannot link the app, so the shared sources (and the
-  # few app files they lean on) are compiled in directly.
+  # shell: the logic lives in HeelerExtensionCore.
   HeelerNotificationService:
     type: app-extension
     platform: iOS
@@ -216,8 +219,7 @@ targets:
 
   # Lock-screen / Dynamic Island Live Activity (docs/agents/live-activity-contract.md).
   # Thin WidgetKit shell: attributes, envelope open, and Notification Key
-  # selection live in HeelerActivityCore / HeelerNotificationCore, compiled
-  # in the same way as the notification service extension (the appex cannot
+  # selection live in HeelerExtensionCore (the appex cannot
   # link the app). @main is the WidgetBundle; there is no principal class.
   HeelerWidgets:
     type: app-extension
