@@ -3,7 +3,8 @@
   "dependencyCoverage": {
     "packageResolved": {
       "libghostty-spm": ["libghostty-spm", "Ghostty", "GhosttyTheme", "JetBrainsMono"],
-      "displaylink": ["DisplayLink"]
+      "displaylink": ["DisplayLink"],
+      "swiftmath": ["SwiftMath", "LatinModernMath"]
     },
     "heelerSSHBinaryTargets": {
       "CLibSSH2": ["libssh2", "libssh2-bcrypt_pbkdf", "libssh2-cipher-chachapoly"],
@@ -16,6 +17,7 @@
     },
     "projectPackages": {
       "GhosttyTerminal": ["libghostty-spm", "Ghostty", "GhosttyTheme", "JetBrainsMono"],
+      "SwiftMath": ["SwiftMath", "LatinModernMath"],
       "HeelerSSH": ["libssh2", "libssh2-bcrypt_pbkdf", "libssh2-cipher-chachapoly", "OpenSSL"],
       "HeelerOverlay": ["libtailscale", "Tailscale", "Go", "Tailscale-Go-modules", "libzt", "ZeroTier-Heeler-modifications", "ZeroTierOne", "ZeroTierOne-LZ4", "lwIP", "lwIP-contrib", "miniupnpc", "libnatpmp", "prometheus-cpp-lite", "concurrentqueue", "EasyTier", "heeler-easytier", "EasyTier-Rust-crates"]
     },
@@ -167,6 +169,22 @@
       "source": "https://github.com/ZingerLittleBee/heeler-overlay-natives, directory native/easytier (Heeler's EasyTier wrapper inside CEasyTier)",
       "spdx": "LGPL-3.0-or-later",
       "notice": "heeler-easytier-LGPL-3.0-or-later.txt"
+    },
+    {
+      "id": "LatinModernMath",
+      "displayName": "Latin Modern Math",
+      "version": "1.8.1",
+      "source": "https://github.com/mgriebling/SwiftMath (Latin Modern Math font bundled with SwiftMath 1.8.1)",
+      "spdx": "LPPL-1.3c",
+      "notice": "LatinModernMath-GUST.txt"
+    },
+    {
+      "id": "SwiftMath",
+      "displayName": "SwiftMath",
+      "version": "1.8.1",
+      "source": "https://github.com/mgriebling/SwiftMath.git",
+      "spdx": "MIT",
+      "notice": "SwiftMath-MIT.txt"
     },
     {
       "id": "libghostty-spm",
