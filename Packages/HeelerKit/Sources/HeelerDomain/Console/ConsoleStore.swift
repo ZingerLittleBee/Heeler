@@ -2457,7 +2457,7 @@ package final class ConsoleStore {
         }
         if program == .claude, hostProjection is HostConsoleProjection {
             let projection = hostProjection
-            let availability = ClaudeAnswer.Availability()
+            let availability = AgentRequest.Availability()
             source.screen.prepareClaudeAnswer = { [weak self] choice, request in
                 guard let self, await !availability.skips else { return nil }
                 let info = try await self.projection(for: hostID).processInfo(paneID: paneID)
@@ -2475,11 +2475,11 @@ package final class ConsoleStore {
                 }
             }
         }
-        if program == .claude, hostProjection is HostConsoleProjection {
+        if let dialect = AgentRequest.dialect(for: program), hostProjection is HostConsoleProjection {
             let projection = hostProjection
-            let availability = ClaudeAnswer.Availability()
-            let processIDs = ClaudeAnswer.ProcessIDs()
-            source.screen.readClaudeRequests = { [weak self] in
+            let availability = AgentRequest.Availability()
+            let processIDs = AgentRequest.ProcessIDs()
+            source.screen.readRequests = { [weak self] in
                 guard let self, await !availability.skips, await self.hostPlatforms[hostID] != .nativeWindows else {
                     return []
                 }
@@ -2489,11 +2489,14 @@ package final class ConsoleStore {
                 }
                 guard !pids.isEmpty else { throw TransportError.cancelled }
                 let output = try await projection.withHostServices {
-                    try await $0.runAgyMemberScript(ClaudeAnswer.listScript(processIDs: pids), isAnswer: false)
+                    try await $0.runAgyMemberScript(dialect.listScript(pids), isAnswer: false)
                 }
-                if ClaudeAnswer.isOff(stdout: output) { await availability.noteOff() }
-                return ClaudeAnswer.waiting(stdout: output)
+                if dialect.isOff(output) { await availability.noteOff() }
+                return dialect.waiting(output)
             }
+        }
+        if program == .codex, hostProjection is HostConsoleProjection {
+            source.screen.readRequests = CodexRequestSource.reader(codexRequestHosting(hostID: hostID, paneID: paneID))
         }
         if program == .codex, hostProjection is HostConsoleProjection {
             source.screen.answerCodex = { [weak self] choice in
@@ -3401,6 +3404,30 @@ package final class ConsoleStore {
             }
         }
         return stream
+    }
+
+    package func codexRequestHosting(hostID: Host.ID, paneID: String) -> CodexRequestSource.Hosting {
+        let agentID = ConsoleAgent.ID(hostID: hostID, paneID: paneID)
+        return CodexRequestSource.Hosting(
+            isNativeWindows: { [weak self] in await self?.hostPlatforms[hostID] == .nativeWindows },
+            followed: { [weak self] in await self?.followedConversation(of: agentID) },
+            isBlocked: { [weak self] in
+                await self?.agents.first(where: { $0.id == agentID })?.agent.status == .blocked
+            },
+            socketPath: { [weak self] in
+                guard let self, let tui = try await self.projection(for: hostID) as? HostConsoleProjection
+                else { throw TransportError.cancelled }
+                return try await tui.codexSharedServerSocketPath(paneID: paneID)
+            },
+            openSocket: { [weak self] path in
+                guard let self, let tui = try await self.projection(for: hostID) as? HostConsoleProjection
+                else { throw TransportError.cancelled }
+                return try await tui.withHostServices { try await $0.openWebSocket(socketPath: path) }
+            })
+    }
+
+    private func followedConversation(of id: ConsoleAgent.ID) -> ConversationReference? {
+        chatStores[id]?.followedConversation
     }
 
     package func sessionSeed(for id: ConsoleAgent.ID) -> AgentSessionSeed? {

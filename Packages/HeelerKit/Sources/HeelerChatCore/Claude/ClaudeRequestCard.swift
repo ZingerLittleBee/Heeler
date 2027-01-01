@@ -2,40 +2,12 @@ import Foundation
 import HeelerCore
 
 package enum ClaudeRequestCard {
-    package struct Built: Equatable, Sendable {
-        package let name: String
-        package let dialog: BlockedDialog
-        package let request: ChatPendingRequest
-        package let isSubagent: Bool
-
-        package init(
-            name: String, dialog: BlockedDialog, request: ChatPendingRequest, isSubagent: Bool = false
-        ) {
-            self.name = name
-            self.dialog = dialog
-            self.request = request
-            self.isSubagent = isSubagent
-        }
-    }
-
-    package static func first(in waiting: [ClaudeAnswer.Waiting], preferring name: String? = nil) -> Built? {
-        if let name, let kept = waiting.first(where: { $0.name == name }), let built = built(from: kept) { return built }
-        return waiting.lazy.compactMap(built).first
-    }
-
-    package static let entryPrefix = "request:"
-
-    package static func name(of request: ChatPendingRequest) -> String? {
-        let raw = request.entryID.rawValue
-        return raw.hasPrefix(entryPrefix) ? String(raw.dropFirst(entryPrefix.count)) : nil
-    }
-
-    package static func built(from waiting: ClaudeAnswer.Waiting) -> Built? {
+    package static func built(from waiting: AgentRequest.Open) -> AgentRequest.Built? {
         guard let permission = ClaudePermissionRequest(data: waiting.input) else { return nil }
         let use = permission.toolUse
         let summary = ClaudeToolSummary(use)
         let request = ChatPendingRequest(
-            entryID: ChatEntryID("\(entryPrefix)\(waiting.name)"), callID: use.id.isEmpty ? nil : use.id,
+            entryID: ChatEntryID("\(AgentRequest.entryPrefix)\(waiting.name)"), callID: use.id.isEmpty ? nil : use.id,
             kind: summary.kind, toolName: use.name,
             summary: ClaudeToolSummary.pendingSummary(use), detail: ClaudeToolSummary.pendingDetail(use),
             questions: use.input.questions,
@@ -48,7 +20,7 @@ package enum ClaudeRequestCard {
             default: nil
             }
         return dialog.map {
-            Built(name: waiting.name, dialog: $0, request: request, isSubagent: permission.isSubagent)
+            AgentRequest.Built(name: waiting.name, dialog: $0, request: request, isSubagent: permission.isSubagent)
         }
     }
 
