@@ -55,9 +55,20 @@ struct AgentCardView: View {
     }
 
     private func presentation(now: Date) -> AgentCardPresentation {
-        if !layout.shows(.statusSince), let precomputedPresentation { return precomputedPresentation }
+        if !layout.shows(.statusSince), !layout.shows(.branch), let precomputedPresentation {
+            return precomputedPresentation
+        }
         return AgentCardPresentation(
-            agent: agent, layout: layout, hiding: hiddenTokens, leadsWithMark: true, now: now)
+            agent: agentWithBranch, layout: layout, hiding: hiddenTokens, leadsWithMark: true, now: now)
+    }
+
+    private var agentWithBranch: ConsoleAgent {
+        guard layout.shows(.branch), case .loaded(let checkout) = changes?.phase,
+            case .named(let name) = checkout.head.branch
+        else { return agent }
+        var shown = agent
+        shown.branch = name
+        return shown
     }
 
     private var mark: AgentKindMark { AgentKindMark(kind: agent.agent.kind) }

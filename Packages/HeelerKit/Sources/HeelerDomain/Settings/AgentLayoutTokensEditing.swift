@@ -216,6 +216,8 @@ package enum AgentLayoutTokensEditing {
             String(localized: "Repository name of the Agent's Checkout")
         case .agentKind:
             String(localized: "Agent program, such as claude or codex")
+        case .branch:
+            String(localized: "Branch of the Agent's Checkout")
         case .statusBadge:
             String(localized: "Agent Status in its colored capsule")
         case .changes:

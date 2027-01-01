@@ -53,6 +53,7 @@ package struct ConsoleAgent: Identifiable, Sendable, Equatable {
     package var tabLabelIsAutomatic = false
     package var savedLeadID: String?
     package var statusChangedAt: Date?
+    package var branch: String?
     package mutating func applyStatusDelta(_ status: AgentStatus) {
         if agent.status != status, !(agent.status == .done && status == .idle) {
             statusChangedAt = nil

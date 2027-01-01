@@ -279,6 +279,10 @@ struct AgentRowRendererTests {
         }
 
         #expect(text() == ["w5:p2 · heeler · claude"])
+        var onBranch = agent
+        onBranch.branch = "main"
+        #expect(AgentRowRenderer.render(layout: AgentRowLayout(rows: [[.init(.branch)]]), agent: onBranch)
+            .map { $0.map(\.text).joined() } == ["main"])
         agent.statusChangedAt = now.addingTimeInterval(-7 * 60 - 59)
         #expect(text() == ["\(AgentRowRenderer.elapsed(since: now.addingTimeInterval(-420), now: now)) · w5:p2 · heeler · claude"])
     }

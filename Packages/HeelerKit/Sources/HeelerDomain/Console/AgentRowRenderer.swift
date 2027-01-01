@@ -160,6 +160,7 @@ package enum AgentRowRenderer {
         case .statusSince: row.statusChangedAt.map { elapsed(since: $0, now: now) }
         case .repo: row.repoName.flatMap(nonempty)
         case .agentKind: nonempty(row.agent.kind)
+        case .branch: row.branch.flatMap(nonempty)
         case .custom(let name), .label(let name): row.agent.tokens[name]
         }
     }

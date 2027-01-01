@@ -16458,6 +16458,28 @@
         }
       }
     },
+    "Branch of the Agent's Checkout" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent のチェックアウトのブランチ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 所在检出的分支"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 所在簽出的分支"
+          }
+        }
+      }
+    },
     "Branch summary" : {
       "localizations" : {
         "ja" : {

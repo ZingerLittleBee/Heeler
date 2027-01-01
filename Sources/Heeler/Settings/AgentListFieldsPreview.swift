@@ -79,6 +79,7 @@ struct AgentListFieldsPreview: View {
             tabPosition: 1,
             workspaceTabCount: 2)
         sample.statusChangedAt = Date(timeIntervalSinceNow: -7 * 60)
+        sample.branch = "feat/sidebar"
         return sample
     }
 
