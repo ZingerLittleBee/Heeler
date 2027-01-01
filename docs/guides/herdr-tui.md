@@ -57,6 +57,7 @@ herdr workspace report-metadata <helper workspace id> --source <name> --token "h
 
 - **Where a helper goes:** If you put the lead in one of your groups, the helper joins that group. Otherwise the lead and its helpers share an automatic group named for the lead. A helper of a helper joins the same group as its lead.
 - **Your groups win:** A Workspace you put in a group stays there, whatever its token says. An automatic group is worked out again at every refresh and is never saved as a group, so it cannot be renamed, moved, or deleted. A Workspace that names a lead cannot be taken out of its lead's group; drag it into a group of your own to keep it somewhere else.
+- **In By Workspace:** The helper's card follows its lead's card, with the helpers in the Host's order, and the group ranks with its most urgent Agent. Pinning a lead or a helper moves the whole group, and only the pinned card shows as pinned. Your own groups do not apply there. A helper whose lead has no Agent card follows the nearest lead that has one.
 - **When nothing is grouped:** A token that names a Workspace that is not on the Host is ignored. A Workspace whose repository's worktrees name two different leads, or whose leads form a loop, is left where it was; a lead in one of your groups ends a loop, and its helpers follow it there. A lead is only looked up on the Host the token is on, so Workspaces on different Hosts never join.
 
 ## The Heeler plugin

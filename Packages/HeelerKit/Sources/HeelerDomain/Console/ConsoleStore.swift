@@ -6311,7 +6311,12 @@ package final class ConsoleStore {
             {
                 recoveryGraceTasks.removeValue(forKey: hostID)?.cancel()
                 recoveryGraceExpiredHosts.remove(hostID)
-                if let rows = liveByHost[hostID], !rows.isEmpty {
+                if var rows = liveByHost[hostID], !rows.isEmpty {
+                    let leads = Dictionary(
+                        projection.workspaces.map { ($0.id, $0.leadID) }, uniquingKeysWith: { first, _ in first })
+                    for index in rows.indices {
+                        rows[index].savedLeadID = leads[rows[index].agent.workspaceID] ?? nil
+                    }
                     retainedLiveAgentsByHost[hostID] = rows
                 } else {
                     retainedLiveAgentsByHost.removeValue(forKey: hostID)
