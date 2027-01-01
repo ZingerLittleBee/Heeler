@@ -52,6 +52,7 @@ package struct ConsoleAgent: Identifiable, Sendable, Equatable {
     package var startsTerminalsInWindowsDirectories = false
     package var tabLabelIsAutomatic = false
     package var savedLeadID: String?
+    package var statusChangedAt: Date?
     /// Only the resolved directory from the latest PaneInfo.
     private var paneDirectory: String?
 

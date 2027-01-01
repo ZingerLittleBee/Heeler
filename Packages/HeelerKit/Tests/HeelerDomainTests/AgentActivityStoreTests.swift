@@ -54,6 +54,30 @@ struct AgentActivityStoreTests {
         #expect(store.stamp(for: id) == stamped)
     }
 
+    @Test func aStatusTimeFromTheHostOrdersChangesSeenTogether() {
+        let host = Host.fixture(name: "studio")
+        let clock = Clock()
+        let store = AgentActivityStore(now: { clock.date })
+        func agent(_ paneID: String, _ status: AgentStatus, since: TimeInterval) -> ConsoleAgent {
+            var agent = makeAgent(host: host, paneID: paneID, status: status)
+            agent.statusChangedAt = Date(timeIntervalSince1970: since)
+            return agent
+        }
+        store.observeStatuses(of: [agent("p1", .working, since: 100), agent("p2", .working, since: 100)])
+        store.observeStatuses(of: [agent("p1", .done, since: 300), agent("p2", .done, since: 200)])
+        #expect(store.stamp(for: agent("p1", .done, since: 300).id) == Date(timeIntervalSince1970: 300))
+        #expect(store.stamp(for: agent("p2", .done, since: 200).id) == Date(timeIntervalSince1970: 200))
+
+        store.observeStatuses(of: [agent("p1", .idle, since: 300)])
+        #expect(store.stamp(for: agent("p1", .idle, since: 300).id) == Date(timeIntervalSince1970: 300))
+
+        store.observeStatuses(of: [agent("p2", .done, since: 400)])
+        #expect(store.stamp(for: agent("p2", .done, since: 400).id) == Date(timeIntervalSince1970: 400))
+
+        store.observeStatuses(of: [agent("p2", .working, since: 5_000)])
+        #expect(store.stamp(for: agent("p2", .working, since: 5_000).id) == clock.date)
+    }
+
     @Test func aDoneAgentTurningIdleOnceSeenIsNotActivity() {
         let host = Host.fixture(name: "studio")
         let clock = Clock()

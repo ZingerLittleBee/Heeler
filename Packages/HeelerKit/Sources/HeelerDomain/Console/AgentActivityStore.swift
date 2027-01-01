@@ -75,13 +75,16 @@ package final class AgentActivityStore {
             let status = agent.agent.status
             guard status != .unknown else { continue }
             let key = Self.key(agent.id)
+            let since = agent.statusChangedAt
+            let suffix = since.map { "@\(Int($0.timeIntervalSince1970 * 1000))" } ?? ""
+            let seen = status.rawValue + suffix
             let previous = statuses[key]
-            guard previous != status.rawValue else { continue }
-            statuses[key] = status.rawValue
+            guard previous != seen else { continue }
+            statuses[key] = seen
             statusesChanged = true
-            let wasOnlyRead = previous == AgentStatus.done.rawValue && status == .idle
+            let wasOnlyRead = previous == AgentStatus.done.rawValue + suffix && status == .idle
             if previous != nil, !wasOnlyRead {
-                stamps[key] = at
+                stamps[key] = max(stamps[key] ?? .distantPast, min(since ?? at, at))
             }
         }
         if statusesChanged { persist() }
