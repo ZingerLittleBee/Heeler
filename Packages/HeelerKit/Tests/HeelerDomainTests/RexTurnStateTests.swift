@@ -224,6 +224,19 @@ struct RexTurnStateTests {
         #expect(other.since == time(3))
     }
 
+    @Test(arguments: ["error", "blocked"])
+    func anErrorOrQuestionMadeAgainAcrossLinksMovesSince(state word: String) {
+        let link = UUID()
+        var state = RexTurnState()
+        state.note(report(word, at: 1, on: link), kind: "codex")
+        state.note(report(word, at: 2, on: link), kind: "codex")
+        #expect(state.since == time(1))
+        state.note(report(word, at: 2, on: UUID()), kind: "codex")
+        #expect(state.since == time(1))
+        state.note(report(word, at: 9, on: UUID()), kind: "codex")
+        #expect(state.since == time(9))
+    }
+
     @Test func sinceSurvivesARelaunch() {
         let defaults = InMemoryUserDefaults()
         let host = UUID()

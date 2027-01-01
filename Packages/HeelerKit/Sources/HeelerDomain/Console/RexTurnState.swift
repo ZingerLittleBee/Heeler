@@ -99,7 +99,12 @@ package struct RexTurnState: Codable, Equatable, Sendable {
             } else {
                 false
             }
-        if heardTurns || HerdrCoreAgentRule.agentStatus(previous.state) != HerdrCoreAgentRule.agentStatus(report.state) {
+        let endedUnheard =
+            ["error", "blocked"].contains(report.state) && report.follow?.id != previous.follow?.id
+            && previous.mark != report.mark
+        if heardTurns || endedUnheard
+            || HerdrCoreAgentRule.agentStatus(previous.state) != HerdrCoreAgentRule.agentStatus(report.state)
+        {
             since = report.mark.updatedAt
         }
         if report.state == "done" { hasReportedDone = true }
