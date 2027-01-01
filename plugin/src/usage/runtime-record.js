@@ -42,10 +42,6 @@ export function executableOnPath(name, path) {
   return null;
 }
 
-/**
- * Claude Code's and Codex's installers link into `~/.local/bin`, which a login
- * shell's profile adds to `PATH` and a daemon or launchd service may not carry.
- */
 function localBinSearchPath(env) {
   const fallback = typeof env?.HOME === "string" && isAbsolute(env.HOME) ? join(env.HOME, ".local", "bin") : null;
   const parts = [env?.PATH, fallback].filter(Boolean);
