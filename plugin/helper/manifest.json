@@ -95,7 +95,7 @@
     },
     {
       "path": "rex/websocket.js",
-      "sha256": "ca4b453e8c730e60a7d7394275faaca391fe04b67e6a4d8c333ae649593c7e65"
+      "sha256": "982c40fee195f994cba7140c5168bb925e57e1d49593f48b48b67ee0382cfa62"
     },
     {
       "path": "shared/activity-envelope.js",
