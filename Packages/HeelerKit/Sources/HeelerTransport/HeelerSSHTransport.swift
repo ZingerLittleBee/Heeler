@@ -34,9 +34,14 @@ package protocol HeelerSSHAttachChannel: Sendable {
 extension SSHPTYChannel: HeelerSSHAttachChannel {}
 
 package protocol HeelerSSHAPIChannel: Sendable {
+    nonisolated var httpHost: String { get }
     func write(_ data: Data, timeout: Duration) async throws
     func read(maximumBytes: Int, timeout: Duration) async throws -> Data?
     func close(timeout: Duration) async throws
+}
+
+extension HeelerSSHAPIChannel {
+    package nonisolated var httpHost: String { "localhost" }
 }
 
 extension SSHStreamLocalChannel: HeelerSSHAPIChannel {}
@@ -708,6 +713,7 @@ package actor HeelerSSHTransport: Transport {
     }
 
     package static func connect(settings: SSHTransportSettings) async throws -> HeelerSSHTransport {
+        if let endpoint = settings.rexEndpoint { return try await RexEndpointTransport.connectSSH(settings: endpoint) }
         guard let lease = settings.routeLease, settings.routes.count > 1 else {
             return try await dial(settings, following: nil, preferredRoute: nil).connection
         }
@@ -1698,6 +1704,11 @@ package actor HeelerSSHTransport: Transport {
             sessionFileClientOpeningIsForUser = forUser
             try await opening.value
         }
+    }
+
+    package func warmSessionFiles() async {
+        guard let acquired = try? await acquireSessionFileClient() else { return }
+        await finishSessionFileRead(id: acquired.id, retiresChannel: false)
     }
 
     private func waitForSessionFileDrain() async throws {
@@ -4470,7 +4481,7 @@ package actor HeelerSSHTransport: Transport {
         return home
     }
 
-    package func seedPOSIXHome(_ home: String) {
+    package func seedPOSIXHome(_ home: String) async {
         guard !isWindowsHost, RemoteShellPath.isQuotableAbsolute(home) else { return }
         seededEnvironment = .posix(home: home)
     }
@@ -6301,6 +6312,23 @@ extension HeelerSSHTransport: HerdrCoreHostConnection {
         }
         guard result.exitStatus == 0 else { throw HostSwarmScan.Failure.unusable }
         return try HostSwarmScan.parse(stdout: result.stdout, request: request)
+    }
+
+    package func scanCommands(_ request: HostCommandScan.Request) async throws -> HostCommandScan.Answer {
+        guard !transcriptSkimUnavailable, try await hostPlatform() == .posix, !transcriptSkimUnavailable else {
+            throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+        }
+        let result = try await runBoundedScript(
+            HostCommandScan.script(request), feature: String(localized: "Chat"),
+            deadline: HostCommandScan.deadline, remoteSeconds: HostCommandScan.remoteSeconds,
+            timeoutMarkerPrefix: "__HEELER_COMMAND_SCAN_TIMEOUT_", timedOut: .hostFileTimedOut,
+            priority: .background, batchSlot: "commands")
+        if result.exitStatus == HostCommandScan.unavailableStatus {
+            transcriptSkimUnavailable = true
+            throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+        }
+        guard result.exitStatus == 0 else { throw HostCommandScan.Failure.unusable }
+        return try HostCommandScan.parse(stdout: result.stdout, request: request)
     }
 
     package func runHostProcessRead(_ script: Data) async throws -> GitExecResult {

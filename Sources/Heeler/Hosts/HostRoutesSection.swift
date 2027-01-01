@@ -66,6 +66,7 @@ struct HostRoutesSection: View {
     let reconnect: (@MainActor () -> Void)?
     let stopConnecting: (@MainActor () -> Void)?
     var suppressFailures: Bool = false
+    var address: String?
 
     @Environment(OverlayNetworkStore.self) private var overlayNetworks: OverlayNetworkStore?
 
@@ -83,10 +84,11 @@ struct HostRoutesSection: View {
 
     private func row(_ index: Int, _ route: HostRoute) -> some View {
         let failure = suppressFailures ? nil : presentation.failures[index]
+        let address = address ?? route.endpointDescription
         return HostRouteLabel(kind: HostRouteKind(route)) {
-            Text(route.endpointDescription.wrappingAtAddressSeparators)
+            Text(address.wrappingAtAddressSeparators)
                 .font(.body.monospaced())
-                .accessibilityLabel(route.endpointDescription)
+                .accessibilityLabel(address)
         } subtitle: {
             if let failure {
                 // Over the label's secondary: the reason is why it is red.

@@ -16,6 +16,7 @@ Heeler remembers your choice across Agents, and your draft stays intact when you
 - Your messages appear on the right; the Agent's replies, reasoning, and tool steps appear on the left.
 - Finished turns fold their steps behind **Worked for …**. Tap to expand, and tap any tool card for its output or file diff.
 - Slash-command output (such as `/context`) appears under your command; tap truncated output ending in `…` to toggle the full text.
+- LaTeX math in replies (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`) is drawn as equations; swipe a wide one sideways. Unfinished or unsupported formulas show as source.
 - Touch and hold a message to copy it, or tap the copy icon on a code block.
 - Tap a file path to preview the file, a folder path to open **Files**, or an image path to view and zoom.
 - Pull down at the top for earlier messages, or tap the bottom-right chevron to jump back to the latest message. Change font and text size in **Settings > Appearance**.

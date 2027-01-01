@@ -852,7 +852,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
 
     package func checkChatSession(paneID: String, program: ChatProgram) async throws -> ChatSessionEvidence {
         guard !isAwaitingSnapshot, inventory != nil, departedAgentsByPane[paneID] == nil else { throw TransportError.cancelled }
-        guard HostCapabilities(serverKind: .rex, coreKernel: kernel).offersChat(for: program), let address = RexPaneAddress(paneID: paneID),
+        guard HostCapabilities(serverKind: .rex, coreKernel: kernel, usesSSH: host.usesSSH).offersChat(for: program), let address = RexPaneAddress(paneID: paneID),
             let activeServer = server
         else { return .unavailable(chatCannotTell(program)) }
         guard let listed = listedDetails(at: address) else {
@@ -962,7 +962,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     package func chatCandidates(paneID: String, program: ChatProgram) async throws -> ChatCandidatesAnswer {
         guard program != .agy else { return .noProcess }
         guard !isAwaitingSnapshot, inventory != nil, departedAgentsByPane[paneID] == nil else { throw TransportError.cancelled }
-        guard HostCapabilities(serverKind: .rex, coreKernel: kernel).offersChat(for: program), let address = RexPaneAddress(paneID: paneID),
+        guard HostCapabilities(serverKind: .rex, coreKernel: kernel, usesSSH: host.usesSSH).offersChat(for: program), let address = RexPaneAddress(paneID: paneID),
             let listed = listedDetails(at: address), let activeServer = server
         else { return .noProcess }
         let details = try await detailsWithCurrentForeground(at: address, listed: listed, server: activeServer)
@@ -1231,7 +1231,15 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     }
 
     private var supportsAgentLaunch: Bool {
-        supportsProjectOperations || kernel == HerdrCoreLocator.windowsKernel
+        kernel == HerdrCoreLocator.macOSKernel || kernel == HerdrCoreLocator.linuxKernel || isWindows
+    }
+
+    private var isWindows: Bool { kernel == HerdrCoreLocator.windowsKernel }
+
+    private var anyTerminal: RexPaneAddress? {
+        inventory?.sessions.lazy.compactMap { session in
+            session.terminals.first.map { RexPaneAddress(sessionID: session.id, blockID: $0.blockID) }
+        }.first
     }
 
     private func projectConnection() async throws -> (RexServerStatus, any RexHostProjects) {
@@ -1279,8 +1287,17 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         // new link reached the same server: what it told was dropped with the
         // link, and is for the ask made on the new one to tell again.
         let revision = agentDetectionRevision
-        let (server, projects) = try await agentDiscoveryConnection()
-        let found = try await projects.discoverRexAgents()
+        let server: RexServerStatus
+        let found: HerdrCoreLaunch.InstalledAgents
+        if host.usesSSH {
+            let (discoveryServer, projects) = try await agentDiscoveryConnection()
+            server = discoveryServer
+            found = try await projects.discoverRexAgents()
+        } else {
+            guard supportsAgentLaunch, let live = self.server, !isAwaitingSnapshot else { throw Self.unavailable }
+            server = live
+            found = try await session.discoverAgents(onWindows: isWindows)
+        }
         guard self.server == server, agentDetectionRevision == revision else {
             throw TransportError.rexServerGone
         }
@@ -1355,14 +1372,20 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     ) async throws -> Agent {
         await ensureCommandSchema(on: server)
         guard acceptsAgentCommand, self.server == server else { throw Self.unavailable }
-        let isWindows = kernel == HerdrCoreLocator.windowsKernel
         let checkPath = isWindows ? RemoteFilePath.windowsForSFTP(cwd) : cwd
         guard RemoteFilePath.isAcceptable(checkPath) else { throw TransportError.invalidDirectoryPath(path: cwd) }
-        let launchRequest = try await session.withConnection { [kernel] connection in
+        let directoryMissing = TransportError.rexRejected(
+            code: "directory_missing", message: ChangesReadError.directoryMissing.message)
+        if !host.usesSSH {
+            guard try await session.hasDirectory(at: cwd, beside: anyTerminal, onWindows: isWindows) else {
+                throw directoryMissing
+            }
+        }
+        let launchRequest = try await session.withConnection { [kernel, usesSSH = host.usesSSH] connection in
             guard connection.server == server else { throw TransportError.rexServerGone }
-            let directory = try await connection.transport.reads.fileStatus(atPath: checkPath)
-            guard directory?.kind == .directory else {
-                throw TransportError.rexRejected(code: "directory_missing", message: ChangesReadError.directoryMissing.message)
+            if usesSSH {
+                let directory = try await connection.transport.reads.fileStatus(atPath: checkPath)
+                guard directory?.kind == .directory else { throw directoryMissing }
             }
             var launch = request
             if DroidChatHook.offersLaunchSettings(kind: request.kind, arguments: request.arguments, kernel: kernel),
@@ -2252,6 +2275,9 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             }
             return try await Self.reads(session).scanSwarm(request)
         }
+        files.scanCommands = { request in
+            try await Self.reads(session).scanCommands(request)
+        }
         files.readHeadAndTail = { path, headBytes, tailBytes, expectedSize in
             try await Self.reads(session).readHostFileHeadAndTailResult(
                 path: RemoteFilePath.windowsForSFTP(path),
@@ -2290,14 +2316,23 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     package var knownHomeDirectory: String? { inventory?.sessions.lazy.compactMap(\.home).first }
 
     package func remoteHomeDirectory() async throws -> String {
-        try await session.withConnection { $0.transport.browsing }.remoteHomeDirectory()
+        guard host.usesSSH else {
+            return try await session.homeDirectory(beside: anyTerminal, onWindows: isWindows)
+        }
+        return try await session.withConnection { $0.transport.browsing }.remoteHomeDirectory()
     }
 
     package func listRemoteDirectories(at path: String) async throws -> RemoteDirectoryListing {
-        try await session.withConnection { $0.transport.browsing }.listDirectories(at: path)
+        guard host.usesSSH else {
+            return try await session.listDirectories(at: path, beside: anyTerminal, onWindows: isWindows)
+        }
+        return try await session.withConnection { $0.transport.browsing }.listDirectories(at: path)
     }
 
     package func makeRemoteDirectory(at path: String) async throws {
+        guard host.usesSSH else {
+            return try await session.makeDirectories(at: path, beside: anyTerminal, onWindows: isWindows)
+        }
         try await session.withConnection { $0.transport.browsing }
             .makeDirectories(at: RemoteFilePath.windowsForSFTP(path))
     }

@@ -1973,6 +1973,7 @@ struct AgentChatSurfaceView: View {
             displayedDroidTarget: { [chatStore] in chatStore?.displayedDroidTarget },
             confirmSession: confirmSession,
             heldSession: heldSession,
+            homeStartsConversation: { [chatStore] in chatStore?.homeStartsConversation == true },
             sendConcern: sendConcern,
             willReadScreen: registerSends,
             conversation: conversationStamp,

@@ -499,7 +499,8 @@ extension ConsoleWorkspaceBrowser {
             let live = Set(terminals.lazy.filter { $0.hostID == host.id }.map(\.id))
             let missing = memory.terminals(on: host.id).filter { !live.contains($0.id) }
             terminals += missing
-            rememberedPanes.formUnion(missing.map { .init(hostID: host.id, paneID: $0.paneID) })
+            rememberedPanes.formUnion(
+                missing.map { .init(hostID: host.id, paneID: $0.paneID) }.filter { shown[$0] == nil })
         }
         self.init(
             hosts: hosts,

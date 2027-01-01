@@ -1011,6 +1011,8 @@ package final class GitHubStore {
             return .failed(String(localized: "Heeler could not read what gh printed on the Host."))
         case let error as TransportError where error.isRetryable:
             return .offline
+        case TransportError.rexEndpointFailed(let reason):
+            return .failed(TransportError.rexEndpointFailed(reason).presentation.message)
         case let error as TransportError:
             return .failed(error.presentation.explanation)
         default:

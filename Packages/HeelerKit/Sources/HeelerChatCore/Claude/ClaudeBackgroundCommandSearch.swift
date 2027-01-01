@@ -44,6 +44,8 @@ package struct ClaudeBackgroundCommandSearch: Sendable {
         self.open = open
     }
 
+    package var terms: [String] { open.keys.sorted() + answers.keys.sorted() }
+
     package var isDone: Bool { reachedCompaction || (open.isEmpty && answers.isEmpty) }
 
     package func mayMatter(_ line: Data) -> Bool {
@@ -209,7 +211,13 @@ package struct ClaudeBackgroundCommandScan: Sendable {
         }
     }
 
-    private mutating func feed(_ line: Data.SubSequence, offset: UInt64) {
+    package mutating func consume(newestFirst lines: [HostCommandScan.Line], downTo first: UInt64) {
+        spent += Int(end - first)
+        end = first
+        for line in lines where !search.isDone { feed(line.data, offset: line.offset) }
+    }
+
+    private mutating func feed(_ line: Data, offset: UInt64) {
         let bytes = Data(line)
         guard search.mayMatter(bytes) else { return }
         search.read(ClaudeLine.decode(ChatLine(offset: offset, data: bytes)))

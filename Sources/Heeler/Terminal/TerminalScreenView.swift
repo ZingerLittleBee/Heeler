@@ -8,10 +8,12 @@ import HeelerDomain
 
 /// Remote terminal output is untrusted. Only ordinary web links cross from
 /// Ghostty into the system URL opener; local files and executable schemes do not.
-extension HeelerTerminalView: TerminalSurfaceOpenURLDelegate {
-    func terminalDidRequestOpenURL(_ url: String, kind _: TerminalOpenURLKind) {
-        guard let url = TerminalLinkPolicy.url(for: url) else { return }
+extension HeelerTerminalView: TerminalSurfaceOpenURLHandlingDelegate {
+    func terminalShouldHandleOpenURL(_ url: String, kind _: TerminalOpenURLKind) -> Bool {
+        guard inlineSelectionTap?.state != .ended else { return false }
+        guard let url = TerminalLinkPolicy.url(for: url) else { return true }
         onOpenLink?(url)
+        return true
     }
 }
 
@@ -865,7 +867,7 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         action: #selector(handleHerdrZoomGesture(_:)))
 
     private weak var inlineSelectionPan: UIPanGestureRecognizer?
-    private weak var inlineSelectionTap: UITapGestureRecognizer?
+    fileprivate weak var inlineSelectionTap: UITapGestureRecognizer?
     private var touchStoppedMomentum = false
 
     override var inputView: UIView? {
@@ -2371,7 +2373,7 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         let directTouch = NSNumber(value: UITouch.TouchType.direct.rawValue)
         for case let pan as UIPanGestureRecognizer in gestureRecognizers ?? [] {
             if !pan.allowedScrollTypesMask.isEmpty {
-                pan.isEnabled = false
+                removeGestureRecognizer(pan)
             } else if pan.allowedTouchTypes.contains(directTouch) {
                 // Keep native selection extension and two-finger scrollback.
                 // The delegate admits ordinary one-finger scrolling only to
