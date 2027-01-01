@@ -202,7 +202,9 @@ package enum HerdrCoreAgentRule {
             return readPackageRunner(Array(arguments.dropFirst(2)), name: name, depth: depth)
         }
         let rest = Array(arguments.dropFirst())
-        if let kind = knownKind(name) { return Reading(program: .known(kind), arguments: rest) }
+        if let kind = knownKind(name) ?? versionedInstallKind(executable) {
+            return Reading(program: .known(kind), arguments: rest)
+        }
         return Reading(program: .other(name), arguments: rest)
     }
 
@@ -224,6 +226,14 @@ package enum HerdrCoreAgentRule {
     private static func knownKind(_ name: String) -> String? {
         if name.hasPrefix("agent-host-") { return "grok" }
         return aliases[name] ?? SupportedAgentKind(rawValue: name)?.rawValue
+    }
+
+    private static func versionedInstallKind(_ path: String) -> String? {
+        let components = path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).suffix(3).map { $0.lowercased() }
+        guard components.count == 3, components[0] == "claude", components[1] == "versions",
+            let first = components[2].first, ("0"..."9").contains(first)
+        else { return nil }
+        return "claude"
     }
 
     private static let aliases = [
