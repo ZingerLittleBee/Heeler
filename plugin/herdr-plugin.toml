@@ -1,6 +1,6 @@
 id = "heeler"
 name = "heeler"
-version = "0.16.1"
+version = "0.17.0"
 min_herdr_version = "0.7.5"
 description = "Pair a Heeler device by scanning a QR Pairing Code"
 platforms = ["linux", "macos"]
@@ -49,3 +49,7 @@ command = ["node", "src/notify-hook.js"]
 [[events]]
 on = "pane.agent_status_changed"
 command = ["node", "src/activity-hook.js"]
+
+[[events]]
+on = "pane.agent_status_changed"
+command = ["node", "src/status-time-hook.js"]
