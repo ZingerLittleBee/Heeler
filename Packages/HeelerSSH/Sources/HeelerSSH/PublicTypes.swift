@@ -150,33 +150,20 @@ public struct SSHSFTPDirectoryListing: Sendable, Equatable {
     /// full recursive walk. The readdir loop stops appending past this.
     public static let maximumEntries = 500
     public static let maximumFollowedLinks = 100
+    static let linkFollowBudget: Duration = .seconds(3)
+    static let perLinkTimeout: Duration = .seconds(2)
+
+    enum LinkResolution: Sendable, Equatable {
+        case directory
+        case notDirectory
+        case timedOut
+    }
 
     public let entries: [SSHSFTPDirectoryEntry]
     public let truncated: Bool
 
     public init(entries: [SSHSFTPDirectoryEntry], truncated: Bool) {
         self.entries = entries
-        self.truncated = truncated
-    }
-
-    /// Filters raw readdir output down to the surfaced result: drops `.`
-    /// and `..`, keeps directories only (dot-directories included), sorts
-    /// by name, and caps at `maximumEntries`.
-    public init(rawEntries: [(name: String, isDirectory: Bool)]) {
-        var directories: [SSHSFTPDirectoryEntry] = []
-        var truncated = false
-        for raw in rawEntries {
-            guard raw.name != ".", raw.name != "..", raw.isDirectory else {
-                continue
-            }
-            if directories.count == Self.maximumEntries {
-                truncated = true
-                break
-            }
-            directories.append(
-                SSHSFTPDirectoryEntry(name: raw.name, isDirectory: true))
-        }
-        self.entries = directories.sorted { $0.name < $1.name }
         self.truncated = truncated
     }
 
@@ -204,7 +191,7 @@ public struct SSHSFTPDirectoryListing: Sendable, Equatable {
         maximumEntries: Int = SSHSFTPDirectoryListing.maximumEntries,
         maximumFollowedLinks: Int = SSHSFTPDirectoryListing.maximumFollowedLinks,
         isolation: isolated (any Actor)? = #isolation,
-        resolveLink: (String) async throws -> Bool
+        resolveLink: (String) async throws -> LinkResolution
     ) async throws -> SSHSFTPDirectoryListing {
         var directories: [SSHSFTPDirectoryEntry] = []
         var symlinks: [String] = []
@@ -231,15 +218,20 @@ public struct SSHSFTPDirectoryListing: Sendable, Equatable {
                     break
                 }
                 followed += 1
-                guard try await resolveLink(childPath(in: parentPath, name: name)) else {
+                switch try await resolveLink(childPath(in: parentPath, name: name)) {
+                case .directory:
+                    if directories.count == maximumEntries {
+                        truncated = true
+                        break
+                    }
+                    directories.append(
+                        SSHSFTPDirectoryEntry(name: name, isDirectory: true, isSymbolicLink: true))
+                case .notDirectory:
                     continue
-                }
-                if directories.count == maximumEntries {
+                case .timedOut:
                     truncated = true
-                    break
                 }
-                directories.append(
-                    SSHSFTPDirectoryEntry(name: name, isDirectory: true, isSymbolicLink: true))
+                if truncated { break }
             }
         }
         return SSHSFTPDirectoryListing(

@@ -218,6 +218,14 @@ public final class SSHSFTPClient: Sendable {
         try await driver.canonicalSFTPPath(id: id, path: path, timeout: timeout)
     }
 
+    public var isOpen: Bool {
+        get async {
+            let isClosed = closed.withLock { $0 }
+            guard !isClosed else { return false }
+            return await driver.isSFTPClientOpen(id: id)
+        }
+    }
+
     /// Closes only this SFTP subsystem channel. Idempotent.
     public func close(timeout: Duration) async throws {
         let shouldClose = closed.withLock { closed in

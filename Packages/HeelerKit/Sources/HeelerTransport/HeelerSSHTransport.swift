@@ -1773,7 +1773,8 @@ package actor HeelerSSHTransport: Transport {
         let (id, client) = try await acquireSessionFileClient(recordingInto: box, forUser: forUser)
         do {
             let value = try await operation(client)
-            await finishSessionFileRead(id: id, retiresChannel: false)
+            let stillOpen = await client.isOpen
+            await finishSessionFileRead(id: id, retiresChannel: !stillOpen)
             return value
         } catch {
             let retires = Self.hostFileFailure(for: error)?.retiresChannel ?? true

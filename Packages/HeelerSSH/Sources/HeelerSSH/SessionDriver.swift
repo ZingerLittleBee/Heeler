@@ -2944,20 +2944,31 @@ actor SessionDriver {
                 if let refusal { throw SSHError.sftpFailure(status: refusal) }
                 return entries
             }
+            let linkDeadline = min(
+                deadline,
+                ContinuousClock.now.advanced(by: SSHSFTPDirectoryListing.linkFollowBudget))
             return try await SSHSFTPDirectoryListing.resolving(
                 rawEntries: rawEntries,
                 in: path,
                 resolveLink: { targetPath in
                     try Task.checkCancellation()
-                    guard Self.isValidSFTPPath(targetPath) else { return false }
+                    guard Self.isValidSFTPPath(targetPath) else { return .notDirectory }
+                    let statNow = ContinuousClock.now
+                    guard statNow < linkDeadline else { return .timedOut }
+                    let statDeadline = min(
+                        deadline,
+                        statNow.advanced(by: SSHSFTPDirectoryListing.perLinkTimeout))
                     do {
-                        return try await self.statSFTPPath(
+                        let kind = try await self.statSFTPPath(
                             id: id,
                             path: targetPath,
                             followSymlinks: true,
-                            deadline: deadline)?.kind == .directory
+                            deadline: statDeadline)?.kind
+                        return kind == .directory ? .directory : .notDirectory
                     } catch SSHError.sftpFailure(_) {
-                        return false
+                        return .notDirectory
+                    } catch SSHError.timedOut {
+                        return .timedOut
                     }
                 })
         }
@@ -4272,6 +4283,10 @@ actor SessionDriver {
                 decoding: target[..<Int(result.code)].map { UInt8(bitPattern: $0) },
                 as: UTF8.self)
         }
+    }
+
+    func isSFTPClientOpen(id: UInt64) -> Bool {
+        valid && sftpClients[id] != nil
     }
 
     func closeSFTP(id: UInt64, timeout: Duration) async throws {

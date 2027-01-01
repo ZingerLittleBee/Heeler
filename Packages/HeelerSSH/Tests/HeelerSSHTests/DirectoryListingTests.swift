@@ -4,29 +4,32 @@ import Testing
 @testable import HeelerSSH
 
 @Test("directory listings drop files and dot entries")
-func directoryListingsDropFilesAndDotEntries() {
-    let listing = SSHSFTPDirectoryListing(rawEntries: [
-        (name: ".", isDirectory: true),
-        (name: "..", isDirectory: true),
-        (name: "notes.txt", isDirectory: false),
-        (name: "photos", isDirectory: true),
-        (name: ".config", isDirectory: true),
-    ])
+func directoryListingsDropFilesAndDotEntries() async throws {
+    let listing = try await SSHSFTPDirectoryListing.resolving(
+        rawEntries: [
+            (name: ".", isDirectory: true, isSymbolicLink: false),
+            (name: "..", isDirectory: true, isSymbolicLink: false),
+            (name: "notes.txt", isDirectory: false, isSymbolicLink: false),
+            (name: "photos", isDirectory: true, isSymbolicLink: false),
+            (name: ".config", isDirectory: true, isSymbolicLink: false),
+        ],
+        in: "/home/dev"
+    ) { _ in .notDirectory }
     #expect(listing.entries.map(\.name) == [".config", "photos"])
     #expect(!listing.truncated)
 }
 
 @Test("directory listings cap at 500 entries and report truncation")
-func directoryListingsCapAtMaximumEntries() {
+func directoryListingsCapAtMaximumEntries() async throws {
     #expect(SSHSFTPDirectoryListing.maximumEntries == 500)
-    let over = (0..<502).map { (name: "dir-\($0)", isDirectory: true) }
-    let truncated = SSHSFTPDirectoryListing(rawEntries: over)
+    let over = (0..<502).map { (name: "dir-\($0)", isDirectory: true, isSymbolicLink: false) }
+    let truncated = try await SSHSFTPDirectoryListing.resolving(rawEntries: over, in: "/home/dev") { _ in .notDirectory }
     #expect(truncated.entries.count == 500)
     #expect(truncated.truncated)
     #expect(truncated.entries.map(\.name) == truncated.entries.map(\.name).sorted())
 
-    let exact = (0..<500).map { (name: "dir-\($0)", isDirectory: true) }
-    let full = SSHSFTPDirectoryListing(rawEntries: exact)
+    let exact = (0..<500).map { (name: "dir-\($0)", isDirectory: true, isSymbolicLink: false) }
+    let full = try await SSHSFTPDirectoryListing.resolving(rawEntries: exact, in: "/home/dev") { _ in .notDirectory }
     #expect(full.entries.count == 500)
     #expect(!full.truncated)
 }
@@ -113,7 +116,7 @@ func resolvingDirectoryListingsFollowsDirectorySymlinks() async throws {
         in: "/home/dev"
     ) { path in
         probed.append(path)
-        return path == "/home/dev/code" || path == "/home/dev/linked-docs"
+        return (path == "/home/dev/code" || path == "/home/dev/linked-docs") ? .directory : .notDirectory
     }
     #expect(probed == [
         "/home/dev/broken-link",
@@ -139,7 +142,7 @@ func resolvingDirectoryListingsCapsFollowedSymlinks() async throws {
     var exactProbes = 0
     let exact = try await SSHSFTPDirectoryListing.resolving(rawEntries: exactLinks, in: "/home/dev") { _ in
         exactProbes += 1
-        return false
+        return .notDirectory
     }
     #expect(exactProbes == 100)
     #expect(exact.entries.isEmpty)
@@ -151,7 +154,7 @@ func resolvingDirectoryListingsCapsFollowedSymlinks() async throws {
     var overProbes = 0
     let over = try await SSHSFTPDirectoryListing.resolving(rawEntries: overLinks, in: "/home/dev") { _ in
         overProbes += 1
-        return false
+        return .notDirectory
     }
     #expect(overProbes == 100)
     #expect(over.entries.isEmpty)
@@ -168,7 +171,7 @@ func resolvingDirectoryListingsRespectsMaximumEntries() async throws {
         maximumEntries: 3
     ) { _ in
         probesWhenFull += 1
-        return true
+        return .directory
     }
     #expect(probesWhenFull == 1)
     #expect(truncatedByLink.entries.count == 3)
@@ -178,7 +181,7 @@ func resolvingDirectoryListingsRespectsMaximumEntries() async throws {
         rawEntries: exactDirs + [(name: "a-file-link", isDirectory: false, isSymbolicLink: true)],
         in: "/home/dev",
         maximumEntries: 3
-    ) { _ in false }
+    ) { _ in .notDirectory }
     #expect(notTruncatedByFileLink.entries.count == 3)
     #expect(!notTruncatedByFileLink.truncated)
 
@@ -192,11 +195,61 @@ func resolvingDirectoryListingsRespectsMaximumEntries() async throws {
         maximumEntries: 3
     ) { _ in
         probesWhenAlreadyTruncated += 1
-        return true
+        return .directory
     }
     #expect(probesWhenAlreadyTruncated == 0)
     #expect(alreadyTruncated.entries.count == 3)
     #expect(alreadyTruncated.truncated)
+}
+
+@Test("resolving directory listings preserves real directories and marks truncated on link timeout")
+func resolvingDirectoryListingsPreservesDirectoriesOnLinkTimeout() async throws {
+    var probed: [String] = []
+    let partial = try await SSHSFTPDirectoryListing.resolving(
+        rawEntries: [
+            (name: "projects", isDirectory: true, isSymbolicLink: false),
+            (name: "sandbox", isDirectory: true, isSymbolicLink: false),
+            (name: "code", isDirectory: false, isSymbolicLink: true),
+            (name: "nas", isDirectory: false, isSymbolicLink: true),
+            (name: "zebra", isDirectory: false, isSymbolicLink: true),
+        ],
+        in: "/home/dev"
+    ) { path in
+        probed.append(path)
+        if path == "/home/dev/code" { return .directory }
+        if path == "/home/dev/nas" { return .timedOut }
+        return .directory
+    }
+    #expect(probed == ["/home/dev/code", "/home/dev/nas"])
+    #expect(partial.entries == [
+        SSHSFTPDirectoryEntry(name: "code", isDirectory: true, isSymbolicLink: true),
+        SSHSFTPDirectoryEntry(name: "projects", isDirectory: true, isSymbolicLink: false),
+        SSHSFTPDirectoryEntry(name: "sandbox", isDirectory: true, isSymbolicLink: false),
+    ])
+    #expect(partial.truncated)
+
+    let firstTimedOut = try await SSHSFTPDirectoryListing.resolving(
+        rawEntries: [
+            (name: "zreal", isDirectory: true, isSymbolicLink: false),
+            (name: "aaa-nas", isDirectory: false, isSymbolicLink: true),
+            (name: "bbb-link", isDirectory: false, isSymbolicLink: true),
+        ],
+        in: "/home/dev"
+    ) { _ in .timedOut }
+    #expect(firstTimedOut.entries == [
+        SSHSFTPDirectoryEntry(name: "zreal", isDirectory: true, isSymbolicLink: false),
+    ])
+    #expect(firstTimedOut.truncated)
+
+    await #expect(throws: SSHError.connectionInvalidated) {
+        _ = try await SSHSFTPDirectoryListing.resolving(
+            rawEntries: [
+                (name: "projects", isDirectory: true, isSymbolicLink: false),
+                (name: "code", isDirectory: false, isSymbolicLink: true),
+            ],
+            in: "/home/dev"
+        ) { _ in throw SSHError.connectionInvalidated }
+    }
 }
 
 @Test("childPath joins POSIX, SFTP Windows, native Windows, and UNC paths")
