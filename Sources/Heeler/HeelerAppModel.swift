@@ -74,8 +74,8 @@ final class HeelerAppModel {
         sceneDirectory: AgentSceneDirectory,
         hostStore: HostStore = HostStore(),
         console: ConsoleStore = ConsoleStore(
-            workspaceMemory: ConsoleWorkspaceMemory(defaults: .standard),
             activity: AgentActivityStore(defaults: .standard),
+            workspaceMemory: ConsoleWorkspaceMemory(defaults: .standard),
             bookmarks: BookmarkedConversationStore(defaults: .standard),
             followRecords: ChatFollowRecordStore(defaults: .standard),
             chatCache: FileChatTranscriptCache(), hostFileCache: HostFileCache(),
