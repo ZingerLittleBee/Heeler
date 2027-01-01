@@ -58,6 +58,7 @@ herdr workspace report-metadata <helper workspace id> --source <name> --token "h
 
 - **辅助 Workspace 放在哪里：** 如果你已把负责人放进自己的某个分组，辅助 Workspace 就加入该分组；否则负责人和它的辅助 Workspace 共用一个以负责人命名的自动分组。辅助 Workspace 的辅助 Workspace 与它的负责人同组。
 - **你的分组优先：** 你放进分组的 Workspace 会一直留在那里，不论令牌写了什么。自动分组每次刷新都会重新计算，且从不作为分组保存，因此不能重命名、移动或删除。指明了负责人的 Workspace 无法从负责人的分组中移出；把它拖进你自己的分组，就能让它留在别处。
+- **在按工作区中：** 辅助 Workspace 的卡片紧跟在负责人的卡片之后，辅助 Workspace 之间按 Host 的顺序排列，整组按其中最需要关注的 Agent 排序。置顶负责人或辅助 Workspace 会让整组一起移动，只有被置顶的那张卡片显示为已置顶。你自己的分组在这里不起作用。负责人没有 Agent 卡片时，辅助 Workspace 会跟随最近的、有卡片的负责人。
 - **不会分组的情况：** 令牌指向不在该 Host 上的 Workspace 时会被忽略。如果某个仓库的 worktree 指向了两个不同的负责人，或负责人之间形成环，该 Workspace 保持原位；环中若有一个负责人在你的某个分组里，环即被打破，它的辅助 Workspace 会跟着进入该分组。负责人只在令牌所在的 Host 上查找，因此不同 Host 上的 Workspace 永远不会合并。
 
 ## Heeler 插件

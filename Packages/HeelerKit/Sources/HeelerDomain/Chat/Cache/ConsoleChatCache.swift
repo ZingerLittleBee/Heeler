@@ -30,6 +30,7 @@ package final class ConsoleChatCache {
         [Host.ID: (host: Host, contents: ChatAgentDirectory.Contents)] = [:]
     @ObservationIgnored private var revisions: [Host.ID: Int] = [:]
     @ObservationIgnored private var confirmed: [ConsoleAgent.ID: ConfirmedSession] = [:]
+    @ObservationIgnored private var listedLeads: [Host.ID: [String: String]] = [:]
     @ObservationIgnored private var pendingUpdates: [Host.ID: [Update]] = [:]
     @ObservationIgnored private var pendingLoadChangeHostIDs: Set<Host.ID> = []
     @ObservationIgnored private var loadChangeCoalescer: Task<Void, Never>?
@@ -124,6 +125,7 @@ package final class ConsoleChatCache {
             pendingUpdates[id] = nil
             revisions[id, default: 0] += 1
             confirmed = confirmed.filter { $0.key.hostID != id }
+            listedLeads[id] = nil
         }
         let changed = incoming.values.filter { host in
             hosts[host.id].map { !Self.hasSameCacheIdentity($0, host) } ?? true
@@ -202,6 +204,7 @@ package final class ConsoleChatCache {
                 structures[host.id] = nil
                 sidebarSnapshots[host.id] = nil
                 confirmed = confirmed.filter { $0.key.hostID != host.id }
+                listedLeads[host.id] = nil
             } else if let pendingWrite, pendingDirectoryContents[host.id] == nil {
                 pendingDirectoryContents[host.id] = pendingWrite
                 flushPendingDirectoryWrite(for: host.id)
@@ -295,6 +298,8 @@ package final class ConsoleChatCache {
             awaitingPaneIDs.contains($0.paneID) && !livePaneIDs.contains($0.paneID)
                 && Self.coreScope($0.coreScope, matches: coreScope)
         }
+        let openLeads = Dictionary(workspaces.map { ($0.id, $0.leadID) }, uniquingKeysWith: { first, _ in first })
+        if !workspaces.isEmpty { listedLeads[host.id] = openLeads.compactMapValues { $0 } }
         let listed = agents.compactMap { agent -> ChatCachedAgent? in
             guard AgentChatAvailability.mayOfferChat(for: agent.agent) else { return nil }
             var entry: ChatCachedAgent
@@ -322,6 +327,13 @@ package final class ConsoleChatCache {
             if entry.agentSession == nil, let saved = savedBinding(for: agent, on: host, coreScope: coreScope) {
                 entry.agentSession = saved.session
                 entry.coreScope = saved.coreScope ?? entry.coreScope
+            }
+            if let lead = openLeads[agent.agent.workspaceID] {
+                entry.leadID = lead
+            } else if let kept = (records[host.id] ?? []).first(where: {
+                $0.workspaceID == entry.workspaceID && $0.paneID == entry.paneID
+            }) ?? (records[host.id] ?? []).first(where: { $0.workspaceID == entry.workspaceID }) {
+                entry.leadID = kept.leadID
             }
             guard entry.isValid(for: host) else { return nil }
             return entry
@@ -371,6 +383,13 @@ package final class ConsoleChatCache {
         if fresh.agentSession == nil, let saved = savedBinding(for: source, on: host, coreScope: coreScope) {
             entry.agentSession = saved.session
             entry.coreScope = saved.coreScope ?? entry.coreScope
+        }
+        if let replaced = (records[host.id] ?? []).first(where: { $0.paneID == fresh.paneID }),
+            replaced.workspaceID == fresh.workspaceID
+        {
+            entry.leadID = replaced.leadID
+        } else if let listed = listedLeads[host.id]?[fresh.workspaceID] {
+            entry.leadID = listed
         }
         var next = (records[host.id] ?? []).filter { $0.paneID != fresh.paneID }
         if entry.isValid(for: host), AgentChatAvailability.mayOfferChat(for: fresh) {
