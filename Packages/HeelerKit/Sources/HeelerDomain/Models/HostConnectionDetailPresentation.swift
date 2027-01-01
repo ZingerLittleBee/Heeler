@@ -14,7 +14,6 @@ package struct HostConnectionDetailPresentation: Equatable {
     package let detail: String?
     package let recoverySuggestion: String?
     package let isDialing: Bool
-    package private(set) var canStop: Bool
 
     package init?(
         group: ConsoleHostSectionGroup,
@@ -35,12 +34,6 @@ package struct HostConnectionDetailPresentation: Equatable {
         }.first
         guard var explained else { return nil }
         explained.icon = group.icon
-        explained.canStop = group.servers.contains { server in
-            switch statuses[server.id] {
-            case .connecting, .reconnecting: true
-            default: false
-            }
-        }
         self = explained
     }
 
@@ -56,14 +49,12 @@ package struct HostConnectionDetailPresentation: Equatable {
             tone = .reconnecting
             self.attempt = String(localized: "Attempt \(attempt)")
             isDialing = false
-            canStop = true
         case .failed(let stopped):
             failure = stopped
             title = String(localized: "Can't Connect")
             tone = .unavailable
             attempt = nil
             isDialing = false
-            canStop = false
         case .connecting:
             guard let previous = standingFailure ?? lastFailure else { return nil }
             failure = previous
@@ -71,7 +62,6 @@ package struct HostConnectionDetailPresentation: Equatable {
             tone = .pending
             attempt = nil
             isDialing = true
-            canStop = true
         default:
             return nil
         }

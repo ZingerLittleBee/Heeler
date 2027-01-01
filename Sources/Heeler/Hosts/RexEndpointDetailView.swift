@@ -46,7 +46,6 @@ struct RexEndpointDetailView: View {
                 routes: host.routes,
                 presentation: link.routes(of: machine),
                 reconnect: action(link.reconnect),
-                stopConnecting: action(link.stopConnecting),
                 address: host.rexEndpoint?.authority)
             serverSection
             if let console, !isWindows {
@@ -58,6 +57,9 @@ struct RexEndpointDetailView: View {
                     hostID: host.id, hostName: host.displayName, store: usage, openUsage: openUsage)
             }
             Section {
+                Button(machine.isOff ? "Turn On Host" : "Turn Off Host") {
+                    try? catalog.setHostOff(!machine.isOff, forHostOf: host.id)
+                }
                 Button("Remove Host", role: .destructive) {
                     removal.requestRemoval(machine.members.map(\.id), dependencies: removalDependencies)
                 }

@@ -93,6 +93,8 @@ package struct HostMachine: Identifiable, Hashable, Sendable {
     /// The records of the Servers that are on.
     package var servers: [Host] { members.filter(\.serverKind.isConfirmed) }
 
+    package var isOff: Bool { members.allSatisfy(\.isOff) }
+
     /// A record with no Server yet: the next Server to be turned on takes it.
     package var spareRecord: Host? { members.first { !$0.serverKind.isConfirmed } }
 

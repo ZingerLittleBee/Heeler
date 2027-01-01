@@ -39,7 +39,6 @@ struct HostListView: View {
     /// route (ADR 0058).
     private let reconnectHost: (@MainActor @Sendable (HostMachine) async -> Void)?
     /// Stops a Server's connection attempt instead of waiting for its timeout.
-    private let stopConnecting: (@MainActor @Sendable (Host.ID) async -> Void)?
     /// Where `initialHostID` was opened from. Its detail's back button goes
     /// back there instead of to this list.
     private let origin: HostListOrigin?
@@ -99,7 +98,6 @@ struct HostListView: View {
         manualReconnectInFlightHostIDs: Set<Host.ID> = [],
         retryConnection: (@MainActor @Sendable (Host.ID) async -> Void)? = nil,
         reconnectHost: (@MainActor @Sendable (HostMachine) async -> Void)? = nil,
-        stopConnecting: (@MainActor @Sendable (Host.ID) async -> Void)? = nil,
         origin: HostListOrigin? = nil,
         discoveries: HostServerDiscoveryStore = .shared,
         settings: HostListSettingsLink? = nil,
@@ -126,7 +124,6 @@ struct HostListView: View {
         self.manualReconnectInFlightHostIDs = manualReconnectInFlightHostIDs
         self.retryConnection = retryConnection
         self.reconnectHost = reconnectHost
-        self.stopConnecting = stopConnecting
         self.origin = origin
         self.onDone = onDone
         self.settings = settings
@@ -545,7 +542,7 @@ struct HostListView: View {
 
     /// The Console's connections, as Host detail reads them.
     private var consoleLink: HostConsoleLink {
-        var link = HostConsoleLink(
+        let link = HostConsoleLink(
             statuses: connectionStatuses,
             standingFailures: standingFailures,
             routeIDs: routeIDs,
@@ -553,13 +550,6 @@ struct HostListView: View {
             manualReconnects: manualReconnectInFlightHostIDs,
             reconnect: reconnectHost,
             retry: retryConnection)
-        if let stopConnecting {
-            link.stopConnecting = { (machine: HostMachine) async in
-                for server in machine.servers {
-                    await stopConnecting(server.id)
-                }
-            }
-        }
         return link
     }
 
@@ -713,16 +703,25 @@ struct HostListView: View {
                     Label("Remove", systemImage: "trash")
                 }
                 .tint(.red)
+                turnOffButton(machine)
+                    .tint(.gray)
             }
         }
         .contextMenu {
             Group {
                 Button("Edit", systemImage: "pencil") { editingHost = machine.formRecord }
+                turnOffButton(machine)
                 Button("Remove Host", systemImage: "trash", role: .destructive) {
                     removal.requestRemoval(records, dependencies: removalDependencies)
                 }
             }
             .disabled(isRemoving)
+        }
+    }
+
+    private func turnOffButton(_ machine: HostMachine) -> some View {
+        Button(machine.isOff ? "Turn On" : "Turn Off", systemImage: "power") {
+            try? store.setHostOff(!machine.isOff, forHostOf: machine.representative.id)
         }
     }
 
@@ -926,6 +925,7 @@ enum HostHealthGroup: Int, CaseIterable {
     case connected
     /// Paused while the app is in the background, or retired.
     case notConnected
+    case off
 
     var title: String {
         switch self {
@@ -933,6 +933,7 @@ enum HostHealthGroup: Int, CaseIterable {
         case .trying: String(localized: "Trying")
         case .connected: String(localized: "Connected")
         case .notConnected: String(localized: "Not Connected")
+        case .off: String(localized: "Off")
         }
     }
 

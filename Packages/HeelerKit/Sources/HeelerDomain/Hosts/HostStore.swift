@@ -637,7 +637,7 @@ package final class HostStore {
             throw HostStoreError.sessionNameRefused(reason: reason)
         }
         let source = machine.representative
-        let record = Host(
+        var record = Host(
             id: newRecordID,
             name: machine.givenName,
             icon: machine.icon,
@@ -649,6 +649,7 @@ package final class HostStore {
             tmuxPaths: tmuxPaths,
             rexSocket: rexSocket,
             routes: source.routes)
+        record.isHostOff = source.isHostOff
         try add(record, password: source.authMethod == .password ? try password(for: source) : nil)
         return hosts.first { $0.id == record.id } ?? record
     }
@@ -661,7 +662,7 @@ package final class HostStore {
         guard let machine = machine(containing: server) else { throw HostStoreError.unknownHost }
         guard machine.members.count == 1, machine.spareRecord == nil else { return nil }
         let source = machine.representative
-        let record = Host(
+        var record = Host(
             name: source.name,
             icon: machine.icon,
             username: source.username,
@@ -669,6 +670,7 @@ package final class HostStore {
             certificateProfileID: source.certificateProfileID,
             serverKind: .unconfirmed,
             routes: source.routes)
+        record.isHostOff = source.isHostOff
         try add(record, password: source.authMethod == .password ? try password(for: source) : nil)
         return record
     }
@@ -688,6 +690,48 @@ package final class HostStore {
             record.certificateProfileID = edited.certificateProfileID
             record.routes = edited.routes
             try update(record, password: password)
+        }
+    }
+
+    package func setHostOff(_ off: Bool, forHostOf member: Host.ID) throws {
+        guard let machine = machine(containing: member) else { throw HostStoreError.unknownHost }
+        for existing in machine.members where existing.isHostOff != off || (!off && existing.isServerOff && machine.servers.allSatisfy(\.isServerOff)) {
+            var updated = existing
+            updated.isHostOff = off
+            if !off, machine.servers.allSatisfy(\.isServerOff) { updated.isServerOff = false }
+            try update(updated)
+        }
+    }
+
+    package func setServerOff(_ off: Bool, id: Host.ID) throws {
+        guard var record = hosts.first(where: { $0.id == id }) else { throw HostStoreError.unknownHost }
+        record.isServerOff = off
+        try update(record)
+    }
+
+    package func setRouteOff(_ off: Bool, at index: Int, forHostOf member: Host.ID) throws {
+        try editRoutes(forHostOf: member) { routes in
+            guard routes.indices.contains(index) else { return }
+            if off, routes.filter({ !$0.isOff }).count <= 1, !routes[index].isOff { return }
+            routes[index].isOff = off
+        }
+    }
+
+    package func removeRoute(at index: Int, forHostOf member: Host.ID) throws {
+        try editRoutes(forHostOf: member) { routes in
+            guard routes.count > 1, routes.indices.contains(index) else { return }
+            routes.remove(at: index)
+            if routes.allSatisfy(\.isOff) { routes[0].isOff = false }
+        }
+    }
+
+    private func editRoutes(forHostOf member: Host.ID, _ edit: (inout [HostRoute]) -> Void) throws {
+        guard let machine = machine(containing: member) else { throw HostStoreError.unknownHost }
+        for existing in machine.members {
+            var updated = existing
+            edit(&updated.routes)
+            guard updated.routes != existing.routes else { continue }
+            try update(updated)
         }
     }
 

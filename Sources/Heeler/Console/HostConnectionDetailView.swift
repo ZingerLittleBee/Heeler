@@ -12,8 +12,6 @@ struct HostConnectionDetailView: View {
     /// the sheet, not the screen.
     let sheetPresentation: ConsoleSheetPresentation
     let isRetryInFlight: Bool
-    /// Stops the Host's attempt; nil where stopping is not offered.
-    var onStop: (() -> Void)? = nil
     let onRetry: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -23,7 +21,7 @@ struct HostConnectionDetailView: View {
             HostConnectionDetailContent(
                 presentation: presentation, host: host, catalog: catalog,
                 sheetPresentation: sheetPresentation,
-                isRetryInFlight: isRetryInFlight, onStop: onStop, onRetry: onRetry
+                isRetryInFlight: isRetryInFlight, onRetry: onRetry
             )
             .toolbar {
                 // A form sheet has no grabber to pull down.
@@ -46,10 +44,10 @@ struct HostConnectionDetailContent: View {
     let catalog: HostStore
     let sheetPresentation: ConsoleSheetPresentation
     let isRetryInFlight: Bool
-    var onStop: (() -> Void)? = nil
     let onRetry: () -> Void
 
     @State private var isEditing = false
+    @Environment(\.dismiss) private var dismiss
     @State private var profileStore = SSHCertificateProfileStore.shared
     @State private var renewal = SSHCertificateRenewalController()
 
@@ -159,12 +157,11 @@ struct HostConnectionDetailContent: View {
                 } else {
                     retryButton
                 }
-                if presentation.canStop, let onStop {
-                    Button("Stop Connecting", role: .cancel, action: onStop)
-                        .controlSize(.large)
-                        .accessibilityHint(
-                            String(localized: "Stops trying to connect without waiting for a timeout. The Host stays paused until you retry."))
+                Button("Turn Off Host", role: .cancel) {
+                    try? catalog.setHostOff(true, forHostOf: host.id)
+                    dismiss()
                 }
+                .controlSize(.large)
             }
                 .padding(.horizontal, 20)
                 .padding(.top, 12)

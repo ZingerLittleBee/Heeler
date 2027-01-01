@@ -191,7 +191,7 @@ extension SSHTransportSettings {
         rememberedFacts: RememberedHostFactsRegistry = .shared
     ) {
         self.init(
-            routes: host.routes.map { route in
+            routes: host.routesInUse.map { route in
                 SSHRoute(
                     host: route.address.trimmingCharacters(in: .whitespaces),
                     port: route.port,

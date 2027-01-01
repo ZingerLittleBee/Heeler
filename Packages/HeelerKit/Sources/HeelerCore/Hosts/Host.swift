@@ -29,9 +29,10 @@ package struct HostRoute: Identifiable, Codable, Hashable, Sendable {
     package var port: Int
     package var jumpHost: JumpHost?
     package var overlayNetworkID: UUID?
+    package var isOff = false
 
     private enum CodingKeys: String, CodingKey {
-        case id, address, port, jumpAddress, jumpPort, jumpUsername, overlayNetworkID
+        case id, address, port, jumpAddress, jumpPort, jumpUsername, overlayNetworkID, isOff
     }
 
     package init(
@@ -76,6 +77,7 @@ package struct HostRoute: Identifiable, Codable, Hashable, Sendable {
         let rawJumpUsername = try container.decodeIfPresent(String.self, forKey: .jumpUsername) ?? ""
         jumpHost = JumpHost(address: rawJumpAddress, port: rawJumpPort, username: rawJumpUsername)
         overlayNetworkID = try container.decodeIfPresent(UUID.self, forKey: .overlayNetworkID)
+        isOff = try container.decodeIfPresent(Bool.self, forKey: .isOff) ?? false
     }
 
     package func encode(to encoder: any Encoder) throws {
@@ -87,6 +89,7 @@ package struct HostRoute: Identifiable, Codable, Hashable, Sendable {
         try container.encode(jumpHost?.port ?? 22, forKey: .jumpPort)
         try container.encode(jumpHost?.username ?? "", forKey: .jumpUsername)
         try container.encodeIfPresent(overlayNetworkID, forKey: .overlayNetworkID)
+        if isOff { try container.encode(true, forKey: .isOff) }
     }
 
     package var jumpAddress: String {
@@ -332,6 +335,15 @@ package struct Host: Identifiable, Codable, Hashable, Sendable {
     package var routes: [HostRoute]
     package var serverLabel: String?
     package var sharedHostName: String?
+    package var isHostOff = false
+    package var isServerOff = false
+
+    package var isOff: Bool { isHostOff || isServerOff }
+
+    package var routesInUse: [HostRoute] {
+        let on = routes.filter { !$0.isOff }
+        return on.isEmpty ? routes : on
+    }
 
     package var authMethod: AuthMethod {
         get { authConfig.method }
@@ -419,6 +431,7 @@ package struct Host: Identifiable, Codable, Hashable, Sendable {
         case rexSocket
         case rexEndpointScheme
         case routes
+        case isHostOff, isServerOff
         case address, port, jumpAddress, jumpPort, jumpUsername
         case overlayNetworkID
     }
@@ -535,6 +548,8 @@ package struct Host: Identifiable, Codable, Hashable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(UUID.self, forKey: .id)
         name = try container.decode(String.self, forKey: .name)
+        isHostOff = (try? container.decodeIfPresent(Bool.self, forKey: .isHostOff)) ?? false
+        isServerOff = (try? container.decodeIfPresent(Bool.self, forKey: .isServerOff)) ?? false
         let decodedIcon = (try? container.decodeIfPresent(String.self, forKey: .icon)) ?? nil
         icon = decodedIcon.flatMap(HostIcon.init(rawValue:)) ?? .server
         username = try container.decode(String.self, forKey: .username)
@@ -601,6 +616,8 @@ package struct Host: Identifiable, Codable, Hashable, Sendable {
 
     package func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
+        if isHostOff { try container.encode(true, forKey: .isHostOff) }
+        if isServerOff { try container.encode(true, forKey: .isServerOff) }
         try container.encode(id, forKey: .id)
         try container.encode(name, forKey: .name)
         if icon != .server {

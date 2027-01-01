@@ -40735,12 +40735,25 @@
         }
       }
     },
-    "Heeler shows the Agents, Terminals and notifications of every server that is on. Switching one off changes nothing on %@. Servers it finds later arrive switched off." : {
+    "Heeler shows the Agents, Terminals and notifications of every server that is on. Turning one off keeps it here, and removing one changes nothing on %@." : {
+      "comment" : "Footer under the Servers of a Host.",
       "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heelerはオンになっているすべてのサーバーのエージェント、ターミナル、通知を表示します。オフにしたサーバーはここに残り、削除しても%@には何も影響しません。"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Heeler 会显示所有已开启服务器的 Agent、终端和通知。关闭某个服务器不会改动 %@ 上的任何内容。之后新发现的服务器默认处于关闭状态。"
+            "value" : "Heeler 会显示所有已开启服务器的 Agent、终端和通知。关闭的服务器会保留在这里，移除服务器不会更改 %@ 上的任何内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 會顯示所有已開啟伺服器的 Agent、終端機和通知。關閉的伺服器會保留在這裡，移除伺服器不會更改 %@ 上的任何內容。"
           }
         }
       }
@@ -68210,6 +68223,29 @@
         }
       }
     },
+    "Remove %@ from %@?" : {
+      "comment" : "Title of the confirmation for removing one Server (first) from a Host (second).",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@ から %1$@ を削除しますか？"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除 %2$@ 上的 %1$@？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除 %2$@ 上的 %1$@？"
+          }
+        }
+      }
+    },
     "Remove %@ worktree?" : {
       "comment" : "Worktree removal confirmation title; %@ is the Workspace label",
       "localizations" : {
@@ -68463,6 +68499,29 @@
         }
       }
     },
+    "Remove Route" : {
+      "comment" : "Row action that deletes one Route of a Host.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "経路を削除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除路由"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除路由"
+          }
+        }
+      }
+    },
     "Remove Saved Chat" : {
       "localizations" : {
         "ja" : {
@@ -68503,6 +68562,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要移除已儲存的對話嗎？"
+          }
+        }
+      }
+    },
+    "Remove Server" : {
+      "comment" : "Row action that removes a Server from this device.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバーを削除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除服务器"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除伺服器"
           }
         }
       }
@@ -80573,50 +80655,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "停止這一輪及其子 Agent"
-          }
-        }
-      }
-    },
-    "Stops trying to connect without waiting for a timeout. The Host stays paused until you reconnect." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "タイムアウトを待たずに接続を試みるのをやめます。再接続するまでホストは一時停止したままです。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "停止尝试连接，无需等待超时。主机将保持暂停状态，直到你重新连接。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不等逾時就停止嘗試連線。主機會維持暫停，直到你重新連線。"
-          }
-        }
-      }
-    },
-    "Stops trying to connect without waiting for a timeout. The Host stays paused until you retry." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "タイムアウトを待たずに接続を試みるのをやめます。再試行するまでホストは一時停止したままです。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "停止尝试连接，无需等待超时。主机将保持暂停状态，直到你重试。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不等逾時就停止嘗試連線。主機會維持暫停，直到你重試。"
           }
         }
       }
@@ -99854,6 +99892,29 @@
         }
       }
     },
+    "Turn Off Host" : {
+      "comment" : "Button that stops Heeler connecting to a Host until it is turned on.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストをオフにする"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭主机"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉主機"
+          }
+        }
+      }
+    },
     "Turn On" : {
       "localizations" : {
         "zh-Hans" : {
@@ -99924,6 +99985,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開啟 Grok Build 的狀態"
+          }
+        }
+      }
+    },
+    "Turn On Host" : {
+      "comment" : "Button that lets Heeler connect to a turned off Host again.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストをオンにする"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启主机"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟主機"
           }
         }
       }
@@ -100035,22 +100119,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這一輪失敗"
-          }
-        }
-      }
-    },
-    "Turn off %@ on %@?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Turn off %1$@ on %2$@?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关闭 %2$@ 上的 %1$@？"
           }
         }
       }

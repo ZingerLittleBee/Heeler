@@ -15,6 +15,7 @@ package struct HostRouteDraft: Identifiable, Equatable, Sendable {
     /// nil connects over this device's network; otherwise the Overlay
     /// Network carrying the first hop.
     package var overlayNetworkID: UUID?
+    package var isOff = false
 
     package init() {}
 
@@ -26,6 +27,7 @@ package struct HostRouteDraft: Identifiable, Equatable, Sendable {
         jumpPort = String(route.jumpPort)
         jumpUsername = route.jumpUsername
         overlayNetworkID = route.overlayNetworkID
+        isOff = route.isOff
     }
 
     package var portNumber: Int? {
@@ -53,7 +55,7 @@ package struct HostRouteDraft: Identifiable, Equatable, Sendable {
     /// The route this draft describes, or nil while invalid.
     package func makeRoute() -> HostRoute? {
         guard isValid, let portNumber else { return nil }
-        return HostRoute(
+        var route = HostRoute(
             id: id,
             address: address.trimmingCharacters(in: .whitespaces),
             port: portNumber,
@@ -61,6 +63,8 @@ package struct HostRouteDraft: Identifiable, Equatable, Sendable {
             jumpPort: jumpPortNumber ?? 22,
             jumpUsername: jumpUsername.trimmingCharacters(in: .whitespaces),
             overlayNetworkID: overlayNetworkID)
+        route.isOff = isOff
+        return route
     }
 }
 
@@ -93,6 +97,9 @@ package struct HostDraft: Equatable, Sendable {
     /// below create the first route when set.
     package var routes: [HostRouteDraft] = []
 
+    private var isHostOff = false
+    private var isServerOff = false
+
     package init() {}
 
     /// Prefill for editing an existing Host.
@@ -107,6 +114,8 @@ package struct HostDraft: Equatable, Sendable {
         herdrEndpoint = host.herdrEndpoint
         tmuxPaths = host.tmuxPaths
         rexSocket = host.rexSocket
+        isHostOff = host.isHostOff
+        isServerOff = host.isServerOff
         routes = host.routes.map(HostRouteDraft.init(route:))
     }
 
@@ -168,7 +177,7 @@ package struct HostDraft: Equatable, Sendable {
     package func makeHost(id: UUID = UUID()) -> Host? {
         guard isValid else { return nil }
         let routes = routes.compactMap { $0.makeRoute() }
-        return Host(
+        var host = Host(
             id: id,
             name: name.trimmingCharacters(in: .whitespaces),
             icon: icon,
@@ -181,6 +190,9 @@ package struct HostDraft: Equatable, Sendable {
             tmuxPaths: tmuxPaths,
             rexSocket: rexSocket,
             routes: routes)
+        host.isHostOff = isHostOff
+        host.isServerOff = isServerOff
+        return host
     }
 
     /// What to hand `HostStore.add/update` as the password argument: a new

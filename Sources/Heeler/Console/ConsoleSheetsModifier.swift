@@ -102,7 +102,6 @@ struct ConsoleDeferredAuxiliaryHost: View {
     let onReconnectHost: @MainActor @Sendable (Host.ID) async -> Void
     let onReconnectMachine: @MainActor @Sendable (HostMachine) async -> Void
     let onRetryConnection: @MainActor @Sendable (Host.ID) async -> Void
-    let onStopConnecting: @MainActor @Sendable (Host.ID) async -> Void
     let onLeaveUsage: () -> Void
     let onLeaveGitHub: () -> Void
     let onMoveSettings: (Bool) -> Void
@@ -134,7 +133,6 @@ struct ConsoleDeferredAuxiliaryHost: View {
                 onReconnectHost: onReconnectHost,
                 onReconnectMachine: onReconnectMachine,
                 onRetryConnection: onRetryConnection,
-                onStopConnecting: onStopConnecting,
                 onLeaveUsage: onLeaveUsage,
                 onLeaveGitHub: onLeaveGitHub,
                 onMoveSettings: onMoveSettings,
@@ -176,7 +174,6 @@ struct ConsoleAuxiliaryHosts: View {
     let onReconnectHost: @MainActor @Sendable (Host.ID) async -> Void
     let onReconnectMachine: @MainActor @Sendable (HostMachine) async -> Void
     let onRetryConnection: @MainActor @Sendable (Host.ID) async -> Void
-    let onStopConnecting: @MainActor @Sendable (Host.ID) async -> Void
     let onLeaveUsage: () -> Void
     let onLeaveGitHub: () -> Void
     let onMoveSettings: (Bool) -> Void
@@ -236,7 +233,6 @@ struct ConsoleAuxiliaryHosts: View {
         sheetActions.onReconnectHost = onReconnectHost
         sheetActions.onReconnectMachine = onReconnectMachine
         sheetActions.onRetryConnection = onRetryConnection
-        sheetActions.onStopConnecting = onStopConnecting
     }
 }
 
@@ -253,7 +249,6 @@ private final class ConsoleSheetActions {
     var onReconnectHost: @MainActor @Sendable (Host.ID) async -> Void = { _ in }
     var onReconnectMachine: @MainActor @Sendable (HostMachine) async -> Void = { _ in }
     var onRetryConnection: @MainActor @Sendable (Host.ID) async -> Void = { _ in }
-    var onStopConnecting: @MainActor @Sendable (Host.ID) async -> Void = { _ in }
 }
 
 private struct ConsoleSheetHost: View {
@@ -308,8 +303,7 @@ private struct ConsoleSheetHost: View {
                     onPresentHosts: { actions.onPresentHosts($0, $1) },
                     onReconnectHost: { await actions.onReconnectHost($0) },
                     onReconnectMachine: { await actions.onReconnectMachine($0) },
-                    onRetryConnection: { await actions.onRetryConnection($0) },
-                    onStopConnecting: { await actions.onStopConnecting($0) })
+                    onRetryConnection: { await actions.onRetryConnection($0) })
             }
     }
 
@@ -382,7 +376,6 @@ private struct ConsoleSheetDestinationView: View {
     let onReconnectHost: @MainActor @Sendable (Host.ID) async -> Void
     let onReconnectMachine: @MainActor @Sendable (HostMachine) async -> Void
     let onRetryConnection: @MainActor @Sendable (Host.ID) async -> Void
-    let onStopConnecting: @MainActor @Sendable (Host.ID) async -> Void
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -522,8 +515,7 @@ private struct ConsoleSheetDestinationView: View {
                         host: host,
                         catalog: deps.hosts,
                         sheetPresentation: presentation,
-                        isRetryInFlight: isRetryingConnection(ofHostContaining: request.id),
-                        onStop: { Task { await onStopConnecting(request.id) } }
+                        isRetryInFlight: isRetryingConnection(ofHostContaining: request.id)
                     ) {
                         ui.connectionDetailRequest?.lastFailure = detail.failure
                         Task { await onRetryConnection(request.id) }
@@ -596,8 +588,7 @@ private struct ConsoleSheetDestinationView: View {
                     host: host,
                     catalog: deps.hosts,
                     sheetPresentation: presentation,
-                    isRetryInFlight: isRetryingConnection(ofHostContaining: id),
-                    onStop: { Task { await onStopConnecting(id) } }
+                    isRetryInFlight: isRetryingConnection(ofHostContaining: id)
                 ) {
                     ui.hostIssuesLastFailures[id] = detail.failure
                     Task { await onRetryConnection(id) }
@@ -1026,12 +1017,6 @@ extension ConsoleView {
         }
         try? await Task.sleep(for: .milliseconds(1_200))
         manualReconnectInFlightHostIDs.subtract(servers)
-    }
-
-    func stopConnecting(hostContaining id: Host.ID) async {
-        for server in serverIDs(ofHostContaining: id) {
-            await console.cancelHostConnection(server)
-        }
     }
 
     func reconnectMachine(_ machine: HostMachine) async {

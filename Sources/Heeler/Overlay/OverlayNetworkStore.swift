@@ -510,7 +510,8 @@ final class OverlayNetworkStore {
     }
 
     func prewarmForLaunch(hosts: [Host]) {
-        let usedNetworkIDs = Set(hosts.flatMap { $0.routes.compactMap(\.overlayNetworkID) })
+        let usedNetworkIDs = Set(
+            hosts.filter { !$0.isOff }.flatMap { $0.routesInUse.compactMap(\.overlayNetworkID) })
         let candidateIDs = networks.compactMap { network -> UUID? in
             guard network.kind == .tailscale,
                 usedNetworkIDs.contains(network.id),
