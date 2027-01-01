@@ -14,6 +14,7 @@ function decodeMessage(encoded) {
 
 /** Programs known to report done, so their idle ends no turn (tmux-heeler-status-v1.json). */
 export const DONE_REPORTERS = new Set(["claude-code", "codex", "pi", "omp", "grok", "grok-build", "droid", "antigravity"]);
+const SETTLED_WORDS = new Set(["idle", "done"]);
 
 /**
  * The word `status` reports for a Pane whose known Agent is `kind`, or null
@@ -31,13 +32,14 @@ export function wordForTmuxAgent(status, kind) {
 
 /** Reads a tmux Pane's `@heeler-status` value into its fields and counts. */
 export function readHeelerStatus(value) {
-  const status = { state: null, app: null, kind: null, msg: null, turn: 0, blocked: 0 };
+  const status = { state: null, app: null, kind: null, msg: null, turn: 0, blocked: 0, at: null };
   for (const word of (value ?? "").split(":")) {
     const equals = word.indexOf("=");
     if (equals < 0) continue;
     const key = word.slice(0, equals);
     const text = word.slice(equals + 1);
     if (key === "turn" || key === "blocked") status[key] = /^\d+$/.test(text) ? Number(text) : 0;
+    else if (key === "at") status.at = /^\d+$/.test(text) ? Number(text) : null;
     else if (key in status) status[key] = text || null;
   }
   return status;
@@ -48,7 +50,7 @@ export function readHeelerStatus(value) {
  * `app`, `kind` and `msg`), continuing the `turn` and `blocked` counts of
  * `previous`.
  */
-export function continueHeelerStatus(previous, report) {
+export function continueHeelerStatus(previous, report, now = Date.now()) {
   const last = readHeelerStatus(previous);
   const counts = (turn, blocked) => `turn=${turn}:blocked=${blocked}`;
   if (report.state === "clear") return counts(last.turn, last.blocked);
@@ -62,9 +64,12 @@ export function continueHeelerStatus(previous, report) {
     (((lastState === "working" || lastState === "blocked") && (state === "done" || state === "error")) ||
       (lastState === "working" && state === "idle" && !DONE_REPORTERS.has(app)));
   const asks = state === "blocked" && !(sameApp && lastState === "blocked");
+  const keeps = sameApp && (lastState === state || (SETTLED_WORDS.has(lastState) && SETTLED_WORDS.has(state)));
+  const at = keeps ? last.at : now;
   const words = [`state=${state}`];
   if (app) words.push(`app=${app}`);
   if (report.kind) words.push(`kind=${report.kind}`);
   if (report.msg) words.push(`msg=${report.msg}`);
-  return `${words.join(":")}:${counts(last.turn + (endsTurn ? 1 : 0), last.blocked + (asks ? 1 : 0))}`;
+  const stamp = at === null ? "" : `:at=${at}`;
+  return `${words.join(":")}:${counts(last.turn + (endsTurn ? 1 : 0), last.blocked + (asks ? 1 : 0))}${stamp}`;
 }

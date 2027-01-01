@@ -16,7 +16,9 @@ The plugin also delivers **Agent Notifications** (ADR 0008) and per-Host
 event (verified on 0.8.0). The notify hook pushes encrypted Blocked/Done
 alerts; the activity hook pushes the Host's eligible-agent snapshot to any
 device that has registered a Live Activity token. See
-[Notify hook](#notify-hook) and [Activity hook](#activity-hook).
+[Notify hook](#notify-hook) and [Activity hook](#activity-hook). From plugin 0.17.0
+a third entry records when each status changed; see
+[Status time hook](#status-time-hook).
 
 Starting with plugin 0.4.0, a startup hook also exports the Host's herdr
 sidebar layout for Heeler. Both event hooks refresh it before their notification
@@ -820,6 +822,12 @@ the app's update notice installs from that branch. See
   and a file whose modification time alone changed no longer causes a full
   scan. The existing cache is kept.
 
+### Updating to 0.17.0
+
+- Plugin 0.17.0 records when each Agent's status last changed, so Heeler's
+  **Last Activity** Agent sort keeps the order of Agents that finished while the
+  app was closed. Changes from before the update carry no time.
+
 ## Usage
 
 Plugin 0.7.0 adds Usage for Claude Code and Codex on Linux and macOS Hosts,
@@ -1244,6 +1252,24 @@ For a Claude Code or Codex Agent's event, the hook also looks up the config
 directory that Agent runs with, as a [Usage](#usage) Account suggestion. The lookup
 runs beside the Live Activity update, gives up after 3 seconds, and never
 fails the hook.
+
+## Status time hook
+
+The third manifest `[[events]]` hook on `pane.agent_status_changed` runs
+`src/status-time-hook.js`. It reads the Agent with `herdr agent get` and sets
+the pane token `heeler_status` to `<state_change_seq>:<Unix milliseconds>`,
+the time the hook started, with
+`herdr pane report-metadata --source heeler --seq <state_change_seq>`. herdr
+accepts only a higher `--seq`, so the first time recorded for a state stays.
+
+It stamps `working`, `blocked` and `done`, and `idle` only when
+`completion_seq` equals `state_change_seq` (herdr 0.9.3 or newer), so an Agent
+that merely started or was restored gets no time. The app uses the token only
+while its sequence matches the Agent's `state_change_seq`, and otherwise the
+time it saw the change itself. The time is the Host's clock.
+
+herdr keeps tokens in memory and restarts the sequence with the server, so a
+herdr restart drops the recorded times. No startup hook restores them.
 
 ## Tests
 

@@ -540,6 +540,10 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         for (paneID, candidate) in agents where candidate.agent.tabID == RexOrganization.detachedTabID(ofSession: candidate.agent.workspaceID) {
             agents[paneID]?.tabLabelIsAutomatic = true
         }
+        let turns = memory.rexTurnStates(for: host.id)
+        for (paneID, candidate) in agents where candidate.agent.status != .unknown {
+            agents[paneID]?.statusChangedAt = AgentUsageISO8601.date(turns[paneID]?.since)
+        }
         for (paneID, candidate) in agents {
             guard let previous = previousAgents[paneID],
                 candidate.agent.terminalTitle != previous.agent.terminalTitle

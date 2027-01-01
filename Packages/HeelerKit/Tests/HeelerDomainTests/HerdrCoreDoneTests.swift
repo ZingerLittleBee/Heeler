@@ -75,6 +75,32 @@ struct HerdrCoreDoneTests {
             ]))
     }
 
+    @Test func aRowCarriesTheCoresStatusTimeFromTheSnapshotAndFromEvents() async throws {
+        guard case .object(var fields) = Self.claude("t1", state: "working") else { return }
+        fields["status_ms"] = .number(100_000)
+        let transport = ScriptedCoreTransport(
+            subscribeResults: [Self.subscribeResult([.object(fields)])])
+        let store = try await store(transport)
+        #expect(store.agents.first?.statusChangedAt == Date(timeIntervalSince1970: 100))
+
+        await transport.deliver(
+            event(
+                "status", "t1",
+                .object([
+                    "status": Self.report("blocked", app: "claude-code"), "records": .object([:]),
+                    "reported": .bool(true), "status_ms": .number(200_000),
+                ])))
+        try await waitUntil("the event's time") {
+            store.agents.first?.statusChangedAt == Date(timeIntervalSince1970: 200)
+        }
+
+        await transport.deliver(status("t1", "working"))
+        try await waitUntil("an event without a time") {
+            store.agents.first?.agent.status == .working && store.agents.first?.statusChangedAt == nil
+        }
+        store.setHosts([])
+    }
+
     private func turn(_ terminal: String, _ turn: Int, state: String?) -> Data {
         event(
             "turn", terminal,

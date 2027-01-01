@@ -433,6 +433,35 @@ struct RexChatTests {
         #expect(rig.projection.sessionEventRevision(of: other) == otherStart)
     }
 
+    @Test func theStatusTimeStaysWhileTheStatusDoes() async throws {
+        let world = FakeRexWorld(sessions: [Self.studioRunningClaude()])
+        let server = await served(world)
+        let rig = rig(ScriptedRexHost(control: [.server(server)]))
+        defer { rig.projection.end() }
+        try await waitForClaude(rig)
+        let claude = world.sessions[0].windows[0].layers[0].blocks[2]
+        func since() -> Date? { rig.projection.agentsByPane[Self.paneID]?.statusChangedAt }
+        func report(_ state: String, at time: String) async throws {
+            let record = claude.record(state, app: "claude", at: time)
+            await server.push(
+                "block_event", Self.blockEvent("program_status_changed", ["id": "", "record": record, "reason": "report"]),
+                session: "session:studio")
+            try await waitUntil("the report") { details(rig)?.status?.updatedAt == time }
+        }
+        let started = try #require(AgentUsageISO8601.date("2026-11-16T12:00:00+00:00"))
+        #expect(since() == started)
+
+        try await report("working", at: "2026-11-16T12:05:00+00:00")
+        #expect(since() == started)
+
+        try await report("done", at: "2026-11-16T12:06:00.95597+00:00")
+        let finished = try #require(AgentUsageISO8601.date("2026-11-16T12:06:00.95597+00:00"))
+        #expect(since() == finished)
+
+        try await report("done", at: "2026-11-16T12:07:00+00:00")
+        #expect(since() == finished)
+    }
+
     /// A pick is kept on this device for the terminal and its server
     /// instance, and binds while its process holds: nothing goes to the
     /// server or the Host, and another device knows nothing of it.
