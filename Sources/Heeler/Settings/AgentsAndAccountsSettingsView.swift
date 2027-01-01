@@ -17,6 +17,16 @@ struct AgentsAndAccountsSettingsView: View {
 
     private var presets: LaunchPresetStore { console.launchPresets }
 
+    private var hostNames: [Host.ID: String] {
+        Dictionary(
+            AgentUsageHost.grouped(hosts).map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    private func hostLabel(for preset: LaunchPreset) -> String {
+        guard let hostID = preset.hostID else { return String(localized: "All Hosts") }
+        return hostNames[hostID] ?? String(localized: "Removed Host")
+    }
+
     var body: some View {
         Form {
             Section {
@@ -30,6 +40,9 @@ struct AgentsAndAccountsSettingsView: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(preset.name).foregroundStyle(.primary)
                                 LaunchPresetSummary(preset: preset)
+                                Text(hostLabel(for: preset))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -80,7 +93,7 @@ struct AgentsAndAccountsSettingsView: View {
         .navigationTitle("Agents & Accounts")
         .sheet(item: $editing) { editing in
             NavigationStack {
-                LaunchPresetEditor(preset: editing.preset, store: presets, console: console)
+                LaunchPresetEditor(preset: editing.preset, store: presets, console: console, hosts: hosts)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button("Cancel") { self.editing = nil }
