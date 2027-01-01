@@ -15,7 +15,7 @@ struct ConsoleWorkspaceLeadOrderTests {
 
     private func agent(
         _ workspaceID: String, status: AgentStatus = .idle, host: Host? = nil,
-        checkout: RepositoryCheckout? = nil, savedLead: String? = nil
+        checkout: RepositoryCheckout? = nil, savedLead: String? = nil, savedOrder: Int? = nil
     ) -> ConsoleAgent {
         let host = host ?? self.host
         let paneID = "\(workspaceID):p1"
@@ -27,6 +27,7 @@ struct ConsoleWorkspaceLeadOrderTests {
                 cwd: checkout?.checkoutPath ?? "/work/\(workspaceID)", revision: 1),
             workspaceLabel: workspaceID, repositoryCheckout: checkout)
         row.savedLeadID = savedLead
+        row.savedWorkspaceOrder = savedOrder
         return row
     }
 
@@ -242,6 +243,15 @@ struct ConsoleWorkspaceLeadOrderTests {
         ]
         let offline = Set(agents.map(\.id))
         #expect(ids(agents, nil, offline: offline) == ["lead", "h2", "h1", "other"])
+    }
+
+    @Test func savedHelpersKeepTheHostsLastOrder() {
+        let agents = [
+            agent("h2", savedLead: "lead", savedOrder: 3), agent("other", savedOrder: 0),
+            agent("lead", savedOrder: 1), agent("h1", savedLead: "lead", savedOrder: 2),
+        ]
+        let offline = Set(agents.map(\.id))
+        #expect(ids(agents, nil, offline: offline) == ["lead", "h1", "h2", "other"])
     }
 
     @Test func aSavedGroupFollowsTheOfflineRuleAsOne() {

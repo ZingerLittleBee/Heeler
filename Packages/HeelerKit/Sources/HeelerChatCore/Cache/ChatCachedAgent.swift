@@ -34,6 +34,7 @@ package struct ChatCachedAgent: Codable, Equatable, Sendable {
     package let snapshotOrder: Int?
     package var sortBucket: Int?
     package var leadID: String?
+    package var workspaceOrder: Int?
 
     package init(_ agent: ConsoleAgent, conversationTitle: String? = nil, coreScope: String? = nil) {
         hostID = agent.hostID
@@ -63,6 +64,7 @@ package struct ChatCachedAgent: Codable, Equatable, Sendable {
         snapshotOrder = agent.snapshotOrder
         sortBucket = agent.agent.status == .unknown ? nil : agent.agent.status.consoleSortBucket
         leadID = agent.savedLeadID
+        workspaceOrder = agent.savedWorkspaceOrder
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -70,7 +72,7 @@ package struct ChatCachedAgent: Codable, Equatable, Sendable {
         case terminalTitle, terminalTitleStripped, paneTitle, agentSession, tokens, conversationTitle, coreScope
         case cwd, foregroundCwd, workspaceLabel, tabLabel, paneLabel
         case tabPosition, workspaceTabCount, tabPaneCount, tabLabelIsAutomatic, snapshotOrder, sortBucket
-        case leadID
+        case leadID, workspaceOrder
     }
 
     package init(from decoder: any Decoder) throws {
@@ -102,6 +104,7 @@ package struct ChatCachedAgent: Codable, Equatable, Sendable {
         snapshotOrder = try container.decodeIfPresent(Int.self, forKey: .snapshotOrder)
         sortBucket = try container.decodeIfPresent(Int.self, forKey: .sortBucket)
         leadID = try container.decodeIfPresent(String.self, forKey: .leadID)
+        workspaceOrder = try container.decodeIfPresent(Int.self, forKey: .workspaceOrder)
     }
 
     package func consoleAgent(for host: HeelerCore.Host) -> ConsoleAgent {
@@ -121,6 +124,7 @@ package struct ChatCachedAgent: Codable, Equatable, Sendable {
             snapshotOrder: snapshotOrder, paneLabel: paneLabel,
             tabLabelIsAutomatic: tabLabelIsAutomatic)
         restored.savedLeadID = leadID
+        restored.savedWorkspaceOrder = workspaceOrder
         return restored
     }
 
