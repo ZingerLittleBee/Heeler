@@ -43,6 +43,16 @@ export function executableOnPath(name, path) {
 }
 
 /**
+ * Claude Code's and Codex's installers link into `~/.local/bin`, which a login
+ * shell's profile adds to `PATH` and a daemon or launchd service may not carry.
+ */
+function localBinSearchPath(env) {
+  const fallback = typeof env?.HOME === "string" && isAbsolute(env.HOME) ? join(env.HOME, ".local", "bin") : null;
+  const parts = [env?.PATH, fallback].filter(Boolean);
+  return parts.length > 0 ? parts.join(delimiter) : null;
+}
+
+/**
  * Antigravity CLI's default installer writes `~/.antigravity/bin/agy`, which a
  * non-login daemon or launchd service may not carry on its `PATH`.
  */
@@ -77,8 +87,8 @@ export function writeUsageRuntime(env, { configDir, stateDir, node, herdr }) {
   const fields = {
     version: 1,
     node,
-    codex: executableOnPath("codex", env.PATH),
-    claude: executableOnPath("claude", env.PATH),
+    codex: executableOnPath("codex", localBinSearchPath(env)),
+    claude: executableOnPath("claude", localBinSearchPath(env)),
     agy: executableOnPath("agy", agySearchPath(env)),
     herdr,
     env: Object.fromEntries(ENVIRONMENT_NAMES.map((name) => [name, env[name] ?? null])),
