@@ -247,7 +247,7 @@
     },
     {
       "path": "shared/usage/runtime-record.js",
-      "sha256": "10009fe5d54e6a97456c182f24c81367ace41d8fc0f2026daa69573b809b995c"
+      "sha256": "22f9aa494da6664876918720ac727041b3f86cbec88c459bd29e86520524d9f8"
     },
     {
       "path": "shared/usage/scan-worker.js",
