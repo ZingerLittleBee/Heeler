@@ -164,8 +164,6 @@ package enum AgentRowRenderer {
         }
     }
 
-    /// Whole minutes, hours or days, rounded down. A Host clock ahead of the
-    /// phone reads as zero.
     package static func elapsed(since: Date, now: Date) -> String {
         let seconds = max(0, Int(now.timeIntervalSince(since)))
         let unit: (Duration.UnitsFormatStyle.Unit, Int) =
