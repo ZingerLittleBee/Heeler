@@ -118,23 +118,22 @@ struct ChatTerminalChangeLines: View {
     var body: some View {
         ChatTerminalBlock {
             let shown = Array(lines.prefix(Self.lineLimit))
+            let all = lines.joined(separator: "\n")
             VStack(alignment: .leading, spacing: 0) {
-                BlockedSelectable(
-                    copied: lines.joined(separator: "\n"),
-                    source: .card(AttributedString(shown.joined(separator: "\n")), style: .code)
-                ) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(shown.enumerated()), id: \.offset) { @Sendable _, line in
-                            MainActorContent {
-                                Text(verbatim: line.isEmpty ? " " : line)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background { Rectangle().fill(tint(of: line)).padding(.horizontal, -12) }
-                            }
+                ForEach(Array(shown.enumerated()), id: \.offset) { @Sendable _, line in
+                    MainActorContent {
+                        let displayed = line.isEmpty ? " " : line
+                        BlockedSelectable(
+                            copied: all,
+                            source: .card(AttributedString(displayed), style: .code)
+                        ) {
+                            Text(verbatim: displayed)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
+                        .padding(.horizontal, 12)
+                        .background { Rectangle().fill(tint(of: line)) }
                     }
                 }
-                .padding(.horizontal, 12)
                 if lines.count > Self.lineLimit {
                     let more = lines.count - Self.lineLimit
                     Text(more == 1 ? String(localized: "\(more) more line") : String(localized: "\(more) more lines"))
