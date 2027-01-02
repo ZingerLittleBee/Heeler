@@ -52,6 +52,7 @@ package struct ConsoleAgent: Identifiable, Sendable, Equatable {
     package var startsTerminalsInWindowsDirectories = false
     package var tabLabelIsAutomatic = false
     package var savedLeadID: String?
+    package var statusChangedAt: Date?
     /// Only the resolved directory from the latest PaneInfo.
     private var paneDirectory: String?
 
@@ -330,7 +331,8 @@ package extension [ConsoleAgent] {
     /// Server's listed snapshot order so equal-status rows stay stable.
     func consoleSorted(
         serverOrder: [Host.ID: Int] = [:],
-        pinRank: (ConsoleAgent) -> Int? = { _ in nil }
+        pinRank: (ConsoleAgent) -> Int? = { _ in nil },
+        lastActivity: ((ConsoleAgent) -> Date?)? = nil
     ) -> [ConsoleAgent] {
         sorted { lhs, rhs in
             let lhsRank = pinRank(lhs)
@@ -344,6 +346,14 @@ package extension [ConsoleAgent] {
                 return false
             case (nil, nil):
                 break
+            }
+            if let lastActivity {
+                switch (lastActivity(lhs), lastActivity(rhs)) {
+                case (let left?, let right?): if left != right { return left > right }
+                case (_?, nil): return true
+                case (nil, _?): return false
+                case (nil, nil): break
+                }
             }
             let lhsBucket = lhs.agent.status.consoleSortBucket
             let rhsBucket = rhs.agent.status.consoleSortBucket

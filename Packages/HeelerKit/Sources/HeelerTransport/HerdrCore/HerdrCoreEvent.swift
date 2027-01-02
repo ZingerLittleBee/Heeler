@@ -114,7 +114,7 @@ package struct HerdrCoreTerminalRecord: Decodable, Equatable, Sendable {
     package var rows: Int
     package let identity: String?
     package var status: HerdrCoreTerminalStatus?
-    package let statusMilliseconds: Int?
+    package var statusMilliseconds: Int?
     package var records: [String: HerdrCoreTerminalStatus]
     package var turn: Int
     package var reported: Bool
@@ -131,6 +131,9 @@ package struct HerdrCoreTerminalRecord: Decodable, Equatable, Sendable {
 
     /// The core keeps a finished Terminal until it is removed. The Console hides it.
     package var hasFinished: Bool { state == "finished" }
+    package var statusChangedAt: Date? {
+        statusMilliseconds.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) }
+    }
 
     /// One `foreground` event. A cleared one says the core cannot name the group
     /// holding the terminal, as when its leader has left and a member stays. That
@@ -327,7 +330,9 @@ package enum HerdrCoreEvent: Equatable, Sendable {
     case size(terminal: String, columns: Int, rows: Int)
     case title(terminal: String, title: String)
     case foreground(terminal: String, HerdrCoreForeground?)
-    case status(terminal: String, HerdrCoreTerminalStatus?, records: [String: HerdrCoreTerminalStatus], reported: Bool)
+    case status(
+        terminal: String, HerdrCoreTerminalStatus?, records: [String: HerdrCoreTerminalStatus], reported: Bool,
+        since: Int? = nil)
     case turn(terminal: String, turn: Int, state: String?)
     case labels(terminal: String, [String: String])
     case keep(terminal: String, Bool)
@@ -494,7 +499,7 @@ package struct HerdrCoreTypedEventCursor {
                     let status = try params.decode(StatusData.self, forKey: .data)
                     return .status(
                         terminal: terminal, status.status, records: status.records ?? [:],
-                        reported: status.reported ?? false)
+                        reported: status.reported ?? false, since: status.statusMilliseconds)
                 case "turn":
                     let turn = try params.decode(TurnData.self, forKey: .data)
                     return .turn(terminal: terminal, turn: turn.turn, state: turn.state)
@@ -555,6 +560,12 @@ package struct HerdrCoreTypedEventCursor {
         package let status: HerdrCoreTerminalStatus?
         package let records: [String: HerdrCoreTerminalStatus]?
         package let reported: Bool?
+        package let statusMilliseconds: Int?
+
+        private enum CodingKeys: String, CodingKey {
+            case status, records, reported
+            case statusMilliseconds = "status_ms"
+        }
     }
 
     private struct TurnData: Decodable {
