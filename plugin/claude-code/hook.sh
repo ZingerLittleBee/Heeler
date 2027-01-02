@@ -263,7 +263,7 @@ count_of_val() {
 }
 
 read_status() {
-  s_state= s_app= s_turn=0 s_blocked=0
+  s_state= s_app= s_turn=0 s_blocked=0 s_at=
   saved_ifs=$IFS
   IFS=:
   set -f
@@ -280,6 +280,12 @@ read_status() {
       app) s_app=${word#*=} ;;
       turn) count_of_val "${word#*=}"; s_turn=$count_val ;;
       blocked) count_of_val "${word#*=}"; s_blocked=$count_val ;;
+      at)
+        case ${word#*=} in
+          '' | *[!0-9]*) s_at= ;;
+          *) s_at=${word#*=} ;;
+        esac
+        ;;
     esac
   done
 }
@@ -289,6 +295,14 @@ reports_done() {
     [ "$reporter" = "$1" ] && return 0
   done
   return 1
+}
+
+now_val() {
+  now_val=$(date +%s 2>/dev/null)
+  case $now_val in
+    '' | *[!0-9]*) now_val= ;;
+    *) now_val=${now_val}000 ;;
+  esac
 }
 
 continue_status_val() {
@@ -311,10 +325,23 @@ continue_status_val() {
   if [ "$state" = blocked ] && ! { [ "$same" = 1 ] && [ "$s_state" = blocked ]; }; then
     blocked=$((blocked + 1))
   fi
+  keeps=0
+  if [ "$same" = 1 ]; then
+    case $s_state:$state in
+      idle:done | done:idle) keeps=1 ;;
+      *) [ "$s_state" != "$state" ] || keeps=1 ;;
+    esac
+  fi
+  if [ "$keeps" = 1 ]; then
+    at=$s_at
+  else
+    now_val
+    at=$now_val
+  fi
   words="state=$state:app=$app"
   [ -z "$kind" ] || words="$words:kind=$kind"
   [ -z "$msg" ] || words="$words:msg=$msg"
-  cs_out="$words:turn=$turn:blocked=$blocked"
+  cs_out="$words:turn=$turn:blocked=$blocked${at:+:at=$at}"
 }
 
 continue_status() {

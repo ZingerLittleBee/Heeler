@@ -1,5 +1,6 @@
 import Foundation
 import HeelerCore
+import HeelerExtensionCore
 import HeelerTransport
 
 /// What this device knows of one Rex terminal's turns, and so whether its
@@ -68,6 +69,7 @@ package struct RexTurnState: Codable, Equatable, Sendable {
     package private(set) var seen: Mark?
     /// Whether the program that made `last` has reported done.
     package private(set) var hasReportedDone = false
+    package private(set) var since: String?
 
     package var isDone: Bool {
         guard let ended else { return false }
@@ -84,11 +86,28 @@ package struct RexTurnState: Codable, Equatable, Sendable {
             // First sight of this program: its done finished a turn, and
             // nothing says whether its idle did.
             hasReportedDone = report.state == "done"
+            since = report.mark.updatedAt
             ended = report.state == "done" ? report.mark : nil
             return
         }
         // The record known here, read again.
+        since = since ?? previous.mark.updatedAt
         guard previous.state != report.state || previous.mark != report.mark else { return }
+        let heardTurns =
+            if let follow = report.follow, let before = previous.follow, follow.id == before.id {
+                follow.finishedTurns > before.finishedTurns
+            } else {
+                false
+            }
+        let idleMayEndTurn = !hasReportedDone && !HerdrCoreTurnState.doneReporterKinds.contains(kind)
+        let endedUnheard =
+            (["error", "blocked"].contains(report.state) || report.state == "idle" && idleMayEndTurn)
+            && report.follow?.id != previous.follow?.id && previous.mark != report.mark
+        if heardTurns || endedUnheard
+            || HerdrCoreAgentRule.agentStatus(previous.state) != HerdrCoreAgentRule.agentStatus(report.state)
+        {
+            since = report.mark.updatedAt
+        }
         if report.state == "done" { hasReportedDone = true }
         guard report.state == "idle" || report.state == "done" else {
             ended = nil
@@ -105,7 +124,10 @@ package struct RexTurnState: Codable, Equatable, Sendable {
         // Rex drops a working record while its program is out of the
         // foreground, and one back in it may report done straight away.
         let doneEndsTurn = report.state == "done" && (previous.state == "working" || previous.state == "blocked")
-        if countEndsTurn || doneEndsTurn || idleEndsTurn { ended = report.mark }
+        if countEndsTurn || doneEndsTurn || idleEndsTurn {
+            ended = report.mark
+            since = report.mark.updatedAt
+        }
     }
 
     /// The terminal hosts no Agent now, or its record is not the Agent's: a

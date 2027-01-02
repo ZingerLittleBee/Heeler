@@ -530,6 +530,7 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
         var agents = builder.agentRows(liveChange: { _ in nil })
         var rows = builder.terminalRows(agents: agents, liveChange: { _ in nil })
         for pane in organization.panes {
+            agents[pane.paneID]?.statusChangedAt = TmuxProgramStatus(option: pane.status).statusChangedAt
             agents[pane.paneID]?.tabLabelIsAutomatic = pane.windowRenamesAutomatically
             rows[pane.paneID]?.gridColumns = pane.width
             rows[pane.paneID]?.gridRows = pane.height

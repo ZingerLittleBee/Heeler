@@ -129,6 +129,25 @@ struct TmuxDoneTests {
         #expect(status(store, "%1") == .blocked)
     }
 
+    @Test func anAgentCarriesTheHostsTimeForItsStatus() async throws {
+        let tmux = ScriptedTmuxHost()
+        await tmux.setPanes([
+            Self.claude("state=done:app=claude-code:turn=1:blocked=0:at=100000"),
+            Self.claude(pane: 1, window: 1, "state=working:app=claude-code:turn=0:blocked=0"),
+        ])
+        let store = try await store(tmux)
+        defer { store.setHosts([]) }
+        func changedAt(_ pane: String) -> Date? {
+            store.agents.first { $0.agent.paneID == pane }?.statusChangedAt
+        }
+
+        #expect(changedAt("%0") == Date(timeIntervalSince1970: 100))
+        #expect(changedAt("%1") == nil)
+
+        try await report(tmux, "state=working:app=claude-code:turn=1:blocked=0:at=200000", until: store)
+        #expect(changedAt("%0") == Date(timeIntervalSince1970: 200))
+    }
+
     // MARK: Done on this device
 
     @Test func doneShowsForATurnThatEndedUnshownAndLeavesWhenTheAgentWorksAgain() async throws {

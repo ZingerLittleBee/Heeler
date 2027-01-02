@@ -1,4 +1,5 @@
 import Foundation
+import HeelerChatCore
 import HeelerCore
 
 /// What the Helper needs of an SSH connection. Real SSH is `HeelerSSHTransport`;
@@ -255,7 +256,15 @@ package struct HostHelperInstaller: Sendable {
         guard bundle.manifest.matches(probe.hashes) else {
             throw HostHelperError.verificationFailed
         }
+        await refreshPlacedClaudeCodeHook(dataHome: probe.locations.dataHome)
         return HostHelperReading(probe: probe)
+    }
+
+    private func refreshPlacedClaudeCodeHook(dataHome: String) async {
+        guard !dataHome.isEmpty, let script = try? TmuxClaudeCodeHooks.bundledScript() else { return }
+        let file = ClaudeCodeHooks.scriptPath(dataHome: dataHome)
+        guard let placed = try? await host.readHostHelperFileUnchecked(at: file), placed != script else { return }
+        try? await host.replaceHostHelperFile(script, at: file, privateDirectory: nil)
     }
 
     /// Writes `paths` into an already-installed Helper directory so a Helper set up

@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { resolveTestTmux } from "./support/tmux.js";
+import { resolveTestTmux, withoutStatusTime } from "./support/tmux.js";
 
 const EXTENSION = fileURLToPath(new URL("../helper/extensions/heeler-session.js", import.meta.url));
 const vectors = JSON.parse(
@@ -39,7 +39,19 @@ suite("@heeler-status from the shared vector", () => {
     for (const vector of vectors.writes) {
       let value = vector.start;
       for (const [index, step] of vector.steps.entries()) {
-        value = continueHeelerStatus(value, step.report);
+        value = continueHeelerStatus(value, step.report).replace(/:at=\d+$/, "");
+        assert.equal(value, step.value, `${vector.name}, step ${index + 1}`);
+      }
+    }
+  });
+
+  test("every write takes the time the vector says", async () => {
+    const { continueHeelerStatus } = await import(pathToFileURL(EXTENSION).href);
+    assert.ok(vectors.times.length > 0);
+    for (const vector of vectors.times) {
+      let value = vector.start;
+      for (const [index, step] of vector.steps.entries()) {
+        value = continueHeelerStatus(value, step.report, step.now);
         assert.equal(value, step.value, `${vector.name}, step ${index + 1}`);
       }
     }
@@ -175,7 +187,7 @@ suite("the extension in a tmux Pane", { skip }, () => {
     return { pane, ...JSON.parse(readFileSync(done, "utf8")) };
   }
 
-  const option = (pane, name) => tmux("show-options", "-p", "-q", "-v", "-t", pane, name);
+  const option = (pane, name) => withoutStatusTime(tmux("show-options", "-p", "-q", "-v", "-t", pane, name));
   const ended = (stopReason, errorMessage) => ({
     event: "agent_end",
     payload: { messages: [{ role: "assistant", stopReason, ...(errorMessage ? { errorMessage } : {}) }] },
@@ -188,6 +200,7 @@ suite("the extension in a tmux Pane", { skip }, () => {
     });
 
     assert.equal(option(pane, "@heeler-status"), "state=done:app=pi:turn=5:blocked=2");
+    assert.match(tmux("show-options", "-p", "-q", "-v", "-t", pane, "@heeler-status"), /:at=\d{13}$/);
     const session = JSON.parse(option(pane, "@heeler-session"));
     assert.equal(session.session, "session-1");
     assert.equal(session.file, "/s/session-1.jsonl");
@@ -337,7 +350,7 @@ suite("the extension in a tmux Pane", { skip }, () => {
           ["-N", "-S", freshSocket, "show-options", "-p", "-q", "-v", "-t", pane, "@heeler-status"],
           { encoding: "utf8", env: tmuxEnvironment() },
         ).replace(/\n$/, "");
-        return { ...JSON.parse(readFileSync(done, "utf8")), status };
+        return { ...JSON.parse(readFileSync(done, "utf8")), status: withoutStatusTime(status) };
       };
 
       const beforeInstall = await runOnFresh();

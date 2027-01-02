@@ -638,6 +638,7 @@ package final class ConsoleListPresentationStore {
         let cwd: String
         let tokens: [String: String]?
         let status: AgentStatus?
+        let statusChangedAt: Date?
     }
 
     private struct QualifierResolvedEntry: Equatable {
@@ -919,7 +920,8 @@ package final class ConsoleListPresentationStore {
                 terminalTitleStripped: agent.agent.terminalTitleStripped,
                 cwd: agent.agent.cwd,
                 tokens: agent.agent.tokens,
-                status: readsStatus ? agent.agent.status : nil)
+                status: readsStatus ? agent.agent.status : nil,
+                statusChangedAt: layout.shows(.statusSince) ? agent.statusChangedAt : nil)
 
             let shown: AgentTitleQualifier.Shown
             if cachedQualifierByAgent[agent.id] == key,

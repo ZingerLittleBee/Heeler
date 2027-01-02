@@ -14,6 +14,7 @@ package enum AgentRowToken: RawRepresentable, Codable, Hashable, Sendable {
     case stateIcon, stateText, workspace, tab, pane, agent
     case terminalTitle, terminalTitleStripped
     case host, backend, status, directory, path, launchPreset, statusBadge, changes
+    case paneID, statusSince, repo, agentKind, branch
     case custom(String)
     case label(String)
 
@@ -25,7 +26,10 @@ package enum AgentRowToken: RawRepresentable, Codable, Hashable, Sendable {
 
     package static let heelerBuiltins: [Self] = [
         .host, .backend, .status, .directory, .path, .launchPreset,
+        .statusSince, .paneID, .repo, .agentKind, .branch,
     ]
+
+    package static let consoleOnlyBuiltins: [Self] = [.statusSince, .paneID, .repo, .agentKind, .branch]
 
     package static let builtins: [Self] = herdrBuiltins + heelerBuiltins
 
@@ -62,6 +66,11 @@ package enum AgentRowToken: RawRepresentable, Codable, Hashable, Sendable {
         case "launch_preset": self = .launchPreset
         case "status_badge": self = .statusBadge
         case "changes": self = .changes
+        case "pane_id": self = .paneID
+        case "status_since": self = .statusSince
+        case "repo": self = .repo
+        case "agent_kind": self = .agentKind
+        case "branch": self = .branch
         default:
             if rawValue.hasPrefix("label:") {
                 guard let label = Self.terminalLabel(String(rawValue.dropFirst("label:".count))) else {
@@ -98,6 +107,11 @@ package enum AgentRowToken: RawRepresentable, Codable, Hashable, Sendable {
         case .launchPreset: "launch_preset"
         case .statusBadge: "status_badge"
         case .changes: "changes"
+        case .paneID: "pane_id"
+        case .statusSince: "status_since"
+        case .repo: "repo"
+        case .agentKind: "agent_kind"
+        case .branch: "branch"
         case .custom(let name): "$\(name)"
         case .label(let key): "label:\(key)"
         }
@@ -262,6 +276,18 @@ package struct AgentRowLayout: Codable, Equatable, Sendable {
             }
         }
         return kept
+    }
+
+    package func droppingConsoleOnlyFields() -> AgentRowLayout {
+        var kept = self
+        kept.rows = rows.map { row in
+            row.filter { !AgentRowToken.consoleOnlyBuiltins.contains($0.token) }
+        }
+        return kept
+    }
+
+    package func shows(_ token: AgentRowToken) -> Bool {
+        (rows + effectiveTrailing).joined().contains { $0.token == token }
     }
 
     /// Import only herdr's first two rows. The third belongs to Heeler;

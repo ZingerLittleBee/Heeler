@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { resolveTestTmux } from "./support/tmux.js";
+import { resolveTestTmux, withoutStatusTime } from "./support/tmux.js";
 
 const SCRIPT = fileURLToPath(new URL("../claude-code/hook.sh", import.meta.url));
 const status = JSON.parse(readFileSync(new URL("../test-vectors/tmux-heeler-status-v1.json", import.meta.url), "utf8"));
@@ -56,13 +56,35 @@ suite("the script's @heeler-status writes", () => {
         let value = vector.start ?? "";
         for (const [index, step] of vector.steps.entries()) {
           const { state, app, kind = "", msg = "" } = step.report;
-          value = execFileSync(shell, [SCRIPT, "continue", value, state, app, kind, msg], { encoding: "utf8" }).replace(
-            /\n$/,
-            "",
-          );
+          value = execFileSync(shell, [SCRIPT, "continue", value, state, app, kind, msg], { encoding: "utf8" })
+            .replace(/\n$/, "")
+            .replace(/:at=\d+$/, "");
           assert.equal(value, step.value, `${shell}: ${vector.name}, step ${index + 1}`);
         }
       }
+    }
+  });
+
+  test("every write takes the time the vector says, in every shell", () => {
+    assert.ok(status.times.length > 0);
+    const clock = mkdtempSync("/tmp/hkt-clock-");
+    try {
+      writeFileSync(join(clock, "date"), '#!/bin/sh\n[ "$*" = +%s ] && echo "$HEELER_TEST_SECONDS"\n', { mode: 0o755 });
+      for (const shell of shells()) {
+        for (const vector of status.times) {
+          let value = vector.start ?? "";
+          for (const [index, step] of vector.steps.entries()) {
+            const { state, app, kind = "", msg = "" } = step.report;
+            value = execFileSync(shell, [SCRIPT, "continue", value, state, app, kind, msg], {
+              encoding: "utf8",
+              env: { PATH: `${clock}:${process.env.PATH}`, HEELER_TEST_SECONDS: String(step.now / 1000) },
+            }).replace(/\n$/, "");
+            assert.equal(value, step.value, `${shell}: ${vector.name}, step ${index + 1}`);
+          }
+        }
+      }
+    } finally {
+      rmSync(clock, { recursive: true, force: true });
     }
   });
 
@@ -285,10 +307,10 @@ suite("the script in a tmux Pane", { skip }, () => {
       assert.equal(step.code, 0, `step ${index + 1} exits 0`);
       assert.equal(step.stderr, "", `step ${index + 1} says nothing`);
     }
-    return { pane, ...result, statuses: result.results.map((step) => step.status) };
+    return { pane, ...result, statuses: result.results.map((step) => withoutStatusTime(step.status)) };
   }
 
-  const option = (pane, name) => tmux("show-options", "-p", "-q", "-v", "-t", pane, name);
+  const option = (pane, name) => withoutStatusTime(tmux("show-options", "-p", "-q", "-v", "-t", pane, name));
 
   test("the vector's writes, as Claude Code's events", async () => {
     const cases = claudeCases();
@@ -720,7 +742,8 @@ suite("the script against tmux 3.4 output escaping", () => {
           });
           assert.equal(ran.status, 0, `${hookShell}: exit 0`);
           assert.equal(ran.stderr, "", `${hookShell}: no stderr`);
-          return JSON.parse(readFileSync(stateFile, "utf8")).options;
+          const { options } = JSON.parse(readFileSync(stateFile, "utf8"));
+          return { ...options, "@heeler-status": withoutStatusTime(options["@heeler-status"]) };
         };
 
         let opts = invoke({ hook_event_name: "UserPromptSubmit", prompt: "hello" });

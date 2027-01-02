@@ -261,6 +261,67 @@ struct AgentRowRendererTests {
             .map { $0.map(\.text).joined() } == ["heeler"])
     }
 
+    @Test func paneIDRepoKindAndStatusTimeRender() {
+        var agent = ConsoleAgent(
+            hostID: UUID(), hostName: "Studio Mac",
+            agent: Agent(
+                terminalID: "term", kind: "claude", title: "Fix", status: .idle,
+                workspaceID: "w", tabID: "t", paneID: "w5:p2", cwd: "/work/heeler", revision: 1,
+                name: "Reviewer"),
+            workspaceLabel: nil,
+            repositoryCheckout: RepositoryCheckout(
+                repoKey: "/work/heeler", repoName: "heeler", repoRoot: "/work/heeler",
+                checkoutPath: "/work/heeler", isLinkedWorktree: false))
+        let layout = AgentRowLayout(rows: [[.init(.statusSince), .init(.paneID), .init(.repo), .init(.agentKind)]])
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        func text() -> [String] {
+            AgentRowRenderer.render(layout: layout, agent: agent, now: now).map { $0.map(\.text).joined() }
+        }
+
+        #expect(text() == ["w5:p2 · heeler · claude"])
+        var onBranch = agent
+        onBranch.branch = "main"
+        #expect(AgentRowRenderer.render(layout: AgentRowLayout(rows: [[.init(.branch)]]), agent: onBranch)
+            .map { $0.map(\.text).joined() } == ["main"])
+        agent.statusChangedAt = now.addingTimeInterval(-7 * 60 - 59)
+        #expect(text() == ["\(AgentRowRenderer.elapsed(since: now.addingTimeInterval(-420), now: now)) · w5:p2 · heeler · claude"])
+    }
+
+    @Test func rexPaneIDShowsShortEndsAndRepoFallsBackToTheCheckoutFolder() {
+        var agent = ConsoleAgent(
+            hostID: UUID(), hostName: "Studio Mac",
+            agent: Agent(
+                terminalID: "term", kind: "claude", title: "Fix", status: .idle,
+                workspaceID: "w", tabID: "t", paneID: "session:01a2-93261ea58ac/block:01a2-77c9f3c1a2",
+                cwd: "/work/heeler", revision: 1),
+            workspaceLabel: nil, repositoryCheckout: nil, backend: .rex)
+        agent.checkoutFolder = "heeler"
+        let layout = AgentRowLayout(rows: [[.init(.paneID), .init(.repo)]])
+
+        #expect(AgentRowRenderer.render(layout: layout, agent: agent).map { $0.map(\.text).joined() }
+                == ["ea58ac/f3c1a2 · heeler"])
+    }
+
+    @Test func elapsedTimeRoundsDownToOneUnit() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        func elapsed(_ seconds: TimeInterval) -> String {
+            AgentRowRenderer.elapsed(since: now.addingTimeInterval(-seconds), now: now)
+        }
+
+        #expect(elapsed(-30) == elapsed(0))
+        #expect(elapsed(59) == elapsed(0))
+        #expect(elapsed(3_599) == elapsed(59 * 60))
+        #expect(elapsed(7_199) == elapsed(3_600))
+        #expect(elapsed(172_799) == elapsed(86_400))
+        #expect(elapsed(3_600) != elapsed(86_400))
+    }
+
+    @Test func liveActivityRegistrationLeavesOutConsoleOnlyFields() {
+        let layout = AgentRowLayout(rows: [[.init(.paneID), .init(.directory), .init(.statusSince)]])
+
+        #expect(layout.droppingConsoleOnlyFields().rows == [[.init(.directory)]])
+    }
+
     @Test func anUnknownStatusIsLeftOutOfTheRow() {
         let unknown = ConsoleAgent(
             hostID: UUID(), hostName: "Studio Mac",

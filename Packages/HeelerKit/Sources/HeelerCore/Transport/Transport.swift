@@ -963,6 +963,15 @@ package struct Agent: Sendable, Equatable {
     package let stateLabels: [String: String]
     /// Snapshot ordering metadata for Agent panel sort consumers.
     package let stateChangeSeq: Int?
+    package static let statusTimeToken = "heeler_status"
+
+    package var statusChangedAt: Date? {
+        let parts = tokens[Self.statusTimeToken]?.split(separator: ":") ?? []
+        guard parts.count == 2, let stateChangeSeq, Int(parts[0]) == stateChangeSeq,
+            let milliseconds = Int64(parts[1])
+        else { return nil }
+        return Date(timeIntervalSince1970: TimeInterval(milliseconds) / 1000)
+    }
     /// Mutable: the Console applies `pane.agent_status_changed` deltas in
     /// place between snapshots.
     package var status: AgentStatus

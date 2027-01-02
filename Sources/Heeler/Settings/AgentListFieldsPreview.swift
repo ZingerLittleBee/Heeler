@@ -52,7 +52,7 @@ struct AgentListFieldsPreview: View {
         for case .label(let key) in ((layout?.rows ?? []) + (layout?.trailing ?? [])).joined().map(\.token) {
             tokens[key] = key
         }
-        return ConsoleAgent(
+        var sample = ConsoleAgent(
             hostID: sampleHostID,
             hostName: hostName,
             agent: Agent(
@@ -62,7 +62,7 @@ struct AgentListFieldsPreview: View {
                 status: .done,
                 workspaceID: "preview-workspace",
                 tabID: "preview-tab",
-                paneID: "preview-pane",
+                paneID: "w1:p1",
                 cwd: "/work/heeler",
                 revision: 1,
                 name: kind,
@@ -71,11 +71,16 @@ struct AgentListFieldsPreview: View {
                 paneTitle: kind,
                 tokens: tokens),
             workspaceLabel: "heeler",
-            repositoryCheckout: nil,
+            repositoryCheckout: RepositoryCheckout(
+                repoKey: "/work/heeler", repoName: "heeler", repoRoot: "/work/heeler",
+                checkoutPath: "/work/heeler", isLinkedWorktree: false),
             backend: backend ?? (followsPlugin ? .tui : .core),
             tabLabel: "1",
             tabPosition: 1,
             workspaceTabCount: 2)
+        sample.statusChangedAt = Date(timeIntervalSinceNow: -7 * 60)
+        sample.branch = "feat/sidebar"
+        return sample
     }
 
     /// Where the list shows a Checkout's line totals, with sample counts.

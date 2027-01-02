@@ -545,7 +545,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             noteTurns(of: terminal) { _, _ in }
             notifyProgramWatches(of: terminal, .sample(foreground))
             changedPane = terminal
-        case .status(let terminal, let status, let records, let reported):
+        case .status(let terminal, let status, let records, let reported, let since):
             let currentRecord = self.records.first { $0.address == terminal }
             let previousState = currentRecord?.status?.normalizedState
             let nextState = status?.normalizedState
@@ -560,6 +560,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
                 $0.status = status
                 $0.records = records
                 $0.reported = reported
+                $0.statusMilliseconds = since
             }
             noteTurns(of: terminal) { state, kind in
                 state.noteStatus(word: nextState, turn: turn, kind: kind)
@@ -665,6 +666,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         if let info = row.agent {
             guard var agent = agentsByPane[address] else { return false }
             agent.agent = Agent(info)
+            agent.statusChangedAt = record.statusChangedAt
             agent.updateDirectory(from: row.pane)
             if agentsByPane[address] != agent { agentsByPane[address] = agent }
             listedAgentPIDs[address] = record.foreground?.pid
@@ -846,7 +848,10 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             checkouts: checkouts, home: home, doneTerminals: doneTerminals)
         let builder = ConsolePaneRowBuilder(host: host, inventory: organization.snapshot)
         // Every value comes from the rebuilt records: nothing is carried over.
-        let agents = builder.agentRows(liveChange: { _ in nil })
+        var agents = builder.agentRows(liveChange: { _ in nil })
+        for record in records {
+            agents[record.address]?.statusChangedAt = record.statusChangedAt
+        }
         var rows = builder.terminalRows(agents: agents, liveChange: { _ in nil })
         for record in records where rows[record.address] != nil {
             rows[record.address]?.isRestarting = record.isRestarting

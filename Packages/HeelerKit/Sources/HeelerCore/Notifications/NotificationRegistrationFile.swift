@@ -463,7 +463,7 @@ package extension JSONValue {
 private extension AgentRowLayout {
     var activityRegistrationValue: JSONValue {
         .object([
-            "rows": .array(normalizedForConsole().rows.map { row in
+            "rows": .array(normalizedForConsole().droppingConsoleOnlyFields().rows.map { row in
                 .array(row.map { field in
                     let name = field.token == .launchPreset ? "$\(field.token.rawValue)" : field.token.rawValue
                     var value: [String: JSONValue] = ["token": .string(name)]

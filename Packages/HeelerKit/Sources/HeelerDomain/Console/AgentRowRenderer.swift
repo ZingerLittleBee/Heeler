@@ -37,23 +37,25 @@ package enum AgentRowRenderer {
     /// Agent keeps its name, and a row of the Agent field alone keeps it.
     package static func render(
         layout: AgentRowLayout, agent: ConsoleAgent, hiding: Set<AgentRowToken> = [],
-        omittingMarkedKind: Bool = false
+        omittingMarkedKind: Bool = false, now: Date = Date()
     ) -> [[RenderedToken]] {
         renderSlots(
-            layout: layout, agent: agent, hiding: hiding, omittingMarkedKind: omittingMarkedKind
+            layout: layout, agent: agent, hiding: hiding, omittingMarkedKind: omittingMarkedKind, now: now
         ).map(\.tokens)
     }
 
     /// `render`, with the index of the row each rendered row came from.
     package static func renderSlots(
         layout: AgentRowLayout, agent: ConsoleAgent, hiding: Set<AgentRowToken> = [],
-        omittingMarkedKind: Bool = false
+        omittingMarkedKind: Bool = false, now: Date = Date()
     ) -> [(slot: Int, tokens: [RenderedToken])] {
         let omitting = slotsOmittingAgent(layout: layout, agent: agent, omittingMarkedKind: omittingMarkedKind)
         return layout.rows(forAgentKind: agent.agent.kind).enumerated().compactMap { slot, row in
             var rendered: [RenderedToken] = []
             for configured in row {
-                guard let field = field(configured, agent: agent, hiding: hiding, omittingAgent: omitting.contains(slot))
+                guard
+                    let field = field(
+                        configured, agent: agent, hiding: hiding, omittingAgent: omitting.contains(slot), now: now)
                 else { continue }
                 if !rendered.isEmpty { rendered.append(.separator) }
                 rendered.append(field)
@@ -70,7 +72,7 @@ package enum AgentRowRenderer {
     /// `hiding` leaves them to it.
     package static func renderTrailing(
         layout: AgentRowLayout, agent: ConsoleAgent, hiding: Set<AgentRowToken> = [],
-        omittingMarkedKind: Bool = false
+        omittingMarkedKind: Bool = false, now: Date = Date()
     ) -> [[AgentCardTrailing]] {
         let sides = layout.effectiveTrailing
         let omitting = slotsOmittingAgent(layout: layout, agent: agent, omittingMarkedKind: omittingMarkedKind)
@@ -85,7 +87,7 @@ package enum AgentRowRenderer {
                     entries.append(drawn)
                 } else {
                     guard let field = field(
-                        configured, agent: agent, hiding: hiding, omittingAgent: omitting.contains(slot))
+                        configured, agent: agent, hiding: hiding, omittingAgent: omitting.contains(slot), now: now)
                     else { continue }
                     if !fields.isEmpty { fields.append(.separator) }
                     fields.append(field)
@@ -97,10 +99,11 @@ package enum AgentRowRenderer {
     }
 
     private static func field(
-        _ configured: AgentRowStyledToken, agent: ConsoleAgent, hiding: Set<AgentRowToken>, omittingAgent: Bool
+        _ configured: AgentRowStyledToken, agent: ConsoleAgent, hiding: Set<AgentRowToken>, omittingAgent: Bool,
+        now: Date
     ) -> RenderedToken? {
         guard !hiding.contains(configured.token), !(omittingAgent && configured.token == .agent),
-            let text = value(for: configured.token, agent: agent),
+            let text = value(for: configured.token, agent: agent, now: now),
             !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { return nil }
         return RenderedToken(
@@ -124,7 +127,7 @@ package enum AgentRowRenderer {
                 + right.filter { AgentCardTrailing(drawing: $0.token) == nil }
             return fields.contains { configured in
                 configured.token != .agent
-                    && value(for: configured.token, agent: agent).flatMap(nonempty) != nil
+                    && value(for: configured.token, agent: agent, now: Date()).flatMap(nonempty) != nil
             }
         })
     }
@@ -137,7 +140,7 @@ package enum AgentRowRenderer {
                 .caseInsensitiveCompare(kind) == .orderedSame
     }
 
-    private static func value(for token: AgentRowToken, agent row: ConsoleAgent) -> String? {
+    private static func value(for token: AgentRowToken, agent row: ConsoleAgent, now: Date) -> String? {
         switch token {
         case .stateIcon, .stateText: nil // The Status Badge field or the ring shows both.
         case .workspace: row.workspaceLabel
@@ -153,8 +156,26 @@ package enum AgentRowRenderer {
         case .path: nonempty(row.displayCwd)
         case .launchPreset: row.agent.tokens[token.rawValue]
         case .statusBadge, .changes: nil // The card draws these, never as text.
+        case .paneID: nonempty(paneID(of: row))
+        case .statusSince: row.statusChangedAt.map { elapsed(since: $0, now: now) }
+        case .repo: (row.repoName ?? row.checkoutFolder).flatMap(nonempty)
+        case .agentKind: nonempty(row.agent.kind)
+        case .branch: row.branch.flatMap(nonempty)
         case .custom(let name), .label(let name): row.agent.tokens[name]
         }
+    }
+
+    package static func elapsed(since: Date, now: Date) -> String {
+        let seconds = max(0, Int(now.timeIntervalSince(since)))
+        let unit: (Duration.UnitsFormatStyle.Unit, Int) =
+            seconds >= 86_400 ? (.days, 86_400) : seconds >= 3_600 ? (.hours, 3_600) : (.minutes, 60)
+        return Duration.seconds(seconds / unit.1 * unit.1)
+            .formatted(.units(allowed: [unit.0], width: .narrow, zeroValueUnits: .show(length: 1)))
+    }
+
+    private static func paneID(of row: ConsoleAgent) -> String {
+        guard row.backend == .rex else { return row.agent.paneID }
+        return row.agent.paneID.split(separator: "/").map { String($0.suffix(6)) }.joined(separator: "/")
     }
 
     private static func nonempty(_ value: String) -> String? {

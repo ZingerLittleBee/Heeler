@@ -212,6 +212,24 @@ struct HostHelperMacOSTests {
         return (host, installer, try await installer.read())
     }
 
+    @Test(arguments: [true, false])
+    func anUpdateRefreshesAClaudeCodeHookOnlyWhereOneWasPlaced(placed: Bool) async throws {
+        let (host, installer, older) = try await olderHelper()
+        let dataHome = "\(ScriptedHelperHost.macHome)/Library/Application Support"
+        let hook = ClaudeCodeHooks.scriptPath(dataHome: dataHome)
+        if placed {
+            await host.seedFolder(ClaudeCodeHooks.folder(dataHome: dataHome), mode: 0o700)
+            await host.seedFile(hook, Data("older".utf8))
+        }
+
+        _ = try await installer.install(over: older, bundle: bundle)
+
+        let expected = placed ? try TmuxClaudeCodeHooks.bundledScript() : nil
+        #expect(await host.files[hook]?.contents == expected)
+        #expect(await host.writes.contains { $0.path == hook } == placed)
+        #expect(await host.writes.allSatisfy { !$0.path.hasSuffix(ClaudeCodeHooks.settingsName) })
+    }
+
     /// Past the promote the files are new, so what still ran the old code must
     /// have stopped: one look at launchd then loads the new code.
     @Test func anUpdateCutOffAfterTheNewFilesAreInPlaceNeverLeavesTheOldCodeRunning() async throws {

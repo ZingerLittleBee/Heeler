@@ -49,6 +49,11 @@ package struct TmuxProgramStatus: Equatable, Sendable {
     package var message: String?
     package var turn = 0
     package var blocked = 0
+    package var changedAtMilliseconds: Int?
+
+    package var statusChangedAt: Date? {
+        changedAtMilliseconds.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) }
+    }
 
     /// A word it does not know is ignored, and a count that is missing or not
     /// a whole number reads 0.
@@ -64,14 +69,19 @@ package struct TmuxProgramStatus: Equatable, Sendable {
             case "msg": message = value.isEmpty ? nil : value
             case "turn": turn = Self.count(value)
             case "blocked": blocked = Self.count(value)
+            case "at": changedAtMilliseconds = Self.number(value)
             default: continue
             }
         }
     }
 
     private static func count(_ text: String) -> Int {
-        guard !text.isEmpty, text.allSatisfy(\.isASCII), text.allSatisfy(\.isNumber) else { return 0 }
-        return Int(text) ?? 0
+        number(text) ?? 0
+    }
+
+    private static func number(_ text: String) -> Int? {
+        guard !text.isEmpty, text.allSatisfy(\.isASCII), text.allSatisfy(\.isNumber) else { return nil }
+        return Int(text)
     }
 
     /// Programs whose idle does not end a turn. These are the `app` words in
@@ -101,13 +111,16 @@ package struct TmuxProgramStatus: Equatable, Sendable {
             || (lastState == "working" && state == "idle"
                 && !doneReporterApps.contains(app ?? "")))
         let asks = state == "blocked" && !(sameApp && lastState == "blocked")
+        let settled: Set<String?> = ["idle", "done"]
+        let keeps = sameApp && (lastState == state || (settled.contains(lastState) && settled.contains(state)))
         var words = ["state=\(state)"]
         if let app { words.append("app=\(app)") }
         if let kind = report.kind, !kind.isEmpty { words.append("kind=\(kind)") }
         if let message = report.message, !message.isEmpty { words.append("msg=\(message)") }
         let turn = last.turn + (endsTurn ? 1 : 0)
         let blocked = last.blocked + (asks ? 1 : 0)
-        return "\(words.joined(separator: ":")):turn=\(turn):blocked=\(blocked)"
+        let stamp = keeps ? last.changedAtMilliseconds.map { ":at=\($0)" } ?? "" : ""
+        return "\(words.joined(separator: ":")):turn=\(turn):blocked=\(blocked)\(stamp)"
     }
 
     /// The word this status reports for an Agent of `kind`. A report whose `app`

@@ -11289,6 +11289,28 @@
         }
       }
     },
+    "Agent program, such as claude or codex" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent のプログラム（例: claude、codex）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 程序，如 claude 或 codex"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 程式，例如 claude 或 codex"
+          }
+        }
+      }
+    },
     "Agent settings" : {
       "comment" : "VoiceOver label of the Agent header button that opens model and effort settings.",
       "localizations" : {
@@ -16436,6 +16458,28 @@
         }
       }
     },
+    "Branch of the Agent's Checkout" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent のチェックアウトのブランチ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 所在检出的分支"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 所在簽出的分支"
+          }
+        }
+      }
+    },
     "Branch summary" : {
       "localizations" : {
         "ja" : {
@@ -17798,7 +17842,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "エージェントのチェックアウトの変更集計"
+            "value" : "Agent のチェックアウトの変更集計"
           }
         },
         "zh-Hans" : {
@@ -48005,6 +48049,29 @@
         }
       }
     },
+    "Last Activity" : {
+      "comment" : "Agent list sort choice that puts the most recently active Agents first",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最終アクティビティ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近活动"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近活動"
+          }
+        }
+      }
+    },
     "Last reading · %@" : {
       "localizations" : {
         "ja" : {
@@ -62922,6 +62989,28 @@
         }
       }
     },
+    "Pane ID on the Host" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホスト上のペイン ID"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机上的窗格 ID"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主機上的窗格 ID"
+          }
+        }
+      }
+    },
     "Pane title" : {
       "localizations" : {
         "ja" : {
@@ -69759,6 +69848,28 @@
         }
       }
     },
+    "Repository name of the Agent's Checkout" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent のチェックアウトのリポジトリ名"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 所在检出的仓库名称"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 所在簽出的儲存庫名稱"
+          }
+        }
+      }
+    },
     "Repository or Owner" : {
       "localizations" : {
         "ja" : {
@@ -74974,6 +75085,29 @@
         }
       }
     },
+    "Server Order" : {
+      "comment" : "Agent list sort choice that keeps the order the Hosts report",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバー順"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器顺序"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "伺服器順序"
+          }
+        }
+      }
+    },
     "Server URL" : {
       "comment" : "EasyTier form field prompt",
       "localizations" : {
@@ -78699,6 +78833,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "指定其他人…"
+          }
+        }
+      }
+    },
+    "Sort" : {
+      "comment" : "Header of the Agent list sort choices",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "並べ替え"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "排序"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "排序"
           }
         }
       }
@@ -98329,6 +98486,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "經由跳板主機 %@。"
+          }
+        }
+      }
+    },
+    "Time in the current status, such as 7m or 2d" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在のステータスの継続時間（例: 7m、2d）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "处于当前状态的时长，如 7m 或 2d"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "處於目前狀態的時間，例如 7m 或 2d"
           }
         }
       }
