@@ -1328,7 +1328,13 @@ struct AgentChatSurfaceView: View {
             actions: backHeaderActions,
             agentActions: composerActions,
             surfaceSwitch: terminalSurfaceSwitch,
-            onBack: showsBackButton && usesVerticalToolbar ? onBack : nil)
+            onBack: showsBackButton && usesVerticalToolbar ? onBack : nil,
+            title: AgentDetailHeaderTitle(agent, sessionID: chatSessionID),
+            status: headerStatus,
+            recoverStatus: { chat?.retry() },
+            sessionSettings: sessionSettings,
+            sessionControls: sessionControls,
+            isTitleCovered: showsFullScreenSwarm && fullScreenPanelCoversHeader || composerCoversHeader)
         .prioritizesVerticalDetailToolbar()
     }
 
