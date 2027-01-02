@@ -38,6 +38,7 @@ struct ChatSelectableCardTextTests {
         #expect(try attributes(.answer).font.pointSize == size(.body))
         #expect(try attributes(.detail).font.pointSize == size(.subheadline))
         #expect(try attributes(.footnote).font.pointSize == size(.footnote))
+        #expect(try attributes(.code).font.pointSize == size(.footnote))
     }
 
     @Test("A question is semibold and the rest of the card text is as the plain text is")
@@ -47,6 +48,19 @@ struct ChatSelectableCardTextTests {
         #expect(try attributes(.answer).color == .label)
         #expect(try attributes(.detail).color == .secondaryLabel)
         #expect(try attributes(.footnote).color == .secondaryLabel)
+        #expect(try attributes(.code).color == UIColor(ChatTerminalBlockStyle.text))
+    }
+
+    @Test("Card text reports its first-line baseline so labels stay aligned when selected")
+    func firstBaseline() throws {
+        let typography = ChatSelectableTypography(environment: EnvironmentValues(), font: .system)
+        for style: ChatSelectableText.CardStyle in [.question, .answer, .detail, .footnote, .code] {
+            let expected = try attributes(style).font.ascender
+            let actual = ChatSelectableTextBuilder.firstBaseline(
+                for: .card(AttributedString("Notice"), style: style), typography: typography)
+            #expect(actual == expected)
+            #expect(actual > 0)
+        }
     }
 
     @Test("Selecting keeps every line of the text and copies it as it was written")

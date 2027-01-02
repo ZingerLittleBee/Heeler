@@ -1852,6 +1852,7 @@ struct BlockedPathText: View {
 struct BlockedSelectable<Plain: View>: View {
     let copied: String
     let source: ChatSelectableText.Source
+    var lineLimit: Int? = nil
     @ViewBuilder let plain: Plain
     @State private var selection: ChatTextSelection?
     @Environment(\.chatImageOpener) private var imageOpener
@@ -1859,7 +1860,7 @@ struct BlockedSelectable<Plain: View>: View {
     var body: some View {
         Group {
             if let selection {
-                ChatSelectableText(source: source, selection: selection)
+                ChatSelectableText(source: source, lineLimit: lineLimit, selection: selection)
                     .chatMessageLinks(opener: imageOpener)
             } else {
                 plain

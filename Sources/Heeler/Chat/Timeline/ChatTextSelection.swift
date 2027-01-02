@@ -165,12 +165,13 @@ extension ChatTextSelection: @preconcurrency UIEditMenuInteractionDelegate {
     }
 }
 
-struct ChatSelectableText: UIViewRepresentable {
+struct ChatSelectableText: View {
     enum CardStyle: Equatable {
         case question
         case answer
         case detail
         case footnote
+        case code
     }
 
     enum Source: Equatable {
@@ -181,46 +182,65 @@ struct ChatSelectableText: UIViewRepresentable {
 
     let source: Source
     var hugs = false
+    var lineLimit: Int? = nil
     let selection: ChatTextSelection
     @Environment(\.self) private var environment
     @Environment(\.chatFont) private var chatFont
-    @Environment(\.themeColors) private var themeColors
-    @Environment(\.chatImageOpener) private var imageOpener
-    @Environment(\.chatFileOpener) private var fileOpener
 
-    func makeUIView(context: Context) -> ChatSelectableTextHost {
-        let host = ChatSelectableTextHost()
-        selection.attach(host.textView)
-        return host
-    }
-
-    func updateUIView(_ host: ChatSelectableTextHost, context: Context) {
-        let view = host.textView
-        selection.attach(view)
-        let typography = ChatSelectableTypography(environment: environment, font: chatFont)
-        let key = ChatSelectableTextView.ContentKey(
-            source: source, typography: typography, opensImages: imageOpener != nil, opensFiles: fileOpener != nil,
-            raised: UIColor(themeColors.raised))
-        guard view.contentKey != key else { return }
-        let environment = environment
-        let builder = ChatSelectableTextBuilder(
-            typography: typography, tint: UIColor(Color.accentColor), displayScale: environment.displayScale,
-            opensImages: key.opensImages, opensFiles: key.opensFiles,
-            renderTable: { table, width in
-                ChatSelectableTextBuilder.render(table, width: width, environment: environment)
-            })
-        let content =
-            switch source {
-            case .markdown(let blocks, let isMuted): builder.markdown(blocks, isMuted: isMuted)
-            case .message(let marked, let command): builder.message(marked, command: command)
-            case .card(let marked, let style): builder.card(marked, style: style)
+    var body: some View {
+        Representable(source: source, hugs: hugs, lineLimit: lineLimit, selection: selection)
+            .alignmentGuide(.firstTextBaseline) { _ in
+                ChatSelectableTextBuilder.firstBaseline(
+                    for: source,
+                    typography: ChatSelectableTypography(environment: environment, font: chatFont))
             }
-        view.show(content, key: key)
-        host.setNeedsLayout()
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: ChatSelectableTextHost, context: Context) -> CGSize? {
-        uiView.textView.fittingSize(width: proposal.width ?? .infinity, hugs: hugs)
+    private struct Representable: UIViewRepresentable {
+        let source: Source
+        let hugs: Bool
+        let lineLimit: Int?
+        let selection: ChatTextSelection
+        @Environment(\.self) private var environment
+        @Environment(\.chatFont) private var chatFont
+        @Environment(\.themeColors) private var themeColors
+        @Environment(\.chatImageOpener) private var imageOpener
+        @Environment(\.chatFileOpener) private var fileOpener
+
+        func makeUIView(context: Context) -> ChatSelectableTextHost {
+            let host = ChatSelectableTextHost()
+            selection.attach(host.textView)
+            return host
+        }
+
+        func updateUIView(_ host: ChatSelectableTextHost, context: Context) {
+            let view = host.textView
+            selection.attach(view)
+            let typography = ChatSelectableTypography(environment: environment, font: chatFont)
+            let key = ChatSelectableTextView.ContentKey(
+                source: source, typography: typography, opensImages: imageOpener != nil, opensFiles: fileOpener != nil,
+                raised: UIColor(themeColors.raised), lineLimit: lineLimit)
+            guard view.contentKey != key else { return }
+            let environment = environment
+            let builder = ChatSelectableTextBuilder(
+                typography: typography, tint: UIColor(Color.accentColor), displayScale: environment.displayScale,
+                opensImages: key.opensImages, opensFiles: key.opensFiles,
+                renderTable: { table, width in
+                    ChatSelectableTextBuilder.render(table, width: width, environment: environment)
+                })
+            let content =
+                switch source {
+                case .markdown(let blocks, let isMuted): builder.markdown(blocks, isMuted: isMuted)
+                case .message(let marked, let command): builder.message(marked, command: command)
+                case .card(let marked, let style): builder.card(marked, style: style)
+                }
+            view.show(content, key: key)
+            host.setNeedsLayout()
+        }
+
+        func sizeThatFits(_ proposal: ProposedViewSize, uiView: ChatSelectableTextHost, context: Context) -> CGSize? {
+            uiView.textView.fittingSize(width: proposal.width ?? .infinity, hugs: hugs)
+        }
     }
 }
 
@@ -251,6 +271,7 @@ final class ChatSelectableTextView: UITextView {
         let opensImages: Bool
         let opensFiles: Bool
         let raised: UIColor
+        let lineLimit: Int?
     }
 
     weak var selection: ChatTextSelection?
@@ -282,6 +303,8 @@ final class ChatSelectableTextView: UITextView {
         contentKey = key
         let selected = selectedRange
         isReplacingText = true
+        textContainer.maximumNumberOfLines = key.lineLimit ?? 0
+        textContainer.lineBreakMode = key.lineLimit == nil ? .byWordWrapping : .byTruncatingTail
         attributedText = content.text
         textContainerInset = UIEdgeInsets(top: content.topInset, left: 0, bottom: max(content.bottomInset, 0), right: 0)
         bottomTrim = max(-content.bottomInset, 0)
@@ -623,13 +646,56 @@ struct ChatSelectableTextBuilder {
         }
     }
 
+    static func firstBaseline(
+        for source: ChatSelectableText.Source, typography: ChatSelectableTypography
+    ) -> CGFloat {
+        switch source {
+        case .card(_, let style):
+            cardFont(style, typography: typography).ascender
+        case .message:
+            typography.font(.body).ascender
+        case .markdown(let blocks, _):
+            switch blocks.first?.kind {
+            case .heading(let level):
+                headingFont(level, typography: typography).ascender
+            case .code(let language):
+                codePadding
+                    + (language?.isEmpty == false
+                        ? typography.font(.caption2, weight: .medium)
+                        : typography.font(.footnote, monospaced: true)).ascender
+            default:
+                typography.font(.body).ascender
+            }
+        }
+    }
+
+    private static func cardFont(
+        _ style: ChatSelectableText.CardStyle, typography: ChatSelectableTypography
+    ) -> UIFont {
+        switch style {
+        case .question: typography.font(.body, weight: .semibold)
+        case .answer: typography.font(.body)
+        case .detail: typography.font(.subheadline)
+        case .footnote: typography.font(.footnote)
+        case .code: typography.font(.footnote, monospaced: true)
+        }
+    }
+
+    private static func headingFont(_ level: Int, typography: ChatSelectableTypography) -> UIFont {
+        switch level {
+        case 1: typography.font(.title2, weight: .bold)
+        case 2: typography.font(.title3, weight: .bold)
+        default: typography.font(.body, weight: .bold)
+        }
+    }
+
     func card(_ marked: AttributedString, style: ChatSelectableText.CardStyle) -> Output {
-        let (font, color): (UIFont, UIColor) =
+        let font = Self.cardFont(style, typography: typography)
+        let color: UIColor =
             switch style {
-            case .question: (typography.font(.body, weight: .semibold), .label)
-            case .answer: (typography.font(.body), .label)
-            case .detail: (typography.font(.subheadline), .secondaryLabel)
-            case .footnote: (typography.font(.footnote), .secondaryLabel)
+            case .question, .answer: .label
+            case .detail, .footnote: .secondaryLabel
+            case .code: UIColor(ChatTerminalBlockStyle.text)
             }
         let text = inline(marked, font: font, color: color, opensImages: opensImages)
         return Output(text: text, topInset: 0, bottomInset: 0)
@@ -781,11 +847,7 @@ struct ChatSelectableTextBuilder {
     }
 
     private func headingFont(_ level: Int) -> UIFont {
-        switch level {
-        case 1: typography.font(.title2, weight: .bold)
-        case 2: typography.font(.title3, weight: .bold)
-        default: typography.font(.body, weight: .bold)
-        }
+        Self.headingFont(level, typography: typography)
     }
 
     private func blockText(_ block: ChatMarkdownBlock, font: UIFont, color: UIColor) -> NSAttributedString {
