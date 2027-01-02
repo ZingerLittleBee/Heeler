@@ -6360,6 +6360,28 @@
         }
       }
     },
+    "%lld waiting" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld件が待機中"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 个等待处理"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 個等待處理"
+          }
+        }
+      }
+    },
     "%lld without a report" : {
       "comment" : "How many Swarm tasks ended without a report",
       "localizations" : {

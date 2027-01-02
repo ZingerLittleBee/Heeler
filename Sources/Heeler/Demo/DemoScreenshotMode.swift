@@ -636,7 +636,7 @@ import HeelerDomain
         ) -> SessionSnapshot {
             SessionSnapshot(
                 agents: agents,
-                layouts: [],
+                layouts: Dictionary(grouping: agents, by: \.tabID).map { layout(tabID: $0.key, agents: $0.value) },
                 panes: agents.map { agent in
                     PaneInfo(
                         agentStatus: agent.agentStatus,
@@ -654,6 +654,20 @@ import HeelerDomain
                 tabs: shells.map(\.tab),
                 version: "0.7.5-demo",
                 workspaces: workspaces)
+        }
+
+        private static func layout(tabID: String, agents: [AgentInfo]) -> PaneLayoutSnapshot {
+            let height = 40
+            let width = 60
+            return PaneLayoutSnapshot(
+                area: PaneLayoutRect(height: height, width: width * agents.count, x: 0, y: 0),
+                focusedPaneID: agents.first?.paneID ?? "",
+                panes: agents.enumerated().map { index, agent in
+                    PaneLayoutPane(
+                        focused: index == 0, paneID: agent.paneID,
+                        rect: PaneLayoutRect(height: height, width: width, x: index * width, y: 0))
+                },
+                splits: [], tabID: tabID, workspaceID: agents.first?.workspaceID ?? "", zoomed: false)
         }
 
         private static func agent(

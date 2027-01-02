@@ -20,6 +20,7 @@ struct ShellTerminalHeaderActionsTests {
                     "copy-pane-id", "worktree-details", "rename-workspace", "close-terminal",
                 ])
         #expect(actions.filter(\.showsInRow).map(\.id) == ["terminals", "changes", "files"])
+        #expect(actions.filter(\.showsInHeader).map(\.id) == ["terminals"])
         #expect(
             actions.filter(\.isInTerminalMenu).map(\.id)
                 == ["worktree-details", "rename-workspace", "close-terminal"])

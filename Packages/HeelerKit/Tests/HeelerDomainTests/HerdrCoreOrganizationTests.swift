@@ -98,6 +98,33 @@ struct HerdrCoreOrganizationTests {
         #expect(result.checkoutDirectories == ["/work/app"])
     }
 
+    @Test func splitFramesShareEachRowAndColumnByWeight() throws {
+        func sized(_ node: JSONValue, _ weight: Double) -> JSONValue {
+            guard case .object(var fields) = node else { return node }
+            fields["size"] = .object(["weight": .number(weight)])
+            return .object(fields)
+        }
+        let root: JSONValue = .object([
+            "type": .string("row"),
+            "children": .array([
+                sized(CoreDesktopJSON.block("t1"), 3),
+                .object([
+                    "type": .string("column"),
+                    "children": .array([CoreDesktopJSON.block("t2"), sized(CoreDesktopJSON.block("t3"), -4)]),
+                ]),
+            ]),
+        ])
+        let document = try Self.document([
+            CoreDesktopJSON.space("s1", tabs: [.object(["id": .string("tb1"), "root": root])])
+        ])
+
+        #expect(document.terminalFrames == [
+            "t1": CGRect(x: 0, y: 0, width: 0.75, height: 1),
+            "t2": CGRect(x: 0.75, y: 0, width: 0.25, height: 0.5),
+            "t3": CGRect(x: 0.75, y: 0.5, width: 0.25, height: 0.5),
+        ])
+    }
+
     @Test func aTabHoldsItsPanesInTheDocumentsTreeOrder() throws {
         let nested: JSONValue = .object([
             "id": .string("tb1"), "name": .string("main"),

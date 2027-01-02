@@ -2310,7 +2310,7 @@ struct AgentChatSurfaceView: View {
             modelChoices: modelChoices,
             effortChoices: effortChoices,
             selectedModelID: selectedModelID,
-            hasWorkspaceDrawer: workspaceDrawer != nil,
+            workspaceLayout: workspaceDrawer?.layout,
             hasChanges: showChanges != nil,
             hasFiles: showFiles != nil,
             offersPorts: portPreview?.isOffered ?? false,
@@ -4065,10 +4065,10 @@ struct AgentChatSurfaceView: View {
 
     private var backHeaderActions: [AgentDetailHeaderAction] {
         var actions: [AgentDetailHeaderAction] = []
-        if workspaceDrawer != nil {
+        if let workspaceDrawer {
             actions.append(AgentDetailHeaderAction(
                 id: "terminals", title: "Overview", systemImage: "square.grid.2x2",
-                showsInRow: true
+                showsInRow: true, showsInHeader: true, layout: workspaceDrawer.layout
             ) {
                 openTerminalOverview()
             })
@@ -4267,7 +4267,7 @@ private struct HeaderChromeKey: Equatable, Sendable {
     var modelChoices: [HeaderModelChoiceKey]
     var effortChoices: [String]
     var selectedModelID: String
-    var hasWorkspaceDrawer: Bool
+    var workspaceLayout: PaneLayoutThumbnail?
     var hasChanges: Bool
     var hasFiles: Bool
     var offersPorts: Bool
