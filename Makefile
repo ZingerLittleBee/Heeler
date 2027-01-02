@@ -138,7 +138,8 @@ ifneq ($(strip $(TEST_XCTESTRUN)),)
 else
 	$(LOCAL_BUILD_SLOT) python3 scripts/run-app-simulator-tests.py -project $(PROJECT) -scheme $(SCHEME) \
 		-destination '$(SIM_DESTINATION)' -derivedDataPath $(DERIVED) \
-		$(LOCAL_BUILD_ARGS) $(LOCAL_XCODEBUILD_JOB_ARGS) $(BUILD_FLAGS) \
+		-clonedSourcePackagesDirPath .ci/source-packages COMPILER_INDEX_STORE_ENABLE=NO \
+		$(LOCAL_XCODEBUILD_JOB_ARGS) $(BUILD_FLAGS) \
 		test
 endif
 
