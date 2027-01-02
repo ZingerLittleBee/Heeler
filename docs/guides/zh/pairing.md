@@ -137,7 +137,7 @@ npx -y heeler-pair@latest --port 2222 --address 192.168.1.10
 | **No SSH host key found under /etc/ssh.** | 开启“远程登录”，或运行 `sudo ssh-keygen -A` 后重试。 |
 | **No routable network address found.** | 将机器连接到 Wi-Fi、以太网或 VPN 后重试。 |
 | 仅列出类似 `172.17.x.x` 的容器内网地址 | 给 `heeler-pair` 传入 `--address` 和 `--port`（使用插件时配置 `pair.json`）后重试。 |
-| **主机的所有地址均未响应。** | 确保手机与机器在同一网络或 VPN，在 iOS **设置 > 隐私与安全性 > 本地网络** 中允许 Heeler，并确认已开启“远程登录”，然后轻点 **重试**。如果配对码里有 Tailscale 地址，也可以轻点 **登录 Tailscale 后重试**（Heeler 0.1.32+）。 |
+| **主机的所有地址均未响应。** | 确保手机与机器在同一网络或 VPN，在 iOS **设置 > 隐私与安全性 > 本地网络** 中允许 Heeler，并确认已开启“远程登录”，然后轻点 **重试**。如果配对码里有 Tailscale 地址，也可以轻点 **登录 Tailscale 后重试**（Heeler 0.1.31+）。 |
 | **此配对码已过期。**、**主机拒绝了此配对码。** 或 **主机上没有与此配对码对应的进行中配对。** | 配对码单次有效且两分钟后失效，关闭界面也会作废。按 Enter 生成新码（或重跑命令），然后轻点 **重新扫描**。 |
 | **注册未完成，可能是网络波动所致。** 或 **此设备已完成注册，但用于验证的重连未能成功。** | 轻点 **重试**。 |
 | **… 的端口 22 由 Tailscale SSH 响应** | 配对需要 OpenSSH。取消勾选 Tailscale 地址并改用局域网地址配对，或关闭 Tailscale SSH；如需通过其他 OpenSSH 端口配对，请传入 `--port`（插件在 `pair.json` 中设置 `ssh_port`，详见[插件 README](../../../plugin/README.md#install)），然后重新生成配对码并轻点 **重新扫描**。 |

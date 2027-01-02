@@ -28,6 +28,7 @@ import HeelerDomain
 /// could not be pressed.
 struct AgentDetailHeader: View {
     static let controlSize: CGFloat = 44
+    static let floatingPadding: CGFloat = 4
     /// How much of the glass shows, the rest letting output through.
     static let glassOpacity: Double = 0.9
     /// Buttons sharing a capsule sit closer than standalone ones.
@@ -41,8 +42,19 @@ struct AgentDetailHeader: View {
     /// height from its top edge, with the bar's remaining height below
     /// them, so the header starts at that edge rather than centering.
     static func top(outputTop: CGFloat, barRow: NavigationBarBand?) -> CGFloat {
-        guard let barRow, levelsWithBar(barRow) else { return outputTop + 4 }
+        guard let barRow, levelsWithBar(barRow) else { return outputTop + floatingPadding }
         return barRow.top
+    }
+
+    static func terminalTopInset(
+        baseTopInset: CGFloat,
+        barRow: NavigationBarBand?,
+        controlPlacement: AgentDetailHeaderControlPlacement
+    ) -> CGFloat {
+        guard controlPlacement == .floating else { return baseTopInset }
+        return max(
+            baseTopInset,
+            top(outputTop: baseTopInset, barRow: barRow) + controlSize + floatingPadding)
     }
 
     /// Whether the header shares the bar's row, which then holds the
