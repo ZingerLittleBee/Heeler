@@ -1920,11 +1920,18 @@ struct SessionDriverE2ETests {
             timeout: .seconds(5))
         try await file.write(Data("notes".utf8), timeout: .seconds(5))
         try await file.close(timeout: .seconds(5))
+        _ = try await connection.execute(
+            "mkdir -p '\(root)-target/linked' && ln -s '\(root)-target/linked' '\(root)/code' && ln -s '\(root)/notes.txt' '\(root)/file-link' && ln -s '\(root)/does-not-exist' '\(root)/broken-link' && ln -s '\(root)/loop-b' '\(root)/loop-a' && ln -s '\(root)/loop-a' '\(root)/loop-b'",
+            timeout: .seconds(5))
 
         let listing = try await sftp.listDirectories(
             at: root,
             timeout: .seconds(5))
-        #expect(listing.entries.map(\.name) == ["alpha", "bravo"])
+        #expect(listing.entries == [
+            SSHSFTPDirectoryEntry(name: "alpha", isDirectory: true, isSymbolicLink: false),
+            SSHSFTPDirectoryEntry(name: "bravo", isDirectory: true, isSymbolicLink: false),
+            SSHSFTPDirectoryEntry(name: "code", isDirectory: true, isSymbolicLink: true),
+        ])
         #expect(!listing.truncated)
         await #expect(throws: SSHError.sftpFailure(status: 2)) {
             _ = try await sftp.listDirectories(
@@ -1933,7 +1940,7 @@ struct SessionDriverE2ETests {
         }
 
         try await sftp.close(timeout: .seconds(5))
-        _ = try await connection.execute("rm -rf -- '\(root)'", timeout: .seconds(5))
+        _ = try await connection.execute("rm -rf -- '\(root)' '\(root)-target'", timeout: .seconds(5))
         try await connection.close(timeout: .seconds(2))
     }
 

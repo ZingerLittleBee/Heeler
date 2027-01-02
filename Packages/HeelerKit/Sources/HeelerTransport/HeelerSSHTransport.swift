@@ -1773,7 +1773,8 @@ package actor HeelerSSHTransport: Transport {
         let (id, client) = try await acquireSessionFileClient(recordingInto: box, forUser: forUser)
         do {
             let value = try await operation(client)
-            await finishSessionFileRead(id: id, retiresChannel: false)
+            let stillOpen = await client.isOpen
+            await finishSessionFileRead(id: id, retiresChannel: !stillOpen)
             return value
         } catch {
             let retires = Self.hostFileFailure(for: error)?.retiresChannel ?? true
@@ -3001,11 +3002,19 @@ package actor HeelerSSHTransport: Transport {
         }
     }
 
+    package static func remoteDirectoryListing(
+        from listing: SSHSFTPDirectoryListing
+    ) -> RemoteDirectoryListing {
+        RemoteDirectoryListing(
+            directories: listing.entries.map(\.name),
+            truncated: listing.truncated,
+            symbolicLinks: Set(listing.entries.lazy.filter(\.isSymbolicLink).map(\.name)))
+    }
+
     private static func directories(
         at path: String, over client: SSHSFTPClient, timeout: Duration
     ) async throws -> RemoteDirectoryListing {
-        let listing = try await client.listDirectories(at: path, timeout: timeout)
-        return RemoteDirectoryListing(directories: listing.entries.map(\.name), truncated: listing.truncated)
+        Self.remoteDirectoryListing(from: try await client.listDirectories(at: path, timeout: timeout))
     }
 
     private static func directoryListingFailure(for error: any Error, path: String) -> TransportError? {
