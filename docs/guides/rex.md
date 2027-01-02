@@ -34,7 +34,7 @@ Start Rex before connecting. On macOS and Linux, keep OpenSSH Unix socket forwar
 
 ## Connect over Tailscale without SSH
 
-Heeler 0.1.32+ can add a Rex server by its Tailscale address, with no SSH login: no Device Key, no password, and no Remote Login or SSH service to turn on. On macOS and Linux everything works as it does over SSH. On Windows you get terminals, typing, Agent status, and New Agent; for the rest, [add the PC over SSH](windows-setup.md).
+Heeler 0.1.31+ can add a Rex server by its Tailscale address, with no SSH login: no Device Key, no password, and no Remote Login or SSH service to turn on. On macOS and Linux everything works as it does over SSH. On Windows you get terminals, typing, Agent status, and New Agent; for the rest, [add the PC over SSH](windows-setup.md).
 
 1. Serve Rex on your tailnet, signed in to the same Tailscale account you use on your iPhone or iPad:
    - **Mac app:** turn on **Settings > Server > Tailscale > Serve over Tailscale**.

@@ -36,7 +36,7 @@ Heeler 内置 Tailscale 节点，可自行加入你的 tailnet，因此 iPhone �
    <a href="../images/overlay-networks/tailscale-form.png"><img src="../images/overlay-networks/tailscale-form.png" width="300" alt="Tailscale 表单，包含 Name、Device name 和 Advanced 行"></a>
 
 3. 轻点 **继续登录**，使用与 Mac 相同的账号登录。登录页在 Heeler 内打开；如果 iOS 询问是否允许 Heeler 使用该网站登录，请轻点 **继续**。
-4. 登录成功后页面会自动关闭，网络状态显示为 **已连接**。0.1.31 及更早版本会在浏览器中打开登录页，登录后需要手动返回 Heeler。
+4. 登录成功后页面会自动关闭，网络状态显示为 **已连接**。0.1.30 及更早版本会在浏览器中打开登录页，登录后需要手动返回 Heeler。
 
 如果看到 **等待批准**，请轻点 **打开管理控制台** 并批准 Heeler。如果提前关闭了登录页，可轻点 **使用浏览器登录** 重新登录。
 

@@ -35,7 +35,7 @@ On **Linux** or **Windows**, install Tailscale from [tailscale.com/download](htt
    <a href="images/overlay-networks/tailscale-form.png"><img src="images/overlay-networks/tailscale-form.png" width="300" alt="Tailscale form with Name, Device name, and an Advanced row"></a>
 
 3. Tap **Continue to Sign In** and sign in with the same account as the Mac. The page opens inside Heeler; if iOS asks whether Heeler may use the site to sign in, tap **Continue**.
-4. The page closes by itself once you are signed in, and the network shows **Connected**. In 0.1.31 and earlier the page opens in your browser, so return to Heeler when you are done.
+4. The page closes by itself once you are signed in, and the network shows **Connected**. In 0.1.30 and earlier the page opens in your browser, so return to Heeler when you are done.
 
 If you see **Waiting for approval**, tap **Open Admin Console** and approve Heeler. If you closed the sign-in page early, tap **Sign In with Browser**.
 

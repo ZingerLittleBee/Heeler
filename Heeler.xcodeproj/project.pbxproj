@@ -276,6 +276,7 @@
 		7B71F92EF98062EB2C2361C2 /* HostEvidenceFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70264C0B60099B49D1E23C15 /* HostEvidenceFixture.swift */; };
 		7B7DF47FB4669F3F0166B7C7 /* VoiceInputRequestOptionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C73651B04E7933DB8E85ADD4 /* VoiceInputRequestOptionsView.swift */; };
 		7BB273768E879E568B6D965C /* MovePaneSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BFDE250690943AAE1BCEE3F /* MovePaneSheet.swift */; };
+		7CD61379822DC016C5F5BF42 /* AgentDetailHeaderLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CBB83AE0A33C71EADF6DC12 /* AgentDetailHeaderLayoutTests.swift */; };
 		7D3CED4D4D2AA50A71E5D319 /* AgyTranscriptFixtureHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FE4F39B2717F7D30D5A05FF /* AgyTranscriptFixtureHelpers.swift */; };
 		7EF85F264691D32BA3FAF7DC /* RealSSHFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31E2D97AE84E5C95955B579B /* RealSSHFixture.swift */; };
 		7F2657CE47C7A97BC0B568AF /* ChatSwarmTaskColumn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59291CCAD6C96B180DD6554F /* ChatSwarmTaskColumn.swift */; };
@@ -621,6 +622,7 @@
 		0A5AC4A835B6FCE7731E251E /* TerminalScrollControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalScrollControl.swift; sourceTree = "<group>"; };
 		0BD94049BF2E77711F6CA376 /* ChangesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChangesView.swift; sourceTree = "<group>"; };
 		0C739DB030959284BF560FC6 /* DroidBackendChatLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DroidBackendChatLiveTests.swift; sourceTree = "<group>"; };
+		0CBB83AE0A33C71EADF6DC12 /* AgentDetailHeaderLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentDetailHeaderLayoutTests.swift; sourceTree = "<group>"; };
 		0CF5CC35768C765BC278C61E /* RemoteDirectoryBrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteDirectoryBrowserView.swift; sourceTree = "<group>"; };
 		0DAC3DCDEF81B14A2019DDBE /* TerminalStatusDialog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalStatusDialog.swift; sourceTree = "<group>"; };
 		0DC613E522273AE7A57F3CFA /* usage-v1.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "usage-v1.json"; sourceTree = "<group>"; };
@@ -1237,6 +1239,7 @@
 			isa = PBXGroup;
 			children = (
 				D8FAA3863E4B33543AF24463 /* AgentChatSurfacePresentationModelTests.swift */,
+				0CBB83AE0A33C71EADF6DC12 /* AgentDetailHeaderLayoutTests.swift */,
 				EBADA22CCD6F2F3FAAA32E29 /* AgentSceneDirectoryRecoveryTests.swift */,
 				E9F961651EBA7FE1BEE00647 /* AppModelActivityDriverTests.swift */,
 				8C5A562F5A01AE08691B8479 /* AttachTerminalStoreTests.swift */,
@@ -2900,6 +2903,7 @@
 			files = (
 				290755F5A4A5DBDB6F461BA5 /* AgentChatSurfacePresentationModelTests.swift in Sources */,
 				4BF6FC09CF6CD3822C8CAECA /* AgentComposerSession+Testing.swift in Sources */,
+				7CD61379822DC016C5F5BF42 /* AgentDetailHeaderLayoutTests.swift in Sources */,
 				0B16C3BC4CB409E4ABE44C19 /* AgentSceneDirectoryRecoveryTests.swift in Sources */,
 				0879C19E77DA94486EF5F1CB /* AgentUsageFixture.swift in Sources */,
 				7D3CED4D4D2AA50A71E5D319 /* AgyTranscriptFixtureHelpers.swift in Sources */,
