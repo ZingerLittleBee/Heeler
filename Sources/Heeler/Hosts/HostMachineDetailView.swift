@@ -303,7 +303,7 @@ struct HostMachineDetailView: View {
             Button("Add by Name…") { isAddingByName = true }
                 .accessibilityIdentifier("hosts.host.addByName")
         } header: {
-            serversHeader(certBlocked: certBlocked)
+            serversHeader(certBlocked: certBlocked || machine.isOff)
         } footer: {
             Text(
                 "Heeler shows the Agents, Terminals and notifications of every server that is on. Turning one off keeps it here, and removing one changes nothing on \(machine.name).")
