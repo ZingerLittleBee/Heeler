@@ -1187,10 +1187,15 @@ package final class ConsoleListPresentationStore {
                         leads[agent.agent.workspaceID] = lead
                     }
                 }
+                let savedOrders = everyAgent.reduce(into: [String: Int]()) { orders, agent in
+                    if let order = agent.savedWorkspaceOrder, orders[agent.agent.workspaceID] == nil {
+                        orders[agent.agent.workspaceID] = order
+                    }
+                }
                 let leadGroups = Self.leadGroups(
                     of: trees, hostID: host.id, known: openSorted.map(\.id) + allOrder,
                     lead: { openByID[$0] != nil ? openByID[$0]?.leadID : savedLeads[$0] },
-                    hostOrder: { openByID[$0]?.order ?? Int.max })
+                    hostOrder: { openByID[$0]?.order ?? savedOrders[$0] ?? Int.max })
                 let untouchedTrees = trees
                 trees = leadGroups.map { untouchedTrees[$0.index] }
                 for index in trees.indices {

@@ -42,6 +42,7 @@ struct ConsoleChatCacheLeadTests {
         var row = ChatCachedAgent(agent(host: host))
         #expect(row.leadID == nil)
         row.leadID = "w1"
+        row.workspaceOrder = 1
 
         let encoded = try JSONEncoder().encode(row)
         #expect(try JSONDecoder().decode(ChatCachedAgent.self, from: encoded) == row)
@@ -49,14 +50,17 @@ struct ConsoleChatCacheLeadTests {
 
         var object = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
         object.removeValue(forKey: "leadID")
+        object.removeValue(forKey: "workspaceOrder")
         let legacy = try JSONDecoder().decode(
             ChatCachedAgent.self, from: JSONSerialization.data(withJSONObject: object))
         #expect(legacy.leadID == nil)
+        #expect(legacy.workspaceOrder == nil)
         #expect(legacy.paneID == row.paneID)
         #expect(legacy.agentSession == row.agentSession)
 
         let restored = row.consoleAgent(for: host)
         #expect(restored.savedLeadID == "w1")
+        #expect(restored.savedWorkspaceOrder == 1)
         #expect(legacy.consoleAgent(for: host).savedLeadID == nil)
     }
 
@@ -86,6 +90,7 @@ struct ConsoleChatCacheLeadTests {
 
         let reopened = await open(host, cache: cache)
         #expect(reopened.agents(on: host).first?.savedLeadID == "w1")
+        #expect(reopened.agents(on: host).first?.savedWorkspaceOrder == 1)
     }
 
     @Test func aLeadTheHostNoLongerListsIsNotKept() async throws {
@@ -107,6 +112,7 @@ struct ConsoleChatCacheLeadTests {
         directory.observe([agent(host: host)], workspaces: [], on: host)
         await directory.settled()
         #expect(directory.agents(on: host).first?.savedLeadID == "w1")
+        #expect(directory.agents(on: host).first?.savedWorkspaceOrder == 1)
     }
 
     @Test func aSessionConfirmationKeepsTheSavedLead() async throws {
@@ -120,6 +126,7 @@ struct ConsoleChatCacheLeadTests {
         await directory.settled()
         #expect(await cache.loadAgentDirectory(for: host).agents.first?.leadID == "w1")
         #expect(directory.agents(on: host).first?.savedLeadID == "w1")
+        #expect(directory.agents(on: host).first?.savedWorkspaceOrder == 1)
     }
 
     @Test func aColdOfflineStoreListsSavedHelpersRightAfterTheirLead() async throws {
