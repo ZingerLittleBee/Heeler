@@ -3634,6 +3634,7 @@ struct AgentChatSurfaceView: View {
                 store: chat.blocked,
                 maxHeight: inputCardAllowance,
                 openTerminal: { showAgentTerminal() })
+                .environment(\.blockedCardComposerButtons, console.composerButtons.layout(for: agent.hostID))
                 // The paths a question names open as a message's do.
                 .environment(\.chatFileOpener, actions.offersFiles ? actions.previewFile : nil)
                 .environment(\.chatImageOpener, cardImageOpener(actions)))
