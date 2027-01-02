@@ -985,7 +985,9 @@ struct AgentTerminalView: View {
         .overlay(alignment: .top) {
             MainActorContent {
                 ZStack(alignment: .top) {
-                    if headerControlPlacement == .floating || isBackHeaderExpanded || connectionRecoveryTitle != nil {
+                    if terminalTopInset < backHeaderTop + AgentDetailHeader.controlSize,
+                        isBackHeaderExpanded || connectionRecoveryTitle != nil
+                    {
                         LinearGradient(
                             stops: [
                                 .init(color: themePalette.background.opacity(0.72), location: 0),
@@ -1068,12 +1070,17 @@ struct AgentTerminalView: View {
             headerSharesBar: headerSharesBar, usesVerticalToolbar: usesVerticalToolbar)
     }
 
-    private var terminalTopInset: CGFloat {
+    private var baseTopInset: CGFloat {
         max(statusBarInset, topChromeInset, windowControlsHeight)
     }
 
+    private var terminalTopInset: CGFloat {
+        AgentDetailHeader.terminalTopInset(
+            baseTopInset: baseTopInset, barRow: barRow, controlPlacement: headerControlPlacement)
+    }
+
     private var backHeaderTop: CGFloat {
-        AgentDetailHeader.top(outputTop: terminalTopInset, barRow: barRow)
+        AgentDetailHeader.top(outputTop: baseTopInset, barRow: barRow)
     }
 
     private var backHeaderActions: [AgentDetailHeaderAction] {

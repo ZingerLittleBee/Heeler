@@ -639,12 +639,17 @@ struct ShellTerminalView: View {
             }
     }
 
-    private var terminalTopInset: CGFloat {
+    private var baseTopInset: CGFloat {
         max(statusBarInset, topChromeInset, windowControlsHeight)
     }
 
+    private var terminalTopInset: CGFloat {
+        AgentDetailHeader.terminalTopInset(
+            baseTopInset: baseTopInset, barRow: barRow, controlPlacement: headerControlPlacement)
+    }
+
     private var backHeaderTop: CGFloat {
-        AgentDetailHeader.top(outputTop: terminalTopInset, barRow: barRow)
+        AgentDetailHeader.top(outputTop: baseTopInset, barRow: barRow)
     }
 
     /// Below the back header's row, or the bar it shares, and the output's
