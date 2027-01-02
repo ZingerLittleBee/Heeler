@@ -12,7 +12,7 @@ package struct HostRemovalRequest: Equatable {
 
     package var title: String {
         if let turnsOffServer, let record = hosts.first {
-            return String(localized: "Turn off \(turnsOffServer) on \(record.machineName)?")
+            return String(localized: "Remove \(turnsOffServer) from \(record.machineName)?")
         }
         let machines = machines
         if machines.count == 1, let machine = machines.first {
@@ -22,7 +22,7 @@ package struct HostRemovalRequest: Equatable {
     }
 
     package var actionTitle: String {
-        if turnsOffServer != nil { return String(localized: "Turn Off") }
+        if turnsOffServer != nil { return String(localized: "Remove Server") }
         return machines.count == 1 ? String(localized: "Remove Host") : String(localized: "Remove Hosts")
     }
 

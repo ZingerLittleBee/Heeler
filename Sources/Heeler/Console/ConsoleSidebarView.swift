@@ -102,7 +102,6 @@ struct ConsoleHostsTabView: View {
             manualReconnectInFlightHostIDs: ui.manualReconnectInFlightHostIDs,
             retryConnection: onReconnectHost,
             reconnectHost: onReconnectMachine,
-            stopConnecting: { await deps.console.cancelHostConnection($0) },
             origin: origin,
             settings: onDone == nil && settingsUnderHosts && !usesSidebarNavigation
                 ? HostListSettingsLink(

@@ -526,7 +526,6 @@ struct ConsoleView: View {
                         onReconnectHost: { await reconnectHost($0) },
                         onReconnectMachine: { await reconnectMachine($0) },
                         onRetryConnection: { await retryConnection(ofHostContaining: $0) },
-                        onStopConnecting: { await stopConnecting(hostContaining: $0) },
                         onLeaveUsage: { leaveUsage() },
                         onLeaveGitHub: { leaveGitHub() },
                         onMoveSettings: { moveSettings(underHosts: $0) },

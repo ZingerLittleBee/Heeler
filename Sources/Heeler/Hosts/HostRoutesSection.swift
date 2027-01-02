@@ -15,7 +15,6 @@ struct HostConsoleLink {
     /// Dials every Server of a Host again; nil where Host detail stands
     /// outside the Console.
     var reconnect: (@MainActor @Sendable (HostMachine) async -> Void)?
-    var stopConnecting: (@MainActor @Sendable (HostMachine) async -> Void)?
     /// Dials one Server again, leaving the Host's other Servers alone.
     var retry: (@MainActor @Sendable (Host.ID) async -> Void)?
 
@@ -56,15 +55,12 @@ struct HostConsoleLink {
     }
 }
 
-/// Host detail's Routes (ADR 0058): every route of the Host, with the one
-/// its connections hold marked, or each route's own failure when a dial
-/// reached none. Its header carries the Host's one Reconnect, which is Stop
-/// while a Server dials. Routes are added and edited in Edit.
 struct HostRoutesSection: View {
     let routes: [HostRoute]
     let presentation: HostRoutesPresentation
     let reconnect: (@MainActor () -> Void)?
-    let stopConnecting: (@MainActor () -> Void)?
+    var setRouteOff: (@MainActor (Int, Bool) -> Void)?
+    var removeRoute: (@MainActor (Int) -> Void)?
     var suppressFailures: Bool = false
     var address: String?
 
@@ -73,7 +69,15 @@ struct HostRoutesSection: View {
     var body: some View {
         Section {
             ForEach(Array(routes.enumerated()), id: \.element.id) { @Sendable item in
-                MainActorContent { row(item.offset, item.element) }
+                MainActorContent {
+                    row(item.offset, item.element)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            routeActions(item.offset, item.element, isSwipe: true)
+                        }
+                        .contextMenu {
+                            routeActions(item.offset, item.element, isSwipe: false)
+                        }
+                }
             }
         } header: {
             header
@@ -82,8 +86,36 @@ struct HostRoutesSection: View {
         }
     }
 
+    @ViewBuilder
+    private func routeActions(_ index: Int, _ route: HostRoute, isSwipe: Bool) -> some View {
+        let isLastOn = !route.isOff && routes.filter { !$0.isOff }.count <= 1
+        if isSwipe {
+            removeButton(index).tint(.red)
+            if !isLastOn { turnOffButton(index, route).tint(.gray) }
+        } else {
+            if !isLastOn { turnOffButton(index, route) }
+            removeButton(index)
+        }
+    }
+
+    @ViewBuilder
+    private func turnOffButton(_ index: Int, _ route: HostRoute) -> some View {
+        if let setRouteOff {
+            Button(route.isOff ? "Turn On" : "Turn Off", systemImage: "power") {
+                setRouteOff(index, !route.isOff)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func removeButton(_ index: Int) -> some View {
+        if let removeRoute, routes.count > 1 {
+            Button("Remove Route", systemImage: "trash", role: .destructive) { removeRoute(index) }
+        }
+    }
+
     private func row(_ index: Int, _ route: HostRoute) -> some View {
-        let failure = suppressFailures ? nil : presentation.failures[index]
+        let failure = suppressFailures || route.isOff ? nil : presentation.failures[index]
         let address = address ?? route.endpointDescription
         return HostRouteLabel(kind: HostRouteKind(route)) {
             Text(address.wrappingAtAddressSeparators)
@@ -94,7 +126,7 @@ struct HostRoutesSection: View {
                 // Over the label's secondary: the reason is why it is red.
                 Text(failure).foregroundStyle(Color.errorInk)
             } else {
-                Text(description(route))
+                Text(route.isOff ? String(localized: "Off") : description(route))
             }
         } trailing: {
             if index == presentation.inUse {
@@ -115,19 +147,7 @@ struct HostRoutesSection: View {
             }
             Spacer()
             Group {
-                if presentation.isDialing, let stopConnecting {
-                    Button(role: .cancel, action: stopConnecting) {
-                        Text("Stop")
-                            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel("Stop Connecting")
-                    .accessibilityHint(
-                        String(
-                            localized:
-                                "Stops trying to connect without waiting for a timeout. The Host stays paused until you reconnect."))
-                    .accessibilityIdentifier("hosts.host.stopConnecting")
-                } else if presentation.offersReconnect, !presentation.isDialing, let reconnect {
+                if presentation.offersReconnect, !presentation.isDialing, let reconnect {
                     Button(action: reconnect) {
                         Text("Reconnect")
                             .frame(minWidth: 44, minHeight: 44, alignment: .trailing)

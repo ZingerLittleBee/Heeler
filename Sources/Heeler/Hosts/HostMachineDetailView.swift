@@ -175,6 +175,10 @@ struct HostMachineDetailView: View {
             }
             accountSection(machine)
             Section {
+                Button(machine.isOff ? "Turn On Host" : "Turn Off Host") {
+                    try? catalog.setHostOff(!machine.isOff, forHostOf: machine.representative.id)
+                }
+                .accessibilityIdentifier("hosts.host.turnOff")
                 Button("Remove Host", role: .destructive) {
                     removal.requestRemoval(machine.members.map(\.id), dependencies: removalDependencies)
                 }
@@ -299,10 +303,10 @@ struct HostMachineDetailView: View {
             Button("Add by Name…") { isAddingByName = true }
                 .accessibilityIdentifier("hosts.host.addByName")
         } header: {
-            serversHeader(certBlocked: certBlocked)
+            serversHeader(certBlocked: certBlocked || machine.isOff)
         } footer: {
             Text(
-                "Heeler shows the Agents, Terminals and notifications of every server that is on. Switching one off changes nothing on \(machine.name). Servers it finds later arrive switched off.")
+                "Heeler shows the Agents, Terminals and notifications of every server that is on. Turning one off keeps it here, and removing one changes nothing on \(machine.name).")
         }
     }
 
@@ -348,10 +352,12 @@ struct HostMachineDetailView: View {
         let isBusy =
             turningOn.contains(row.key) || row.record.map { removalDependencies.inFlight.contains($0.id) } == true
         return HStack(spacing: 12) {
-            if let record = row.record {
+            if let record = row.record, !record.isOff {
                 NavigationLink(value: HostDetailDestination.server(record.id)) {
                     HStack(spacing: 8) {
-                        serverTitle(row, state: console.stateLine(of: record, found: row.found))
+                        serverTitle(
+                            row,
+                            state: console.stateLine(of: record, found: row.found))
                         Image(systemName: "chevron.right")
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(.tertiary)
@@ -368,19 +374,47 @@ struct HostMachineDetailView: View {
             if isBusy {
                 ProgressView()
                     .controlSize(.small)
-            } else {
-                Toggle(row.key.label, isOn: isOn(row))
-                    .labelsHidden()
-                    .fixedSize()
+            } else if row.record == nil {
+                Button("Add") { turnOn(row.key) }
+                    .buttonStyle(.borderless)
                     .accessibilityIdentifier("hosts.host.server.\(name)")
             }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if let record = row.record, !isBusy {
+                removeServerButton(record)
+                    .tint(.red)
+                turnOffButton(record)
+                    .tint(.gray)
+            }
+        }
+        .contextMenu {
+            if let record = row.record, !isBusy {
+                turnOffButton(record)
+                removeServerButton(record)
+            }
+        }
+    }
+
+    private func turnOffButton(_ record: Host) -> some View {
+        Button(record.isServerOff ? "Turn On" : "Turn Off", systemImage: "power") {
+            try? catalog.setServerOff(!record.isServerOff, id: record.id)
+        }
+    }
+
+    private func removeServerButton(_ record: Host) -> some View {
+        Button("Remove Server", systemImage: "trash", role: .destructive) {
+            let dependencies = removalDependencies
+            Task { await removal.turnOff(record.id, dependencies: dependencies) }
         }
     }
 
     /// Under a Server's name: its own state. While it is off, what the last
     /// look saw of it. The connection is the Host's, in Routes (ADR 0058).
     private func serverTitle(_ row: ServerRow, state: HostServerStateLine?) -> some View {
-        let line = if let state { state.text } else { row.found?.stateLine ?? String(localized: "Off") }
+        let line = if let state { state.text }
+            else if row.record?.isOff == true { String(localized: "Off") }
+            else { row.found?.stateLine ?? String(localized: "Off") }
         return VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 Text(row.key.label)
@@ -398,19 +432,6 @@ struct HostMachineDetailView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func isOn(_ row: ServerRow) -> Binding<Bool> {
-        Binding(
-            get: { row.record != nil },
-            set: { isOn in
-                if isOn {
-                    turnOn(row.key)
-                } else if let record = row.record {
-                    let dependencies = removalDependencies
-                    Task { await removal.turnOff(record.id, dependencies: dependencies) }
-                }
-            })
     }
 
     @ViewBuilder
@@ -779,7 +800,7 @@ struct HostMachineDetailView: View {
 
     private func routesSection(_ machine: HostMachine) -> some View {
         let certBlocksReconnect = isCertificateBlocked(machine)
-        let reconnectAction: (@MainActor () -> Void)? = if certBlocksReconnect {
+        let reconnectAction: (@MainActor () -> Void)? = if certBlocksReconnect || machine.isOff {
             nil
         } else if let reconnect = console.reconnect {
             {
@@ -793,7 +814,8 @@ struct HostMachineDetailView: View {
             routes: machine.representative.routes,
             presentation: console.routes(of: machine),
             reconnect: reconnectAction,
-            stopConnecting: action(console.stopConnecting, on: machine),
+            setRouteOff: { try? catalog.setRouteOff($1, at: $0, forHostOf: machine.representative.id) },
+            removeRoute: { try? catalog.removeRoute(at: $0, forHostOf: machine.representative.id) },
             suppressFailures: certBlocksReconnect)
     }
 
@@ -937,7 +959,7 @@ struct HostMachineDetailView: View {
     /// Looks at the Host once. What it finds is kept for the next visit, and
     /// counts as seen: the user is looking at it.
     private func look() async {
-        guard let machine else { return }
+        guard let machine, !machine.isOff else { return }
         isFailureDetailExpanded = false
         let record = machine.representative
         newServers.formUnion(discoveries.unseen(on: machine).map(\.key))

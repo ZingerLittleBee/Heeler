@@ -946,7 +946,9 @@ package final class ConsoleStore {
     /// are not listed, whose device memory stays. Nil says the catalog could not be
     /// read, so nobody can say which Hosts went and none of that memory is swept.
     package func setHosts(_ catalogHosts: [Host], hostsOutOfSight: Set<Host.ID>? = []) {
-        let hosts = catalogHosts.filter(\.serverKind.isConfirmed)
+        let confirmed = catalogHosts.filter(\.serverKind.isConfirmed)
+        let hosts = confirmed.filter { !$0.isOff }
+        let kept = Set(confirmed.map(\.id))
         let incoming = Dictionary(hosts.map { ($0.id, $0) }) { _, last in last }
         catalog = hosts
         applyUsageChoices()
@@ -964,9 +966,9 @@ package final class ConsoleStore {
         }
         var retainedHostsToSweep: Set<Host.ID>?
         if let hostsOutOfSight {
-            let retained = hostsOutOfSight.union(hosts.lazy.filter { $0.serverKind == .herdrCore }.map(\.id))
+            let retained = hostsOutOfSight.union(confirmed.lazy.filter { $0.serverKind == .herdrCore }.map(\.id))
             coreHostMemory.retainHosts(
-                retained.union(hosts.lazy.filter { $0.serverKind == .tmux || $0.serverKind == .rex }.map(\.id)))
+                retained.union(confirmed.lazy.filter { $0.serverKind == .tmux || $0.serverKind == .rex }.map(\.id)))
             let retainedHosts = hostsOutOfSight.union(catalogHosts.map(\.id))
             pendingTitleRenames.retainHosts(retainedHosts)
             if !retainedHosts.isEmpty || hasSeenCatalogHosts {
@@ -1023,7 +1025,7 @@ package final class ConsoleStore {
             networkPausedHostIDs.remove(id)
             foregroundResumingHostIDs.remove(id)
             clearRecoveryGrace(for: id)
-            if incoming[id] == nil {
+            if !kept.contains(id) {
                 followRecords.removeHost(id)
             }
             sidebarSnapshots.invalidate(id)
@@ -1386,14 +1388,6 @@ package final class ConsoleStore {
         await leases.release(machine.id)
         for server in machine.servers {
             await retryHost(server.id)
-        }
-    }
-
-    /// Stop on Host detail: every Server of the Host that is still dialing
-    /// stops at once. A connected one is left alone.
-    package func stopConnecting(_ machine: HostMachine) async {
-        for server in machine.servers {
-            await cancelHostConnection(server.id)
         }
     }
 

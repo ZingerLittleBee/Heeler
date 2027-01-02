@@ -70,7 +70,8 @@ struct HostMachineRowPresentation: Equatable {
         servers = rows.map { record, row, _ in
             Server(
                 id: record.id, label: record.serverKey?.badgeLabel ?? record.serverKind.displayName,
-                tone: row.tone, offersRetry: row.offersRetry, isDialing: row.isDialing)
+                tone: record.isOff ? .paused : row.tone, offersRetry: !record.isOff && row.offersRetry,
+                isDialing: !record.isOff && row.isDialing)
         }
         // Any connected Server proves the Host is connected (ADR 0058), with
         // one out of sync ahead of the healthy; when none is connected, a
@@ -80,10 +81,10 @@ struct HostMachineRowPresentation: Equatable {
             (lhs.row.group.rawValue, lhs.isServerFailure ? 1 : 0, lhs.row.tone == .connected ? 1 : 0)
                 < (rhs.row.group.rawValue, rhs.isServerFailure ? 1 : 0, rhs.row.tone == .connected ? 1 : 0)
         }?.row
-        guard let lead else {
-            group = .notConnected
+        guard let lead, !machine.isOff else {
+            group = machine.isOff ? .off : .notConnected
             tone = .paused
-            detail = machine.connectionSummary
+            detail = machine.isOff ? String(localized: "Off") : machine.connectionSummary
             isProblem = false
             trailing = nil
             self.systemMetrics = nil

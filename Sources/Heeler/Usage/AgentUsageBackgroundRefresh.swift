@@ -150,8 +150,9 @@ extension AgentUsageBackgroundRefresh {
     ) -> Self {
         Self(readWithLimits: { host, claudeLimits, codexLimits, agyLimits in
             // Nothing says what a Host of an unconfirmed Server Kind runs.
-            guard host.serverKind.hasHostIntegrations else { return nil }
+            guard host.serverKind.hasHostIntegrations, !host.isOff else { return nil }
             var host = host
+            host.routes = host.routesInUse
             host.routes.removeAll { $0.overlayNetworkID != nil }
             guard !host.routes.isEmpty, let resolved = try? credentials.credentials(for: host) else { return nil }
             let timeZone = TimeZone.current.identifier
