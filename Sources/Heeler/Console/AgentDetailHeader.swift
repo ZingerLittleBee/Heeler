@@ -114,20 +114,30 @@ struct AgentDetailHeader: View {
 
     private var showsTitle: Bool { isExpanded || status != nil }
 
+    private var showsOverlayTitle: Bool {
+        showsTitle && (controlPlacement != .horizontalToolbar || holdsControlRoom)
+    }
+
     private var reservesSideSlots: Bool {
         controlPlacement != .verticalToolbar || showsSidebarToggle
     }
 
     private var trailingSlotWidth: CGFloat? {
-        showsTitle && reservesSideSlots ? slotWidth : nil
+        showsOverlayTitle && reservesSideSlots ? slotWidth : nil
     }
 
     var body: some View {
         let _ = PerfTrace.count("AgentDetailHeader.body")
         HStack(alignment: .top, spacing: 8) {
             leadingSlot
-            if showsTitle, let title {
-                titlePill(title)
+            if showsOverlayTitle, let title {
+                AgentDetailHeaderTitlePill(
+                    palette: palette,
+                    title: title,
+                    status: status,
+                    recoverStatus: recoverStatus,
+                    sessionSettings: sessionSettings,
+                    sessionControls: sessionControls)
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
             } else {
                 Spacer(minLength: 0)
@@ -187,8 +197,17 @@ struct AgentDetailHeader: View {
         }
     }
 
-    @ViewBuilder
-    private func titlePill(_ title: AgentDetailHeaderTitle) -> some View {
+}
+
+private struct AgentDetailHeaderTitlePill: View {
+    let palette: TerminalThemePalette
+    let title: AgentDetailHeaderTitle
+    var status: AgentDetailHeaderStatus?
+    var recoverStatus: (() -> Void)?
+    var sessionSettings: AgentSessionSettings?
+    var sessionControls: AgentSessionControls?
+
+    var body: some View {
         let modelChoices = (sessionControls?.modelChoices ?? []).map {
             HeaderMenuChoice(id: $0.id, title: $0.title)
         }
@@ -401,7 +420,9 @@ private struct TitlePillMenuBody: View {
                 TitlePillLabelView(box: labelBox)
                     .contentShape(.capsule)
             }
+            .menuStyle(.button)
             .buttonStyle(.plain)
+            .menuIndicator(.hidden)
             .accessibilityIdentifier("agent-header-status")
         } else if menuKey.hasMenu {
             Menu {
@@ -435,7 +456,9 @@ private struct TitlePillMenuBody: View {
                 TitlePillLabelView(box: labelBox)
                     .contentShape(.capsule)
             }
+            .menuStyle(.button)
             .buttonStyle(.plain)
+            .menuIndicator(.hidden)
             .menuOrder(.fixed)
         } else {
             TitlePillLabelView(box: labelBox)
@@ -619,8 +642,29 @@ struct AgentDetailHeaderBarControls: ToolbarContent {
     var agentActions: AgentComposerActions?
     var surfaceSwitch: AgentDetailSurfaceSwitch?
     var backAction: AgentDetailHeaderBackAction? = nil
+    var title: AgentDetailHeaderTitle? = nil
+    var status: AgentDetailHeaderStatus? = nil
+    var recoverStatus: (() -> Void)? = nil
+    var sessionSettings: AgentSessionSettings? = nil
+    var sessionControls: AgentSessionControls? = nil
+    var isTitleCovered = false
+
+    private var showsTitle: Bool { isExpanded || status != nil }
 
     var body: some ToolbarContent {
+        if showsTitle, let title {
+            ToolbarItem(placement: .principal) {
+                AgentDetailHeaderTitlePill(
+                    palette: palette,
+                    title: title,
+                    status: status,
+                    recoverStatus: recoverStatus,
+                    sessionSettings: sessionSettings,
+                    sessionControls: sessionControls)
+                .modifier(CoveredByChatPanel(isCovered: isTitleCovered))
+            }
+            .toolbarItemBackground(.hidden)
+        }
         ToolbarItem(placement: .topBarTrailing) {
             AgentDetailHeaderTrailingControls(
                 palette: palette, isExpanded: $isExpanded, actions: actions,
@@ -1144,7 +1188,13 @@ extension View {
         agentActions: AgentComposerActions? = nil,
         surfaceSwitch: AgentDetailSurfaceSwitch? = nil,
         onBack: (() -> Void)? = nil,
-        backMenuAction: AgentDetailHeaderBackAction? = nil
+        backMenuAction: AgentDetailHeaderBackAction? = nil,
+        title: AgentDetailHeaderTitle? = nil,
+        status: AgentDetailHeaderStatus? = nil,
+        recoverStatus: (() -> Void)? = nil,
+        sessionSettings: AgentSessionSettings? = nil,
+        sessionControls: AgentSessionControls? = nil,
+        isTitleCovered: Bool = false
     ) -> some View {
         toolbar {
             #if compiler(>=6.4)
@@ -1156,14 +1206,18 @@ extension View {
                 AgentDetailHeaderBarControls(
                     palette: palette, isExpanded: isExpanded, actions: actions,
                     agentActions: agentActions, surfaceSwitch: surfaceSwitch,
-                    backAction: backMenuAction)
+                    backAction: backMenuAction, title: title, status: status,
+                    recoverStatus: recoverStatus, sessionSettings: sessionSettings,
+                    sessionControls: sessionControls, isTitleCovered: isTitleCovered)
             }
             #else
             if placement == .horizontalToolbar {
                 AgentDetailHeaderBarControls(
                     palette: palette, isExpanded: isExpanded, actions: actions,
                     agentActions: agentActions, surfaceSwitch: surfaceSwitch,
-                    backAction: backMenuAction)
+                    backAction: backMenuAction, title: title, status: status,
+                    recoverStatus: recoverStatus, sessionSettings: sessionSettings,
+                    sessionControls: sessionControls, isTitleCovered: isTitleCovered)
             }
             #endif
         }

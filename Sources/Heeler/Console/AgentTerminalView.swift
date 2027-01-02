@@ -1059,7 +1059,10 @@ struct AgentTerminalView: View {
             actions: { backHeaderActions },
             agentActions: { composerActions },
             surfaceSwitch: chatSurfaceSwitch,
-            onBack: showsBackButton && usesVerticalToolbar ? onBack : nil))
+            onBack: showsBackButton && usesVerticalToolbar ? onBack : nil,
+            title: AgentDetailHeaderTitle(agent),
+            status: connectionRecoveryTitle.map { AgentDetailHeaderStatus(title: $0) },
+            isTitleCovered: suggestionsCoverHeader))
         .prioritizesVerticalDetailToolbar()
     }
 
@@ -2285,6 +2288,9 @@ private struct AgentDetailHeaderBarControlsHost: ViewModifier {
     let agentActions: @MainActor () -> AgentComposerActions?
     let surfaceSwitch: AgentDetailSurfaceSwitch?
     let onBack: (() -> Void)?
+    let title: AgentDetailHeaderTitle?
+    let status: AgentDetailHeaderStatus?
+    let isTitleCovered: Bool
 
     func body(content: Content) -> some View {
         content.detailHeaderBarControls(
@@ -2294,7 +2300,10 @@ private struct AgentDetailHeaderBarControlsHost: ViewModifier {
             actions: actions(),
             agentActions: agentActions(),
             surfaceSwitch: surfaceSwitch,
-            onBack: onBack)
+            onBack: onBack,
+            title: title,
+            status: status,
+            isTitleCovered: isTitleCovered)
     }
 }
 
