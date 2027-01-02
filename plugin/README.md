@@ -820,6 +820,17 @@ the app's update notice installs from that branch. See
   and a file whose modification time alone changed no longer causes a full
   scan. The existing cache is kept.
 
+### Updating to 0.17.0
+
+- Plugin 0.17.0 can show Vercel Token Pass limits in Usage. They are off
+  until you turn them on; see **Vercel Token Pass limits** under
+  [Usage](#usage).
+- Claude Code and Codex limits are read when the programs are in
+  `~/.local/bin` and the recorded `PATH` leaves it out.
+- On Linux, reading Antigravity CLI limits no longer opens its sign-in page
+  in the Host's browser, and the config folder of a running Claude Code or
+  Codex is suggested as an Account.
+
 ## Usage
 
 Plugin 0.7.0 adds Usage for Claude Code and Codex on Linux and macOS Hosts,

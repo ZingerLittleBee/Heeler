@@ -1699,6 +1699,7 @@ struct BlockedOptionRow: View {
             .contentShape(.rect)
         }
         .buttonStyle(BlockedRowStyle())
+        .fixedSize(horizontal: false, vertical: true)
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 

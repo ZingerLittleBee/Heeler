@@ -129,6 +129,25 @@ struct TmuxInventoryConsoleTests {
         store.setHosts([])
     }
 
+    @Test func rowsKeptWhileAServerIsGoneRememberTheirWorkspaceOrder() async throws {
+        let tmux = ScriptedTmuxHost()
+        await tmux.setPanes([
+            .make(session: 0, sessionName: "lead", window: 0, pane: 0, command: "claude", arguments: Self.claude),
+            .make(session: 1, sessionName: "helper", window: 1, pane: 1, command: "claude", arguments: Self.claude),
+        ])
+        let store = try await launch(on: InMemoryUserDefaults(), over: tmux)
+
+        await tmux.stopServer()
+        try await waitUntil("the stopped server") {
+            if case .reconnecting(_, _, .tmuxServerNotRunning) = store.hostStatuses[host.id] { true } else { false }
+        }
+        #expect(store.recoveryGraceHostIDs.contains(host.id))
+        let orders = Dictionary(
+            uniqueKeysWithValues: store.chatDisplayAgents.map { ($0.agent.workspaceID, $0.savedWorkspaceOrder) })
+        #expect(orders == ["$0": 0, "$1": 1])
+        store.setHosts([])
+    }
+
     @Test func aChangeOnTheServerReachesTheConsole() async throws {
         let tmux = ScriptedTmuxHost()
         await tmux.setPanes([.make(windowName: "first")])

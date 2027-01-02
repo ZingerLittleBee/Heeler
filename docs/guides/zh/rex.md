@@ -35,7 +35,7 @@
 
 ## 通过 Tailscale 连接，无需 SSH
 
-Heeler 0.1.32+ 可以用 Tailscale 地址添加 Rex 服务端，不需要 SSH 登录：不用设备密钥和密码，也不用开启“远程登录”或 SSH 服务。在 macOS 和 Linux 上，所有功能都和通过 SSH 连接时一样。在 Windows 上可以使用终端、输入、Agent 状态和新建 Agent；其他功能请[通过 SSH 添加这台电脑](windows-setup.md)。
+Heeler 0.1.31+ 可以用 Tailscale 地址添加 Rex 服务端，不需要 SSH 登录：不用设备密钥和密码，也不用开启“远程登录”或 SSH 服务。在 macOS 和 Linux 上，所有功能都和通过 SSH 连接时一样。在 Windows 上可以使用终端、输入、Agent 状态和新建 Agent；其他功能请[通过 SSH 添加这台电脑](windows-setup.md)。
 
 1. 在 tailnet 上提供 Rex 服务，登录的 Tailscale 账户要与 iPhone 或 iPad 上使用的相同：
    - **Mac 应用：** 开启 **Settings > Server > Tailscale > Serve over Tailscale**。
