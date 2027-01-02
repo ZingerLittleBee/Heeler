@@ -283,7 +283,7 @@ private struct BlockedDialogCard: View {
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                 }
-                BlockedPathText(subject.question ?? dialog.title)
+                BlockedPathText(card.questionText)
                     .font(.body.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
                 if case .text(_, _, _, let rangeHint?, _) = subject.ompFieldKind {
@@ -1134,7 +1134,7 @@ private struct BlockedDialogCard: View {
         let decline = dialog.options.first(where: { $0.role == .decline })
         let allow = dialog.options.first(where: { $0.role == .approve })
         if stacked {
-            if let allow {
+            if let allow, !card.takesRequest {
                 allowWithNoteButton(allow, stacked: true)
             }
             if let decline {
@@ -1144,7 +1144,7 @@ private struct BlockedDialogCard: View {
             if let decline {
                 declineWithNoteButton(decline, stacked: false)
             }
-            if let allow {
+            if let allow, !card.takesRequest {
                 allowWithNoteButton(allow, stacked: false)
             }
         }

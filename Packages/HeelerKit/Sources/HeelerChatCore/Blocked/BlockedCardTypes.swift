@@ -27,6 +27,7 @@ package struct BlockedScreenIO: Sendable {
     package var answerPiQuestion: (@Sendable (_ callID: String, _ payload: Data) async throws -> PiQuestionAnswer.Outcome)? = nil
     package var answerAgy: (@Sendable (AgyAnswer.Request, _ conversation: String?) async throws -> AgyAnswer.Outcome)? = nil
     package var prepareClaudeAnswer: (@Sendable (ClaudeAnswer.Choice, ChatPendingRequest) async throws -> ClaudeAnswer.Delivery?)? = nil
+    package var readRequests: (@Sendable () async throws -> [AgentRequest.Open])? = nil
     package var answerCodex: (@Sendable (CodexAnswer.Choice) async throws -> CodexAnswer.Outcome)? = nil
 
     package var piQuestionWaiting: (@Sendable (_ callID: String) async -> Bool)? = nil
@@ -89,6 +90,9 @@ package struct BlockedCard: Equatable, Sendable {
     package let request: ChatPendingRequest?
     package var rexRecordEnd: UInt64? = nil
     package var takesData = false
+    package var requestName: String? = nil
+    package var requestIsSubagent = false
+    package var takesRequest: Bool { requestName != nil }
 
     package init(
         conversationGeneration: Int? = nil,
@@ -104,5 +108,14 @@ package struct BlockedCard: Equatable, Sendable {
         self.dialog = dialog
         self.request = request
         self.rexRecordEnd = rexRecordEnd
+    }
+
+    package var questionText: String {
+        let shown = dialog.subject.question ?? dialog.title
+        let key = DialogRowScanner.comparable(shown)
+        guard !key.isEmpty,
+            let asked = request?.questions.first(where: { DialogRowScanner.comparable($0.text) == key })
+        else { return shown }
+        return asked.text
     }
 }

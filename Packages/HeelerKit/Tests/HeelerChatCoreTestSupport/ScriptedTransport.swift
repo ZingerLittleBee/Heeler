@@ -38,9 +38,31 @@ package final actor ScriptedTransport: Transport {
         processFacts = facts
     }
 
+    private var paneProcessesByPane: [String: PaneProcessInfo] = [:]
+    package private(set) var paneProcessInfoReads: [String] = []
+
+    package func scriptProcesses(byPane: [String: PaneProcessInfo]) {
+        paneProcessesByPane = byPane
+    }
+
     package func paneProcessInfo(paneID: String) async throws -> PaneProcessInfo {
+        paneProcessInfoReads.append(paneID)
+        if let info = paneProcessesByPane[paneID] { return info }
         guard let paneProcesses else { throw TransportError.hostFeatureUnavailable(feature: "Chat") }
         return paneProcesses
+    }
+
+    private var memberScriptOutput: (@Sendable () async -> String)?
+    package private(set) var memberScripts: [Data] = []
+
+    package func scriptMemberScripts(_ output: @escaping @Sendable () async -> String) {
+        memberScriptOutput = output
+    }
+
+    package func runAgyMemberScript(_ script: Data, isAnswer: Bool) async throws -> String {
+        memberScripts.append(script)
+        guard let memberScriptOutput else { throw TransportError.hostFeatureUnavailable(feature: "Chat") }
+        return await memberScriptOutput()
     }
 
     package func readProcesses(_ request: HostProcessReader.Request) async throws -> [String: HostProcessReader.Facts] {
@@ -147,6 +169,7 @@ package final actor ScriptedTransport: Transport {
     private var pingFailures: [Int: TransportError] = [:]
     private var pingGate: ScriptedTransportCallGate?
     private var closeGate: ScriptedTransportCallGate?
+    private var nextPaneOrTabCloseGate: ScriptedTransportCallGate?
 
     private var serverInfo: ServerInfo
     private var snapshot: SessionSnapshot
@@ -568,6 +591,16 @@ package final actor ScriptedTransport: Transport {
         closeGate = gate
     }
 
+    package func gateNextPaneOrTabClose(using gate: ScriptedTransportCallGate) {
+        nextPaneOrTabCloseGate = gate
+    }
+
+    private func passPaneOrTabCloseGate() async {
+        let gate = nextPaneOrTabCloseGate
+        nextPaneOrTabCloseGate = nil
+        await gate?.waitUntilOpen()
+    }
+
     /// Parks the next terminal open after recording its request. Tests use the
     /// gate's entry edge as a deterministic proof that Attach startup began.
     package func gateNextAttach(using gate: ScriptedTransportCallGate) {
@@ -721,11 +754,13 @@ package final actor ScriptedTransport: Transport {
     }
 
     package func closePane(_ params: PaneTarget) async throws {
+        await passPaneOrTabCloseGate()
         if let closeFailure { throw closeFailure }
         closedPanes.append(params)
     }
 
     package func closeTab(_ params: TabTarget) async throws {
+        await passPaneOrTabCloseGate()
         if let closeFailure { throw closeFailure }
         closedTabs.append(params)
     }

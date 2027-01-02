@@ -166,7 +166,7 @@ struct HostFormView: View {
         dismiss()
     }
 
-    private static func saveFailureMessage(for error: any Error) -> String {
+    static func saveFailureMessage(for error: any Error) -> String {
         switch error {
         case HostStoreError.unknownHost:
             return String(localized: "This Host is no longer in the catalog.")
@@ -179,6 +179,19 @@ struct HostFormView: View {
             return description.isEmpty
                 ? String(localized: "The changes could not be saved.")
                 : description
+        }
+    }
+}
+
+struct HostEditView: View {
+    let store: HostStore
+    let editing: Host
+
+    var body: some View {
+        if editing.usesSSH {
+            HostFormView(store: store, editing: editing)
+        } else {
+            RexEndpointEditView(store: store, editing: editing)
         }
     }
 }

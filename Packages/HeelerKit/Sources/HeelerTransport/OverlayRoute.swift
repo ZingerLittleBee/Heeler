@@ -29,6 +29,11 @@ package struct OverlayRoute: Sendable {
 
 package protocol OverlayRouteResolver: Sendable {
     func route(for networkID: UUID) -> OverlayRoute
+    func tailnetIDs() -> [UUID]
+}
+
+extension OverlayRouteResolver {
+    package func tailnetIDs() -> [UUID] { [] }
 }
 
 package enum OverlayRouteDefaults {
@@ -54,6 +59,17 @@ private struct UnconfiguredOverlayRouteResolver: OverlayRouteResolver {
 }
 
 extension TransportError {
+    package var needsOverlaySignIn: Bool {
+        switch self {
+        case .overlayFailed(_, .loginRequired), .overlayFailed(_, .signedOut):
+            true
+        case .noRouteReached(let failures):
+            failures.contains { $0.error.needsOverlaySignIn }
+        default:
+            false
+        }
+    }
+
     package var overlayLoginURL: URL? {
         switch self {
         case .overlayFailed(_, .loginRequired(let url)):

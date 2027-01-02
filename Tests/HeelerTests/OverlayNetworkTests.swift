@@ -127,7 +127,7 @@ private final class FakeOverlayNode: OverlayNode, Sendable {
         state.withLock { $0.suspends += 1 }
     }
 
-    func wake(defaultInterface: String?, networkChanged: Bool) async -> Bool {
+    func wake(networkChanged: Bool) async -> Bool {
         let gate = state.withLock { state -> OverlayStatusReadGate? in
             state.wakes += 1
             return state.wakeGate
@@ -627,7 +627,7 @@ struct OverlayNetworkRuntimeLifecycleTests {
         _ = try await runtime.dial(networkID: tailnet.id, host: "box", port: 22, timeout: .seconds(1))
 
         await runtime.suspend()
-        await runtime.wakeForForeground(defaultInterface: nil)
+        await runtime.wakeForForeground()
         _ = try await runtime.dial(networkID: tailnet.id, host: "box", port: 22, timeout: .seconds(1))
 
         #expect(factory.built.count == 2)
@@ -671,7 +671,7 @@ struct OverlayNetworkRuntimeLifecycleTests {
 
         await runtime.suspend()
         defer { gate.release() }
-        async let woken: Void = runtime.wakeForForeground(defaultInterface: nil)
+        async let woken: Void = runtime.wakeForForeground()
         let waitLimit = ContinuousClock.now.advanced(by: .seconds(5))
         while !gate.isWaiting, ContinuousClock.now < waitLimit {
             try await Task.sleep(for: .milliseconds(5))
@@ -724,7 +724,7 @@ struct OverlayNetworkRuntimeLifecycleTests {
         let stateDirectory = root.appendingPathComponent(tailnet.id.uuidString)
 
         await runtime.suspend()
-        await runtime.wakeForForeground(defaultInterface: nil)
+        await runtime.wakeForForeground()
         let waitLimit = ContinuousClock.now.advanced(by: .seconds(5))
         while factory.events.all.last != "n0.stop.end", ContinuousClock.now < waitLimit {
             try await Task.sleep(for: .milliseconds(5))
@@ -752,7 +752,7 @@ struct OverlayNetworkRuntimeLifecycleTests {
         let stateDirectory = root.appendingPathComponent(tailnet.id.uuidString)
 
         await runtime.suspend()
-        await runtime.wakeForForeground(defaultInterface: nil)
+        await runtime.wakeForForeground()
         let moved = OverlayNetwork(
             id: tailnet.id, name: tailnet.name,
             settings: .tailscale(hostname: "heeler", controlURL: URL(string: "https://control.example")))

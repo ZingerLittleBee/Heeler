@@ -61,6 +61,7 @@ package enum HerdrCoreLaunch {
     /// the extensions' `heeler.session`, whose value says which process wrote it:
     /// the core has no pid for a program it has not started yet.
     package static let sessionHintLabel = "heeler.launch-session"
+    package static let sessionHintVariable = "HEELER_LAUNCH_SESSION"
 
     // MARK: Requests
 
@@ -121,11 +122,15 @@ package enum HerdrCoreLaunch {
     ) -> JSONValue {
         let start = agentStart(
             kind: kind, arguments: arguments, environment: environment, openCodeVersion: openCodeVersion)
+        var environment = start.environment
+        if kind == .antigravity, shell == HerdrCoreShellLaunch.windowsShell, environment["AGY_CLI_OSC7501"] == nil {
+            environment["AGY_CLI_OSC7501"] = "on"
+        }
         var labeled = placement
         if let hint = start.sessionHint { labeled.labels[sessionHintLabel] = hint }
         return request(
             argv: HerdrCoreShellLaunch.argv(shell: shell, program: start.program),
-            name: name, environment: start.environment, placement: labeled)
+            name: name, environment: environment, placement: labeled)
     }
 
     /// A Template by its name, as the core runs it: no shell, session flags or
@@ -189,7 +194,9 @@ package enum HerdrCoreLaunch {
 
     private static func openCodeSession(namedIn arguments: [String]) -> String? {
         let flags = Array(arguments.prefix { $0 != "--" })
-        guard let index = flags.lastIndex(of: "-s"), index + 1 < flags.count else { return nil }
+        guard !flags.contains("--fork"), let index = flags.lastIndex(of: "-s"), index + 1 < flags.count else {
+            return nil
+        }
         return OpenCodeSessionID(flags[index + 1])?.rawValue
     }
 

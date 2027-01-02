@@ -12,6 +12,7 @@
     "opencode": "opencode",
     "pi": "pi",
     "omp": "omp",
+    "grok": "grok",
     "grok-build": "grok",
     "antigravity": "agy",
     "droid": "droid"
@@ -513,6 +514,70 @@
       }
     },
     {
+      "name": "grok maps to grok while it names the foreground",
+      "source": "Grok Build 2.0.25 on macOS, 2026-12-28: its Program Status reads app=grok",
+      "record": {
+        "address": "t1",
+        "state": "live",
+        "pid": 7,
+        "reason": null,
+        "argv": [
+          "/bin/zsh"
+        ],
+        "cwd": "/work/app",
+        "foreground": {
+          "pid": 4242,
+          "name": "grok",
+          "argv": [
+            "grok"
+          ],
+          "cwd": "/work/app"
+        },
+        "status": {
+          "state": "working",
+          "app": "grok"
+        },
+        "reported": true
+      },
+      "expected": {
+        "kind": "grok",
+        "known": true,
+        "status": "working"
+      }
+    },
+    {
+      "name": "Grok Build's versioned binary is grok by its process name",
+      "source": "Grok Build 2.0.25 on macOS, 2026-12-28: the kernel names the process for ~/.grok/downloads/agent-host-2.0.25-macos-aarch64",
+      "record": {
+        "address": "t1",
+        "state": "live",
+        "pid": 7,
+        "reason": null,
+        "argv": [
+          "/bin/zsh"
+        ],
+        "cwd": "/work/app",
+        "foreground": {
+          "pid": 4242,
+          "name": "agent-host-2.0.2",
+          "argv": [
+            "agent-host-2.0.25-macos-aarch64"
+          ],
+          "cwd": "/work/app"
+        },
+        "status": {
+          "state": "blocked",
+          "app": "grok"
+        },
+        "reported": true
+      },
+      "expected": {
+        "kind": "grok",
+        "known": true,
+        "status": "blocked"
+      }
+    },
+    {
       "name": "grok-build with an ordinary program in the foreground is no Agent",
       "source": "ADR 0032, the Agent rule",
       "record": {
@@ -839,6 +904,66 @@
         "known": true,
         "status": "idle"
       }
+    },
+    {
+      "name": "Claude Code's versioned binary is claude when its process name is the version",
+      "source": "Claude Code 2.1.353 on macOS, herdr-core 0.1.23, 2026-12-31: started by its versioned path, its process name is the version",
+      "record": {
+        "address": "t1",
+        "state": "live",
+        "pid": 7,
+        "reason": null,
+        "argv": [
+          "/bin/zsh"
+        ],
+        "cwd": "/work/app",
+        "foreground": {
+          "pid": 4242,
+          "name": "2.1.353",
+          "argv": [
+            "/home/u/.local/share/claude/versions/2.1.353"
+          ],
+          "cwd": "/work/app"
+        },
+        "status": {
+          "state": "idle",
+          "app": "claude-code"
+        },
+        "reported": true
+      },
+      "expected": {
+        "kind": "claude",
+        "known": true,
+        "status": "idle"
+      }
+    },
+    {
+      "name": "another program's versioned binary with a known app is no Agent",
+      "source": "ADR 0032",
+      "record": {
+        "address": "t1",
+        "state": "live",
+        "pid": 7,
+        "reason": null,
+        "argv": [
+          "/bin/zsh"
+        ],
+        "cwd": "/work/app",
+        "foreground": {
+          "pid": 4242,
+          "name": "2.1.353",
+          "argv": [
+            "/home/u/.local/share/other/versions/2.1.353"
+          ],
+          "cwd": "/work/app"
+        },
+        "status": {
+          "state": "idle",
+          "app": "claude-code"
+        },
+        "reported": true
+      },
+      "expected": null
     },
     {
       "name": "a foreground with no arguments reads by its OS name",

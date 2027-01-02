@@ -107,7 +107,7 @@ struct PairingScanStoreTests {
         env.store.submit(scannedCode: "https://example.com/some-other-qr")
 
         #expect(env.store.pairingCode == nil)
-        #expect(env.store.scanFailureMessage?.contains("not a Pairing Code") == true)
+        #expect(env.store.scanFailureMessage?.contains("not from Heeler or Rex") == true)
     }
 
     @Test func unsupportedVersionsNameTheVersionAndAskForAnUpdate() throws {

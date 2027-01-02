@@ -35,6 +35,7 @@ package final class HostConsoleProjection: ConsoleHostProjection {
     package private(set) var syncError: String?
     package let leakedEnvironmentNames: Set<String> = []
     package private(set) var transportGeneration: UInt64 = 0
+    private var batchlessTransportGeneration: UInt64?
     package private(set) var sidebarRevision: UInt64 = 0
     package private(set) var sidebarLayoutRevision: UInt64 = 0
     /// Labels are herdr-core's; a Herdr TUI Pane has none.
@@ -86,6 +87,11 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         let task: Task<Void, any Error>
     }
 
+    private struct WindowsDroid: Equatable {
+        let launcher: Int
+        let pid, start, home: String
+    }
+
     private static let eventResyncDebounce: Duration = .milliseconds(200)
     private let snapshotRetryDelay: Duration
     private let onLatencyChange: (@MainActor @Sendable () -> Void)?
@@ -117,6 +123,7 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         String: (revision: UInt64, status: AgentStatus)
     ] = [:]
     private var focusTasks: [String: InFlightFocus] = [:]
+    private var windowsDroids: [String: WindowsDroid] = [:]
     private var focusedPendingSnapshotPanes: Set<String> = []
     private var hasEnded = false
 
@@ -388,6 +395,9 @@ package final class HostConsoleProjection: ConsoleHostProjection {
             queryOpenCode: { query in
                 try await session.withTransport { try await $0.queryOpenCode(query) }
             },
+            queryGrokStore: { query in
+                try await session.withTransport { try await $0.queryGrokStore(query) }
+            },
             accountDirectories: { kind in
                 let data = try await session.withTransport { try await $0.readUsageAccountFile() }
                 return try UsageAccountFile.decode(data).directories(for: kind)
@@ -400,6 +410,9 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         }
         files.scanSwarm = { request in
             try await session.withTransport { try await $0.scanSwarm(request) }
+        }
+        files.scanCommands = { request in
+            try await session.withTransport { try await $0.scanCommands(request) }
         }
         files.readHeadAndTail = { path, headBytes, tailBytes, expectedSize in
             try await session.withTransport {
@@ -423,17 +436,28 @@ package final class HostConsoleProjection: ConsoleHostProjection {
 
     package func droidDialogTarget(paneID: String) async throws -> DroidDialogTarget? {
         let generation = transportGeneration
+        let known = windowsDroids[paneID]
         async let agentRead = agentInfo(paneID: paneID)
         async let foregroundRead: Result<PaneProcessInfo, any Error> = {
             do { return .success(try await self.processInfo(paneID: paneID)) }
             catch { return .failure(error) }
         }()
+        async let knownSession: Result<DroidForegroundSession?, any Error> = {
+            guard let known else { return .success(nil) }
+            do { return .success(try await self.windowsSession(of: known)) }
+            catch { return .failure(error) }
+        }()
         let agent = try await agentRead
         guard agent.kind == "droid" else {
-            _ = await foregroundRead
+            _ = await (foregroundRead, knownSession)
             return nil
         }
         let foreground = try await foregroundRead.get()
+        if try await isOnNativeWindows() {
+            return try await windowsDroidTarget(
+                of: agent, foreground: foreground, known: known, knownSession: await knownSession,
+                generation: generation)
+        }
         let candidates = (foreground.foregroundProcesses ?? []).filter { ($0.name as NSString).lastPathComponent == "droid" }
         guard let group = foreground.foregroundProcessGroupID,
               let process = candidates.first(where: { $0.pid == group }),
@@ -452,6 +476,51 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         return .init(scope: "\(generation)/\(agent.terminalID)", pid: active?.controller ?? pid,
                      start: active?.controllerStart ?? start, directory: cwd,
                      sessionID: folder == nil ? nil : active?.session, transcriptFolder: folder)
+    }
+
+    private func windowsDroidTarget(
+        of agent: Agent, foreground: PaneProcessInfo, known: WindowsDroid?,
+        knownSession: Result<DroidForegroundSession?, any Error>, generation: UInt64
+    ) async throws -> DroidDialogTarget? {
+        guard let group = foreground.foregroundProcessGroupID,
+              let process = foreground.foregroundProcesses?.first(where: { $0.pid == group }),
+              let cwd = process.cwd ?? agent.foregroundCwd else { return nil }
+        var droid = known
+        var session = known?.launcher == group ? try knownSession.get() : nil
+        if session == nil {
+            droid = try await windowsDroid(startedBy: group)
+            windowsDroids[agent.paneID] = droid
+            if let droid, droid != known { session = try await windowsSession(of: droid) }
+            guard try await processInfo(paneID: agent.paneID).foregroundProcessGroupID == group else { return nil }
+        }
+        guard let droid, generation == transportGeneration else { return nil }
+        let folder = session.flatMap { DroidTranscriptLocator.reportedFolder(file: $0.file, sessionID: $0.session) }
+        return .init(scope: "\(generation)/\(agent.terminalID)", pid: droid.pid, start: droid.start,
+                     directory: RemoteHostPath.trimmingWindowsSeparators(cwd),
+                     sessionID: folder == nil ? nil : session?.session, transcriptFolder: folder)
+    }
+
+    private func windowsSession(of droid: WindowsDroid) async throws -> DroidForegroundSession? {
+        try await withHostServices {
+            try await $0.foregroundDroid(pid: droid.pid, start: droid.start, home: droid.home, cwd: "")
+        }
+    }
+
+    private func windowsDroid(startedBy launcher: Int) async throws -> WindowsDroid? {
+        let root = String(launcher)
+        let facts = try await withHostServices {
+            try await $0.readProcesses(.init(pids: [root], readsStart: true, valuesOf: ["HOME"], descendantsOf: root))
+        }
+        guard let pid = HerdrCoreTerminalProcesses(facts: facts, root: root, scope: .wholeTree)
+                .agentOnWindows(isAgent: { $0?.name == "droid" }),
+              case .value(let start)? = facts[pid]?.start,
+              case .value(let home)? = facts[pid]?.variables["HOME"] else { return nil }
+        return WindowsDroid(launcher: launcher, pid: pid, start: start, home: home)
+    }
+
+    private func isOnNativeWindows() async throws -> Bool {
+        let platform = try await withHostServices { try await $0.hostPlatform() }
+        return platform == .nativeWindows
     }
 
     package func chatInputTarget(paneID: String, program: ChatProgram) async throws -> DroidDialogTarget? {
@@ -495,10 +564,12 @@ package final class HostConsoleProjection: ConsoleHostProjection {
     }
 
     package func droidSessionEvidence(paneID: String, program: ChatProgram = .droid) async throws -> ChatSessionEvidence {
-        guard let target = try await chatInputTarget(paneID: paneID, program: program) else { return .unavailable(.cannotTellSession(program)) }
-        if let id = target.sessionID {
+        let target = try await chatInputTarget(paneID: paneID, program: program)
+        if let target, let id = target.sessionID {
             return .bound(sessionID: id, transcriptRoot: target.transcriptFolder, directory: target.directory)
         }
+        if try await isOnNativeWindows() { return .unavailable(.cannotTellSessionOnWindows(program)) }
+        guard target != nil else { return .unavailable(.cannotTellSession(program)) }
         let agent = try await agentInfo(paneID: paneID)
         return .unavailable(agent.agentSession == nil ? .noSession(program) : .cannotTellSession(program))
     }
@@ -509,28 +580,63 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         }
     }
 
-    package func codexThreadHold(paneID: String) async throws -> CodexThreadHold? {
+    private func hidesCodexLaunch(_ info: PaneProcessInfo) async -> Bool {
+        guard CodexLaunch.launchesOnSharedServer(info) == nil else { return false }
+        return (try? await isOnNativeWindows()) == true
+    }
+
+    package func codexLaunchInfo(paneID: String) async throws -> PaneProcessInfo {
         let info = try await processInfo(paneID: paneID)
-        guard let group = info.foregroundProcessGroupID else { return nil }
+        guard let group = info.foregroundProcessGroupID, await hidesCodexLaunch(info) else { return info }
         let root = String(group)
         let facts = try await withHostServices {
             try await $0.readProcesses(
                 .init(
+                    pids: [root], argumentsAmong: HerdrCoreSessionBinder.codexLaunchArguments,
+                    preservesArgumentOrder: true, descendantsOf: root))
+        }
+        let codexes = Self.codexProcessIDs(root: root, facts: facts).compactMap { pid -> PaneProcessInfoProcess? in
+            guard let number = Int(pid), case .value(let arguments)? = facts[pid]?.argumentVector else { return nil }
+            return PaneProcessInfoProcess(name: ChatProgram.codex.rawValue, pid: number, argv: arguments)
+        }
+        return PaneProcessInfo(
+            paneID: info.paneID, foregroundProcessGroupID: group, foregroundProcesses: codexes,
+            shellPid: info.shellPid, tty: info.tty)
+    }
+
+    package func codexThreadHold(paneID: String) async throws -> CodexThreadHold? {
+        let info = try await processInfo(paneID: paneID)
+        guard let group = info.foregroundProcessGroupID else { return nil }
+        let root = String(group)
+        let readsLaunch = await hidesCodexLaunch(info)
+        let facts = try await withHostServices {
+            try await $0.readProcesses(
+                .init(
                     pids: [root], readsOpenFiles: true,
-                    argumentsAmong: HerdrCoreSessionBinder.codexDaemonArguments, descendantsOf: root))
+                    argumentsAmong: readsLaunch
+                        ? HerdrCoreSessionBinder.codexLaunchArguments : HerdrCoreSessionBinder.codexDaemonArguments,
+                    preservesArgumentOrder: readsLaunch, descendantsOf: root))
         }
-        guard case .value(let descendants)? = facts[root]?.descendants else { return nil }
-        let codexes = ([root] + descendants).compactMap { facts[$0] }.filter {
-            $0.name == ChatProgram.codex.rawValue && !HerdrCoreSessionBinder.isCodexDaemon($0)
-        }
+        let codexes = Self.codexProcessIDs(root: root, facts: facts).compactMap { facts[$0] }
         guard !codexes.isEmpty else { return nil }
         var threads: Set<String> = []
         for codex in codexes {
             guard case .value = codex.openFiles else { return nil }
             threads.formUnion(HerdrCoreSessionBinder.codexThreads(heldBy: codex))
         }
-        return CodexThreadHold(
-            threads: threads, launchesOnSharedServer: CodexLaunch.launchesOnSharedServer(info) == true)
+        let launchesOnSharedServer = readsLaunch
+            ? codexes.allSatisfy { CodexLaunch.launchesOnSharedServer(orderedArguments: $0.argumentVector) == true }
+            : CodexLaunch.launchesOnSharedServer(info) == true
+        return CodexThreadHold(threads: threads, launchesOnSharedServer: launchesOnSharedServer)
+    }
+
+    nonisolated private static func codexProcessIDs(
+        root: String, facts: [String: HostProcessReader.Facts]
+    ) -> [String] {
+        guard case .value(let descendants)? = facts[root]?.descendants else { return [] }
+        return ([root] + descendants).filter {
+            facts[$0]?.name == ChatProgram.codex.rawValue && !HerdrCoreSessionBinder.isCodexDaemon(facts[$0])
+        }
     }
 
     package func codexSharedServerSocketPath(paneID: String) async throws -> String? {
@@ -554,12 +660,8 @@ package final class HostConsoleProjection: ConsoleHostProjection {
     nonisolated package static func codexSharedServerSocketPath(
         info: PaneProcessInfo, root: String, facts: [String: HostProcessReader.Facts]
     ) -> String? {
-        guard CodexLaunch.launchesOnSharedServer(info) == true,
-            case .value(let descendants)? = facts[root]?.descendants
-        else { return nil }
-        let codexes = ([root] + descendants).compactMap { facts[$0] }.filter {
-            $0.name == ChatProgram.codex.rawValue && !HerdrCoreSessionBinder.isCodexDaemon($0)
-        }
+        guard CodexLaunch.launchesOnSharedServer(info) == true else { return nil }
+        let codexes = codexProcessIDs(root: root, facts: facts).compactMap { facts[$0] }
         guard !codexes.isEmpty else { return nil }
         var homes: Set<String> = []
         for codex in codexes {
@@ -640,14 +742,71 @@ package final class HostConsoleProjection: ConsoleHostProjection {
     package func promptAgent(_ params: AgentPromptParams) async throws -> Agent {
         if let declaration = agentsByPane[params.target]?.agent.openCodeDeclaration, declaration.hasOwnName {
             return try await typeIntoDeclaredOpenCode(declaration, paneID: params.target, refusesBlocked: true) {
-                try await $0.sendPaneInput(PaneSendInputParams(paneID: params.target, text: params.text))
-                try await Task.sleep(for: .milliseconds(300))
-                try await $0.sendPaneInput(PaneSendInputParams(paneID: params.target, keys: ["enter"]))
+                try await Self.typePromptIntoPane(params.text, paneID: params.target, transport: $0)
             }
         }
         return try await session.withTransportOnce { transport in
-            try await transport.promptAgent(params)
+            do {
+                return try await transport.promptAgent(params)
+            } catch let error where Self.isAgentNotReady(error) {
+                guard let agent = try await Self.launchPendingWorkingAgent(
+                    paneID: params.target, text: params.text, transport: transport)
+                else {
+                    throw error
+                }
+                try await Self.typePromptIntoPane(params.text, paneID: params.target, transport: transport)
+                return agent
+            }
         }
+    }
+
+    private nonisolated static func typePromptIntoPane(
+        _ text: String, paneID: String, transport: any Transport
+    ) async throws {
+        try await transport.sendPaneInput(
+            PaneSendInputParams(paneID: paneID, text: TerminalTextSafety.normalizingNewlines(text)))
+        try await Task.sleep(for: .milliseconds(300))
+        try await transport.sendPaneInput(PaneSendInputParams(paneID: paneID, keys: ["enter"]))
+    }
+
+    private nonisolated static func launchPendingWorkingAgent(
+        paneID: String, text: String, transport: any Transport
+    ) async throws -> Agent? {
+        let agent: Agent
+        do {
+            agent = try await transport.agentInfo(AgentTarget(target: paneID))
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            return nil
+        }
+        guard agent.launchPending, agent.kind != "unknown" else { return nil }
+        if agent.status == .blocked {
+            throw HerdrAPIError(code: "agent_blocked", message: "agent \(agent.reportedKind) is blocked")
+        }
+        guard agent.status == .working, TerminalTextSafety.containsOnlySafeScalars(text) else { return nil }
+        let foreground: PaneProcessInfo
+        do {
+            foreground = try await transport.paneProcessInfo(paneID: paneID)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            return nil
+        }
+        guard hasForegroundProcess(named: agent.reportedKind, in: foreground) else { return nil }
+        return agent
+    }
+
+    private nonisolated static func isAgentNotReady(_ error: any Error) -> Bool {
+        if let apiError = error as? HerdrAPIError {
+            return apiError.code == "agent_not_ready"
+        }
+        if let transportError = error as? TransportError,
+            case .apiRejected(let code, _) = transportError
+        {
+            return code == "agent_not_ready"
+        }
+        return false
     }
 
     @discardableResult
@@ -659,7 +818,7 @@ package final class HostConsoleProjection: ConsoleHostProjection {
             let agent = try await transport.agentInfo(AgentTarget(target: paneID))
             let foreground = try await transport.paneProcessInfo(paneID: paneID)
             guard agent.openCodeDeclaration?.agent == declaration.agent,
-                Self.hasForeground(declaration, in: foreground)
+                Self.hasForegroundProcess(named: declaration.agent, in: foreground)
             else {
                 throw HerdrAPIError(
                     code: "agent_not_found", message: "agent \(declaration.agent) is no longer in the foreground")
@@ -672,12 +831,12 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         }
     }
 
-    private nonisolated static func hasForeground(
-        _ declaration: OpenCodeDeclaration, in info: PaneProcessInfo
+    private nonisolated static func hasForegroundProcess(
+        named name: String, in info: PaneProcessInfo
     ) -> Bool {
         guard let group = info.foregroundProcessGroupID, let shell = info.shellPid else { return false }
         return group != shell
-            || info.foregroundProcesses?.contains { $0.pid == group && $0.name == declaration.agent } == true
+            || info.foregroundProcesses?.contains { $0.pid == group && $0.name == name } == true
     }
 
     /// The Agent's screen as herdr renders it now, colors kept (`agent.read`).
@@ -712,6 +871,43 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         return await Task.detached(priority: .userInitiated) {
             ANSIScreenDecoder.decode(text)
         }.value
+    }
+
+    package func readTerminalScreens(
+        _ paneIDs: [String], leading: Int, onLead: @escaping @MainActor @Sendable (String, ANSIScreen?) -> Void
+    ) async -> [String: ANSIScreen]? {
+        guard paneIDs.count > leading, batchlessTransportGeneration != transportGeneration else { return nil }
+        return await withTaskGroup(of: [String: ANSIScreen]?.self) { group in
+            for paneID in paneIDs.prefix(leading) {
+                group.addTask {
+                    await onLead(paneID, try? await self.readTerminalScreen(paneID))
+                    return [:]
+                }
+            }
+            group.addTask { await self.readTerminalScreensTogether(Array(paneIDs.dropFirst(leading))) }
+            var screens: [String: ANSIScreen]? = [:]
+            for await part in group where part?.isEmpty != true { screens = part }
+            return screens
+        }
+    }
+
+    private func readTerminalScreensTogether(_ paneIDs: [String]) async -> [String: ANSIScreen]? {
+        let generation = transportGeneration
+        do {
+            let reads = try await session.withTransport { transport in
+                try await transport.readPanes(
+                    paneIDs.map { PaneReadParams(paneID: $0, source: .visible, format: .ansi, stripANSI: false) })
+            }
+            guard let reads else { return nil }
+            return await Task.detached(priority: .userInitiated) {
+                zip(paneIDs, reads).reduce(into: [:]) { screens, pane in
+                    screens[pane.0] = pane.1.map { ANSIScreenDecoder.decode($0.text) }
+                }
+            }.value
+        } catch {
+            if !Task.isCancelled { batchlessTransportGeneration = generation }
+            return nil
+        }
     }
 
     package func sendAgentKeys(_ keys: [String], to paneID: String) async throws {

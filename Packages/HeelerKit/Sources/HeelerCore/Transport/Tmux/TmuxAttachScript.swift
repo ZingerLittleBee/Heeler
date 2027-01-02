@@ -113,6 +113,11 @@ package enum TmuxAttachScript {
             "kill \"$p\" 2>/dev/null || :",
             "} | { cat; cat >/dev/null; }",
             "fi",
+            "set -f",
+            "for c in $(\"$t\" -u -N -S \"$s\" show-options -gqv \"@heeler-ign-${id#\\$}\" 2>/dev/null); do",
+            "\"$t\" -u -N -S \"$s\" refresh-client -t \"$c\" -f '!ignore-size' </dev/null >/dev/null 2>&1 || :",
+            "done",
+            "\"$t\" -u -N -S \"$s\" set-option -gu \"@heeler-ign-${id#\\$}\" </dev/null >/dev/null 2>&1 || :",
             "\"$t\" -u -N -S \"$s\" kill-session -t \"$id\" </dev/null >/dev/null 2>&1 || :",
             ";;",
             "esac",
@@ -120,6 +125,10 @@ package enum TmuxAttachScript {
             "}",
             "",
         ].joined(separator: "\n")
+    }
+
+    package static func ignoredClientsOption(session: String) -> String {
+        "@heeler-ign-\(session.drop(while: { $0 == "$" }))"
     }
 
     package static func controlClientScript(paths: TmuxPaths, session: String) -> String {

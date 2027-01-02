@@ -137,7 +137,7 @@ package struct NumberedChatReducer: ChatTranscriptReducer {
                 record?.prompt.map {
                     ChatRecordedPrompt(
                         offset: line.offset, text: $0, entryID: ChatEntryID("p-\(line.offset)"),
-                        pastedImagePaths: record?.images)
+                        pastedImagePaths: record?.images, namedImagePaths: record?.images ?? [])
                 }
             },
             links: ChatTranscriptLinks(

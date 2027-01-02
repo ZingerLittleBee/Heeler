@@ -3,7 +3,7 @@ import HeelerCore
 
 enum HostSetupGuideAction: Equatable {
     case scanToPair
-    case addManually
+    case add(AddHostMethod)
 }
 
 enum HostSetupBackend: String, CaseIterable, Identifiable {
@@ -146,7 +146,7 @@ struct HostSetupGuideView: View {
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets())
         } footer: {
-            Text("Heeler connects over SSH to a machine running Herdr TUI, Herdr Core, Tmux, or Rex.")
+            Text("Heeler connects over SSH to a machine running Herdr TUI, Herdr Core, Tmux, or Rex. Rex can also be reached straight over Tailscale, without SSH.")
         }
     }
 
@@ -342,16 +342,9 @@ struct HostSetupGuideView: View {
             SetupStep(
                 number: number,
                 title: "Pair or Add Manually",
-                detail: backend == .herdrTUI
-                    ? "Install the Heeler plugin and show a QR code while Herdr is open, or add the Host manually over SSH."
-                    : "Show a QR code with Node 20 or newer, or add the Host manually with its SSH address and login."
+                detail: "Show a QR code with Node 20 or newer, or add the Host manually with its SSH address and login."
             ) {
-                if backend == .herdrTUI {
-                    CommandBlock(command: HostSetupGuide.pluginInstallCommand)
-                    CommandBlock(command: HostSetupGuide.pairCommand)
-                } else {
-                    CommandBlock(command: HostSetupGuide.machinePairCommand)
-                }
+                CommandBlock(command: HostSetupGuide.machinePairCommand)
             }
         }
     }
@@ -361,13 +354,14 @@ struct HostSetupGuideView: View {
             Divider()
             Group {
                 if platform == .windows {
-                    Button {
-                        onAction(.addManually)
+                    Menu {
+                        AddHostMenuItems { onAction(.add($0)) }
                     } label: {
                         Label("Add Manually", systemImage: "plus")
                             .lineLimit(1)
                             .frame(maxWidth: .infinity)
                     }
+                    .menuStyle(.button)
                     .modifier(GlassButtonStyleModifier(prominence: .primary))
                     .buttonBorderShape(.capsule)
                     .controlSize(.large)
@@ -411,14 +405,15 @@ struct HostSetupGuideView: View {
         _ onAction: @escaping @MainActor (HostSetupGuideAction) -> Void,
         fullWidth: Bool = false
     ) -> some View {
-        Button {
-            onAction(.addManually)
+        Menu {
+            AddHostMenuItems { onAction(.add($0)) }
         } label: {
             Label("Add Manually", systemImage: "plus")
                 .lineLimit(1)
                 .fixedSize(horizontal: !fullWidth, vertical: false)
                 .frame(maxWidth: fullWidth ? .infinity : nil)
         }
+        .menuStyle(.button)
         .modifier(GlassButtonStyleModifier(prominence: .secondary))
         .buttonBorderShape(.capsule)
         .controlSize(.large)

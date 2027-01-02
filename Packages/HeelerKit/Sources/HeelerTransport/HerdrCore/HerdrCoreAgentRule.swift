@@ -41,6 +41,7 @@ package enum HerdrCoreAgentRule {
         "opencode": "opencode",
         "pi": "pi",
         "omp": "omp",
+        "grok": "grok",
         "grok-build": "grok",
         "antigravity": "agy",
     ]
@@ -201,7 +202,9 @@ package enum HerdrCoreAgentRule {
             return readPackageRunner(Array(arguments.dropFirst(2)), name: name, depth: depth)
         }
         let rest = Array(arguments.dropFirst())
-        if let kind = knownKind(name) { return Reading(program: .known(kind), arguments: rest) }
+        if let kind = knownKind(name) ?? versionedInstallKind(executable) {
+            return Reading(program: .known(kind), arguments: rest)
+        }
         return Reading(program: .other(name), arguments: rest)
     }
 
@@ -216,8 +219,21 @@ package enum HerdrCoreAgentRule {
         return name
     }
 
+    package static func names(_ process: String?, _ kind: String) -> Bool {
+        process.map { knownKind(baseName($0)) == kind } == true
+    }
+
     private static func knownKind(_ name: String) -> String? {
-        aliases[name] ?? SupportedAgentKind(rawValue: name)?.rawValue
+        if name.hasPrefix("agent-host-") { return "grok" }
+        return aliases[name] ?? SupportedAgentKind(rawValue: name)?.rawValue
+    }
+
+    private static func versionedInstallKind(_ path: String) -> String? {
+        let components = path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).suffix(3).map { $0.lowercased() }
+        guard components.count == 3, components[0] == "claude", components[1] == "versions",
+            let first = components[2].first, ("0"..."9").contains(first)
+        else { return nil }
+        return "claude"
     }
 
     private static let aliases = [
@@ -352,10 +368,11 @@ package enum HerdrCoreAgentRule {
     }
 
     /// Whether a Terminal holding this foreground on native Windows ends when its
-    /// program does. A pseudo console's foreground is the Terminal's first process
-    /// for its whole life, so a shell that outlives its program looks the same before
-    /// and after (ADR 0035). A first process that is the program itself ends with it,
-    /// as Heeler's form does, whose PowerShell has nothing left to run but its `exit`.
+    /// program does. Up to herdr-core 0.1.20 a pseudo console's foreground is the
+    /// Terminal's first process for its whole life, so a shell that outlives its program
+    /// looks the same before and after (ADR 0035). A first process that is the program
+    /// itself ends with it, as Heeler's form does, whose PowerShell has nothing left to
+    /// run but its `exit`, and as a `cmd /c` with one script and nothing else does.
     /// Any other shell's line or options could keep it at a prompt, and so could a
     /// shell as that form's program, as `& 'cmd' '/k' 'claude'` would.
     package static func windowsTerminalEndsWithItsProgram(_ foreground: HerdrCoreForeground) -> Bool {
@@ -363,6 +380,7 @@ package enum HerdrCoreAgentRule {
         guard let executable = arguments.first else { return false }
         let name = baseName(executable)
         guard shells.contains(name) else { return true }
+        if name == "cmd" { return runsOneScript(arguments) }
         guard name == "powershell" || name == "pwsh", arguments.count == 3,
             arguments[1].lowercased() == "-command", arguments[2].hasSuffix(powerShellExit)
         else { return false }
@@ -370,6 +388,17 @@ package enum HerdrCoreAgentRule {
         else { return false }
         return !shells.contains(baseName(program))
     }
+
+    private static func runsOneScript(_ arguments: [String]) -> Bool {
+        guard arguments.count == 3, arguments[1].lowercased() == "/c" else { return false }
+        let script = arguments[2]
+        return [".cmd", ".bat"].contains(where: script.lowercased().hasSuffix)
+            && !script.contains(where: { $0.isWhitespace || commandLineSyntax.contains($0) })
+    }
+
+    private static let commandLineSyntax: Set<Character> = [
+        "&", "|", "<", ">", "^", "%", "!", "(", ")", "\"", "'", ";", ",", "=",
+    ]
 
     private static let powerShellExit = "; exit $LASTEXITCODE"
 

@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import HeelerCore
 import HeelerDomain
 
 /// Names each folder before anything is written.
@@ -61,7 +62,7 @@ struct HeelersExtensionSheet: View {
     private func folderSection(_ folders: [String], footer: String?) -> some View {
         Section {
             ForEach(folders, id: \.self) { folder in
-                Text(folder)
+                Text(WindowsStagePath.windowsPath(fromSFTP: folder) ?? folder)
                     .font(.footnote.monospaced())
                     .textSelection(.enabled)
             }

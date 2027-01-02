@@ -41,6 +41,8 @@ package protocol Transport: HostServices, HostNotificationFiles, AmpChatHost {
     /// Reads a Pane's recent terminal output for the Console card snippet.
     func readPane(_ params: PaneReadParams) async throws -> PaneReadResult
 
+    func readPanes(_ params: [PaneReadParams]) async throws -> [PaneReadResult?]?
+
     /// Reads an Agent's terminal output. Unlike `pane.read`, this preserves
     /// history semantics for alternate-screen Agents: history-capable sources
     /// fail honestly while the Agent is working instead of silently degrading
@@ -288,6 +290,10 @@ package extension Transport {
 
     func movePane(_ params: PaneMoveParams) async throws -> PaneMoveResponse {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Move to Workspace"))
+    }
+
+    func readPanes(_ params: [PaneReadParams]) async throws -> [PaneReadResult?]? {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Overview"))
     }
 
     func availableAgentKinds() async throws -> [SupportedAgentKind] {
@@ -616,13 +622,34 @@ package struct RemoteFileRange: Sendable, Equatable {
     package let path: String
     package let offset: UInt64
     package let maxBytes: Int
+    package let bytesInFlight: Int?
     package let skipFileSize: Bool
+    package private(set) var containingDirectory: String?
+    package private(set) var maximumFileSize: UInt64 = 0
 
-    package init(path: String, offset: UInt64, maxBytes: Int, skipFileSize: Bool = false) {
+    package init(
+        path: String, offset: UInt64, maxBytes: Int, bytesInFlight: Int? = nil, skipFileSize: Bool = false
+    ) {
         self.path = path
         self.offset = offset
         self.maxBytes = maxBytes
+        self.bytesInFlight = bytesInFlight
         self.skipFileSize = skipFileSize
+    }
+
+    package init?(
+        relativePath: String, within directory: String, offset: UInt64 = 0, maxBytes: Int,
+        maximumFileSize: UInt64? = nil
+    ) {
+        let root = RemoteFilePath.windowsForSFTP(directory)
+        let path = RemoteFilePath.join(root, relativePath)
+        guard maxBytes > 0, !relativePath.isEmpty, !relativePath.hasPrefix("/"), !relativePath.hasSuffix("/"),
+            !relativePath.contains("\\"), !relativePath.contains(":"),
+            !root.contains("\\"), RemoteFilePath.isAcceptable(root), RemoteFilePath.isAcceptable(path)
+        else { return nil }
+        self.init(path: path, offset: offset, maxBytes: maxBytes)
+        containingDirectory = root
+        self.maximumFileSize = maximumFileSize ?? UInt64(maxBytes - 1)
     }
 }
 
@@ -761,7 +788,11 @@ package enum RemoteHostPath {
     }
 
     package static func isWindowsAbsolute(_ path: String) -> Bool {
-        windowsRoot(of: path) != nil && isSafeWindowsPath(path)
+        hasWindowsRoot(path) && isSafeWindowsPath(path)
+    }
+
+    package static func hasWindowsRoot(_ path: String) -> Bool {
+        windowsRoot(of: path) != nil
     }
 
     /// Whether a Terminal or a session can start in this directory: an absolute POSIX
@@ -816,6 +847,22 @@ package enum RemoteHostPath {
         if trimmed.endIndex == rootEnd { return String(trimmed) }
         return trimmed.split(whereSeparator: { isSeparator($0, windows: root != nil) })
             .last.map(String.init) ?? path
+    }
+
+    package static func windowsRelativePath(_ path: String, to directory: String) -> String? {
+        guard hasWindowsRoot(path), hasWindowsRoot(directory) else { return nil }
+        let child = path.replacingOccurrences(of: "\\", with: "/")
+        let parent = trimmingWindowsSeparators(directory).replacingOccurrences(of: "\\", with: "/")
+        let prefix = parent.hasSuffix("/") ? parent : parent + "/"
+        guard let match = child.range(of: prefix, options: [.anchored, .caseInsensitive]),
+            match.upperBound < child.endIndex
+        else { return nil }
+        return String(path.suffix(child[match.upperBound...].count))
+    }
+
+    package static func trimmingWindowsSeparators(_ path: String) -> String {
+        guard let root = windowsRoot(of: path) else { return path }
+        return String(trimmingSeparators(in: path, after: root.end, windows: true))
     }
 
     private struct WindowsRoot {
@@ -929,6 +976,7 @@ package struct Agent: Sendable, Equatable {
     /// directory on a Herdr TUI Host, and on herdr-core this same sample
     /// once there is one.
     package let foregroundCwd: String?
+    package let launchPending: Bool
     package let revision: Int
 
     /// The card's primary label (#41): the server-reported name when present,
@@ -949,7 +997,8 @@ package struct Agent: Sendable, Equatable {
         paneTitle: String? = nil, agentSession: AgentSessionInfo? = nil,
         tokens: [String: String] = [:],
         stateLabels: [String: String] = [:], stateChangeSeq: Int? = nil,
-        foregroundCwd: String? = nil
+        foregroundCwd: String? = nil,
+        launchPending: Bool = false
     ) {
         self.terminalID = terminalID
         self.kind = kind
@@ -969,6 +1018,7 @@ package struct Agent: Sendable, Equatable {
         self.paneID = paneID
         self.cwd = cwd
         self.foregroundCwd = foregroundCwd
+        self.launchPending = launchPending
         self.revision = revision
     }
 
@@ -979,10 +1029,11 @@ package struct Agent: Sendable, Equatable {
         let tokens = info.tokens ?? [:]
         let declaration = OpenCodeDeclaration(agent: info.agent, tokens: tokens)
         let ownName = declaration.flatMap { $0.hasOwnName ? $0.agent : nil }
+        let titles = Self.programTitles(raw: info.terminalTitle, stripped: info.terminalTitleStripped)
         self.init(
             terminalID: info.terminalID,
             kind: declaration == nil ? info.agent ?? "unknown" : ChatProgram.opencode.rawValue,
-            title: Self.shownTitle(stripped: info.terminalTitleStripped, raw: info.terminalTitle),
+            title: Self.shownTitle(stripped: titles.stripped, raw: titles.raw),
             status: info.agentStatus,
             workspaceID: info.workspaceID,
             tabID: info.tabID,
@@ -990,22 +1041,23 @@ package struct Agent: Sendable, Equatable {
             cwd: info.cwd ?? "",
             revision: info.revision,
             name: Self.nonEmpty(info.displayAgent) ?? Self.nonEmpty(info.name) ?? ownName,
-            terminalTitle: info.terminalTitle,
-            terminalTitleStripped: info.terminalTitleStripped,
+            terminalTitle: titles.raw,
+            terminalTitleStripped: titles.stripped,
             paneTitle: info.title,
             agentSession: info.agentSession ?? declaration?.agentSession,
             tokens: declaration == nil ? OpenCodeDeclaration.removed(from: tokens) : tokens,
             stateLabels: info.stateLabels ?? [:],
             stateChangeSeq: info.stateChangeSeq,
-            foregroundCwd: info.foregroundCwd
+            foregroundCwd: info.foregroundCwd,
+            launchPending: info.launchPending ?? false
         )
     }
 
     package mutating func adoptTitles(of pane: PaneInfo) {
-        title = Self.shownTitle(stripped: pane.terminalTitleStripped, raw: pane.terminalTitle)
-        terminalTitle = pane.terminalTitle
-        terminalTitleStripped = pane.terminalTitleStripped
-            ?? pane.terminalTitle.map(Self.strippedSidebarTitle)
+        let titles = Self.programTitles(raw: pane.terminalTitle, stripped: pane.terminalTitleStripped)
+        title = Self.shownTitle(stripped: titles.stripped, raw: titles.raw)
+        terminalTitle = titles.raw
+        terminalTitleStripped = titles.stripped ?? titles.raw.map(Self.strippedSidebarTitle)
         paneTitle = pane.title
     }
 
@@ -1013,6 +1065,20 @@ package struct Agent: Sendable, Equatable {
         var copy = self
         copy.terminalTitle = raw
         return copy
+    }
+
+    private static func programTitles(raw: String?, stripped: String?) -> (raw: String?, stripped: String?) {
+        guard let raw else { return (nil, stripped) }
+        return programTitle(raw).map { ($0, stripped) } ?? (nil, nil)
+    }
+
+    package static func programTitle(_ title: String?) -> String? {
+        guard let title, title != "Windows PowerShell" else { return nil }
+        let launched = title.components(separatedBy: " - ")[0]
+        guard launched.lowercased().hasSuffix(".exe"), RemoteHostPath.isWindowsAbsolute(launched) else {
+            return title
+        }
+        return nil
     }
 
     private static func shownTitle(stripped: String?, raw: String?) -> String {
@@ -1311,6 +1377,7 @@ package indirect enum TransportError: Error, Sendable, Equatable {
     /// Rex refused this SSH account, or the account may not use the socket
     /// found, named when it is a socket's permissions that refuse it.
     case rexAccountRefused(socketPath: String?)
+    case rexEndpointFailed(RexEndpointFailure)
     /// Rex does not speak the API revision this build does. `offered` is the
     /// newest revision it named, nil when it named none. Never retried.
     case rexUnsupportedRevision(offered: Int?)
@@ -1401,6 +1468,12 @@ package indirect enum TransportError: Error, Sendable, Equatable {
             !failures.contains(where: \.isHostKeySecurityFailure)
                 && !failures.contains(where: \.isSecondFactorFailure)
                 && failures.contains { $0.error.isRetryable }
+        case .rexEndpointFailed(let reason):
+            switch reason {
+            case .unreachable, .sshServerFailed: true
+            case .certificateRefused, .notOverTailscale, .accountRefused, .notRex, .sshServerMissing, .noSession,
+                .windowsNeedsSSH: false
+            }
         // A peer that is asleep, a slow node, or a device awaiting approval
         // can recover on its own; a missing network, a sign-in, a malformed
         // setting, an address the network never reaches, or a start failure

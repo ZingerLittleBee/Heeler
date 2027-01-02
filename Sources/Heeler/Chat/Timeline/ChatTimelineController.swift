@@ -1574,8 +1574,8 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
             settleTopJump()
             return
         }
-        collectionView.setContentOffset(CGPoint(x: 0, y: collectionView.minOffsetY), animated: true)
         isTopJumpAnimating = true
+        collectionView.setContentOffset(CGPoint(x: 0, y: collectionView.minOffsetY), animated: true)
         noteCollapseAvailability()
         notePreviousMessageAvailability()
     }
@@ -2088,14 +2088,18 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
 
     /// Catches up on what the list held while it was past its start or end,
     /// or while the user was actively dragging or coasting.
-    private func releaseHoldIfBack() {
+    private func releaseHoldIfBack(onNextTurn: Bool = false) {
         guard !isHeldPastEnd, !isHeldPastStart else { return }
         layout.applyHeldHeights()
-        guard !isHoldingUpdatesForUserScroll else { return }
-        if let state = heldState {
-            heldState = nil
-            apply(state)
+        guard !isHoldingUpdatesForUserScroll, let state = heldState else { return }
+        guard !onNextTurn else {
+            Task { @MainActor [weak self] in
+                self?.releaseHoldIfBack()
+            }
+            return
         }
+        heldState = nil
+        apply(state)
     }
 
     private func flushHeldStateForCommand() {
@@ -2176,9 +2180,9 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         }
         let span = PerfTrace.begin("chat.scroll.did-scroll")
         defer { PerfTrace.end(span) }
-        if disclosureAnchor == nil { latch.scrolled(isAtEnd: isAtEnd) }
+        if disclosureAnchor == nil, !isTopJumpAnimating { latch.scrolled(isAtEnd: isAtEnd) }
         noteFollowing()
-        releaseHoldIfBack()
+        releaseHoldIfBack(onNextTurn: true)
         notePull()
         requestOlderIfShort()
         noteCollapseAvailability()

@@ -17,6 +17,7 @@ import HeelerCore
 package enum OMPDialogParser {
     package static func parse(_ screen: ANSIScreen) -> DialogParseResult {
         guard let panel = OMPPanel.bottom(of: screen) else { return .none }
+        if panel.title?.hasPrefix(ChatSideQuestionRules.command + " ") == true { return .none }
         guard let title = panel.title else {
             return unrecognized(panel, on: screen, String(localized: "The top of Oh My Pi's panel is off screen."))
         }

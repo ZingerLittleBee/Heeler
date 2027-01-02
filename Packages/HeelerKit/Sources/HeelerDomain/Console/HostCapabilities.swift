@@ -84,7 +84,7 @@ package struct HostCapabilities: Equatable, Sendable {
     /// Whether an Agent in this directory offers Files: a path SFTP can
     /// list. A native Windows machine's directories wait for a test there.
     package func offersFiles(directory: String?) -> Bool {
-        guard let directory else { return false }
+        guard readsHostFiles, let directory else { return false }
         if offersWindowsFiles {
             return RemoteFilePath.isAcceptable(RemoteFilePath.windowsForSFTP(directory))
         }
@@ -139,6 +139,7 @@ package struct HostCapabilities: Equatable, Sendable {
     package var startsInWindowsDirectories = false
     package var offersWindowsFiles = false
     package var isNativeWindowsTUI = false
+    package var readsHostFiles = true
 
     /// Whether a Terminal here can start in this directory.
     package func startsIn(_ directory: String) -> Bool {
@@ -248,39 +249,37 @@ extension HostCapabilities {
         coreLinuxChatPrograms: Set<ChatProgram> = confirmedLinuxCoreChatPrograms,
         coreMacOSChatPrograms: Set<ChatProgram> = confirmedMacOSCoreChatPrograms,
         coreWindowsChatPrograms: Set<ChatProgram> = confirmedWindowsCoreChatPrograms,
-        isLocatingCore: Bool = false, rexAcceptsCommand: Bool = false, rexAPIRevision: Int? = nil
+        isLocatingCore: Bool = false, rexAcceptsCommand: Bool = false, rexAPIRevision: Int? = nil,
+        usesSSH: Bool = true
     ) {
         // Rex lists and opens terminals on every supported kernel. POSIX project
         // reads and launches depend on the SSH account; Chat uses each kernel's
         // confirmed harnesses and its own foreground checks (ADRs 0049–0056).
         guard serverKind != .rex else {
-            let rexChatPrograms: Set<ChatProgram>? =
-                switch coreKernel {
-                case HerdrCoreLocator.linuxKernel, HerdrCoreLocator.macOSKernel: Self.rexChatPrograms
-                case HerdrCoreLocator.windowsKernel: Self.rexWindowsChatPrograms
-                default: nil
-                }
-            let posix = coreKernel == HerdrCoreLocator.macOSKernel || coreKernel == HerdrCoreLocator.linuxKernel
-            let hasKnownKernel = rexChatPrograms != nil
+            let isPOSIX = coreKernel == HerdrCoreLocator.macOSKernel || coreKernel == HerdrCoreLocator.linuxKernel
+            let isWindows = coreKernel == HerdrCoreLocator.windowsKernel
+            let hasKnownKernel = isPOSIX || isWindows
+            let readsHost = isPOSIX || (isWindows && usesSSH)
+            let rexChatPrograms: Set<ChatProgram> =
+                readsHost ? (isPOSIX ? Self.rexChatPrograms : Self.rexWindowsChatPrograms) : []
             let canCloseTab = (rexAPIRevision ?? 0) >= RexControlProtocol.undoableCloseMinimumRevision
             let canMovePanes = (rexAPIRevision ?? 0) >= RexControlProtocol.transferWindowMinimumRevision
             self.init(
                 startsAgents: hasKnownKernel && rexAcceptsCommand, startsTerminals: true, renameAgent: hasKnownKernel, renamesWorkspaces: hasKnownKernel,
-                worktrees: posix, uploads: hasKnownKernel, composerSend: true, chat: hasKnownKernel,
+                worktrees: isPOSIX, uploads: readsHost, composerSend: true, chat: readsHost,
                 tabNames: hasKnownKernel, closeTab: canCloseTab, syncLayoutFromPlugin: false, takeOver: false,
-                composerStop: true, chatPrograms: rexChatPrograms ?? [], hostScripts: false,
-                rowsReadChanges: posix, terminalsShowInOneWindow: true, namesCreatedWorkspaces: true,
+                composerStop: true, chatPrograms: rexChatPrograms, hostScripts: false,
+                rowsReadChanges: isPOSIX, terminalsShowInOneWindow: true, namesCreatedWorkspaces: true,
                 copiesPaneID: true, copiesRexBlockIDs: true, movesPanes: canMovePanes,
                 startsInWindowsDirectories: true)
             renamesExistingTabs = hasKnownKernel
-            renamesConversationTitles = posix
-            offersWindowsFiles = coreKernel == HerdrCoreLocator.windowsKernel
-            if posix {
-                offersAmpPlugin = true
-                checksAntigravityChat = true
-            }
+            renamesConversationTitles = isPOSIX
+            offersWindowsFiles = usesSSH && isWindows
+            offersAmpPlugin = isPOSIX
+            checksAntigravityChat = readsHost
+            readsHostFiles = usesSSH || !isWindows
             self.rexAPIRevision = rexAPIRevision
-            rexProjects = posix
+            rexProjects = isPOSIX
             if !startsAgents {
                 if hasKnownKernel && rexAPIRevision != nil {
                     rexAgentLaunchUnavailable = String(localized: "This Rex server has not confirmed support for launching commands. You can start the Agent in Terminal.")
@@ -288,7 +287,7 @@ extension HostCapabilities {
                     rexAgentLaunchUnavailable = String(localized: "Connect to the Rex server so Heeler can check whether it can start Agents.")
                 }
             }
-            offersDroidChatHook = rexChatPrograms?.contains(.droid) == true && coreKernel != HerdrCoreLocator.windowsKernel
+            offersDroidChatHook = isPOSIX && rexChatPrograms.contains(.droid)
             return
         }
         guard serverKind != .tmux else {
@@ -356,21 +355,26 @@ extension HostCapabilities {
         renamesExistingTabs = offered
     }
 
-    /// What Chat on a native Windows core Host can ever open (ADR 0034). Codex and
-    /// OpenCode stay without it, and so does Antigravity CLI, whose only evidence is a
-    /// file it holds open, which nothing reads there.
-    package static let windowsCoreChatCandidates: Set<ChatProgram> = [.claude, .grok, .pi, .omp]
+    /// What Chat on a native Windows core Host can ever open (ADR 0034).
+    package static let windowsCoreChatCandidates: Set<ChatProgram> = [.claude, .codex, .grok, .pi, .omp, .agy, .droid, .opencode]
 
-    /// The programs whose Chat a native Windows core Host opens, each once the owner's
-    /// check of it on a Windows machine passed and was recorded in the native Windows
-    /// acceptance checklist (`docs/guides/native-windows-testing.md`). On Windows build
+    /// The programs whose Chat a native Windows core Host opens, each but Codex CLI,
+    /// OpenCode, Antigravity CLI and Droid once the owner's check of it on a Windows machine
+    /// passed and was recorded in the native Windows acceptance checklist
+    /// (`docs/guides/native-windows-testing.md`).
+    /// Codex CLI is here on what 0.180.0 held open on one machine, Windows build 26100, on
+    /// 2026-12-27: its thread-writer lock, then its rollout. OpenCode is here on what
+    /// Heeler's plugin sent from 2.6.7 to a stand-in terminal socket on that machine that
+    /// day: its session, process id and start. On Windows build
     /// 26200 with herdr-core 0.1.16 (2026-11-03), Claude Code 2.1.286 and 2.1.316, and
     /// Pi 1.4.0 with Heeler's extension, each bound, showed its conversation and sent
     /// from Chat. The recheck there (2026-11-04) passed Grok Build 1.0.70, bound from
     /// `opened_at` since its `active_sessions.json` rows carry no `pid_start`, and Oh My
     /// Pi 18.13.3 with a profile and without, whose Sends from Chat had found no input
     /// box under the profile's band (`π-hwa > `).
-    package static let confirmedWindowsCoreChatPrograms: Set<ChatProgram> = [.claude, .grok, .pi, .omp]
+    package static let confirmedWindowsCoreChatPrograms: Set<ChatProgram> = [
+        .claude, .codex, .grok, .pi, .omp, .agy, .droid, .opencode,
+    ]
 
     package static let confirmedLinuxCoreChatPrograms: Set<ChatProgram> = [.claude, .codex, .grok, .pi, .omp, .agy, .droid, .devin, .opencode, .amp]
 
@@ -383,7 +387,7 @@ extension HostCapabilities {
     /// process start in the local account registry (rex-chat-parity.md).
     package static let rexChatPrograms: Set<ChatProgram> = [.claude, .codex, .grok, .pi, .omp, .agy, .droid, .devin, .opencode, .amp]
 
-    package static let rexWindowsChatPrograms: Set<ChatProgram> = [.claude, .grok, .pi, .omp]
+    package static let rexWindowsChatPrograms: Set<ChatProgram> = [.claude, .codex, .grok, .pi, .omp, .agy, .droid, .opencode]
 
     /// The programs a macOS core Host binds exactly, each from reads the macOS
     /// recordings saw it through (ADR 0034, `host-evidence/macos`, and for Antigravity
@@ -393,7 +397,7 @@ extension HostCapabilities {
 }
 
 extension Host {
-    package var capabilities: HostCapabilities { HostCapabilities(serverKind: serverKind) }
+    package var capabilities: HostCapabilities { HostCapabilities(serverKind: serverKind, usesSSH: usesSSH) }
 
     /// For a directory the Host reported, which says its own platform: a core
     /// or Rex Host's is a Windows path only on native Windows.

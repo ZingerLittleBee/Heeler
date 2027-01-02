@@ -10,33 +10,23 @@ package enum NetworkPathChanges {
         package let isSatisfied: Bool
         package let interfaces: [String]
         package let gateways: [String]
-        package let defaultInterface: String?
 
         package init(
             isSatisfied: Bool,
             interfaces: [String],
-            gateways: [String],
-            defaultInterface: String? = nil
+            gateways: [String]
         ) {
             self.isSatisfied = isSatisfied
             self.interfaces = interfaces
             self.gateways = gateways
-            self.defaultInterface = defaultInterface
         }
 
         package init(_ path: NWPath) {
             self.init(
                 isSatisfied: path.status == .satisfied,
                 interfaces: path.availableInterfaces.map { "\($0.type):\($0.name)" },
-                gateways: path.gateways.map { "\($0)" },
-                defaultInterface: path.status == .satisfied ? path.availableInterfaces.first?.name : nil)
+                gateways: path.gateways.map { "\($0)" })
         }
-    }
-
-    private static let latestDefaultInterface = Mutex<String?>(nil)
-
-    package static var currentDefaultInterface: String? {
-        latestDefaultInterface.withLock { $0 }
     }
 
     /// Whether `next` is a change worth acting on. The first path the monitor
@@ -52,7 +42,6 @@ package enum NetworkPathChanges {
             let last = Mutex<Signature?>(nil)
             monitor.pathUpdateHandler = { path in
                 let next = Signature(path)
-                latestDefaultInterface.withLock { $0 = next.defaultInterface }
                 let changed = last.withLock { previous in
                     defer { previous = next }
                     return isChange(from: previous, to: next)
