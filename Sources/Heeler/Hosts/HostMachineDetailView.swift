@@ -403,7 +403,7 @@ struct HostMachineDetailView: View {
     }
 
     private func removeServerButton(_ record: Host) -> some View {
-        Button("Remove Server", systemImage: "trash") {
+        Button("Remove Server", systemImage: "trash", role: .destructive) {
             let dependencies = removalDependencies
             Task { await removal.turnOff(record.id, dependencies: dependencies) }
         }
