@@ -26,22 +26,37 @@ function lookupModel(record) {
   return null;
 }
 
+const hasRecordedCost = record =>
+  typeof record.recordedCostUSD === "number" && Number.isFinite(record.recordedCostUSD) && record.recordedCostUSD > 0;
+
 function unpricedOrRecorded(record) {
-  if (typeof record.recordedCostUSD === "number" && Number.isFinite(record.recordedCostUSD) && record.recordedCostUSD > 0) {
+  if (hasRecordedCost(record)) {
     return { ...record, estimatedCostUSD: record.recordedCostUSD, unpricedTokens: 0, costSource: "recorded" };
   }
   return { ...record, estimatedCostUSD: null, unpricedTokens: record.tokens.total };
 }
 
+function inOffPeak(offPeak, timestamp) {
+  if (!Number.isFinite(timestamp)) return false;
+  const at = new Date(timestamp);
+  const weekday = at.getUTCDay() || 7;
+  const minute = at.getUTCHours() * 60 + at.getUTCMinutes();
+  return offPeak.windows.some(window =>
+    window.weekdays.includes(weekday) && window.hours.some(([start, end]) => minute >= start && minute < end));
+}
+
 export function priceContribution(record) {
   const model = lookupModel(record);
   if (!model) return unpricedOrRecorded(record);
+  if (model.offPeak && hasRecordedCost(record)) return unpricedOrRecorded(record);
   const tokens = record.tokens;
   const context = tokens.input + tokens.cacheRead + tokens.cacheWrite;
   const tier = model.longContext && context > model.longContext.threshold ? model.longContext : model;
   const mode = record.speed === "fast" || ["priority", "fast"].includes(record.tier) ? "fast"
     : record.tier === "flex" ? "flex" : record.tier === undefined || record.tier === "standard" ? "base" : null;
-  const rates = mode && tier[mode];
+  const rates = mode === "base" && model.offPeak && inOffPeak(model.offPeak, record.timestamp)
+    ? model.offPeak.base
+    : mode && tier[mode];
   if (!rates) return unpricedOrRecorded(record);
   const cacheRead = rates.cacheRead ?? rates.input;
   const cacheWrite = rates.cacheWrite ?? rates.input;

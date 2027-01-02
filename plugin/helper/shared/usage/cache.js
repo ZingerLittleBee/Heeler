@@ -21,12 +21,14 @@ export function usageRoots(runtime) {
   const piRoot = typeof env.PI_CODING_AGENT_DIR === "string" && env.PI_CODING_AGENT_DIR
     ? absolute(env.PI_CODING_AGENT_DIR)
     : join(home, ".pi", "agent");
+  const dshRoot = absolute(env.DSH_HOME || join(home, ".dsh"));
   return {
     claude: [...new Set([env.CLAUDE_CONFIG_DIR || join(home, ".claude"), join(env.XDG_CONFIG_HOME || join(home, ".config"), "claude")].map(absolute))],
     codex: [absolute(env.CODEX_HOME || join(home, ".codex"))],
     agy: [absolute(join(home, ".gemini", "antigravity-cli"))],
     omp: ompRoots,
     pi: [piRoot],
+    dsh: [dshRoot],
   };
 }
 

@@ -46,9 +46,13 @@ const cacheWrite = write => {
 function noteFirstRecord(state, line) {
   if (Number.isFinite(state.firstAt)) return;
   const raw = typeof line?.timestamp === "string" ? line.timestamp : typeof line?.created_at === "string" ? line.created_at : null;
-  if (!raw) return;
-  const timestamp = Date.parse(raw);
-  if (Number.isFinite(timestamp)) state.firstAt = timestamp;
+  if (raw !== null) {
+    const timestamp = Date.parse(raw);
+    if (Number.isFinite(timestamp)) state.firstAt = timestamp;
+    return;
+  }
+  const numeric = typeof line?.createdAt === "number" ? line.createdAt : typeof line?.time === "number" ? line.time : null;
+  if (Number.isFinite(numeric) && numeric > 0 && numeric <= 8.64e15) state.firstAt = numeric;
 }
 
 const runFailure = error => error instanceof LockLostError || error instanceof CacheWriteError;
@@ -414,24 +418,41 @@ export async function runUsageWorker() {
         } else {
           try {
             if (!state.finished) {
-              await forEachTranscriptEntry(file.path, {
-                start: state.offset,
-                onChunk: checksumming(state, maintainHeartbeat),
-                shouldParse: adapter.lineFilter(state),
-                onSkipped: offset => { state.offset = offset; },
-                onLine: (line, offset) => {
-                  state.offset = offset;
-                  noteFirstRecord(state, line);
-                  const contribution = adapter.consumeLine(state, line, file, cutoff, scanContext);
-                  if (contribution) stagedContributions.push({ program: file.program, candidate: priceContribution(contribution) });
-                },
-              });
+              const onLine = (line, offset) => {
+                state.offset = offset;
+                noteFirstRecord(state, line);
+                const contribution = adapter.consumeLine(state, line, file, cutoff, scanContext);
+                if (contribution) stagedContributions.push({ program: file.program, candidate: priceContribution(contribution) });
+              };
+              if (file.compressed) {
+                await forEachCodexLine(file, runtime, {
+                  start: state.offset,
+                  onChunk: checksumming(state, maintainHeartbeat),
+                  shouldParse: adapter.lineFilter(state),
+                  onSkipped: offset => { state.offset = offset; },
+                  onLine,
+                });
+              } else {
+                await forEachTranscriptEntry(file.path, {
+                  start: state.offset,
+                  onChunk: checksumming(state, maintainHeartbeat),
+                  shouldParse: adapter.lineFilter(state),
+                  onSkipped: offset => { state.offset = offset; },
+                  onLine,
+                });
+              }
             }
             state.finished = true;
             state.unreadable = false;
+            if (file.compressed) state.skipped = false;
           } catch (error) {
             if (runFailure(error)) throw error;
-            state.unreadable = true;
+            if (file.compressed) {
+              state.skipped = error instanceof ArchiveUnavailableError;
+              state.unreadable = !state.skipped;
+            } else {
+              state.unreadable = true;
+            }
           }
         }
       }
@@ -810,28 +831,45 @@ export async function runUsageWorker() {
         }
         try {
           if (!state.finished) {
-            await forEachTranscriptEntry(file.path, {
-              start: state.offset,
-              onChunk: checksumming(state, maintainHeartbeat),
-              shouldParse: adapter.lineFilter(state),
-              onSkipped: offset => { state.offset = offset; },
-              onLine: (line, offset) => {
-                snapshotDue();
-                state.offset = offset;
-                noteFirstRecord(state, line);
-                const contribution = adapter.consumeLine(state, line, file, cutoff, scanContext);
-                if (!contribution) return;
-                const candidate = priceContribution(contribution);
-                if (adapter.dedupMode === "claude") applyClaudeCandidate(candidate);
-                else applyKeyCandidate(candidate);
-              },
-            });
+            const onLine = (line, offset) => {
+              snapshotDue();
+              state.offset = offset;
+              noteFirstRecord(state, line);
+              const contribution = adapter.consumeLine(state, line, file, cutoff, scanContext);
+              if (!contribution) return;
+              const candidate = priceContribution(contribution);
+              if (adapter.dedupMode === "claude") applyClaudeCandidate(candidate);
+              else applyKeyCandidate(candidate);
+            };
+            if (file.compressed) {
+              await forEachCodexLine(file, runtime, {
+                start: state.offset,
+                onChunk: checksumming(state, maintainHeartbeat),
+                shouldParse: adapter.lineFilter(state),
+                onSkipped: offset => { state.offset = offset; },
+                onLine,
+              });
+            } else {
+              await forEachTranscriptEntry(file.path, {
+                start: state.offset,
+                onChunk: checksumming(state, maintainHeartbeat),
+                shouldParse: adapter.lineFilter(state),
+                onSkipped: offset => { state.offset = offset; },
+                onLine,
+              });
+            }
           }
           state.finished = true;
           state.unreadable = false;
+          if (file.compressed) state.skipped = false;
         } catch (error) {
           if (runFailure(error)) throw error;
-          state.unreadable = true;
+          if (file.compressed) {
+            state.skipped = error instanceof ArchiveUnavailableError;
+            state.unreadable = !state.skipped;
+          } else {
+            state.unreadable = true;
+          }
         }
         snapshotDue();
       }

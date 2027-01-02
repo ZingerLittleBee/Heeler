@@ -824,7 +824,8 @@ the app's update notice installs from that branch. See
 
 Plugin 0.7.0 adds Usage for Claude Code and Codex on Linux and macOS Hosts,
 plugin 0.10.0 (and Host Helper 0.5.8) adds Antigravity CLI (`agy`), and
-plugin 0.14.0 (and Host Helper 0.5.24) adds Oh My Pi (`omp`) and Pi (`pi`).
+plugin 0.14.0 (and Host Helper 0.5.24) adds Oh My Pi (`omp`) and Pi (`pi`),
+and Host Helper 0.5.34 adds DeepSeek Harness (`dsh`).
 Open the Host's Usage section in Heeler, then **View Usage Details** for
 today, 7-day and 30-day Token Usage, a daily chart, per-model totals and the
 top 10 working directories, for each day and range from plugin 0.11.0 and
@@ -915,14 +916,19 @@ Oh My Pi Transcripts are read from `~/.omp/agent/sessions` (`$PI_CONFIG_DIR`
 replaces `~/.omp`) and from each profile's `agent/sessions` under
 `profiles/`; Pi Transcripts from `~/.pi/agent/sessions`
 (`$PI_CODING_AGENT_DIR` replaces `~/.pi/agent`) and from
-`$PI_CODING_AGENT_SESSION_DIR`.
+`$PI_CODING_AGENT_SESSION_DIR`. DeepSeek Harness Transcripts are read from
+`~/.dsh/sessions` (`$DSH_HOME` replaces `~/.dsh`), including zstd-compressed
+ones; it reports Token Usage only, no Usage Limits.
 
 Token Usage covers at most 30 days and only the Transcripts still on the
 Host. The page reports coverage, skipped compressed archives and Transcripts
 it could not read. **Estimated API cost** uses a bundled price table, not
 subscription billing; the page shows its date and any unpriced tokens. Models or service tiers without a
 known price stay unpriced, except that Oh My Pi and Pi use the cost their
-Transcripts record.
+Transcripts record. DeepSeek models use DeepSeek's own API prices, with its
+off-peak rate chosen by each request's time, also when a gateway such as
+Vercel serves them; when Oh My Pi or Pi recorded a cost for a model with an
+off-peak rate, that cost is used.
 
 ### Maintaining the price table
 
@@ -936,9 +942,14 @@ Review the generated [pricing.json](src/usage/pricing.json) diff, including
 the price date, source URL/hash, model coverage and service-tier rates.
 The generator uses LiteLLM, falling back to models.dev if that download
 fails; `--source models-dev` selects the fallback explicitly. Review its
-coverage because absent service-tier prices remain unpriced. Keep
+coverage because absent service-tier prices remain unpriced. The fallback
+carries no DeepSeek prices, so a table generated from it leaves DeepSeek
+models unpriced and must not replace one that has them. Keep
 [pricing.LICENSE](src/usage/pricing.LICENSE) aligned with the selected source.
 The worker only reads the bundled table; it downloads no prices at runtime.
+`PUBLISHED_NAMES` in the generator maps the dated DeepSeek names to
+`deepseek-flash` and must be reviewed when DeepSeek moves that name to a new
+version.
 
 For an offline, reproducible update, use `--input FILE --date YYYY-MM-DD`
 with saved source bytes, plus `--source models-dev` if those bytes use the

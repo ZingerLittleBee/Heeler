@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { priceContribution } from "../src/usage/pricing.js";
+
 const plugin = fileURLToPath(new URL("..", import.meta.url));
 const generator = fileURLToPath(new URL("../../scripts/generate-usage-pricing.mjs", import.meta.url));
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -30,6 +32,21 @@ function fixture(t, models = { "claude-fixture": { base } }) {
     mkdirSync(join(path, ".."), { recursive: true });
     writeFileSync(path, lines.map(line => JSON.stringify(line)).join("\n") + "\n");
   };
+  const dsh = lines => {
+    const path = join(env.HOME, ".dsh", "sessions", "-work", "one", "session.jsonl");
+    mkdirSync(join(path, ".."), { recursive: true });
+    writeFileSync(path, lines.map(line => JSON.stringify(line)).join("\n") + "\n");
+  };
+  const omp = lines => {
+    const path = join(env.HOME, ".omp", "agent", "sessions", "-work", "one.jsonl");
+    mkdirSync(join(path, ".."), { recursive: true });
+    writeFileSync(path, lines.map(line => JSON.stringify(line)).join("\n") + "\n");
+  };
+  const pi = lines => {
+    const path = join(env.HOME, ".pi", "agent", "sessions", "-work", "one.jsonl");
+    mkdirSync(join(path, ".."), { recursive: true });
+    writeFileSync(path, lines.map(line => JSON.stringify(line)).join("\n") + "\n");
+  };
   t.after(() => {
     try { for (const key of readdirSync(join(env.HERDR_PLUGIN_STATE_DIR, "usage"))) {
       const lock = JSON.parse(readFileSync(join(env.HERDR_PLUGIN_STATE_DIR, "usage", key, "worker.lock")));
@@ -37,10 +54,10 @@ function fixture(t, models = { "claude-fixture": { base } }) {
     } } catch { /* Worker ended. */ }
     rmSync(root, { recursive: true, force: true });
   });
-  return { root, install, env, prices, query, finish, transcript };
+  return { root, install, env, prices, query, finish, transcript, dsh, omp, pi };
 }
-function claude(id, model, usage) {
-  return { type: "assistant", timestamp: new Date().toISOString(), sessionId: "one", requestId: `req-${id}`, cwd: "/work",
+function claude(id, model, usage, timestamp = new Date().toISOString()) {
+  return { type: "assistant", timestamp, sessionId: "one", requestId: `req-${id}`, cwd: "/work",
     message: { id, model, usage } };
 }
 const usage = (report, program = "claude") => report.programs.find(p => p.program === program).tokenUsage;
@@ -267,4 +284,264 @@ test("models.dev fallback converts per-million prices without inventing service 
   assert.equal(model.longContext.threshold, 200000);
   assert.equal(model.longContext.base.output, 0.000006);
   assert.equal(model.fast, undefined);
+});
+
+test("the generator keeps bare DeepSeek names and off-peak windows and rejects malformed off-peak data", t => {
+  const root = mkdtempSync(join(tmpdir(), "heeler-deepseek-generator-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const input = join(root, "source.json"), output = join(root, "prices.json");
+  const run = source => {
+    writeFileSync(input, JSON.stringify(source));
+    return spawnSync(process.execPath, [generator, "--input", input, "--output", output, "--date", "2026-10-23"], { encoding: "utf8" });
+  };
+  const entry = {
+    mode: "chat",
+    litellm_provider: "deepseek",
+    input_cost_per_token: 0.0000003,
+    output_cost_per_token: 0.0000012,
+    cache_read_input_token_cost: 0.000000006,
+    cache_creation_input_token_cost: 0,
+    off_peak_pricing: {
+      input_cost_per_token: 0.00000015,
+      output_cost_per_token: 0.0000006,
+      cache_read_input_token_cost: 0.000000003,
+      windows: [
+        { hours_utc: ["00:00-01:00", "04:00-06:00", "10:00-00:00"], weekdays: [1, 2, 3, 4, 5] },
+        { hours_utc: "00:00-00:00", weekdays: [6, 7] },
+      ],
+    },
+  };
+  let result = run({
+    "deepseek-example": entry,
+    "deepseek/example": entry,
+    "deepseek-other-provider": { ...entry, litellm_provider: "volcengine" },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const table = JSON.parse(readFileSync(output));
+  assert.deepEqual(Object.keys(table.models), ["deepseek-example"]);
+  assert.deepEqual(table.models["deepseek-example"], {
+    base: { input: 0.0000003, output: 0.0000012, cacheRead: 0.000000006, cacheWrite: 0 },
+    offPeak: {
+      base: { input: 0.00000015, output: 0.0000006, cacheRead: 0.000000003, cacheWrite: 0 },
+      windows: [
+        { weekdays: [1, 2, 3, 4, 5], hours: [[0, 60], [240, 360], [600, 1440]] },
+        { weekdays: [6, 7], hours: [[0, 1440]] },
+      ],
+    },
+  });
+  const valid = { mode: "chat", litellm_provider: "deepseek", input_cost_per_token: 0.000001, output_cost_per_token: 0.000004 };
+  const offPeak = { input_cost_per_token: 0.0000005, output_cost_per_token: 0.000002, windows: [{ hours_utc: "00:00-00:00", weekdays: [1] }] };
+  for (const [offPeakPricing, message] of [
+    [null, "Unexpected off-peak rates"],
+    [{ input_cost_per_token: 0.0000005, windows: offPeak.windows }, "Incomplete off-peak rates"],
+    [{ ...offPeak, windows: [] }, "Unexpected off-peak windows"],
+    [{ ...offPeak, windows: [{ hours_utc: "00:00-00:00", weekdays: [0] }] }, "Unexpected off-peak weekdays"],
+    [{ ...offPeak, windows: [{ hours_utc: 7, weekdays: [1] }] }, "Unexpected off-peak hours"],
+    [{ ...offPeak, windows: [{ hours_utc: "24:00-01:00", weekdays: [1] }] }, "Unexpected off-peak hours"],
+    [{ ...offPeak, windows: [{ hours_utc: "12:00-12:00", weekdays: [1] }] }, "Unexpected off-peak hours"],
+  ]) {
+    result = run({ "deepseek-bad": { ...valid, off_peak_pricing: offPeakPricing } });
+    assert.equal(result.status, 1, message);
+    assert.match(result.stderr, new RegExp(message));
+  }
+  result = run({ "deepseek-both": { ...valid, input_cost_per_token_above_200k_tokens: 0.000002, output_cost_per_token_above_200k_tokens: 0.000008, off_peak_pricing: offPeak } });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Both long-context and off-peak rates for deepseek-both; review the contract before generating\./);
+});
+
+test("DeepSeek off-peak windows price base requests at their UTC edges while Claude stays peak", async t => {
+  const model = {
+    base,
+    offPeak: {
+      base: { input: 0.0000005, output: 0.000002, cacheRead: 0.00000005 },
+      windows: [
+        { weekdays: [1, 2, 3, 4, 5], hours: [[0, 60], [240, 360], [600, 1440]] },
+        { weekdays: [6, 7], hours: [[0, 1440]] },
+      ],
+    },
+  };
+  const day = 86_400_000;
+  const now = new Date();
+  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const monday = today - (((new Date(today).getUTCDay() + 6) % 7) + 7) * day;
+  for (const [timestamp, expected] of [
+    [monday + 59 * 60_000, 0.0000025],
+    [monday + 60 * 60_000, 0.000005],
+    [monday + 239 * 60_000, 0.000005],
+    [monday + 240 * 60_000, 0.0000025],
+    [monday + 599 * 60_000, 0.000005],
+    [monday + 600 * 60_000, 0.0000025],
+    [monday + 1439 * 60_000, 0.0000025],
+    [monday + 5 * day + 2 * 60 * 60_000, 0.0000025],
+  ]) {
+    const f = fixture(t, { "deepseek-fixture": model, "claude-fixture": { base } });
+    const time = new Date(timestamp).toISOString();
+    f.dsh([
+      { type: "session", version: 4, id: "one", createdAt: timestamp, cwd: "/work/dsh" },
+      { type: "assistant/message", seq: 1, time: timestamp, data: {
+        message: { source: { provider: "deepseek", model: "deepseek-fixture" } },
+        usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 2 },
+      } },
+    ]);
+    f.transcript("claude", [claude("edge", "claude-fixture", { input_tokens: 1, output_tokens: 1 }, time)]);
+    const report = await f.finish();
+    assert.ok(Math.abs(usage(report, "dsh").totals.last30Days.estimatedCostUSD - expected) < 1e-12, time);
+    assert.ok(Math.abs(usage(report).totals.last30Days.estimatedCostUSD - 0.000005) < 1e-12, time);
+  }
+});
+
+test("DeepSeek off-peak cache reads use the off-peak cache rate", async t => {
+  const model = {
+    base,
+    offPeak: {
+      base: { input: 0.0000005, output: 0.000002, cacheRead: 0.00000005 },
+      windows: [{ weekdays: [1, 2, 3, 4, 5], hours: [[0, 60]] }, { weekdays: [6, 7], hours: [[0, 1440]] }],
+    },
+  };
+  const day = 86_400_000;
+  const now = new Date();
+  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const monday = today - (((new Date(today).getUTCDay() + 6) % 7) + 7) * day;
+  const line = timestamp => ({
+    type: "assistant/message", seq: 1, time: timestamp, data: {
+      message: { source: { provider: "deepseek", model: "deepseek-fixture" } },
+      usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 1000, cacheWriteTokens: 0, totalTokens: 1000 },
+    },
+  });
+  const f = fixture(t, { "deepseek-fixture": model });
+  f.dsh([
+    { type: "session", version: 4, id: "one", createdAt: monday, cwd: "/work/dsh" },
+    line(monday + 30 * 60_000),
+    { ...line(monday + 120 * 60_000), seq: 2 },
+  ]);
+  const report = await f.finish();
+  assert.ok(Math.abs(usage(report, "dsh").totals.last30Days.estimatedCostUSD - 0.00015) < 1e-12);
+});
+
+test("a recorded cost wins for a model with off-peak rates, while the table wins for a model without them", async t => {
+  for (const program of ["omp", "pi"]) {
+    const model = {
+      base,
+      offPeak: {
+        base: { input: 0.0000005, output: 0.000002, cacheRead: 0.00000005 },
+        windows: [{ weekdays: [1, 7], hours: [[0, 1440]] }],
+      },
+    };
+    const f = fixture(t, { "deepseek-fixture": model, "claude-fixture": { base } });
+    const when = new Date(Date.now() - 60_000).toISOString();
+    const lines = [
+      { type: "session", version: 3, id: `${program}-one`, timestamp: when, cwd: `/work/${program}` },
+      { type: "message", id: `${program}-turn-one`, parentId: null, timestamp: when, message: {
+        role: "assistant", model: "deepseek-fixture",
+        usage: { input: 1000, cacheRead: 0, cacheWrite: 0, output: 100, totalTokens: 1100, cost: { total: 0.042 } }, stopReason: "stop",
+      } },
+      { type: "message", id: `${program}-turn-two`, parentId: `${program}-turn-one`, timestamp: when, message: {
+        role: "assistant", model: "claude-fixture",
+        usage: { input: 1000, cacheRead: 0, cacheWrite: 0, output: 100, totalTokens: 1100, cost: { total: 0.042 } }, stopReason: "stop",
+      } },
+    ];
+    if (program === "omp") f.omp(lines);
+    else f.pi(lines);
+    const report = await f.finish();
+    const models = usage(report, program).models;
+    const deepseek = models.find(entry => entry.model === "deepseek-fixture");
+    assert.equal(deepseek.costSource, "recorded");
+    assert.ok(Math.abs(deepseek.estimatedCostUSD - 0.042) < 1e-12);
+    const claudeModel = models.find(entry => entry.model === "claude-fixture");
+    assert.equal(claudeModel.costSource, undefined);
+    assert.ok(Math.abs(claudeModel.estimatedCostUSD - 0.0014) < 1e-12);
+  }
+});
+
+test("DSH malformed times and fractional token counts leave valid usage intact", async t => {
+  const f = fixture(t, { "claude-fixture": { base }, "deepseek-fixture": { base } });
+  const now = Date.now();
+  const when = new Date(now - 60_000).toISOString();
+  f.transcript("claude", [claude("claude-one", "claude-fixture", { input_tokens: 100, output_tokens: 10 }, when)]);
+  f.dsh([
+    { type: "session", version: 4, id: "bad", createdAt: 1e17, cwd: "/work/dsh" },
+    { type: "assistant/message", time: 1e17, data: { message: { id: "bad-time", source: { model: "deepseek-fixture" } }, usage: { inputTokens: 999, outputTokens: 1 } } },
+    { type: "assistant/message", time: now - 1000, data: { message: { id: "fraction", source: { model: "deepseek-fixture" } }, usage: { inputTokens: 1.5, outputTokens: 10 } } },
+    { type: "assistant/message", time: now - 500, data: { message: { id: "valid", source: { model: "deepseek-fixture" } }, usage: { inputTokens: 100, outputTokens: 20 } } },
+  ]);
+  const report = await f.finish();
+  const dsh = usage(report, "dsh");
+  assert.equal(dsh.totals.last30Days.tokens.total, 130);
+  assert.ok(Math.abs(dsh.totals.last30Days.estimatedCostUSD - 0.00022) < 1e-12);
+  const claudeUsage = usage(report, "claude");
+  assert.equal(claudeUsage.totals.last30Days.tokens.total, 110);
+  assert.ok(Math.abs(claudeUsage.totals.last30Days.estimatedCostUSD - 0.00014) < 1e-12);
+});
+
+test("the generator prices published DeepSeek names at their creator's rates", t => {
+  const root = mkdtempSync(join(tmpdir(), "heeler-deepseek-alias-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const input = join(root, "source.json"), output = join(root, "prices.json");
+  const run = source => {
+    writeFileSync(input, JSON.stringify(source));
+    return spawnSync(process.execPath, [generator, "--input", input, "--output", output, "--date", "2026-12-31"], { encoding: "utf8" });
+  };
+  const entry = {
+    mode: "chat",
+    litellm_provider: "deepseek",
+    input_cost_per_token: 0.0000003,
+    output_cost_per_token: 0.0000012,
+    cache_read_input_token_cost: 0.000000006,
+    cache_creation_input_token_cost: 0,
+    off_peak_pricing: {
+      input_cost_per_token: 0.00000015,
+      output_cost_per_token: 0.0000006,
+      cache_read_input_token_cost: 0.000000003,
+      windows: [{ hours_utc: "00:00-00:00", weekdays: [6, 7] }],
+    },
+  };
+  let result = run({ "deepseek-flash": entry });
+  assert.equal(result.status, 0, result.stderr);
+  let table = JSON.parse(readFileSync(output));
+  assert.deepEqual(Object.keys(table.models), ["deepseek-flash", "deepseek-v4.1-flash", "deepseek-v4.1-flash-1214"]);
+  for (const name of ["deepseek-v4.1-flash", "deepseek-v4.1-flash-1214"]) {
+    assert.deepEqual(table.models[name], table.models["deepseek-flash"]);
+    assert.deepEqual(table.models[name].offPeak, table.models["deepseek-flash"].offPeak);
+  }
+  result = run({ "deepseek-example": entry });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(output)).models), ["deepseek-example"]);
+  const own = { ...entry, input_cost_per_token: 0.0000009 };
+  result = run({ "deepseek-flash": entry, "deepseek-v4.1-flash-1214": own });
+  assert.equal(result.status, 0, result.stderr);
+  table = JSON.parse(readFileSync(output));
+  assert.equal(table.models["deepseek-v4.1-flash-1214"].base.input, 0.0000009);
+  assert.deepEqual(table.models["deepseek-v4.1-flash"], table.models["deepseek-flash"]);
+});
+
+test("published DeepSeek gateway names follow deepseek-flash peak and off-peak pricing", () => {
+  const peak = Date.UTC(2026, 11, 28, 2);
+  const offPeak = Date.UTC(2026, 11, 28, 0, 30);
+  for (const model of ["deepseek-flash", "deepseek/deepseek-v4.1-flash-1214", "deepseek/deepseek-v4.1-flash"]) {
+    for (const [timestamp, expected] of [[peak, 0.000042], [offPeak, 0.000021]]) {
+      const priced = priceContribution({
+        program: "dsh", model, timestamp,
+        tokens: { input: 100, cacheRead: 0, cacheWrite: 0, output: 10, reasoning: 0, total: 110 },
+      });
+      assert.ok(Math.abs(priced.estimatedCostUSD - expected) < 1e-12, `${model} at ${timestamp}`);
+      assert.equal(priced.unpricedTokens, 0, model);
+      const cacheWrite = priceContribution({
+        program: "dsh", model, timestamp,
+        tokens: { input: 0, cacheRead: 0, cacheWrite: 100, output: 0, reasoning: 0, total: 100 },
+      });
+      assert.equal(cacheWrite.estimatedCostUSD, 0, `${model} cache write at ${timestamp}`);
+      assert.equal(cacheWrite.unpricedTokens, 0, model);
+    }
+  }
+});
+
+test("unknown DeepSeek names stay unpriced", () => {
+  for (const model of ["deepseek/deepseek-v4.1-flash-1214-fast", "deepseek-v4.1-flash-free", "deepseek-v4.1-flash-1017"]) {
+    const priced = priceContribution({
+      program: "dsh", model, timestamp: Date.UTC(2026, 11, 28, 2),
+      tokens: { input: 100, cacheRead: 0, cacheWrite: 0, output: 10, reasoning: 0, total: 110 },
+    });
+    assert.equal(priced.estimatedCostUSD, null, model);
+    assert.equal(priced.unpricedTokens, 110, model);
+  }
 });

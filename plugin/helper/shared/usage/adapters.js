@@ -3,6 +3,7 @@ import { agyDirectories, agyFiles, agyLineFilter, consumeAgyLine } from "./agy-s
 import { claudeContribution, claudeFiles, claudeLineFilter } from "./claude-scanner.js";
 import { codexFiles, codexLineFilter } from "./codex-files.js";
 import { createCodexState } from "./codex-scanner.js";
+import { consumeDshLine, dshFiles, dshLineFilter } from "./dsh-scanner.js";
 import { consumePiOmpLine, piOmpFiles, piOmpLineFilter } from "./pi-omp-scanner.js";
 
 function piOmpAdapter(program) {
@@ -54,6 +55,15 @@ export const USAGE_ADAPTERS = {
   },
   omp: piOmpAdapter("omp"),
   pi: piOmpAdapter("pi"),
+  dsh: {
+    program: "dsh",
+    kind: "jsonl",
+    dedupMode: "key",
+    listFiles: (roots, cutoff) => dshFiles(roots, cutoff),
+    createCarry: () => ({}),
+    lineFilter: state => dshLineFilter(state),
+    consumeLine: (state, line, file, cutoff) => consumeDshLine(state.carry, line, "dsh", file.path, cutoff),
+  },
 };
 
 export function adapterFor(program) {

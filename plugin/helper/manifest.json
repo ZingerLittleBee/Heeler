@@ -1,5 +1,5 @@
 {
-  "version": "0.5.33",
+  "version": "0.5.34",
   "files": [
     {
       "path": "core/agent-rule.js",
@@ -147,7 +147,7 @@
     },
     {
       "path": "shared/usage/adapters.js",
-      "sha256": "f5a097d59cb810b400c073844b56dbb7168d3008dd7704123784abdf880cde5f"
+      "sha256": "ef34f830665c2e7ed1829418ee08b61b0a34ba43b33527c5b801b64090dac45f"
     },
     {
       "path": "shared/usage/agent-directories.js",
@@ -167,7 +167,7 @@
     },
     {
       "path": "shared/usage/cache.js",
-      "sha256": "a3efc1ebc18ce90a171a433597175ecd74568214fee7e5630341b5461ce1d6b2"
+      "sha256": "5ad7e475be41cfd819fdf66d60408c5b7d70d78882343a17755d199a9b6f1ebf"
     },
     {
       "path": "shared/usage/checkpoint.js",
@@ -183,7 +183,7 @@
     },
     {
       "path": "shared/usage/codex-files.js",
-      "sha256": "a4507bbd63b73d1dbb0ff3e941db4c73a4e155763baa6cd33c5e15a0b616cce3"
+      "sha256": "55dbeb39238cff72beea7689ed08f52aef738fb2ab3c83cc1140ae84afb7e8d2"
     },
     {
       "path": "shared/usage/codex-limits.js",
@@ -192,6 +192,10 @@
     {
       "path": "shared/usage/codex-scanner.js",
       "sha256": "e00e6eb7565d4b5fd6faf5c670c2531e3684a7a7e920101ca03b8c9c3ded0cab"
+    },
+    {
+      "path": "shared/usage/dsh-scanner.js",
+      "sha256": "1a19e05f946f8c902402eabb3522781276f147d29d479fdc30431ac61ca358e2"
     },
     {
       "path": "shared/usage/json-lines.js",
@@ -219,11 +223,11 @@
     },
     {
       "path": "shared/usage/pricing.js",
-      "sha256": "3281f788d383c613ca1842f7a37c532b690a9b9198585d3071a1341fb3a80759"
+      "sha256": "5482fb77780ca294df0c18b4f0aa8512cdfe163941812d96101e4448b5603a4e"
     },
     {
       "path": "shared/usage/pricing.json",
-      "sha256": "dca45e880d50478e9e7bc4656a75e180739a059b1b0373b12e71fede5b44781c"
+      "sha256": "8a7f213b3da4e3d1aa80a7382a5443cd4e9980e155aa1115c8a55bbfd216c745"
     },
     {
       "path": "shared/usage/process-environment.js",
@@ -231,7 +235,7 @@
     },
     {
       "path": "shared/usage/programs.js",
-      "sha256": "48cfdb6263c7034d6df756b381d817e43abac0a8a56e4544243c450cb2286f1f"
+      "sha256": "486cf851b6cbcfe9f22bdc89bbd56c4a7c5a32880cb7354a540cd21fa330d3fc"
     },
     {
       "path": "shared/usage/query.js",
@@ -247,11 +251,11 @@
     },
     {
       "path": "shared/usage/runtime-record.js",
-      "sha256": "22f9aa494da6664876918720ac727041b3f86cbec88c459bd29e86520524d9f8"
+      "sha256": "653157761e0db418243bec7a7fcd5406ed59afcfcdb09179471f5bd06b3d1c78"
     },
     {
       "path": "shared/usage/scan-worker.js",
-      "sha256": "91877c75fd40b53fa051fb882a61fc8e38c9a7334df5b544b26c481478beb693"
+      "sha256": "db959a2ee080ee3edc9351edc952799aa45d1e65745f23a68e77d024ecbebda6"
     },
     {
       "path": "shared/usage/vercel-limits.js",
@@ -259,7 +263,7 @@
     },
     {
       "path": "shared/usage/worker.js",
-      "sha256": "7f9071d10ba331ac7fd085f222b47858683cd95cec8a965edd8a46ac20c9e097"
+      "sha256": "00abe8089d4fea9b28fa54846a3c003f184f648159a155e683140ac8cf26b8d9"
     },
     {
       "path": "tmux/client.js",
@@ -343,7 +347,7 @@
     },
     {
       "path": "version.json",
-      "sha256": "4bcd89720dd646ce7b5547260a66401506a0f9ea34703bb8b019649d92a6e8e5"
+      "sha256": "dae7319d7af3c0d40bc53cea66b67d119d53998b920ca98053fbe97efeb918fd"
     }
   ]
 }

@@ -33,13 +33,50 @@ function tier(entry, suffix = "") {
   }
   return result;
 }
+function offPeakPricing(entry, name) {
+  const value = entry.off_peak_pricing;
+  if (value === undefined) return null;
+  if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error(`Unexpected off-peak rates for ${name}.`);
+  const base = rates(value);
+  if (!base) throw new Error(`Incomplete off-peak rates for ${name}.`);
+  if (entry.cache_creation_input_token_cost === 0 && base.cacheWrite === undefined) base.cacheWrite = 0;
+  if (!Array.isArray(value.windows) || value.windows.length === 0) throw new Error(`Unexpected off-peak windows for ${name}.`);
+  const windows = value.windows.map(window => {
+    if (window === null || typeof window !== "object" || Array.isArray(window)) throw new Error(`Unexpected off-peak window for ${name}.`);
+    const weekdays = window.weekdays;
+    if (!Array.isArray(weekdays) || weekdays.length === 0 || !weekdays.every(day => Number.isInteger(day) && day >= 1 && day <= 7)) {
+      throw new Error(`Unexpected off-peak weekdays for ${name}.`);
+    }
+    const list = typeof window.hours_utc === "string" ? [window.hours_utc] : window.hours_utc;
+    if (!Array.isArray(list) || list.length === 0) throw new Error(`Unexpected off-peak hours for ${name}.`);
+    const hours = list.map(range => {
+      const match = typeof range === "string" ? /^(\d{2}):(\d{2})-(\d{2}):(\d{2})$/.exec(range) : null;
+      if (!match) throw new Error(`Unexpected off-peak hours for ${name}: ${JSON.stringify(range)}.`);
+      const [sh, sm, eh, em] = match.slice(1).map(Number);
+      if (sh > 23 || sm > 59 || eh > 24 || em > 59 || (eh === 24 && em !== 0)) {
+        throw new Error(`Unexpected off-peak hours for ${name}: ${range}.`);
+      }
+      const start = sh * 60 + sm;
+      const end = eh === 0 && em === 0 ? 1440 : eh * 60 + em;
+      if (start >= end) throw new Error(`Unexpected off-peak hours for ${name}: ${range}.`);
+      return [start, end];
+    });
+    return { weekdays, hours };
+  });
+  return { base, windows };
+}
+const PUBLISHED_NAMES = {
+  "deepseek-v4.1-flash-1214": "deepseek-flash",
+  "deepseek-v4.1-flash": "deepseek-flash",
+};
 function fromLiteLLM(source) {
   const models = {};
   for (const rawName of Object.keys(source)) {
     const entry = source[rawName];
     const name = rawName.startsWith("gemini/gemini-") ? rawName.slice("gemini/".length) : rawName;
     if (rawName !== name && Object.hasOwn(source, name)) continue;
-    if (!/^(claude-|gpt-|gemini-)/.test(name) || !["chat", "responses"].includes(entry.mode)) continue;
+    const supported = /^(claude-|gpt-|gemini-)/.test(name) || (name.startsWith("deepseek-") && entry.litellm_provider === "deepseek");
+    if (!supported || !["chat", "responses"].includes(entry.mode)) continue;
     const model = tier(entry);
     if (!model) continue;
     const thresholds = Object.keys(entry).map(key => /^input_cost_per_token_above_(\d+)k_tokens$/.exec(key)?.[1]).filter(Boolean).map(Number).sort((a, b) => a - b);
@@ -50,7 +87,13 @@ function fromLiteLLM(source) {
       if (!long) throw new Error(`Incomplete long-context rates for ${name}.`);
       model.longContext = { threshold: threshold * 1000, ...long };
     }
+    const offPeak = offPeakPricing(entry, name);
+    if (offPeak) model.offPeak = offPeak;
+    if (model.longContext && model.offPeak) throw new Error(`Both long-context and off-peak rates for ${name}; review the contract before generating.`);
     models[name] = model;
+  }
+  for (const [published, sourceName] of Object.entries(PUBLISHED_NAMES)) {
+    if (models[sourceName] && !Object.hasOwn(models, published)) models[published] = structuredClone(models[sourceName]);
   }
   return Object.fromEntries(Object.entries(models).sort(([a], [b]) => a.localeCompare(b, "en")));
 }
