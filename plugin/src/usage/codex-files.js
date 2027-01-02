@@ -2,6 +2,7 @@ import { access, stat } from "node:fs/promises";
 import { constants, createReadStream, readdirSync, realpathSync, statSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { basename, delimiter, join, resolve } from "node:path";
+import { Readable } from "node:stream";
 import zlib from "node:zlib";
 import { forEachJsonLine, jsonLines } from "./json-lines.js";
 
@@ -75,14 +76,20 @@ export class ZstdFrames {
   #checksum = false;
   #frames = 0;
   #invalid = false;
+  #inDataFrame = false;
 
-  update(chunk) {
+  update(chunk, onData = null, onFrameEnd = null) {
     let index = 0;
     while (index < chunk.length && !this.#invalid) {
       if (this.#skip) {
         const skipped = Math.min(this.#skip, chunk.length - index);
+        if (this.#inDataFrame && onData) onData(chunk.subarray(index, index + skipped));
         this.#skip -= skipped;
         index += skipped;
+        if (this.#skip === 0 && this.#step === "magic" && this.#inDataFrame) {
+          this.#inDataFrame = false;
+          if (onFrameEnd) onFrameEnd();
+        }
         continue;
       }
       const taken = Math.min(this.#want - this.#bytes.length, chunk.length - index);
@@ -91,7 +98,7 @@ export class ZstdFrames {
       if (this.#bytes.length === this.#want) {
         const header = Buffer.from(this.#bytes);
         this.#bytes = [];
-        this.#header(header);
+        this.#header(header, onData, onFrameEnd);
       }
     }
   }
@@ -100,23 +107,40 @@ export class ZstdFrames {
     return !this.#invalid && this.#frames > 0 && this.#step === "magic" && !this.#skip && !this.#bytes.length;
   }
 
-  #header(header) {
+  get invalid() {
+    return this.#invalid;
+  }
+
+  #header(header, onData, onFrameEnd) {
     if (this.#step === "magic") {
       const magic = header.readUInt32LE(0);
-      if (magic === 0xFD2FB528) { this.#step = "descriptor"; this.#want = 1; }
-      else if ((magic & 0xFFFFFFF0) >>> 0 === 0x184D2A50) { this.#step = "skippable"; this.#want = 4; }
-      else this.#invalid = true;
+      if (magic === 0xFD2FB528) {
+        this.#inDataFrame = true;
+        if (onData) onData(header);
+        this.#step = "descriptor";
+        this.#want = 1;
+      } else if ((magic & 0xFFFFFFF0) >>> 0 === 0x184D2A50) {
+        this.#inDataFrame = false;
+        this.#step = "skippable";
+        this.#want = 4;
+      } else {
+        this.#invalid = true;
+      }
     } else if (this.#step === "skippable") {
       this.#skip = header.readUInt32LE(0);
-      this.#step = "magic"; this.#want = 4;
+      this.#step = "magic";
+      this.#want = 4;
     } else if (this.#step === "descriptor") {
+      if (onData) onData(header);
       const descriptor = header[0];
       const single = (descriptor >> 5) & 1;
       if (descriptor & 0b1000) { this.#invalid = true; return; }
       this.#checksum = Boolean(descriptor & 0b100);
       this.#skip = (single ? 0 : 1) + [0, 1, 2, 4][descriptor & 3] + [single, 2, 4, 8][descriptor >> 6];
-      this.#step = "block"; this.#want = 3;
+      this.#step = "block";
+      this.#want = 3;
     } else {
+      if (onData) onData(header);
       const block = header[0] | (header[1] << 8) | (header[2] << 16);
       const type = (block >> 1) & 3;
       if (type === 3) { this.#invalid = true; return; }
@@ -124,8 +148,81 @@ export class ZstdFrames {
       if (block & 1) {
         if (this.#checksum) this.#skip += 4;
         this.#frames++;
-        this.#step = "magic"; this.#want = 4;
+        this.#step = "magic";
+        this.#want = 4;
+        if (this.#skip === 0 && this.#inDataFrame) {
+          this.#inDataFrame = false;
+          if (onFrameEnd) onFrameEnd();
+        }
       }
+    }
+  }
+}
+
+async function* decompressZstdFrames(source, frames) {
+  let decoder = null;
+  let pending = [];
+  let finished = null;
+  let failed = null;
+
+  const ensureDecoder = () => {
+    if (decoder) return decoder;
+    decoder = zlib.createZstdDecompress();
+    const current = decoder;
+    failed = null;
+    finished = new Promise(resolveDone => {
+      current.on("data", data => pending.push(data));
+      current.once("end", () => resolveDone(failed));
+      current.once("close", () => resolveDone(failed));
+      current.once("error", error => {
+        failed = error;
+        resolveDone(error);
+      });
+    });
+    return decoder;
+  };
+
+  const closeDecoder = async () => {
+    if (!decoder) return;
+    const current = decoder;
+    const wait = finished;
+    decoder = null;
+    finished = null;
+    current.end();
+    const error = await wait;
+    if (error) throw error;
+  };
+
+  try {
+    for await (const chunk of source) {
+      const events = [];
+      frames.update(chunk, slice => events.push(slice), () => events.push(null));
+      if (frames.invalid) throw new Error("Could not decompress the zstd archive.");
+      for (const event of events) {
+        if (event === null) {
+          await closeDecoder();
+          while (pending.length) yield pending.shift();
+        } else {
+          if (failed) throw failed;
+          const current = ensureDecoder();
+          if (!current.write(event)) {
+            await Promise.race([
+              new Promise(resolveDrain => current.once("drain", resolveDrain)),
+              finished,
+            ]);
+          }
+          if (failed) throw failed;
+          while (pending.length) yield pending.shift();
+        }
+      }
+    }
+    await closeDecoder();
+    while (pending.length) yield pending.shift();
+  } finally {
+    if (decoder) {
+      decoder.destroy();
+      decoder = null;
+      finished = null;
     }
   }
 }
@@ -163,11 +260,11 @@ async function openCodexInput(file, runtime, start, highWaterMark) {
     input = child.stdout;
   } else {
     source = createReadStream(file.path, { start: file.compressed ? 0 : start, highWaterMark });
-    input = file.compressed ? source.pipe(zlib.createZstdDecompress()) : source;
-    if (input !== source) {
+    if (file.compressed) {
       frames = new ZstdFrames();
-      source.on("data", chunk => frames.update(chunk));
-      source.on("error", error => input.destroy(error));
+      input = Readable.from(decompressZstdFrames(source, frames));
+    } else {
+      input = source;
     }
   }
   return { source, input, child, childResult, frames };
