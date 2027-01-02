@@ -281,9 +281,7 @@ private struct BlockedDialogCard: View {
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                 }
-                BlockedPathText(card.questionText)
-                    .font(.body.weight(.semibold))
-                    .fixedSize(horizontal: false, vertical: true)
+                BlockedQuestionText(card.questionText)
                 if case .text(_, _, _, let rangeHint?, _) = subject.ompFieldKind {
                     Text(verbatim: rangeHint)
                         .font(.footnote)
@@ -310,14 +308,24 @@ private struct BlockedDialogCard: View {
                             Divider()
                         }
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(verbatim: pair.question)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
+                            BlockedSelectable(
+                                copied: pair.question,
+                                source: .card(AttributedString(pair.question), style: .footnote)
+                            ) {
+                                Text(verbatim: pair.question)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
                             if pair.answer.isEmpty {
                                 Text("Not answered")
                                     .foregroundStyle(.secondary)
                             } else {
-                                Text(verbatim: pair.answer)
+                                BlockedSelectable(
+                                    copied: pair.answer,
+                                    source: .card(AttributedString(pair.answer), style: .answer)
+                                ) {
+                                    Text(verbatim: pair.answer)
+                                }
                             }
                         }
                     }
@@ -1428,8 +1436,10 @@ private struct BlockedCardNotice: View {
 
     var body: some View {
         Label {
-            Text(verbatim: text)
-                .foregroundStyle(.secondary)
+            BlockedSelectable(copied: text, source: .card(AttributedString(text), style: .footnote)) {
+                Text(verbatim: text)
+                    .foregroundStyle(.secondary)
+            }
         } icon: {
             Image(systemName: "exclamationmark.circle")
                 .foregroundStyle(BlockedCardStyle.caution)
@@ -1801,10 +1811,11 @@ struct BlockedCardText: View {
     }
 
     var body: some View {
-        Text(verbatim: text)
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+        BlockedSelectable(copied: text, source: .card(AttributedString(text), style: .detail)) {
+            Text(verbatim: text)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
     }
 }
 
@@ -1835,6 +1846,87 @@ struct BlockedPathText: View {
             }
         }
         return ChatFileLink.enabling(in: result, enabled: offersFiles)
+    }
+}
+
+struct BlockedSelectable<Plain: View>: View {
+    let copied: String
+    let source: ChatSelectableText.Source
+    var lineLimit: Int? = nil
+    @ViewBuilder let plain: Plain
+    @State private var selection: ChatTextSelection?
+    @Environment(\.chatImageOpener) private var imageOpener
+
+    var body: some View {
+        Group {
+            if let selection {
+                ChatSelectableText(source: source, lineLimit: lineLimit, selection: selection)
+                    .chatMessageLinks(opener: imageOpener)
+            } else {
+                plain
+                    .contentShape(.rect)
+                    .gesture(BlockedTextPress(began: select))
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityAction(named: Text("Copy Message")) { UIPasteboard.general.string = copied }
+        .onChange(of: copied) { end() }
+        .onDisappear(perform: end)
+    }
+
+    private func select(at point: CGPoint) {
+        let next = ChatTextSelection(rowID: .pending(UUID()), pressPoint: point)
+        let message = copied
+        next.messageMenuItems = {
+            [
+                UIAction(title: String(localized: "Copy Message"), image: UIImage(systemName: "doc.on.doc")) { _ in
+                    UIPasteboard.general.string = message
+                }
+            ]
+        }
+        next.endsOnOutsideTap = true
+        next.ended = { Task { @MainActor in end() } }
+        selection = next
+    }
+
+    private func end() {
+        selection?.finish()
+        selection = nil
+    }
+}
+
+struct BlockedQuestionText: View {
+    let text: String
+    @Environment(\.chatImageOpener) private var imageOpener
+    @Environment(\.chatFileOpener) private var fileOpener
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        BlockedSelectable(
+            copied: text,
+            source: .card(
+                BlockedPathText.linked(text, offersImages: imageOpener != nil, offersFiles: fileOpener != nil),
+                style: .question)
+        ) {
+            BlockedPathText(text)
+                .font(.body.weight(.semibold))
+        }
+    }
+}
+
+private struct BlockedTextPress: UIGestureRecognizerRepresentable {
+    let began: (CGPoint) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        UILongPressGestureRecognizer()
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        guard recognizer.state == .began else { return }
+        began(context.converter.localLocation)
     }
 }
 
@@ -1900,7 +1992,9 @@ private struct BlockedPlanBox: View {
     var body: some View {
         Group {
             if parsedText == text {
-                ChatMarkdownView(blocks: blocks)
+                BlockedSelectable(copied: text, source: .markdown(blocks, isMuted: false)) {
+                    ChatMarkdownView(blocks: blocks)
+                }
             } else {
                 Text(verbatim: text)
                     .font(.body)

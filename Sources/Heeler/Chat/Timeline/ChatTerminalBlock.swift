@@ -66,9 +66,14 @@ struct ChatTerminalText: View {
     }
 
     private var content: some View {
-        Text(verbatim: shown)
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        BlockedSelectable(
+            copied: shown,
+            source: .card(AttributedString(shown), style: .code),
+            lineLimit: isOpen ? nil : foldedLines
+        ) {
+            Text(verbatim: shown)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     private var foldButton: some View {
@@ -112,17 +117,21 @@ struct ChatTerminalChangeLines: View {
 
     var body: some View {
         ChatTerminalBlock {
+            let shown = Array(lines.prefix(Self.lineLimit))
+            let all = lines.joined(separator: "\n")
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(lines.prefix(Self.lineLimit).enumerated()), id: \.offset) { @Sendable _, line in
+                ForEach(Array(shown.enumerated()), id: \.offset) { @Sendable _, line in
                     MainActorContent {
-                        // An empty line keeps its height.
-                        Text(verbatim: line.isEmpty ? " " : line)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 12)
-                            // A shape: under a rounded clip a bare colour
-                            // takes rounded ends of its own (iOS 27.0).
-                            .background { Rectangle().fill(tint(of: line)) }
+                        let displayed = line.isEmpty ? " " : line
+                        BlockedSelectable(
+                            copied: all,
+                            source: .card(AttributedString(displayed), style: .code)
+                        ) {
+                            Text(verbatim: displayed)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(.horizontal, 12)
+                        .background { Rectangle().fill(tint(of: line)) }
                     }
                 }
                 if lines.count > Self.lineLimit {
@@ -135,7 +144,6 @@ struct ChatTerminalChangeLines: View {
                 }
             }
             .font(.system(.footnote, design: .monospaced))
-            .textSelection(.enabled)
             .padding(.vertical, 10)
         }
     }
