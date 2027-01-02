@@ -870,7 +870,9 @@ struct AgentDetailView: View {
             opensOnChat: { target in
                 guard let agentID = target.agentID else { return false }
                 return agentID == agent.id ? effectiveSurface == .chat : opensOnChat(agentID)
-            })
+            },
+            closer: WorkspacePaneCloser(console: console),
+            creator: WorkspacePaneCreator(console: console))
     }
 
     private var workspaceShells: [ConsoleTerminal] {

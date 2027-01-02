@@ -23,6 +23,8 @@ struct WorkspaceTerminalDrawer: View {
     let readScreen: @MainActor @Sendable (String) async throws -> ANSIScreen
     let agentStatus: @MainActor (ConsoleTerminal) -> AgentStatus?
     let opensOnChat: @MainActor (ConsoleTerminal) -> Bool
+    var closer: WorkspacePaneCloser? = nil
+    var creator: WorkspacePaneCreator? = nil
     var onOpen: () -> Void = {}
     /// The vertical spans of the other controls on the same edge, in this
     /// drawer's space. The resting handle steps around them.

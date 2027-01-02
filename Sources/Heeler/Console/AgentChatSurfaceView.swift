@@ -300,7 +300,7 @@ struct AgentChatSurfaceView: View {
             filePreview(preview)
         }
         .workspaceTerminalOverview(
-            isPresented: $presentationModel.isShowingTerminalOverview, scope: .agents, drawer: workspaceDrawer,
+            isPresented: $presentationModel.isShowingTerminalOverview, drawer: workspaceDrawer,
             screenColors: terminal.themes.selection(for: themeAppearance).screenColors(for: themeAppearance),
             readBatch: { [console, hostID = agent.hostID] paneIDs, leading, onLead in
                 guard console.catalogHost(hostID)?.serverKind == .herdrTUI else { return nil }

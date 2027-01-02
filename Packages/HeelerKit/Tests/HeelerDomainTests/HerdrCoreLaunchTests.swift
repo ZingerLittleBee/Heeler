@@ -727,6 +727,71 @@ struct HerdrCoreLaunchTests {
         #expect(row.workspaceID == beside.workspaceID)
     }
 
+
+    private nonisolated static let labelValues: [String?] = [nil, "", "s1", "tb1"]
+
+    @Test(arguments: labelValues, labelValues)
+    func aNewPaneCarriesTheLabelsOfTheTabItJoins(space: String?, tab: String?) async throws {
+        var labels = ["herdr.seen": "0", "where": "Alpha / 1"]
+        labels["herdr.space"] = space
+        labels["herdr.tab"] = tab
+        let fixture = try await Fixture(
+            host: host, terminals: [Self.record("t1"), Self.record("t2", cwd: "/work/alpha/sub", labels: labels)])
+        defer { fixture.finish() }
+        let beside = try #require(fixture.store.terminals.first { $0.paneID == "t2" })
+        guard let space, let tab, !space.isEmpty, !tab.isEmpty else {
+            #expect(!fixture.store.offersNewPane(beside: beside))
+            await #expect(throws: TransportError.self) { try await fixture.store.createPane(beside: beside) }
+            #expect(await fixture.transport.runs.isEmpty)
+            return
+        }
+        #expect(fixture.store.offersNewPane(beside: beside))
+
+        let identity = try await fixture.store.createPane(beside: beside)
+
+        #expect(await fixture.transport.runs.count == 1)
+        let params = try #require(await fixture.transport.runs.last)
+        #expect(params["argv"] == nil)
+        #expect(params["keep"] == .bool(true))
+        #expect(params["cwd"]?.stringValue == "/work/alpha/sub")
+        #expect(Self.labels(of: params) == ["herdr.space": space, "herdr.tab": tab])
+        let row = try #require(fixture.store.terminals.first { $0.terminalID == identity.terminalID })
+        #expect(row.workspaceID == beside.workspaceID)
+        #expect(row.tabID == beside.tabID)
+        #expect(identity.tabID == beside.tabID)
+        #expect(fixture.store.terminals.filter { $0.tabID == beside.tabID }.count == 2)
+    }
+
+    @Test func aNewPaneBesideAShellWithNoDirectoryStartsWhereItsSpaceIs() async throws {
+        let fixture = try await Fixture(
+            host: host,
+            terminals: [Self.record("t2", cwd: "", labels: ["herdr.space": "s1", "herdr.tab": "tb1"])])
+        defer { fixture.finish() }
+        let beside = try #require(fixture.store.terminals.first { $0.paneID == "t2" })
+
+        _ = try await fixture.store.createPane(beside: beside)
+
+        let params = try #require(await fixture.transport.runs.last)
+        #expect(params["cwd"]?.stringValue == "/work/alpha")
+    }
+
+    @Test func aPaneThatClosedMeanwhileIsNotSplit() async throws {
+        let fixture = try await Fixture(host: host)
+        defer { fixture.finish() }
+        let beside = try #require(fixture.store.terminals.first { $0.paneID == "t2" })
+        await fixture.transport.deliver(
+            Self.event(
+                sequence: 2, type: "finished", terminal: "t2",
+                data: .object([
+                    "reason": .string("killed"), "exit_code": .null, "signal": .number(1), "finished_ms": .number(5),
+                ])))
+        try await fixture.until("it to leave") { !fixture.store.terminals.contains { $0.paneID == "t2" } }
+
+        #expect(!fixture.store.offersNewPane(beside: beside))
+        await #expect(throws: TransportError.self) { try await fixture.store.createPane(beside: beside) }
+        #expect(await fixture.transport.runs.isEmpty)
+    }
+
     // MARK: New Workspace
 
     private static let spaceID = #/^sp[0-9a-f]{32}$/#

@@ -369,6 +369,12 @@ package enum HerdrCoreOrganization {
         "d-" + digest(directory)
     }
 
+    package static func desktopTab(of record: HerdrCoreTerminalRecord) -> (space: String, tab: String)? {
+        guard let space = desktopLabel("herdr.space", of: record), let tab = desktopLabel("herdr.tab", of: record)
+        else { return nil }
+        return (space, tab)
+    }
+
     private static let spacePrefix = "space-"
 
     /// The Workspace id of a desktop space.
