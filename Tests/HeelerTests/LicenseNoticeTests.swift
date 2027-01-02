@@ -220,7 +220,7 @@ struct LicenseNoticeInventoryTests {
 
         let crates = try #require(byID["EasyTier-Rust-crates"])
         for crate in [
-            "smoltcp | ", "tokio | ", "aes-gcm | ", "std | ", "compiler_builtins | ", "hashbrown | ",
+            "smoltcp | ", "tokio | ", "ring | ", "std | ", "compiler_builtins | ", "hashbrown | ",
             "rustls | ", "rustls-platform-verifier | ", "tokio-websockets | ", "option-ext | ",
         ] {
             #expect(crates.text.contains("\n" + crate), "Rust crate notice is missing \(crate)")
