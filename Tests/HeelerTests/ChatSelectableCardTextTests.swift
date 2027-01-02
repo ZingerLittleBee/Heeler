@@ -34,7 +34,6 @@ struct ChatSelectableCardTextTests {
         func size(_ style: UIFont.TextStyle) -> CGFloat {
             UIFont.preferredFont(forTextStyle: style, compatibleWith: traits).pointSize
         }
-        #expect(try attributes(.title).font.pointSize == size(.headline))
         #expect(try attributes(.question).font.pointSize == size(.body))
         #expect(try attributes(.answer).font.pointSize == size(.body))
         #expect(try attributes(.detail).font.pointSize == size(.subheadline))
@@ -46,7 +45,6 @@ struct ChatSelectableCardTextTests {
         #expect(try weight(.question) > weight(.answer))
         #expect(try attributes(.question).color == .label)
         #expect(try attributes(.answer).color == .label)
-        #expect(try attributes(.title).color == .label)
         #expect(try attributes(.detail).color == .secondaryLabel)
         #expect(try attributes(.footnote).color == .secondaryLabel)
     }

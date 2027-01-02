@@ -167,7 +167,6 @@ extension ChatTextSelection: @preconcurrency UIEditMenuInteractionDelegate {
 
 struct ChatSelectableText: UIViewRepresentable {
     enum CardStyle: Equatable {
-        case title
         case question
         case answer
         case detail
@@ -627,7 +626,6 @@ struct ChatSelectableTextBuilder {
     func card(_ marked: AttributedString, style: ChatSelectableText.CardStyle) -> Output {
         let (font, color): (UIFont, UIColor) =
             switch style {
-            case .title: (typography.font(.headline), .label)
             case .question: (typography.font(.body, weight: .semibold), .label)
             case .answer: (typography.font(.body), .label)
             case .detail: (typography.font(.subheadline), .secondaryLabel)

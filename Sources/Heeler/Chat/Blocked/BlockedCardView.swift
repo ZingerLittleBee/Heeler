@@ -1463,21 +1463,10 @@ struct BlockedCardHeader: View {
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
             BlockedCardSymbol(name: symbol)
-            Group {
-                if lineLimit == nil {
-                    BlockedSelectable(
-                        copied: title, source: .card(AttributedString(title), style: .title), hugs: true
-                    ) {
-                        Text(verbatim: title)
-                            .font(.headline)
-                    }
-                } else {
-                    Text(verbatim: title)
-                        .font(.headline)
-                        .lineLimit(lineLimit)
-                }
-            }
-            .accessibilityAddTraits(.isHeader)
+            Text(verbatim: title)
+                .font(.headline)
+                .lineLimit(lineLimit)
+                .accessibilityAddTraits(.isHeader)
             if let detail {
                 Text(verbatim: detail)
                     .font(.footnote)
@@ -1863,7 +1852,6 @@ struct BlockedPathText: View {
 struct BlockedSelectable<Plain: View>: View {
     let copied: String
     let source: ChatSelectableText.Source
-    var hugs = false
     @ViewBuilder let plain: Plain
     @State private var selection: ChatTextSelection?
     @Environment(\.chatImageOpener) private var imageOpener
@@ -1871,7 +1859,7 @@ struct BlockedSelectable<Plain: View>: View {
     var body: some View {
         Group {
             if let selection {
-                ChatSelectableText(source: source, hugs: hugs, selection: selection)
+                ChatSelectableText(source: source, selection: selection)
                     .chatMessageLinks(opener: imageOpener)
             } else {
                 plain
