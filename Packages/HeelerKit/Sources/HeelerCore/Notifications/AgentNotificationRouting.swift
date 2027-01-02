@@ -47,4 +47,18 @@ package enum AgentNotificationRouting {
         guard let target, let presentedAgent else { return false }
         return target.agentID == presentedAgent
     }
+
+    package enum ForegroundPresentation: Equatable, Sendable {
+        case silent
+        case systemBanner
+    }
+
+    package static func foregroundPresentation(
+        inAppBannersOn: Bool, target: AgentNotificationTarget?, presentedAgent: ConsoleAgent.ID?
+    ) -> ForegroundPresentation {
+        guard !inAppBannersOn,
+            !shouldSuppressBanner(target: target, presentedAgent: presentedAgent)
+        else { return .silent }
+        return .systemBanner
+    }
 }

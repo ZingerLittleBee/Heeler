@@ -19,24 +19,29 @@ final class AgentNotificationCenterDelegate: NSObject, UNUserNotificationCenterD
     @unchecked Sendable
 {
     private let directory: AgentSceneDirectory
+    @MainActor var showsInAppBanners: @MainActor () -> Bool = { true }
     var keepReplyDraft: (@MainActor (String, ConsoleAgent.ID) -> Void)?
 
     init(directory: AgentSceneDirectory) {
         self.directory = directory
     }
 
-    /// Foreground pushes never present (#77): while the app is foregrounded
-    /// the live event stream announces transitions through the in-app banner
-    /// (`AgentNotificationBannerStore`), so the system banner is fully
-    /// silenced. Background and killed-state delivery is untouched —
-    /// willPresent only runs for a foregrounded app.
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions)
             -> Void
     ) {
-        completionHandler([])
+        let target = AgentNotificationRouting.target(
+            userInfo: notification.request.content.userInfo,
+            keys: (try? NotificationKeyStore.appShared.allRecords()) ?? [])
+        let complete = UncheckedSendable(completionHandler)
+        Task { @MainActor [directory] in
+            let presentation = AgentNotificationRouting.foregroundPresentation(
+                inAppBannersOn: showsInAppBanners(), target: target,
+                presentedAgent: directory.keyScenePresentedAgent)
+            complete.value(presentation == .systemBanner ? [.banner, .list, .sound] : [])
+        }
     }
 
     /// A tap (the default action) deep-links to the Agent's Attach through

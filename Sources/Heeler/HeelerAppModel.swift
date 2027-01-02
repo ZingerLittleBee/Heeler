@@ -200,6 +200,9 @@ final class HeelerAppModel {
             isSoundEnabled: { [weak notificationPreferences] in
                 notificationPreferences?.choices?.bannerSound ?? true
             },
+            isBannerEnabled: { [weak notificationPreferences] in
+                notificationPreferences?.choices?.inAppBanners ?? true
+            },
             rexRecipient: { [weak console] in console?.rexBannerRecipient(for: $0) },
             verifyRexRecipient: { [weak console] id, captured in
                 await console?.verifyRexBannerRecipient(captured, for: id) == true

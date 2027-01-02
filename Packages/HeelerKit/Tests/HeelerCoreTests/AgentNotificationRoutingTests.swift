@@ -113,4 +113,37 @@ struct AgentNotificationRoutingTests {
                 target: nil, presentedAgent: ConsoleAgent.ID(hostID: UUID(), paneID: "wV:p1")))
         #expect(!AgentNotificationRouting.shouldSuppressBanner(target: nil, presentedAgent: nil))
     }
+
+    @Test func foregroundPushesStaySilentWhileInAppBannersAreOn() {
+        let hostID = UUID()
+        let target = AgentNotificationTarget(hostID: hostID, paneID: "wV:p1")
+        #expect(
+            AgentNotificationRouting.foregroundPresentation(
+                inAppBannersOn: true, target: target, presentedAgent: nil) == .silent)
+    }
+
+    @Test func foregroundPushesUseTheSystemBannerWhenInAppBannersAreOff() {
+        let hostID = UUID()
+        let target = AgentNotificationTarget(hostID: hostID, paneID: "wV:p1")
+        #expect(
+            AgentNotificationRouting.foregroundPresentation(
+                inAppBannersOn: false, target: target, presentedAgent: nil) == .systemBanner)
+        #expect(
+            AgentNotificationRouting.foregroundPresentation(
+                inAppBannersOn: false, target: nil,
+                presentedAgent: ConsoleAgent.ID(hostID: hostID, paneID: "wV:p1")) == .systemBanner)
+        #expect(
+            AgentNotificationRouting.foregroundPresentation(
+                inAppBannersOn: false, target: target,
+                presentedAgent: ConsoleAgent.ID(hostID: hostID, paneID: "w1C:p1")) == .systemBanner)
+    }
+
+    @Test func theAgentBeingWatchedStaysSilentEvenWithTheSystemBanner() {
+        let hostID = UUID()
+        let target = AgentNotificationTarget(hostID: hostID, paneID: "wV:p1")
+        #expect(
+            AgentNotificationRouting.foregroundPresentation(
+                inAppBannersOn: false, target: target,
+                presentedAgent: ConsoleAgent.ID(hostID: hostID, paneID: "wV:p1")) == .silent)
+    }
 }
