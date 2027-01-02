@@ -155,6 +155,8 @@ private struct ContentViewEnvironment: ViewModifier {
             .environment(app.overlayNetworks)
             .environment(app.voiceInput)
             .environment(app.hostStore)
+            .environment(app.inputMode)
+            .environment(app.detailSurface)
             .environment(\.hostRemovalDependencies, app.hostRemoval)
             .environment(\.hostOnboardingDependencies, app.hostOnboarding)
             .environment(app.hostUpdates)

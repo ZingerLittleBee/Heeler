@@ -65,7 +65,7 @@ package final class NotificationRelaySettings {
     /// no query or fragment. A path prefix is allowed (the relay may be
     /// deployed under a subpath); the plugin appends `/push` to whatever base
     /// it is given, so a query or fragment would only be a mistake.
-    package static func validate(_ text: String) -> URL? {
+    package nonisolated static func validate(_ text: String) -> URL? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
             let components = URLComponents(string: trimmed),

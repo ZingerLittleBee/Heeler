@@ -74,6 +74,16 @@ package struct RSAKeyStore: Sendable {
         }
     }
 
+    package func hasStoredKey() -> Bool {
+        if let key = cacheKey, Self.cache.withLock({ $0[key] }) != nil {
+            return true
+        }
+        guard let stored = (try? secrets.read(account: account)) ?? nil else {
+            return false
+        }
+        return (try? RSAKey(privateKeyDER: stored)) != nil
+    }
+
     private static func parseKey(_ stored: Data) throws -> RSAKey {
         guard let key = try? RSAKey(privateKeyDER: stored) else {
             throw RSAKeyStoreError.storedKeyCorrupt
