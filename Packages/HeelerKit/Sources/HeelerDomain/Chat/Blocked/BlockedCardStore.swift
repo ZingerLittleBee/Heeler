@@ -224,6 +224,9 @@ package final class BlockedCardStore {
     /// and the focus the answer asks for lands on it. The next status ends
     /// it, and so does another card.
     private var answerHandedTurnBack = false
+    package private(set) var confirmedAnswerCount = 0
+    @ObservationIgnored private var leftBlockedSinceAnswer = false
+    @ObservationIgnored private var blockedReenteredSinceAnswer = false
     /// An idle Agent read once for a dialog herdr reports idle on, and on
     /// while a read names one. The next status change ends it, and so does
     /// a read that names no dialog, or one that fails before any shows.
@@ -379,6 +382,11 @@ package final class BlockedCardStore {
             if case .card(let card) = content, !card.takesRequest { card } else { nil }
         let wasHoldingRequest = holdsRequestCard
         self.activity = activity
+        if activity != .blocked {
+            leftBlockedSinceAnswer = true
+        } else if leftBlockedSinceAnswer {
+            blockedReenteredSinceAnswer = true
+        }
         if answerHandedTurnBack { answerHandedTurnBack = false }
         readsIdleOnce =
             switch program {
@@ -627,7 +635,7 @@ package final class BlockedCardStore {
         guard progress == .ready || (action == .dismiss && canStop), case .card(let shown) = content else { return }
         if shown.dialog.kind == .piQuestion {
             if action == .dismiss, let cancel = try? JSONSerialization.data(withJSONObject: ["cancel": true]) {
-                await answerPi(cancel, on: shown)
+                await answerPi(cancel, on: shown, declines: true)
             }
             return
         }
@@ -714,6 +722,7 @@ package final class BlockedCardStore {
             return plan
         }
         if isConfirmed, let answered {
+            if Self.countsAsAnswer(action, kind: answerKind, on: answered.dialog), content == .none { noteConfirmedAnswer() }
             record(action, on: answered)
             if case .choose(let ordinal) = action, let session = shown.target?.draftID(for: program),
                (answered.dialog.kind == .droidSpec && ordinal == 5) || (answered.dialog.kind == .devinPlan && ordinal == 3) {
@@ -988,7 +997,7 @@ package final class BlockedCardStore {
             if index == form.questions.count - 1, program == .codex || program == .agy {
                 holdAnsweredRexCall()
                 await io.recordAnswer?(.answer)
-                await confirm(plan, on: page.fingerprint)
+                if await confirm(plan, on: page.fingerprint), content == .none { noteConfirmedAnswer() }
                 return
             }
             guard let turned, let next = turned.result.dialog else {
@@ -1011,10 +1020,10 @@ package final class BlockedCardStore {
         guard case .sent = await send(plan.steps, to: page.fingerprint) else { return }
         holdAnsweredRexCall()
         await io.recordAnswer?(.answer)
-        await confirm(plan, on: page.fingerprint)
+        if await confirm(plan, on: page.fingerprint), content == .none { noteConfirmedAnswer() }
     }
 
-    private func answerPi(_ payload: Data, on shown: BlockedCard) async {
+    private func answerPi(_ payload: Data, on shown: BlockedCard, declines: Bool = false) async {
         guard let callID = shown.request?.callID, let deliver = io.answerPiQuestion else { return }
         progress = .acting
         notice = nil
@@ -1033,6 +1042,7 @@ package final class BlockedCardStore {
             answeredRequests.insert(PiQuestionAnswer.stem(for: callID))
             await io.recordAnswer?(.answer)
             clear()
+            if !declines { noteConfirmedAnswer() }
         case .refused(_, let reason):
             finish(notice: reason ?? String(localized: "Pi's question add-on didn't accept the answers. Check them or answer in the terminal."))
         case .absent:
@@ -1102,6 +1112,7 @@ package final class BlockedCardStore {
                     }
                 }
                 present(last)
+                if !declines, content == .none { noteConfirmedAnswer() }
                 if declines {
                     if content == .none { answerHandedTurnBack = true }
                     composerFocusRequest += 1
@@ -1228,6 +1239,7 @@ package final class BlockedCardStore {
                 dismissedClaudeInCurrentBlock = true
                 if let action { record(action, on: shown) }
                 present(last)
+                if !choice.declines, content == .none { noteConfirmedAnswer() }
             } else {
                 unconfirmedFingerprint = fingerprint
                 if let last = closed.last?.result.fingerprint, last.matches(fingerprint) {
@@ -1299,6 +1311,7 @@ package final class BlockedCardStore {
             if closed.isMet, let last = closed.last {
                 if let action { record(action, on: shown) }
                 present(last)
+                if content == .none { noteConfirmedAnswer() }
             } else {
                 finish(notice: String(localized: "The Agent hasn't responded yet. Answer in the terminal if it stays."))
             }
@@ -1343,6 +1356,7 @@ package final class BlockedCardStore {
                 quietSince = clock.now()
                 record(action, on: shown)
                 present(last)
+                if !isDecline, content == .none { noteConfirmedAnswer() }
                 if isDecline {
                     if content == .none { answerHandedTurnBack = true }
                     composerFocusRequest += 1
@@ -1364,7 +1378,7 @@ package final class BlockedCardStore {
         let program = program
         let requests = pendingRequests
         var answerKind: BlockedAnswerKind = .unknown
-        await act(
+        let isConfirmed = await act(
             on: shown.fingerprint,
             onSent: { [io] in
                 await io.recordAnswer?(answerKind)
@@ -1384,6 +1398,39 @@ package final class BlockedCardStore {
             }
             return try DialogActionPlanner.plan(number: number, for: excerpt, program: program)
         }
+        if isConfirmed, answerKind == .answer, content == .none { noteConfirmedAnswer() }
+    }
+
+    private func noteConfirmedAnswer() {
+        leftBlockedSinceAnswer = activity != .blocked
+        blockedReenteredSinceAnswer = false
+        confirmedAnswerCount += 1
+    }
+
+    package func canLeaveAfterAnswer() async -> Bool {
+        let answerCount = confirmedAnswerCount
+        guard content == .none, progress == .ready else { return false }
+        if blockedReenteredSinceAnswer, activity == .blocked { return false }
+        guard let observation = await observe() else {
+            return confirmedAnswerCount == answerCount
+                && content == .none
+                && progress == .ready
+                && activity != .blocked
+        }
+        guard confirmedAnswerCount == answerCount, content == .none, progress == .ready else {
+            return false
+        }
+        if readsScreen {
+            releaseIfChanged(observation)
+            present(observation)
+        }
+        if observation.result != .none || content != .none {
+            return false
+        }
+        if blockedReenteredSinceAnswer, activity == .blocked {
+            return false
+        }
+        return true
     }
 
     /// The key pad: keys the user picks, sent as they are, then a fresh read.
@@ -2015,6 +2062,15 @@ package final class BlockedCardStore {
         default:
             return false
         }
+    }
+
+    package static func countsAsAnswer(_ action: DialogAction, kind: BlockedAnswerKind, on dialog: BlockedDialog) -> Bool {
+        guard kind == .answer, action != .dismiss else { return false }
+        if case .amend(let ordinal, _) = action, let option = dialog.option(ordinal),
+           roleKind(option.role) == .decline {
+            return false
+        }
+        return true
     }
 
     private static func roleKind(_ role: DialogOptionRole) -> BlockedAnswerKind {

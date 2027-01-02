@@ -40,6 +40,12 @@ When an Agent asks for permission or asks a question, an interactive card replac
 
 On a **Herdr TUI** Host with the Heeler plugin, you can turn on [Claude Code Answers](herdr-tui.md#claude-code-answers) so Chat delivers answers to Claude Code through a hook instead of terminal keypresses. Open the terminal when Codex asks "Implement this plan?", when typing a custom answer in Grok Build or OpenCode, or when a prompt shows keys instead of buttons.
 
+### After I answer
+
+The button at the left end of the Agent strip, below the message box, chooses what happens after you answer a card. **Stay on this screen** is the default and leaves you on the Agent you answered. **Go to the next Agent that needs you** opens the next one a moment after the answer. Tap the button to switch, or set it in **Settings > Appearance > Chat > After I answer**. A label shows the choice for a moment.
+
+The next Agent comes from a fixed order: pinned Agents first, then the Agents list in its usual order. Go opens a Blocked or Error Agent on a connected Host, with the Host filter applied. Turn on **Go to finished Agents too** (just below, off by default, and used only when After I answer is Go) to include a Done Agent as well; these are the same three statuses an in-app banner appears for. The order wraps around without returning to the Agent you just answered. A form with several questions goes after **Submit Answers** on its last step. Declining, pressing Esc and answering in the terminal never move you. After Go the label names the Agent and its status when it is not Blocked. When no other Agent is waiting you stay, and the label says so.
+
 ## More workflows
 
 ### Side Chat

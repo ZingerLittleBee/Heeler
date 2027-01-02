@@ -104,6 +104,7 @@ struct CodexAnswerCardTests {
         let store = try await Self.approve(on: host)
 
         #expect(store.progress == .unconfirmed)
+        #expect(store.confirmedAnswerCount == 0)
         guard case .card(let card) = store.content else {
             Issue.record("No card")
             return
@@ -156,6 +157,7 @@ struct CodexAnswerCardTests {
         #expect(store.content == .none)
         #expect(store.composerFocusRequest == 1)
         #expect(store.replacesComposer == false)
+        #expect(store.confirmedAnswerCount == 0)
     }
 
     @Test func aDeclineThroughTheServerHandsTheTurnBackToTheComposer() async throws {
@@ -182,6 +184,7 @@ struct CodexAnswerCardTests {
         #expect(store.content == .none)
         #expect(store.composerFocusRequest == 1)
         #expect(store.replacesComposer == false)
+        #expect(store.confirmedAnswerCount == 0)
     }
 
     @Test func anApprovalThroughTheServerLeavesNoUnreadableCard() async throws {
@@ -207,6 +210,7 @@ struct CodexAnswerCardTests {
         #expect(await host.keys == 0)
         #expect(store.content == .none)
         #expect(store.composerFocusRequest == 0)
+        #expect(store.confirmedAnswerCount == 1)
     }
 }
 

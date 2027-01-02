@@ -10656,6 +10656,75 @@
         }
       }
     },
+    "After I answer" : {
+      "comment" : "Name of the Chat setting and of the strip button that chooses what happens after you answer an Agent's card.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答後"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答后"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答後"
+          }
+        }
+      }
+    },
+    "After I answer: %@" : {
+      "comment" : "Label shown when the button is tapped. Argument: the chosen setting.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答後: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答后：%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答後：%@"
+          }
+        }
+      }
+    },
+    "After I answer: Stay on this screen keeps you where you are. Go to the next Agent that needs you opens the next Blocked or Error Agent once you answer, and stays when none is left. A card with several questions waits for Submit Answers on its last step." : {
+      "comment" : "Chat settings footer about After I answer.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答後: 「この画面にとどまる」では今の画面のままです。「対応が必要な次のエージェントへ移動」では、回答するとすぐ次の対応待ち(Blocked)またはエラー(Error)のエージェントを開き、残りがなければそのままです。複数の質問があるカードは、最後のステップで「回答を送信」を押すまで待ちます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答后：“留在此屏幕”会让你停在当前位置。“前往下一个需要你的 Agent”会在你回答后打开下一个处于“待处理”或“错误”状态的 Agent，没有剩余时则留在原处。包含多个问题的卡片会等到最后一步点击“提交回答”后才生效。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答後：「留在此畫面」會讓你停在目前的位置。「前往下一個需要你的 Agent」會在你回答後開啟下一個處於 Blocked 或 Error 狀態的 Agent，沒有剩餘時則留在原處。包含多個問題的卡片會等到最後一步點擊「提交回答」後才生效。"
+          }
+        }
+      }
+    },
     "After Recording" : {
       "comment" : "Voice Input recognition: the whole recording is sent once the user stops",
       "localizations" : {
@@ -29289,6 +29358,29 @@
         }
       }
     },
+    "Double tap to switch" : {
+      "comment" : "VoiceOver hint of the After I answer button.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ダブルタップで切り替え"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "双击以切换"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點兩下以切換"
+          }
+        }
+      }
+    },
     "Double-tap to clear the selected day and show %@." : {
       "localizations" : {
         "zh-Hans" : {
@@ -36023,6 +36115,75 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "前往資料夾…"
+          }
+        }
+      }
+    },
+    "Go to finished Agents too" : {
+      "comment" : "Chat setting, under After I answer: also go to an Agent that is Done.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完了したエージェントにも移動"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "也前往已完成的 Agent"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "也前往已完成的 Agent"
+          }
+        }
+      }
+    },
+    "Go to finished Agents too: also opens an Agent that is Done. It applies only when After I answer is Go." : {
+      "comment" : "Chat settings footer about the finished-Agents choice.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完了したエージェントにも移動: 完了(Done)のエージェントも開きます。「回答後」が「対応が必要な次のエージェントへ移動」のときだけ有効です。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "也前往已完成的 Agent：同时会打开处于“已完成”状态的 Agent。仅当“回答后”设为“前往下一个需要你的 Agent”时生效。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "也前往已完成的 Agent：同時會開啟處於 Done 狀態的 Agent。僅當「回答後」設為「前往下一個需要你的 Agent」時生效。"
+          }
+        }
+      }
+    },
+    "Go to the next Agent that needs you" : {
+      "comment" : "After I answer setting: open the next Blocked or Error Agent (and a Done Agent when the finished-Agents choice is on).",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "対応が必要な次のエージェントへ移動"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前往下一个需要你的 Agent"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前往下一個需要你的 Agent"
           }
         }
       }
@@ -55315,6 +55476,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "沒有人及時回答，Claude Code 已阻擋該請求。"
+          }
+        }
+      }
+    },
+    "No other Agent needs you" : {
+      "comment" : "Label shown after an answer when no other Agent is Blocked, in Error, or (when chosen) Done.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "対応が必要な他のエージェントはありません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有其他 Agent 需要你"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有其他 Agent 需要你"
           }
         }
       }
@@ -79832,6 +80016,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "狀態：%@，%@"
+          }
+        }
+      }
+    },
+    "Stay on this screen" : {
+      "comment" : "After I answer setting: remain on the Agent just answered.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この画面にとどまる"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "留在此屏幕"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "留在此畫面"
           }
         }
       }
@@ -105193,6 +105400,75 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "每週 · Sonnet"
+          }
+        }
+      }
+    },
+    "Went to %@" : {
+      "comment" : "Label shown after Heeler opens the next Agent. Argument: that Agent's name, with its status when it is not Blocked.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ に移動しました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已前往 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已前往 %@"
+          }
+        }
+      }
+    },
+    "Went to %@. %lld more need you" : {
+      "comment" : "Label shown after Heeler opens the next Agent. Arguments: that Agent's name, how many others are waiting.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ に移動しました。ほかに%lld件が対応待ちです"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已前往 %@。还有 %lld 个需要你"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已前往 %@。還有 %lld 個需要你"
+          }
+        }
+      }
+    },
+    "Went to %@. 1 more needs you" : {
+      "comment" : "Label shown after Heeler opens the next Agent, with one more still waiting. Argument: that Agent's name.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ に移動しました。ほかに1件が対応待ちです"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已前往 %@。还有 1 个需要你"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已前往 %@。還有 1 個需要你"
           }
         }
       }
