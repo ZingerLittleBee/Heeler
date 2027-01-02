@@ -119,7 +119,7 @@
     },
     {
       "path": "shared/delivery/registrations.js",
-      "sha256": "4196325a92b39377ab1db4f6d58f301b712e3bd131b93471cc3fd479f32040fb"
+      "sha256": "f947722485ca2a9d20206274543fd324016e9e1a69934b1efedf8032f9e5aea8"
     },
     {
       "path": "shared/display-text.js",
@@ -127,11 +127,11 @@
     },
     {
       "path": "shared/notification-config.js",
-      "sha256": "6e09b48a5f74a550529231b5ceacc88056e54a175701790ce2c1389de13a4c4e"
+      "sha256": "81d1d962483a16e82cd749fe2638c61bba573637fda14107c69123a770a11eb0"
     },
     {
       "path": "shared/notification-envelope.js",
-      "sha256": "4ef9dafd56f2df5631dcc706b95d2fa68356fc7131e86537246cbbc89e278996"
+      "sha256": "7b398e88f700a7944211a958e525231a1f7c5b42185097130389718996fa99bc"
     },
     {
       "path": "shared/seal-envelope.js",

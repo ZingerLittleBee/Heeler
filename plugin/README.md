@@ -537,6 +537,7 @@ plaintext is compact JSON:
 | `title`  | string  | Optional, display only: the Agent's terminal title with status glyphs stripped — what it is working on. Same absence and length rules as `project`. |
 | `tab`    | string  | Optional, display only: the label of the tab the Agent runs in, sent only when it tells tabs apart (the Live Activity `tab` field rule). Same absence and length rules as `project`. |
 | `directory` | string | Optional, display only: the Agent's launch directory (herdr's `cwd`), with the Host user's home shortened to `~`. Same absence and length rules as `project`. |
+| `approval` | boolean | Optional: `true` when a tool waits for an [approval](../docs/guides/approvals.md) and no Agent does. `pane` is then `approval` and names no pane. Older apps show it as Blocked. |
 
 A plaintext that is not JSON or violates these rules is rejected
 (`bad_payload`). Every rejection is a typed error on the app side; the
@@ -588,6 +589,7 @@ an entry from before session scoping.
       "env": "production",
       "session": "",
       "notify": { "blocked": true, "done": true },
+      "approvals": true,
       "live_activity": { "token": "c4d5e6...", "started_at": "2026-01-01T00:00:00Z" }
     }
   ]
@@ -604,6 +606,7 @@ an entry from before session scoping.
 | `env`            | string  | `production` or `sandbox`: which APNs environment the token belongs to, following the app build that registered it. |
 | `notify.blocked` | boolean | Send a push when an Agent becomes Blocked. |
 | `notify.done`    | boolean | Send a push when an Agent reaches Done. A missing flag means do not send (fail closed). |
+| `approvals`      | boolean | Written by apps that can show an approval. Without `true`, the device gets no notification for one, because an older app would look for an Agent that does not exist. |
 | `live_activity`  | object  | Optional per-device Live Activity registration. Present while the app is showing this Host's activity. See [Activity hook](#activity-hook). |
 | `live_activity.token` | string | The per-activity APNs push token, 16 to 1024 lowercase hex characters, the shape the Push Relay accepts (`test-vectors/push-token-v1.json`). An entry whose token is anything else gets no Live Activity updates. Distinct from the alert `token`. |
 | `live_activity.started_at` | string | ISO 8601 timestamp the app wrote when it started (or rotated) the activity. Ignored by the hook; preserved on rewrite. |
@@ -1170,6 +1173,7 @@ the plugin config dir:
 | `debounce_ms`    | integer | Debounce sleep override for the alert notify hook. Default 5000. |
 | `activity_debounce_ms` | integer | Latest-wins debounce sleep for the Live Activity hook. Default 1500. |
 | `retry_delay_ms` | integer | Delay between retry attempts. Default 1000. |
+| `approval_wait_ms` | integer | On macOS, how long the notification for an approval waits while someone is using the Mac. Default 0 (sent at once). |
 | `quiet_while_active_seconds` | integer | On macOS, skip a Blocked or Done push while the console is unlocked and the keyboard or mouse was used within this many seconds, because the user already sees the pane; the pane counts as notified, so the same status does not push later. Herdr TUI hosts only. Default 0 (off). |
 
 ### Hook event JSON (verified against herdr 0.7.5)

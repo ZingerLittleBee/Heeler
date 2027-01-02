@@ -99,6 +99,17 @@ struct NotificationRegistrationFileTests {
         #expect(device["session"] as? String == "")
         let notify = try #require(device["notify"] as? [String: Bool])
         #expect(notify == ["blocked": true, "done": false])
+        #expect(device["approvals"] as? Bool == true)
+    }
+
+    @Test func anEntryFromAnOlderAppLearnsThatThisAppShowsApprovals() throws {
+        let older = try rawFile(device(key, session: ""), #"{"token":"ffff","key":"kk"}"#)
+
+        let tidied = older.tidied(for: owner, deviceToken: "a1b2c3", heldKeys: nil).file
+
+        #expect(tidied.devices.first?["approvals"] == .bool(true))
+        #expect(tidied.devices.last == older.devices.last)
+        #expect(tidied.tidied(for: owner, deviceToken: "a1b2c3", heldKeys: nil).file == tidied)
     }
 
     @Test func foreignEntriesAndTheirUnknownFieldsSurviveARewrite() throws {
@@ -489,7 +500,7 @@ struct NotificationRegistrationFileTests {
         let anotherHostsKey = Data(repeating: 5, count: 32)
         let legacyKey = Data(repeating: 3, count: 32)
         let original = try rawFile(
-            device(key, session: "work"),
+            device(key, session: "work", extra: #","approvals":true"#),
             device(anotherHostsKey, session: "x"),
             device(otherKey, session: "old", extra: #","live_activity":{"token":"la","started_at":"t"}"#),
             device(legacyKey, session: nil),
@@ -506,7 +517,7 @@ struct NotificationRegistrationFileTests {
 
     @Test func tidyingLeavesOtherDevicesEntriesAndUnknownFieldsAsTheyWere() throws {
         let original = try rawFile(
-            device(key, session: "work", extra: #","future_field":"kept""#),
+            device(key, session: "work", extra: #","approvals":true,"future_field":"kept""#),
             device(otherKey, session: "old"),
             #"{"token":"ffff","key":"\#(otherKey.base64URLEncodedString())","session":"work","future_field":1}"#,
             #"{"token":"eeee","key":"zz"}"#)
@@ -521,7 +532,8 @@ struct NotificationRegistrationFileTests {
 
     @Test func tidyingWithoutHeldKeysRemovesNothing() throws {
         let original = try rawFile(
-            device(key, session: "work"), device(otherKey, session: "old"), device(otherKey, session: nil))
+            device(key, session: "work", extra: #","approvals":true"#), device(otherKey, session: "old"),
+            device(otherKey, session: nil))
 
         for owner in [host(key, session: "work"), nil] {
             let tidied = original.tidied(for: owner, deviceToken: "a1b2c3", heldKeys: nil)

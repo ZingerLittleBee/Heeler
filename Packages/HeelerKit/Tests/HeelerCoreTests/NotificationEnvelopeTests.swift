@@ -38,6 +38,7 @@ struct NotificationEnvelopeTests {
         #expect(payload.title == vector.payload.title)
         #expect(payload.tab == vector.payload.tab)
         #expect(payload.directory == vector.payload.directory)
+        #expect(payload.isApproval == (vector.payload.approval ?? false))
     }
 
     /// The key id is derived, never stored: both ends must agree on the

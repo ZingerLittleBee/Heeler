@@ -27,6 +27,11 @@ described below.
   backups. Heeler copies the key over SSH to the corresponding Host so the
   herdr plugin or the Host Helper, whichever sends that Host's notifications,
   can encrypt them. The Push Relay never receives this key.
+- **Approval Keys.** If you pair a tool on a Host for approvals, a separate key
+  for it is generated in your device's Secure Enclave, and never leaves the
+  device. The Host only gets its public half. Using it needs Face ID or Touch ID
+  each time. Requests and answers travel over SSH. If Agent Notifications are on,
+  an encrypted notification can say that a request waits, but not what it asks.
 - **Host list and settings.** Your Hosts and Heeler settings are stored locally.
   Each Host stores its own notification registration and delivery preferences.
 - **Live agent activity.** Terminal output, prompts, and pane contents travel

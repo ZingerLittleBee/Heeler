@@ -415,6 +415,7 @@
 		C7DFCA8909EB1E2AE315B3C9 /* NotificationVectorFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FB5E33793872823E0E11A7A /* NotificationVectorFile.swift */; };
 		C87A7CFEA0CF7A6632F6018A /* ChatBackgroundWorkSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1CFC5340F002BEC8FA2D363 /* ChatBackgroundWorkSheet.swift */; };
 		C9616BBAA422C0C5CB80EB60 /* ChatSwarmFilterButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 082B0C842855526DDD79E778 /* ChatSwarmFilterButton.swift */; };
+		CA5986E091E4E999B909CB45 /* ApprovalPairingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D129BE5D4E97F8FBF15125F /* ApprovalPairingView.swift */; };
 		CA857FDF64629FD0B3C4D8ED /* HeelerWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = AD69BB4579A415BE96578319 /* HeelerWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		CAA4F67420E89EA1DBB0B675 /* ChatSwarmMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39460E1731070F0C4DF7DF36 /* ChatSwarmMetrics.swift */; };
 		CAEA10BC9AF3498E5FD73478 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 915C9462A4A8AA91C0B91498 /* PrivacyInfo.xcprivacy */; };
@@ -435,6 +436,7 @@
 		D08663BD250210835FE7ED49 /* PhotosPickerImageSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A3BD235B5209892137FCAF9 /* PhotosPickerImageSelection.swift */; };
 		D0D36249D4869AD97DC42158 /* InMemoryUserDefaults.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7A8080ACC6A9702D83BC93F /* InMemoryUserDefaults.swift */; };
 		D0FB5DB03D5D3AA5A0BF3FB4 /* PushRegistrationDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADCAD9C0DC0AD89A8595293D /* PushRegistrationDelegate.swift */; };
+		D11D26263F44B6734AD0165F /* ApprovalSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23248C1ACAFE32396BAA3287 /* ApprovalSheet.swift */; };
 		D12F370697DD2D4D5F687B40 /* FakePairingConnector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26B335DB0EFFAADB16F9134D /* FakePairingConnector.swift */; };
 		D183060A1EBFE4479F4A3B78 /* ConsoleRepositoryPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B69D738C89E44ED3353EB62 /* ConsoleRepositoryPage.swift */; };
 		D2C8B4BB049F55D8E787C28F /* RexChatRig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20CF2EF3001C59D97853841C /* RexChatRig.swift */; };
@@ -665,6 +667,7 @@
 		21B19CA0EB3B37BB6C50BA4B /* HeelerWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = HeelerWidgets.entitlements; sourceTree = "<group>"; };
 		22277F81B5666C1768DE1A96 /* ChatSwarmStage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatSwarmStage.swift; sourceTree = "<group>"; };
 		23239998CCABBEA63D392E91 /* by-group-poster.webp */ = {isa = PBXFileReference; path = "by-group-poster.webp"; sourceTree = "<group>"; };
+		23248C1ACAFE32396BAA3287 /* ApprovalSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApprovalSheet.swift; sourceTree = "<group>"; };
 		236CDBB5A05826D44A8420D2 /* HostShell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostShell.swift; sourceTree = "<group>"; };
 		23957B355B002D03564CC9A3 /* AgentChatSurfacePresentationModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentChatSurfacePresentationModel.swift; sourceTree = "<group>"; };
 		241C7473735657B477E45DE3 /* HostActionBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostActionBar.swift; sourceTree = "<group>"; };
@@ -897,6 +900,7 @@
 		8BB69F3F98D0F4249768FDAE /* ShellComposerRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellComposerRow.swift; sourceTree = "<group>"; };
 		8C5A562F5A01AE08691B8479 /* AttachTerminalStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachTerminalStoreTests.swift; sourceTree = "<group>"; };
 		8CA67CE8DF215FC2892AED81 /* CommitDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommitDetailView.swift; sourceTree = "<group>"; };
+		8D129BE5D4E97F8FBF15125F /* ApprovalPairingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApprovalPairingView.swift; sourceTree = "<group>"; };
 		8D358082C07F8A5AD8D64288 /* GitProbeRecordings+UntrackedDirectory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GitProbeRecordings+UntrackedDirectory.swift"; sourceTree = "<group>"; };
 		8DF78F598CEDAB762BD33A86 /* PortPreviewPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortPreviewPresenter.swift; sourceTree = "<group>"; };
 		8DFC2FFFAA78CD64D1484BEF /* ResumeConversationPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResumeConversationPreview.swift; sourceTree = "<group>"; };
@@ -1572,6 +1576,7 @@
 				4F2771657E65CDB07676F5FB /* Info.plist */,
 				915C9462A4A8AA91C0B91498 /* PrivacyInfo.xcprivacy */,
 				B4D4269344B0CB8C5FF70E2C /* Accounts */,
+				C30439E29AAD7183EBFE0DB6 /* Approvals */,
 				D58AE1771E141F40819928C7 /* Attachments */,
 				53D533A9CEE332AAD8C82C63 /* Changes */,
 				2F6B47E7527F245D04E18259 /* Chat */,
@@ -2045,6 +2050,15 @@
 			path = HeelerChatCoreTestSupport;
 			sourceTree = "<group>";
 		};
+		C30439E29AAD7183EBFE0DB6 /* Approvals */ = {
+			isa = PBXGroup;
+			children = (
+				8D129BE5D4E97F8FBF15125F /* ApprovalPairingView.swift */,
+				23248C1ACAFE32396BAA3287 /* ApprovalSheet.swift */,
+			);
+			path = Approvals;
+			sourceTree = "<group>";
+		};
 		C89BDE094394269DED619E33 /* Configs */ = {
 			isa = PBXGroup;
 			children = (
@@ -2338,7 +2352,7 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
-				LastUpgradeCheck = 1430;
+				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					081A3B29EFF2C7B2FCAA3248 = {
 						DevelopmentTeam = 9VM4RM39R3;
@@ -2387,10 +2401,10 @@
 			projectRoot = "";
 			targets = (
 				081A3B29EFF2C7B2FCAA3248 /* Heeler */,
-				4E3ED42B1AF2AE6B521A235A /* HeelerLiveTests */,
 				DFFB82C74B73FA5CBCE6D5D2 /* HeelerNotificationService */,
-				9806EA6C63028F1217417282 /* HeelerTests */,
 				134E6CD1AC1396155DAB93E2 /* HeelerWidgets */,
+				9806EA6C63028F1217417282 /* HeelerTests */,
+				4E3ED42B1AF2AE6B521A235A /* HeelerLiveTests */,
 			);
 		};
 /* End PBXProject section */
@@ -2595,6 +2609,8 @@
 				21A726C4601F9C1476C9934E /* AnimatedImageView.swift in Sources */,
 				8D9ED28E1DB5A72B471CBD45 /* AppAppearanceSettings.swift in Sources */,
 				8852391AB553C278DECC94AB /* AppearanceSettingsView.swift in Sources */,
+				CA5986E091E4E999B909CB45 /* ApprovalPairingView.swift in Sources */,
+				D11D26263F44B6734AD0165F /* ApprovalSheet.swift in Sources */,
 				4BDD6193FB565DDA336E76D3 /* BlockedCardView.swift in Sources */,
 				5FAF108903DF71EC8ADFDBA1 /* BlockedCountdown.swift in Sources */,
 				67486EFA58929515182AD527 /* ChangesBadge.swift in Sources */,
@@ -3135,6 +3151,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Heeler;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Heeler uses the camera to scan the Pairing Code shown on your computer, and to take photos you attach to messages in the Composer.";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Heeler uses Face ID when you approve a request from a tool on your Host.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Heeler uses your local network to connect directly to Hosts on your Tailscale, ZeroTier, or EasyTier network when they are nearby, and to find machines that offer SSH.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Heeler records your voice when you tap the microphone in the Composer, and turns it into text on this device or with the speech service you chose in Settings.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
@@ -3325,6 +3342,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Heeler;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Heeler uses the camera to scan the Pairing Code shown on your computer, and to take photos you attach to messages in the Composer.";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Heeler uses Face ID when you approve a request from a tool on your Host.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Heeler uses your local network to connect directly to Hosts on your Tailscale, ZeroTier, or EasyTier network when they are nearby, and to find machines that offer SSH.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Heeler records your voice when you tap the microphone in the Composer, and turns it into text on this device or with the speech service you chose in Settings.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;

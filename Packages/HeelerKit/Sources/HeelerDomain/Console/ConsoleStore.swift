@@ -668,6 +668,9 @@ package final class ConsoleStore {
     @ObservationIgnored package var onCoreSeenMarksChanged:
         (@MainActor (Host.ID, String, [String: HerdrCoreTurnState.Mark]) -> Void)?
     @ObservationIgnored private var hostAccountsStores: [Host.ID: HostAccountsStore] = [:]
+    @ObservationIgnored private var approvalStores: [Host.ID: ApprovalStore] = [:]
+    @ObservationIgnored private let approvalPairings: ApprovalPairingStore
+    @ObservationIgnored private var approvalHosts: Set<Host.ID>?
     /// The device's Launch Presets (#622).
     package let launchPresets: LaunchPresetStore
     /// Writes the widgets' snapshot of those readings. Only the app passes
@@ -814,6 +817,7 @@ package final class ConsoleStore {
         doneConversations: ResumeDoneStore = ResumeDoneStore(),
         pendingTitleRenames: PendingAgentTitleRenameStore = PendingAgentTitleRenameStore(),
         unsentText: UnsentTextStore = UnsentTextStore(),
+        approvalPairings: ApprovalPairingStore = ApprovalPairingStore(secrets: VolatileSecretStore()),
         pendingTitleRenameSleep: @escaping @Sendable (Duration) async throws -> Void = {
             try await Task.sleep(for: $0)
         },
@@ -853,6 +857,7 @@ package final class ConsoleStore {
         self.doneConversations = doneConversations
         self.pendingTitleRenames = pendingTitleRenames
         self.unsentText = unsentText
+        self.approvalPairings = approvalPairings
         self.pendingTitleRenameSleep = pendingTitleRenameSleep
         self.deferredCloseDelay = deferredCloseDelay
         self.deferredCloseSleep = deferredCloseSleep
@@ -973,6 +978,7 @@ package final class ConsoleStore {
                 harnessEdits.retainHosts(retainedHosts)
                 unsentText.retainHosts(retainedHosts)
                 followRecords.retainHosts(retainedHosts)
+                retainApprovalPairings(on: retainedHosts, catalog: catalogHosts)
                 retainedHostsToSweep = retainedHosts
             }
             if hostsOutOfSight.isEmpty, !catalogHosts.isEmpty || hasSeenCatalogHosts {
@@ -1025,6 +1031,7 @@ package final class ConsoleStore {
             clearRecoveryGrace(for: id)
             if incoming[id] == nil {
                 followRecords.removeHost(id)
+                approvalStores[id] = nil
             }
             sidebarSnapshots.invalidate(id)
             pluginStatuses.invalidate(id)
@@ -4955,6 +4962,7 @@ package final class ConsoleStore {
                         session: makeSession(host, HostConsoleProjection.subscriptions(paneIDs: [])),
                         snapshotRetryDelay: snapshotRetryDelay,
                         onLatencyChange: onLatencyChange,
+                        onApprovalSignal: { [weak self] in self?.signalApprovals(from: host.id) },
                         onChange: onChange)
                 }
             }
@@ -5903,6 +5911,54 @@ package final class ConsoleStore {
     private func usageHasConnection(_ host: Host, state: AgentUsageStore.State) -> Bool {
         if hostStatuses[host.id] == .connected { return true }
         return (host.serverKind == .herdrCore || host.serverKind == .tmux || host.serverKind == .rex) && !state.couldNotReachHost
+    }
+
+    package func approvalStore(for hostID: Host.ID) -> ApprovalStore {
+        if let store = approvalStores[hostID] { return store }
+        let store = ApprovalStore(
+            hostID: hostID,
+            hostIDs: { [weak self] in self?.hostsOnMachine(of: hostID) ?? [hostID] },
+            store: approvalPairings,
+            receivesSignals: { [weak self] in
+                guard let self else { return false }
+                return self.hostsOnMachine(of: hostID).contains {
+                    self.hostStatuses[$0] == .connected && self.hostStates[$0]?.projection is HostConsoleProjection
+                }
+            },
+            pairingsChanged: { [weak self] in self?.approvalStores.values.forEach { $0.reload() } },
+            run: { [weak self] script, isAnswer in
+                guard let self else { throw TransportError.cancelled }
+                return try await self.runApprovalScript(script, isAnswer: isAnswer, on: hostID)
+            })
+        approvalStores[hostID] = store
+        return store
+    }
+
+    private func hostsOnMachine(of hostID: Host.ID) -> Set<Host.ID> {
+        guard let host = hostStates[hostID]?.projection.host else { return [hostID] }
+        let connection = HostMachine.Connection(host)
+        return Set(hostStates.filter { HostMachine.Connection($0.value.projection.host) == connection }.keys)
+    }
+
+    private func signalApprovals(from hostID: Host.ID) {
+        for id in hostsOnMachine(of: hostID) { approvalStores[id]?.signal() }
+    }
+
+    private func runApprovalScript(_ script: Data, isAnswer: Bool, on hostID: Host.ID) async throws -> String {
+        let isRex = hostStates[hostID]?.projection is RexConsoleProjection
+        return try await harnessEditServices(on: hostID).runAgyMemberScript(script, isAnswer: isAnswer && !isRex)
+    }
+
+    private func retainApprovalPairings(on retained: Set<Host.ID>, catalog: [Host]) {
+        guard approvalHosts != retained else { return }
+        do {
+            try approvalPairings.retainHosts(retained) { removed in
+                guard let host = hostStates[removed]?.projection.host else { return nil }
+                let connection = HostMachine.Connection(host)
+                return catalog.first { HostMachine.Connection($0) == connection }?.id
+            }
+            approvalHosts = retained
+        } catch {}
     }
 
     package func hostAccountsStore(for hostID: Host.ID) -> HostAccountsStore {

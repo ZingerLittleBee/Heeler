@@ -39,6 +39,20 @@ struct AgentNotificationRendererTests {
         #expect(alert.body == "Error")
     }
 
+    @Test(arguments: [false, true])
+    func anApprovalSaysWhatToDoAndNamesNoAgent(detailed: Bool) throws {
+        let vector = try Self.vector(named: "a tool waits for an approval")
+        let record = try Self.record(forVector: vector, named: "box")
+        let userInfo = ["envelope": vector.envelope]
+
+        #expect(
+            AgentNotificationRenderer.alert(userInfo: userInfo, keys: [record], detailed: { _ in detailed })
+                == AgentNotificationRenderer.approval)
+        #expect(AgentNotificationRenderer.category(userInfo: userInfo, keys: [record]) == nil)
+        #expect(AgentNotificationRouting.isApproval(userInfo: userInfo, keys: [record]))
+        #expect(!AgentNotificationRouting.isApproval(userInfo: userInfo, keys: []))
+    }
+
     /// The Host is the same machine on every notification and would spend the
     /// whole title on an address; it must never reach the alert.
     @Test func neverNamesTheHost() throws {

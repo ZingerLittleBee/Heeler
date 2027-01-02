@@ -79,6 +79,7 @@ package struct NotificationDeviceEntry: Sendable, Equatable {
                 "blocked": .bool(notify.blocked),
                 "done": .bool(notify.done),
             ]),
+            "approvals": .bool(true),
         ])
     }
 }
@@ -235,10 +236,17 @@ package struct NotificationRegistrationFile: Sendable, Equatable {
         return NotificationRegistrationFile(devices: updated)
     }
 
+    private func acceptingApprovals(for owner: NotificationRegistrationOwner) -> NotificationRegistrationFile {
+        guard let own = ownIndex(of: owner), devices[own]["approvals"] != .bool(true) else { return self }
+        var updated = devices
+        updated[own].setKey("approvals", to: .bool(true))
+        return NotificationRegistrationFile(devices: updated)
+    }
+
     package func tidied(
         for owner: NotificationRegistrationOwner?, deviceToken: String, heldKeys: [Data]?
     ) -> (file: NotificationRegistrationFile, orphanKeyIDs: Set<String>) {
-        let base = owner.map { self.normalized(for: $0) } ?? self
+        let base = owner.map { self.normalized(for: $0).acceptingApprovals(for: $0) } ?? self
         guard let heldKeys else { return (base, []) }
         let held = Set(heldKeys.map { $0.base64URLEncodedString() })
         var kept: [JSONValue] = []

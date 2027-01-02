@@ -104,6 +104,19 @@
         "status": "blocked",
         "timestamp": 1753305600
       }
+    },
+    {
+      "name": "a tool waits for an approval",
+      "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "keyId": "Yw3NKWbEM2Y",
+      "envelope": "{\"v\":1,\"kid\":\"Yw3NKWbEM2Y\",\"n\":\"YXBwcm92YWxub25j\",\"ct\":\"0RRTNQDmmaCNHcA4oXnck_fRLPVa1sFfW7JONtX0X2ZWN_zcVehrlZ91-BO8GwYEHNiTQE4JGBCFT72s2AjpMurCAlrGfZZFIuYj1Q1snX2KfTnJku6_KIUTDmEbCaZ0SUB6VCi29lw\"}",
+      "payload": {
+        "paneId": "approval",
+        "agentKind": "Approval",
+        "status": "blocked",
+        "timestamp": 1766000000,
+        "approval": true
+      }
     }
   ],
   "invalid": [

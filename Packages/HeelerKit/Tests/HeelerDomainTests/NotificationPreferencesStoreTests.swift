@@ -862,7 +862,7 @@ struct NotificationPreferencesStoreTests {
 
     @Test func loadWritesTheFileOnlyWhenItDropsAnEntry() async throws {
         let transport = ScriptedTransport()
-        let mine = try ownEntry(notify: #"{"blocked":true,"done":true}"#, session: "")
+        let mine = try ownEntry(notify: #"{"blocked":true,"done":true},"approvals":true"#, session: "")
         let orphan = #"{"token":"\#(token.hex)","key":"\#(NotificationKeyStore.generateKey().base64URLEncodedString())","#
             + #""env":"sandbox","notify":{"blocked":true,"done":true},"session":"old"}"#
         let otherDevice = #"{"token":"ffff","key":"\#(NotificationKeyStore.generateKey().base64URLEncodedString())","#
