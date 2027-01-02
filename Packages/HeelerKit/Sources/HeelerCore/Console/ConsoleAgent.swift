@@ -51,6 +51,7 @@ package struct ConsoleAgent: Identifiable, Sendable, Equatable {
     package let repositoryCheckout: RepositoryCheckout?
     package var startsTerminalsInWindowsDirectories = false
     package var tabLabelIsAutomatic = false
+    package var savedLeadID: String?
     /// Only the resolved directory from the latest PaneInfo.
     private var paneDirectory: String?
 

@@ -64,6 +64,7 @@ package struct LaunchPreset: Codable, Equatable, Identifiable, Sendable {
 
     package var id = UUID()
     package var name: String
+    package var hostID: Host.ID?
     package var kind: SupportedAgentKind
     /// The Account's folder as chosen in the Host's Accounts, `~` for the
     /// home; nil launches the harness's Default Account.
@@ -76,6 +77,7 @@ package struct LaunchPreset: Codable, Equatable, Identifiable, Sendable {
     package init(
         id: UUID = UUID(),
         name: String,
+        hostID: Host.ID? = nil,
         kind: SupportedAgentKind,
         accountDirectory: String? = nil,
         arguments: String = "",
@@ -83,6 +85,7 @@ package struct LaunchPreset: Codable, Equatable, Identifiable, Sendable {
     ) {
         self.id = id
         self.name = name
+        self.hostID = hostID
         self.kind = kind
         self.accountDirectory = accountDirectory
         self.arguments = arguments

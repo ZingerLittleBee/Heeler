@@ -6,7 +6,7 @@
 // only Node built-ins, since it runs from that folder.
 
 import { execFile } from "node:child_process";
-import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { homedir } from "node:os";
@@ -181,6 +181,7 @@ const ASK_RESULT = "rpiv:ask-user:answer-result";
 const ANSWER_POLL_MS = 200;
 const ANSWER_OPEN_LIMIT_MS = 6 * 60 * 60 * 1000;
 const ANSWER_STALE_MS = 24 * 60 * 60 * 1000;
+const MARKER_TOUCH_MS = 10 * 1000;
 
 export function answersFolder(env = process.env) {
   return env.HEELER_PI_ANSWERS_DIR || join(homedir(), ".heeler", "pi-answers");
@@ -190,8 +191,88 @@ export function answerStem(toolCallId) {
   return String(toolCallId).replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 120);
 }
 
+const MARKER_VERSION = 1;
+const MARKER_LIMITS = { text: 2000, label: 300, description: 1000, questions: 12, options: 24, bytes: 32 * 1024, html: 64 * 1024 };
+const markerFolders = new Set();
+let exitHooked = false;
+
+const clip = (value, limit) => {
+  if (typeof value !== "string") return "";
+  const head = value.slice(0, limit);
+  const last = head.charCodeAt(head.length - 1);
+  return value.length > limit && last >= 0xd800 && last <= 0xdbff ? head.slice(0, -1) : head;
+};
+
+export function markerFor(prompt, toolCallId, pid = process.pid) {
+  const marker = { v: MARKER_VERSION, pid, toolCallId: String(toolCallId), kind: "question" };
+  const source = prompt?.questions;
+  if (!Array.isArray(source) || source.length === 0) return marker;
+  if (source.length > MARKER_LIMITS.questions) return { ...marker, tooLarge: true };
+  const questions = [];
+  for (const entry of source) {
+    const options = Array.isArray(entry?.options) ? entry.options : [];
+    if (options.length > MARKER_LIMITS.options) return { ...marker, tooLarge: true };
+    questions.push({
+      header: clip(entry?.header, MARKER_LIMITS.label),
+      question: clip(entry?.question, MARKER_LIMITS.text),
+      multiSelect: entry?.multiSelect === true,
+      options: options.map((option) => ({
+        label: clip(option?.label, MARKER_LIMITS.label),
+        description: clip(option?.description, MARKER_LIMITS.description),
+        hasPreview: option?.hasPreview === true,
+      })),
+    });
+  }
+  const sized = { ...marker, questions };
+  return Buffer.byteLength(JSON.stringify(sized)) > MARKER_LIMITS.bytes ? { ...marker, tooLarge: true } : sized;
+}
+
+export function formMarkerFor(html, toolCallId, pid = process.pid) {
+  const marker = { v: MARKER_VERSION, pid, toolCallId: String(toolCallId), kind: "form" };
+  return typeof html === "string" && Buffer.byteLength(html) <= MARKER_LIMITS.html ? { ...marker, html } : { ...marker, tooLarge: true };
+}
+
+export function writeMarker(folder, stem, marker) {
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const path = join(folder, `${stem}.open`);
+  writeFileSync(`${path}.tmp`, JSON.stringify(marker), { mode: 0o600 });
+  renameSync(`${path}.tmp`, path);
+  markerFolders.add(folder);
+  if (exitHooked) return;
+  exitHooked = true;
+  process.once("exit", () => {
+    for (const known of markerFolders) removeOwnMarkers(known);
+  });
+}
+
+export function touchMarker(folder, stem) {
+  try {
+    const now = new Date();
+    utimesSync(join(folder, `${stem}.open`), now, now);
+  } catch {
+  }
+}
+
+export function removeOwnMarkers(folder, pid = process.pid) {
+  try {
+    for (const name of readdirSync(folder)) {
+      if (!name.endsWith(".open")) continue;
+      try {
+        const marker = JSON.parse(readFileSync(join(folder, name), "utf8"));
+        if (marker?.pid === pid) rmSync(join(folder, name), { force: true });
+      } catch {
+      }
+    }
+  } catch {
+  }
+}
+
 export function bridgeQuestionAnswers(program, folder = answersFolder()) {
   try {
+    try {
+      mkdirSync(folder, { recursive: true, mode: 0o700 });
+    } catch {
+    }
     const events = program?.events;
     if (typeof events?.on !== "function" || typeof events?.emit !== "function") return;
     const openQuestionnaires = new Map();
@@ -272,12 +353,17 @@ export function bridgeQuestionAnswers(program, folder = answersFolder()) {
           }
         }
         for (const name of [`${stem}.json`, `${stem}.result.json`]) rmSync(join(folder, name), { force: true });
-        await writeFile(join(folder, `${stem}.open`), JSON.stringify({ toolCallId, pid: process.pid }), { mode: 0o600 });
+        writeMarker(folder, stem, markerFor(prompt, toolCallId));
         const opened = Date.now();
+        let touched = opened;
         clearInterval(openQuestionnaires.get(stem)?.timer);
         const timer = setInterval(() => {
           try {
             if (Date.now() - opened > ANSWER_OPEN_LIMIT_MS) return finish(stem);
+            if (Date.now() - touched >= MARKER_TOUCH_MS) {
+              touched = Date.now();
+              touchMarker(folder, stem);
+            }
             take(stem, toolCallId);
           } catch {
           }
@@ -336,16 +422,21 @@ async function answerForm(original, html, options, toolCallId, folder) {
       }
     }
     for (const suffix of [".json", ".result.json"]) rmSync(path(suffix), { force: true });
-    writeFileSync(path(".open"), JSON.stringify({ toolCallId, pid: process.pid }), { mode: 0o600 });
+    writeMarker(folder, stem, formMarkerFor(html, toolCallId));
   } catch {
     return original(html, options);
   }
   const close = new AbortController();
   const signal = options?.signal ? AbortSignal.any([options.signal, close.signal]) : close.signal;
   let timer;
+  let touched = Date.now();
   const answered = new Promise((resolve) => {
     timer = setInterval(() => {
       try {
+        if (Date.now() - touched >= MARKER_TOUCH_MS) {
+          touched = Date.now();
+          touchMarker(folder, stem);
+        }
         let data;
         try {
           data = JSON.parse(readFileSync(path(".json"), "utf8"))?.data;

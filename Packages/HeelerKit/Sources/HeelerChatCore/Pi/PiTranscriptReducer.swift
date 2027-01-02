@@ -1911,3 +1911,9 @@ private enum PiHTMLForm {
         }
     }
 }
+
+extension PiTranscriptReducer {
+    package static func formQuestions(in html: String) -> [ChatQuestion] {
+        PiHTMLForm.parse(html).questions
+    }
+}

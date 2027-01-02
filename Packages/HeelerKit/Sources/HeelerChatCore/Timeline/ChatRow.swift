@@ -220,6 +220,9 @@ package struct ChatRow: Identifiable, Sendable {
             case .table:
                 sawHardStructure = true
                 total += max(1, (block.table?.rows.count ?? 1) * 2)
+            case .math(let latex):
+                sawHardStructure = true
+                total += 2 * latex.components(separatedBy: "\\\\").count
             case .thematicBreak:
                 total += 1
             case .paragraph, .heading, .listItem:

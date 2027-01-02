@@ -747,6 +747,11 @@ extension ConsoleView {
                                 }
                             }
                     }
+                    .overlay(alignment: .bottom) {
+                        if tab == .agents, detailShowsSidebarToggle(for: .agents) {
+                            AgentCloseUndoOverlay(console: console)
+                        }
+                    }
                     .onDisappear { detailColumnDidDisappear(in: tab) }
                 }
             }
@@ -823,7 +828,9 @@ extension ConsoleView {
                 MainActorContent { agentsBrowser }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .overlay(alignment: .bottom) {
-                        AgentCloseUndoOverlay(console: console, bottomRoom: listDockRoom)
+                        if !detailShowsSidebarToggle(for: .agents) {
+                            AgentCloseUndoOverlay(console: console, bottomRoom: listDockRoom)
+                        }
                     }
                     .modifier(ConsoleListSearch(
                         text: Bindable(ui).agentSearchText, isPresented: Bindable(ui).isAgentSearchPresented,
@@ -843,7 +850,9 @@ extension ConsoleView {
                         MainActorContent { agentHostIssueCornerOverlay }
                     }
                     .safeAreaInset(edge: .bottom, spacing: 0) {
-                        AgentCloseUndoOverlay(console: console)
+                        if !detailShowsSidebarToggle(for: .agents) {
+                            AgentCloseUndoOverlay(console: console)
+                        }
                     }
                     .modifier(ConsoleListSearch(
                         text: Bindable(ui).agentSearchText, isPresented: Bindable(ui).isAgentSearchPresented,

@@ -26,6 +26,7 @@ struct TmuxAgentRuleTests {
         (["npm exec @anthropic-ai/claude-code"], "npm exec @anthropic-ai/claude-code", "claude"),
         // A native install running from a versioned path is known by its name.
         (["/home/dev/.local/share/claude/versions/2.1.87"], "claude", "claude"),
+        (["/Users/dev/.local/share/claude/versions/2.1.353", "--resume"], "2.1.353", "claude"),
     ])
     func aKnownAgentProgramInTheForegroundIsAnAgent(arguments: [String], command: String, expected: String) {
         #expect(kind(arguments, command: command) == expected)

@@ -1,9 +1,9 @@
 {
-  "version": "0.5.33",
+  "version": "0.5.34",
   "files": [
     {
       "path": "core/agent-rule.js",
-      "sha256": "a64018a2be8e4d08c9388a72f79bc8d1a55f1628f04a87ecdaa405575045a33a"
+      "sha256": "492bfb12c705f8bf0ddba4bb090dbd9c06e5d4d6709d605b153dd6841673653c"
     },
     {
       "path": "core/client.js",
@@ -43,7 +43,7 @@
     },
     {
       "path": "extensions/heeler-session.js",
-      "sha256": "c48185b3e9f5f21867193e76f95cbc7788ed15ae3c3f586dcedf594a87616425"
+      "sha256": "d3511a7e8cd2243e312e3267e2242d5b67ee85c55f3757efc2eca777a7d16db8"
     },
     {
       "path": "extensions/opencode/index.js",
@@ -95,7 +95,7 @@
     },
     {
       "path": "rex/websocket.js",
-      "sha256": "ca4b453e8c730e60a7d7394275faaca391fe04b67e6a4d8c333ae649593c7e65"
+      "sha256": "982c40fee195f994cba7140c5168bb925e57e1d49593f48b48b67ee0382cfa62"
     },
     {
       "path": "shared/activity-envelope.js",
@@ -251,7 +251,7 @@
     },
     {
       "path": "shared/usage/runtime-record.js",
-      "sha256": "1c939b5645d84d688210274ee0fd792920716727e593cc1606ad3e60f61f150a"
+      "sha256": "653157761e0db418243bec7a7fcd5406ed59afcfcdb09179471f5bd06b3d1c78"
     },
     {
       "path": "shared/usage/scan-worker.js",
@@ -347,7 +347,7 @@
     },
     {
       "path": "version.json",
-      "sha256": "4bcd89720dd646ce7b5547260a66401506a0f9ea34703bb8b019649d92a6e8e5"
+      "sha256": "dae7319d7af3c0d40bc53cea66b67d119d53998b920ca98053fbe97efeb918fd"
     }
   ]
 }

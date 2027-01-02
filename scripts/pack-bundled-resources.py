@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import lzma
+import shutil
 import struct
 import sys
 import zlib
@@ -67,6 +68,24 @@ def pack_helper(srcroot: Path, dest: Path) -> None:
     write_if_changed(dest / "helper.zlib", pack_entries_zlib(entries))
 
 
+def strip_math_fonts(dest: Path) -> None:
+    bundle = dest / "SwiftMath_SwiftMath.bundle"
+    fonts = bundle / "mathFonts.bundle"
+    if not fonts.is_dir():
+        return
+    if not (fonts / "latinmodern-math.otf").is_file():
+        raise RuntimeError(f"Latin Modern Math is missing from {fonts}")
+    unused = [
+        path
+        for path in sorted(fonts.iterdir())
+        if path.suffix in {".otf", ".plist", ".py"} and path.stem not in {"latinmodern-math", "Info"}
+    ]
+    for path in unused:
+        path.unlink()
+    if unused:
+        shutil.rmtree(bundle / "_CodeSignature", ignore_errors=True)
+
+
 def main(argv: list[str]) -> int:
     if len(argv) != 2:
         print("usage: pack-bundled-resources.py <srcroot> <resources_dest_dir>", file=sys.stderr)
@@ -75,6 +94,7 @@ def main(argv: list[str]) -> int:
     dest = Path(argv[1]).resolve()
     pack_notices(srcroot, dest)
     pack_helper(srcroot, dest)
+    strip_math_fonts(dest)
     return 0
 
 

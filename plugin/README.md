@@ -825,7 +825,7 @@ the app's update notice installs from that branch. See
 Plugin 0.7.0 adds Usage for Claude Code and Codex on Linux and macOS Hosts,
 plugin 0.10.0 (and Host Helper 0.5.8) adds Antigravity CLI (`agy`), and
 plugin 0.14.0 (and Host Helper 0.5.24) adds Oh My Pi (`omp`) and Pi (`pi`),
-and Host Helper 0.5.33 adds DeepSeek Harness (`dsh`).
+and Host Helper 0.5.34 adds DeepSeek Harness (`dsh`).
 Open the Host's Usage section in Heeler, then **View Usage Details** for
 today, 7-day and 30-day Token Usage, a daily chart, per-model totals and the
 top 10 working directories, for each day and range from plugin 0.11.0 and

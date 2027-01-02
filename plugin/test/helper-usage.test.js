@@ -181,6 +181,26 @@ suite("the Helper's runtime record", () => {
     assert.equal(readRecord("work").herdr, null);
   });
 
+  test("finds programs in ~/.local/bin when the core's PATH leaves it out", async () => {
+    const pathBin = join(root, "core bin");
+    const localBin = join(root, ".local", "bin");
+    mkdirSync(pathBin);
+    mkdirSync(localBin, { recursive: true });
+    for (const program of [join(pathBin, "codex"), join(localBin, "codex"), join(localBin, "claude")]) {
+      writeFileSync(program, "#!/bin/sh\nexit 99\n");
+      chmodSync(program, 0o755);
+    }
+    const child = await coreProcess({ PATH: pathBin, HOME: root });
+    await fakeCore("work", child.pid);
+
+    follow("work");
+    await waitFor(() => existsSync(recordPath("work")), "the record", PATIENCE_MS);
+
+    assert.equal(readRecord("work").claude, join(localBin, "claude"));
+    assert.equal(readRecord("work").codex, join(pathBin, "codex"), "PATH comes first");
+    assert.equal(readRecord("work").env.PATH, pathBin, "the recorded PATH stays the core's own");
+  });
+
   test("a reconnect to a core with a new pid records the new values", async () => {
     const first = await coreProcess({ HOME: root, CLAUDE_CONFIG_DIR: "/first/claude" });
     const old = await fakeCore("work", first.pid);
