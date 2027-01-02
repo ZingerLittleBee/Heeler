@@ -9,6 +9,16 @@ Entries reference the pull request that made the change.
 
 ### Added
 
+- Use a Rex server over Tailscale without an SSH login. In **Hosts**, tap **+**, then **Rex by Tailscale**, sign in and tap your Rex, or scan the code from `rex server tailscale pair`. On macOS and Linux everything works as it does over SSH, including **Chat**, files, GitHub, **Usage** and notifications; the Host needs `sshd`, `ssh-keygen` and `perl`, but its SSH service can stay off. On Windows you get terminals, Agent status and **New Agent**. (#1460; PR #1480)
+- Take back closing an Agent. Closing an idle Agent whose conversation can be resumed shows **Undo** for five seconds, with **Mark Done** to file the conversation as finished, unless closing it would close its Workspace too. In **Resume Conversation**, **Sort and Filter** orders the list by **Last Active**, title, directory or Agent and hides the ones marked **Done**. (#1036; PR #1196, PR #1474)
+- Write a shell command in a **Composer** before it runs. In a terminal, open **More** and choose **Use Composer** for a field that takes several lines, **Voice Input** and **Send To**; **Use Direct Input** goes back to typing straight into the terminal, which stays the default. (#1441; PR #1442)
+- Read LaTeX math in **Chat** as equations instead of its source. Wide ones scroll sideways, **Select Text** copies the LaTeX, and prices, shell variables and code stay as text. (#1430; PR #1459)
+- Reply to a **Done** notification from the notification itself. Touch and hold it, tap **Reply** and type; Heeler opens that Agent with your text waiting in its message field, and nothing is sent until you send it. (PR #1366)
+- Keep helper Workspaces with the one that started them. In **By Group** they join their lead's group, and in **By Workspace** they stay right after it. Whatever starts a helper has to name its lead: the `heeler_lead` token on Herdr TUI, the `@heeler-lead` option on tmux, or a `heeler-lead=<id>` label on Rex. (#1332, #1452; PR #1457, PR #1475)
+- Limit a **Launch Preset** to one Host, so it shows in **New Agent** only there. Presets you already have stay on **All Hosts**. (#1361; PR #1363)
+- Answer a question, a Bash permission or a plan from Claude Code in **Chat** on Herdr TUI Hosts when the terminal screen shows nothing Chat can read, as in a narrow pane or while herdr reports the Agent Working. (PR #1420)
+- Answer Pi and Oh My Pi questions in **Chat** on macOS and Linux Herdr TUI Hosts when the screen does not show them in full, and see the Agent as Blocked in **Agents** while one is open. Needs Heeler's extension from Host Helper 0.5.33 and a restart of the Agent. (#1443; PR #1448)
+- See Vercel Token Pass limits in **Usage**. They are off until you turn them on for a Host with a `vercel-limits.json` file, and need Vercel's `fx` CLI signed in there, with Host Helper 0.5.33 or plugin 0.17.0. (#1483; PR #1484)
 - Use **Chat** with Grok Build 2.0, the version Grok Build now updates to. Chat showed **Conversation Not Found** or an old copy of the conversation, and could not answer its prompts. Its conversations now open in Chat, in **Side Chat** and in **Resume** next to 1.x ones, and you can answer its command, edit and subagent prompts and any question with one answer. A question with several answers, or several questions in one card, still needs its keys. On macOS and Linux the Host needs `sqlite3` or `python3`. Its status on Herdr Core, tmux and Rex Hosts needs Host Helper 0.5.30, which Heeler offers as an update. (PR #1454)
 - Browse one Workspace at a time in **Agents** and **Terminals** with the new **By Group** view. A rail on the left lists your Workspaces by Host, each with its repository's icon and a ring for its status. Tap one to see its Agents and terminals together, under the main checkout and each worktree, or pull the page past its end to reach the next. Swipe right to show the names. Drag one icon onto another, or tap **New Group**, to keep Workspaces together in a group that folds and can be renamed, edited and deleted. **Choose Icon…** picks another image for a repository. The other views stay as they were. (PR #1258, PR #1355, PR #1451)
 - Use **Chat** with Codex, Antigravity CLI, OpenCode and Droid on native Windows Hosts running Herdr Core or Rex, and with OpenCode and Droid on Herdr TUI there. Codex on Herdr Core and Rex has to be started with `--no-daemon`, as on macOS and Linux. On Herdr Core, Droid's status in **Agents** stays **Unknown**, and so does that of an Antigravity CLI you start yourself without `AGY_CLI_OSC7501` set to `on`; Chat works with both. (PR #1449, PR #1450)
@@ -16,6 +26,11 @@ Entries reference the pull request that made the change.
 
 ### Changed
 
+- Select a word or a whole link in a terminal with one long press. A **Select** menu used to come first. (PR #1472)
+- Sign in to Tailscale without leaving Heeler. The page closes by itself once the network is online, and Hosts that were waiting for the sign-in reconnect on their own. (PR #1480)
+- Open a long **Chat** sooner on Rex over Tailscale, and follow one without downloading the screenshots in it. (PR #1480)
+- Pair a Herdr TUI Host from the setup guide with `npx -y heeler-pair@latest`, as on the other Hosts, without installing the plugin first.
+- See DeepSeek Harness by name in **Agents** and notifications instead of `dsh-tui`. (PR #1487)
 - See the rings, dots and progress bars of working Agents in orange in light mode, where they looked brown. (PR #1462)
 - Open long conversations in **Chat** sooner, and scroll back through them faster. The Host does far less work for a Claude Code or Codex conversation above about 1 MB, and Grok Build, Pi, Oh My Pi and Droid conversations take fewer round trips: a long one opens about 2.5 times faster on a slow connection. (PR #1393, PR #1423)
 - Have every Claude Code Chat on a Herdr TUI Host ready sooner after connecting. Heeler reads them side by side instead of one after another: with ten Agents on a 100 ms connection that takes about 6 seconds instead of 29. (PR #1417)
@@ -28,6 +43,24 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Stop the app from crashing when you tap a Workspace icon in **By Group**. (#1463; PR #1466)
+- Stop the app from crashing when you go back from an Agent to the list on iPhone, and when new messages arrive while you scroll a **Chat**. (PR #1479)
+- Keep **Agents** and **Terminals** from stalling on iPhone while you scroll a list about one screen long. (#1392; PR #1470)
+- Reconnect a Host that uses Tailscale inside Heeler after the device moves between Wi-Fi and cellular. It stayed offline until Heeler was restarted. (PR #1480)
+- Open a saved conversation in **By Group** while its Host is not connected. Tapping it did nothing. (PR #1480)
+- Fill the device's width with a tmux Pane from a split window while a desktop terminal is attached to the same session. It kept its narrow share of the desktop's width. The desktop gets its size back when you leave the Pane. (#1467; PR #1468)
+- Open an OpenCode conversation in **Chat** when you start the Agent from **New Agent** on a Rex Host, and keep it on a tmux Host after Heeler restarts. Both showed **Can't Tell the Conversation**. Restart Agents that were started before this update. (PR #1481)
+- Open the **Chat** of a Claude Code Agent on a Herdr TUI Host that runs with its own config folder, as from a **Launch Preset**. It said **Conversation Not Found** unless that folder was one of the Host's Accounts. (#1437; PR #1439)
+- Send a message with images from the Agent's terminal view right after **New Agent**. Herdr rejected it with "is not an active named agent". (#1435; PR #1440)
+- Jump to the first message by holding the up arrow in **Chat**. From the latest message it went straight back to the end. (PR #1432)
+- Keep an Oh My Pi reply in view when a todo reminder makes it go on. The full reply was folded away under **Worked for**. (#1453; PR #1456)
+- Keep **Stop** in **Chat** from closing a side question's card in the terminal while the turn runs on. Stop the question in **Side Chat** instead. Grok Build side questions that contain `/goal` or `/btw` are refused, since it would run them as commands. (PR #1425)
+- List Claude Code under **Agents** when it was started by its versioned path, such as `~/.local/share/claude/versions/2.1.353`. It showed under **Terminals**. Herdr Core and tmux Hosts need Host Helper 0.5.33 for its notifications. (#1489; PR #1490)
+- Show Claude Code and Codex limits in **Usage** when they are installed in `~/.local/bin` and the Host's `PATH` leaves it out, as on Herdr Core Hosts started without your shell's `PATH`. Needs Host Helper 0.5.33 or plugin 0.17.0. (PR #1491)
+- Stop a **Usage** refresh from opening a Google sign-in page in the browser of a Linux Host with Antigravity CLI. A signed-out Host now says so within seconds. Needs Host Helper 0.5.33 or plugin 0.17.0. (#1358; PR #1469)
+- Suggest the config folder of a running Claude Code or Codex as an Account on Linux Herdr TUI Hosts, as on macOS. Needs plugin 0.17.0. (#1436; PR #1438)
+- Connect to tailcat tunnels started with `tailcat serve --hybrid`. (PR #1472)
+- Draw **Attach Links** and **Fill Password** in glass on light terminal themes, where they were gray and looked disabled. (PR #1471)
 - Stop showing a message with a photo twice in **Chat** with Claude Code 2.1.358. It was sent once, but a copy stayed at the bottom with "Sent. It hasn't appeared in the conversation yet." (PR #1465)
 - Show the background session a Claude Code terminal has open, such as one picked with `/resume`, in **Chat**, and send messages to it. Chat could stay on **No Messages Yet** while the terminal showed a full conversation. When several terminals each show one and Chat can't tell them apart, it asks you to **Choose a Conversation**. (PR #1455)
 - Keep a Claude Code conversation on screen in **Chat** after you press `←` in the terminal, which moves it to the background. Chat went to an empty **No Messages Yet** until the next message, even once `Esc` had brought the conversation back. (PR #1458)
