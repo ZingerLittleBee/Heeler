@@ -985,7 +985,9 @@ struct AgentTerminalView: View {
         .overlay(alignment: .top) {
             MainActorContent {
                 ZStack(alignment: .top) {
-                    if headerControlPlacement == .floating || isBackHeaderExpanded || connectionRecoveryTitle != nil {
+                    if terminalTopInset < backHeaderTop + AgentDetailHeader.controlSize,
+                        isBackHeaderExpanded || connectionRecoveryTitle != nil
+                    {
                         LinearGradient(
                             stops: [
                                 .init(color: themePalette.background.opacity(0.72), location: 0),
@@ -1057,7 +1059,10 @@ struct AgentTerminalView: View {
             actions: { backHeaderActions },
             agentActions: { composerActions },
             surfaceSwitch: chatSurfaceSwitch,
-            onBack: showsBackButton && usesVerticalToolbar ? onBack : nil))
+            onBack: showsBackButton && usesVerticalToolbar ? onBack : nil,
+            title: AgentDetailHeaderTitle(agent),
+            status: connectionRecoveryTitle.map { AgentDetailHeaderStatus(title: $0) },
+            isTitleCovered: suggestionsCoverHeader))
         .prioritizesVerticalDetailToolbar()
     }
 
@@ -1068,12 +1073,17 @@ struct AgentTerminalView: View {
             headerSharesBar: headerSharesBar, usesVerticalToolbar: usesVerticalToolbar)
     }
 
-    private var terminalTopInset: CGFloat {
+    private var baseTopInset: CGFloat {
         max(statusBarInset, topChromeInset, windowControlsHeight)
     }
 
+    private var terminalTopInset: CGFloat {
+        AgentDetailHeader.terminalTopInset(
+            baseTopInset: baseTopInset, barRow: barRow, controlPlacement: headerControlPlacement)
+    }
+
     private var backHeaderTop: CGFloat {
-        AgentDetailHeader.top(outputTop: terminalTopInset, barRow: barRow)
+        AgentDetailHeader.top(outputTop: baseTopInset, barRow: barRow)
     }
 
     private var backHeaderActions: [AgentDetailHeaderAction] {
@@ -2278,6 +2288,9 @@ private struct AgentDetailHeaderBarControlsHost: ViewModifier {
     let agentActions: @MainActor () -> AgentComposerActions?
     let surfaceSwitch: AgentDetailSurfaceSwitch?
     let onBack: (() -> Void)?
+    let title: AgentDetailHeaderTitle?
+    let status: AgentDetailHeaderStatus?
+    let isTitleCovered: Bool
 
     func body(content: Content) -> some View {
         content.detailHeaderBarControls(
@@ -2287,7 +2300,10 @@ private struct AgentDetailHeaderBarControlsHost: ViewModifier {
             actions: actions(),
             agentActions: agentActions(),
             surfaceSwitch: surfaceSwitch,
-            onBack: onBack)
+            onBack: onBack,
+            title: title,
+            status: status,
+            isTitleCovered: isTitleCovered)
     }
 }
 
