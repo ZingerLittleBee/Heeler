@@ -166,10 +166,18 @@ extension ChatTextSelection: @preconcurrency UIEditMenuInteractionDelegate {
 }
 
 struct ChatSelectableText: UIViewRepresentable {
+    enum CardStyle: Equatable {
+        case title
+        case question
+        case answer
+        case detail
+        case footnote
+    }
+
     enum Source: Equatable {
         case markdown([ChatMarkdownBlock], isMuted: Bool)
         case message(AttributedString, command: String?)
-        case question(AttributedString)
+        case card(AttributedString, style: CardStyle)
     }
 
     let source: Source
@@ -206,7 +214,7 @@ struct ChatSelectableText: UIViewRepresentable {
             switch source {
             case .markdown(let blocks, let isMuted): builder.markdown(blocks, isMuted: isMuted)
             case .message(let marked, let command): builder.message(marked, command: command)
-            case .question(let marked): builder.question(marked)
+            case .card(let marked, let style): builder.card(marked, style: style)
             }
         view.show(content, key: key)
         host.setNeedsLayout()
@@ -616,9 +624,16 @@ struct ChatSelectableTextBuilder {
         }
     }
 
-    func question(_ marked: AttributedString) -> Output {
-        let text = inline(
-            marked, font: typography.font(.body, weight: .semibold), color: .label, opensImages: opensImages)
+    func card(_ marked: AttributedString, style: ChatSelectableText.CardStyle) -> Output {
+        let (font, color): (UIFont, UIColor) =
+            switch style {
+            case .title: (typography.font(.headline), .label)
+            case .question: (typography.font(.body, weight: .semibold), .label)
+            case .answer: (typography.font(.body), .label)
+            case .detail: (typography.font(.subheadline), .secondaryLabel)
+            case .footnote: (typography.font(.footnote), .secondaryLabel)
+            }
+        let text = inline(marked, font: font, color: color, opensImages: opensImages)
         return Output(text: text, topInset: 0, bottomInset: 0)
     }
 
