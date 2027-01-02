@@ -103,6 +103,17 @@ package struct AgentCloseLoss: OptionSet, Sendable {
         }
         return String(localized: "This closes the pane on the Host. Resume can't bring this conversation back.")
     }
+
+    package var tabMessage: String? {
+        let pane = subtracting(.workspace)
+        guard !pane.isEmpty else { return nil }
+        if pane.contains(.turn) {
+            return pane.contains(.conversation)
+                ? String(localized: "Stops a turn in progress. Resume can't bring every conversation in this tab back.")
+                : String(localized: "Stops a turn in progress. You can bring the conversations back from Resume.")
+        }
+        return String(localized: "Resume can't bring every conversation in this tab back.")
+    }
 }
 
 package enum AgentCloseRequest: Equatable, Sendable {

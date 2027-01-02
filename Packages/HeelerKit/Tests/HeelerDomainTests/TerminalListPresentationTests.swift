@@ -224,6 +224,18 @@ struct TerminalListPresentationTests {
         #expect(TerminalOverviewScope.terminals.shown(panes) == [shell])
     }
 
+    @Test func tabGroupsKeepEveryPaneOnceUnderItsTab() {
+        let host = Host.fixture(name: "alpha")
+        let panes = ["a", "a", "b", "a", "c"].enumerated().map {
+            makeShell(host: host, workspaceID: $0.element, paneID: "\($0.element):p\($0.offset)", order: $0.offset)
+        }
+        let groups = TerminalTabGroup.groups(of: panes)
+        #expect(groups.map(\.id) == ["a:t1", "b:t1", "c:t1"])
+        #expect(groups.map { $0.terminals.map(\.paneID) } == [["a:p0", "a:p1", "a:p3"], ["b:p2"], ["c:p4"]])
+        #expect(groups.map(\.title) == ["shell", "shell", "shell"])
+        #expect(TerminalTabGroup.groups(of: []).isEmpty)
+    }
+
     @Test func sharedRepositoryKeyPinsLinkedWorktreesAcrossAgentsAndTerminals() {
         let host = Host.fixture(name: "alpha")
         let repoKey = PinnedWorkspacesStore.repositoryKey("/src/heeler/.git")

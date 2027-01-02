@@ -206,10 +206,94 @@ final class TerminalPreviewStore {
     }
 }
 
+@MainActor
+struct WorkspacePaneCloser {
+    enum Target {
+        case pane(ConsoleTerminal)
+        case tab(TerminalTabGroup)
+    }
+
+    let console: ConsoleStore
+
+    func offersClose(_ terminal: ConsoleTerminal) -> Bool {
+        console.capabilities(for: terminal.hostID).closeTab
+    }
+
+    func scope(of target: Target) -> TerminalCloseScope {
+        switch target {
+        case .pane(let terminal):
+            if let agent = agent(at: terminal) {
+                return ConsoleView.closeScope(for: agent, in: console)
+            }
+            if console.closesWorkspaceWithTab(of: terminal) { return .workspace }
+            return console.closesTab(of: terminal) ? .tab : .pane
+        case .tab(let group):
+            guard let first = group.terminals.first else { return .tab }
+            let hidden = console.deferredCloseHiddenIDs
+            let isLast = !console.terminals(on: first.hostID, workspaceID: first.workspaceID)
+                .contains { terminal in
+                    terminal.tabID != group.id
+                        && !(terminal.agentID.map { hidden.contains($0) } ?? false)
+                }
+            return isLast ? .workspace : .tab
+        }
+    }
+
+    func message(for target: Target) -> String {
+        switch target {
+        case .pane(let terminal):
+            guard let agent = agent(at: terminal) else { return scope(of: target).message(for: terminal) }
+            if case .closeAgent(let loss) = console.closeRequest(for: agent), !loss.isEmpty {
+                return loss.message(workspace: agent.workspaceLabel)
+            }
+            return ConsoleView.tabCloseMessage(for: agent, in: console)
+        case .tab(let group):
+            guard let first = group.terminals.first, group.terminals.count > 1 else {
+                return group.terminals.first.map { message(for: .pane($0)) } ?? ""
+            }
+            let panes = String(
+                localized: "Closes all \(group.terminals.count) terminals in this tab and stops what they are running.")
+            let loss = group.terminals.compactMap(agent(at:)).reduce(into: AgentCloseLoss()) { combined, agent in
+                if case .closeAgent(let agentLoss) = console.closeRequest(for: agent) {
+                    combined.formUnion(agentLoss)
+                }
+            }
+            var parts = [panes]
+            if let lossMessage = loss.tabMessage {
+                parts.append(lossMessage)
+            }
+            if scope(of: target) == .workspace {
+                parts.append(TerminalCloseScope.workspaceMessage(naming: first.workspaceLabel))
+            }
+            return parts.joined(separator: "\n\n")
+        }
+    }
+
+    func close(_ target: Target) async throws {
+        switch target {
+        case .pane(let terminal):
+            if let agent = agent(at: terminal) {
+                try await console.closeAgent(agent)
+            } else {
+                try await console.closeTerminal(terminal)
+            }
+        case .tab(let group):
+            guard let first = group.terminals.first else { return }
+            try await console.closeTab(group.id, on: first.hostID)
+        }
+    }
+
+    private func agent(at terminal: ConsoleTerminal) -> ConsoleAgent? {
+        terminal.agentID.flatMap { id in console.agents.first { $0.id == id } }
+    }
+}
+
 struct WorkspaceTerminalOverview: View {
     let terminals: [ConsoleTerminal]
     let selectedPaneID: String
-    let initialScope: TerminalOverviewScope
+    var initialScope: TerminalOverviewScope = .all
+    var groupsByTab = false
+    var closer: WorkspacePaneCloser? = nil
     var subtitle = ""
     var previewKey: (ConsoleTerminal) -> String = { $0.paneID }
     let agentStatus: @MainActor (ConsoleTerminal) -> AgentStatus?
@@ -235,9 +319,18 @@ struct WorkspaceTerminalOverview: View {
     @State private var gridPositions: [TerminalOverviewScope: ScrollPosition] = [:]
     @State private var thumbnailFrames = TerminalOverviewThumbnailFrames()
     @State private var pickedScope: TerminalOverviewScope?
+    @State private var tabJump: TabJump?
+    @State private var tabSections = TerminalOverviewTabSections()
+    @State private var pendingClose: WorkspacePaneCloser.Target?
+    @State private var closeFailure: String?
     @ScaledMetric(relativeTo: .footnote) private var compactColumnWidth: CGFloat = 150
     @ScaledMetric(relativeTo: .footnote) private var regularColumnWidth: CGFloat = 220
     @ScaledMetric(relativeTo: .footnote) private var landscapeColumnWidth: CGFloat = 230
+
+    private struct TabJump: Equatable {
+        let tabID: String
+        let count: Int
+    }
 
     private static let portraitAspectRatio: CGFloat = 172.0 / 226.0
     private static let landscapeAspectRatio: CGFloat = 4.0 / 3.0
@@ -259,7 +352,31 @@ struct WorkspaceTerminalOverview: View {
             GeometryReader { geometry in
                 pages(isLandscape: geometry.size.width > geometry.size.height, sides: geometry.safeAreaInsets)
             }
-            .safeAreaInset(edge: .top) { scopePicker }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                VStack(spacing: 0) {
+                    scopePicker
+                    if groupsByTab { tabStrip }
+                }
+            }
+            .alert(
+                pendingClose.flatMap { closer?.scope(of: $0).confirmationTitle } ?? "",
+                isPresented: Binding(get: { pendingClose != nil }, set: { if !$0 { pendingClose = nil } })
+            ) {
+                Button(pendingClose.flatMap { closer?.scope(of: $0).actionTitle } ?? "", role: .destructive) {
+                    confirmClose()
+                }
+                Button("Cancel", role: .cancel) { pendingClose = nil }
+            } message: {
+                Text(pendingClose.flatMap { closer?.message(for: $0) } ?? "")
+            }
+            .alert(
+                "Couldn't Close Terminal",
+                isPresented: Binding(get: { closeFailure != nil }, set: { if !$0 { closeFailure = nil } })
+            ) {
+                Button("OK", role: .cancel) { closeFailure = nil }
+            } message: {
+                Text(closeFailure ?? "")
+            }
             .background(themeColors.background.ignoresSafeArea())
             .navigationTitle("Overview")
             .navigationBarTitleDisplayMode(.inline)
@@ -342,26 +459,33 @@ struct WorkspaceTerminalOverview: View {
     }
 
     private func grid(_ ordered: [ConsoleTerminal], on page: TerminalOverviewScope, isLandscape: Bool) -> some View {
-        let columnWidth = isLandscape ? landscapeColumnWidth : isRegular ? regularColumnWidth : compactColumnWidth
-        let aspectRatio = isLandscape ? Self.landscapeAspectRatio : Self.portraitAspectRatio
-        return ScrollViewReader { proxy in
+        ScrollViewReader { proxy in
             ScrollView {
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: columnWidth), spacing: isRegular ? 20 : 14, alignment: .top)],
-                    spacing: isRegular ? 28 : 22
-                ) {
-                    ForEach(ordered) { @Sendable terminal in
-                        MainActorContent {
-                            card(terminal, on: page, aspectRatio: aspectRatio)
-                                .id(previewKey(terminal))
-                                .onAppear { previews.cardDidAppear(previewKey(terminal), on: page) }
-                                .onDisappear { previews.cardDidDisappear(previewKey(terminal), on: page) }
+                Group {
+                    if groupsByTab {
+                        VStack(alignment: .leading, spacing: isRegular ? 32 : 26) {
+                            ForEach(TerminalTabGroup.groups(of: ordered)) { @Sendable group in
+                                MainActorContent {
+                                    VStack(alignment: .leading, spacing: 12) {
+                                        if tabGroups.count > 1 { tabHeader(group) }
+                                        cards(group.terminals, on: page, isLandscape: isLandscape)
+                                    }
+                                    .onGeometryChange(for: CGFloat.self) {
+                                        $0.frame(in: .named(Self.gridSpace)).minY
+                                    } action: { top in
+                                        tabDidLayOut(group.id, on: page, top: top)
+                                    }
+                                }
+                            }
                         }
+                    } else {
+                        cards(ordered, on: page, isLandscape: isLandscape)
                     }
                 }
                 .padding(.horizontal, isRegular ? 20 : 16)
                 .padding(.top, 8)
                 .padding(.bottom, 24)
+                .coordinateSpace(.named(Self.gridSpace))
             }
             .scrollPosition(
                 Binding(
@@ -375,11 +499,166 @@ struct WorkspaceTerminalOverview: View {
             .onAppear {
                 if let offset = shownVisit.offsets[page] {
                     gridPositions[page] = ScrollPosition(y: offset)
-                } else {
+                } else if !groupsByTab {
                     proxy.scrollTo(selectedPaneID, anchor: .center)
                 }
             }
+            .onChange(of: tabJump) { _, jump in
+                guard let jump, let top = tabSections.tops[.init(page: page, key: jump.tabID)] else { return }
+                withAnimation(reduceMotion ? nil : .snappy) {
+                    gridPositions[page, default: ScrollPosition()].scrollTo(y: top)
+                }
+            }
         }
+    }
+
+    private func cards(
+        _ terminals: [ConsoleTerminal], on page: TerminalOverviewScope, isLandscape: Bool
+    ) -> some View {
+        let columnWidth = isLandscape ? landscapeColumnWidth : isRegular ? regularColumnWidth : compactColumnWidth
+        let aspectRatio = isLandscape ? Self.landscapeAspectRatio : Self.portraitAspectRatio
+        return LazyVGrid(
+            columns: [GridItem(.adaptive(minimum: columnWidth), spacing: isRegular ? 20 : 14, alignment: .top)],
+            spacing: isRegular ? 28 : 22
+        ) {
+            ForEach(terminals) { @Sendable terminal in
+                MainActorContent {
+                    card(terminal, on: page, aspectRatio: aspectRatio)
+                        .id(previewKey(terminal))
+                        .onAppear { previews.cardDidAppear(previewKey(terminal), on: page) }
+                        .onDisappear { previews.cardDidDisappear(previewKey(terminal), on: page) }
+                }
+            }
+        }
+    }
+
+    private var tabGroups: [TerminalTabGroup] { TerminalTabGroup.groups(of: terminals) }
+
+    private var currentTabID: String? {
+        terminals.first { previewKey($0) == selectedPaneID }?.tabID
+    }
+
+    private static let gridSpace = "overview.grid"
+
+    private func tabDidLayOut(_ tabID: String, on page: TerminalOverviewScope, top: CGFloat) {
+        tabSections.tops[.init(page: page, key: tabID)] = top
+        guard tabID == currentTabID, shownVisit.offsets[page] == nil,
+            tabSections.positionedPages.insert(page).inserted
+        else { return }
+        gridPositions[page] = ScrollPosition(y: top)
+    }
+
+    private var tabStrip: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(tabGroups) { @Sendable group in
+                    MainActorContent { tabChip(group) }
+                }
+                if let onNewTerminal {
+                    Button(action: onNewTerminal) {
+                        Group {
+                            if isCreatingTerminal {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Image(systemName: "plus")
+                            }
+                        }
+                        .frame(width: 36, height: 36)
+                        .overlay { Circle().strokeBorder(Color.primary.opacity(0.14), lineWidth: 1) }
+                        .contentShape(.circle)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isCreatingTerminal)
+                    .accessibilityLabel("New Tab")
+                    .accessibilityIdentifier("overview.new-tab")
+                }
+            }
+            .padding(.horizontal, isRegular ? 20 : 16)
+        }
+        .scrollIndicators(.hidden)
+        .padding(.bottom, 8)
+        .background(themeColors.background)
+    }
+
+    private func tabChip(_ group: TerminalTabGroup) -> some View {
+        let isCurrent = group.id == currentTabID
+        return Button {
+            tabJump = TabJump(tabID: group.id, count: (tabJump?.count ?? 0) + 1)
+        } label: {
+            Text(verbatim: group.shortTitle)
+                .font(.subheadline.weight(isCurrent ? .semibold : .regular))
+                .lineLimit(1)
+                .frame(minWidth: 12, maxWidth: 180)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, 12)
+                .frame(height: 36)
+                .background(isCurrent ? AnyShapeStyle(.fill.secondary) : AnyShapeStyle(.clear), in: .capsule)
+                .overlay { Capsule().strokeBorder(Color.primary.opacity(isCurrent ? 0 : 0.14), lineWidth: 1) }
+                .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .contextMenu { closeTabButton(group) }
+        .accessibilityLabel(group.title)
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
+        .accessibilityIdentifier("overview.tab.\(group.id)")
+    }
+
+    @ViewBuilder
+    private func closeTabButton(_ group: TerminalTabGroup) -> some View {
+        if let closer, group.terminals.allSatisfy(closer.offersClose) {
+            Button("Close Tab", systemImage: "xmark", role: .destructive) {
+                pendingClose = .tab(tabGroups.first { $0.id == group.id } ?? group)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func cardMenu(_ terminal: ConsoleTerminal, zoomingFrom id: TerminalOverviewThumbnailFrames.ID) -> some View {
+        Button("Open", systemImage: "arrow.up.right") { select(terminal, zoomingFrom: id) }
+        if let closer, closer.offersClose(terminal) {
+            Button(closer.scope(of: .pane(terminal)).actionTitle, systemImage: "xmark", role: .destructive) {
+                pendingClose = .pane(terminal)
+            }
+        }
+    }
+
+    private func confirmClose() {
+        guard let closer, let target = pendingClose else { return }
+        pendingClose = nil
+        Task { @MainActor in
+            do {
+                try await closer.close(target)
+            } catch {
+                closeFailure = ConsoleStore.tabCloseFailureMessage(for: error)
+            }
+        }
+    }
+
+    private func tabHeader(_ group: TerminalTabGroup) -> some View {
+        let isCurrent = group.id == currentTabID
+        return HStack(spacing: 6) {
+            Image(systemName: "rectangle.topthird.inset.filled")
+                .font(.footnote)
+                .accessibilityHidden(true)
+            Text(verbatim: group.title)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .accessibilityAddTraits(isCurrent ? [.isHeader, .isSelected] : .isHeader)
+            Spacer(minLength: 8)
+            if let closer, group.terminals.allSatisfy(closer.offersClose) {
+                Menu {
+                    closeTabButton(group)
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .frame(width: 44, height: 32)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Tab actions")
+            }
+        }
+        .foregroundStyle(isCurrent ? .primary : .secondary)
+        .accessibilityElement(children: .contain)
     }
 
     @ToolbarContentBuilder
@@ -400,7 +679,7 @@ struct WorkspaceTerminalOverview: View {
         ToolbarItem(placement: .cancellationAction) {
             Button("Close", systemImage: "xmark", action: onClose)
         }
-        if let onNewTerminal {
+        if let onNewTerminal, !groupsByTab {
             ToolbarItem(placement: .primaryAction) {
                 if isCreatingTerminal {
                     ProgressView()
@@ -440,6 +719,7 @@ struct WorkspaceTerminalOverview: View {
             .contentShape(.rect)
         }
         .buttonStyle(TerminalOverviewCardStyle())
+        .contextMenu { cardMenu(terminal, zoomingFrom: source) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             terminal.isAgent
@@ -583,6 +863,12 @@ private final class TerminalOverviewThumbnailFrames {
     var frames: [ID: CGRect] = [:]
 }
 
+@MainActor
+private final class TerminalOverviewTabSections {
+    var tops: [TerminalOverviewThumbnailFrames.ID: CGFloat] = [:]
+    var positionedPages: Set<TerminalOverviewScope> = []
+}
+
 private struct TerminalOverviewCardStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -619,7 +905,6 @@ private struct TerminalOverviewThumbnailSlotView: View {
 
 struct WorkspaceTerminalOverviewCover: ViewModifier {
     @Binding var isPresented: Bool
-    let scope: TerminalOverviewScope
     let drawer: WorkspaceTerminalDrawer?
     let screenColors: () -> TerminalScreenColors
     var localScreen: (@MainActor (String) -> ANSIScreen?)? = nil
@@ -637,7 +922,8 @@ struct WorkspaceTerminalOverviewCover: ViewModifier {
                 WorkspaceTerminalOverview(
                     terminals: WorkspaceTerminalDrawer.ordered(drawer.terminals),
                     selectedPaneID: drawer.selectedPaneID,
-                    initialScope: scope,
+                    groupsByTab: true,
+                    closer: drawer.closer,
                     subtitle: Self.subtitle(of: drawer.terminals),
                     agentStatus: drawer.agentStatus,
                     opensOnChat: drawer.opensOnChat,
@@ -684,7 +970,6 @@ struct WorkspaceTerminalOverviewCover: ViewModifier {
 extension View {
     func workspaceTerminalOverview(
         isPresented: Binding<Bool>,
-        scope: TerminalOverviewScope,
         drawer: WorkspaceTerminalDrawer?,
         screenColors: @escaping () -> TerminalScreenColors,
         localScreen: (@MainActor (String) -> ANSIScreen?)? = nil,
@@ -694,7 +979,6 @@ extension View {
     ) -> some View {
         modifier(WorkspaceTerminalOverviewCover(
             isPresented: isPresented,
-            scope: scope,
             drawer: drawer,
             screenColors: screenColors,
             localScreen: localScreen,
@@ -704,13 +988,13 @@ extension View {
     }
 
     func workspaceTerminalOverview(
-        isPresented: Binding<Bool>, scope: TerminalOverviewScope, drawer: WorkspaceTerminalDrawer?,
+        isPresented: Binding<Bool>, drawer: WorkspaceTerminalDrawer?,
         screenColors: TerminalScreenColors,
         readBatch: TerminalScreenBatch?,
         onPick: @escaping (TerminalOverviewPick) -> Void
     ) -> some View {
         modifier(WorkspaceTerminalOverviewCover(
-            isPresented: isPresented, scope: scope, drawer: drawer, screenColors: { screenColors },
+            isPresented: isPresented, drawer: drawer, screenColors: { screenColors },
             readBatch: readBatch, onPick: onPick))
     }
 }
@@ -731,6 +1015,7 @@ extension ConsoleView {
             terminals: listed,
             selectedPaneID: "",
             initialScope: entry.visit.page ?? (entry.tab == .terminals ? .terminals : .agents),
+            closer: WorkspacePaneCloser(console: console),
             previewKey: key,
             agentStatus: { [console] in console.agentStatus(of: $0) },
             opensOnChat: { [console, detailSurface] target in

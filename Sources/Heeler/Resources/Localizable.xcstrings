@@ -21167,6 +21167,28 @@
         }
       }
     },
+    "Closes all %lld terminals in this tab and stops what they are running." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このタブの%lld個のターミナルをすべて閉じ、実行中の処理を停止します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭此标签页中的全部 %lld 个终端，并停止其中正在运行的内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉此分頁中的全部 %lld 個終端機，並停止其中正在執行的內容。"
+          }
+        }
+      }
+    },
     "Closes the pane running “%@”. The tab's other panes stay open." : {
       "localizations" : {
         "ja" : {
@@ -52793,6 +52815,28 @@
         }
       }
     },
+    "New Tab" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新規タブ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建标签页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增分頁"
+          }
+        }
+      }
+    },
     "New Terminal" : {
       "localizations" : {
         "ja" : {
@@ -70440,6 +70484,28 @@
         }
       }
     },
+    "Resume can't bring every conversation in this tab back." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このタブ内の会話の一部は「Resume」では元に戻せません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Resume”无法找回此标签页中的全部对话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「Resume」無法找回此分頁中的全部對話。"
+          }
+        }
+      }
+    },
     "Resume in %@" : {
       "localizations" : {
         "zh-Hans" : {
@@ -80479,6 +80545,50 @@
         }
       }
     },
+    "Stops a turn in progress. Resume can't bring every conversation in this tab back." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "進行中のターンを停止します。このタブ内の会話の一部は「Resume」では元に戻せません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这将停止进行中的轮次，且“Resume”无法找回此标签页中的全部对话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這會停止進行中的輪次，且「Resume」無法找回此分頁中的全部對話。"
+          }
+        }
+      }
+    },
+    "Stops a turn in progress. You can bring the conversations back from Resume." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "進行中のターンを停止します。会話は「Resume」から再開できます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这将停止进行中的轮次。对话可以从“Resume”中找回。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這會停止進行中的輪次。對話可以從「Resume」找回。"
+          }
+        }
+      }
+    },
     "Stops connecting without waiting for the timeout" : {
       "localizations" : {
         "ja" : {
@@ -81949,6 +82059,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "分頁名稱"
+          }
+        }
+      }
+    },
+    "Tab actions" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タブの操作"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标签页操作"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分頁操作"
           }
         }
       }
