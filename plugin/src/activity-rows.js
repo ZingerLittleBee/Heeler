@@ -9,11 +9,6 @@ const BUILTINS = new Set([
 const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
-/**
- * Malformed layouts leave older senders' identity rendering intact. An unknown
- * token is skipped on its own, so a newer app can add fields to a layout
- * without this plugin dropping the rest of it.
- */
 export function parseActivityRowLayout(value) {
   if (!value || !Array.isArray(value.rows) || value.rows.length > 3) return null;
   const rows = [];
@@ -55,7 +50,6 @@ function strippedSidebarTitle(raw) {
 
 const CLOCK = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
-/** A time field: unix seconds in `at` for apps that format it, Host-local `text` for older ones. */
 function timeField(kind, label, ms) {
   if (!Number.isFinite(ms)) return null;
   return { text: `${label} ${CLOCK.format(ms)}`, at: Math.floor(ms / 1000), kind };

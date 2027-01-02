@@ -79,12 +79,6 @@ export function parsePinnedPaneIds(value) {
   return ids;
 }
 
-/**
- * @param {{agents: object[], hostName: string, pinnedPaneIds?: unknown, workspaceLabels?: Map<string, string>,
- *   sinceByPane?: Record<string, number|null>, asOfMs?: number}} input
- *   `sinceByPane` (from trackSince) and `asOfMs` feed the `status_since` and `updated_at` row fields.
- * @returns {{counts: {working: number, blocked: number, done: number}, plaintextObject: object}}
- */
 export function buildActivityState({
   agents,
   hostName,
@@ -156,18 +150,6 @@ export function buildActivityState({
   };
 }
 
-/**
- * Hook-observed start of each eligible agent's current `(status,
- * state_change_seq)`, keyed by herdr `terminal_id` (docs/agents/
- * live-activity-contract.md, "Status since"). A start is kept while the pair
- * is unchanged, is `nowMs` for a pair first observed now, and is null
- * (unknown) when there is no comparable saved state: none saved, another herdr
- * server (`epoch` differs or is unknown), or any saved seq above the current one.
- *
- * @param {{v?: number, epoch?: string, terminals?: object}|null} previous last-state.json
- * @param {string|null} epoch identity of the herdr server's socket
- * @returns {{terminals: object, sinceByPane: Record<string, number|null>}}
- */
 export function trackSince(previous, agents, nowMs, epoch) {
   const current = (Array.isArray(agents) ? agents : []).map(parseEligible).filter(Boolean).map((entry) => ({
     ...entry,

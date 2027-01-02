@@ -266,7 +266,6 @@ async function listRowContext(binPath, agents, devices) {
   return { tabs, panes };
 }
 
-/** herdr server identity: the socket's inode and change time, or null when unknown. */
 function socketEpoch() {
   try {
     const stat = statSync(process.env.HERDR_SOCKET_PATH);
@@ -494,8 +493,6 @@ async function updateLiveActivity(configDir, session, stateDir, binPath, event) 
   const statuses = eligibleStatusMap(agents);
   const previous = lastState?.statuses ?? null;
   const preferences = devicePreferences(devices);
-  // Status start times are saved on every run that wins the claim, sent or
-  // not, so a skipped or failed push never moves `status_since`.
   const asOfMs = Date.now();
   const epoch = socketEpoch();
   const saved = readLastState(stateDir);
