@@ -800,7 +800,7 @@ struct HostMachineDetailView: View {
 
     private func routesSection(_ machine: HostMachine) -> some View {
         let certBlocksReconnect = isCertificateBlocked(machine)
-        let reconnectAction: (@MainActor () -> Void)? = if certBlocksReconnect {
+        let reconnectAction: (@MainActor () -> Void)? = if certBlocksReconnect || machine.isOff {
             nil
         } else if let reconnect = console.reconnect {
             {
