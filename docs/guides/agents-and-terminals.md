@@ -17,13 +17,29 @@ Each row leads with the program's icon inside a status ring: open and turning fo
 Each list remembers your arrangement at the top, and Host filters apply to both tabs.
 
 - **Filter Agents** (the circle with three lines) narrows by Host and status; **All Hosts** and **All Status** reset it. In **Terminals**, this button is **Filter by Host** once you have multiple Hosts.
-- The grouping button switches between **All Agents**, **By Host**, and **By Workspace** (one card per Workspace, with a repository's worktrees grouped together). Tap a Host or Workspace header to collapse it.
+- The grouping button switches between **All Agents**, **By Host**, **By Workspace** (one card per Workspace, with a repository's worktrees grouped together), and [**By Group**](#browse-by-group). Tap a Host or Workspace header to collapse it.
 - **+** starts a **New Agent** or **New Terminal**, or opens [**Resume**](chat.md#resume-a-conversation) on macOS and Linux Hosts.
 - Pull the list down for **Search Agents** or **Search Terminals**.
 
 | The grouping menu | By Workspace |
 | --- | --- |
-| <a href="images/agents/grouping-menu.png"><img src="images/agents/grouping-menu.png" width="260" alt="Agents list with the grouping menu open on All Agents, By Host, and By Workspace"></a> | <a href="images/agents/by-workspace.png"><img src="images/agents/by-workspace.png" width="260" alt="Agents grouped By Workspace, one card per Workspace with its Agent, Host, and changed lines"></a> |
+| <a href="images/agents/grouping-menu.png"><img src="images/agents/grouping-menu.png" width="260" alt="Agents list with the grouping menu open on All Agents, By Host, By Workspace, and By Group"></a> | <a href="images/agents/by-workspace.png"><img src="images/agents/by-workspace.png" width="260" alt="Agents grouped By Workspace, one card per Workspace with its Agent, Host, and changed lines"></a> |
+
+## Browse by Group
+
+Choose **By Group** from the grouping button (Heeler 0.1.31+) to see one Workspace at a time. The rail on the left lists your Workspaces by Host. The page beside it holds the open one, with its Agents and terminals under the main checkout and each worktree.
+
+| One Workspace | Names shown |
+| --- | --- |
+| <a href="images/agents/by-group.png"><img src="images/agents/by-group.png" width="260" alt="By Group with the Workspace rail on the left and the open Workspace's Agents and terminals beside it"></a> | <a href="images/agents/by-group-names.png"><img src="images/agents/by-group-names.png" width="260" alt="The Workspace rail expanded to show each Workspace's name and status"></a> |
+
+- Tap an icon to open its Workspace, or pull the page past its top or bottom to reach the next one. **All** lists every Agent.
+- Swipe right on the rail, or on empty space in the page, to show the names. Swipe left to hide them.
+- Drag one icon onto another to make a group, or tap **New Group**. Tap a group to fold it, and touch and hold it to edit or delete it.
+- A helper Workspace joins its lead's group by itself when whatever started it names the lead, on [Herdr TUI](herdr-tui.md#group-helper-workspaces-under-a-lead), [Tmux](tmux.md), or [Rex](rex.md). A group you made always wins, and a group made this way can't be edited.
+- Tap **+** beside a checkout to start a **New Agent** or **New Terminal** there. The main checkout also offers **New Worktree…**.
+- Heeler looks for each repository's own icon. Touch and hold an icon, then tap **Choose Icon…** to pick another image.
+- On iPhone, the tab bar folds into the button at the bottom of the rail. Tap it to switch tabs.
 
 ## Overview
 
@@ -42,14 +58,14 @@ Pins stay at the top and are stored separately on each iPhone or iPad.
 | Pin | Where | What it does |
 | --- | --- | --- |
 | **Pin Agent** | Swipe an Agent right, or touch and hold it. | Keeps it above unpinned Agents in the list and in the [Live Activity](notifications.md#live-activity). |
-| **Pin Workspace** | Swipe a Workspace header right, or touch and hold it, in **Terminals** or **By Workspace**. | Moves the Workspace to the top in both tabs. |
+| **Pin Workspace** | Swipe a Workspace header right, or touch and hold it, in **Terminals** or **By Workspace**. In **By Group**, touch and hold its icon. | Moves the Workspace to the top in both tabs. |
 | **Pin Terminal** | Touch and hold a terminal. | Moves it to the top of its Workspace, and that Workspace above unpinned ones. |
 
 Repeat the same action to unpin.
 
 ## Terminals
 
-**Terminals** lists shells and non-Agent programs, grouped **By Workspace** by default (with **By Host** and **All Terminals** options).
+**Terminals** lists shells and non-Agent programs, grouped **By Workspace** by default (with **By Host**, **By Group**, and **All Terminals** options).
 
 - Each row shows the terminal's name, directory, and running command.
 - Tap to open, swipe left to **Close**, and touch and hold for **Pin Terminal**, **Pin Workspace**, **Copy Path**, **Rename Tab**, and **Move to Workspace** where supported by the backend.

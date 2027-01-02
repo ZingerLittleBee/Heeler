@@ -293,6 +293,7 @@ package final class ShellTerminalStore {
 
     package let identity: ShellTerminalIdentity
     package let input = TerminalInputController()
+    package let composerDraft = ShellComposerDraft()
     package private(set) var terminal: AttachTerminalStore
 
     @ObservationIgnored private var takeover: Bool

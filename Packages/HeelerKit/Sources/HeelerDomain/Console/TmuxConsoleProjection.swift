@@ -61,7 +61,7 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
     /// What this device keeps of the Host by server instance, and its Pins.
     private let memory: HerdrCoreHostMemory
     private let pins: PinnedAgentsStore
-    private let workspacePins: PinnedWorkspacesStore?
+    private let onWorkspaceIDsReset: @MainActor () -> Void
     private let onPathsResolved: @MainActor (TmuxPaths) -> Void
     private let onSeenMarksChanged: @MainActor (String, [String: HerdrCoreTurnState.Mark]) -> Void
     private let onLatencyChange: @MainActor @Sendable () -> Void
@@ -120,7 +120,7 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
         session: TmuxHostSession,
         memory: HerdrCoreHostMemory,
         pins: PinnedAgentsStore,
-        workspacePins: PinnedWorkspacesStore? = nil,
+        onWorkspaceIDsReset: @escaping @MainActor () -> Void = {},
         gitGate: GitExecGate,
         sendClock: BlockedCardClock = .live,
         onPathsResolved: @escaping @MainActor (TmuxPaths) -> Void,
@@ -132,7 +132,7 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
         self.session = session
         self.memory = memory
         self.pins = pins
-        self.workspacePins = workspacePins
+        self.onWorkspaceIDsReset = onWorkspaceIDsReset
         self.gitGate = gitGate
         self.sendClock = sendClock
         self.onPathsResolved = onPathsResolved
@@ -385,7 +385,7 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
     private func noteInstance(_ instance: TmuxServerInstance) {
         if let known = memory.coreID(for: host.id), known != instance.id {
             pins.removePins(hostID: host.id)
-            workspacePins?.removeWorkspaceIDPins(hostID: host.id)
+            onWorkspaceIDsReset()
             pickRemoval?.cancel()
             pickRemoval = nil
             lastKnownAgentsByPane = [:]
@@ -1980,6 +1980,9 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
             queryOpenCode: { query in
                 try await session.withTransport { $0.hostServices }.queryOpenCode(query)
             },
+            queryGrokStore: { query in
+                try await session.withTransport { $0.hostServices }.queryGrokStore(query)
+            },
             accountDirectories: { kind in
                 let helperHost = try await session.withTransport { $0.hostHelperHost }
                 let data = try await HostHelperFiles(
@@ -1995,6 +1998,9 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
         }
         files.scanSwarm = { request in
             try await session.withTransport { $0.hostServices }.scanSwarm(request)
+        }
+        files.scanCommands = { request in
+            try await session.withTransport { $0.hostServices }.scanCommands(request)
         }
         files.readHeadAndTail = { path, headBytes, tailBytes, expectedSize in
             try await session.withTransport { $0.hostServices }.readHostFileHeadAndTailResult(
@@ -2089,13 +2095,9 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
         for pid in descendants {
             if let parent = facts[pid]?.parent { children[parent, default: []].append(pid) }
         }
-        func isGrok(_ fact: HostProcessReader.Facts?) -> Bool {
-            guard let name = fact?.name?.lowercased() else { return false }
-            return name == "grok" || name == "grok-build"
-        }
         var level = [root]
         while !level.isEmpty {
-            let named = level.filter { isGrok(facts[$0]) }
+            let named = level.filter { HerdrCoreAgentRule.names(facts[$0]?.name, "grok") }
             if named.count > 1 { return nil }
             if let found = named.first { return found }
             level = level.flatMap { children[$0] ?? [] }

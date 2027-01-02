@@ -159,8 +159,7 @@ struct OverlayPeerPickerView: View {
     }
 
     private func failureView(_ failure: TransportError) -> some View {
-        let loginURL = failure.overlayLoginURL.flatMap { network.acceptsLoginURL($0) ? $0 : nil }
-        return List {
+        List {
             Section {
                 LabeledContent(
                     "Status", value: OverlayStatusCopy.summary(nil, failure: failure))
@@ -169,9 +168,9 @@ struct OverlayPeerPickerView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
-                if let loginURL {
-                    Link(destination: loginURL) {
-                        Label("Sign In", systemImage: "person.badge.key")
+                if failure.overlayLoginURL != nil {
+                    OverlaySignInButton(networkIDs: [network.id]) {
+                        Task { await model.load() }
                     }
                 }
                 Button {

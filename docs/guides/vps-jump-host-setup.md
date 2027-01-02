@@ -83,7 +83,7 @@ Copy the public-key line (`ssh-ed25519 ...`). Never copy or upload the private k
 
 **Run on: iOS**
 
-In Heeler, open **Hosts** and tap **+**. Under **Authentication**, keep **Device Key** selected and tap **Copy authorized_keys Line**. It looks like:
+In Heeler, open **Hosts**, tap **+**, and choose **SSH**. Under **Authentication**, keep **Device Key** selected and tap **Copy authorized_keys Line**. It looks like:
 
 ```text
 ssh-ed25519 AAAA... heeler
@@ -436,7 +436,7 @@ The error log should be empty. This user LaunchAgent starts after the Mac user l
 
 **Run on: iOS**
 
-In **Hosts**, tap **+**, tap **More Options** to enter the tunnel and Jump Host fields, go back, and fill in the rest of the first step:
+In **Hosts**, tap **+**, choose **SSH**, tap **More Options** to enter the tunnel and Jump Host fields, go back, and fill in the rest of the first step:
 
 | Field | Value |
 |---|---|

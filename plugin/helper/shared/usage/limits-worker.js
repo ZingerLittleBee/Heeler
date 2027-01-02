@@ -22,6 +22,7 @@ import {
 } from "./limits-snapshot.js";
 import { ACCOUNT_PROGRAMS } from "./programs.js";
 import { readUsageRuntime } from "./runtime-record.js";
+import { VERCEL_PROGRAM, readVercelLimits, vercelLimitsEnabled } from "./vercel-limits.js";
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const unavailable = reason => ({ state: "unavailable", reason });
@@ -57,6 +58,7 @@ export async function refreshLimits({
   readClaudeLimitsElsewhere = null,
   readAgyLimitsElsewhere = null,
   readDesktopBatch = null,
+  readVercel = readVercelLimits,
   onHeartbeat = () => {},
   onProvidersChanged = () => {},
 }) {
@@ -67,6 +69,7 @@ export async function refreshLimits({
     }
   } catch {}
   const accountDir = accountDirectory ?? configDirectory;
+  const vercelLimits = vercelLimitsEnabled(accountDir);
   const accountFiles = readAccountFiles(accountDir, ACCOUNT_PROGRAMS);
   const accountsByProgram = Object.fromEntries(
     ACCOUNT_PROGRAMS.map(program => [program, programAccounts(runtime, accountFiles[program], program)]),
@@ -92,6 +95,7 @@ export async function refreshLimits({
     claudeLimits,
     codexLimits,
     agyLimits,
+    vercelLimits,
     forceRefresh,
     now: limitNow,
   });
@@ -105,6 +109,7 @@ export async function refreshLimits({
       codexFallback,
       prefs,
       now: Date.now(),
+      vercelLimits,
       refreshingProviders,
       limitsRefreshing: isRefreshing,
     });
@@ -125,6 +130,7 @@ export async function refreshLimits({
     limits.claude[account.id] = { ...limits.claude[account.id], nextAllowedAt: limitNow + 60_000 };
   }
   if (due.dueAgy) limits.agy = { ...limits.agy, nextAllowedAt: limitNow + 60_000 };
+  if (due.dueVercel) limits.vercel = { ...limits.vercel, nextAllowedAt: limitNow + 60_000 };
   writeJSON(join(directory, "limits.json"), limits);
   publishSnapshot(inFlight, true);
 
@@ -183,6 +189,15 @@ export async function refreshLimits({
   };
 
   const tasks = [];
+
+  if (due.dueVercel) {
+    tasks.push((async () => {
+      const reading = await readVercel(programRuntime.fx, directory);
+      limits.vercel = { report: reading, nextAllowedAt: Date.now() + 60_000 };
+      inFlight.delete(VERCEL_PROGRAM);
+      commitProgress();
+    })());
+  }
 
   if (due.dueCodexDefault) {
     tasks.push((async () => {

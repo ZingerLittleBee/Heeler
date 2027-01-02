@@ -147,6 +147,10 @@ package struct ChatSideChat: Equatable, Sendable {
 
     package var isAnswering: Bool { activeEntry != nil }
 
+    package var awaitingConfirmation: Entry? {
+        entries.last { $0.awaitsSource && $0.state == .answering }
+    }
+
     package var unreadCount: Int {
         entries.count { $0.isUnread }
     }

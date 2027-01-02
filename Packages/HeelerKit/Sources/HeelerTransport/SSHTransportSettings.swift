@@ -104,6 +104,7 @@ package struct SSHTransportSettings: Sendable {
     /// A Rex Host's server socket; nil sends connecting to look for it first
     /// (ADR 0049).
     package var rexSocket: RexSocket?
+    package var rexEndpoint: RexEndpointSettings?
     /// The launcher of the Host's herdr endpoint (Pairing Code v2, ADR 0023).
     /// When set, the session list, plugin list, and plugin config-dir
     /// commands are its builders, and the wake and attach execs run it in

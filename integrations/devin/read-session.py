@@ -217,7 +217,7 @@ def read(db, request):
             SELECT ? UNION ALL SELECT m.parent_node_id FROM message_nodes m JOIN chain ON m.node_id=chain.id
             WHERE m.session_id=? AND m.parent_node_id < m.node_id
         )
-        SELECT m.node_id FROM chain JOIN message_nodes m ON m.node_id=chain.id AND m.session_id=?
+        SELECT m.node_id FROM chain CROSS JOIN message_nodes m ON m.node_id=chain.id AND m.session_id=?
         WHERE json_extract(m.chat_message,'$.role') IN ('assistant','tool') OR
               (json_extract(m.chat_message,'$.role')='user' AND json_extract(m.chat_message,'$.metadata.is_user_input')=1)
               OR (json_extract(m.chat_message,'$.role')='system'

@@ -36,7 +36,7 @@ CLOUD_WORKFLOW = "TestFlight"
 CLOUD_XCCONFIG = "ci_scripts/testflight.xcconfig"
 CLOUD_GENERATED_XCCONFIG = "ci_scripts/testflight.generated.xcconfig"
 CLOUD_TAG_WAIT = 300
-CLOUD_OBSERVATIONS = 20
+CLOUD_OBSERVATIONS = 40
 
 
 class ReleaseError(Exception):

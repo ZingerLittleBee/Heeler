@@ -43,6 +43,23 @@ Open the Host and tap **Herdr TUI**. **Preflight** runs five checks in order and
 - **Worktrees and native Windows:** **Start in a new worktree** in **New Agent** works on macOS, Linux, and native Windows. **Files**, **Changes**, **Skills**, and **Resume** are macOS and Linux only (Composer SFTP uploads up to 16 MiB images / 64 MiB files work on all three platforms). See [Windows setup](windows-setup.md#supported-features-and-further-checks).
 - **Layout, actions, and slow links:** Workspaces, Tabs, and Panes map 1:1 to Herdr TUI; **Rename**, **Move to Workspace**, **Close Tab**, and **Copy Pane ID** act directly on Herdr. With [Heeler plugin](#the-heeler-plugin) 0.4.0+, sidebar layout preferences sync too. While a connection check waits on a slow link, an open Agent's title reads **Connection slow…** and input pauses until it answers or reconnects.
 
+## Group helper Workspaces under a lead
+
+Herdr does not record which Workspace started another. When whatever starts a helper Workspace (a lead Agent, a tool's own configuration, or a script of yours) names the lead, Heeler shows the helper in its lead's group in [**By Group**](agents-and-terminals.md#browse-by-group), in the rail and in the Agents list.
+
+Name the lead by setting the `heeler_lead` token on the helper Workspace. Its value is the lead's id: a Workspace id on Herdr, the one `herdr workspace list` shows (a session id on [Tmux](tmux.md) and [Rex](rex.md)):
+
+```sh
+herdr workspace report-metadata <helper workspace id> --source <name> --token "heeler_lead=<lead workspace id>"
+```
+
+`<name>` is any name for what sets the token. Heeler only reads the token. It never sets or changes one, it installs no hook, and a token only places a card: it never lets anything act on a Workspace.
+
+- **Where a helper goes:** If you put the lead in one of your groups, the helper joins that group. Otherwise the lead and its helpers share an automatic group named for the lead. A helper of a helper joins the same group as its lead.
+- **Your groups win:** A Workspace you put in a group stays there, whatever its token says. An automatic group is worked out again at every refresh and is never saved as a group, so it cannot be renamed, moved, or deleted. A Workspace that names a lead cannot be taken out of its lead's group; drag it into a group of your own to keep it somewhere else.
+- **In By Workspace:** The helper's card follows its lead's card, with the helpers in the Host's order, and the group ranks with its most urgent Agent. Pinning a lead or a helper moves the whole group, and only the pinned card shows as pinned. Your own groups do not apply there. A helper whose lead has no Agent card follows the nearest lead that has one.
+- **When nothing is grouped:** A token that names a Workspace that is not on the Host is ignored. A Workspace whose repository's worktrees name two different leads, or whose leads form a loop, is left where it was; a lead in one of your groups ends a loop, and its helpers follow it there. A lead is only looked up on the Host the token is on, so Workspaces on different Hosts never join.
+
 ## The Heeler plugin
 
 The Heeler plugin runs inside Herdr TUI on macOS and Linux. Connecting, terminals, and Chat work without it; installing it adds:
@@ -91,7 +108,7 @@ herdr integration install claude
 ```
 
 - **Supported programs & per-agent setup:** All 10 programs work on macOS and Linux; see [Chat](chat.md) and [Chat agents](chat-agents.md) for details, including `codex --no-daemon`, Amp's plugin, and [OpenCode custom launchers](chat-agents.md#opencode).
-- **Native Windows (Heeler 0.1.25+):** 7 programs (Claude Code, Codex, Grok Build, Pi, Oh My Pi, Antigravity CLI, and Droid) work over SFTP; OpenCode, Amp, and Devin CLI open on their terminal. See [Windows setup](windows-setup.md#supported-features-and-further-checks).
+- **Native Windows:** 6 programs (Claude Code, Codex, Grok Build, Pi, Oh My Pi, and Antigravity CLI) work over SFTP (Heeler 0.1.25+), and OpenCode and Droid work through Windows PowerShell (Heeler 0.1.31+); Amp and Devin CLI open on their terminal. See [Windows setup](windows-setup.md#supported-features-and-further-checks).
 
 **It worked if** opening the Agent shows **Show Chat** and its conversation. If Chat reads **Waiting for Conversation**, see [Chat troubleshooting](chat-troubleshooting.md#waiting-for-conversation).
 

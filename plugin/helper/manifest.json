@@ -1,9 +1,9 @@
 {
-  "version": "0.5.28",
+  "version": "0.5.33",
   "files": [
     {
       "path": "core/agent-rule.js",
-      "sha256": "17f18c033e248e777b79b7ca5df8c33d8a46045eedbdc5184f27ba3bf807bacc"
+      "sha256": "492bfb12c705f8bf0ddba4bb090dbd9c06e5d4d6709d605b153dd6841673653c"
     },
     {
       "path": "core/client.js",
@@ -43,7 +43,7 @@
     },
     {
       "path": "extensions/heeler-session.js",
-      "sha256": "dee8a56e609c4ddf47943ccfaece2224a57cc00705f4812cbf38c732e193ef13"
+      "sha256": "d3511a7e8cd2243e312e3267e2242d5b67ee85c55f3757efc2eca777a7d16db8"
     },
     {
       "path": "extensions/opencode/index.js",
@@ -55,7 +55,7 @@
     },
     {
       "path": "extensions/opencode/tui.js",
-      "sha256": "ddc78a8e3318a14561346c76ff5882835974abadfa5cc2db294a510e7fe1510c"
+      "sha256": "48216ef371144fed3b30acbc238b5c74d878dfd74ef75b0e98f0268bd2002bba"
     },
     {
       "path": "main.js",
@@ -95,7 +95,7 @@
     },
     {
       "path": "rex/websocket.js",
-      "sha256": "ca4b453e8c730e60a7d7394275faaca391fe04b67e6a4d8c333ae649593c7e65"
+      "sha256": "982c40fee195f994cba7140c5168bb925e57e1d49593f48b48b67ee0382cfa62"
     },
     {
       "path": "shared/activity-envelope.js",
@@ -155,11 +155,11 @@
     },
     {
       "path": "shared/usage/agy-limits.js",
-      "sha256": "9c75d313f4063e39de9e02639aca56de6ba4525347924a9a21e8aa1a1f00e09f"
+      "sha256": "12f6582f08047b84e444db7a284bd55e1adfca7d26345d1cf1334925b3174b2f"
     },
     {
       "path": "shared/usage/agy-scanner.js",
-      "sha256": "1e846704f2402349e094dd2d7292a54e8d1091f95456903a662ee395584030d3"
+      "sha256": "9f062afa393461aee6326164312a0da80f1b7d9cf1b2ab05f58e56c535f9ef30"
     },
     {
       "path": "shared/usage/buckets.js",
@@ -171,7 +171,7 @@
     },
     {
       "path": "shared/usage/checkpoint.js",
-      "sha256": "4353080061c71aab0721bd349f453ef1458de3b75e08f0acb5c7cf24679c93e3"
+      "sha256": "7b5f0ebcfd584cb84c63644e7ec088507b932e68a1e94f49ec0ef2de6c6849da"
     },
     {
       "path": "shared/usage/claude-limits.js",
@@ -195,7 +195,7 @@
     },
     {
       "path": "shared/usage/json-lines.js",
-      "sha256": "76ba64b9d127e38759ee2262cadc45be37ef7d8b38c5b4d866920cccc021de31"
+      "sha256": "f53e4a94e718ba2b8169725eb02a2912ee23aa278bd416b43be18391643362ba"
     },
     {
       "path": "shared/usage/limits-process.js",
@@ -203,11 +203,11 @@
     },
     {
       "path": "shared/usage/limits-snapshot.js",
-      "sha256": "51a03549d7c8a376bd1f9674f0889318b2aab1c90330dcdcde9f9cf4c5a5be53"
+      "sha256": "a5355f761578a658130404637d50858e60fed4dc2d9fe4046e1321fce36603c7"
     },
     {
       "path": "shared/usage/limits-worker.js",
-      "sha256": "a3fc662ad861974278481977ed4d1624e4e59631c8e4154d8e8f6cc47c1e1079"
+      "sha256": "7acd10bc3cbcf953abdb0848e16e3f1258e344721a1fa98d381c541feff32046"
     },
     {
       "path": "shared/usage/pi-omp-scanner.js",
@@ -235,7 +235,11 @@
     },
     {
       "path": "shared/usage/query.js",
-      "sha256": "d72ef2f1791393b6bd0d45c10a6f3b9198b1ba0d2e5a90c9ca28e93c834a7169"
+      "sha256": "17d4f5a31008b43eff8721cad04ce147c665a514b647e5bab78a9ed77891bc06"
+    },
+    {
+      "path": "shared/usage/read-checksum.js",
+      "sha256": "becc17864dc8d88b5c647c2fe3bb07c3376fd7136a99e4987974dac2f9439be6"
     },
     {
       "path": "shared/usage/repositories.js",
@@ -243,15 +247,19 @@
     },
     {
       "path": "shared/usage/runtime-record.js",
-      "sha256": "10009fe5d54e6a97456c182f24c81367ace41d8fc0f2026daa69573b809b995c"
+      "sha256": "22f9aa494da6664876918720ac727041b3f86cbec88c459bd29e86520524d9f8"
     },
     {
       "path": "shared/usage/scan-worker.js",
-      "sha256": "cb27323e45cf2a3465e288721911503ede89ea7e63357a96adbd6c5e52990c5f"
+      "sha256": "91877c75fd40b53fa051fb882a61fc8e38c9a7334df5b544b26c481478beb693"
+    },
+    {
+      "path": "shared/usage/vercel-limits.js",
+      "sha256": "243f5631a3dcbb3850415e8af68a4185162f9f06ddc9d246aac35e888a5265de"
     },
     {
       "path": "shared/usage/worker.js",
-      "sha256": "291292e86bdb46fdca6afbcb1a8fe04240c543bf646a7a080d64cd20cc8d0efe"
+      "sha256": "7f9071d10ba331ac7fd085f222b47858683cd95cec8a965edd8a46ac20c9e097"
     },
     {
       "path": "tmux/client.js",
@@ -287,7 +295,7 @@
     },
     {
       "path": "tmux/status.js",
-      "sha256": "93a606dee872fd308b8add27c2ee8020af573920767edec02dd5313185934a0e"
+      "sha256": "3397580b196e3df856de6fd406558b13ed147d6d68f07375695f4d8480d4cd1c"
     },
     {
       "path": "tmux/transcript-watcher.js",
@@ -335,7 +343,7 @@
     },
     {
       "path": "version.json",
-      "sha256": "0a98dd3746cd31bd64dc8f70a620fc3836a97aec32e08c53cba7949eb3623b38"
+      "sha256": "4bcd89720dd646ce7b5547260a66401506a0f9ea34703bb8b019649d92a6e8e5"
     }
   ]
 }

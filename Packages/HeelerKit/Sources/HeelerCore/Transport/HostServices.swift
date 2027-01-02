@@ -100,7 +100,7 @@ package protocol HarnessConfigFileAccess: Sendable {
 /// `Transport` refines this for Herdr TUI; herdr-core code depends on it
 /// without going through `Transport` (ADR 0032). Its gh runs are
 /// `GitHubHostCLI`'s (ADR 0065).
-package protocol HostServices: HarnessConfigFileAccess, HostFileHeadAndTailReading, OpenCodeReading, HostProjectReading, HostWorktreeAccess, GitHubHostCLI, DroidChatHookHost, DroidForegroundReading, DevinChatReading, AmpChatHost, HostSystemMetricsReading {
+package protocol HostServices: HarnessConfigFileAccess, HostFileHeadAndTailReading, OpenCodeReading, GrokStoreReading, HostProjectReading, HostWorktreeAccess, GitHubHostCLI, DroidChatHookHost, DroidForegroundReading, DevinChatReading, AmpChatHost, HostSystemMetricsReading {
     /// Stages one normalized app-owned image in private Host temporary
     /// storage. Concrete transports own destination selection, restrictive
     /// permissions, partial-file handling, and atomic completion (ADR 0006).
@@ -127,6 +127,8 @@ package protocol HostServices: HarnessConfigFileAccess, HostFileHeadAndTailReadi
     func runAgentMessage(_ script: Data) async throws -> String
 
     func runPiModelBridge(_ script: Data) async throws -> String
+
+    func handOffFile(_ handoff: HostFileHandoff) async throws -> HostFileHandoff.Outcome
 
     func openWebSocket(socketPath: String) async throws -> any HostWebSocket
 
@@ -167,6 +169,8 @@ package protocol HostServices: HarnessConfigFileAccess, HostFileHeadAndTailReadi
     func skimTranscript(_ request: HostTranscriptSkim.Request) async throws -> HostTranscriptSkim.Page
 
     func scanSwarm(_ request: HostSwarmScan.Request) async throws -> HostSwarmScan.Page
+
+    func scanCommands(_ request: HostCommandScan.Request) async throws -> HostCommandScan.Answer
 
     /// Replaces one Host text file only while it still holds `expected`, or while
     /// there is none when `expected` is nil, and otherwise throws
@@ -230,6 +234,10 @@ package extension HostServices {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
     }
 
+    func handOffFile(_ handoff: HostFileHandoff) async throws -> HostFileHandoff.Outcome {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+    }
+
     func openWebSocket(socketPath: String) async throws -> any HostWebSocket {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
     }
@@ -289,6 +297,10 @@ package extension HostServices {
     }
 
     func scanSwarm(_ request: HostSwarmScan.Request) async throws -> HostSwarmScan.Page {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+    }
+
+    func scanCommands(_ request: HostCommandScan.Request) async throws -> HostCommandScan.Answer {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
     }
 

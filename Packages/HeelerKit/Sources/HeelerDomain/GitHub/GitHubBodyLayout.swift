@@ -303,7 +303,7 @@ extension GitHubBody {
             var shown: [Int] = []
             for block in blocks {
                 switch block.kind {
-                case .code, .thematicBreak:
+                case .code, .math, .thematicBreak:
                     continue
                 case .html:
                     shown += Placeholders.find(in: block.text[...]).map(\.index)
@@ -359,7 +359,7 @@ extension GitHubBody {
                 elements.append(.block(ChatMarkdownBlock(
                     kind: .code(language: language), content: AttributedString(text), text: text,
                     listDepth: block.listDepth, quoteDepth: block.quoteDepth, blankLineBefore: block.blankLineBefore)))
-            case .thematicBreak:
+            case .math, .thematicBreak:
                 elements.append(.block(block))
             case .table:
                 addTable(block)
@@ -642,8 +642,25 @@ extension GitHubBody {
         }
 
         private static func lines(of content: AttributedString) -> [AttributedString] {
-            content.characters.split(separator: "\n", omittingEmptySubsequences: false)
-                .map { AttributedString(content[$0.startIndex..<$0.endIndex]) }
+            var result: [AttributedString] = []
+            var current = AttributedString()
+            for run in content.runs {
+                let slice = content[run.range]
+                if run[ChatMathAttribute.self] != nil {
+                    current.append(AttributedString(slice))
+                    continue
+                }
+                let parts = slice.characters.split(separator: "\n", omittingEmptySubsequences: false)
+                for (index, part) in parts.enumerated() {
+                    if index > 0 {
+                        result.append(current)
+                        current = AttributedString()
+                    }
+                    current.append(AttributedString(content[part.startIndex..<part.endIndex]))
+                }
+            }
+            result.append(current)
+            return result
         }
 
         private static func trimmingBlankLines(_ lines: [AttributedString]) -> [AttributedString] {

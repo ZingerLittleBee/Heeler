@@ -8,6 +8,9 @@ import Foundation
 /// is typed. What Esc does to a turn from bash mode was not captured.
 package enum AgyStopGuard {
     package static func verdict(_ context: ChatStopContext) -> ChatStopVerdict {
+        if ChatSideQuestionCard.read(context.screen, program: .agy) != nil {
+            return .refuse(ChatSideQuestionControl.stopRefusal)
+        }
         if case .shellMode(let command) = AgyInputBoxDetector.detect(context.screen), !command.isEmpty {
             return .refuse(bashCommand)
         }

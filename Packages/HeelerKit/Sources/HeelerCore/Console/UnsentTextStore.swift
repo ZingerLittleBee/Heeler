@@ -394,10 +394,18 @@ package struct UnsentText {
 
     package func appendToDraft(_ text: String, owner: String? = nil) {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        let existing = store.kept(.draft(owner: owner), of: agent)?.text ?? ""
-        let merged = Self.mergingRecoveredAnswer(text, into: existing)
+        let existing = store.kept(.draft(owner: owner), of: agent)
+        let existingText = existing?.text ?? ""
+        let merged = Self.mergingRecoveredAnswer(text, into: existingText)
         let selection = NSRange(location: (merged as NSString).length, length: 0)
-        store.keep([.draft(owner: owner): UnsentTextStore.Kept(text: merged, selection: selection)], of: agent) { _ in
+        let mentions = existing?.mentions.flatMap { kept in
+            let present = kept.present(in: existingText)
+            return present.isEmpty ? nil : present
+        }
+        store.keep(
+            [.draft(owner: owner): UnsentTextStore.Kept(text: merged, selection: selection, mentions: mentions)],
+            of: agent
+        ) { _ in
             false
         }
     }

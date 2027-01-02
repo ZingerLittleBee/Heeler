@@ -20,6 +20,7 @@ final class AgentNotificationCenterDelegate: NSObject, UNUserNotificationCenterD
 {
     private let directory: AgentSceneDirectory
     @MainActor var showsInAppBanners: @MainActor () -> Bool = { true }
+    var keepReplyDraft: (@MainActor (String, ConsoleAgent.ID) -> Void)?
 
     init(directory: AgentSceneDirectory) {
         self.directory = directory
@@ -50,16 +51,22 @@ final class AgentNotificationCenterDelegate: NSObject, UNUserNotificationCenterD
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        let isDefaultTap = response.actionIdentifier == UNNotificationDefaultActionIdentifier
+        let action = AgentNotificationResponse(
+            actionIdentifier: response.actionIdentifier,
+            userText: (response as? UNTextInputNotificationResponse)?.userText)
         let target: AgentNotificationTarget? =
-            isDefaultTap
+            action.opensAgent
             ? AgentNotificationRouting.target(
                 userInfo: response.notification.request.content.userInfo,
                 keys: (try? NotificationKeyStore.appShared.allRecords()) ?? [])
             : nil
+        let keepReplyDraft = keepReplyDraft
         let complete = UncheckedSendable(completionHandler)
         Task { @MainActor [directory] in
-            if isDefaultTap { directory.open(target) }
+            if let draft = action.replyDraft, let target {
+                keepReplyDraft?(draft, target.agentID)
+            }
+            if action.opensAgent { directory.open(target) }
             complete.value()
         }
     }

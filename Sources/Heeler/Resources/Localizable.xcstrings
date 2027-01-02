@@ -1608,6 +1608,29 @@
         }
       }
     },
+    "%@ hasn't reported a status. On Windows, start version %@ or later from New Agent, or set AGY_CLI_OSC7501 to on before you start it yourself." : {
+      "comment" : "First %@ is a program name, second its version. New Agent is the button's name.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ はステータスを報告していません。Windows では、バージョン %2$@ 以降を「新規エージェント」から起動するか、自分で起動する前に AGY_CLI_OSC7501 を on に設定してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 尚未报告状态。在 Windows 上，请通过“新建 Agent”启动 %2$@ 或更高版本；如需自行启动，请先将 AGY_CLI_OSC7501 设为 on。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 尚未回報狀態。在 Windows 上，請透過「新增 Agent」啟動 %2$@ 或更新版本；如要自行啟動，請先將 AGY_CLI_OSC7501 設為 on。"
+          }
+        }
+      }
+    },
     "%@ hasn't started a conversation here yet, while Chat still shows an earlier one. Send its first message in the terminal." : {
       "comment" : "Why a Chat send went nowhere: the program's name",
       "localizations" : {
@@ -2472,29 +2495,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 透過 %@"
-          }
-        }
-      }
-    },
-    "%@ over SSH" : {
-      "comment" : "VoiceOver latency value; %@ is a spoken duration",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SSH 経由で %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "通过 SSH %@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "透過 SSH 為 %@"
           }
         }
       }
@@ -4058,6 +4058,28 @@
         }
       }
     },
+    "%lld Terminals" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 件のターミナル"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 个终端"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 個終端機"
+          }
+        }
+      }
+    },
     "%lld Updates" : {
       "comment" : "Tag after a Host's name on the Hosts list. Argument: how many Plugin and Helper updates wait there.",
       "localizations" : {
@@ -4600,6 +4622,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "較早的 %lld 份報告"
+          }
+        }
+      }
+    },
+    "%lld ended" : {
+      "comment" : "Background Work bar: items that ended without an exit code",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "終了 %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 项已结束"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 個已結束"
           }
         }
       }
@@ -6869,6 +6914,28 @@
         }
       }
     },
+    "1 Terminal" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 件のターミナル"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 个终端"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 個終端機"
+          }
+        }
+      }
+    },
     "1 distinct link" : {
       "localizations" : {
         "ja" : {
@@ -8408,6 +8475,16 @@
         }
       }
     },
+    "A secure connection could not be set up" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法建立安全连接"
+          }
+        }
+      }
+    },
     "A shell runs in its Terminal now. Chat comes back with the next Agent it can read there." : {
       "localizations" : {
         "ja" : {
@@ -8448,6 +8525,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "簡短的名稱。留空時，會以片語本身的文字作為名稱。"
+          }
+        }
+      }
+    },
+    "A side question is showing in the Agent's terminal, so Stop pressed nothing. Stop it in Side Chat, or close it in the terminal first." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent のターミナルにサイド質問が表示されているため、停止は何も押しませんでした。サイドチャットで停止するか、先にターミナルで閉じてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 的终端正显示附带问题，所以停止没有按下任何键。请在附带问答中停止它，或先在终端里关闭它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 的終端機正顯示附帶問題，所以停止沒有按下任何鍵。請在附帶問答中停止它，或先在終端機裡關閉它。"
           }
         }
       }
@@ -10094,6 +10193,28 @@
         }
       }
     },
+    "Add the Host with SSH to use Chat, files and the rest." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャットやファイルなどを使うには、SSH でホストを追加してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请用 SSH 添加主机，以使用对话、文件和其他功能。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請用 SSH 加入主機，以使用對話、檔案和其他功能。"
+          }
+        }
+      }
+    },
     "Add the address Heeler connects to: directly, over an overlay network, or through a Jump Host." : {
       "localizations" : {
         "ja" : {
@@ -10631,6 +10752,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Agent %lld"
+          }
+        }
+      }
+    },
+    "Agent Closed" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントを閉じました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已关闭 Agent"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已關閉 Agent"
           }
         }
       }
@@ -11355,6 +11498,28 @@
         }
       }
     },
+    "Agents and Terminals" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントとターミナル"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 和终端"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 和終端機"
+          }
+        }
+      }
+    },
     "Agents detected on your Hosts appear here." : {
       "localizations" : {
         "ja" : {
@@ -11532,6 +11697,28 @@
         }
       }
     },
+    "All Conversations Marked Done" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべての会話が完了済みです"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有对话均已标记为完成"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有對話皆已標記為完成"
+          }
+        }
+      }
+    },
     "All Hosts" : {
       "localizations" : {
         "ja" : {
@@ -11661,6 +11848,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "全部已是最新"
+          }
+        }
+      }
+    },
+    "All backends" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべてのバックエンド"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有后端"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有後端"
           }
         }
       }
@@ -11844,12 +12053,24 @@
         }
       }
     },
-    "Allow camera access to scan a QR code, paste a Pairing Code from your clipboard, or add the Host manually." : {
+    "Allow camera access to scan a code from Heeler or Rex, paste one from your clipboard, or add the Host manually." : {
       "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カメラへのアクセスを許可して Heeler または Rex のコードをスキャンするか、クリップボードから貼り付けるか、ホストを手動で追加してください。"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "允许访问相机以扫描二维码，从剪贴板粘贴配对码，或手动添加主机。"
+            "value" : "允许访问相机以扫描 Heeler 或 Rex 的码，也可以从剪贴板粘贴，或手动添加主机。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允許存取相機以掃描 Heeler 或 Rex 的條碼，也可以從剪貼簿貼上，或手動新增主機。"
           }
         }
       }
@@ -11926,6 +12147,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在当前 Devin 会话中允许此规则。"
+          }
+        }
+      }
+    },
+    "Already Using the Tailscale App" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale アプリを使用中の場合"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已经在用 Tailscale App"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已經在用 Tailscale App"
           }
         }
       }
@@ -12540,6 +12783,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此终端中当前正在运行另一个程序。请先检查再关闭。"
+          }
+        }
+      }
+    },
+    "Another server is listening there" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该地址上运行的是其他服务器"
           }
         }
       }
@@ -14857,6 +15110,28 @@
         }
       }
     },
+    "Automatic group" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動グループ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动分组"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動分組"
+          }
+        }
+      }
+    },
     "Automatic title generation isn't available for %@ here." : {
       "localizations" : {
         "ja" : {
@@ -15629,6 +15904,50 @@
         }
       }
     },
+    "Blocked Workspace above" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上にブロック中のワークスペースがあります"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上方有受阻的工作区"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上方有受阻的工作區"
+          }
+        }
+      }
+    },
+    "Blocked Workspace below" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下にブロック中のワークスペースがあります"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下方有受阻的工作区"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下方有受阻的工作區"
+          }
+        }
+      }
+    },
     "Blocked by Claude" : {
       "localizations" : {
         "ja" : {
@@ -16205,6 +16524,29 @@
         }
       }
     },
+    "Browse by Group" : {
+      "comment" : "What's New highlight title",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループ別に見る"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按分组浏览"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "依分組瀏覽"
+          }
+        }
+      }
+    },
     "Browse to a directory in a git repository to start in a new worktree of it." : {
       "localizations" : {
         "zh-Hans" : {
@@ -16234,6 +16576,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "瀏覽資料夾"
+          }
+        }
+      }
+    },
+    "By Group" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループ別"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按分组"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "依分組"
           }
         }
       }
@@ -18111,6 +18475,16 @@
         }
       }
     },
+    "Check that Tailscale is on for this device, and that Rex is running on the Host with a Tailscale listener." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请确认此设备已开启 Tailscale，并且主机上的 Rex 正在运行且启用了 Tailscale 监听。"
+          }
+        }
+      }
+    },
     "Check that the Host is awake and reachable, then verify its address and port." : {
       "localizations" : {
         "ja" : {
@@ -18281,6 +18655,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请检查主机上的 Rex 版本。"
+          }
+        }
+      }
+    },
+    "Check the address and port." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查地址和端口。"
           }
         }
       }
@@ -18796,6 +19180,28 @@
         }
       }
     },
+    "Choose Another File…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ほかのファイルを選択…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择其他文件…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇其他檔案…"
+          }
+        }
+      }
+    },
     "Choose Directory" : {
       "localizations" : {
         "ja" : {
@@ -18814,6 +19220,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "選擇資料夾"
+          }
+        }
+      }
+    },
+    "Choose Icon" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アイコンを選択"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择图标"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇圖像"
+          }
+        }
+      }
+    },
+    "Choose Icon…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アイコンを選択…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择图标…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇圖像…"
           }
         }
       }
@@ -19663,6 +20113,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Claude 的檢閱畫面列出的答案與卡片上的不同，因此 Heeler 沒有送出。請在這裡或終端機中確認。"
+          }
+        }
+      }
+    },
+    "Clear" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "消去"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除"
           }
         }
       }
@@ -20535,6 +21007,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请在 Droid 终端中关闭技能选择器以返回对话。"
+          }
+        }
+      }
+    },
+    "Closed %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ を閉じました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已关闭 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已關閉 %@"
+          }
+        }
+      }
+    },
+    "Closed %@. Undo available." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ を閉じました。取り消せます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已关闭 %@。可以撤销。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已關閉 %@。可以復原。"
           }
         }
       }
@@ -21500,6 +22016,28 @@
         }
       }
     },
+    "Collapses this Workspace Group." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このワークスペースグループを折りたたみます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收起此工作区分组。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收合此工作區分組。"
+          }
+        }
+      }
+    },
     "Collapses this Workspace." : {
       "localizations" : {
         "ja" : {
@@ -21610,6 +22148,28 @@
         }
       }
     },
+    "Command Line" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コマンドライン"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "命令行"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "命令列"
+          }
+        }
+      }
+    },
     "Command Mode" : {
       "localizations" : {
         "ja" : {
@@ -21628,6 +22188,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "指令模式"
+          }
+        }
+      }
+    },
+    "Command to send to the terminal" : {
+      "comment" : "Accessibility label of the terminal Composer's text field",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ターミナルに送るコマンド"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要发送到终端的命令"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要傳送到終端機的指令"
           }
         }
       }
@@ -22096,6 +22679,28 @@
         }
       }
     },
+    "Connect Straight to Rex" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rex に直接接続"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直接连接 Rex"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直接連接 Rex"
+          }
+        }
+      }
+    },
     "Connect as the account that runs Rex, or start a personal Rex server for this account with rex server install or rex server start." : {
       "localizations" : {
         "zh-Hans" : {
@@ -22190,6 +22795,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請連線此網路以查看它的狀態。"
+          }
+        }
+      }
+    },
+    "Connect to Rex" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rex に接続"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接 Rex"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連接 Rex"
+          }
+        }
+      }
+    },
+    "Connect to This Address" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このアドレスに接続"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接到此地址"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連接到此位址"
           }
         }
       }
@@ -22618,6 +23267,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "連線到 %@。%@"
+          }
+        }
+      }
+    },
+    "Connects to Rex on this device" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイスの Rex に接続します"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接这台设备上的 Rex"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連接這部裝置上的 Rex"
           }
         }
       }
@@ -23878,6 +24549,28 @@
         }
       }
     },
+    "Could Not Join Tailscale" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale に参加できませんでした"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加入 Tailscale"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法加入 Tailscale"
+          }
+        }
+      }
+    },
     "Could Not Read GitHub" : {
       "localizations" : {
         "ja" : {
@@ -24267,6 +24960,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法開啟登入瀏覽器視窗。請再試一次。"
+          }
+        }
+      }
+    },
+    "Could not reach Rex" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接到 Rex"
           }
         }
       }
@@ -25063,6 +25766,28 @@
         }
       }
     },
+    "Couldn't Open This Folder" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このフォルダを開けませんでした"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开此文件夹"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法打開此資料夾"
+          }
+        }
+      }
+    },
     "Couldn't Open the File" : {
       "localizations" : {
         "ja" : {
@@ -25504,6 +26229,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法讀取對話。%@"
+          }
+        }
+      }
+    },
+    "Couldn't read this repository." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このリポジトリを読み込めませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取此仓库。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取此儲存庫。"
           }
         }
       }
@@ -26994,6 +27741,28 @@
         }
       }
     },
+    "Delete Group" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループを削除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除分组"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除分組"
+          }
+        }
+      }
+    },
     "Delete Network" : {
       "localizations" : {
         "ja" : {
@@ -27959,6 +28728,28 @@
         }
       }
     },
+    "Directory (A–Z)" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ディレクトリ（A–Z）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目录（A–Z）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目錄（A–Z）"
+          }
+        }
+      }
+    },
     "Directory No Longer Exists" : {
       "localizations" : {
         "ja" : {
@@ -28431,6 +29222,28 @@
         }
       }
     },
+    "Done conversations are hidden by the filter." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完了済みの会話はフィルターで非表示になっています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已完成的对话已被过滤隐藏。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已完成的對話已被篩選隱藏。"
+          }
+        }
+      }
+    },
     "Done in %@" : {
       "comment" : "How long a finished Swarm round took, such as 42 min",
       "localizations" : {
@@ -28726,6 +29539,29 @@
         }
       }
     },
+    "Drag one icon onto another to put them in a group." : {
+      "comment" : "What's New step",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アイコンを別のアイコンの上にドラッグすると、グループにまとめられます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把一个图标拖到另一个上，就能放进同一个分组。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把一個圖示拖到另一個上，就能放進同一個分組。"
+          }
+        }
+      }
+    },
     "Droid Chat Hook" : {
       "localizations" : {
         "zh-Hans" : {
@@ -28892,6 +29728,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "每段語音輸入錄音都會上傳至 %@，並依該服務營運者的條款轉成文字。文字送達後，Heeler 不會保留任何副本。"
+          }
+        }
+      }
+    },
+    "Each computer's Rex is a device of its own. If you cannot tell them apart, scan the code on that computer." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rex はコンピューターごとに独立したデバイスになります。見分けがつかないときは、そのコンピューターのコードをスキャンしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每台电脑上的 Rex 是单独一台设备。分不清时，扫那台电脑上的码。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每部電腦上的 Rex 是單獨一部裝置。分不清時，請掃描那部電腦上的 QR Code。"
           }
         }
       }
@@ -29129,6 +29987,28 @@
         }
       }
     },
+    "Edit %@…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ を編集…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑 %@…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編輯 %@…"
+          }
+        }
+      }
+    },
     "Edit Draft" : {
       "localizations" : {
         "ja" : {
@@ -29147,6 +30027,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "編輯草稿"
+          }
+        }
+      }
+    },
+    "Edit Group" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループを編集"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑分组"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編輯分組"
+          }
+        }
+      }
+    },
+    "Edit Group…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループを編集…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑分组…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編輯分組…"
           }
         }
       }
@@ -31375,6 +32299,29 @@
         }
       }
     },
+    "Exit code unavailable" : {
+      "comment" : "Background Work: a command ended and the program could not say with which exit code",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "終了コードは不明"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出码未知"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結束代碼不明"
+          }
+        }
+      }
+    },
     "Exit plan mode" : {
       "comment" : "Text displayed in the notification when the user exits plan mode.",
       "isCommentAutoGenerated" : true,
@@ -31461,6 +32408,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "展開此主機。"
+          }
+        }
+      }
+    },
+    "Expands this Workspace Group." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このワークスペースグループを展開します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展开此工作区分组。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展開此工作區分組。"
           }
         }
       }
@@ -32637,6 +33606,28 @@
         }
       }
     },
+    "Filter" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フィルター"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "筛选"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "篩選"
+          }
+        }
+      }
+    },
     "Filter Agents" : {
       "comment" : "Console toolbar button that opens the Agent filters.",
       "localizations" : {
@@ -32884,6 +33875,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請在終端機完成登入或回答提示。"
+          }
+        }
+      }
+    },
+    "Finish signing in or answer any prompt in the terminal. If the terminal shows a background session, choose its conversation here." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ターミナルでサインインや確認プロンプトを完了してください。ターミナルにバックグラウンドセッションが表示されている場合は、ここでその会話を選んでください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在终端完成登录或回答提示。如果终端里显示的是后台会话，请在这里选择它的对话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請在終端機完成登入或回答提示。如果終端機裡顯示的是背景工作階段，請在這裡選擇它的對話。"
           }
         }
       }
@@ -35014,6 +36027,29 @@
         }
       }
     },
+    "Goes back to typing straight into the terminal" : {
+      "comment" : "Accessibility hint of the button that leaves the terminal's Composer",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ターミナルに直接入力する方式に戻します"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回直接在终端中输入"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回直接在終端機中輸入"
+          }
+        }
+      }
+    },
     "Grok Build binds no key to this answer. Answer it in the terminal." : {
       "localizations" : {
         "ja" : {
@@ -35642,6 +36678,50 @@
         }
       }
     },
+    "Grok Build won't ask about edits in this folder again in this session." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build はこのセッションで、このフォルダ内の編集について再度尋ねません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 在此会话中不会再询问此文件夹内的编辑操作。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 在此工作階段中不會再詢問此資料夾內的編輯。"
+          }
+        }
+      }
+    },
+    "Grok Build would read /goal or /btw inside a side question as a command. Rephrase the question." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build はサイド質問内の /goal や /btw をコマンドとして読みます。質問を言い換えてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 会把附带问题里的 /goal 或 /btw 当作命令。请换个说法。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 會把附帶問題裡的 /goal 或 /btw 當作指令。請換個說法。"
+          }
+        }
+      }
+    },
     "Grok Build would treat this as a /btw side question and keep it out of the conversation. Rephrase it, or ask in the terminal." : {
       "localizations" : {
         "ja" : {
@@ -35731,6 +36811,50 @@
         }
       }
     },
+    "Grok Build's auto-review blocked this action." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build の自動レビューがこの操作をブロックしました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的自动审查阻止了此操作。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的自動審查阻擋了此操作。"
+          }
+        }
+      }
+    },
+    "Grok Build's auto-review couldn't check this action." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build の自動レビューはこの操作を確認できませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的自动审查未能检查此操作。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的自動審查無法檢查此操作。"
+          }
+        }
+      }
+    },
     "Grok Build's automatic check left its status off. One change to its configuration turns it on, and you see the change first." : {
       "localizations" : {
         "ja" : {
@@ -35775,6 +36899,28 @@
         }
       }
     },
+    "Grok Build's conversation is too large to read in one query." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build の会話が長すぎて一度のクエリで読み取れません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的对话过大，无法在单次查询中读取。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的對話太大，無法用一次查詢讀完。"
+          }
+        }
+      }
+    },
     "Grok Build's cursor is on its answer field, where a key would be typed. Answer in the terminal." : {
       "localizations" : {
         "ja" : {
@@ -35793,6 +36939,182 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Grok Build 的游標位於回答欄位，按鍵會被當成輸入的文字。請在終端機中回答。"
+          }
+        }
+      }
+    },
+    "Grok Build's database couldn't be opened." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のデータベースを開けませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开 Grok Build 的数据库。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法開啟 Grok Build 的資料庫。"
+          }
+        }
+      }
+    },
+    "Grok Build's database file isn't one Chat can read." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のデータベースファイルはチャットが読める形式ではありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的数据库文件不是“对话”可读取的格式。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的資料庫檔案不是對話檢視能讀取的格式。"
+          }
+        }
+      }
+    },
+    "Grok Build's database for this conversation isn't on the Host." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この会話の Grok Build データベースがホスト上にありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机上没有此对话的 Grok Build 数据库。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主機上沒有這個對話的 Grok Build 資料庫。"
+          }
+        }
+      }
+    },
+    "Grok Build's database has a layout Chat doesn't read (%@). A newer Grok Build may have changed it." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のデータベースは、チャットが読み取れない構成をしています（%@）。新しいバージョンの Grok Build が変更した可能性があります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 数据库的结构无法由对话读取（%@）。可能是新版本的 Grok Build 更改了结构。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的資料庫結構是對話檢視無法讀取的版本（%@）。可能是較新的 Grok Build 變更了它。"
+          }
+        }
+      }
+    },
+    "Grok Build's database has a layout Chat doesn't read. A newer Grok Build may have changed it." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のデータベースは、チャットが読み取れない構成をしています。新しいバージョンの Grok Build が変更した可能性があります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 数据库的结构无法由对话读取。可能是新版本的 Grok Build 更改了结构。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的資料庫結構是對話檢視無法讀取的版本。可能是較新的 Grok Build 變更了它。"
+          }
+        }
+      }
+    },
+    "Grok Build's database is busy." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のデータベースがビジーです。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的数据库正忙。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的資料庫忙碌中。"
+          }
+        }
+      }
+    },
+    "Grok Build's database is closed. Chat shows saved messages and checks again." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のデータベースが閉じられています。チャットは保存済みのメッセージを表示し、再確認します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的数据库已关闭。对话会显示已保存的消息并再次检查。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的資料庫已關閉。對話檢視會顯示已儲存的訊息並再次檢查。"
+          }
+        }
+      }
+    },
+    "Grok Build's database reader exited with status %d." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のデータベースリーダーがステータス %d で終了しました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的数据库读取器已退出，状态码为 %d。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的資料庫讀取程式以狀態 %d 結束。"
           }
         }
       }
@@ -35975,6 +37297,72 @@
         }
       }
     },
+    "Grok Build's store answered a read with an unchanged conversation" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のストアが、会話が変わらないまま読み取りに応答しました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的存储在响应读取时对话未发生变化"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的儲存區回應讀取時，對話沒有變動"
+          }
+        }
+      }
+    },
+    "Grok Build's store query printed no exit status (exit status %d)" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のストアのクエリが終了ステータスを出力しませんでした（終了ステータス %d）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的存储查询未输出退出状态（退出状态码 %d）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的儲存區查詢沒有印出結束狀態（結束狀態 %d）"
+          }
+        }
+      }
+    },
+    "Grok Build's store query stopped before its end (exit status %d)" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build のストアのクエリが途中で停止しました（終了ステータス %d）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的存储查询在完成前中止（退出状态码 %d）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 的儲存區查詢在結束前就停止了（結束狀態 %d）"
+          }
+        }
+      }
+    },
     "HTTP exposes the device token and notification metadata. Use HTTPS except for local development." : {
       "localizations" : {
         "ja" : {
@@ -36127,6 +37515,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "有一個問題"
+          }
+        }
+      }
+    },
+    "Headscale or Auth Key" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Headscale または認証キー"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Headscale 或授权密钥"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Headscale 或驗證金鑰"
           }
         }
       }
@@ -36515,6 +37925,28 @@
         }
       }
     },
+    "Heeler can't choose several answers on a Grok Build card. Answer this one with these keys or in the terminal." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler は Grok Build のカードで複数の回答を選択できません。これらのキーまたはターミナルで回答してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 无法在 Grok Build 卡片上选择多个答案。请使用这些按键或在终端中回答。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 無法在 Grok Build 卡片上選擇多個答案。請用這些按鍵或在終端機中回答。"
+          }
+        }
+      }
+    },
     "Heeler can't find Antigravity CLI's input box on screen." : {
       "localizations" : {
         "ja" : {
@@ -36764,6 +38196,29 @@
         }
       }
     },
+    "Heeler can't send that from here. Answer it in the terminal." : {
+      "comment" : "Blocked card notice when an answer cannot go through Claude Code's hook",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ここからは送信できません。ターミナルで回答してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法从这里发送。请在终端中回答。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法從這裡傳送。請在終端機中回答。"
+          }
+        }
+      }
+    },
     "Heeler can't show this change." : {
       "comment" : "On a Swarm member's approval card, under the file's path: the request changes the file, but Heeler could not read what changes",
       "localizations" : {
@@ -36979,12 +38434,24 @@
         }
       }
     },
-    "Heeler connects over SSH to a machine running Herdr TUI, Herdr Core, Tmux, or Rex." : {
+    "Heeler connects over SSH to a machine running Herdr TUI, Herdr Core, Tmux, or Rex. Rex can also be reached straight over Tailscale, without SSH." : {
       "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler は、Herdr TUI、Herdr Core、Tmux、Rex のいずれかを実行しているマシンに SSH で接続します。Rex には SSH を使わず、Tailscale で直接接続することもできます。"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Heeler 通过 SSH 连接到运行 Herdr TUI、Herdr Core、Tmux 或 Rex 的机器。"
+            "value" : "Heeler 通过 SSH 连接到运行 Herdr TUI、Herdr Core、Tmux 或 Rex 的机器。Rex 也可以经 Tailscale 直接连接，不用 SSH。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 透過 SSH 連接到執行 Herdr TUI、Herdr Core、Tmux 或 Rex 的機器。Rex 也可以經由 Tailscale 直接連接，不需要 SSH。"
           }
         }
       }
@@ -37382,6 +38849,28 @@
         }
       }
     },
+    "Heeler could not start its sshd on the Host" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストで Heeler 用の sshd を起動できませんでした"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 无法在主机上启动它的 sshd"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 無法在主機上啟動它的 sshd"
+          }
+        }
+      }
+    },
     "Heeler could not write the conversation record on this device." : {
       "localizations" : {
         "ja" : {
@@ -37541,6 +39030,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Heeler 无法确认终端是否仍处于此对话中，因此未提交该消息。文本可能仍留在 Agent 的输入框中。"
+          }
+        }
+      }
+    },
+    "Heeler couldn't find Grok Build's database at %@." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler は %@ に Grok Build のデータベースを見つけられませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 未在 %@ 找到 Grok Build 的数据库。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 在 %@ 找不到 Grok Build 的資料庫。"
           }
         }
       }
@@ -38645,6 +40156,28 @@
         }
       }
     },
+    "Heeler looks for an app icon, logo or favicon in the repository." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler はリポジトリ内のアプリアイコン、ロゴ、favicon を探します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 会在仓库中查找 App 图标、徽标或 favicon。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 會在儲存庫中尋找 App 圖像、標誌或 favicon。"
+          }
+        }
+      }
+    },
     "Heeler made these changes. Removing the Host Helper undoes OpenCode's and leaves any other in place." : {
       "localizations" : {
         "ja" : {
@@ -38875,6 +40408,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Heeler 会通过打开该对话的 Amp 来读取内容，因此恢复后即可显示。"
+          }
+        }
+      }
+    },
+    "Heeler reads files through a private sshd that Rex starts for it" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler は、Rex が専用に起動する sshd を通してファイルを読み取ります"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 通过 Rex 为它启动的私有 sshd 读取文件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 透過 Rex 為它啟動的私有 sshd 讀取檔案"
           }
         }
       }
@@ -39361,24 +40916,24 @@
         }
       }
     },
-    "Heeler turns notifications on for every Host you add: it copies this device's push token and a Notification Key to each one over SSH. Turn a Host off in Settings → Notifications → Hosts, and Heeler removes them from it the next time it connects." : {
+    "Heeler turns notifications on for every Host you add: it copies this device's push token and a Notification Key to each one. Turn a Host off in Settings → Notifications → Hosts, and Heeler removes them from it the next time it connects." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Heeler は追加したすべてのホストで通知をオンにします。このデバイスのプッシュトークンと通知鍵を、SSH 経由で各ホストにコピーします。「設定」→「通知」→「ホスト」でホストをオフにすると、次に接続したときに Heeler がそれらをホストから削除します。"
+            "value" : "Heeler は追加したすべてのホストで通知をオンにします。このデバイスのプッシュトークンと通知鍵を、各ホストにコピーします。「設定」→「通知」→「ホスト」でホストをオフにすると、次に接続したときに Heeler がそれらをホストから削除します。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Heeler 会为你添加的每台主机开启通知：通过 SSH 把此设备的推送 Token 和通知密钥复制到每台主机。在“设置”→“通知”→“主机”中关闭某台主机后，Heeler 会在它下次连接时从中删除这些内容。"
+            "value" : "Heeler 会为你添加的每台主机开启通知：把此设备的推送 Token 和通知密钥复制到每台主机。在“设置”→“通知”→“主机”中关闭某台主机后，Heeler 会在它下次连接时从中删除这些内容。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Heeler 會為你加入的每台主機開啟通知：透過 SSH 將此裝置的推播 Token 和通知金鑰複製到每台主機。在「設定」→「通知」→「主機」中關閉某台主機後，Heeler 會在它下次連線時從中刪除這些內容。"
+            "value" : "Heeler 會為你加入的每台主機開啟通知：將此裝置的推播 Token 和通知金鑰複製到每台主機。在「設定」→「通知」→「主機」中關閉某台主機後，Heeler 會在它下次連線時從中刪除這些內容。"
           }
         }
       }
@@ -41722,6 +43277,28 @@
         }
       }
     },
+    "Hide Done" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完了済みを非表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏已完成"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隱藏已完成"
+          }
+        }
+      }
+    },
     "Hide Dot Folders" : {
       "localizations" : {
         "ja" : {
@@ -41763,6 +43340,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "隱藏按鍵"
+          }
+        }
+      }
+    },
+    "Hide Names" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名前を隠す"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏名称"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隱藏名稱"
           }
         }
       }
@@ -43387,6 +44986,28 @@
         }
       }
     },
+    "If Rex's device was renamed, look for it here." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rex のデバイス名を変更した場合は、ここで探してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rex 改过设备名称时，在这里找。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rex 改過裝置名稱時，請在這裡找。"
+          }
+        }
+      }
+    },
     "If it is running, check SSH stream-local forwarding." : {
       "localizations" : {
         "ja" : {
@@ -43741,6 +45362,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "圖片，%@"
+          }
+        }
+      }
+    },
+    "Images in This Repository" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このリポジトリの画像"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此仓库中的图片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此儲存庫中的圖片"
           }
         }
       }
@@ -44600,16 +46243,6 @@
         }
       }
     },
-    "Install the Heeler plugin and show a QR code while Herdr is open, or add the Host manually over SSH." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在打开 Herdr 的情况下安装 Heeler 插件并显示二维码，或通过 SSH 手动添加主机。"
-          }
-        }
-      }
-    },
     "Install the Heeler plugin for notifications, Live Activity updates, and Herdr's sidebar fields." : {
       "localizations" : {
         "ja" : {
@@ -44672,6 +46305,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在此 Host 詳細資料安裝 Host Helper，然後重新啟動 Pi。"
+          }
+        }
+      }
+    },
+    "Install the openssh-server package on the Host. Its service can stay off." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストに openssh-server パッケージをインストールしてください。サービスはオフのままでかまいません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在主机上安装 openssh-server 软件包，它的服务可以不开。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請在主機上安裝 openssh-server 套件，它的服務可以不開。"
           }
         }
       }
@@ -45081,6 +46736,16 @@
         }
       }
     },
+    "It did not answer in time" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未能及时响应"
+          }
+        }
+      }
+    },
     "It is not on the SSH PATH or at ~/.local/bin/herdr-core, or where its installer puts it on native Windows" : {
       "localizations" : {
         "ja" : {
@@ -45379,6 +47044,28 @@
     },
     "JetBrains Mono" : {
       "shouldTranslate" : false
+    },
+    "Join Tailscale" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale に参加"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入 Tailscale"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入 Tailscale"
+          }
+        }
+      }
     },
     "Join by network ID" : {
       "localizations" : {
@@ -46318,6 +48005,28 @@
         }
       }
     },
+    "Last Active" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近のアクティビティ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近活跃"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近活躍"
+          }
+        }
+      }
+    },
     "Last reading · %@" : {
       "localizations" : {
         "ja" : {
@@ -46811,6 +48520,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "除非你自己的伺服器無法加密，否則請保持開啟。"
+          }
+        }
+      }
+    },
+    "Leave the server blank for a Tailscale account. With an auth key, no sign-in page opens." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale アカウントを使う場合、サーバーは空欄のままにします。認証キーを使うと、サインインページは開きません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 Tailscale 账户时，服务器留空。填了授权密钥就不会打开登录页。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 Tailscale 帳號時，伺服器請留空。填了驗證金鑰就不會開啟登入頁面。"
           }
         }
       }
@@ -48072,6 +49803,50 @@
         }
       }
     },
+    "Looking for Images…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画像を探しています…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在查找图片…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在尋找圖片…"
+          }
+        }
+      }
+    },
+    "Looking for Rex…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rex を探しています…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在查找 Rex…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在尋找 Rex…"
+          }
+        }
+      }
+    },
     "Looking for machines…" : {
       "localizations" : {
         "ja" : {
@@ -48156,6 +49931,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "淺色模式用 Lotus，深色模式用 Wave"
+          }
+        }
+      }
+    },
+    "Mac App" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac アプリ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac App"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac App"
           }
         }
       }
@@ -48369,6 +50166,28 @@
         }
       }
     },
+    "Main checkout" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メインのチェックアウト"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主检出"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主要簽出"
+          }
+        }
+      }
+    },
     "Maintainers and Mentions" : {
       "localizations" : {
         "ja" : {
@@ -48495,6 +50314,94 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "手動憑證"
+          }
+        }
+      }
+    },
+    "Mark Done" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完了にする"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标记为完成"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標記為完成"
+          }
+        }
+      }
+    },
+    "Mark Not Done" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未完了に戻す"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标记为未完成"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標記為未完成"
+          }
+        }
+      }
+    },
+    "Marked Done" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完了済み"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已标记完成"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已標記完成"
+          }
+        }
+      }
+    },
+    "Marks this Agent's conversation Done in Resume Conversation." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このエージェントの会話を「会話を再開」で完了にします。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在“恢复对话”中把这个 Agent 的对话标为完成。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在「恢復對話」中把這個 Agent 的對話標為完成。"
           }
         }
       }
@@ -49525,6 +51432,28 @@
         }
       }
     },
+    "Move Down" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下に移動"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下移"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下移"
+          }
+        }
+      }
+    },
     "Move Left" : {
       "localizations" : {
         "ja" : {
@@ -49569,6 +51498,28 @@
         }
       }
     },
+    "Move Up" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上に移動"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上移"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上移"
+          }
+        }
+      }
+    },
     "Move down" : {
       "localizations" : {
         "ja" : {
@@ -49597,6 +51548,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "可移动到桌面工作区或新建工作区。目录工作区会跟随终端的启动文件夹。"
+          }
+        }
+      }
+    },
+    "Move to Group" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループに移動"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到分组"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到分組"
           }
         }
       }
@@ -50621,6 +52594,28 @@
         }
       }
     },
+    "New Agent offers the preset on Hosts where this harness is installed. A Host’s preset appears only on that Host." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「新規エージェント」は、このハーネスがインストールされているホストでプリセットを提案します。ホストのプリセットはそのホストにのみ表示されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在安装了此 Agent 程序的主机上，“新建 Agent”会提供此预设。某台主机的预设只会在那台主机上显示。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「新增 Agent」會在已安裝此 Agent 工具的主機上提供這個預設集。某台主機的預設集只會在那台主機上顯示。"
+          }
+        }
+      }
+    },
     "New Agent…" : {
       "localizations" : {
         "ja" : {
@@ -50684,6 +52679,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新增資料夾"
+          }
+        }
+      }
+    },
+    "New Group" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新規グループ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建分组"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增分組"
+          }
+        }
+      }
+    },
+    "New Group…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新規グループ…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建分组…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增分組…"
           }
         }
       }
@@ -50820,6 +52859,28 @@
         }
       }
     },
+    "New Worktree…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新規ワークツリー…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建工作树…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增工作樹…"
+          }
+        }
+      }
+    },
     "New commits were pushed to this pull request after you opened it, so Heeler did not merge. Look at them, then merge again." : {
       "localizations" : {
         "ja" : {
@@ -50860,6 +52921,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新的空檔案。"
+          }
+        }
+      }
+    },
+    "New in %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ に新規作成"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 %@ 中新建"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 %@ 中新增"
           }
         }
       }
@@ -51602,6 +53685,28 @@
         }
       }
     },
+    "No Group" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループなし"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无分组"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無分組"
+          }
+        }
+      }
+    },
     "No Herdr fields snapshot" : {
       "localizations" : {
         "ja" : {
@@ -51730,6 +53835,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "沒有主機"
+          }
+        }
+      }
+    },
+    "No Images Here" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ここに画像はありません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此处没有图片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此處沒有圖片"
           }
         }
       }
@@ -52116,6 +54243,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "找不到「%@」的結果"
+          }
+        }
+      }
+    },
+    "No Rex Found" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rex が見つかりません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有找到 Rex"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到 Rex"
+          }
+        }
+      }
+    },
+    "No Rex on this device" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイスに Rex はありません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台设备上没有 Rex"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這部裝置上沒有 Rex"
           }
         }
       }
@@ -52747,6 +54918,28 @@
         }
       }
     },
+    "No device named rex is on this tailnet. Turn it on on your computer, and it shows up here." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このテイルネットに rex という名前のデバイスはありません。コンピューターでオンにすると、ここに表示されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个 tailnet 里没有叫 rex 的设备。在电脑上开启后，它会出现在这里。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個 tailnet 裡沒有叫 rex 的裝置。在電腦上開啟後，它會出現在這裡。"
+          }
+        }
+      }
+    },
     "No directory" : {
       "comment" : "Label of a derived Workspace with no directory",
       "localizations" : {
@@ -52859,6 +55052,28 @@
         }
       }
     },
+    "No images found in the usual places." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一般的な場所に画像は見つかりませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在常见位置没有找到图片。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在常見位置沒有找到圖片。"
+          }
+        }
+      }
+    },
     "No lines changed." : {
       "localizations" : {
         "ja" : {
@@ -52943,6 +55158,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "找不到機器"
+          }
+        }
+      }
+    },
+    "No matching devices" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一致するデバイスはありません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有匹配的设备"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有相符的裝置"
           }
         }
       }
@@ -53900,6 +56137,28 @@
         }
       }
     },
+    "Not Done" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未完了"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未完成"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未完成"
+          }
+        }
+      }
+    },
     "Not Installed" : {
       "localizations" : {
         "ja" : {
@@ -54238,6 +56497,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未回答"
+          }
+        }
+      }
+    },
+    "Not answering, the computer may be asleep or off" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "応答がありません。コンピューターがスリープ中か電源オフの可能性があります"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有响应，电脑可能在睡眠或已关机"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有回應，電腦可能在睡眠或已關機"
           }
         }
       }
@@ -54982,6 +57263,28 @@
         }
       }
     },
+    "Nothing answered at this address. Check the name, and that Tailscale is on." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このアドレスから応答がありません。名前と、Tailscale がオンになっていることを確認してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个地址没有响应。请检查名称，并确认 Tailscale 已开启。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個位址沒有回應。請檢查名稱，並確認 Tailscale 已開啟。"
+          }
+        }
+      }
+    },
     "Nothing has been written to this transcript yet." : {
       "localizations" : {
         "ja" : {
@@ -55022,6 +57325,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 沒有任何程式在監聽"
+          }
+        }
+      }
+    },
+    "Nothing is listening there" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该地址上没有服务在监听"
           }
         }
       }
@@ -56087,6 +58400,50 @@
         }
       }
     },
+    "On Linux, install openssh-server too: Heeler reads chats and files through it. Its service can stay off. On Windows, only terminals work this way." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linux では openssh-server もインストールしてください。Heeler がチャットやファイルの読み取りに使います。サービスはオフのままでかまいません。Windows では、この方法で使えるのはターミナルだけです。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Linux 上还要安装 openssh-server，Heeler 用它读取对话和文件，它的服务可以不开。在 Windows 上，这种方式只能用终端。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Linux 上還要安裝 openssh-server，Heeler 用它讀取對話和檔案，它的服務可以不開。在 Windows 上，這種方式只能用終端機。"
+          }
+        }
+      }
+    },
+    "On Windows, Chat, files, GitHub, Usage and push notifications need the machine added with its SSH login." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windows では、チャット、ファイル、GitHub、使用量、プッシュ通知を使うには、マシンを SSH ログインで追加する必要があります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Windows 上，对话、文件、GitHub、用量和推送通知需要用 SSH 登录方式添加这台机器。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Windows 上，對話、檔案、GitHub、用量和推播通知需要用 SSH 登入方式加入這部機器。"
+          }
+        }
+      }
+    },
     "On a private network, an admin authorizes this node ID before it can join." : {
       "localizations" : {
         "ja" : {
@@ -56128,6 +58485,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 Agent 分頁點一下 +，選擇「Resume」。"
+          }
+        }
+      }
+    },
+    "On the Agents tab, tap the grouping button and choose By Group." : {
+      "comment" : "What's New step",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントタブでグループ化ボタンをタップし、「グループ別」を選びます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Agent 页轻点分组按钮，选择“按分组”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Agent 分頁點一下分組按鈕，選擇「依分組」。"
           }
         }
       }
@@ -56378,6 +58758,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "僅支援 Ed25519 OpenSSH 使用者憑證（ssh-ed25519-cert-v01@openssh.com）。"
+          }
+        }
+      }
+    },
+    "Only Rex connects here. Add Herdr, Herdr Core and Tmux with SSH." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ここで接続できるのは Rex だけです。Herdr、Herdr Core、Tmux は SSH で追加してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这里只连接 Rex。Herdr、Herdr Core 和 Tmux 请用 SSH 添加。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這裡只連接 Rex。Herdr、Herdr Core 和 Tmux 請用 SSH 加入。"
           }
         }
       }
@@ -56840,6 +59242,28 @@
         }
       }
     },
+    "Open Rex's settings" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rex の設定を開く"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 Rex 的设置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟 Rex 的設定"
+          }
+        }
+      }
+    },
     "Open Settings" : {
       "localizations" : {
         "ja" : {
@@ -56858,28 +59282,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開啟設定"
-          }
-        }
-      }
-    },
-    "Open Sign-In Link" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "サインインリンクを開く"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打开登录链接"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "開啟登入連結"
           }
         }
       }
@@ -56991,6 +59393,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請先開啟資料夾。"
+          }
+        }
+      }
+    },
+    "Open a terminal on the Host first, then try again." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先にホストでターミナルを開いてから、もう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先在主机上打开一个终端，然后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先在主機上開啟一個終端機，然後重試。"
           }
         }
       }
@@ -57346,6 +59770,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請先開啟問題。"
+          }
+        }
+      }
+    },
+    "Open the sign-in link it shows" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表示されたサインインリンクを開く"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开它显示的登录链接"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟它顯示的登入連結"
           }
         }
       }
@@ -58321,6 +60767,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "OpenSSH 憑證行"
+          }
+        }
+      }
+    },
+    "OpenSSH is not installed on the Host" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストに OpenSSH がインストールされていません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机上没有安装 OpenSSH"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主機上沒有安裝 OpenSSH"
           }
         }
       }
@@ -59433,6 +61901,28 @@
         }
       }
     },
+    "Other Devices" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "その他のデバイス"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他设备"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他裝置"
+          }
+        }
+      }
+    },
     "Other Folder…" : {
       "localizations" : {
         "ja" : {
@@ -60037,24 +62527,24 @@
         }
       }
     },
-    "Overlay network “%@” needs sign-in. Open the sign-in link, then run the checks again." : {
+    "Overlay network “%@” needs sign-in. Tap Sign In, and the checks run again by themselves." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "オーバーレイネットワーク「%@」はサインインが必要です。サインインリンクを開き、再確認を実行してください。"
+            "value" : "オーバーレイネットワーク「%@」はサインインが必要です。「サインイン」をタップすると、サインイン後に自動で再確認されます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "叠加网络“%@”需要登录。请打开登录链接完成登录，然后重新运行检查。"
+            "value" : "叠加网络“%@”需要登录。请轻点“登录”，登录后会自动重新检查。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "覆蓋網路「%@」需要登入。請開啟登入連結，然後重新執行檢查。"
+            "value" : "覆蓋網路「%@」需要登入。請點一下「登入」，登入後會自動重新檢查。"
           }
         }
       }
@@ -60666,6 +63156,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "密碼已填入，請按 Return"
+          }
+        }
+      }
+    },
+    "Password prompt: use Fill Password" : {
+      "comment" : "Placeholder of the terminal Composer's text field while the terminal asks for a password",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "パスワード入力中: 「パスワードを入力」を使ってください"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在要求密码：请使用“填入密码”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在要求密碼：請使用「填入密碼」"
           }
         }
       }
@@ -62117,24 +64630,24 @@
         }
       }
     },
-    "Point the camera at the Pairing Code shown on the computer." : {
+    "Point the camera at the code from Heeler or Rex on the computer." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "コンピューターに表示されたペアリングコードにカメラを向けてください。"
+            "value" : "コンピューターに表示された Heeler または Rex のコードにカメラを向けてください。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将相机对准电脑上显示的配对码。"
+            "value" : "将相机对准电脑上的 Rex 二维码或配对码。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請將相機對準電腦上顯示的配對碼。"
+            "value" : "請將相機對準電腦上的 Rex QR Code 或配對碼。"
           }
         }
       }
@@ -62293,24 +64806,24 @@
         }
       }
     },
-    "Ports that programs on %@ are listening on. Pages open through the Host's SSH connection." : {
+    "Ports that programs on %@ are listening on. Pages open through Heeler's connection to the Host." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 上のプログラムがリッスンしているポートです。ページはホストの SSH 接続経由で開きます。"
+            "value" : "%@ 上のプログラムがリッスンしているポートです。ページは Heeler とホストの接続経由で開きます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 上的程序正在监听的端口。页面会通过主机的 SSH 连接打开。"
+            "value" : "%@ 上的程序正在监听的端口。页面会通过 Heeler 与主机的连接打开。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 上的程式正在監聽的連接埠。頁面會透過主機的 SSH 連線開啟。"
+            "value" : "%@ 上的程式正在監聽的連接埠。頁面會透過 Heeler 與主機的連線開啟。"
           }
         }
       }
@@ -64568,6 +67081,28 @@
         }
       }
     },
+    "Reading Grok Build 2.0's conversations needs sqlite3 or python3 on the Host. Install one, then tap Check Again." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grok Build 2.0 の会話の読み取りには、ホスト上に sqlite3 または python3 が必要です。いずれかをインストールしてから「再確認」をタップしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "读取 Grok Build 2.0 的对话需要主机上安装有 sqlite3 或 python3。请安装其中一个，然后轻点“再次检查”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讀取 Grok Build 2.0 的對話需要主機上有 sqlite3 或 python3。請安裝其中一個，然後輕點「重新檢查」。"
+          }
+        }
+      }
+    },
     "Reading Herdr fields…" : {
       "localizations" : {
         "ja" : {
@@ -66215,6 +68750,28 @@
         }
       }
     },
+    "Removed Host" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "削除されたホスト"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已移除的主机"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已移除的主機"
+          }
+        }
+      }
+    },
     "Removed, line %lld: %@" : {
       "localizations" : {
         "ja" : {
@@ -67106,6 +69663,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已用外掛欄位取代。"
+          }
+        }
+      }
+    },
+    "Reply" : {
+      "comment" : "Notification action on a Done alert, and the button that confirms its typed text",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返信"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回复"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回覆"
+          }
+        }
+      }
+    },
+    "Reply to the Agent" : {
+      "comment" : "Placeholder in the Reply field of a Done notification",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントに返信"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回复 Agent"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回覆 Agent"
           }
         }
       }
@@ -68437,12 +71040,42 @@
         }
       }
     },
+    "Rex accepts the account that owns the Host's Tailscale node. Use that account on this device, or let others in on the Host." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rex 接受主机 Tailscale 节点所属的账户。请在此设备上使用该账户，或在主机上允许其他账户访问。"
+          }
+        }
+      }
+    },
     "Rex and Heeler did not agree on the connection's protocol. If this keeps happening, check the Rex version on the Host." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rex 与 Heeler 未能就连接协议达成一致。如果此问题持续出现，请检查主机上的 Rex 版本。"
+          }
+        }
+      }
+    },
+    "Rex answers over HTTP here, and this device does not reach it through Tailscale" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此处的 Rex 使用 HTTP，而此设备并非通过 Tailscale 连接到它"
+          }
+        }
+      }
+    },
+    "Rex did not answer at this address" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rex 在此地址没有响应"
           }
         }
       }
@@ -68547,6 +71180,16 @@
         }
       }
     },
+    "Rex did not let this Tailscale account in" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rex 未允许此 Tailscale 账户访问"
+          }
+        }
+      }
+    },
     "Rex did not let this account in" : {
       "localizations" : {
         "zh-Hans" : {
@@ -68573,6 +71216,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "由于等待发送给 Heeler 的事件过多，Rex 已断开连接。"
+          }
+        }
+      }
+    },
+    "Rex has no open session on the Host" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストの Rex に開いているセッションがありません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机上的 Rex 没有打开的会话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主機上的 Rex 沒有開啟的工作階段"
           }
         }
       }
@@ -68627,6 +71292,28 @@
         }
       }
     },
+    "Rex joins your tailnet as a device of its own, named rex. The tailnet needs MagicDNS and HTTPS certificates turned on." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rex は rex という名前の独立したデバイスとしてテイルネットに参加します。テイルネットで MagicDNS と HTTPS 証明書を有効にしておく必要があります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rex 会作为一台单独的设备加入你的 tailnet，名称是 rex。tailnet 需要开启 MagicDNS 和 HTTPS 证书。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rex 會以一部單獨裝置的身分加入你的 tailnet，名稱是 rex。tailnet 需要開啟 MagicDNS 和 HTTPS 憑證。"
+          }
+        }
+      }
+    },
     "Rex made the terminal, but its answer did not name it." : {
       "localizations" : {
         "zh-Hans" : {
@@ -68665,6 +71352,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rex 提供 API 修订版 %1$lld，而此版本 Heeler 支持修订版 %2$lld 至 %3$lld"
+          }
+        }
+      }
+    },
+    "Rex only, without SSH" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rex 専用、SSH 不要"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只用于 Rex，不用 SSH"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只用於 Rex，不用 SSH"
+          }
+        }
+      }
+    },
+    "Rex opened a connection on the Host, but its answer did not name it." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rex はホストで接続を開きましたが、応答に接続の識別子がありませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rex 在主机上打开了连接，但返回的内容里没有它的标识。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rex 在主機上開啟了連線，但回應裡沒有它的識別碼。"
           }
         }
       }
@@ -68745,6 +71476,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法读取 Rex 的响应。"
+          }
+        }
+      }
+    },
+    "Rex's folder listing could not be read." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取 Rex 返回的文件夹列表。"
           }
         }
       }
@@ -69755,6 +72496,28 @@
         }
       }
     },
+    "SSH" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH"
+          }
+        }
+      }
+    },
     "SSH Certificate" : {
       "localizations" : {
         "ja" : {
@@ -70578,6 +73341,28 @@
         }
       }
     },
+    "Scan" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スキャン"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "扫码"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "掃描"
+          }
+        }
+      }
+    },
     "Scan Again" : {
       "localizations" : {
         "ja" : {
@@ -70654,24 +73439,46 @@
         }
       }
     },
-    "Scanning a Pairing Code uses the camera. Allow camera access in Settings, paste a Pairing Code, or add the Host manually instead." : {
+    "Scanning a code uses the camera. Allow camera access in Settings, paste the code, or add the Host manually instead." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ペアリングコードのスキャンはカメラを使います。「設定」でカメラへのアクセスを許可するか、ペアリングコードを貼り付けるか、ホストを手動で追加してください。"
+            "value" : "コードのスキャンにはカメラを使います。「設定」でカメラへのアクセスを許可するか、コードを貼り付けるか、ホストを手動で追加してください。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "扫描配对码需要使用相机。请在“设置”中允许访问相机，或改为粘贴配对码、手动添加主机。"
+            "value" : "扫码需要使用相机。请在“设置”中允许访问相机，或改为粘贴码、手动添加主机。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "掃描配對碼需要使用相機。請在「設定」中允許存取相機，或改為貼上配對碼、手動新增主機。"
+            "value" : "掃描條碼需要使用相機。請在「設定」中允許存取相機，或改為貼上代碼、手動新增主機。"
+          }
+        }
+      }
+    },
+    "Scanning finds the right computer without the list." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スキャンすると、一覧から選ばなくても目的のコンピューターが見つかります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "扫码会直接找到那台电脑，不用在列表里选。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "掃描會直接找到那部電腦，不用在列表裡選。"
           }
         }
       }
@@ -70793,6 +73600,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "捲動到這個問題"
+          }
+        }
+      }
+    },
+    "Search" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "検索"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋"
           }
         }
       }
@@ -70931,6 +73760,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "搜尋終端機"
+          }
+        }
+      }
+    },
+    "Search or enter an address" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "検索またはアドレスを入力"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索或输入地址"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋或輸入位址"
           }
         }
       }
@@ -71852,6 +74703,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "略過 Chat 的檢查，像終端機那樣送出訊息"
+          }
+        }
+      }
+    },
+    "Sends the message to the chosen Agent" : {
+      "comment" : "Accessibility hint of the terminal Composer's Send button while an Agent is chosen as the recipient",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メッセージを選択したエージェントに送信します"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将消息发送给所选 Agent"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將訊息傳送給所選 Agent"
           }
         }
       }
@@ -72802,6 +75676,28 @@
         }
       }
     },
+    "Show %lld Done" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 件の完了済みを表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示 %lld 条已完成"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示 %lld 則已完成"
+          }
+        }
+      }
+    },
     "Show Agent Terminal" : {
       "localizations" : {
         "ja" : {
@@ -73068,6 +75964,28 @@
         }
       }
     },
+    "Show Done" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完了済みを表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示已完成"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示已完成"
+          }
+        }
+      }
+    },
     "Show Dot Folders" : {
       "localizations" : {
         "ja" : {
@@ -73086,6 +76004,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "顯示以點開頭的資料夾"
+          }
+        }
+      }
+    },
+    "Show Earlier Conversations" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以前の会話を表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示更早的对话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示更早的對話"
           }
         }
       }
@@ -73352,6 +76292,28 @@
         }
       }
     },
+    "Show Tabs" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タブを表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示标签页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示標籤頁"
+          }
+        }
+      }
+    },
     "Show Terminals" : {
       "localizations" : {
         "ja" : {
@@ -73515,6 +76477,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "顯示快速鍵列"
+          }
+        }
+      }
+    },
+    "Show the code" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コードを表示する"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示二维码"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示 QR Code"
           }
         }
       }
@@ -74156,6 +77140,28 @@
         }
       }
     },
+    "Shows conversations from the last %lld days." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直近 %lld 日間の会話を表示します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示最近 %lld 天的对话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示最近 %lld 天的對話。"
+          }
+        }
+      }
+    },
     "Shows the Host's ports" : {
       "localizations" : {
         "ja" : {
@@ -74663,6 +77669,72 @@
         }
       }
     },
+    "Sign In to List Your Rex" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サインインして Rex を一覧表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录以列出 Rex"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登入以列出 Rex"
+          }
+        }
+      }
+    },
+    "Sign In to Tailscale" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale にサインイン"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录 Tailscale"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登入 Tailscale"
+          }
+        }
+      }
+    },
+    "Sign In to Tailscale and Try Again" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale にサインインして再試行"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录 Tailscale 后重试"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登入 Tailscale 後重試"
+          }
+        }
+      }
+    },
     "Sign In with Browser" : {
       "localizations" : {
         "ja" : {
@@ -74815,6 +77887,50 @@
         }
       }
     },
+    "Sign in to Tailscale" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale にサインインする"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录 Tailscale"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登入 Tailscale"
+          }
+        }
+      }
+    },
+    "Sign in to Tailscale and choose your Rex. No SSH, and no VPN: only Heeler uses it." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale にサインインして Rex を選びます。SSH も VPN も不要で、この接続を使うのは Heeler だけです。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录 Tailscale，然后选择你的 Rex。不用 SSH，也不用开 VPN，只有 Heeler 使用这个连接。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登入 Tailscale，然後選擇你的 Rex。不用 SSH，也不用開 VPN，只有 Heeler 使用這個連線。"
+          }
+        }
+      }
+    },
     "Sign in to add this device to the tailnet again." : {
       "localizations" : {
         "ja" : {
@@ -74855,28 +77971,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請登入，將這部裝置加入 tailnet。"
-          }
-        }
-      }
-    },
-    "Sign in to the overlay network in the browser, then run the checks again." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ブラウザーでオーバーレイネットワークにサインインし、再確認を実行してください。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请在浏览器中登录叠加网络，然后重新运行检查。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請在瀏覽器中登入覆蓋網路，然後重新執行檢查。"
           }
         }
       }
@@ -75009,6 +78103,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "登入狀態不符。請再試一次。"
+          }
+        }
+      }
+    },
+    "Sign-in was not finished. You can pick it up again." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サインインが完了していません。もう一度続けられます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录没有完成，可以接着登录。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登入沒有完成，可以接著登入。"
           }
         }
       }
@@ -75649,6 +78765,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "主機排序"
+          }
+        }
+      }
+    },
+    "Sort and Filter" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "並び替えとフィルター"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "排序和筛选"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "排序與篩選"
           }
         }
       }
@@ -78966,6 +82104,28 @@
         }
       }
     },
+    "Tailscale App" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale アプリ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale App"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale App"
+          }
+        }
+      }
+    },
     "Tailscale SSH answers port %lld at %@, not OpenSSH, so this device cannot be enrolled there. On the computer, run heeler-pair again with --port set to a port OpenSSH listens on, then scan the new Pairing Code." : {
       "localizations" : {
         "en" : {
@@ -79012,6 +82172,82 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tailscale SSH 在 %2$@ 的連接埠 %1$lld 上回應，而不是 OpenSSH，因此無法在那裡註冊此裝置。請在電腦上將配對外掛 pair.json 中的 ssh_port 設為 OpenSSH 所監聽的連接埠，然後產生新的配對碼。"
+          }
+        }
+      }
+    },
+    "Tailscale answered on the Host, but Rex did not" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机上的 Tailscale 已响应，但 Rex 没有响应"
+          }
+        }
+      }
+    },
+    "Tailscale app connected" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale アプリ接続済み"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale App 已连接"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale App 已連接"
+          }
+        }
+      }
+    },
+    "Tailscale in Heeler" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 内の Tailscale"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 内的 Tailscale"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 內的 Tailscale"
+          }
+        }
+      }
+    },
+    "Tailscale is signed in, but this Pairing Code has expired. Generate a new one on the computer and scan it." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale にはサインインできましたが、このペアリングコードは期限切れです。コンピューターで新しいコードを生成してスキャンしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale 已登录，但这个配对码过期了。请在电脑上生成新的配对码并扫描。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale 已登入，但這個配對碼已過期。請在電腦上產生新的配對碼並掃描。"
           }
         }
       }
@@ -79100,6 +82336,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "為輸入框拍照需要使用相機。請在「設定」中允許存取相機。"
+          }
+        }
+      }
+    },
+    "Tap a Workspace's icon to open it. Swipe right to show the names." : {
+      "comment" : "What's New step",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークスペースのアイコンをタップして開きます。右にスワイプすると名前が表示されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "轻点工作区图标即可打开，向右轻扫可显示名称。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點一下工作區圖示即可打開，向右滑動可顯示名稱。"
           }
         }
       }
@@ -79212,6 +82471,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "點一下節點即可將其加入為主機。長按可複製其位址。"
+          }
+        }
+      }
+    },
+    "Tap rex in the Tailscale app to copy its full name." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale アプリで rex をタップすると、完全な名前をコピーできます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Tailscale App 里点 rex，可以拷贝它的完整名称。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Tailscale App 裡點 rex，可以拷貝它的完整名稱。"
           }
         }
       }
@@ -80072,24 +83353,24 @@
         }
       }
     },
-    "That QR code is not a Pairing Code." : {
+    "That QR code is not from Heeler or Rex." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "その QR コードはペアリングコードではありません。"
+            "value" : "その QR コードは Heeler または Rex のものではありません。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "该二维码不是配对码。"
+            "value" : "这个二维码不是 Heeler 或 Rex 的。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "該 QR code 不是配對碼。"
+            "value" : "這個 QR Code 不是 Heeler 或 Rex 的。"
           }
         }
       }
@@ -81751,19 +85032,19 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「GitHub」タブには macOS または Linux のホストが必要です。Heeler はそのホストの gh コマンドでプルリクエストと Issue を読み取ります。"
+            "value" : "「GitHub」タブには macOS または Linux のホストが必要です。Heeler はホスト上の gh コマンドでプルリクエストと Issue を読み取ります。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“GitHub”标签页需要 macOS 或 Linux 主机。Heeler 会通过该主机上的 gh 命令读取 Pull Request 和 Issue。"
+            "value" : "GitHub 标签页需要 macOS 或 Linux 主机。Heeler 通过那里的 gh 命令读取拉取请求和议题。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「GitHub」分頁需要 macOS 或 Linux 主機。Heeler 會透過該主機上的 gh 指令讀取 Pull Request 與 Issue。"
+            "value" : "GitHub 分頁需要 macOS 或 Linux 主機。Heeler 透過那裡的 gh 指令讀取 pull request 和 issue。"
           }
         }
       }
@@ -82852,6 +86133,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "主機不接受此裝置的金鑰。請重試；若持續失敗，請更新 App 和配對外掛，讓兩者相符。"
+          }
+        }
+      }
+    },
+    "The Host did not answer at any of its addresses. %@ is a Tailscale address: sign in, and this device can reach it from anywhere." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストのどのアドレスからも応答がありませんでした。%@ は Tailscale のアドレスです。サインインすると、このデバイスからどこにいても接続できます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机的所有地址都没有响应。%@ 是 Tailscale 地址：登录后，这台设备在任何地方都能连到它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主機的所有位址都沒有回應。%@ 是 Tailscale 位址：登入後，這部裝置在任何地方都能連到它。"
           }
         }
       }
@@ -84355,6 +87658,28 @@
         }
       }
     },
+    "The Host's SQLite %@ can't read Grok Build's database: Chat needs SQLite 3.25 or newer with JSON support, through sqlite3 or Python 3.6 or newer." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストの SQLite %@ では Grok Build のデータベースを読み取れません。チャットには、sqlite3 または Python 3.6 以降から使える、JSON 対応の SQLite 3.25 以降が必要です。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机的 SQLite %@ 无法读取 Grok Build 的数据库：对话需要支持 JSON 的 SQLite 3.25 或更高版本（通过 sqlite3 或 Python 3.6 及更高版本调用）。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主機的 SQLite %@ 無法讀取 Grok Build 的資料庫：對話需要支援 JSON 的 SQLite 3.25 或更新版本，並透過 sqlite3 或 Python 3.6 或更新版本。"
+          }
+        }
+      }
+    },
     "The Host's SQLite %@ can't read OpenCode's database: Chat needs SQLite 3.25 or newer with JSON support, through sqlite3 or Python 3.6 or newer." : {
       "localizations" : {
         "ja" : {
@@ -84417,6 +87742,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "主機上的帳號無權列出此資料夾。"
+          }
+        }
+      }
+    },
+    "The Host's account is not allowed to open this folder" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机上的账户无权打开此文件夹"
           }
         }
       }
@@ -85399,6 +88734,50 @@
         }
       }
     },
+    "The Tailscale App Is On, Try Again" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale アプリはオンです。再試行"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已打开 Tailscale App，重试"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已開啟 Tailscale App，重試"
+          }
+        }
+      }
+    },
+    "The Tailscale app must be on for this Host." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このホストに接続するには、Tailscale アプリをオンにしておく必要があります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接这台主机时，Tailscale App 必须开启。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連接這部主機時，Tailscale App 必須開啟。"
+          }
+        }
+      }
+    },
     "The Usage query arguments are invalid." : {
       "localizations" : {
         "ja" : {
@@ -85804,6 +89183,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "裝置負載過高，相機已暫停。裝置恢復後會自動繼續。"
+          }
+        }
+      }
+    },
+    "The certificate at this address is not valid for it" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此地址的证书与其不匹配"
           }
         }
       }
@@ -87819,6 +91208,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "缺少網路密鑰"
+          }
+        }
+      }
+    },
+    "The new By Group view lists your Workspaces beside the page. Open one to see its Agents, terminals and worktrees together." : {
+      "comment" : "What's New highlight for the By Group view of the Agents tab",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しい「グループ別」表示では、ワークスペースがページの横に並びます。1つ開くと、そのエージェント、ターミナル、ワークツリーをまとめて見られます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增的“按分组”视图把工作区列在页面旁边。打开一个，就能一起看到其中的 Agent、终端和工作树。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增的「依分組」檢視會把工作區列在頁面旁邊。打開一個，就能一起看到其中的 Agent、終端機和工作樹。"
           }
         }
       }
@@ -90155,6 +93567,28 @@
         }
       }
     },
+    "The tailnet Heeler is signed in to does not have %@. Sign in with the account Rex uses on the computer." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler がサインインしているテイルネットに %@ はありません。コンピューターの Rex と同じアカウントでサインインしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 登录的 tailnet 里没有 %@。请用电脑上 Rex 所用的账户登录。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 登入的 tailnet 裡沒有 %@。請用電腦上 Rex 所用的帳號登入。"
+          }
+        }
+      }
+    },
     "The terminal did not confirm the change. Check its current mode before trying again." : {
       "comment" : "Error when a permission mode change was not confirmed by the terminal.",
       "localizations" : {
@@ -90196,6 +93630,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "終端機未能及時連線，因此沒有送出任何內容。待它顯示後再重試。"
+          }
+        }
+      }
+    },
+    "The terminal did not take the line. Your text is still here." : {
+      "comment" : "Under the terminal Composer's field after the terminal refused the line",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ターミナルが行を受け付けませんでした。入力した内容はそのまま残っています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "终端未接受这一行。你输入的文字仍保留在这里。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "終端機未接受這一行。你輸入的文字仍保留在這裡。"
+          }
+        }
+      }
+    },
+    "The terminal is not connected, so nothing was sent. Your text is still here." : {
+      "comment" : "Under the terminal Composer's field after Send could not reach the terminal",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ターミナルに接続されていないため、何も送信されませんでした。入力した内容はそのまま残っています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "终端未连接，因此未发送任何内容。你输入的文字仍保留在这里。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "終端機未連線，因此未傳送任何內容。你輸入的文字仍保留在這裡。"
           }
         }
       }
@@ -90305,6 +93785,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法通过 Rex 读取该终端的屏幕内容"
+          }
+        }
+      }
+    },
+    "The text has control characters that a terminal would run as commands. Remove them to send it." : {
+      "comment" : "Under the terminal Composer's field when the text holds control characters",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このテキストには、ターミナルがコマンドとして実行してしまう制御文字が含まれています。削除してから送信してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文本中含有终端会当作命令执行的控制字符。请删除后再发送。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字中含有終端機會當作指令執行的控制字元。請刪除後再傳送。"
           }
         }
       }
@@ -91877,6 +95380,28 @@
         }
       }
     },
+    "This Host's Tailscale network was removed from Heeler. Choose how to reach it." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このホストの Tailscale ネットワークは Heeler から削除されました。接続方法を選択してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台主机使用的 Tailscale 网络已从 Heeler 中移除。请选择连接方式。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這部主機使用的 Tailscale 網路已從 Heeler 中移除。請選擇連接方式。"
+          }
+        }
+      }
+    },
     "This Host's overlay network no longer exists" : {
       "localizations" : {
         "ja" : {
@@ -92701,6 +96226,16 @@
         }
       }
     },
+    "This connection would not be encrypted" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此连接将不会加密"
+          }
+        }
+      }
+    },
     "This conversation has no messages to hand off yet." : {
       "localizations" : {
         "ja" : {
@@ -92888,24 +96423,34 @@
         }
       }
     },
-    "This device cannot scan QR codes. Paste a Pairing Code, or add the Host manually instead." : {
+    "This device cannot scan QR codes. Paste the code, or add the Host manually instead." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このデバイスは QR コードをスキャンできません。ペアリングコードを貼り付けるか、ホストを手動で追加してください。"
+            "value" : "このデバイスは QR コードをスキャンできません。コードを貼り付けるか、ホストを手動で追加してください。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此设备无法扫描二维码。请改为粘贴配对码，或手动添加主机。"
+            "value" : "此设备无法扫描二维码。请改为粘贴码，或手动添加主机。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此裝置無法掃描 QR Code。請貼上配對碼，或改為手動新增主機。"
+            "value" : "此裝置無法掃描 QR Code。請貼上代碼，或改為手動新增主機。"
+          }
+        }
+      }
+    },
+    "This device could not find the address" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此设备找不到该地址"
           }
         }
       }
@@ -93694,6 +97239,28 @@
         }
       }
     },
+    "This is a link for Rex's own relay, which Heeler cannot use yet. Run rex server tailscale pair on the computer and scan that code." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これは Rex 独自のリレー用リンクで、Heeler ではまだ使えません。コンピューターで rex server tailscale pair を実行し、表示されたコードをスキャンしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这是 Rex 自己的中继链接，Heeler 还不能使用。请在电脑上运行 rex server tailscale pair，然后扫描显示的码。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這是 Rex 自己的中繼連結，Heeler 還不能使用。請在電腦上執行 rex server tailscale pair，然後掃描顯示的 QR Code。"
+          }
+        }
+      }
+    },
     "This is a shallow clone. Earlier commits aren't on the Host." : {
       "localizations" : {
         "zh-Hans" : {
@@ -93944,6 +97511,28 @@
         }
       }
     },
+    "This needs an SSH login on a Windows Host" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windows ホストでこの機能を使うには SSH ログインが必要です"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windows 主机上的这项功能需要 SSH 登录"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windows 主機上的這項功能需要 SSH 登入"
+          }
+        }
+      }
+    },
     "This output is too long to show here." : {
       "localizations" : {
         "ja" : {
@@ -94038,6 +97627,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這會永久刪除主機設定、其信任的主機金鑰，以及鑰匙圈中任何已儲存的密碼和通知金鑰。"
+          }
+        }
+      }
+    },
+    "This program does not take pasted text, so several lines would run one after another. Put it on one line, or use direct input." : {
+      "comment" : "Under the terminal Composer's field when a several-line message meets a program that does not accept pasted text",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このプログラムは貼り付けテキストを受け付けないため、複数行だと1行ずつ順に実行されてしまいます。1行にまとめるか、直接入力を使ってください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此程序不接受粘贴的文本，多行内容会逐行依次执行。请合并为一行，或使用直接输入。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此程式不接受貼上的文字，多行內容會逐行依次執行。請合併為一行，或使用直接輸入。"
           }
         }
       }
@@ -94699,6 +98311,28 @@
         }
       }
     },
+    "Through" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "経由"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "透過"
+          }
+        }
+      }
+    },
     "Through the Jump Host %@." : {
       "localizations" : {
         "ja" : {
@@ -94781,6 +98415,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "標題"
+          }
+        }
+      }
+    },
+    "Title (A–Z)" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タイトル（A–Z）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标题（A–Z）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標題（A–Z）"
           }
         }
       }
@@ -96122,6 +99778,28 @@
         }
       }
     },
+    "Try again. If it keeps failing, add the Host with SSH instead." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "もう一度お試しください。失敗が続く場合は、代わりに SSH でホストを追加してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请重试。如果一直失败，请改用 SSH 添加主机。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請重試。如果一直失敗，請改用 SSH 加入主機。"
+          }
+        }
+      }
+    },
     "Try the failed step again" : {
       "comment" : "Written into the composer for a Swarm member",
       "localizations" : {
@@ -96317,6 +99995,50 @@
         }
       }
     },
+    "Turn On Rex" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rex をオンにする"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启 Rex"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟 Rex"
+          }
+        }
+      }
+    },
+    "Turn On Rex on Your Computer" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コンピューターで Rex をオンにする"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在电脑上开启 Rex"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在電腦上開啟 Rex"
+          }
+        }
+      }
+    },
     "Turn failed" : {
       "localizations" : {
         "ja" : {
@@ -96441,6 +100163,82 @@
         }
       }
     },
+    "Turn on Serve over Tailscale" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「Serve over Tailscale」をオンにする"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启 Serve over Tailscale"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟 Serve over Tailscale"
+          }
+        }
+      }
+    },
+    "Turn on Tailscale" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale をオンにする"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启 Tailscale"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟 Tailscale"
+          }
+        }
+      }
+    },
+    "Turn on Tailscale on this device, or choose a Tailscale network for this Host." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在此设备上开启 Tailscale，或为此主机选择一个 Tailscale 网络。"
+          }
+        }
+      }
+    },
+    "Turn on the Tailscale app, then enter Rex's full name." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale アプリをオンにしてから、Rex の完全な名前を入力してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 Tailscale App，再填 Rex 的完整名称。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟 Tailscale App，再輸入 Rex 的完整名稱。"
+          }
+        }
+      }
+    },
     "Turn the switch on to try again. If it keeps failing, check the internet connection, or the network's settings in Edit." : {
       "localizations" : {
         "ja" : {
@@ -96560,6 +100358,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "輸入 /resume 列出這個 Agent 的其他對話，讀完再切換。"
+          }
+        }
+      }
+    },
+    "Type a command…" : {
+      "comment" : "Placeholder of the terminal Composer's text field",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コマンドを入力…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入命令…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "輸入指令…"
           }
         }
       }
@@ -96737,6 +100558,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請在終端機中輸入你自己的答案。"
+          }
+        }
+      }
+    },
+    "Types the line into the terminal and presses Return" : {
+      "comment" : "Accessibility hint of the terminal Composer's Send button",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "行をターミナルに入力して Return を押します"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将这一行输入终端并按下回车"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將這一行輸入終端機並按下 Return"
           }
         }
       }
@@ -98995,6 +102839,28 @@
         }
       }
     },
+    "Use Another Account" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "別のアカウントを使用"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "换个账户登录"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "換個帳號登入"
+          }
+        }
+      }
+    },
     "Use Automatic for mixed speech. This service accepts one language; results depend on its model." : {
       "localizations" : {
         "ja" : {
@@ -99013,6 +102879,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "混合語言的語音請選擇「自動」。此服務只接受一種語言，結果取決於其模型。"
+          }
+        }
+      }
+    },
+    "Use Composer" : {
+      "comment" : "Menu item in a terminal's More menu: type in a text field with Send instead of straight into the terminal",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コンポーザーを使う"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用输入框"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用輸入框"
+          }
+        }
+      }
+    },
+    "Use Direct Input" : {
+      "comment" : "Menu item in a terminal's More menu: type straight into the terminal again",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直接入力を使う"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用直接输入"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用直接輸入"
+          }
+        }
+      }
+    },
+    "Use Headscale or an Auth Key…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Headscale または認証キーを使用…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 Headscale 或授权密钥…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 Headscale 或驗證金鑰…"
           }
         }
       }
@@ -99310,6 +103244,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "改用來自 step-ca 伺服器或外部 CA 的短期有效 OpenSSH 使用者憑證，取代 authorized_keys。"
+          }
+        }
+      }
+    },
+    "Use the Host's full Tailscale name, and check that HTTPS certificates are on for the tailnet." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请使用主机的完整 Tailscale 名称，并确认 tailnet 已启用 HTTPS 证书。"
           }
         }
       }
@@ -100714,6 +104658,28 @@
         }
       }
     },
+    "Waiting for an admin to approve this device" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理者によるこのデバイスの承認待ち"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等管理员批准这台设备"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待管理員核准這部裝置"
+          }
+        }
+      }
+    },
     "Waiting for approval" : {
       "localizations" : {
         "ja" : {
@@ -101549,6 +105515,28 @@
         }
       }
     },
+    "Where" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "場所"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "位置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "位置"
+          }
+        }
+      }
+    },
     "Widen the terminal to see the lasting rule." : {
       "localizations" : {
         "ja" : {
@@ -101653,6 +105641,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "關閉 App 內橫幅後，Heeler 開啟時的提醒會和背景一樣顯示為 iOS 橫幅。"
+          }
+        }
+      }
+    },
+    "With the same account as on this device" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイスと同じアカウントを使います"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用和这台设备相同的账户"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用和這部裝置相同的帳號"
           }
         }
       }
@@ -101926,6 +105936,28 @@
         }
       }
     },
+    "Works without the Tailscale app, and without a VPN." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale アプリも VPN も必要ありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不需要 Tailscale App，也不需要 VPN。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不需要 Tailscale App，也不需要 VPN。"
+          }
+        }
+      }
+    },
     "Workspace" : {
       "localizations" : {
         "ja" : {
@@ -101967,6 +105999,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "工作區 %@"
+          }
+        }
+      }
+    },
+    "Workspace Actions" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークスペースの操作"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作区操作"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作區操作"
           }
         }
       }
@@ -102077,6 +106131,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "工作區"
+          }
+        }
+      }
+    },
+    "Workspaces in this group are kept." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループ内のワークスペースは残ります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分组里的工作区会保留。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分組裡的工作區會保留。"
+          }
+        }
+      }
+    },
+    "Workspaces, Agents, Terminals" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークスペース、エージェント、ターミナル"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作区、Agent、终端"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作區、Agent、終端機"
           }
         }
       }
@@ -102664,6 +106762,28 @@
         }
       }
     },
+    "Your Rex is listed here right after." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "承認されると、すぐにここに Rex が表示されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "批准后，你的 Rex 会列在这里。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "核准後，你的 Rex 會列在這裡。"
+          }
+        }
+      }
+    },
     "Your browser opens when it is ready." : {
       "localizations" : {
         "ja" : {
@@ -102815,6 +106935,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已請求你審查"
+          }
+        }
+      }
+    },
+    "Your tailnet asks an admin to approve new devices. This one is listed as %@ in the Tailscale admin console." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このテイルネットでは、新しいデバイスに管理者の承認が必要です。このデバイスは Tailscale 管理コンソールに %@ と表示されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的 tailnet 要求管理员批准新设备。这台设备在 Tailscale 管理控制台里的名称是 %@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的 tailnet 要求管理員核准新裝置。這部裝置在 Tailscale 管理主控台裡的名稱是 %@。"
+          }
+        }
+      }
+    },
+    "Your tailnet asks an admin to approve this device. Pairing goes on by itself once it is approved." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このテイルネットでは、このデバイスに管理者の承認が必要です。承認されると、ペアリングは自動的に続行されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的 tailnet 要求管理员批准这台设备。批准后，配对会自动继续。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的 tailnet 要求管理員核准這部裝置。核准後，配對會自動繼續。"
           }
         }
       }
@@ -104177,6 +108341,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "herdr-core connect 在回應 hello 之前就結束了。"
+          }
+        }
+      }
+    },
+    "iOS does not let Heeler read the devices in the Tailscale app." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS の制限により、Heeler は Tailscale アプリ内のデバイスを読み取れません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS 不允许 Heeler 读取 Tailscale App 里的设备。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS 不允許 Heeler 讀取 Tailscale App 裡的裝置。"
           }
         }
       }

@@ -358,6 +358,7 @@ struct ConsoleDetailIdentity: Hashable {
 struct StartAgentRequest: Identifiable {
     let id = UUID()
     var origin: StartAgentStore.LaunchOrigin?
+    var place: StartAgentStore.Place?
 }
 
 enum ParkedSelection {
